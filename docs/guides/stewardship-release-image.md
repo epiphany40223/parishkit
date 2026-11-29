@@ -54,13 +54,14 @@ workflow pushed.
 
 GitHub creates the container package private on its first publication, even
 for a public repository, and a repository administrator can change its
-visibility under the package's **Package settings**. As of 2026-11-02 the
-package is not anonymously pullable: a pull without credentials was refused
-as `unauthorized`. A host or the backup key machine that pulls the image
-therefore needs a registry login with a short-lived token that has only the
-`read:packages` scope; the
-[backup runbook](stewardship-backup-runbook.md#scripted-replacement-and-drill-restore)
-shows how to take it, use it and remove it.
+visibility under the package's **Package settings**. The package was made
+public on 2026-11-29, and an anonymous pull of a release digest now works, so
+a host or the backup key machine that pulls the image needs no registry
+login. Before that date the package was private (a pull without credentials
+on 2026-11-02 was refused as `unauthorized`), and every pull needed a
+short-lived login with only the `read:packages` scope. Pushing is unchanged:
+only the release workflow, and the pre-launch fast deploy's host with a
+`write:packages` login, push to the package.
 
 ### The pushed digest is smoke-tested and attested
 

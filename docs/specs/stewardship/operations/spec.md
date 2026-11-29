@@ -2063,8 +2063,8 @@ lost uploader password file (1 minute 9 seconds), all with the checks the
 runbook lists passing. The runbook's
 [Drill record](../../../guides/stewardship-backup-runbook.md#drill-record)
 holds the details and what the drill changed in the procedure; a
-replacement or drill host needs a registry login for `pk-restore`'s image
-pull.
+replacement or drill host then needed a registry login for `pk-restore`'s
+image pull, which the package's change to public on 2026-11-29 removed.
 
 Campaign purge accepts only the verified, post-quiescence backup created for
 that PurgeRequest. Ordinary scheduled backup references never satisfy purge

@@ -348,13 +348,17 @@ by a Workspace administrator:
 2. In the Google Admin console, under Security → Access and data control →
    API controls → Manage domain-wide delegation, edit the service account's
    client ID and add the scope `https://www.googleapis.com/auth/drive`
-   alongside `https://mail.google.com/`. Changes can take several minutes
-   to take effect. Domain-wide delegation lets the key act as **any** user
-   in the Workspace domain, so with this scope it can reach every user's
-   Drive, not only the delegated mailbox user's (the mail scope already
-   reaches every mailbox the same way). Keep this service account in a
-   Google Cloud project used for nothing else, limit who can create or
-   download its keys, and replace a key that may have been exposed.
+   alongside `https://mail.google.com/`. Google says a change can take up
+   to 24 hours but usually takes effect sooner
+   ([domain-wide delegation](https://knowledge.workspace.google.com/admin/apps/control-api-access-with-domain-wide-delegation),
+   checked November 29, 2026). Domain-wide delegation lets the key act as
+   **any** user in the Workspace domain, so with this scope it can reach
+   every user's Drive, not only the delegated mailbox user's (the mail
+   scope already reaches every mailbox the same way). Keep this service
+   account in a Google Cloud project used for nothing else (not, for
+   example, a project shared with the ParishKit Sync tools), limit who can
+   create or download its keys, and replace a key that may have been
+   exposed.
 3. Create the backup folder, preferably in a **shared drive** so it does not
    belong to one person, and add the delegated mailbox user to that shared
    drive as **Content manager** (a My Drive folder owned by that user also
@@ -942,8 +946,7 @@ Three more guards on every drill host:
 - **Block outbound traffic** as a backstop, so nothing on the host can
   reach Google. A host firewall such as `ufw` does not stop containers,
   because Docker's own rules bypass it. For a manual drill, once step 3 has
-  pulled the image (which needs the registry login described under
-  [scripted replacement](#scripted-replacement-and-drill-restore)), use the provider's firewall (for example a
+  pulled the image, use the provider's firewall (for example a
   DigitalOcean Cloud Firewall on the droplet) and allow outbound traffic
   only for your SSH session. Step 7's `pull` then fails harmlessly: the
   image is already there from step 3. A
@@ -1178,9 +1181,8 @@ layout; where the deployment YAML overrides a path, use that path instead.
    exactly the line `parishkit-stewardship-startup-v1`. Pull the image the
    backup was taken under by its complete digest reference, the manifest's
    `image` (for a set taken before the manifest recorded it, the one in the
-   operators' notes), `docker pull IMAGE@sha256:DIGEST` (after the
-   [registry login](#scripted-replacement-and-drill-restore); the package is
-   not anonymously pullable): the Compose files
+   operators' notes), `docker pull IMAGE@sha256:DIGEST` (no registry login:
+   the package is public): the Compose files
    that name it come back only in step 4. For a real replacement, point the public
    origin's DNS at this host (`caddy` obtains a new certificate; its store is
    not backed up); a drill host stays off the public DNS.
@@ -1482,35 +1484,16 @@ set's `config/services/compose.json`. `--project` defaults to
 `stewardship`, the name the deploy tool and `pk-admin` use; pass the lost
 host's if it differed.
 
-**Log in to the registry first.** The image's GHCR package is not
-anonymously pullable (a pull without credentials on 2026-11-02 was refused
-as `unauthorized`), and the checks always run `docker pull` (even with the
-image already on the host, and also with `--drill`), so a replacement or
-drill host needs a registry login before `pk-restore` runs. Create a
-short-lived token with only the `read:packages` scope. Type it at a prompt
-so it never reaches a command line, a file or the shell history:
-
-```sh
-read -rs TOKEN
-printf '%s' "$TOKEN" | sudo docker login ghcr.io -u USER --password-stdin
-unset TOKEN
-```
-
-`docker login` stores the token (base64, not encrypted) in
-`/root/.docker/config.json` until you log out. When to log out depends on
-the mode:
-
-- `--drill`: log out once the checks have passed
-  (`sudo docker logout ghcr.io`).
-- A real replacement: stay logged in until `pk-restore` has finished,
-  because step 7 pulls the image again and fails on a logged-out host. Then
-  log out.
-
-Log in again before every run that repeats the checks, including a resume
-with `--from N`. After logging out, check that `/root/.docker/config.json`
-has no `ghcr.io` entry. The login is a host credential only: no container
-can use it. Revoke the token after the restore. Postgres and Valkey come
-from Docker Hub with no login.
+**No registry login is needed.** The checks always run `docker pull` (even
+with the image already on the host, and also with `--drill`), and since
+2026-11-29 the image's GHCR package is public, so a replacement or drill
+host pulls it, like Postgres and Valkey from Docker Hub, with no login.
+Until then the package was private (a pull without credentials on
+2026-11-02 was refused as `unauthorized`), and each run needed a
+short-lived `read:packages` login first. A host still holding such a login
+should drop it (`sudo docker logout ghcr.io`, then check that
+`/root/.docker/config.json` has no `ghcr.io` entry) and the token should be
+revoked.
 
 ```text
 sudo tools/stewardship-ops/pk-restore plan --replacement \
@@ -1674,8 +1657,9 @@ Restore review, audit and status rows). The v1.27.0 set also ran
 (`passwords_created: [backup-uploader]`), found the review already open,
 and matched again. Only one copy of the key was used.
 
-The drill found four differences, now described above: the registry login,
-step 4's lines, the one expected `ERROR` line, and the in-place wipe.
+The drill found four differences, now described above: the registry login
+(no longer needed since the package became public on 2026-11-29), step 4's
+lines, the one expected `ERROR` line, and the in-place wipe.
 
 ## Comparing a set with another release
 

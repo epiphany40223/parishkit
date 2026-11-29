@@ -14,5 +14,9 @@ directory holds design/analysis material.
 - **[parishsoft-api-analysis.md](parishsoft-api-analysis.md)** — comparison of the
   two ParishSoft API generations (v1 vs. v2), which one ParishKit uses, the
   write-capability analysis, and the switch/hybrid recommendation.
+- **[guides/](guides/)** — operator and implementation guides. For a new
+  Stewardship deployment, start with the
+  [deployment runbook](guides/stewardship-deployment-runbook.md) and the
+  [Google setup guide](guides/stewardship-google-setup.md).
 - **[reference/](reference/README.md)** — non-normative source narratives and
   development-workflow captures retained for traceability.

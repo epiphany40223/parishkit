@@ -280,6 +280,10 @@ to act on behalf of a specific Workspace user when it calls Google APIs.
 You will need Google Workspace **super-administrator** access to complete the
 Workspace Admin steps.
 
+Setting up Google for the Stewardship web application instead? Follow the
+[Stewardship Google setup guide](docs/guides/stewardship-google-setup.md),
+which uses its own service account and links back to the parts below.
+
 #### Part 1 — Create the Google Cloud project and turn on APIs
 
 1. Sign in to the [Google Cloud Console](https://console.cloud.google.com/).
