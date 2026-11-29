@@ -17,6 +17,7 @@ from django.views.decorators.http import require_safe
 
 from parishkit.sync import inplace, maintenance
 from parishkit.sync.core.shell import PAGES, previous_page
+from parishkit.sync.setup.middleware import setup_exempt
 
 __all__ = ["PAGES", "health", "placeholder"]
 
@@ -24,6 +25,7 @@ log = logging.getLogger(__name__)
 
 
 @login_not_required
+@setup_exempt
 @never_cache
 @require_safe
 def health(request):

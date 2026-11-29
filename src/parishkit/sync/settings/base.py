@@ -81,6 +81,10 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Before first-run setup has finished, pages say so (only the wizard
+    # and the health check work). Ahead of the session and sign-in checks,
+    # which would otherwise send the browser to a sign-in that cannot work.
+    "parishkit.sync.setup.middleware.SetupRequiredMiddleware",
     # Idle and absolute session limits; passive refreshes do not renew.
     "parishkit.sync.accounts.sessions.SessionPolicyMiddleware",
     # Every page needs a signed-in administrator unless its view is marked

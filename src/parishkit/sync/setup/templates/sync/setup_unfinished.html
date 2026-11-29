@@ -1,0 +1,5 @@
+{% extends "sync/base.html" %}
+{% block content %}
+<p>ParishKit Sync is installed, but its setup isn't finished, so nobody can sign in yet.</p>
+<p><a href="{% url 'sync:setup' %}">Continue setup</a> with the one-time setup token that the installer printed on the host. If you no longer have it, someone with access to the Sync host can run <code>parishkit-sync setup</code> for a new one.</p>
+{% endblock %}

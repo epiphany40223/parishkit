@@ -1,6 +1,9 @@
 {% extends "sync/base.html" %}
 {% block content %}
 <p>Step {{ number }} of {{ count }}</p>
+<ol aria-label="Setup steps">
+{% for row in steps %}<li>{% if row.url and row.state != "current" %}<a href="{{ row.url }}">{{ row.title }}</a>{% else %}<span{% if row.state == "current" %} aria-current="step"{% endif %}>{{ row.title }}</span>{% endif %} ({% if row.state == "done" %}done{% elif row.state == "current" %}current step{% else %}to do{% endif %})</li>{% endfor %}
+</ol>
 {% if errors %}<div role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
 <form method="post">
 {% csrf_token %}

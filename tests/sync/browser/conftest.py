@@ -207,8 +207,17 @@ class App:
 
 
 @pytest.fixture
-def app(live_server, settings, django_user_model, fixture_urls):
-    """The live app with the test URLconf, reachable over plain HTTP."""
+def app(request, live_server, settings, django_user_model, fixture_urls):
+    """The live app with the test URLconf, reachable over plain HTTP.
+
+    Like the unit tests (``tests/sync/conftest.py``), it starts on a
+    finished first-run setup unless the test is marked
+    ``setup_unfinished``: before setup every page says so.
+    """
+    if not request.node.get_closest_marker("setup_unfinished"):
+        from parishkit.sync.core.models import CoreSettings
+
+        CoreSettings.load().finish_setup()
     # The browser talks plain HTTP to the live server, so the cookies must
     # not be Secure here; production keeps them Secure behind Caddy.
     settings.SESSION_COOKIE_SECURE = False

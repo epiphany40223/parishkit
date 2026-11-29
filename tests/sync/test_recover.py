@@ -9,7 +9,7 @@ from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.setup.models import IDENTITY, SETUP, SetupToken
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.setup_unfinished]
 
 
 @pytest.fixture

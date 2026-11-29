@@ -247,6 +247,7 @@ def test_the_state_endpoint_reports_the_barrier(signed_in, settings, tmp_path):
     assert Client().get(url, headers=PASSIVE).status_code == 401
 
 
+@pytest.mark.django_db
 def test_a_signed_out_browser_is_still_redirected(client, fixture_urls):
     """A person (no helper headers) is sent to sign in as before."""
     response = client.get("/fixture/")

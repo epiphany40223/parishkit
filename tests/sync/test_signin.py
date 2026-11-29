@@ -113,7 +113,11 @@ def test_start_is_post_only(client, network):
 
 
 def test_start_without_a_provider(client):
-    """Before setup there is nothing to sign in with."""
+    """With no provider configured there is nothing to sign in with.
+
+    (Before setup has finished every page says so instead; see
+    ``test_setup.py``.)
+    """
     assert client.post("/sign-in/start/").status_code == 403
     page = client.get("/sign-in/").content.decode()
     assert "not set up yet" in page

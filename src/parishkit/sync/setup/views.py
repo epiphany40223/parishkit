@@ -35,6 +35,7 @@ from parishkit.sync.accounts.providers import ENTRA, GOOGLE, KINDS, valid_tenant
 from parishkit.sync.core.models import CoreSettings
 
 from . import tokens
+from .middleware import setup_exempt
 from .models import IDENTITY, SETUP
 
 LOGGER = logging.getLogger(__name__)
@@ -65,6 +66,7 @@ def page(request, template: str, context: dict, status: int = 200):
 
 
 @login_not_required
+@setup_exempt
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 def enter(request):
@@ -87,6 +89,7 @@ def enter(request):
 
 
 @login_not_required
+@setup_exempt
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 def step(request, name):
@@ -124,12 +127,34 @@ def step(request, name):
         "number": index + 1,
         "count": len(steps),
         "back": step_url(steps[index - 1]) if index else None,
+        "steps": progress(steps, done, name),
         "errors": errors,
         "google": GOOGLE,
         "entra": ENTRA,
         **CONTEXT[name](request),
     }
     return page(request, "sync/setup_step.html", context, 400 if errors else 200)
+
+
+def progress(steps, done, current) -> list[dict]:
+    """Each step's title and state (done, current or to do) for the stepper.
+
+    A step links only when it can be opened: it is done, or every step
+    before it is.
+    """
+    rows, reachable = [], True
+    for name in steps:
+        rows.append(
+            {
+                "title": TITLES[name],
+                "url": step_url(name) if reachable else None,
+                "state": "current"
+                if name == current
+                else ("done" if name in done else "todo"),
+            }
+        )
+        reachable = reachable and name in done
+    return rows
 
 
 # --- each step: what it shows, and how Next saves it --------------------------

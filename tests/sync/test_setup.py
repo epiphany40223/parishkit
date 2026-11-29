@@ -16,9 +16,10 @@ from parishkit.sync.setup.models import IDENTITY, SETUP, SetupToken
 
 from .oidc import CLIENT_ID, TENANT
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.setup_unfinished]
 
 SECRET = "client-secret-value"
+UNFINISHED = b"setup isn't finished"
 GOOGLE_STEP = {"kind": "google", "client_id": CLIENT_ID, "client_secret": SECRET}
 
 
@@ -135,7 +136,7 @@ def test_finishing_invalidates_the_token(client):
 def test_whole_wizard_opens_sign_in(client):
     """Completing every step configures sign-in and opens it."""
     assert not CoreSettings.setup_finished()
-    assert b"not set up yet" in client.get("/sign-in/").content
+    assert UNFINISHED in client.get("/sign-in/").content
     run_wizard(client)
     assert CoreSettings.setup_finished()
     assert CoreSettings.load().timezone == "America/Chicago"
@@ -158,8 +159,8 @@ def test_sign_in_stays_closed_until_setup_finishes(client):
     claim(client, tokens.issue(SETUP))
     client.post("/setup/provider/", GOOGLE_STEP)
     assert IdentityProvider.current() is not None
-    assert b"not set up yet" in Client().get("/sign-in/").content
-    assert Client().post("/sign-in/start/").status_code == 403
+    assert UNFINISHED in Client().get("/sign-in/").content
+    assert UNFINISHED in Client().post("/sign-in/start/").content
 
 
 def test_steps_open_in_order(client):
@@ -424,3 +425,45 @@ def test_step_save_rechecks_the_claim(client, monkeypatch):
     response = client.post("/setup/provider/", GOOGLE_STEP)
     assert response["Location"] == "/setup/"
     assert IdentityProvider.current() is None
+
+
+# --- before setup has finished ------------------------------------------------
+
+
+@pytest.mark.parametrize("url", ["/", "/runs/", "/settings/", "/sign-in/"])
+def test_pages_say_setup_is_unfinished(client, url):
+    """Every page says setup isn't finished and links to the wizard."""
+    response = client.get(url)
+    page = response.content.decode()
+    assert response.status_code == 200
+    assert "setup isn't finished" in page and 'href="/setup/"' in page
+
+
+def test_refresh_before_setup_gets_json(client):
+    """An automatic refresh gets a status it can act on."""
+    response = client.get("/runs/", HTTP_X_PARISHKIT_READ="passive")
+    assert response.status_code == 409
+    assert response.json() == {"error": "setup_unfinished"}
+
+
+def test_health_and_wizard_work_before_setup(client):
+    """Only the health check and the wizard are reachable before setup."""
+    assert client.get("/health").status_code == 200
+    assert b"Setup token" in client.get("/setup/").content
+
+
+def test_pages_work_once_setup_has_finished(client):
+    """After setup the usual sign-in requirement applies."""
+    CoreSettings.load().finish_setup()
+    assert client.get("/runs/")["Location"].startswith("/sign-in/")
+
+
+def test_stepper_shows_each_steps_state(client):
+    """Done steps link back; the current step is marked; later ones wait."""
+    claim(client, tokens.issue(SETUP))
+    client.post("/setup/provider/", GOOGLE_STEP)
+    page = client.get("/setup/administrator/").content.decode()
+    assert '<a href="/setup/provider/">Identity provider</a> (done)' in page
+    assert '<span aria-current="step">First administrator</span> (current step)' in page
+    assert "<span>Key escrow</span> (to do)" in page
+    assert 'href="/setup/escrow/"' not in page

@@ -80,6 +80,11 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
    core settings.
 3. Finishing setup invalidates the token. Later changes happen in Settings.
 
+Until setup has finished, every page except the wizard and the health check
+says that setup isn't finished and links to the wizard. The wizard shows
+each step as done, current or still to do; a step opens once every step
+before it is done.
+
 ### Host-side recovery
 
 If nobody can sign in (the only administrator's account was re-created, the
