@@ -1,0 +1,66 @@
+{% extends "sync/base.html" %}
+{% block content %}
+<section aria-labelledby="provider-heading">
+<h2 id="provider-heading">Identity provider</h2>
+{% if errors.provider %}<div role="alert"><ul>{% for error in errors.provider %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post" action="{% url 'sync:settings-provider' %}">
+{% csrf_token %}
+<fieldset>
+<legend>Provider</legend>
+<label><input type="radio" name="kind" value="{{ google }}"{% if form.kind == google %} checked{% endif %}> Google</label>
+<label><input type="radio" name="kind" value="{{ entra }}"{% if form.kind == entra %} checked{% endif %}> Microsoft</label>
+</fieldset>
+<p>Redirect URI to register: for Google, <code>{{ redirect_uris.google }}</code>; for Microsoft, <code>{{ redirect_uris.entra }}</code>.</p>
+<label for="client_id">Client ID</label>
+<input id="client_id" name="client_id" value="{{ form.client_id }}" autocomplete="off">
+<label for="tenant_id">Directory (tenant) ID, Microsoft only</label>
+<input id="tenant_id" name="tenant_id" value="{{ form.tenant_id }}" autocomplete="off">
+<label for="client_secret">Client secret</label>
+<input id="client_secret" name="client_secret" type="password" autocomplete="off">
+<p>{% if secret_set %}A client secret is saved. Leave this empty to keep it, unless you change the provider, tenant or client ID.{% else %}No client secret is saved.{% endif %}</p>
+<p>Changing the provider, tenant or client ID signs every administrator out, including you. Each signs in again with the new client. If the new client does not work, someone with access to the Sync host can run <code>parishkit-sync recover setup-token</code>.</p>
+<button type="submit">Save identity provider</button>
+</form>
+</section>
+
+<section aria-labelledby="administrators-heading">
+<h2 id="administrators-heading">Administrators</h2>
+<p>Only these addresses can sign in.</p>
+{% if errors.administrators %}<div role="alert"><ul>{% for error in errors.administrators %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+<table>
+<thead><tr><th scope="col">Address</th><th scope="col">Account</th><th scope="col">Actions</th></tr></thead>
+<tbody>
+{% for entry in entries %}
+<tr>
+<td>{{ entry.address }}{% if entry.pk == me %} (you){% endif %}</td>
+<td>{% if entry.bound %}Linked at first sign-in{% else %}Links at next sign-in{% endif %}</td>
+<td>
+{% if entry.bound %}<form method="post" action="{% url 'sync:settings-reset' entry.pk %}">{% csrf_token %}<button type="submit">Unlink account</button></form>{% endif %}
+{% if entries|length > 1 %}<form method="post" action="{% url 'sync:settings-remove' entry.pk %}">{% csrf_token %}<button type="submit">Remove</button></form>{% endif %}
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+<p>Unlink an address when its account was re-created: it links to the account that signs in next.</p>
+<form method="post" action="{% url 'sync:settings-add' %}">
+{% csrf_token %}
+<label for="address">Add an administrator's email address</label>
+<input id="address" name="address" type="email" value="{{ form.address }}" autocomplete="off">
+<button type="submit">Add</button>
+</form>
+</section>
+
+<section aria-labelledby="timezone-heading">
+<h2 id="timezone-heading">Parish timezone</h2>
+{% if errors.timezone %}<div role="alert"><ul>{% for error in errors.timezone %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post" action="{% url 'sync:settings-timezone' %}">
+{% csrf_token %}
+<label for="timezone">Timezone</label>
+<select id="timezone" name="timezone">
+{% for label, zones in zone_groups %}<optgroup label="{{ label }}">{% for value, text in zones %}<option value="{{ value }}"{% if value == form.timezone %} selected{% endif %}>{{ text }}</option>{% endfor %}</optgroup>{% endfor %}
+</select>
+<button type="submit">Save timezone</button>
+</form>
+</section>
+{% endblock %}
