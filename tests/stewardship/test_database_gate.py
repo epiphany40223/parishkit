@@ -148,11 +148,12 @@ def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
         for step in workflow["jobs"]["validate"]["steps"]
         if "pytest" in step.get("run", "")
     ]
-    replacement = [step for step in steps if "if" in step]
+    replacement = [step for step in steps if "postgresql" in step.get("if", "")]
     assert [step["if"] for step in replacement] == [
-        "${{ steps.paths.outputs.postgresql == 'false' }}"
+        "${{ steps.paths.outputs.postgresql == 'false' && "
+        "steps.paths.outputs.stewardship != 'false' }}"
     ]
-    commands = [shlex.split(step["run"]) for step in steps if "if" not in step]
+    commands = [shlex.split(step["run"]) for step in steps if step not in replacement]
     assert len(commands) == 1
     command = commands[0]
     assert command[:3] == ["python", "-m", "pytest"]

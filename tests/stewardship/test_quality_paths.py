@@ -146,6 +146,8 @@ def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
         **{group: f"${{{{ steps.paths.outputs.{group} }}}}" for group in paths.GROUPS},
         # The database test selection (#858) narrows, never skips, a group.
         "database_selection": "${{ steps.select.outputs.database_selection }}",
+        # tools/ci/affected.py's switch for the sync-tests job (#2207).
+        "sync": "${{ steps.paths.outputs.sync }}",
     }
     assert set(HEAVY.values()) == set(paths.GROUPS)
     for name, group in HEAVY.items():
@@ -204,9 +206,13 @@ def test_skipped_shards_are_replaced_by_the_non_database_suite():
     assert checkout["with"]["fetch-depth"] == 2
     classify = steps[names.index("Classify changed paths")]
     assert classify["id"] == "paths"
-    assert "parishkit.stewardship.quality_paths" in classify["run"]
+    # tools/ci/affected.py wraps this module per product (#2207).
+    assert "tools/ci/affected.py" in classify["run"]
     complete = steps[names.index("Complete non-database suite")]
-    assert complete["if"] == "${{ steps.paths.outputs.postgresql == 'false' }}"
+    assert complete["if"] == (
+        "${{ steps.paths.outputs.postgresql == 'false' && "
+        "steps.paths.outputs.stewardship != 'false' }}"
+    )
     assert complete["run"].startswith("python -m pytest tests ")
     assert "--ds=parishkit.stewardship.settings.test" in complete["run"]
     assert names.index("Classify changed paths") < names.index(
@@ -262,6 +268,7 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         ([".github/ISSUE_TEMPLATE/bug.md"], ALL),
         (["docs/a.md", ".github/workflows/ci.yml"], ALL),
         (["tools/ci-pip-install.sh"], ALL),
+        (["tools/ci/affected.py"], ALL),
         (["deploy/stewardship/Dockerfile"], ALL),
         (["deploy/stewardship/compose.yaml"], ALL),
         (["src/parishkit/stewardship/settings/base.py"], ALL),
