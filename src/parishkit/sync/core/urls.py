@@ -3,6 +3,7 @@
 from django.urls import path
 
 from parishkit.sync.accounts import views as accounts
+from parishkit.sync.setup import views as setup
 
 from . import views
 
@@ -17,6 +18,8 @@ urlpatterns = [
     # Answers for the in-place helper (sync.js), never pages.
     path("session/csrf-token", views.csrf_token, name="csrf-token"),
     path("session/state", views.state, name="state"),
+    path("setup/", setup.enter, name="setup"),
+    path("setup/<slug:name>/", setup.step, name="setup-step"),
     path("", views.placeholder("dashboard", "Dashboard"), name="dashboard"),
     *(
         path(f"{name}/", views.placeholder(name, title), name=name)

@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "parishkit.sync.audit",
     # The plaintext stub for secrets; #2213 replaces this app (see its docs).
     "parishkit.sync.secrets",
+    "parishkit.sync.setup",
 ]
 
 MIDDLEWARE = [

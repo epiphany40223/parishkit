@@ -1,0 +1,15 @@
+{% extends "sync/base.html" %}
+{% block content %}
+{% if finished %}
+<p>Setup has already finished; settings are changed on the Settings page. If nobody can sign in, someone with access to the Sync host can run <code>parishkit-sync recover setup-token</code> for a new setup token.</p>
+{% else %}
+<p>Enter the one-time setup token that the installer printed on the host.</p>
+{% endif %}
+{% if refused %}<p role="alert">That setup token is not valid, or it has already been used. Ask for a new one on the host with <code>parishkit-sync {% if finished %}recover setup-token{% else %}setup{% endif %}</code>.</p>{% endif %}
+<form method="post">
+{% csrf_token %}
+<label for="token">Setup token</label>
+<input id="token" name="token" autocomplete="off" required>
+<button type="submit">Continue</button>
+</form>
+{% endblock %}

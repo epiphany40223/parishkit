@@ -1,0 +1,51 @@
+{% extends "sync/base.html" %}
+{% block content %}
+<p>Step {{ number }} of {{ count }}</p>
+{% if errors %}<div role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post">
+{% csrf_token %}
+{% if step == "provider" %}
+<p>Administrators sign in with the parish's Google Workspace or Microsoft 365 accounts. Register a web app with the provider, then copy its details here.</p>
+<fieldset>
+<legend>Provider</legend>
+<label><input type="radio" name="kind" value="{{ google }}"{% if provider.kind == google %} checked{% endif %}> Google</label>
+<label><input type="radio" name="kind" value="{{ entra }}"{% if provider.kind == entra %} checked{% endif %}> Microsoft</label>
+</fieldset>
+<p>Register this redirect URI with the provider: for Google, <code>{{ redirect_uris.google }}</code>; for Microsoft, <code>{{ redirect_uris.entra }}</code>. A Microsoft app must be <strong>single tenant</strong> (accounts in this organizational directory only).</p>
+<label for="client_id">Client ID</label>
+<input id="client_id" name="client_id" value="{{ provider.client_id|default:'' }}" autocomplete="off">
+<label for="tenant_id">Directory (tenant) ID, Microsoft only</label>
+<input id="tenant_id" name="tenant_id" value="{{ provider.tenant_id|default:'' }}" autocomplete="off">
+<label for="client_secret">Client secret</label>
+<input id="client_secret" name="client_secret" type="password" autocomplete="off">
+<p>{% if secret_set %}A client secret is saved. Leave this empty to keep it, unless you change the provider, tenant or client ID.{% else %}No client secret is saved yet.{% endif %}</p>
+{% elif step == "administrator" %}
+<p>Only addresses on the administrator list can sign in. Enter the address of the first administrator; more can be added later in Settings.</p>
+{% if entries %}<p>Already on the list:</p><ul>{% for entry in entries %}<li>{{ entry.address }}</li>{% endfor %}</ul>{% endif %}
+<label for="address">Administrator's email address</label>
+<input id="address" name="address" type="email" autocomplete="off">
+{% elif step == "escrow" %}
+{% if keys %}
+<p>Sync encrypts stored credentials with these keys. Copy each one into a safe place outside Sync, such as the parish's password manager. A backup of Sync's data cannot be read without them.</p>
+<ul>{% for key_id, key in keys %}<li>{{ key_id }}: <code>{{ key }}</code></li>{% endfor %}</ul>
+<label><input type="checkbox" name="stored" value="yes"> I have stored every key somewhere safe outside Sync</label>
+{% else %}
+<p>Key escrow is not available yet: this version of Sync does not have the encrypted credential store. Continue to the next step.</p>
+{% endif %}
+{% elif step == "timezone" %}
+<p>Schedules and times are shown in the parish's timezone.</p>
+<label for="timezone">Timezone</label>
+<input id="timezone" name="timezone" list="timezones" value="{{ timezone }}" autocomplete="off">
+<datalist id="timezones">{% for name in timezones %}<option value="{{ name }}">{% endfor %}</datalist>
+{% elif step == "finish" %}
+<p>Check these settings, then finish. The setup token stops working, and you sign in with the provider.</p>
+<ul>
+<li>Provider: {% if provider.kind == entra %}Microsoft{% else %}Google{% endif %} (client ID {{ provider.client_id }})</li>
+{% if count > 2 %}<li>Administrators: {% for entry in entries %}{{ entry.address }}{% if not forloop.last %}, {% endif %}{% endfor %}</li>
+<li>Timezone: {{ timezone }}</li>{% endif %}
+</ul>
+{% endif %}
+{% if back %}<a href="{{ back }}">Back</a>{% endif %}
+<button type="submit">{% if step == "finish" %}Finish setup{% else %}Next{% endif %}</button>
+</form>
+{% endblock %}
