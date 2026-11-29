@@ -4,6 +4,7 @@
 
 This file is Impeccable's product record for ParishKit Sync's admin portal.
 It points into the specifications instead of repeating them; the
+[ParishKit UI conventions](../../ui-conventions/spec.md), the
 [Sync UI spec](spec.md) and the [Sync spec](../spec.md) are authoritative.
 
 ## Platform
@@ -72,7 +73,8 @@ are never shown back.
   type, with no parish-themed or novelty styling. Its craft bar is GitHub's
   settings pages, Linear, the Stripe Dashboard and the Google Workspace
   Admin console (Administrator decision, 2026-11-29).
-- Light and dark schemes, following the device unless the person picks one.
+- Light and dark schemes, following the device unless the person picks one;
+  the choice is saved to their account.
 
 ## Evidence on Hand
 
@@ -90,4 +92,5 @@ synthetic names and data at real-world sizes.
 ## Accessibility & Inclusion
 
 WCAG 2.2 AA, keyboard operable, visible labels, and target sizes that hold
-at 320 px.
+at 320 px; see the
+[accessibility rules](../../ui-conventions/spec.md#accessibility).

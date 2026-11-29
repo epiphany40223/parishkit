@@ -1,8 +1,9 @@
 # ParishKit Sync — Core
 
 The Django application that hosts sign-in, administration, settings and the
-scheduler. Overview and goals: [Sync spec](../spec.md). General UX rules:
-[Stewardship UX conventions](../../stewardship/ui-conventions/spec.md).
+scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
+[ParishKit UI conventions](../../ui-conventions/spec.md). Sync's UI:
+[Sync UI spec](../ui/spec.md).
 
 ## Process model
 

@@ -15,15 +15,23 @@ one place and is linked rather than duplicated. Each specification file is named
   Its cross-linked subsystem specs cover architecture, data/reconciliation,
   both portals, background work, reports, deployment, and operations.
   Its [UX conventions](stewardship/ui-conventions/spec.md) are the home of
-  the general, portal-wide UX rules and take precedence over the other
-  specs for them.
+  Stewardship's general, portal-wide UX rules and take precedence over the
+  other Stewardship specs for them, until the revamp in
+  [#2420](https://github.com/epiphany40223/parishkit/issues/2420).
+
+- **[ui-conventions/spec.md](ui-conventions/spec.md)** — ParishKit UI
+  conventions: the general UI rules (each with an ID such as `UI-R-010`),
+  the shared visual foundation and the product layer contract for Sync and
+  every new ParishKit web product. Not for Stewardship until
+  [#2420](https://github.com/epiphany40223/parishkit/issues/2420).
 
 - **[sync/spec.md](sync/spec.md)** — ParishKit Sync, the small web portal
   that runs the periodic integrations (ParishSoft to Google Groups and
   Constant Contact, ministry rosters, calendar reservation checks) as
   modules and replaces the per-tool commands below as each module reaches
   parity. Its subsystem specs cover the core app, credentials, jobs,
-  modules and configuration, providers, logging and deployment.
+  modules and configuration, providers, logging and deployment, and its
+  [UI spec](sync/ui/spec.md) covers Sync's look, shell and components.
 
 The related ParishSoft API comparison lives one level up in the docs root:
 **[../parishsoft-api-analysis.md](../parishsoft-api-analysis.md)** (v1 vs. v2,

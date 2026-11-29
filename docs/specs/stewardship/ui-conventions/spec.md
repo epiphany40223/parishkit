@@ -1,5 +1,11 @@
 # Stewardship UX conventions
 
+This specification governs Stewardship only: the ParishKit-wide UI
+conventions for Sync and every new product are in
+[ParishKit UI conventions](../../ui-conventions/spec.md), and the two
+converge in the Stewardship revamp
+([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
+
 This specification is the home and the index of the general, portal-wide user
 experience conventions of the Admin portal and the Family portal: the rules
 that apply to every page, table, form and download rather than to one feature.

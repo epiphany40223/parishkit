@@ -26,9 +26,10 @@ Module specs: [ParishSoft download](parishsoft-download/spec.md),
 [ministry rosters](ministry-rosters/spec.md) and
 [calendar reservations](calendar-reservations/spec.md).
 
-General UX rules come from the
-[Stewardship UX conventions](../stewardship/ui-conventions/spec.md), which
-Sync follows by link. Sync-specific UX lives in the subsystem specs.
+General UI rules come from the
+[ParishKit UI conventions](../ui-conventions/spec.md), which Sync follows
+by rule ID. Sync's own look, shell and components are in the
+[Sync UI spec](ui/spec.md); page-specific UX lives in the subsystem specs.
 
 Tracking: epic [#2205](https://github.com/epiphany40223/parishkit/issues/2205)
 and its sub-issues.
