@@ -1,0 +1,207 @@
+/*
+ * First-run setup wizard (#2436). Reached by the one-time setup link, so it
+ * has no sidebar: a minimal header, the stepper (step bar, step list) and
+ * one step's form with the stepper button row. Token-only; every class is
+ * prefixed "wizard-" or "stepbar-".
+ */
+
+/* ---- Minimal header (no sidebar before setup is finished) -------------- */
+
+.wizard-top {
+  display: flex; align-items: center; gap: var(--s3);
+  min-height: 3.25rem;
+  padding: var(--s2) var(--s6);
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+.wizard-top .brand-mark { width: 2rem; height: 2rem; font-size: var(--text-sm); }
+.wizard-product { font-weight: 600; font-size: var(--text-md); }
+/* A thin divider between the product name and "Setup". */
+.wizard-sep { width: 1px; height: 1.25rem; background: var(--border); }
+.wizard-context { font-size: var(--text-md); color: var(--text-muted); }
+
+.wizard-main { max-width: 64rem; margin: 0 auto; padding: var(--s6) var(--s6) var(--s12); }
+
+/* ---- Stepper: the step bar ------------------------------------------------ */
+
+.wizard-stepper-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
+.wizard-stepper-head .data-line { margin: var(--s1) 0 0; font-size: var(--text-md); color: var(--text-muted); }
+
+/* Each segment is a 44 px tap target drawing a slim bar. */
+.stepbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s1); list-style: none; margin: 0 0 var(--s3); padding: 0; }
+.stepbar li { position: relative; }
+.stepbar-seg { display: flex; align-items: center; height: 2.75rem; border-radius: var(--radius-sm); }
+.stepbar-bar { display: block; width: 100%; height: 4px; border-radius: 999px; background: var(--border); }
+.stepbar-seg.is-done .stepbar-bar { background: var(--accent); }
+/* Current: the accent bar, taller and ringed, so it differs from Done by shape too. */
+.stepbar-seg[aria-current="step"] .stepbar-bar { height: 6px; background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.stepbar-seg[aria-disabled="true"] { cursor: not-allowed; }
+
+/* The tooltip repeats the step's name (and, when locked, why); it floats, so it moves nothing. */
+.stepbar-tip {
+  position: absolute; top: calc(100% - var(--s1)); z-index: 5;
+  left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 14rem;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius-sm);
+  background: var(--text); color: var(--surface);
+  font-size: var(--text-xs); font-weight: 500;
+  display: none;
+}
+/* Anchored by thirds so a tip never runs off the screen: the first two
+   segments' tips start at their left edge, the last two end at their right. */
+.stepbar li:nth-child(-n+2) .stepbar-tip { left: 0; transform: none; }
+.stepbar li:nth-last-child(-n+2) .stepbar-tip { left: auto; right: 0; transform: none; }
+/* The tip shows while the segment's item is hovered, so the pointer can
+   move onto the tip without it vanishing, or while the segment has focus.
+   Escape hides it until the pointer or focus leaves (WCAG 1.4.13). */
+.stepbar li:hover .stepbar-tip, .stepbar-seg:focus-visible + .stepbar-tip { display: block; }
+.stepbar li.tip-dismissed .stepbar-tip { display: none; }
+
+/* ---- Stepper: the step list (open on wide screens, a disclosure on narrow) */
+
+.wizard-layout { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: var(--s8); margin-top: var(--s5); }
+.wizard-steps-narrow { display: none; }
+
+.wizard-steplist { list-style: none; margin: 0; padding: 0; counter-reset: none; }
+.wizard-steplist a {
+  display: flex; align-items: flex-start; gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius);
+  color: var(--text); text-decoration: none;
+  font-size: var(--text-md);
+}
+.wizard-steplist a:hover { background: var(--surface-hover); }
+.wizard-steplist a[aria-current="step"] { background: var(--accent-soft); }
+.wizard-steplist a[aria-current="step"] .wizard-step-name { color: var(--accent-text); font-weight: 600; }
+.wizard-steplist a[aria-disabled="true"] { color: var(--text-subtle); cursor: not-allowed; }
+.wizard-steplist a[aria-disabled="true"]:hover { background: none; }
+.wizard-steplist .icon { margin-top: .15rem; }
+.wizard-steplist .is-done .icon { color: var(--success); }
+.wizard-steplist a[aria-current="step"] .icon { color: var(--accent-text); }
+.wizard-step-name { display: block; }
+.wizard-step-state { display: block; font-size: var(--text-xs); color: var(--text-muted); }
+
+.wizard-steps-narrow { margin-bottom: var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.wizard-steps-narrow summary {
+  display: flex; align-items: center; gap: var(--s2);
+  min-height: 2.75rem; padding: 0 var(--s4);
+  font-size: var(--text-md); font-weight: 600; cursor: pointer;
+}
+.wizard-steps-narrow summary .muted { font-weight: 400; }
+.wizard-steps-narrow[open] summary { border-bottom: 1px solid var(--border); }
+.wizard-steps-narrow .wizard-steplist { padding: var(--s2); }
+
+/* Below 64rem the list collapses; the page draws both and CSS shows one. */
+@media (width < 64rem) {
+  .wizard-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .wizard-steps-wide { display: none; }
+  .wizard-steps-narrow { display: block; }
+}
+
+/* ---- Step content ------------------------------------------------------ */
+
+.wizard-content h2 { margin-bottom: var(--s3); font-size: var(--text-lg); }
+.wizard-intro { margin-bottom: var(--s5); color: var(--text-muted); }
+
+/* A secret or a copyable value: the input and its button on one line. */
+.wizard-inline { display: flex; gap: var(--s2); }
+.wizard-inline .input { flex: 1; min-width: 0; }
+.wizard-inline .btn { flex: none; min-width: 5.5rem; }
+
+/* The two-way provider choice: a full-size segmented control. */
+.wizard-provider .segmented label { min-height: var(--control-h-sm); padding: 0 var(--s4); font-size: var(--text-md); }
+
+/* Where the master key lives: a quiet box of facts and the host command. */
+.wizard-keybox { margin-bottom: var(--s5); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); }
+.wizard-keybox .facts { margin-bottom: var(--s4); }
+.wizard-keybox .facts dd { overflow-wrap: anywhere; }
+.wizard-command { display: flex; gap: var(--s2); align-items: center; }
+.wizard-command code {
+  flex: 1; min-width: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+/* Review: one summary list, each step's values with a Change link. */
+.wizard-review { margin: 0 0 var(--s5); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.wizard-review-group { display: grid; grid-template-columns: 12rem minmax(0, 1fr) auto; gap: var(--s1) var(--s4); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); font-size: var(--text-md); }
+.wizard-review-group:last-child { border-bottom: 0; }
+.wizard-review dt { font-weight: 600; }
+.wizard-review dd { margin: 0; overflow-wrap: anywhere; }
+.wizard-review dd p { margin: 0; }
+.wizard-review .wizard-review-change { grid-column: 3; grid-row: 1; }
+/* Unavailable while Finish setup is saving: the steplist's unavailable look. */
+.wizard-review-change[aria-disabled="true"] { color: var(--text-subtle); cursor: not-allowed; }
+.wizard-review .badge { vertical-align: 1px; }
+
+/* ---- Stepper button row: Back left, action centred, primary right ------- */
+
+.wizard-actions {
+  display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  align-items: center; gap: var(--s3);
+  margin-top: var(--s6); padding-top: var(--s4);
+  border-top: 1px solid var(--border);
+}
+.wizard-slot-back { justify-self: start; }
+.wizard-slot-mid { justify-self: center; }
+.wizard-slot-next { justify-self: end; }
+/* Both labels share one grid cell, so the button is as wide as the longer
+   one and switching labels moves nothing. */
+.wizard-next { display: inline-grid; place-items: center; }
+.wizard-next > span { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: var(--s2); }
+.wizard-next > [data-inactive] { visibility: hidden; }
+.wizard-main [hidden] { display: none !important; } /* hidden beats each class's display */
+/* The status line sits under the primary: a shrink-wrapped box at the
+   right edge, its words starting beside the icon. */
+.wizard-status { width: fit-content; max-width: min(28rem, 100%); margin-inline-start: auto; }
+.wizard-status .icon { flex: none; }
+.wizard-status.is-error { color: var(--danger); }
+.wizard-status.is-ok { color: var(--success); }
+
+@media (width < 48rem) {
+  /* Back and the primary share the first line; a long primary label wraps
+     inside its own button; the middle action takes its own line. */
+  .wizard-actions { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "back next" "mid mid"; }
+  .wizard-slot-back { grid-area: back; }
+  .wizard-slot-next { grid-area: next; max-width: 100%; }
+  .wizard-slot-mid { grid-area: mid; }
+  .wizard-slot-mid:empty { display: none; }
+  .wizard-next { white-space: normal; text-align: center; padding-block: var(--s1); max-width: 100%; }
+  .wizard-review-group { grid-template-columns: minmax(0, 1fr) auto; }
+  .wizard-review dd { grid-column: 1 / -1; }
+  .wizard-review .wizard-review-change { grid-column: 2; }
+}
+
+@media (width < 40rem) {
+  .wizard-top { padding-inline: var(--s4); }
+  .wizard-main { padding: var(--s5) var(--s4) var(--s10); }
+  .wizard-command { flex-direction: column; align-items: stretch; }
+}
+
+/* ---- Finished, and pages outside the steps ----------------------------- */
+
+.wizard-done { max-width: 34rem; margin: var(--s8) auto; padding: var(--s8) var(--s6); text-align: center; }
+.wizard-done > .icon { width: 2.5rem; height: 2.5rem; color: var(--success); }
+.wizard-done h1, .wizard-done h2 { margin: var(--s3) 0 var(--s2); font-size: var(--text-xl); }
+.wizard-done p { margin-inline: auto; color: var(--text-muted); }
+.wizard-done .btn { margin-top: var(--s4); }
+.wizard-done.is-ended > .icon { color: var(--text-muted); }
+
+/* Prototype only: a dialog drawn in the page flow to show its open state. */
+.wizard-dialog-demo { position: static; display: block; margin: 0; box-shadow: none; }
+/* Prototype only: show the collapsed step list at every width. */
+.wizard-steps-narrow.wizard-steps-demo { display: block; }
+/* A locked segment that was clicked shows its tooltip (the reason). */
+.stepbar-seg.is-tip + .stepbar-tip { display: block; }
+/* The error summary's list sits close under its title. */
+.wizard-main .error-summary ul { margin: var(--s1) 0 0; padding-inline-start: 1.1rem; }
+/* UI-R-015: a cleared mark's summary entry, and an emptied summary, keep their
+   space so the fields below don't move under the pointer (UI-R-011). */
+.wizard-main .error-summary.is-cleared, .wizard-main .error-summary li.is-cleared { visibility: hidden; }
+/* UI-R-013: a choice locked while its step saves keeps its label's look but
+   says it is unavailable under the pointer; text fields use the family
+   layer's unavailable look. */
+.wizard-main label:has(> input[aria-disabled="true"]) { cursor: not-allowed; }

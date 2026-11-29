@@ -46,7 +46,15 @@
   --danger-hover: light-dark(#931a1a, #fa9a9a);
   --danger-on: light-dark(#ffffff, #1a0b0b);
 
-  --shadow-pop: 0 1px 2px rgb(16 24 40 / 6%), 0 8px 24px rgb(16 24 40 / 14%);
+  /* Floating layers (dialogs, menus, the drawer): the colours follow the
+     scheme like every other token, so a dark device, a pinned Dark choice
+     and a .scheme-dark demo all get the deeper dark shadow. */
+  --shadow-pop: 0 1px 2px light-dark(rgb(16 24 40 / 6%), rgb(0 0 0 / 40%)),
+    0 8px 24px light-dark(rgb(16 24 40 / 14%), rgb(0 0 0 / 50%));
+  /* The scrim behind a floating layer (a dialog's backdrop, the open
+     drawer): it must dim the page in both schemes, so the dark value is
+     near-black rather than the dark surface. */
+  --scrim: light-dark(rgb(15 18 24 / 45%), rgb(0 0 0 / 60%));
 
   /* Type: the platform's UI face, a fixed rem scale (ratio about 1.15). */
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
@@ -81,10 +89,7 @@
 }
 
 :root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --shadow-pop: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px rgb(0 0 0 / 50%);
-}
+:root[data-theme="dark"] { color-scheme: dark; }
 
 /* ---- Base -------------------------------------------------------------- */
 
@@ -203,9 +208,14 @@ html.js .js-required { display: revert; }
   cursor: not-allowed;
 }
 .btn-icon:disabled, .btn-icon[aria-disabled="true"] { background: transparent; border-color: transparent; }
-/* A button whose request is in flight keeps its look and shows the spinner. */
-.btn[aria-busy="true"] { cursor: progress; }
+/* A button whose request is in flight keeps its look and shows the spinner,
+   even while it is also aria-disabled against a second request: these come
+   after the unavailable rule so they win over its greyed look. */
+.btn[aria-busy="true"] { background: var(--surface); border-color: var(--border-control); color: var(--text); cursor: progress; }
 .btn-primary[aria-busy="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-on); }
+.btn-danger[aria-busy="true"] { background: var(--danger); border-color: var(--danger); color: var(--danger-on); }
+.btn-quiet[aria-busy="true"] { background: transparent; border-color: transparent; color: var(--accent-text); }
+.btn-icon[aria-busy="true"] { background: transparent; border-color: transparent; color: var(--text-muted); }
 
 /* ---- Forms ------------------------------------------------------------- */
 
@@ -233,7 +243,10 @@ html.js .js-required { display: revert; }
 .input:hover, .select:hover, .textarea:hover { border-color: var(--text-muted); }
 .input:focus-visible, .select:focus-visible, .textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
 .input[aria-invalid="true"], .select[aria-invalid="true"], .textarea[aria-invalid="true"] { border-color: var(--danger); }
-.input:disabled, .select:disabled, .textarea:disabled { background: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+/* Unavailable fields look the same for disabled and aria-disabled (which
+   stays focusable, UI-R-013); background-color keeps the select's arrow. */
+.input:disabled, .select:disabled, .textarea:disabled,
+.input[aria-disabled="true"], .select[aria-disabled="true"], .textarea[aria-disabled="true"] { background-color: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
 .input-sm { min-height: var(--control-h-sm); padding-block: var(--s1); }
 .input-mono { font-family: var(--font-mono); }
 .select { appearance: none; padding-inline-end: var(--s8); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 1rem) 55%, calc(100% - .7rem) 55%; background-size: .3rem .3rem; background-repeat: no-repeat; }
@@ -265,7 +278,7 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
   cursor: pointer;
 }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
-.segmented label:has(input:checked), .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(16 24 40 / 10%); }
+.segmented label:has(input:checked), .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--text); }
 .segmented label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 .segmented .count { color: var(--text-subtle); font-variant-numeric: tabular-nums; }
 
@@ -297,6 +310,9 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
   line-height: 1.5;
 }
 .badge .icon { width: .8rem; height: .8rem; stroke-width: 2.25; }
+/* A badge's spinner matches its icons, so a badge that changes from
+   Running to Cancelled or Succeeded keeps its height (UI-R-011). */
+.badge .spinner { width: .8rem; height: .8rem; }
 .badge-success { background: var(--success-soft); border-color: var(--success-border); color: var(--success); }
 .badge-warning { background: var(--warning-soft); border-color: var(--warning-border); color: var(--warning); }
 .badge-danger { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
@@ -312,9 +328,10 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
   border-radius: var(--radius-lg);
   background: var(--surface-subtle);
   font-size: var(--text-md);
+  flex-wrap: wrap;
 }
 .notice > .icon { margin-top: .15rem; }
-.notice-body { flex: 1; min-width: 0; }
+.notice-body { flex: 1 1 14rem; min-width: 0; }
 .notice-title { margin: 0 0 var(--s1); font-weight: 600; }
 .notice-body p { margin: 0; }
 .notice-action { margin-inline-start: auto; align-self: center; white-space: nowrap; }
@@ -347,7 +364,7 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
 .toolbar .search { flex: 1 1 16rem; max-width: 22rem; }
 .toolbar .spacer { flex: 1; }
 
-.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.table-wrap { position: relative; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .table-wrap:focus-visible { outline-offset: 2px; }
 .table { width: 100%; border-collapse: collapse; font-size: var(--text-md); }
 .table th, .table td { padding: var(--s2) var(--s4); text-align: start; vertical-align: top; border-bottom: 1px solid var(--border); }
@@ -360,6 +377,8 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
 .table tbody tr:last-child td { border-bottom: 0; }
 .table tbody tr:hover td { background: var(--surface-hover); }
 .table td { padding-block: .6rem; }
+/* Numbers align right; stated after the cell rule above so it wins. */
+.table th.num, .table td.num { text-align: end; }
 .table .primary-cell { font-weight: 500; color: var(--text); }
 .table .cell-sub { display: block; font-size: var(--text-sm); color: var(--text-muted); }
 .table .cell-error { display: flex; gap: var(--s1); align-items: flex-start; font-size: var(--text-sm); color: var(--danger); }
@@ -387,7 +406,7 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
   background: var(--surface); color: var(--text);
   box-shadow: var(--shadow-pop);
 }
-.dialog::backdrop { background: rgb(15 18 24 / 45%); }
+.dialog::backdrop { background: var(--scrim); }
 .dialog-header { padding: var(--s5) var(--s5) 0; }
 .dialog-body { padding: var(--s3) var(--s5); font-size: var(--text-md); overflow-y: auto; }
 .dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); padding: var(--s3) var(--s5) var(--s5); }

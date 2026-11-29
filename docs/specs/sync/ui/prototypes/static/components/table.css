@@ -1,0 +1,149 @@
+/*
+ * Collection table (#2436): the module page's rules table, its bulk bar,
+ * pager and delete dialog. Builds on .toolbar, .table, .table-wrap and
+ * .table-footer in parishkit.css; tokens only.
+ */
+
+/* Header: Run now with its reserved status line under it. The block has a
+   fixed width that fits the longest status ("Queued as run 1483. It starts
+   within a minute.", about 17.2rem; Linux fonts run wider), so a message
+   appearing never re-wraps the header and moves the page (UI-R-011). */
+.rules-run { display: grid; justify-items: end; width: min(100%, 20rem); }
+.rules-run .status-line { margin-top: var(--s1); }
+.rules-ok { display: inline-flex; align-items: center; gap: .2rem; color: var(--success); }
+.rules-notice { flex-wrap: wrap; margin-bottom: var(--s5); }
+.rules-notice .notice-body { flex: 1 1 12rem; }
+
+/* Bulk bar: always drawn, so ticking a row never moves anything. The
+   count keeps a reserved width so its changing text cannot push Select
+   all. */
+.rules-bulk {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2);
+  padding: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-subtle);
+}
+/* Wide enough, padding included, for its longest text ("102 selected, all
+   shown", about 159 px of 178), so Select all never moves when the count
+   changes (UI-R-011). */
+.rules-bulk-count { min-width: 22ch; padding-inline: var(--s2); font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* One reserved line: the unavailable reason, then the result of the last
+   action (with Undo); either may be empty without the line collapsing.
+   No 70ch cap: the line spans the table, so both fit on one row wherever
+   the table is wide enough (rows reserved below, at the end). */
+.rules-line { flex-wrap: wrap; max-width: none; margin: var(--s1) 0 var(--s2); }
+/* Only the reason collapses when empty: the result span is a polite live
+   region and stays rendered, or the first message may go unannounced. */
+.rules-line > [data-bulk-reason]:empty { display: none; }
+.rules-line-status { flex: 1 1 auto; }
+.rules-line-status .icon { margin-inline-end: var(--s1); }
+.rules-line-status .btn { margin-inline-start: var(--s2); vertical-align: middle; }
+.rules-line .btn { min-height: 1.5rem; }
+.rules-ok-icon { color: var(--success); }
+
+/* Visually hidden text in cells is absolutely positioned; without a
+   positioned scroll region it escapes the region's clipping and widens
+   the page on narrow screens. */
+.table-wrap:has(> .rules-table) { position: relative; }
+
+/* The table: dense rows, a fixed selection column, readable sources. */
+.rules-table td, .rules-table th { padding-inline: var(--s3); }
+.rules-table td, .rules-table tbody th { padding-block: .45rem; }
+.rules-table .rules-select { position: relative; width: 2.75rem; min-width: 2.75rem; padding-inline-end: 0; }
+/* UI-A-004: the 16 px checkbox's label fills its whole cell (2.75rem wide,
+   as tall as the row), so the hit area is at least 24 x 24 px at every
+   width. Taking the cell's own padding keeps the box exactly where it was,
+   and being out of flow it cannot make a row taller. An invisible strut
+   the checkbox's size keeps the cell (and so the header row) as tall as
+   it was with the checkbox in flow. */
+.rules-table .rules-hit { position: absolute; inset: 0; padding: inherit; cursor: pointer; }
+.rules-table .rules-select:has(> .rules-hit)::before { content: ""; display: inline-block; width: 1rem; height: 1rem; margin-top: .2rem; }
+.rules-table .rules-select input { width: 1rem; height: 1rem; margin: .2rem 0 0; accent-color: var(--accent); }
+.rules-table tbody th { font-weight: 400; text-align: start; }
+.rules-group a { white-space: nowrap; font-weight: 500; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.rules-group a:hover { color: var(--accent-text); text-decoration: underline; }
+.rules-sources { min-width: 14rem; max-width: 26rem; }
+.rules-sources .cell-error { margin-top: var(--s1); }
+.rules-changed { white-space: nowrap; }
+.rules-status { white-space: nowrap; }
+.rules-table tbody tr:last-child > th { border-bottom: 0; }
+/* parishkit.css's .table cell rule outranks .num; restate end alignment. */
+.rules-table td.num, .rules-table th.num { text-align: end; }
+/* The group cell is a row header (th), so it needs the hover tint too. */
+.rules-table tbody tr:hover > th { background: var(--surface-hover); }
+/* A ticked row takes the selection tint, without needing grid roles. */
+.rules-table tbody tr:has(.rules-check:checked) > * { background: var(--accent-soft); }
+
+/* Empty and filtered-empty rows: why, then the next step. */
+.rules-empty-text { display: block; margin-bottom: var(--s3); }
+/* The message stays in the visible part of a table wider than its
+   region (narrow screens), instead of centring off-screen. */
+.rules-empty-inner { position: sticky; inset-inline-start: var(--s3); width: min(100%, calc(100vw - 2 * var(--s4) - 2px - 2 * var(--s3))); }
+
+/* Skeleton widths for loading rows. */
+.rules-skeleton .skeleton { max-width: 100%; }
+.sk-w30 { width: 2rem; margin-inline-start: auto; }
+.sk-w40 { width: 5rem; }
+.sk-w60 { width: 7rem; }
+.sk-w70 { width: 11rem; }
+.sk-w80 { width: 14rem; }
+.rules-select .skeleton { width: 1rem; height: 1rem; }
+
+/* Pager: count left, page size and Previous/Next right. */
+.rules-showing { margin: 0; }
+.rules-pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.rules-size { display: inline-flex; align-items: center; gap: var(--s2); }
+.rules-size .select { width: auto; }
+
+/* Delete dialog: a short list when several rules go at once. */
+.rules-dialog .dialog-header h2, .rules-dialog-title { font-size: var(--text-lg); }
+.rules-dialog-list { max-height: 10rem; margin: 0 0 var(--s2); padding-inline-start: var(--s5); overflow-y: auto; }
+/* One reserved line: progress ("Deleting the rule…", UI-R-023) or a
+   refusal, never both, stacked in one cell so neither moves the buttons
+   (UI-R-011). The status takes the error line's height. */
+.rules-dialog-line { display: grid; margin-top: var(--s2); }
+.rules-dialog-line > * { grid-area: 1 / 1; margin: 0; }
+.rules-dialog-line > .status-line { min-height: 1.25rem; }
+/* Prototype only: a static copy of the dialog, shown in the page flow. */
+.rules-dialog-static { width: auto; max-width: 32rem; }
+
+/* Narrow screens: the table keeps its columns and scrolls inside its own
+   region; the selection and group columns stay pinned so every row says
+   which group it is while the rest scrolls past. */
+@media (width < 40rem) {
+  .rules-table .rules-select,
+  .rules-table .rules-group { position: sticky; z-index: 1; background: var(--surface); }
+  .rules-table .rules-select { inset-inline-start: 0; }
+  .rules-table .rules-group { inset-inline-start: 2.75rem; white-space: normal; min-width: 8.5rem; max-width: 9.5rem; box-shadow: 1px 0 0 var(--border); }
+  .rules-group a { white-space: normal; overflow-wrap: anywhere; }
+  .rules-table thead .rules-select, .rules-table thead .rules-group { z-index: 2; background: var(--surface-subtle); }
+  .rules-table tbody tr:hover > .rules-select, .rules-table tbody tr:hover > .rules-group { background: var(--surface-hover); }
+  .toolbar .search { flex-basis: 100%; max-width: none; }
+  .rules-run { justify-items: start; }
+}
+
+/* The reason ("Select rules to turn them on or off, or to delete them.")
+   and the result with Undo ("Turned on 3 rules. They run at 2:00 PM.")
+   share one line only when the content column is about 46.5rem wide or
+   more; narrower they wrap to two rows, and on phones to three or four.
+   Reserve the rows they can take, so the table never moves as messages
+   come and go (UI-R-011). The steps are measured in Chromium and WebKit
+   on macOS and set about 15% wider for Linux's wider fonts. They depend
+   on the column, not the viewport, because the sidebar takes width from
+   960px up; so they are container queries on the page. The same goes
+   for Run now's status, which wraps only on the narrowest phones. */
+.page:has(.rules-line) { container-type: inline-size; }
+.rules-line { align-content: flex-start; }
+@container (width < 54rem) {
+  .rules-line { min-height: 3.25rem; }
+}
+@container (width < 30rem) {
+  .rules-line { min-height: 4.5rem; }
+}
+@container (width < 23rem) {
+  .rules-line { min-height: 5.75rem; }
+}
+@container (width < 21rem) {
+  .rules-run .status-line { min-height: 2.5rem; align-items: flex-start; }
+}

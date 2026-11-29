@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup · ParishKit Sync prototype</title>
+<script src="static/theme.js"></script>
+<link rel="stylesheet" href="static/sync.css">
+<link rel="stylesheet" href="static/proto.css">
+<link rel="stylesheet" href="static/components/wizard.css">
+<script src="static/sync.js" defer></script>
+<script src="static/components/wizard.js" defer></script>
+</head>
+<body>
+<div class="panel no-js-panel">
+  <h1>Sync needs JavaScript</h1>
+  <p>Turn it on in your browser settings, then reload this page.</p>
+</div>
+<div class="js-required">
+<header class="wizard-top">
+  <span class="brand-mark" aria-hidden="true">PK</span>
+  <span class="wizard-product">ParishKit Sync</span>
+  <span class="wizard-sep" aria-hidden="true"></span>
+  <span class="wizard-context">Setup</span>
+</header>
+
+<main class="wizard-main" id="main">
+  <div id="wizard" data-wizard>
+    <!-- The stepper: step bar, title, progress and the explicit way out. -->
+    <ol class="stepbar" aria-label="Setup progress" data-stepbar>
+      <li><a class="stepbar-seg is-done" href="#step-1" data-goto="1"><span class="stepbar-bar"></span><span class="visually-hidden" data-seg-name>Step 1 of 5: Sign-in provider, done</span></a><span class="stepbar-tip" aria-hidden="true">Sign-in provider</span></li>
+      <li><a class="stepbar-seg" href="#step-2" data-goto="2" aria-current="step"><span class="stepbar-bar"></span><span class="visually-hidden" data-seg-name>Step 2 of 5: First administrator, current step</span></a><span class="stepbar-tip" aria-hidden="true">First administrator</span></li>
+      <li><a class="stepbar-seg" href="#step-3" data-goto="3" aria-disabled="true"><span class="stepbar-bar"></span><span class="visually-hidden" data-seg-name>Step 3 of 5: Save the master key, opens after step 2</span></a><span class="stepbar-tip" aria-hidden="true">Save the master key: opens after step 2</span></li>
+      <li><a class="stepbar-seg" href="#step-4" data-goto="4" aria-disabled="true"><span class="stepbar-bar"></span><span class="visually-hidden" data-seg-name>Step 4 of 5: Time zone and ParishSoft, opens after step 2</span></a><span class="stepbar-tip" aria-hidden="true">Time zone and ParishSoft: opens after step 2</span></li>
+      <li><a class="stepbar-seg" href="#step-5" data-goto="5" aria-disabled="true"><span class="stepbar-bar"></span><span class="visually-hidden" data-seg-name>Step 5 of 5: Review and finish, opens after step 2</span></a><span class="stepbar-tip" aria-hidden="true">Review and finish: opens after step 2</span></li>
+    </ol>
+    <div class="wizard-stepper-head">
+      <div>
+        <h1 id="wizard-title" tabindex="-1" data-title>First administrator</h1>
+        <p class="data-line" data-progress>Step 2 of 5 · 1 of 5 steps completed · Next: Save the master key</p>
+      </div>
+      <a class="btn btn-quiet btn-sm" href="#state-left" data-leave>Leave setup</a>
+    </div>
+
+    <div class="wizard-layout">
+      <nav class="wizard-steps-wide" aria-label="Setup steps">
+        <ol class="wizard-steplist" data-steplist></ol>
+      </nav>
+
+      <div class="wizard-content">
+        <details class="wizard-steps-narrow">
+          <summary><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-down"/></svg>All steps <span class="muted" data-summary-count>1 of 5 completed</span></summary>
+          <nav aria-label="Setup steps"><ol class="wizard-steplist" data-steplist></ol></nav>
+        </details>
+
+        <form novalidate data-wizard-form>
+          <div class="notice notice-danger error-summary" tabindex="-1" data-error-summary hidden>
+            <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
+            <div class="notice-body"><p class="notice-title" data-error-title>Fix this to continue</p><ul data-error-list></ul></div>
+          </div>
+
+          <!-- Step 1: sign-in provider. Already saved in this demo. -->
+          <section data-panel="1" hidden>
+            <p class="wizard-intro">Administrators sign in to Sync with their parish Google or Microsoft account; Sync has no passwords of its own. Your parish creates its own sign-in app (an "OAuth client") and pastes its details here.</p>
+            <fieldset class="wizard-provider">
+              <legend>Sign-in provider</legend>
+              <div class="segmented">
+                <label><input type="radio" name="provider" value="google" checked data-provider-choice>Google</label>
+                <label><input type="radio" name="provider" value="entra" data-provider-choice>Microsoft Entra</label>
+              </div>
+              <p class="help">Choose the one your parish uses for staff email.</p>
+            </fieldset>
+            <p><a href="#" data-provider="google"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-external"/></svg>How to create the OAuth client in Google Cloud</a><a href="#" data-provider="entra" hidden><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-external"/></svg>How to register the app in Microsoft Entra</a></p>
+            <div class="field">
+              <label class="label" for="w-redirect">Redirect URI</label>
+              <p class="help" id="w-redirect-help">Paste this into the OAuth client when you create it. It tells your provider where to send people after they sign in.</p>
+              <div class="wizard-inline">
+                <input class="input input-mono" id="w-redirect" type="text" readonly value="https://sync.stexample.org/accounts/google/login/callback/" aria-describedby="w-redirect-help" data-redirect>
+                <button class="btn" type="button" data-copy="w-redirect"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-copy"/></svg>Copy</button>
+              </div>
+              <p class="status-line" role="status" data-copy-status></p>
+            </div>
+            <div class="field">
+              <label class="label" for="w-client-id"><span data-provider="google">Client ID</span><span data-provider="entra" hidden>Application (client) ID</span></label>
+              <p class="help" id="w-client-id-help"><span data-provider="google">In Google Cloud console, under APIs &amp; Services, then Credentials. It ends in .apps.googleusercontent.com.</span><span data-provider="entra" hidden>On the app registration's Overview page in the Microsoft Entra admin center.</span></p>
+              <input class="input input-mono" id="w-client-id" name="client_id" type="text" spellcheck="false" autocomplete="off" value="482113906245-k3v9p0example6q.apps.googleusercontent.com" aria-describedby="w-client-id-help w-client-id-error">
+              <p class="field-error" id="w-client-id-error"></p>
+            </div>
+            <div class="field">
+              <label class="label" for="w-secret">Client secret</label>
+              <p class="help" id="w-secret-help">A client secret is saved. Sync stores it encrypted. It is shown again only through Reveal on the Credentials page. Enter a new one only to replace it.</p>
+              <div class="wizard-inline">
+                <input class="input input-mono" id="w-secret" name="client_secret" type="password" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" placeholder="Saved" aria-describedby="w-secret-help w-secret-error">
+                <button class="btn" type="button" data-reveal="w-secret"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg><span data-reveal-word>Show</span><span class="visually-hidden"> client secret</span></button>
+              </div>
+              <p class="field-error" id="w-secret-error"></p>
+            </div>
+            <div class="field" data-provider="entra" hidden>
+              <label class="label" for="w-tenant">Directory (tenant) ID</label>
+              <p class="help" id="w-tenant-help">Also on the Overview page. Sync accepts sign-ins from this tenant only, so an account from another organization can never get in.</p>
+              <input class="input input-mono" id="w-tenant" name="tenant_id" type="text" spellcheck="false" autocomplete="off" aria-describedby="w-tenant-help w-tenant-error">
+              <p class="field-error" id="w-tenant-error"></p>
+            </div>
+          </section>
+
+          <!-- Step 2: first administrator. -->
+          <section data-panel="2">
+            <p class="wizard-intro">This person signs in first. They can add other administrators later in Settings.</p>
+            <div class="field">
+              <label class="label" for="w-admin">First administrator's email address</label>
+              <p class="help" id="w-admin-help">Their own parish staff account, the one they sign in with, not a shared mailbox. Sync lets in only exact addresses on its list; nobody else at stexample.org can sign in.</p>
+              <input class="input" id="w-admin" name="admin_email" type="text" inputmode="email" autocomplete="email" spellcheck="false" aria-describedby="w-admin-help w-admin-error">
+              <p class="field-error" id="w-admin-error"></p>
+            </div>
+          </section>
+
+          <!-- Step 3: escrow the master key. -->
+          <section data-panel="3" hidden>
+            <p class="wizard-intro">Sync encrypts every password and token it stores with a master key. The key is a file on this server, kept apart from Sync's database.</p>
+            <div class="wizard-keybox">
+              <dl class="facts">
+                <div><dt>Key file on the server</dt><dd><code>/etc/parishkit-sync/keys/k1.key</code></dd></div>
+                <div><dt>Key ID</dt><dd><code>k1</code></dd></div>
+                <div><dt>Fingerprint</dt><dd><code>3f9a 61c2 0be4 7d18</code></dd></div>
+              </dl>
+              <p class="small"><strong>Why save a copy:</strong> a backup of Sync's database is useless without this key. If this server is lost, you need both the backup and the key to restore Sync. Keep the copy somewhere other than this server, such as the parish password manager.</p>
+              <p class="small muted" id="w-cmd-help">Print the key on the server with this command, then paste it into your password manager. This page never shows the key itself.</p>
+              <div class="wizard-command">
+                <code id="w-cmd">sudo cat /etc/parishkit-sync/keys/k1.key</code>
+                <button class="btn" type="button" data-copy-text="w-cmd" aria-describedby="w-cmd-help"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-copy"/></svg>Copy command</button>
+              </div>
+              <p class="status-line" role="status" data-copy-status></p>
+            </div>
+            <div class="field">
+              <label class="check"><input type="checkbox" name="key_saved" data-key-saved>I saved the key in our password manager</label>
+            </div>
+          </section>
+
+          <!-- Step 4: time zone and the ParishSoft connection. -->
+          <section data-panel="4" hidden>
+            <div class="field">
+              <label class="label" for="w-tz">Parish time zone</label>
+              <p class="help" id="w-tz-help">Schedules such as "every day at 2:00 AM" run in this time zone. Each person still sees times in their own browser's time zone. <span data-tz-detected></span></p>
+              <!-- data-unset: the server has no saved zone yet, so the script fills in the browser's. -->
+              <select class="select" id="w-tz" name="time_zone" aria-describedby="w-tz-help" data-tz data-unset>
+                <optgroup label="United States">
+                  <option value="America/New_York">Eastern (New York)</option>
+                  <option value="America/Chicago">Central (Chicago)</option>
+                  <option value="America/Denver">Mountain (Denver)</option>
+                  <option value="America/Phoenix">Mountain, no daylight saving (Phoenix)</option>
+                  <option value="America/Los_Angeles">Pacific (Los Angeles)</option>
+                  <option value="America/Anchorage">Alaska (Anchorage)</option>
+                  <option value="Pacific/Honolulu">Hawaii (Honolulu)</option>
+                  <option value="America/Puerto_Rico">Atlantic (Puerto Rico)</option>
+                </optgroup>
+                <optgroup label="Other">
+                  <option value="America/Toronto">Eastern (Toronto)</option>
+                  <option value="Europe/London">London</option>
+                  <option value="Europe/Dublin">Dublin</option>
+                  <option value="UTC">Coordinated Universal Time</option>
+                </optgroup>
+              </select>
+              <p class="field-error"></p>
+            </div>
+            <h2>ParishSoft connection</h2>
+            <div class="field">
+              <label class="label" for="w-ps-key">ParishSoft API key</label>
+              <p class="help" id="w-ps-key-help">The Family Suite API key your parish uses for integrations. Ask your ParishSoft account owner if you don't have one. Sync stores it encrypted. It is shown again only through Reveal on the Credentials page.</p>
+              <div class="wizard-inline">
+                <input class="input input-mono" id="w-ps-key" name="ps_key" type="password" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-describedby="w-ps-key-help w-ps-key-error" data-check-input>
+                <button class="btn" type="button" data-reveal="w-ps-key"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg><span data-reveal-word>Show</span><span class="visually-hidden"> API key</span></button>
+              </div>
+              <p class="field-error" id="w-ps-key-error"></p>
+            </div>
+            <div class="field">
+              <label class="label" for="w-org">Expected organization name</label>
+              <p class="help" id="w-org-help">Exactly as ParishSoft shows it. Every run checks it, so a key for another parish is never used.</p>
+              <input class="input" id="w-org" name="org_name" type="text" value="St. Example Parish" aria-describedby="w-org-help w-org-error" data-check-input>
+              <p class="field-error" id="w-org-error"></p>
+            </div>
+            <div>
+              <button class="btn" type="button" data-check><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-check"/></svg>Check connection</button>
+              <p class="status-line" id="w-check-status" role="status" data-check-status></p>
+            </div>
+          </section>
+
+          <!-- Step 5: review everything, then finish. -->
+          <section data-panel="5" hidden>
+            <p class="wizard-intro">Check these settings, then finish. Finishing ends the setup link; later changes happen in Settings.</p>
+            <dl class="wizard-review">
+              <div class="wizard-review-group">
+                <dt>Sign-in provider</dt>
+                <dd><p data-review-provider>Google</p><p class="small muted mono" data-review-client-id>482113906245-k3v9p0example6q.apps.googleusercontent.com</p><p class="small muted mono" data-review-tenant hidden></p><p class="small muted">Client secret saved</p></dd>
+                <a class="wizard-review-change small" href="#step-1" data-goto="1">Change<span class="visually-hidden"> sign-in provider</span></a>
+              </div>
+              <div class="wizard-review-group">
+                <dt>First administrator</dt>
+                <dd data-review-admin>pat.rivera@stexample.org</dd>
+                <a class="wizard-review-change small" href="#step-2" data-goto="2">Change<span class="visually-hidden"> first administrator</span></a>
+              </div>
+              <div class="wizard-review-group">
+                <dt>Master key</dt>
+                <dd><p>Key <code>k1</code>, copy saved in the password manager</p></dd>
+                <a class="wizard-review-change small" href="#step-3" data-goto="3">Change<span class="visually-hidden"> master key</span></a>
+              </div>
+              <div class="wizard-review-group">
+                <dt>Time zone and ParishSoft</dt>
+                <dd><p data-review-tz>Eastern (New York)</p><p><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Connected</span> <span data-review-org>St. Example Parish (1234)</span></p></dd>
+                <a class="wizard-review-change small" href="#step-4" data-goto="4">Change<span class="visually-hidden"> time zone and ParishSoft</span></a>
+              </div>
+            </dl>
+          </section>
+
+          <!-- The stepper button row: Back left, (no middle action here), primary right. -->
+          <div class="wizard-actions">
+            <div class="wizard-slot-back"><a class="btn" href="#step-1" data-back>Back</a></div>
+            <div class="wizard-slot-mid"></div>
+            <div class="wizard-slot-next">
+              <button class="btn btn-primary wizard-next" type="submit" aria-describedby="wizard-status" data-next>
+                <span data-label="continue">Continue to Save the master key</span>
+                <span data-label="save" data-inactive>Save and continue</span>
+              </button>
+            </div>
+          </div>
+          <p class="status-line wizard-status" id="wizard-status" role="status" data-status></p>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shown in place of the wizard once setup finishes. -->
+  <section class="wizard-done" aria-labelledby="done-title" data-done hidden>
+    <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>
+    <h1 id="done-title" tabindex="-1">Setup is finished</h1>
+    <!-- data-provider-name: the script writes the saved provider's name ("Google" or "Microsoft"). -->
+    <p>Sign in with <span data-provider-name>Google</span> to continue. The setup link no longer works; change these settings later in Settings.</p>
+    <a class="btn btn-primary" href="#">Sign in with <span data-provider-name>Google</span></a>
+  </section>
+
+  <!-- Discard dialog for Back, the step bar and Leave setup. -->
+  <dialog class="dialog" aria-labelledby="discard-title" aria-describedby="discard-body" data-discard-dialog>
+    <div class="dialog-header"><h2 id="discard-title" data-discard-title>Discard your changes and go back?</h2></div>
+    <div class="dialog-body"><p id="discard-body" data-discard-body>Your changes to First administrator are not saved.</p></div>
+    <div class="dialog-footer">
+      <button class="btn" type="button" data-discard-stay>Stay</button>
+      <button class="btn btn-danger" type="button" data-discard-go>Discard and go back</button>
+    </div>
+  </dialog>
+
+  <!-- ============ States ============ -->
+  <section class="section" aria-labelledby="states">
+    <h2 id="states">States</h2>
+    <p class="proto-note">The wizard above works: type in a field to switch the primary to Save and continue, use Back, the step bar or the step list (Discard puts back the step's saved values; all of them wait, and the step's fields are locked, while a save is in flight), and try Check connection (any organization name other than St. Example Parish shows the mismatch). Each state below is drawn on its own.</p>
+
+    <p class="proto-label">Step 1, Microsoft Entra chosen</p>
+    <div class="panel"><div class="panel-body">
+      <fieldset class="wizard-provider">
+        <legend>Sign-in provider</legend>
+        <div class="segmented">
+          <label><input type="radio" name="x-provider" value="google">Google</label>
+          <label><input type="radio" name="x-provider" value="entra" checked>Microsoft Entra</label>
+        </div>
+      </fieldset>
+      <p><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-external"/></svg>How to register the app in Microsoft Entra</a></p>
+      <div class="field">
+        <label class="label" for="x-cid">Application (client) ID</label>
+        <input class="input input-mono" id="x-cid" type="text" value="5f0c2a7e-91b4-4c6d-8e2f-3a1b9d7c4e60">
+        <p class="field-error"></p>
+      </div>
+      <div class="field">
+        <label class="label" for="x-sec">Client secret</label>
+        <p class="help" id="x-sec-help">Paste the secret's Value, not its Secret ID. Sync stores it encrypted. It is shown again only through Reveal on the Credentials page.</p>
+        <div class="wizard-inline">
+          <input class="input input-mono" id="x-sec" type="text" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" value="Qp58Q~exampleSecretValue2xWm" aria-describedby="x-sec-help">
+          <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye-off"/></svg>Hide<span class="visually-hidden"> client secret</span></button>
+        </div>
+        <p class="field-error"></p>
+      </div>
+      <div class="field">
+        <label class="label" for="x-ten">Directory (tenant) ID</label>
+        <p class="help">Sync accepts sign-ins from this tenant only.</p>
+        <input class="input input-mono" id="x-ten" type="text" value="c8d1e3f2-4b5a-4f6e-9a7b-2c3d4e5f6a7b">
+        <p class="field-error"></p>
+      </div>
+    </div></div>
+
+    <p class="proto-label">Refused: field errors with an error summary</p>
+    <div class="panel"><div class="panel-body">
+      <div class="notice notice-danger error-summary">
+        <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
+        <div class="notice-body"><p class="notice-title">Fix 2 problems to continue</p>
+          <ul><li><a href="#x-e-cid">Application (client) ID: paste the ID from the app's Overview page</a></li><li><a href="#x-e-ten">Directory (tenant) ID: this isn't a tenant ID</a></li></ul></div>
+      </div>
+      <div class="field">
+        <label class="label" for="x-e-cid">Application (client) ID</label>
+        <input class="input input-mono" id="x-e-cid" type="text" aria-invalid="true" aria-describedby="x-e-cid-err">
+        <p class="field-error" id="x-e-cid-err"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Paste the ID from the app's Overview page.</p>
+      </div>
+      <div class="field">
+        <label class="label" for="x-e-ten">Directory (tenant) ID</label>
+        <input class="input input-mono" id="x-e-ten" type="text" value="stexample.onmicrosoft.com" aria-invalid="true" aria-describedby="x-e-ten-err">
+        <p class="field-error" id="x-e-ten-err"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>This isn't a tenant ID. Copy the ID made of letters, numbers and dashes from the Overview page.</p>
+      </div>
+    </div></div>
+
+    <p class="proto-label">Step 3: Continue unavailable, with reason</p>
+    <div class="panel"><div class="panel-body">
+      <div class="field">
+        <label class="check"><input type="checkbox">I saved the key in our password manager</label>
+      </div>
+      <div class="wizard-actions">
+        <div class="wizard-slot-back"><a class="btn" href="#">Back</a></div>
+        <div class="wizard-slot-mid"></div>
+        <div class="wizard-slot-next"><button class="btn btn-primary wizard-next" type="button" aria-disabled="true" aria-describedby="x-reason"><span>Continue to Time zone and ParishSoft</span><span data-inactive>Save and continue</span></button></div>
+      </div>
+      <p class="status-line wizard-status" id="x-reason">Tick "I saved the key in our password manager" to continue.</p>
+    </div></div>
+
+    <p class="proto-label">Checking the connection</p>
+    <div class="panel"><div class="panel-body">
+      <button class="btn" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Check connection</button>
+      <p class="status-line" role="status">Checking ParishSoft… The key, the name and the way to other steps are locked until it answers.</p>
+    </div></div>
+
+    <p class="proto-label">Connected</p>
+    <div class="panel"><div class="panel-body">
+      <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-check"/></svg>Check connection</button>
+      <p class="status-line" role="status"><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Connected</span>Connected to St. Example Parish (1234).</p>
+    </div></div>
+
+    <p class="proto-label">Connection check failed</p>
+    <div class="panel"><div class="panel-body">
+      <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-check"/></svg>Check connection</button>
+      <p class="status-line" role="status"><span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span>ParishSoft refused this API key. Check that you copied the whole key, then check again.</p>
+    </div></div>
+
+    <p class="proto-label">Connected, but to a different organization</p>
+    <div class="panel"><div class="panel-body">
+      <div class="field">
+        <label class="label" for="x-org">Expected organization name</label>
+        <input class="input" id="x-org" type="text" value="St. Example Parish" aria-invalid="true" aria-describedby="x-org-err">
+        <p class="field-error" id="x-org-err"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>This key belongs to St. Sample Parish (5678). Use your own parish's key, or correct the name.</p>
+      </div>
+      <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-check"/></svg>Check connection</button>
+      <p class="status-line" role="status"><span class="badge badge-warning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>Wrong parish</span>Connected to St. Sample Parish (5678), not St. Example Parish.</p>
+    </div></div>
+
+    <p class="proto-label">Saving</p>
+    <div class="panel"><div class="panel-body">
+      <div class="wizard-actions">
+        <div class="wizard-slot-back"><a class="btn" href="#" aria-disabled="true" aria-describedby="x-saving">Back</a></div>
+        <div class="wizard-slot-mid"></div>
+        <div class="wizard-slot-next"><button class="btn btn-primary wizard-next" type="button" aria-busy="true" aria-disabled="true" aria-describedby="x-saving"><span data-inactive>Continue to Save the master key</span><span><span class="spinner" aria-hidden="true"></span>Save and continue</span></button></div>
+      </div>
+      <p class="status-line wizard-status" id="x-saving" role="status">Saving…</p>
+    </div></div>
+
+    <p class="proto-label">Save refused by the server</p>
+    <div class="panel"><div class="panel-body">
+      <div class="wizard-actions">
+        <div class="wizard-slot-back"><a class="btn" href="#">Back</a></div>
+        <div class="wizard-slot-mid"></div>
+        <div class="wizard-slot-next"><button class="btn btn-primary wizard-next" type="button"><span data-inactive>Continue to Review and finish</span><span>Save and continue</span></button></div>
+      </div>
+      <p class="status-line wizard-status is-error" role="status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Couldn't save: ParishSoft didn't answer within 30 seconds. Your entries are still here; try again.</p>
+    </div></div>
+
+    <p class="proto-label">Back with unsaved changes</p>
+    <div class="dialog wizard-dialog-demo" role="presentation">
+      <div class="dialog-header"><h3>Discard your changes and go back?</h3></div>
+      <div class="dialog-body"><p>Your changes to First administrator are not saved.</p></div>
+      <div class="dialog-footer"><button class="btn" type="button">Stay</button><button class="btn btn-danger" type="button">Discard and go back</button></div>
+    </div>
+
+    <p class="proto-label">Leave setup with unsaved changes</p>
+    <div class="dialog wizard-dialog-demo" role="presentation">
+      <div class="dialog-header"><h3>Discard your changes and leave setup?</h3></div>
+      <div class="dialog-body"><p>Steps you already saved are kept. Open the setup link again to carry on.</p></div>
+      <div class="dialog-footer"><button class="btn" type="button">Stay</button><button class="btn btn-danger" type="button">Discard and leave</button></div>
+    </div>
+
+    <p class="proto-label">Narrow screens: the step list collapsed</p>
+    <details class="wizard-steps-narrow wizard-steps-demo">
+      <summary><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-down"/></svg>All steps <span class="muted">1 of 5 completed</span></summary>
+      <ol class="wizard-steplist">
+        <li class="is-done"><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg><span><span class="wizard-step-name">Sign-in provider</span><span class="wizard-step-state">Done</span></span></a></li>
+        <li><a href="#" aria-current="step"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-step-current"/></svg><span><span class="wizard-step-name">First administrator</span><span class="wizard-step-state">Current step</span></span></a></li>
+        <li><a href="#" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-lock"/></svg><span><span class="wizard-step-name">Save the master key</span><span class="wizard-step-state">Opens after step 2</span></span></a></li>
+        <li><a href="#" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-lock"/></svg><span><span class="wizard-step-name">Time zone and ParishSoft</span><span class="wizard-step-state">Opens after step 2</span></span></a></li>
+        <li><a href="#" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-lock"/></svg><span><span class="wizard-step-name">Review and finish</span><span class="wizard-step-state">Opens after step 2</span></span></a></li>
+      </ol>
+    </details>
+
+    <p class="proto-label">Finished</p>
+    <div class="panel">
+      <div class="wizard-done">
+        <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>
+        <h3>Setup is finished</h3>
+        <p>Sign in with Google to continue. The setup link no longer works; change these settings later in Settings.</p>
+        <a class="btn btn-primary" href="#">Sign in with Google</a>
+      </div>
+    </div>
+
+    <p class="proto-label" id="state-left">After Leave setup</p>
+    <div class="panel">
+      <div class="wizard-done is-ended">
+        <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-pause"/></svg>
+        <h3>Setup isn't finished yet</h3>
+        <p>Your saved steps are kept. Open the setup link again to carry on from Save the master key. Nobody can sign in until setup is finished.</p>
+      </div>
+    </div>
+
+    <p class="proto-label">Setup link no longer valid</p>
+    <div class="panel">
+      <div class="wizard-done is-ended">
+        <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-lock"/></svg>
+        <h3>This setup link doesn't work any more</h3>
+        <p>Setup has already been finished, so its link was ended. Sign in to change settings. If nobody can sign in, issue a new setup link on the server with <code>parishkit-sync recover setup-token</code>.</p>
+        <a class="btn btn-primary" href="#">Sign in with Google</a>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+</body>
+</html>

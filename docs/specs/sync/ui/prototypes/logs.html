@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logs · ParishKit Sync prototype</title>
+<script src="static/theme.js"></script>
+<link rel="stylesheet" href="static/sync.css">
+<link rel="stylesheet" href="static/proto.css">
+<link rel="stylesheet" href="static/components/logs.css">
+<script src="static/sync.js" defer></script>
+<script src="static/components/logs.js" defer></script>
+</head>
+<body>
+<div class="panel no-js-panel">
+  <h1>Sync needs JavaScript</h1>
+  <p>Turn it on in your browser settings, then reload this page.</p>
+</div>
+<div class="js-required">
+<div class="shell">
+  <header class="topbar">
+    <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="static/icons.svg#i-menu"/></svg>
+      <span class="visually-hidden">Menu</span>
+    </button>
+    <span class="brand-name">St. Example Parish</span>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">SE</span>
+      <span><span class="brand-name">St. Example Parish</span><span class="brand-product">ParishKit Sync</span></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <div class="nav-group">
+        <ul>
+          <li><a href="shell.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-dashboard"/></svg>Dashboard</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Modules</h2>
+        <ul>
+          <li><a href="table.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-groups"/></svg>Google Groups</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-mail"/></svg>Constant Contact</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sheet"/></svg>Ministry rosters</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-calendar"/></svg>Calendar reservations</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>ParishSoft download</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Activity</h2>
+        <ul>
+          <li><a href="runs.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-runs"/></svg>Runs</a></li>
+          <li><a href="logs.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-logs"/></svg>Logs</a></li>
+          <li><a href="logs.html#audit"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-audit"/></svg>Audit</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Administration</h2>
+        <ul>
+          <li><a href="credentials.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-key"/></svg>Credentials</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
+        </ul>
+      </div>
+    </nav>
+    <form class="appearance" data-appearance method="post">
+      <input type="hidden" name="csrfmiddlewaretoken" value="prototype">
+      <fieldset>
+        <legend>Appearance</legend>
+        <div class="segmented">
+          <label title="Light"><input type="radio" name="appearance" value="light"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+          <label title="Dark"><input type="radio" name="appearance" value="dark"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+          <label title="Match this device"><input type="radio" name="appearance" value="device" checked><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+        </div>
+      </fieldset>
+      <p class="status-line" data-appearance-status role="status"></p>
+    </form>
+    <div class="account">
+      <span class="avatar" aria-hidden="true">PR</span>
+      <span><span class="account-name">Pat Rivera</span><span class="account-email">pat.rivera@stexample.org</span></span>
+      <form class="account-signout" method="post" action="#"><input type="hidden" name="csrfmiddlewaretoken" value="prototype-not-a-real-token"><button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-signout"/></svg>Sign out</button></form>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="page">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="index.html">Prototypes</a></li><li>Logs</li></ol></nav>
+      <div class="page-header">
+        <div>
+          <h1>Logs</h1>
+          <p class="data-line">What Sync did, newest first, in your time zone.</p>
+        </div>
+      </div>
+      <p class="logs-retention"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-history"/></svg><span>Logs older than 90 days are deleted, or sooner if Sync's data reaches 1 GB. <a href="#">Change this in Settings</a></span></p>
+
+      <!-- Filters: changed values apply only when Apply filters is selected. -->
+      <form class="panel logs-filters" data-logs-filters action="#" novalidate aria-labelledby="lf-h">
+        <div class="panel-header"><h2 id="lf-h"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-filter"/></svg> Filters</h2></div>
+        <div class="panel-body">
+          <div class="logs-filter-grid">
+            <div class="field">
+              <label class="label" for="lf-range">Time range</label>
+              <select class="select" id="lf-range" data-range data-default="24h">
+                <option value="1h">Last hour</option>
+                <option value="24h" selected>Last 24 hours</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+                <option value="all">Everything kept (90 days)</option>
+                <option value="custom">Custom range</option>
+              </select>
+            </div>
+            <div class="field" data-custom hidden>
+              <label class="label" for="lf-from">From</label>
+              <input class="input" id="lf-from" type="datetime-local" value="2026-11-28T13:05" aria-describedby="lf-from-error">
+              <p class="field-error" id="lf-from-error"></p>
+            </div>
+            <div class="field" data-custom hidden>
+              <label class="label" for="lf-to">To</label>
+              <input class="input" id="lf-to" type="datetime-local" value="2026-11-29T13:05" aria-describedby="lf-to-error">
+              <p class="field-error" id="lf-to-error"></p>
+            </div>
+            <div class="field">
+              <label class="label" for="lf-level">Level</label>
+              <select class="select" id="lf-level" data-default="info">
+                <option value="debug">Debug and above</option>
+                <option value="info" selected>Info and above</option>
+                <option value="warning">Warning and above</option>
+                <option value="error">Errors only</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="lf-module">Module</label>
+              <select class="select" id="lf-module" data-default="">
+                <option value="">All modules</option>
+                <option value="core">Sync itself</option>
+                <option value="parishsoft">ParishSoft download</option>
+                <option value="groups" selected>Google Groups</option>
+                <option value="cc">Constant Contact</option>
+                <option value="rosters">Ministry rosters</option>
+                <option value="calendar">Calendar reservations</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="lf-job">Job</label>
+              <select class="select" id="lf-job" data-default="">
+                <option value="" selected>All jobs</option>
+                <option value="sync">Google Groups sync</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="lf-run">Run</label>
+              <input class="input" id="lf-run" type="text" inputmode="numeric" placeholder="Any run" data-run data-default="" aria-describedby="lf-run-error">
+              <p class="field-error" id="lf-run-error"></p>
+            </div>
+            <div class="field">
+              <label class="label" for="lf-step">Step</label>
+              <select class="select" id="lf-step" data-step data-default="" aria-disabled="true" aria-describedby="lf-step-help">
+                <option value="">All steps</option>
+                <option value="1">1. ParishSoft download</option>
+                <option value="2">2. Google Groups sync</option>
+                <option value="3">3. Ministry rosters</option>
+              </select>
+              <p class="help" id="lf-step-help" data-step-help>Enter a run to choose one of its steps.</p>
+            </div>
+          </div>
+          <div class="field field-wide logs-search-field">
+            <label class="label" for="lf-q">Search</label>
+            <p class="help" id="lf-q-help">Matches whole words in messages and fields. Use "quotes" for a phrase, OR for either word and a minus sign to leave a word out.</p>
+            <div class="search"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input" id="lf-q" type="search" placeholder="Group, member or message" data-search data-default="" aria-describedby="lf-q-help lf-q-error"></div>
+            <p class="field-error" id="lf-q-error"></p>
+          </div>
+        </div>
+        <div class="panel-footer logs-filter-actions">
+          <div class="actions">
+            <button class="btn btn-primary" type="submit" data-apply>Apply filters</button>
+            <button class="btn" type="button" data-clear aria-describedby="lf-clear-reason">Clear filters</button>
+          </div>
+          <!-- One reserved line: the announced result, then Clear's reason
+               (not announced; it is Clear's description). -->
+          <p class="status-line"><span id="lf-status" role="status" data-filter-status></span><span id="lf-clear-reason" data-clear-reason>Filters are at their defaults.</span></p>
+        </div>
+      </form>
+
+      <section class="section" aria-labelledby="lr-h">
+        <div class="section-header">
+          <h2 id="lr-h">Results</h2>
+          <p class="logs-summary">3,214 records from Google Groups in the last 24 hours</p>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Log records">
+          <table class="table logs-table" data-logs-table>
+            <thead>
+              <tr>
+                <th scope="col" class="logs-toggle-col"><span class="visually-hidden">Fields</span></th>
+                <th scope="col" aria-sort="descending"><button class="sort" type="button">Time<svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sort-down"/></svg></button></th>
+                <th scope="col">Level</th>
+                <th scope="col">Module</th>
+                <th scope="col">Job</th>
+                <th scope="col">Message</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="lr-1-d" aria-label="Show fields for 1:02:45 PM" title="Show fields for 1:02:45 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 1:02:45 PM</td>
+                <td><span class="logs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span></td>
+                <td class="nowrap">Google Groups</td><td class="nowrap">Google Groups sync</td>
+                <td>Comparing 102 groups: 38 done</td>
+              </tr>
+              <tr class="logs-detail" id="lr-1-d" hidden><td colspan="6"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1482</a></dd></div><div><dt>step</dt><dd>2 (Google Groups sync)</dd></div><div><dt>phase</dt><dd>Comparing 102 groups</dd></div><div><dt>done</dt><dd>38</dd></div><div><dt>total</dt><dd>102</dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="true" aria-controls="lr-2-d" aria-label="Hide fields for 1:02:36 PM" title="Hide fields for 1:02:36 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-down"/></svg></button></td>
+                <td class="logs-time">Nov 29, 1:02:36 PM</td>
+                <td><span class="logs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span></td>
+                <td class="nowrap">Google Groups</td><td class="nowrap">Google Groups sync</td>
+                <td>lectors@stexample.org: added 5, removed 1</td>
+              </tr>
+              <tr class="logs-detail" id="lr-2-d"><td colspan="6"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1482</a></dd></div><div><dt>step</dt><dd>2 (Google Groups sync)</dd></div><div><dt>group</dt><dd>lectors@stexample.org</dd></div><div><dt>rule</dt><dd>Lectors (rule 41)</dd></div><div><dt>added</dt><dd>Jordan Ellis, Casey Nguyen, Riley Brooks, Avery Chen, Dana Whitfield</dd></div><div><dt>removed</dt><dd>Quinn Harper</dd></div><div><dt>unchanged</dt><dd>48</dd></div><div><dt>duration_ms</dt><dd>412</dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="lr-3-d" aria-label="Show fields for 1:02:20 PM" title="Show fields for 1:02:20 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 1:02:20 PM</td>
+                <td><span class="logs-level logs-level-warning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>Warning</span></td>
+                <td class="nowrap">Google Groups</td><td class="nowrap">Google Groups sync</td>
+                <td>greeters@stexample.org: 2 members have no email address in ParishSoft</td>
+              </tr>
+              <tr class="logs-detail" id="lr-3-d" hidden><td colspan="6"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1482</a></dd></div><div><dt>group</dt><dd>greeters@stexample.org</dd></div><div><dt>members</dt><dd>Morgan Blake, Taylor Reed</dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="lr-4-d" aria-label="Show fields for 1:02:11 PM" title="Show fields for 1:02:11 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 1:02:11 PM</td>
+                <td><span class="logs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span></td>
+                <td class="nowrap">Google Groups</td><td class="nowrap">Google Groups sync</td>
+                <td>eucharistic-ministers@stexample.org: added 3, removed 1</td>
+              </tr>
+              <tr class="logs-detail" id="lr-4-d" hidden><td colspan="6"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1482</a></dd></div><div><dt>added</dt><dd>3</dd></div><div><dt>removed</dt><dd>1</dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="lr-5-d" aria-label="Show fields for 1:01:52 PM" title="Show fields for 1:01:52 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 1:01:52 PM</td>
+                <td><span class="logs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span></td>
+                <td class="nowrap">Google Groups</td><td class="nowrap">Google Groups sync</td>
+                <td>choir@stexample.org: added 4, removed 1</td>
+              </tr>
+              <tr class="logs-detail" id="lr-5-d" hidden><td colspan="6"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1482</a></dd></div><div><dt>added</dt><dd>4</dd></div><div><dt>removed</dt><dd>1</dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="lr-6-d" aria-label="Show fields for 1:01:29 PM" title="Show fields for 1:01:29 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 1:01:29 PM</td>
+                <td><span class="logs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span></td>
+                <td class="nowrap">Google Groups</td><td class="nowrap">Google Groups sync</td>
+                <td>Read members of 102 Google Groups</td>
+              </tr>
+              <tr class="logs-detail" id="lr-6-d" hidden><td colspan="6"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1482</a></dd></div><div><dt>groups</dt><dd>102</dd></div><div><dt>api_calls</dt><dd>14</dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="lr-7-d" aria-label="Show fields for 12:01:44 PM" title="Show fields for 12:01:44 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 12:01:44 PM</td>
+                <td><span class="logs-level logs-level-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Error</span></td>
+                <td class="nowrap">Google Groups</td><td class="nowrap">Google Groups sync</td>
+                <td>youth-ministry@stexample.org: Google refused the change (403 Forbidden); the group is owned outside stexample.org</td>
+              </tr>
+              <tr class="logs-detail" id="lr-7-d" hidden><td colspan="6"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1478</a></dd></div><div><dt>group</dt><dd>youth-ministry@stexample.org</dd></div><div><dt>http_status</dt><dd>403</dd></div><div><dt>reason</dt><dd>forbidden</dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="lr-8-d" aria-label="Show fields for 12:01:12 PM" title="Show fields for 12:01:12 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 12:01:12 PM</td>
+                <td><span class="logs-level logs-level-warning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>Warning</span></td>
+                <td class="nowrap">Google Groups</td><td class="nowrap">Google Groups sync</td>
+                <td>Rate limited by Google; retrying in 4 s (attempt 2 of 5)</td>
+              </tr>
+              <tr class="logs-detail" id="lr-8-d" hidden><td colspan="6"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1478</a></dd></div><div><dt>attempt</dt><dd>2</dd></div><div><dt>wait_s</dt><dd>4</dd></div></dl></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-footer">
+          <span>Showing 1–50 of 3,214</span>
+          <div class="actions">
+            <label class="logs-rows">Rows per page <select class="select input-sm"><option>25</option><option selected>50</option><option>100</option></select></label>
+            <button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="lr-prev-reason">Previous</button>
+            <button class="btn btn-sm" type="button">Next</button>
+            <span class="visually-hidden" id="lr-prev-reason">This is the first page.</span>
+          </div>
+        </div>
+        <div class="logs-export">
+          <span class="logs-export-label">Export these 3,214 records</span>
+          <button class="btn btn-sm" type="button" data-export="sync-logs-2026-11-29.csv" aria-describedby="lr-export-status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export CSV</button>
+          <button class="btn btn-sm" type="button" data-export="sync-logs-2026-11-29.jsonl" aria-describedby="lr-export-status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export JSON Lines</button>
+        </div>
+        <p class="status-line" id="lr-export-status" role="status" data-export-status></p>
+      </section>
+
+      <!-- The Audit page: the same viewer with audit filters and columns. -->
+      <section class="section logs-variant" id="audit" aria-labelledby="audit-h">
+        <h2 id="audit-h">Audit page</h2>
+        <p class="proto-note">Audit is its own page in the sidebar (Activity › Audit) built from the same viewer. It adds Actor, drops Level, Job, Run and Step, and reads "who did what".</p>
+        <div class="page-header">
+          <div>
+            <h3 class="logs-variant-title">Audit</h3>
+            <p class="data-line">Who did what in Sync, newest first, in your time zone.</p>
+          </div>
+        </div>
+        <p class="logs-retention"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-history"/></svg><span>Audit records are kept for 2 years. Only that limit removes them; nobody can edit or delete them.</span></p>
+        <!-- Wired by logs.js like the Logs filters: changes apply only on
+             Apply filters (or Enter), and Clear is unavailable at the
+             defaults. -->
+        <form class="panel logs-filters" data-logs-filters data-result="Showing 1–6 of 6 records." action="#" novalidate aria-label="Audit filters">
+          <div class="panel-body">
+            <div class="logs-filter-grid">
+              <div class="field">
+                <label class="label" for="af-range">Time range</label>
+                <select class="select" id="af-range" data-range data-default="7d">
+                  <option value="24h">Last 24 hours</option>
+                  <option value="7d" selected>Last 7 days</option>
+                  <option value="30d">Last 30 days</option>
+                  <option value="all">Everything kept (2 years)</option>
+                  <option value="custom">Custom range</option>
+                </select>
+              </div>
+              <div class="field" data-custom hidden>
+                <label class="label" for="af-from">From</label>
+                <input class="input" id="af-from" type="datetime-local" value="2026-11-22T13:05" aria-describedby="af-from-error">
+                <p class="field-error" id="af-from-error"></p>
+              </div>
+              <div class="field" data-custom hidden>
+                <label class="label" for="af-to">To</label>
+                <input class="input" id="af-to" type="datetime-local" value="2026-11-29T13:05" aria-describedby="af-to-error">
+                <p class="field-error" id="af-to-error"></p>
+              </div>
+              <div class="field">
+                <label class="label" for="af-actor">Actor</label>
+                <select class="select" id="af-actor" data-default="">
+                  <option value="" selected>Everyone</option>
+                  <option value="pat">Pat Rivera</option>
+                  <option value="morgan">Morgan Lee</option>
+                  <option value="sam">Sam Okafor</option>
+                  <option value="sync">Sync (on a schedule or the host)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="af-module">Module</label>
+                <select class="select" id="af-module" data-default="">
+                  <option value="" selected>All modules</option>
+                  <option value="core">Sync itself</option>
+                  <option value="parishsoft">ParishSoft download</option>
+                  <option value="groups">Google Groups</option>
+                  <option value="cc">Constant Contact</option>
+                  <option value="rosters">Ministry rosters</option>
+                  <option value="calendar">Calendar reservations</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="af-q">Search</label>
+                <div class="search"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input" id="af-q" type="search" placeholder="Action or item" data-search data-default="" aria-describedby="af-q-error"></div>
+                <p class="field-error" id="af-q-error"></p>
+              </div>
+            </div>
+          </div>
+          <div class="panel-footer logs-filter-actions">
+            <div class="actions">
+              <button class="btn btn-primary" type="submit" data-apply>Apply filters</button>
+              <button class="btn" type="button" data-clear aria-describedby="af-clear-reason">Clear filters</button>
+            </div>
+            <!-- One reserved line, as on the Logs filters: the announced
+                 result, then Clear's unannounced reason. -->
+            <p class="status-line"><span id="af-status" role="status" data-filter-status></span><span id="af-clear-reason" data-clear-reason>Filters are at their defaults.</span></p>
+          </div>
+        </form>
+        <div class="table-wrap logs-results" tabindex="0" role="region" aria-label="Audit records">
+          <table class="table logs-table">
+            <thead>
+              <tr>
+                <th scope="col" class="logs-toggle-col"><span class="visually-hidden">Fields</span></th>
+                <th scope="col" aria-sort="descending"><button class="sort" type="button">Time<svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sort-down"/></svg></button></th>
+                <th scope="col">Actor</th>
+                <th scope="col">What happened</th>
+                <th scope="col">Module</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="true" aria-controls="ar-1-d" aria-label="Hide fields for 12:58:03 PM" title="Hide fields for 12:58:03 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-down"/></svg></button></td>
+                <td class="logs-time">Nov 29, 12:58:03 PM</td>
+                <td>Pat Rivera</td>
+                <td>Pat Rivera saved Google Groups configuration (revision 41)</td>
+                <td>Google Groups</td>
+              </tr>
+              <tr class="logs-detail" id="ar-1-d"><td colspan="5"><dl class="logs-fields"><div><dt>actor</dt><dd>pat.rivera@stexample.org</dd></div><div><dt>revision</dt><dd><a href="#">41</a> (was 40)</dd></div><div><dt>changed</dt><dd>Rule "Lectors": added the ministry "Lectors Ldr"</dd></div><div><dt>address</dt><dd>192.0.2.24</dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="ar-2-d" aria-label="Show fields for 12:41:17 PM" title="Show fields for 12:41:17 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 12:41:17 PM</td>
+                <td>Morgan Lee</td>
+                <td>Morgan Lee revealed the ParishSoft API key</td>
+                <td>Sync itself</td>
+              </tr>
+              <tr class="logs-detail" id="ar-2-d" hidden><td colspan="5"><dl class="logs-fields"><div><dt>actor</dt><dd>morgan.lee@stexample.org</dd></div><div><dt>credential</dt><dd>ParishSoft API key</dd></div><div><dt>slots</dt><dd>parishsoft</dd></div><div><dt>fingerprint</dt><dd>SHA256:3f9a…c41e</dd></div><div><dt>signed_in</dt><dd>Nov 29, 12:39:50 PM</dd></div><div><dt>address</dt><dd>192.0.2.31</dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="ar-3-d" aria-label="Show fields for 12:12:30 PM" title="Show fields for 12:12:30 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 12:12:30 PM</td>
+                <td>Pat Rivera</td>
+                <td>Pat Rivera started a Preview of Google Groups sync (run 1480)</td>
+                <td>Google Groups</td>
+              </tr>
+              <tr class="logs-detail" id="ar-3-d" hidden><td colspan="5"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1480</a></dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="ar-4-d" aria-label="Show fields for 11:43:02 AM" title="Show fields for 11:43:02 AM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 11:43:02 AM</td>
+                <td>Morgan Lee</td>
+                <td>Morgan Lee cancelled run 1479</td>
+                <td>Ministry rosters</td>
+              </tr>
+              <tr class="logs-detail" id="ar-4-d" hidden><td colspan="5"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1479</a></dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="ar-5-d" aria-label="Show fields for 10:15:40 AM" title="Show fields for 10:15:40 AM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 10:15:40 AM</td>
+                <td>Sam Okafor</td>
+                <td>Sam Okafor exported logs (CSV, 3,214 records)</td>
+                <td>Sync itself</td>
+              </tr>
+              <tr class="logs-detail" id="ar-5-d" hidden><td colspan="5"><dl class="logs-fields"><div><dt>format</dt><dd>CSV</dd></div><div><dt>filters</dt><dd>Last 24 hours, Google Groups, Info and above</dd></div><div><dt>records</dt><dd>3,214</dd></div></dl></td></tr>
+              <tr>
+                <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="ar-6-d" aria-label="Show fields for 9:12:07 AM" title="Show fields for 9:12:07 AM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
+                <td class="logs-time">Nov 29, 9:12:07 AM</td>
+                <td>Sync</td>
+                <td>Key rotation started on the host: new key k3</td>
+                <td>Sync itself</td>
+              </tr>
+              <tr class="logs-detail" id="ar-6-d" hidden><td colspan="5"><dl class="logs-fields"><div><dt>key_id</dt><dd>k3</dd></div><div><dt>source</dt><dd>host command</dd></div></dl></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-footer">
+          <span>Showing 1–6 of 6</span>
+          <div class="actions">
+            <label class="logs-rows">Rows per page <select class="select input-sm"><option>25</option><option selected>50</option><option>100</option></select></label>
+            <button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="ar-page-reason">Previous</button>
+            <button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="ar-page-reason">Next</button>
+            <span class="visually-hidden" id="ar-page-reason">All records fit on this page.</span>
+          </div>
+        </div>
+        <div class="logs-export">
+          <span class="logs-export-label">Export these 6 records</span>
+          <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export CSV</button>
+          <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export JSON Lines</button>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="states-h">
+        <h2 id="states-h">States</h2>
+        <p class="proto-note">The main view above has a filter applied (Module: Google Groups), one row expanded, and Step unavailable until a run is entered.</p>
+
+        <p class="proto-label">Filters at their defaults: Clear filters unavailable, with reason</p>
+        <div class="actions">
+          <button class="btn btn-primary" type="button">Apply filters</button>
+          <button class="btn" type="button" aria-disabled="true" aria-describedby="s-clear-reason">Clear filters</button>
+        </div>
+        <p class="status-line" id="s-clear-reason">Filters are at their defaults.</p>
+
+        <p class="proto-label">Custom range reaching past what is kept</p>
+        <div class="logs-filter-grid">
+          <div class="field">
+            <label class="label" for="s-range">Time range</label>
+            <select class="select" id="s-range"><option>Last 24 hours</option><option selected>Custom range</option></select>
+          </div>
+          <div class="field">
+            <label class="label" for="s-from">From</label>
+            <input class="input" id="s-from" type="datetime-local" value="2026-08-01T09:00">
+            <p class="field-error"></p>
+          </div>
+          <div class="field">
+            <label class="label" for="s-to">To</label>
+            <input class="input" id="s-to" type="datetime-local" value="2026-09-15T17:00">
+            <p class="field-error"></p>
+          </div>
+        </div>
+        <div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg><div class="notice-body"><p>Logs before Aug 31, 1:05 PM were deleted (logs are kept 90 days), so results start there.</p></div></div>
+
+        <p class="proto-label">Custom range the wrong way round</p>
+        <div class="logs-filter-grid">
+          <div class="field">
+            <label class="label" for="s2-from">From</label>
+            <input class="input" id="s2-from" type="datetime-local" value="2026-11-29T09:00">
+            <p class="field-error"></p>
+          </div>
+          <div class="field">
+            <label class="label" for="s2-to">To</label>
+            <input class="input" id="s2-to" type="datetime-local" value="2026-11-28T09:00" aria-invalid="true" aria-describedby="s2-to-error">
+            <p class="field-error" id="s2-to-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Choose a time after From.</p>
+          </div>
+        </div>
+
+        <p class="proto-label">Search syntax error</p>
+        <div class="notice notice-danger error-summary"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg><div class="notice-body"><p class="notice-title">The filters weren't applied</p><p><a href="#s-q">Search: a quote is not closed</a></p></div></div>
+        <div class="field field-wide">
+          <label class="label" for="s-q">Search</label>
+          <div class="search"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input" id="s-q" type="search" value="&quot;lectors ldr" aria-invalid="true" aria-describedby="s-q-error"></div>
+          <p class="field-error" id="s-q-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>A quote is not closed. Add the closing " or remove the opening one. The results below are from the last filters that worked.</p>
+        </div>
+
+        <p class="proto-label">Loading</p>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Apply filters</button>
+          <button class="btn" type="button">Clear filters</button>
+        </div>
+        <p class="status-line" role="status">Loading records…</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Log records, loading">
+          <table class="table logs-table">
+            <thead><tr><th scope="col" class="logs-toggle-col"><span class="visually-hidden">Fields</span></th><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Module</th><th scope="col">Job</th><th scope="col">Message</th></tr></thead>
+            <tbody>
+              <tr><td></td><td><span class="skeleton logs-sk-time"></span></td><td><span class="skeleton logs-sk-short"></span></td><td><span class="skeleton logs-sk-short"></span></td><td><span class="skeleton logs-sk-short"></span></td><td><span class="skeleton"></span></td></tr>
+              <tr><td></td><td><span class="skeleton logs-sk-time"></span></td><td><span class="skeleton logs-sk-short"></span></td><td><span class="skeleton logs-sk-short"></span></td><td><span class="skeleton logs-sk-short"></span></td><td><span class="skeleton"></span></td></tr>
+              <tr><td></td><td><span class="skeleton logs-sk-time"></span></td><td><span class="skeleton logs-sk-short"></span></td><td><span class="skeleton logs-sk-short"></span></td><td><span class="skeleton logs-sk-short"></span></td><td><span class="skeleton"></span></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="proto-label">No results for these filters</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Log records, none match">
+          <table class="table logs-table">
+            <thead><tr><th scope="col" class="logs-toggle-col"><span class="visually-hidden">Fields</span></th><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Module</th><th scope="col">Job</th><th scope="col">Message</th></tr></thead>
+            <tbody><tr><td class="empty" colspan="6"><strong>No records match these filters</strong>Choose a longer time range or a lower level, or select Clear filters.</td></tr></tbody>
+          </table>
+        </div>
+
+        <p class="proto-label">No logs yet</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Log records, none yet">
+          <table class="table logs-table">
+            <thead><tr><th scope="col" class="logs-toggle-col"><span class="visually-hidden">Fields</span></th><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Module</th><th scope="col">Job</th><th scope="col">Message</th></tr></thead>
+            <tbody><tr><td class="empty" colspan="6"><strong>No logs yet</strong>Sync writes logs when it runs a job. To start one, select Run now on the <a href="runs.html">Runs</a> page.</td></tr></tbody>
+          </table>
+        </div>
+
+        <p class="proto-label">Export: preparing, ready, failed</p>
+        <div class="logs-export">
+          <span class="logs-export-label">Export these 3,214 records</span>
+          <button class="btn btn-sm" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Export CSV</button>
+          <button class="btn btn-sm" type="button" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export JSON Lines</button>
+        </div>
+        <p class="status-line" role="status">Preparing export…</p>
+        <p class="status-line"><svg class="icon logs-ok" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Export ready: sync-logs-2026-11-29.csv, 3,214 records. Your browser is saving it. The export is recorded in Audit.</p>
+        <p class="status-line logs-status-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Export failed: Sync stopped responding while preparing the file. Try again.</p>
+      </section>
+    </div>
+  </main>
+</div>
+</div>
+</body>
+</html>

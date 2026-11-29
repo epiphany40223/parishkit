@@ -10,6 +10,11 @@
 <script src="static/sync.js" defer></script>
 </head>
 <body>
+<div class="panel no-js-panel">
+  <h1>Sync needs JavaScript</h1>
+  <p>Turn it on in your browser settings, then reload this page.</p>
+</div>
+<div class="js-required">
 <div class="shell">
   <header class="topbar">
     <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar">
@@ -71,6 +76,7 @@
     <div class="account">
       <span class="avatar" aria-hidden="true">PR</span>
       <span><span class="account-name">Pat Rivera</span><span class="account-email">pat.rivera@stexample.org</span></span>
+      <form class="account-signout" method="post" action="#"><input type="hidden" name="csrfmiddlewaretoken" value="prototype-not-a-real-token"><button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-signout"/></svg>Sign out</button></form>
     </div>
   </aside>
 
@@ -109,7 +115,7 @@
               <button class="btn btn-primary" type="button">Save</button>
               <button class="btn" type="button">Preview this change</button>
               <span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span>
-              <span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Broken</span>
+              <span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-link-broken"/></svg>Broken</span>
             </div>
           </div>
           <div class="scheme scheme-dark">
@@ -133,7 +139,7 @@
               <button class="btn btn-primary" type="button">Save</button>
               <button class="btn" type="button">Preview this change</button>
               <span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span>
-              <span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Broken</span>
+              <span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-link-broken"/></svg>Broken</span>
             </div>
           </div>
         </div>
@@ -259,7 +265,7 @@
           <span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-clock"/></svg>Queued</span>
           <span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span>
           <span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span>
-          <span class="badge badge-warning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>Interrupted</span>
+          <span class="badge badge-warning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-interrupted"/></svg>Interrupted</span>
           <span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-stop"/></svg>Cancelled</span>
         </div>
         <div class="section">
@@ -285,6 +291,7 @@
       </section>
     </div>
   </main>
+</div>
 </div>
 </body>
 </html>

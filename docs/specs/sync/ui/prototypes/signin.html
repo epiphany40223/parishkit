@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · ParishKit Sync prototype</title>
+<script src="static/theme.js"></script>
+<link rel="stylesheet" href="static/sync.css">
+<link rel="stylesheet" href="static/proto.css">
+<link rel="stylesheet" href="static/components/signin.css">
+<script src="static/sync.js" defer></script>
+</head>
+<body class="signin-body">
+<div class="panel no-js-panel">
+  <h1>Sync needs JavaScript</h1>
+  <p>Turn it on in your browser settings, then reload this page.</p>
+</div>
+<div class="js-required">
+<main class="signin" id="main">
+  <div class="panel signin-card">
+    <img class="signin-logo" src="static/demo-logo.svg" alt="">
+    <p class="signin-parish">St. Example Parish</p>
+    <h1>Sign in to ParishKit Sync</h1>
+    <p class="signin-lede">Use the Google account a Sync administrator added for you.</p>
+    <form method="post" action="#">
+      <input type="hidden" name="csrfmiddlewaretoken" value="prototype">
+      <button class="btn btn-primary signin-btn" type="submit">Sign in with Google</button>
+    </form>
+    <p class="signin-help">Need access? Ask a Sync administrator to add your address.</p>
+  </div>
+</main>
+
+<!-- ================================================================== -->
+<section class="signin-states" aria-labelledby="states-h">
+  <h2 id="states-h">States</h2>
+  <p class="proto-note">Each outcome re-renders this page with one notice above the button. The page title names the outcome (for example "Can't sign in · ParishKit Sync") so a screen reader announces it on arrival. Nothing from the refused account is shown back.</p>
+  <div class="proto-grid">
+    <div>
+      <p class="proto-label">Refused: address not on the administrator list</p>
+      <div class="panel signin-card">
+        <img class="signin-logo" src="static/demo-logo.svg" alt="">
+        <p class="signin-parish">St. Example Parish</p>
+        <h3 class="signin-heading">Sign in to ParishKit Sync</h3>
+        <div class="notice notice-danger">
+          <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
+          <div class="notice-body"><p class="notice-title">This account can't sign in to Sync</p><p>Only people a Sync administrator has added can sign in. Ask one of them to add your address, or sign in with a different account.</p></div>
+        </div>
+        <form method="post" action="#">
+          <input type="hidden" name="csrfmiddlewaretoken" value="prototype">
+          <input type="hidden" name="prompt" value="select_account">
+          <input type="hidden" name="next" value="/modules/google-groups/">
+          <button class="btn btn-primary signin-btn" type="submit">Sign in with a different account</button>
+        </form>
+      </div>
+    </div>
+    <div>
+      <p class="proto-label">Identity mismatch: same address, different account</p>
+      <div class="panel signin-card">
+        <img class="signin-logo" src="static/demo-logo.svg" alt="">
+        <p class="signin-parish">St. Example Parish</p>
+        <h3 class="signin-heading">Sign in to ParishKit Sync</h3>
+        <div class="notice notice-danger">
+          <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
+          <div class="notice-body"><p class="notice-title">This address belongs to a different account now</p><p>The account signing in isn't the one that first used this address, for example because it was deleted and created again. A Sync administrator must remove your address and add it back. If you're the only one, ask your IT administrator to reset it on the server.</p></div>
+        </div>
+        <button class="btn btn-primary signin-btn" type="button">Sign in with Google</button>
+      </div>
+    </div>
+    <div>
+      <p class="proto-label">Signed out</p>
+      <div class="panel signin-card">
+        <img class="signin-logo" src="static/demo-logo.svg" alt="">
+        <p class="signin-parish">St. Example Parish</p>
+        <h3 class="signin-heading">Sign in to ParishKit Sync</h3>
+        <div class="notice notice-success">
+          <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>
+          <div class="notice-body"><p class="notice-title">You're signed out of Sync</p><p>You're still signed in to Google in this browser. On a shared computer, sign out of Google too.</p></div>
+        </div>
+        <button class="btn btn-primary signin-btn" type="button">Sign in with Google</button>
+      </div>
+    </div>
+    <div>
+      <p class="proto-label">Session expired (followed a link or reloaded after it ended)</p>
+      <div class="panel signin-card">
+        <img class="signin-logo" src="static/demo-logo.svg" alt="">
+        <p class="signin-parish">St. Example Parish</p>
+        <h3 class="signin-heading">Sign in to ParishKit Sync</h3>
+        <div class="notice notice-info">
+          <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-clock"/></svg>
+          <div class="notice-body"><p class="notice-title">Your session ended</p><p>Sync signs you out after 60 minutes without activity, or 12 hours in all. Sign in to go back to the page you were on.</p></div>
+        </div>
+        <button class="btn btn-primary signin-btn" type="button">Sign in with Google</button>
+      </div>
+    </div>
+    <div>
+      <p class="proto-label">Sign-in didn't finish (cancelled, or the provider refused)</p>
+      <div class="panel signin-card">
+        <img class="signin-logo" src="static/demo-logo.svg" alt="">
+        <p class="signin-parish">St. Example Parish</p>
+        <h3 class="signin-heading">Sign in to ParishKit Sync</h3>
+        <div class="notice notice-warning">
+          <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>
+          <div class="notice-body"><p class="notice-title">Sign-in didn't finish</p><p>Google didn't confirm who you are, so you aren't signed in. Try again.</p></div>
+        </div>
+        <button class="btn btn-primary signin-btn" type="button">Sign in with Google</button>
+      </div>
+    </div>
+    <div>
+      <p class="proto-label">Signing in (after the button is pressed)</p>
+      <div class="panel signin-card">
+        <img class="signin-logo" src="static/demo-logo.svg" alt="">
+        <p class="signin-parish">St. Example Parish</p>
+        <h3 class="signin-heading">Sign in to ParishKit Sync</h3>
+        <p class="signin-lede">Use the Google account a Sync administrator added for you.</p>
+        <button class="btn btn-primary signin-btn" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Opening Google</button>
+        <p class="signin-help">Need access? Ask a Sync administrator to add your address.</p>
+      </div>
+    </div>
+    <div>
+      <p class="proto-label">Microsoft Entra parish, no logo uploaded</p>
+      <div class="panel signin-card">
+        <span class="signin-mark" aria-hidden="true">SE</span>
+        <p class="signin-parish">St. Example Parish</p>
+        <h3 class="signin-heading">Sign in to ParishKit Sync</h3>
+        <p class="signin-lede">Use the Microsoft work account a Sync administrator added for you.</p>
+        <button class="btn btn-primary signin-btn" type="button">Sign in with Microsoft</button>
+        <p class="signin-help">Need access? Ask a Sync administrator to add your address.</p>
+      </div>
+    </div>
+    <div>
+      <p class="proto-label">Wide logo (4:1), fitted inside 3:1</p>
+      <div class="panel signin-card">
+        <img class="signin-logo" src="static/demo-logo-wide.svg" alt="">
+        <p class="signin-parish">St. Example Parish</p>
+        <h3 class="signin-heading">Sign in to ParishKit Sync</h3>
+        <button class="btn btn-primary signin-btn" type="button">Sign in with Google</button>
+      </div>
+    </div>
+    <div class="scheme scheme-dark">
+      <p class="proto-label">Dark scheme: the logo gets a light backing</p>
+      <div class="panel signin-card">
+        <img class="signin-logo" src="static/demo-logo.svg" alt="">
+        <p class="signin-parish">St. Example Parish</p>
+        <h3 class="signin-heading">Sign in to ParishKit Sync</h3>
+        <button class="btn btn-primary signin-btn" type="button">Sign in with Google</button>
+      </div>
+    </div>
+  </div>
+</section>
+</div>
+</body>
+</html>

@@ -1,0 +1,74 @@
+/*
+ * Sync common states (#2436): empty, loading, error, unavailable, success,
+ * not found, no access, JavaScript required, out of date and session
+ * ended, as every page reuses them. Token colours only. The .states-frame
+ * class is prototype-only: it marks where a whole-page state would fill
+ * the content column.
+ */
+
+/* ---- Status lines: icon + words, coloured by outcome ------------------- */
+
+.status-line .icon { flex: none; }
+.status-ok .icon { color: var(--success); }
+.status-warn .icon { color: var(--warning); }
+.status-error { color: var(--danger); }
+
+/* A control with its reserved status line beside it; the line drops
+   under the control when the row is too narrow. */
+.inline-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.inline-status .status-line { margin: 0; }
+
+/* ---- Empty and error rows in a table ----------------------------------- */
+
+/* The message stays in view when a wide table scrolls sideways on a
+   narrow screen: it sticks to the visible start of the scroll box and is
+   no wider than it (page gutters + cell padding + borders = 4.25rem). */
+.table td.empty .empty-body {
+  position: sticky; inset-inline-start: var(--s4);
+  max-width: calc(100vw - 4.25rem);
+}
+.table td.empty .btn { margin-top: var(--s3); }
+.table td.empty .status-line { justify-content: center; }
+.empty-icon { display: block; width: 1.5rem; height: 1.5rem; margin: 0 auto var(--s2); color: var(--text-subtle); }
+.empty-icon-danger { color: var(--danger); }
+
+/* ---- Empty and error panels -------------------------------------------- */
+
+.panel-empty { padding: var(--s8) var(--s4); text-align: center; font-size: var(--text-md); color: var(--text-muted); }
+.panel-empty p { margin-inline: auto; }
+.panel-empty strong { display: block; margin-bottom: var(--s1); color: var(--text); font-size: var(--text-base); }
+.panel-empty .btn { margin-top: var(--s3); }
+
+/* ---- Loading ----------------------------------------------------------- */
+
+/* Skeleton bars at a few widths so rows read as text, not stripes. */
+.skeleton-w25 { width: 25%; }
+.skeleton-w40 { width: 40%; }
+.skeleton-w60 { width: 60%; }
+.skeleton-w80 { width: 80%; }
+.skeleton-pill { width: 3.5rem; height: 1.25rem; border-radius: 999px; }
+.skeleton-row td { padding-block: .9rem; }
+
+/* ---- Whole-page states ------------------------------------------------- */
+
+/* Not found, no access and out of date fill the content column with a
+   heading, one or two sentences and the way out; nothing else. */
+.state-page { max-width: 36rem; padding: var(--s6) 0 var(--s4); }
+.state-page .state-title { margin: 0 0 var(--s3); font-size: var(--text-2xl); font-weight: 650; letter-spacing: -.01em; }
+.state-page .actions { margin-top: var(--s5); }
+
+/* The JavaScript-required panel, shown here even though this page runs
+   JavaScript (the real one is .no-js-panel, hidden once script runs). */
+.states-nojs { max-width: 32rem; margin: var(--s4) auto; padding: var(--s6); }
+.states-nojs h3 { margin-bottom: var(--s2); font-size: var(--text-lg); }
+
+/* Prototype-only: where a whole-page state would fill the column. */
+.states-frame { padding: 0 var(--s5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.states-frame-subtle { background: var(--surface-subtle); }
+
+/* Forms shown in this catalog. */
+.states-form { max-width: 36rem; }
+.states-rules { min-width: 40rem; }
+.panel-empty .status-line { justify-content: center; }
+.states-form > h3 { margin-bottom: var(--s1); }
+.states-form > .help { margin-bottom: var(--s4); }

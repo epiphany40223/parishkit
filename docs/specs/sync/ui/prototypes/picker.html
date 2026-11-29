@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entity picker · ParishKit Sync prototype</title>
+<script src="static/theme.js"></script>
+<link rel="stylesheet" href="static/sync.css">
+<link rel="stylesheet" href="static/proto.css">
+<link rel="stylesheet" href="static/components/picker.css">
+<script src="static/sync.js" defer></script>
+<script src="static/components/picker.js" defer></script>
+</head>
+<body>
+<div class="panel no-js-panel">
+  <h1>Sync needs JavaScript</h1>
+  <p>Turn it on in your browser settings, then reload this page.</p>
+</div>
+<div class="js-required">
+<div class="shell">
+  <header class="topbar">
+    <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="static/icons.svg#i-menu"/></svg>
+      <span class="visually-hidden">Menu</span>
+    </button>
+    <span class="brand-name">St. Example Parish</span>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">SE</span>
+      <span><span class="brand-name">St. Example Parish</span><span class="brand-product">ParishKit Sync</span></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <div class="nav-group">
+        <ul>
+          <li><a href="shell.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-dashboard"/></svg>Dashboard</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Modules</h2>
+        <ul>
+          <li><a href="table.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-groups"/></svg>Google Groups</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-mail"/></svg>Constant Contact</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sheet"/></svg>Ministry rosters</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-calendar"/></svg>Calendar reservations</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>ParishSoft download</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Activity</h2>
+        <ul>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-runs"/></svg>Runs</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-logs"/></svg>Logs</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-audit"/></svg>Audit</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Administration</h2>
+        <ul>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-key"/></svg>Credentials</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
+        </ul>
+      </div>
+    </nav>
+    <form class="appearance" data-appearance method="post">
+      <input type="hidden" name="csrfmiddlewaretoken" value="prototype">
+      <fieldset>
+        <legend>Appearance</legend>
+        <div class="segmented">
+          <label title="Light"><input type="radio" name="appearance" value="light"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+          <label title="Dark"><input type="radio" name="appearance" value="dark"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+          <label title="Match this device"><input type="radio" name="appearance" value="device" checked><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+        </div>
+      </fieldset>
+      <p class="status-line" data-appearance-status role="status"></p>
+    </form>
+    <div class="account">
+      <span class="avatar" aria-hidden="true">PR</span>
+      <span><span class="account-name">Pat Rivera</span><span class="account-email">pat.rivera@stexample.org</span></span>
+      <form class="account-signout" method="post" action="#"><input type="hidden" name="csrfmiddlewaretoken" value="prototype-not-a-real-token"><button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-signout"/></svg>Sign out</button></form>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="page">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="index.html">Prototypes</a></li><li>Entity picker</li></ol></nav>
+      <div class="page-header">
+        <div>
+          <h1>Entity picker</h1>
+          <p class="data-line">Choosing ParishSoft ministries and Google Groups by current name, as on a Google Groups rule</p>
+        </div>
+      </div>
+
+      <section class="section" aria-labelledby="multi">
+        <h2 id="multi">Sources: several ministries</h2>
+<div class="field field-wide picker" data-picker="multi" data-noun="ministry" data-nouns="ministries">
+  <span class="label" id="p1-label">Ministries</span>
+  <p class="help" id="p1-help">Members of any of these ministries are added to the group; their leaders become owners.</p>
+  <p class="picker-count" data-picker-count>12 selected</p>
+  <ul class="picker-chips" aria-labelledby="p1-label" data-picker-chips><li class="picker-chip" data-value="4415"><span>Children&#x27;s Liturgy of the Word 10:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Children&#x27;s Liturgy of the Word 10:30" title="Remove Children&#x27;s Liturgy of the Word 10:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4390"><span>Children&#x27;s Liturgy of the Word 8:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Children&#x27;s Liturgy of the Word 8:00" title="Remove Children&#x27;s Liturgy of the Word 8:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4757"><span>Lectores 12:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectores 12:30" title="Remove Lectores 12:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4572"><span>Lectors</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors" title="Remove Lectors"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4471"><span>Lectors 10:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 10:30" title="Remove Lectors 10:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4618"><span>Lectors 12:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 12:30" title="Remove Lectors 12:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4112"><span>Lectors 8:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 8:00" title="Remove Lectors 8:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4462"><span>Lectors Ldr</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Ldr" title="Remove Lectors Ldr"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4015"><span>Lectors Sat 5:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Sat 5:00" title="Remove Lectors Sat 5:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4565"><span>Lectors Sun 5:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Sun 5:00" title="Remove Lectors Sun 5:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4319"><span>Liturgy Committee</span><button class="picker-chip-remove" type="button" aria-label="Remove Liturgy Committee" title="Remove Liturgy Committee"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4258"><span>Liturgy Planning</span><button class="picker-chip-remove" type="button" aria-label="Remove Liturgy Planning" title="Remove Liturgy Planning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li></ul>
+
+  <div><button class="btn btn-sm" type="button" aria-expanded="true" aria-controls="p1-panel" aria-describedby="p1-error" data-picker-toggle><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+  <div class="picker-panel" id="p1-panel" role="group" aria-label="Choose ministries" data-picker-panel>
+    <div class="picker-tools">
+      <div class="search picker-filter"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input input-sm" type="text" aria-label="Filter ministries" placeholder="Filter ministries" value="" autocomplete="off" aria-controls="p1-list" aria-describedby="p1-live" data-picker-filter></div>
+      <button class="btn btn-sm" type="button" aria-describedby="p1-reason" data-picker-all>Select all shown</button>
+      <button class="btn btn-sm" type="button" aria-describedby="p1-reason" data-picker-none>Clear shown</button>
+    </div>
+    <p class="status-line picker-line"><span id="p1-live" role="status" data-picker-live>292 ministries · 12 selected</span><span id="p1-reason" class="picker-reason" data-picker-reason></span></p>
+
+    <ul class="picker-list" id="p1-list" aria-label="Ministries" data-picker-list>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4805" tabindex="-1">10:30 Choir</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4071" tabindex="-1">10:30 Choir Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4425" tabindex="-1">1st Communion Catechists</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4410" tabindex="-1">1st Communion Catechists Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4719" tabindex="-1">1st Reconciliation Catechists</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4961" tabindex="-1">1st Reconciliation Catechists Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4765" tabindex="-1">Adoration Guardians Fri</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4656" tabindex="-1">Adoration Guardians Mon</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4780" tabindex="-1">Adoration Guardians Sat</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4528" tabindex="-1">Adoration Guardians Sun</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4261" tabindex="-1">Adoration Guardians Thu</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4216" tabindex="-1">Adoration Guardians Tue</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4395" tabindex="-1">Adoration Guardians Wed</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4073" tabindex="-1">Adult Choir</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4039" tabindex="-1">Adult Choir Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4866" tabindex="-1">Advent Giving Tree</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4743" tabindex="-1">Alpha Hosts</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4771" tabindex="-1">Alpha Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4704" tabindex="-1">Altar Guild</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4549" tabindex="-1">Altar Server Parents</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4321" tabindex="-1">Altar Servers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4409" tabindex="-1">Altar Servers 10:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4563" tabindex="-1">Altar Servers 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4506" tabindex="-1">Altar Servers 8:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4820" tabindex="-1">Altar Servers Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4246" tabindex="-1">Altar Servers Sat 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4043" tabindex="-1">Altar Servers Sun 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4256" tabindex="-1">Anointing Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4853" tabindex="-1">Art &amp; Environment</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4250" tabindex="-1">Art &amp; Environment Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4030" tabindex="-1">Baptism Prep Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4798" tabindex="-1">Baptism Prep Team Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4629" tabindex="-1">Bell Choir</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4279" tabindex="-1">Bell Choir Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4521" tabindex="-1">Bereavement Ministry</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4615" tabindex="-1">Bereavement Ministry Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4855" tabindex="-1">Bible Study Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4786" tabindex="-1">Bible Study Tue AM</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4190" tabindex="-1">Bible Study Wed PM</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4859" tabindex="-1">Blood Drive Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4503" tabindex="-1">Book Club</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4894" tabindex="-1">Building &amp; Grounds</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4857" tabindex="-1">Building &amp; Grounds Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4755" tabindex="-1">Bulletin Folders</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4393" tabindex="-1">Cantors</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4059" tabindex="-1">Cantors 10:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4330" tabindex="-1">Cantors 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4355" tabindex="-1">Cantors 8:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4609" tabindex="-1">Cantors Sat 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4548" tabindex="-1">Cantors Sun 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4994" tabindex="-1">Career Ministry</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4460" tabindex="-1">Catholic Daughters</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4217" tabindex="-1">Children&#x27;s Choir</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4497" tabindex="-1">Children&#x27;s Choir Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4415" tabindex="-1" checked>Children&#x27;s Liturgy of the Word 10:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4390" tabindex="-1" checked>Children&#x27;s Liturgy of the Word 8:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4269" tabindex="-1">Christmas Decorators</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4911" tabindex="-1">Christmas Pageant</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4822" tabindex="-1">Church Cleaning</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4930" tabindex="-1">Coffee &amp; Donuts</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4244" tabindex="-1">Coffee &amp; Donuts 10:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4608" tabindex="-1">Coffee &amp; Donuts 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4577" tabindex="-1">Coffee &amp; Donuts 8:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4045" tabindex="-1">Coffee &amp; Donuts Sat 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4247" tabindex="-1">Coffee &amp; Donuts Sun 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4459" tabindex="-1">Communications Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4274" tabindex="-1">Confirmation Catechists</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4995" tabindex="-1">Confirmation Catechists Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4262" tabindex="-1">Confirmation Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4616" tabindex="-1">Confirmation Team Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4550" tabindex="-1">Contemporary Choir</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4993" tabindex="-1">Contemporary Choir Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4736" tabindex="-1">Coro 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4845" tabindex="-1">Counters Mon</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4769" tabindex="-1">Counters Tue</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4249" tabindex="-1">Counters Wed</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4512" tabindex="-1">Cub Scout Pack</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4754" tabindex="-1">CYO Basketball Coaches</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4727" tabindex="-1">CYO Soccer Coaches</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4185" tabindex="-1">CYO Volleyball Coaches</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4840" tabindex="-1">Dads Group</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4343" tabindex="-1">Discernment Group</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4302" tabindex="-1">Divorce Support</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4305" tabindex="-1">Easter Decorators</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4009" tabindex="-1">Easter Vigil Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4923" tabindex="-1">Engaged Encounter</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4935" tabindex="-1">Eucharistic Ministers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4827" tabindex="-1">Eucharistic Ministers 10:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4440" tabindex="-1">Eucharistic Ministers 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4297" tabindex="-1">Eucharistic Ministers 8:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4164" tabindex="-1">Eucharistic Ministers Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4127" tabindex="-1">Eucharistic Ministers Sat 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4887" tabindex="-1">Eucharistic Ministers Sun 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4469" tabindex="-1">Festival Committee</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4224" tabindex="-1">Festival Committee Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4505" tabindex="-1">Finance Council</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4156" tabindex="-1">Fish Fry Kitchen</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4442" tabindex="-1">Fish Fry Volunteers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4441" tabindex="-1">Fish Fry Volunteers Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4992" tabindex="-1">Food Pantry</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4922" tabindex="-1">Food Pantry Drivers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4624" tabindex="-1">Food Pantry Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4849" tabindex="-1">Funeral Choir</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4524" tabindex="-1">Funeral Luncheon Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4485" tabindex="-1">Funeral Luncheon Team Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4527" tabindex="-1">Funeral Ministry</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4824" tabindex="-1">Funeral Ministry Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4868" tabindex="-1">Gardening Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4940" tabindex="-1">Girl Scouts</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4802" tabindex="-1">Greeters</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4593" tabindex="-1">Greeters 10:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4042" tabindex="-1">Greeters 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4360" tabindex="-1">Greeters 8:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4889" tabindex="-1">Greeters Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4147" tabindex="-1">Greeters Sat 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4292" tabindex="-1">Greeters Sun 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4578" tabindex="-1">Grief Support Group</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4086" tabindex="-1">Grupo de Oración</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4642" tabindex="-1">Habitat Build Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4493" tabindex="-1">Habitat Build Team Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4831" tabindex="-1">Haiti Twinning</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4599" tabindex="-1">Health Ministry</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4232" tabindex="-1">High School Ministry</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4997" tabindex="-1">High School Ministry Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4972" tabindex="-1">Hispanic Youth Group</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4795" tabindex="-1">Holy Name Society</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4106" tabindex="-1">Holy Thursday Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4301" tabindex="-1">Homebound Ministers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4718" tabindex="-1">Homebound Ministers Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4245" tabindex="-1">Hospital Ministers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4538" tabindex="-1">Hospital Ministers Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4282" tabindex="-1">Hospitality</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4268" tabindex="-1">Hospitality 10:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4872" tabindex="-1">Hospitality 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4104" tabindex="-1">Hospitality 8:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4522" tabindex="-1">Hospitality Sat 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4433" tabindex="-1">Hospitality Sun 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4380" tabindex="-1">Instrumentalists</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4167" tabindex="-1">Jail Ministry</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4183" tabindex="-1">Kairos Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4248" tabindex="-1">Knights of Columbus Council 0000</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4634" tabindex="-1">Lay Carmelites</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4757" tabindex="-1" checked>Lectores 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4572" tabindex="-1" checked>Lectors</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4471" tabindex="-1" checked>Lectors 10:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4618" tabindex="-1" checked>Lectors 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4112" tabindex="-1" checked>Lectors 8:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4462" tabindex="-1" checked>Lectors Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4015" tabindex="-1" checked>Lectors Sat 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4565" tabindex="-1" checked>Lectors Sun 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4437" tabindex="-1">Legion of Mary</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4419" tabindex="-1">Lenten Soup Suppers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4379" tabindex="-1">Linen Care</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4319" tabindex="-1" checked>Liturgy Committee</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4258" tabindex="-1" checked>Liturgy Planning</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4668" tabindex="-1">Livestream Crew</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4498" tabindex="-1">Livestream Crew Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4646" tabindex="-1">Marriage Prep Mentors</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4065" tabindex="-1">Marriage Prep Mentors Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4664" tabindex="-1">Meals on Wheels</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4099" tabindex="-1">Men&#x27;s ACTS Retreat</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4189" tabindex="-1">Men&#x27;s Club</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4520" tabindex="-1">Men&#x27;s Club Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4692" tabindex="-1">Middle School Ministry</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4986" tabindex="-1">Middle School Ministry Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4713" tabindex="-1">Ministerio Hispano</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4812" tabindex="-1">Ministerio Hispano Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4350" tabindex="-1">Ministros de la Eucaristía 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4877" tabindex="-1">Ministry Fair Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4277" tabindex="-1">Ministry of Care</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4317" tabindex="-1">Mission Trip Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4984" tabindex="-1">Moms Group</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4004" tabindex="-1">Moms Group Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4148" tabindex="-1">Music Ministry Council</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4523" tabindex="-1">Newcomers Dinner</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4287" tabindex="-1">Nursery Volunteers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4876" tabindex="-1">OCIA Sponsors</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4387" tabindex="-1">OCIA Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4959" tabindex="-1">OCIA Team Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4376" tabindex="-1">Office Volunteers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4047" tabindex="-1">Pancake Breakfast</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4022" tabindex="-1">Parish Mission Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4017" tabindex="-1">Parish Nurses</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4700" tabindex="-1">Parish Pastoral Council</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4739" tabindex="-1">Parish Picnic</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4809" tabindex="-1">Parking Attendants</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4829" tabindex="-1">Photography</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4239" tabindex="-1">Prayer Shawl Ministry</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4401" tabindex="-1">Prayer Shawl Ministry Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4929" tabindex="-1">Prison Ministry</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4635" tabindex="-1">Prison Ministry Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4128" tabindex="-1">Pro-Life Rosary</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4196" tabindex="-1">PSR Aides Sun Gr 1</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4699" tabindex="-1">PSR Aides Sun Gr 2</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4458" tabindex="-1">PSR Aides Sun Gr 3</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4426" tabindex="-1">PSR Aides Sun Gr 4</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4621" tabindex="-1">PSR Aides Sun Gr 5</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4818" tabindex="-1">PSR Aides Sun Gr 6</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4991" tabindex="-1">PSR Aides Sun Gr 7</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4709" tabindex="-1">PSR Aides Sun Gr 8</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4046" tabindex="-1">PSR Aides Wed Gr 1</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4096" tabindex="-1">PSR Aides Wed Gr 2</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4367" tabindex="-1">PSR Aides Wed Gr 3</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4717" tabindex="-1">PSR Aides Wed Gr 4</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4175" tabindex="-1">PSR Aides Wed Gr 5</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4590" tabindex="-1">PSR Aides Wed Gr 6</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4454" tabindex="-1">PSR Aides Wed Gr 7</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4945" tabindex="-1">PSR Aides Wed Gr 8</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4782" tabindex="-1">PSR Catechists Sun Gr 1</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4675" tabindex="-1">PSR Catechists Sun Gr 2</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4564" tabindex="-1">PSR Catechists Sun Gr 3</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4917" tabindex="-1">PSR Catechists Sun Gr 4</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4710" tabindex="-1">PSR Catechists Sun Gr 5</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4762" tabindex="-1">PSR Catechists Sun Gr 6</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4826" tabindex="-1">PSR Catechists Sun Gr 7</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4331" tabindex="-1">PSR Catechists Sun Gr 8</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4275" tabindex="-1">PSR Catechists Wed Gr 1</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4060" tabindex="-1">PSR Catechists Wed Gr 2</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4320" tabindex="-1">PSR Catechists Wed Gr 3</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4394" tabindex="-1">PSR Catechists Wed Gr 4</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4774" tabindex="-1">PSR Catechists Wed Gr 5</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4729" tabindex="-1">PSR Catechists Wed Gr 6</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4138" tabindex="-1">PSR Catechists Wed Gr 7</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4062" tabindex="-1">PSR Catechists Wed Gr 8</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4684" tabindex="-1">PSR Hall Monitors</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4006" tabindex="-1">PSR Office Aides</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4800" tabindex="-1">Quilters</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4374" tabindex="-1">Quinceañera Prep</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4210" tabindex="-1">Refugee Welcome</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4478" tabindex="-1">Refugee Welcome Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4854" tabindex="-1">Respect Life</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4767" tabindex="-1">Respect Life Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4162" tabindex="-1">Retreat Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4801" tabindex="-1">Rosary Group</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4553" tabindex="-1">Sacristans</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4582" tabindex="-1">Sacristans 10:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4607" tabindex="-1">Sacristans 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4125" tabindex="-1">Sacristans 8:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4852" tabindex="-1">Sacristans Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4243" tabindex="-1">Sacristans Sat 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4494" tabindex="-1">Sacristans Sun 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4735" tabindex="-1">Safe Environment Trainers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4434" tabindex="-1">Safety Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4734" tabindex="-1">School Board</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4449" tabindex="-1">Scouts BSA Troop</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4892" tabindex="-1">Scripture Study Men</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4443" tabindex="-1">Scripture Study Women</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4304" tabindex="-1">Secular Franciscans</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4589" tabindex="-1">Seniors Club</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4391" tabindex="-1">Seniors Club Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4149" tabindex="-1">Sewing Circle</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4592" tabindex="-1">Small Christian Communities</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4264" tabindex="-1">Small Christian Communities Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4893" tabindex="-1">Social Justice</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4088" tabindex="-1">Social Justice Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4514" tabindex="-1">Sound Booth</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4880" tabindex="-1">Spanish OCIA</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4574" tabindex="-1">St. Vincent de Paul Society</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4658" tabindex="-1">St. Vincent de Paul Society Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4176" tabindex="-1">Stations of the Cross</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4134" tabindex="-1">Stewardship Committee</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4562" tabindex="-1">Teen ACTS Retreat</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4614" tabindex="-1">Thanksgiving Baskets</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4087" tabindex="-1">That Man Is You</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4758" tabindex="-1">Theology on Tap</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4905" tabindex="-1">Trivia Night Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4486" tabindex="-1">Ushers</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4334" tabindex="-1">Ushers 10:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4916" tabindex="-1">Ushers 12:30</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4200" tabindex="-1">Ushers 8:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4926" tabindex="-1">Ushers Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4053" tabindex="-1">Ushers Sat 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4384" tabindex="-1">Ushers Sun 5:00</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4806" tabindex="-1">Vacation Bible School</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4596" tabindex="-1">Vacation Bible School Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4242" tabindex="-1">VBS Crew Leaders</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4089" tabindex="-1">Vocations Committee</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4630" tabindex="-1">Walking with Purpose</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4971" tabindex="-1">Website Team</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4691" tabindex="-1">Wedding Coordinators</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4661" tabindex="-1">Wedding Coordinators Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4760" tabindex="-1">Welcome Committee</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4116" tabindex="-1">Welcome Committee Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4742" tabindex="-1">Women&#x27;s ACTS Retreat</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4828" tabindex="-1">Women&#x27;s Guild</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4689" tabindex="-1">Women&#x27;s Guild Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4002" tabindex="-1">Young Adults</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4973" tabindex="-1">Young Adults Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4823" tabindex="-1">Youth Choir</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4750" tabindex="-1">Youth Group</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4100" tabindex="-1">Youth Group Ldr</label></li>
+<li><label class="check picker-option"><input type="checkbox" name="p1" value="4365" tabindex="-1">Youth Ministry Core Team</label></li>
+<li class="picker-empty" data-picker-empty hidden><span data-picker-empty-text>No ministries match.</span> <button class="btn btn-quiet btn-sm" type="button" data-picker-clear-filter>Clear filter</button></li>
+    </ul>
+    <div class="picker-footer">
+      <button class="btn btn-primary btn-sm" type="button" data-picker-done>Done</button>
+      <button class="btn btn-sm" type="button" data-picker-cancel>Cancel</button>
+    </div>
+  </div>
+  <p class="field-error" id="p1-error" data-picker-error></p>
+</div>
+      </section>
+
+      <section class="section" aria-labelledby="single">
+        <h2 id="single">Group: one Google Group</h2>
+<div class="field field-wide picker" data-picker="single" data-noun="group" data-nouns="groups">
+  <span class="label" id="p2-label">Google Group</span>
+  <p class="help">The group whose members this rule keeps in step with ParishSoft.</p>
+  <p class="picker-single" data-picker-single><span class="picker-option-main" data-picker-single-main>lectors@stexample.org</span><span class="picker-option-sub" data-picker-single-sub>Lectors</span></p>
+  <div><button class="btn btn-sm" type="button" aria-expanded="false" aria-controls="p2-panel" data-picker-toggle><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Change group</button></div>
+  <div class="picker-panel" id="p2-panel" role="group" aria-label="Choose a group" data-picker-panel hidden>
+    <div class="picker-tools">
+      <div class="search picker-filter"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input input-sm" type="text" aria-label="Filter groups" placeholder="Filter by address or name" autocomplete="off" aria-controls="p2-list" aria-describedby="p2-live" data-picker-filter></div>
+    </div>
+    <p class="status-line picker-line"><span id="p2-live" role="status" data-picker-live>102 groups</span></p>
+    <fieldset class="picker-fieldset"><legend class="visually-hidden">Google groups</legend>
+    <ul class="picker-list" id="p2-list" data-picker-list>
+<li><label class="check picker-option"><input type="radio" name="p2" value="1st-communion@stexample.org" data-name="1st Communion Catechists"><span><span class="picker-option-main">1st-communion@stexample.org</span><span class="picker-option-sub">1st Communion Catechists</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="1st-reconciliation-catechists@stexample.org" data-name="1st Reconciliation Catechists"><span><span class="picker-option-main">1st-reconciliation-catechists@stexample.org</span><span class="picker-option-sub">1st Reconciliation Catechists</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="adoration@stexample.org" data-name="Adoration Guardians"><span><span class="picker-option-main">adoration@stexample.org</span><span class="picker-option-sub">Adoration Guardians</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="adult-faith@stexample.org" data-name="Adult Faith Formation"><span><span class="picker-option-main">adult-faith@stexample.org</span><span class="picker-option-sub">Adult Faith Formation</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="advent-giving-tree@stexample.org" data-name="Advent Giving Tree"><span><span class="picker-option-main">advent-giving-tree@stexample.org</span><span class="picker-option-sub">Advent Giving Tree</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="all-chairs@stexample.org" data-name="All Ministry Chairs"><span><span class="picker-option-main">all-chairs@stexample.org</span><span class="picker-option-sub">All Ministry Chairs</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="alpha-hosts@stexample.org" data-name="Alpha Hosts"><span><span class="picker-option-main">alpha-hosts@stexample.org</span><span class="picker-option-sub">Alpha Hosts</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="alpha-team@stexample.org" data-name="Alpha Team"><span><span class="picker-option-main">alpha-team@stexample.org</span><span class="picker-option-sub">Alpha Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="altar-guild@stexample.org" data-name="Altar Guild"><span><span class="picker-option-main">altar-guild@stexample.org</span><span class="picker-option-sub">Altar Guild</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="altar-servers@stexample.org" data-name="Altar Servers"><span><span class="picker-option-main">altar-servers@stexample.org</span><span class="picker-option-sub">Altar Servers</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="anointing-team@stexample.org" data-name="Anointing Team"><span><span class="picker-option-main">anointing-team@stexample.org</span><span class="picker-option-sub">Anointing Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="art-environment@stexample.org" data-name="Art &amp; Environment"><span><span class="picker-option-main">art-environment@stexample.org</span><span class="picker-option-sub">Art &amp; Environment</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="baptism-prep@stexample.org" data-name="Baptism Preparation"><span><span class="picker-option-main">baptism-prep@stexample.org</span><span class="picker-option-sub">Baptism Preparation</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="bell-choir@stexample.org" data-name="Bell Choir"><span><span class="picker-option-main">bell-choir@stexample.org</span><span class="picker-option-sub">Bell Choir</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="bereavement@stexample.org" data-name="Bereavement Ministry"><span><span class="picker-option-main">bereavement@stexample.org</span><span class="picker-option-sub">Bereavement Ministry</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="blood-drive-team@stexample.org" data-name="Blood Drive Team"><span><span class="picker-option-main">blood-drive-team@stexample.org</span><span class="picker-option-sub">Blood Drive Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="book-club@stexample.org" data-name="Book Club"><span><span class="picker-option-main">book-club@stexample.org</span><span class="picker-option-sub">Book Club</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="building-grounds@stexample.org" data-name="Building &amp; Grounds"><span><span class="picker-option-main">building-grounds@stexample.org</span><span class="picker-option-sub">Building &amp; Grounds</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="cantors@stexample.org" data-name="Cantors"><span><span class="picker-option-main">cantors@stexample.org</span><span class="picker-option-sub">Cantors</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="career-ministry@stexample.org" data-name="Career Ministry"><span><span class="picker-option-main">career-ministry@stexample.org</span><span class="picker-option-sub">Career Ministry</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="catechists@stexample.org" data-name="PSR Catechists"><span><span class="picker-option-main">catechists@stexample.org</span><span class="picker-option-sub">PSR Catechists</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="catholic-daughters@stexample.org" data-name="Catholic Daughters"><span><span class="picker-option-main">catholic-daughters@stexample.org</span><span class="picker-option-sub">Catholic Daughters</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="childrens-choir@stexample.org" data-name="Children&#x27;s Choir"><span><span class="picker-option-main">childrens-choir@stexample.org</span><span class="picker-option-sub">Children&#x27;s Choir</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="choir-1030@stexample.org" data-name="10:30 Choir"><span><span class="picker-option-main">choir-1030@stexample.org</span><span class="picker-option-sub">10:30 Choir</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="choir@stexample.org" data-name="Choir"><span><span class="picker-option-main">choir@stexample.org</span><span class="picker-option-sub">Choir</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="church-cleaning@stexample.org" data-name="Church Cleaning"><span><span class="picker-option-main">church-cleaning@stexample.org</span><span class="picker-option-sub">Church Cleaning</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="coffee-donuts@stexample.org" data-name="Coffee &amp; Donuts"><span><span class="picker-option-main">coffee-donuts@stexample.org</span><span class="picker-option-sub">Coffee &amp; Donuts</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="communications-team@stexample.org" data-name="Communications Team"><span><span class="picker-option-main">communications-team@stexample.org</span><span class="picker-option-sub">Communications Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="confirmation-team@stexample.org" data-name="Confirmation Team"><span><span class="picker-option-main">confirmation-team@stexample.org</span><span class="picker-option-sub">Confirmation Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="cub-scout-pack@stexample.org" data-name="Cub Scout Pack"><span><span class="picker-option-main">cub-scout-pack@stexample.org</span><span class="picker-option-sub">Cub Scout Pack</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="cyo-coaches@stexample.org" data-name="CYO Coaches"><span><span class="picker-option-main">cyo-coaches@stexample.org</span><span class="picker-option-sub">CYO Coaches</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="dads-group@stexample.org" data-name="Dads Group"><span><span class="picker-option-main">dads-group@stexample.org</span><span class="picker-option-sub">Dads Group</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="discernment-group@stexample.org" data-name="Discernment Group"><span><span class="picker-option-main">discernment-group@stexample.org</span><span class="picker-option-sub">Discernment Group</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="easter-decorators@stexample.org" data-name="Easter Decorators"><span><span class="picker-option-main">easter-decorators@stexample.org</span><span class="picker-option-sub">Easter Decorators</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="engaged-encounter@stexample.org" data-name="Engaged Encounter"><span><span class="picker-option-main">engaged-encounter@stexample.org</span><span class="picker-option-sub">Engaged Encounter</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="eucharistic-ministers@stexample.org" data-name="Eucharistic Ministers"><span><span class="picker-option-main">eucharistic-ministers@stexample.org</span><span class="picker-option-sub">Eucharistic Ministers</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="festival-committee@stexample.org" data-name="Festival Committee"><span><span class="picker-option-main">festival-committee@stexample.org</span><span class="picker-option-sub">Festival Committee</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="finance-council@stexample.org" data-name="Finance Council"><span><span class="picker-option-main">finance-council@stexample.org</span><span class="picker-option-sub">Finance Council</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="food-pantry@stexample.org" data-name="Food Pantry"><span><span class="picker-option-main">food-pantry@stexample.org</span><span class="picker-option-sub">Food Pantry</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="funeral-choir@stexample.org" data-name="Funeral Choir"><span><span class="picker-option-main">funeral-choir@stexample.org</span><span class="picker-option-sub">Funeral Choir</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="funeral-luncheon@stexample.org" data-name="Funeral Luncheon Team"><span><span class="picker-option-main">funeral-luncheon@stexample.org</span><span class="picker-option-sub">Funeral Luncheon Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="gardening-team@stexample.org" data-name="Gardening Team"><span><span class="picker-option-main">gardening-team@stexample.org</span><span class="picker-option-sub">Gardening Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="girl-scouts@stexample.org" data-name="Girl Scouts"><span><span class="picker-option-main">girl-scouts@stexample.org</span><span class="picker-option-sub">Girl Scouts</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="greeters@stexample.org" data-name="Greeters"><span><span class="picker-option-main">greeters@stexample.org</span><span class="picker-option-sub">Greeters</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="grief-support-group@stexample.org" data-name="Grief Support Group"><span><span class="picker-option-main">grief-support-group@stexample.org</span><span class="picker-option-sub">Grief Support Group</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="grupo-de-oración@stexample.org" data-name="Grupo de Oración"><span><span class="picker-option-main">grupo-de-oración@stexample.org</span><span class="picker-option-sub">Grupo de Oración</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="habitat-build-team@stexample.org" data-name="Habitat Build Team"><span><span class="picker-option-main">habitat-build-team@stexample.org</span><span class="picker-option-sub">Habitat Build Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="haiti-twinning@stexample.org" data-name="Haiti Twinning"><span><span class="picker-option-main">haiti-twinning@stexample.org</span><span class="picker-option-sub">Haiti Twinning</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="high-school-ministry@stexample.org" data-name="High School Ministry"><span><span class="picker-option-main">high-school-ministry@stexample.org</span><span class="picker-option-sub">High School Ministry</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="hispanic-youth-group@stexample.org" data-name="Hispanic Youth Group"><span><span class="picker-option-main">hispanic-youth-group@stexample.org</span><span class="picker-option-sub">Hispanic Youth Group</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="instrumentalists@stexample.org" data-name="Instrumentalists"><span><span class="picker-option-main">instrumentalists@stexample.org</span><span class="picker-option-sub">Instrumentalists</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="jail-ministry@stexample.org" data-name="Jail Ministry"><span><span class="picker-option-main">jail-ministry@stexample.org</span><span class="picker-option-sub">Jail Ministry</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="kairos-team@stexample.org" data-name="Kairos Team"><span><span class="picker-option-main">kairos-team@stexample.org</span><span class="picker-option-sub">Kairos Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="knights@stexample.org" data-name="Knights of Columbus"><span><span class="picker-option-main">knights@stexample.org</span><span class="picker-option-sub">Knights of Columbus</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="lay-carmelites@stexample.org" data-name="Lay Carmelites"><span><span class="picker-option-main">lay-carmelites@stexample.org</span><span class="picker-option-sub">Lay Carmelites</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="lectors@stexample.org" checked data-name="Lectors"><span><span class="picker-option-main">lectors@stexample.org</span><span class="picker-option-sub">Lectors</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="legion-of-mary@stexample.org" data-name="Legion of Mary"><span><span class="picker-option-main">legion-of-mary@stexample.org</span><span class="picker-option-sub">Legion of Mary</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="liturgy-committee@stexample.org" data-name="Liturgy Committee"><span><span class="picker-option-main">liturgy-committee@stexample.org</span><span class="picker-option-sub">Liturgy Committee</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="livestream-crew@stexample.org" data-name="Livestream Crew"><span><span class="picker-option-main">livestream-crew@stexample.org</span><span class="picker-option-sub">Livestream Crew</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="marriage-prep-mentors@stexample.org" data-name="Marriage Prep Mentors"><span><span class="picker-option-main">marriage-prep-mentors@stexample.org</span><span class="picker-option-sub">Marriage Prep Mentors</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="meals-on-wheels@stexample.org" data-name="Meals on Wheels"><span><span class="picker-option-main">meals-on-wheels@stexample.org</span><span class="picker-option-sub">Meals on Wheels</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="mens-club@stexample.org" data-name="Men&#x27;s Club"><span><span class="picker-option-main">mens-club@stexample.org</span><span class="picker-option-sub">Men&#x27;s Club</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="ministry-of-care@stexample.org" data-name="Ministry of Care"><span><span class="picker-option-main">ministry-of-care@stexample.org</span><span class="picker-option-sub">Ministry of Care</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="moms-group@stexample.org" data-name="Moms Group"><span><span class="picker-option-main">moms-group@stexample.org</span><span class="picker-option-sub">Moms Group</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="newcomers-dinner@stexample.org" data-name="Newcomers Dinner"><span><span class="picker-option-main">newcomers-dinner@stexample.org</span><span class="picker-option-sub">Newcomers Dinner</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="nursery-volunteers@stexample.org" data-name="Nursery Volunteers"><span><span class="picker-option-main">nursery-volunteers@stexample.org</span><span class="picker-option-sub">Nursery Volunteers</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="ocia-sponsors@stexample.org" data-name="OCIA Sponsors"><span><span class="picker-option-main">ocia-sponsors@stexample.org</span><span class="picker-option-sub">OCIA Sponsors</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="ocia-team@stexample.org" data-name="OCIA Team"><span><span class="picker-option-main">ocia-team@stexample.org</span><span class="picker-option-sub">OCIA Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="pancake-breakfast@stexample.org" data-name="Pancake Breakfast"><span><span class="picker-option-main">pancake-breakfast@stexample.org</span><span class="picker-option-sub">Pancake Breakfast</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="parish-council@stexample.org" data-name="Parish Pastoral Council"><span><span class="picker-option-main">parish-council@stexample.org</span><span class="picker-option-sub">Parish Pastoral Council</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="parish-mission-team@stexample.org" data-name="Parish Mission Team"><span><span class="picker-option-main">parish-mission-team@stexample.org</span><span class="picker-option-sub">Parish Mission Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="parish-picnic@stexample.org" data-name="Parish Picnic"><span><span class="picker-option-main">parish-picnic@stexample.org</span><span class="picker-option-sub">Parish Picnic</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="parking-attendants@stexample.org" data-name="Parking Attendants"><span><span class="picker-option-main">parking-attendants@stexample.org</span><span class="picker-option-sub">Parking Attendants</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="prayer-shawl-ministry@stexample.org" data-name="Prayer Shawl Ministry"><span><span class="picker-option-main">prayer-shawl-ministry@stexample.org</span><span class="picker-option-sub">Prayer Shawl Ministry</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="quilters@stexample.org" data-name="Quilters"><span><span class="picker-option-main">quilters@stexample.org</span><span class="picker-option-sub">Quilters</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="quinceañera-prep@stexample.org" data-name="Quinceañera Prep"><span><span class="picker-option-main">quinceañera-prep@stexample.org</span><span class="picker-option-sub">Quinceañera Prep</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="refugee-welcome@stexample.org" data-name="Refugee Welcome"><span><span class="picker-option-main">refugee-welcome@stexample.org</span><span class="picker-option-sub">Refugee Welcome</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="safe-environment-trainers@stexample.org" data-name="Safe Environment Trainers"><span><span class="picker-option-main">safe-environment-trainers@stexample.org</span><span class="picker-option-sub">Safe Environment Trainers</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="safety-team@stexample.org" data-name="Safety Team"><span><span class="picker-option-main">safety-team@stexample.org</span><span class="picker-option-sub">Safety Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="school-board@stexample.org" data-name="School Board"><span><span class="picker-option-main">school-board@stexample.org</span><span class="picker-option-sub">School Board</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="scouts-bsa-troop@stexample.org" data-name="Scouts BSA Troop"><span><span class="picker-option-main">scouts-bsa-troop@stexample.org</span><span class="picker-option-sub">Scouts BSA Troop</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="scripture-study-women@stexample.org" data-name="Scripture Study Women"><span><span class="picker-option-main">scripture-study-women@stexample.org</span><span class="picker-option-sub">Scripture Study Women</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="seniors-club@stexample.org" data-name="Seniors Club"><span><span class="picker-option-main">seniors-club@stexample.org</span><span class="picker-option-sub">Seniors Club</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="sewing-circle@stexample.org" data-name="Sewing Circle"><span><span class="picker-option-main">sewing-circle@stexample.org</span><span class="picker-option-sub">Sewing Circle</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="small-christian-communities@stexample.org" data-name="Small Christian Communities"><span><span class="picker-option-main">small-christian-communities@stexample.org</span><span class="picker-option-sub">Small Christian Communities</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="sound-booth@stexample.org" data-name="Sound Booth"><span><span class="picker-option-main">sound-booth@stexample.org</span><span class="picker-option-sub">Sound Booth</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="stations-of-the-cross@stexample.org" data-name="Stations of the Cross"><span><span class="picker-option-main">stations-of-the-cross@stexample.org</span><span class="picker-option-sub">Stations of the Cross</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="stewardship-committee@stexample.org" data-name="Stewardship Committee"><span><span class="picker-option-main">stewardship-committee@stexample.org</span><span class="picker-option-sub">Stewardship Committee</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="that-man-is-you@stexample.org" data-name="That Man Is You"><span><span class="picker-option-main">that-man-is-you@stexample.org</span><span class="picker-option-sub">That Man Is You</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="trivia-night-team@stexample.org" data-name="Trivia Night Team"><span><span class="picker-option-main">trivia-night-team@stexample.org</span><span class="picker-option-sub">Trivia Night Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="ushers@stexample.org" data-name="Ushers"><span><span class="picker-option-main">ushers@stexample.org</span><span class="picker-option-sub">Ushers</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="vbs-crew-leaders@stexample.org" data-name="VBS Crew Leaders"><span><span class="picker-option-main">vbs-crew-leaders@stexample.org</span><span class="picker-option-sub">VBS Crew Leaders</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="vocations-committee@stexample.org" data-name="Vocations Committee"><span><span class="picker-option-main">vocations-committee@stexample.org</span><span class="picker-option-sub">Vocations Committee</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="walking-with-purpose@stexample.org" data-name="Walking with Purpose"><span><span class="picker-option-main">walking-with-purpose@stexample.org</span><span class="picker-option-sub">Walking with Purpose</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="wedding-coordinators@stexample.org" data-name="Wedding Coordinators"><span><span class="picker-option-main">wedding-coordinators@stexample.org</span><span class="picker-option-sub">Wedding Coordinators</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="welcome-team@stexample.org" data-name="Welcome Team"><span><span class="picker-option-main">welcome-team@stexample.org</span><span class="picker-option-sub">Welcome Team</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="womens-acts-retreat@stexample.org" data-name="Women&#x27;s ACTS Retreat"><span><span class="picker-option-main">womens-acts-retreat@stexample.org</span><span class="picker-option-sub">Women&#x27;s ACTS Retreat</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="womens-guild@stexample.org" data-name="Women&#x27;s Guild"><span><span class="picker-option-main">womens-guild@stexample.org</span><span class="picker-option-sub">Women&#x27;s Guild</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="young-adults@stexample.org" data-name="Young Adults"><span><span class="picker-option-main">young-adults@stexample.org</span><span class="picker-option-sub">Young Adults</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="youth-choir@stexample.org" data-name="Youth Choir"><span><span class="picker-option-main">youth-choir@stexample.org</span><span class="picker-option-sub">Youth Choir</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="youth-group@stexample.org" data-name="Youth Group"><span><span class="picker-option-main">youth-group@stexample.org</span><span class="picker-option-sub">Youth Group</span></span></label></li>
+<li><label class="check picker-option"><input type="radio" name="p2" value="youth-ministry-core-team@stexample.org" data-name="Youth Ministry Core Team"><span><span class="picker-option-main">youth-ministry-core-team@stexample.org</span><span class="picker-option-sub">Youth Ministry Core Team</span></span></label></li>
+<li class="picker-empty" data-picker-empty hidden><span data-picker-empty-text>No groups match.</span> <button class="btn btn-quiet btn-sm" type="button" data-picker-clear-filter>Clear filter</button></li>
+    </ul></fieldset>
+    <div class="picker-footer">
+      <button class="btn btn-primary btn-sm" type="button" data-picker-done>Done</button>
+      <button class="btn btn-sm" type="button" data-picker-cancel>Cancel</button>
+    </div>
+  </div>
+  <p class="field-error" data-picker-error></p>
+</div>
+      </section>
+
+      <section class="section" aria-labelledby="states">
+        <h2 id="states">States</h2>
+        <p class="proto-note">Static copies. The two pickers above are live: filter, select, Select all shown, Clear shown, remove a chip, Done and Cancel all work.</p>
+
+        <p class="proto-label">Loading the live list</p>
+<div class="field field-wide picker">
+  <span class="label" id="s1-label">Ministries</span>
+  <p class="help" id="s1-help">Members of any of these ministries are added to the group; their leaders become owners.</p>
+  <p class="picker-count" data-picker-count>12 selected</p>
+  <ul class="picker-chips" aria-labelledby="s1-label" data-picker-chips><li class="picker-chip" data-value="4415"><span>Children&#x27;s Liturgy of the Word 10:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Children&#x27;s Liturgy of the Word 10:30" title="Remove Children&#x27;s Liturgy of the Word 10:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4390"><span>Children&#x27;s Liturgy of the Word 8:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Children&#x27;s Liturgy of the Word 8:00" title="Remove Children&#x27;s Liturgy of the Word 8:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4757"><span>Lectores 12:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectores 12:30" title="Remove Lectores 12:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4572"><span>Lectors</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors" title="Remove Lectors"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4471"><span>Lectors 10:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 10:30" title="Remove Lectors 10:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4618"><span>Lectors 12:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 12:30" title="Remove Lectors 12:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4112"><span>Lectors 8:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 8:00" title="Remove Lectors 8:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4462"><span>Lectors Ldr</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Ldr" title="Remove Lectors Ldr"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4015"><span>Lectors Sat 5:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Sat 5:00" title="Remove Lectors Sat 5:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4565"><span>Lectors Sun 5:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Sun 5:00" title="Remove Lectors Sun 5:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4319"><span>Liturgy Committee</span><button class="picker-chip-remove" type="button" aria-label="Remove Liturgy Committee" title="Remove Liturgy Committee"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4258"><span>Liturgy Planning</span><button class="picker-chip-remove" type="button" aria-label="Remove Liturgy Planning" title="Remove Liturgy Planning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li></ul>
+
+  <div><button class="btn btn-sm" type="button" aria-expanded="true" aria-controls="s1-panel" aria-describedby="s1-error" data-picker-toggle><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+  <div class="picker-panel" id="s1-panel" role="group" aria-label="Choose ministries" data-picker-panel>
+    <div class="picker-tools">
+      <div class="search picker-filter"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input input-sm" type="text" aria-label="Filter ministries" placeholder="Filter ministries" value="" autocomplete="off" aria-controls="s1-list" aria-describedby="s1-live" data-picker-filter></div>
+      <button class="btn btn-sm" type="button" aria-describedby="s1-reason" aria-disabled="true" data-picker-all>Select all shown</button>
+      <button class="btn btn-sm" type="button" aria-describedby="s1-reason" aria-disabled="true" data-picker-none>Clear shown</button>
+    </div>
+    <p class="status-line picker-line"><span id="s1-live" role="status" data-picker-live>Loading ministries from ParishSoft…</span><span id="s1-reason" class="picker-reason" data-picker-reason>Available once the list loads.</span></p>
+
+    <ul class="picker-list" id="s1-list" aria-label="Ministries" data-picker-list>
+<li class="picker-skeleton" aria-hidden="true"><span class="skeleton"></span></li>
+<li class="picker-skeleton" aria-hidden="true"><span class="skeleton"></span></li>
+<li class="picker-skeleton" aria-hidden="true"><span class="skeleton"></span></li>
+<li class="picker-skeleton" aria-hidden="true"><span class="skeleton"></span></li>
+<li class="picker-skeleton" aria-hidden="true"><span class="skeleton"></span></li>
+<li class="picker-skeleton" aria-hidden="true"><span class="skeleton"></span></li>
+    </ul>
+    <div class="picker-footer">
+      <button class="btn btn-primary btn-sm" type="button" data-picker-done>Done</button>
+      <button class="btn btn-sm" type="button" data-picker-cancel>Cancel</button>
+    </div>
+  </div>
+  <p class="field-error" id="s1-error" data-picker-error></p>
+</div>
+        <p class="proto-label">Lookup failed: ParishSoft unreachable</p>
+<div class="field field-wide picker">
+  <span class="label" id="s2-label">Ministries</span>
+  <p class="help" id="s2-help">Members of any of these ministries are added to the group; their leaders become owners.</p>
+  <p class="picker-count" data-picker-count>12 selected</p>
+  <ul class="picker-chips" aria-labelledby="s2-label" data-picker-chips><li class="picker-chip" data-value="4415"><span>Children&#x27;s Liturgy of the Word 10:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Children&#x27;s Liturgy of the Word 10:30" title="Remove Children&#x27;s Liturgy of the Word 10:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4390"><span>Children&#x27;s Liturgy of the Word 8:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Children&#x27;s Liturgy of the Word 8:00" title="Remove Children&#x27;s Liturgy of the Word 8:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4757"><span>Lectores 12:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectores 12:30" title="Remove Lectores 12:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4572"><span>Lectors</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors" title="Remove Lectors"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4471"><span>Lectors 10:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 10:30" title="Remove Lectors 10:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4618"><span>Lectors 12:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 12:30" title="Remove Lectors 12:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4112"><span>Lectors 8:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 8:00" title="Remove Lectors 8:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4462"><span>Lectors Ldr</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Ldr" title="Remove Lectors Ldr"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4015"><span>Lectors Sat 5:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Sat 5:00" title="Remove Lectors Sat 5:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4565"><span>Lectors Sun 5:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Sun 5:00" title="Remove Lectors Sun 5:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4319"><span>Liturgy Committee</span><button class="picker-chip-remove" type="button" aria-label="Remove Liturgy Committee" title="Remove Liturgy Committee"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4258"><span>Liturgy Planning</span><button class="picker-chip-remove" type="button" aria-label="Remove Liturgy Planning" title="Remove Liturgy Planning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li></ul>
+
+  <div><button class="btn btn-sm" type="button" aria-expanded="true" aria-controls="s2-panel" aria-describedby="s2-error" data-picker-toggle><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+  <div class="picker-panel" id="s2-panel" role="group" aria-label="Choose ministries" data-picker-panel>
+    <div class="picker-tools">
+      <div class="search picker-filter"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input input-sm" type="text" aria-label="Filter ministries" placeholder="Filter ministries" value="" autocomplete="off" aria-describedby="s2-live s2-reason" readonly aria-disabled="true" data-picker-filter></div>
+      <button class="btn btn-sm" type="button" aria-describedby="s2-reason" aria-disabled="true" data-picker-all>Select all shown</button>
+      <button class="btn btn-sm" type="button" aria-describedby="s2-reason" aria-disabled="true" data-picker-none>Clear shown</button>
+    </div>
+    <p class="status-line picker-line"><span id="s2-live" role="status" data-picker-live>The list didn’t load.</span><span id="s2-reason" class="picker-reason" data-picker-reason>Available once the list loads.</span></p>
+    <div class="notice notice-danger picker-notice"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg><div class="notice-body"><p class="notice-title">Couldn’t load ministries from ParishSoft</p><p>ParishSoft didn’t answer within 30 seconds. Your 12 selected ministries are kept.</p></div><button class="btn btn-sm notice-action" type="button">Try again</button></div>
+
+    <div class="picker-footer">
+      <button class="btn btn-primary btn-sm" type="button" data-picker-done>Done</button>
+      <button class="btn btn-sm" type="button" data-picker-cancel>Cancel</button>
+    </div>
+  </div>
+  <p class="field-error" id="s2-error" data-picker-error></p>
+</div>
+        <p class="proto-label">No matches for the filter</p>
+<div class="field field-wide picker">
+  <span class="label" id="s3-label">Ministries</span>
+  <p class="help" id="s3-help">Members of any of these ministries are added to the group; their leaders become owners.</p>
+  <p class="picker-count" data-picker-count>12 selected</p>
+  <ul class="picker-chips" aria-labelledby="s3-label" data-picker-chips><li class="picker-chip" data-value="4415"><span>Children&#x27;s Liturgy of the Word 10:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Children&#x27;s Liturgy of the Word 10:30" title="Remove Children&#x27;s Liturgy of the Word 10:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4390"><span>Children&#x27;s Liturgy of the Word 8:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Children&#x27;s Liturgy of the Word 8:00" title="Remove Children&#x27;s Liturgy of the Word 8:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4757"><span>Lectores 12:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectores 12:30" title="Remove Lectores 12:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4572"><span>Lectors</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors" title="Remove Lectors"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4471"><span>Lectors 10:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 10:30" title="Remove Lectors 10:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4618"><span>Lectors 12:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 12:30" title="Remove Lectors 12:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4112"><span>Lectors 8:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 8:00" title="Remove Lectors 8:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4462"><span>Lectors Ldr</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Ldr" title="Remove Lectors Ldr"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4015"><span>Lectors Sat 5:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Sat 5:00" title="Remove Lectors Sat 5:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4565"><span>Lectors Sun 5:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Sun 5:00" title="Remove Lectors Sun 5:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4319"><span>Liturgy Committee</span><button class="picker-chip-remove" type="button" aria-label="Remove Liturgy Committee" title="Remove Liturgy Committee"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4258"><span>Liturgy Planning</span><button class="picker-chip-remove" type="button" aria-label="Remove Liturgy Planning" title="Remove Liturgy Planning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li></ul>
+
+  <div><button class="btn btn-sm" type="button" aria-expanded="true" aria-controls="s3-panel" aria-describedby="s3-error" data-picker-toggle><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+  <div class="picker-panel" id="s3-panel" role="group" aria-label="Choose ministries" data-picker-panel>
+    <div class="picker-tools">
+      <div class="search picker-filter"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input input-sm" type="text" aria-label="Filter ministries" placeholder="Filter ministries" value="zumba" autocomplete="off" aria-controls="s3-list" aria-describedby="s3-live" data-picker-filter></div>
+      <button class="btn btn-sm" type="button" aria-describedby="s3-reason" aria-disabled="true" data-picker-all>Select all shown</button>
+      <button class="btn btn-sm" type="button" aria-describedby="s3-reason" aria-disabled="true" data-picker-none>Clear shown</button>
+    </div>
+    <p class="status-line picker-line"><span id="s3-live" role="status" data-picker-live>0 of 292 shown · 12 selected</span><span id="s3-reason" class="picker-reason" data-picker-reason>No ministries are shown.</span></p>
+
+    <ul class="picker-list" id="s3-list" aria-label="Ministries" data-picker-list>
+<li class="picker-empty"><span>No ministries match “zumba”.</span> <button class="btn btn-quiet btn-sm" type="button">Clear filter</button></li>
+    </ul>
+    <div class="picker-footer">
+      <button class="btn btn-primary btn-sm" type="button" data-picker-done>Done</button>
+      <button class="btn btn-sm" type="button" data-picker-cancel>Cancel</button>
+    </div>
+  </div>
+  <p class="field-error" id="s3-error" data-picker-error></p>
+</div>
+        <p class="proto-label">Missing reference</p>
+<div class="field field-wide picker">
+  <span class="label" id="s4-label">Ministries</span>
+  <p class="help" id="s4-help">Members of any of these ministries are added to the group; their leaders become owners.</p>
+  <p class="picker-count" data-picker-count>5 selected, 2 no longer in ParishSoft</p>
+  <ul class="picker-chips" aria-labelledby="s4-label" data-picker-chips><li class="picker-chip picker-chip-missing" data-missing><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-link-broken"/></svg><span>Ministry 4417 — no longer in ParishSoft</span><button class="picker-chip-remove" type="button" aria-label="Remove Ministry 4417" title="Remove Ministry 4417"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip picker-chip-missing" data-missing><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-link-broken"/></svg><span>Youth Ministry 2025 — no longer in ParishSoft</span><button class="picker-chip-remove" type="button" aria-label="Remove Youth Ministry 2025" title="Remove Youth Ministry 2025"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4274"><span>Confirmation Catechists</span><button class="picker-chip-remove" type="button" aria-label="Remove Confirmation Catechists" title="Remove Confirmation Catechists"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4262"><span>Confirmation Team</span><button class="picker-chip-remove" type="button" aria-label="Remove Confirmation Team" title="Remove Confirmation Team"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4750"><span>Youth Group</span><button class="picker-chip-remove" type="button" aria-label="Remove Youth Group" title="Remove Youth Group"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li></ul>
+
+  <div><button class="btn btn-sm" type="button" aria-expanded="false" aria-controls="s4-panel" aria-describedby="s4-error" data-picker-toggle><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+
+  <p class="field-error" id="s4-error" data-picker-error><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>2 ministries are no longer in ParishSoft, so this rule stops at its next run. Remove them, then add any replacement with Edit ministries.</p>
+</div>
+        <p class="proto-label">Renamed in ParishSoft</p>
+<div class="field field-wide picker">
+  <span class="label" id="s5-label">Ministries</span>
+  <p class="help" id="s5-help">Members of any of these ministries are added to the group; their leaders become owners.</p>
+  <p class="picker-count" data-picker-count>4 selected</p>
+  <ul class="picker-chips" aria-labelledby="s5-label" data-picker-chips><li class="picker-chip" data-value="4572"><span>Lectors</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors" title="Remove Lectors"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4471"><span>Lectors 10:30</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors 10:30" title="Remove Lectors 10:30"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4462"><span>Lectors Ldr</span><button class="picker-chip-remove" type="button" aria-label="Remove Lectors Ldr" title="Remove Lectors Ldr"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li><li class="picker-chip" data-value="4112"><span>Proclaimers of the Word 8:00</span><button class="picker-chip-remove" type="button" aria-label="Remove Proclaimers of the Word 8:00" title="Remove Proclaimers of the Word 8:00"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li></ul>
+  <p class="help picker-note"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg><span>“Lectors 8:00” was renamed “Proclaimers of the Word 8:00” in ParishSoft on Nov 20. This rule still uses it.</span></p>
+  <div><button class="btn btn-sm" type="button" aria-expanded="false" aria-controls="s5-panel" aria-describedby="s5-error" data-picker-toggle><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+
+  <p class="field-error" id="s5-error" data-picker-error></p>
+</div>
+        <p class="proto-label">Nothing selected</p>
+<div class="field field-wide picker">
+  <span class="label" id="s6-label">Ministries</span>
+  <p class="help" id="s6-help">Members of any of these ministries are added to the group; their leaders become owners.</p>
+  <p class="picker-count" data-picker-count>None selected</p>
+  <ul class="picker-chips" aria-labelledby="s6-label" data-picker-chips></ul>
+
+  <div><button class="btn btn-sm" type="button" aria-expanded="false" aria-controls="s6-panel" aria-describedby="s6-error" data-picker-toggle><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+
+  <p class="field-error" id="s6-error" data-picker-error></p>
+</div>
+      </section>
+    </div>
+  </main>
+</div>
+</div>
+</body>
+</html>
