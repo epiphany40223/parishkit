@@ -45,3 +45,25 @@
 .input.focus-demo { outline-offset: 0; border-color: var(--focus); }
 .proto-index { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
 .proto-index a { font-weight: 500; }
+
+/*
+ * Accent-swap proof (proto-accent-demo.html): the same family components
+ * under a second, clearly different accent. Illustrative only; it is not a
+ * Stewardship colour decision. Both hues pass WCAG AA in both schemes.
+ */
+.accent-alt {
+  --accent: light-dark(#7c3aed, #b197fc);
+  --accent-hover: light-dark(#6d28d9, #c7b5fd);
+  --accent-text: light-dark(#6d28d9, #c7b5fd);
+  --accent-soft: light-dark(#f4f0fe, #2a2145);
+  --accent-on: light-dark(#ffffff, #160f2b);
+  --focus: light-dark(#7c3aed, #c7b5fd);
+  --selection: light-dark(#e4d9fd, #3d2d6b);
+}
+.demo-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+@media (width >= 52rem) { .demo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.demo-grid .scheme > * + * { margin-top: var(--s4); }
+.demo-nav { display: grid; gap: 2px; max-width: 14rem; }
+.demo-nav a { display: block; padding: var(--s1) var(--s3); border-radius: var(--radius); color: var(--text); text-decoration: none; font-size: var(--text-md); }
+.demo-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.contrast-table td, .contrast-table th { padding-inline: var(--s3); }
