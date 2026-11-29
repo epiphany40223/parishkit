@@ -38,6 +38,7 @@ ParishKit contains reusable Python automation for Catholic parishes.
   - `python -m ruff format --check .`
   - `python -m pymarkdown --config .pymarkdown.json scan $(git ls-files '*.md')`
   - `python -m pytest`
+  - `python -m pytest tests --ds parishkit.sync.settings.test`
 - Normal CI must not require real ParishSoft, Google, Constant Contact, Slack,
   or email-provider credentials.
 - Credential-dependent validation belongs in documented, human-run smoke-test

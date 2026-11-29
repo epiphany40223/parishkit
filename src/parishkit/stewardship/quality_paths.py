@@ -53,6 +53,8 @@ ALWAYS_RUN = (
     ".github/*",
     "deploy/*",
     "tools/ci-pip-install.sh",
+    # The per-product classifier that wraps this module (#2207).
+    "tools/ci/*",
     "src/*/settings/*",
     "src/*/schema/*",
     "src/*/migrations/*",
@@ -365,20 +367,37 @@ def branch_paths(root, git=run_git):
     return git(root, "diff", "--name-only", "--no-renames", base[0], "HEAD")
 
 
+def event_paths(event, root, jobs="all", git=run_git):
+    """List a pull request's or an "affected" dispatch's changed paths.
+
+    Every other event (including a default "all" dispatch and main pushes),
+    and any git failure, returns None, which runs every group.
+    """
+    if event == "pull_request":
+        return changed_paths(root, git)
+    if event == "workflow_dispatch" and jobs == "affected":
+        return branch_paths(root, git)
+    return None
+
+
 def decide(event, root, jobs="all", git=run_git):
     """Classify a pull request's or an "affected" dispatch's paths.
 
     Every other event (including a default "all" dispatch and main pushes)
     runs every group.
     """
-    if event == "pull_request":
-        paths = changed_paths(root, git)
-    elif event == "workflow_dispatch" and jobs == "affected":
-        paths = branch_paths(root, git)
-    else:
-        paths = None
+    paths = event_paths(event, root, jobs, git)
     if paths is None:
         return dict.fromkeys(GROUPS, True)
+    return decide_paths(paths, root)
+
+
+def decide_paths(paths, root):
+    """Classify known changed paths against the checkout at ``root``.
+
+    tools/ci/affected.py calls this with the paths that can affect
+    Stewardship (#2207), so both callers share one decision.
+    """
     mounts = compose_mounts(root)
     # Parsing the application takes a few seconds; only Python needs it.
     if not any(_matches(path, APPLICATION_PYTHON) for path in paths):

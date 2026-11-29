@@ -17,6 +17,8 @@ import ast
 import re
 from pathlib import Path
 
+from .source_scope import stewardship_python
+
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "parishkit"
 SPEC = ROOT / "docs" / "specs" / "stewardship" / "local-environment" / "spec.md"
@@ -126,7 +128,7 @@ def code_branches(predicate=None):
     """
     predicate = predicate or _is_branch
     found = set()
-    for path in sorted(PACKAGE.rglob("*.py")):
+    for path in stewardship_python(PACKAGE):
         module = path.relative_to(PACKAGE).as_posix()
         for statement in ast.parse(path.read_text(encoding="utf-8")).body:
             if any(predicate(node) for node in ast.walk(statement)):

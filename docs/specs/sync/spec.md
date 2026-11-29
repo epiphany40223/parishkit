@@ -60,6 +60,10 @@ and its sub-issues.
   each with its own image and release. Neither imports the other. Code that
   both use lives in `src/parishkit/` outside `sync/` and `stewardship/`, and
   an import-boundary test enforces this (see [CI and release](#ci-and-release)).
+- **Reads ParishSoft only.** Sync reads ParishSoft and never creates a
+  ParishSoft write session: its code names none of ParishSoft's write entry
+  points, whose only caller is Stewardship's publication worker.
+  `tests/test_import_boundary.py` enforces this.
 - **No mass move.** Shared modules stay where they are today. New Sync code
   goes in `src/parishkit/sync/` and its tests in `tests/sync/`.
 - **One parish per VM.** One ParishSoft organization per installation.
@@ -159,13 +163,21 @@ appears (for example, if the host updater outgrows a short script).
 
 - **Per-product CI.** A classifier (`tools/ci/affected.py`) maps changed
   paths to products (stewardship, sync, shared, infrastructure) and runs only
-  the job groups a change can affect. Stewardship's existing decisions
-  (`parishkit.stewardship.quality_paths`) must stay identical. Sync owns the
-  classifier ([#2207](https://github.com/epiphany40223/parishkit/issues/2207)).
-- **Import boundary.** A test fails if `parishkit.sync` imports
-  `parishkit.stewardship` or the reverse, or if shared code imports either.
+  the job groups a change can affect. It wraps
+  `parishkit.stewardship.quality_paths`, so Stewardship's decisions stay
+  identical; a Sync-only change runs only lint and the `sync-tests` job.
+  Sync owns the classifier
+  ([#2207](https://github.com/epiphany40223/parishkit/issues/2207));
+  the [test efficiency guide](../../guides/stewardship-test-efficiency.md#products-stewardship-and-sync)
+  describes its rules.
+- **Import boundary.** A test (`tests/test_import_boundary.py`) fails if
+  `parishkit.sync` imports `parishkit.stewardship` or the reverse, or if
+  shared code imports either; the same holds for the two products' test
+  trees.
 - **Per-product test settings.** `tests/sync` does not run under Stewardship's
-  Django settings.
+  Django settings. It runs in its own pytest process:
+  `python -m pytest tests --ds parishkit.sync.settings.test`. Plain
+  `python -m pytest` runs Stewardship's and the shared tests.
 - **Release evidence.** A release of product P at commit T is satisfied by a
   green full P run at a main commit C when the classifier says nothing in
   C..T can affect P's jobs; otherwise the release runs a full P run at T.

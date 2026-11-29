@@ -304,6 +304,8 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
                 condition == "${{ github.event_name != 'push' }}"
                 or "github.event_name == 'workflow_dispatch' ||" in condition
                 or condition == "${{ always() && github.event_name != 'push' }}"
+                # A job that also follows a validate output (sync-tests).
+                or condition.startswith("${{ github.event_name != 'push' && ")
             ), name
     job = release["jobs"]["validate-build"]
     assert "services" not in job

@@ -226,6 +226,8 @@ def test_the_fence_sees_every_import_form(tmp_path, source):
 
 def test_only_the_gateway_builds_the_put_session_and_only_the_worker_writes():
     """The PUT is reachable only behind the BG-09 worker."""
+    # tests/test_import_boundary.py's PARISHSOFT_WRITES repeats these names
+    # (and contact_writes) for Sync's run; change both lists together.
     owners = {
         name: set()
         for name in (

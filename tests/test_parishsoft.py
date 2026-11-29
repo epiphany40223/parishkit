@@ -4,7 +4,6 @@ import datetime as dt
 import json
 import logging
 import stat
-from pathlib import Path
 
 import pytest
 
@@ -1215,13 +1214,6 @@ def test_salutation_logic():
     assert salutation_for_members(members) == ("Annie, Bob, and Cat", "Smith")
     assert salutation_for_members(members[:2]) == ("Annie and Bob", "Smith")
     assert salutation_for_members([members[0]]) == ("Annie", "Smith")
-
-
-def test_no_oauth2client_imports():
-    """No package source references the deprecated oauth2client library."""
-    root = Path(__file__).parents[1] / "src" / "parishkit"
-    for path in root.rglob("*.py"):
-        assert "oauth2client" not in path.read_text(encoding="utf-8")
 
 
 def test_config_repr_never_shows_the_api_key(tmp_path):

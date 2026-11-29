@@ -1,0 +1,428 @@
+"""The per-product CI classifier keeps Stewardship's decisions exactly (#2207).
+
+tools/ci/affected.py wraps parishkit.stewardship.quality_paths. These tests
+replay every pinned quality_paths case through the wrapper, with and without
+Sync paths mixed in, and pin the Sync-only, shared-only and documentation
+decisions, the stdlib-only predicate release evidence loads (#2208), and the
+workflow steps that read the outputs.
+"""
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+# pytest imports tests/stewardship/test_quality_paths.py under this name, so
+# this reuses its module (and its one browser-closure computation).
+from stewardship import test_quality_paths as pinned
+
+from parishkit.stewardship import quality_paths as paths
+
+ROOT = Path(__file__).resolve().parents[1]
+AFFECTED = ROOT / "tools" / "ci" / "affected.py"
+SPEC = importlib.util.spec_from_file_location("ci_affected", AFFECTED)
+affected = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(affected)
+
+# Every (changed, expected) case test_quality_paths.test_classify pins,
+# read from its live parametrization so a new pin is replayed here too.
+PINNED = next(
+    mark.args[1]
+    for mark in pinned.test_classify.pytestmark
+    if mark.name == "parametrize"
+)
+SYNC_PATHS = ["src/parishkit/sync/views.py", "tests/sync/test_views.py"]
+SKIP_STEWARDSHIP = {**pinned.NONE, "stewardship": False}
+
+
+def stewardship_groups(changed, root):
+    """quality_paths' classification as test_classify pins it."""
+    reachable = frozenset({pinned.UI, "tests/stewardship/browser_helpers.py"})
+    return paths.classify(changed, reachable, pinned.MOUNTS)
+
+
+def stewardship_part(decision):
+    """The Stewardship groups of a decision."""
+    return {group: decision[group] for group in paths.GROUPS}
+
+
+@pytest.fixture
+def cached_closure(monkeypatch):
+    """Reuse the browser closure test_quality_paths computed (several seconds)."""
+    monkeypatch.setattr(paths, "browser_modules", lambda root: pinned.REACHABLE)
+
+
+@pytest.mark.parametrize("changed,expected", PINNED)
+def test_every_pinned_stewardship_decision_is_unchanged(changed, expected):
+    """A change with no Sync path gets exactly quality_paths' groups."""
+    decision = affected.decide_paths(changed, ROOT, stewardship_groups)
+    assert stewardship_part(decision) == expected
+
+
+@pytest.mark.parametrize("changed,expected", [c for c in PINNED if any(c[0])])
+def test_sync_paths_never_change_a_stewardship_decision(changed, expected):
+    """Adding Sync paths to a change leaves its Stewardship groups alone."""
+    decision = affected.decide_paths([*changed, *SYNC_PATHS], ROOT, stewardship_groups)
+    assert stewardship_part(decision) == expected
+    assert decision["stewardship"] is True
+    assert decision["sync"] is True
+
+
+@pytest.mark.parametrize("changed,expected", PINNED)
+def test_the_real_wrapper_matches_quality_paths(changed, expected, cached_closure):
+    """With the real classifier and checkout, the wrapper adds nothing."""
+    decision = affected.decide_paths(changed, ROOT)
+    assert stewardship_part(decision) == paths.decide_paths(changed, ROOT)
+
+
+def test_stewardship_output_names_quality_paths_groups():
+    """The wrapper's copy of the group names matches quality_paths."""
+    assert affected.GROUPS == paths.GROUPS
+    assert (*paths.GROUPS, "stewardship", "sync") == affected.OUTPUTS
+
+
+@pytest.mark.parametrize(
+    "path,kind",
+    [
+        ("src/parishkit/sync/__init__.py", "sync"),
+        ("src/parishkit/sync/templates/sync/a.html", "sync"),
+        ("tests/sync/test_smoke.py", "sync"),
+        ("src/parishkit/stewardship/cli.py", "stewardship"),
+        ("tests/stewardship/test_build.py", "stewardship"),
+        ("deploy/stewardship/Dockerfile", "stewardship"),
+        ("docs/specs/stewardship/spec.md", "stewardship"),
+        ("docs/plans/stewardship/overall.md", "stewardship"),
+        ("docs/guides/stewardship-test-efficiency.md", "stewardship"),
+        ("requirements/stewardship-browser.txt", "stewardship"),
+        ("scripts/pk-stewardship/pk-stewardship", "stewardship"),
+        ("tools/stewardship-ops/release_evidence.py", "stewardship"),
+        ("src/parishkit/config.py", "shared"),
+        ("src/parishkit/google/groups.py", "shared"),
+        ("tests/conftest.py", "shared"),
+        ("tests/test_config.py", "shared"),
+        # Everything else is infrastructure, which both products follow.
+        ("tests/fixtures/a.json", "infrastructure"),
+        (".github/workflows/ci.yml", "infrastructure"),
+        ("tools/ci/affected.py", "infrastructure"),
+        ("pyproject.toml", "infrastructure"),
+        ("requirements.txt", "infrastructure"),
+        ("requirements/stewardship.txt", "infrastructure"),
+        ("requirements/stewardship-build.txt", "infrastructure"),
+        ("docs/specs/sync/spec.md", "infrastructure"),
+        ("docs/guides/a.md", "infrastructure"),
+        ("CLAUDE.md", "infrastructure"),
+        ("newdir/module.py", "infrastructure"),
+        # A name that merely starts like a product package is not one.
+        ("src/parishkit/sync_ps_to_cc.py", "shared"),
+        ("src/parishkit/synchronize.py", "shared"),
+    ],
+)
+def test_product_of(path, kind):
+    """Each path belongs to exactly one product, shared code or infrastructure."""
+    assert affected.product_of(path) == kind
+    assert affected.affects("stewardship", path) is (kind != "sync")
+    assert affected.affects("sync", path) is (kind != "stewardship")
+
+
+def test_affects_refuses_an_unknown_product():
+    """A typo in a product name must not read as "cannot affect"."""
+    with pytest.raises(ValueError):
+        affected.affects("stewardshp", "src/parishkit/sync/a.py")
+
+
+def test_the_predicate_needs_only_the_standard_library():
+    """release_evidence.py loads the file by path under a bare runner Python.
+
+    ``-I -S`` drops site-packages, so PyYAML and parishkit are unavailable;
+    loading the module and calling the predicate must still work.
+    """
+    code = (
+        "import importlib.util, sys\n"
+        f"spec = importlib.util.spec_from_file_location('a', {str(AFFECTED)!r})\n"
+        "m = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(m)\n"
+        "assert not {'yaml', 'parishkit'} & set(sys.modules)\n"
+        "print(m.affects('stewardship', 'src/parishkit/sync/a.py'),"
+        " m.affects('sync', 'src/parishkit/sync/a.py'),"
+        " m.product_of('tests/sync/test_a.py'))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["False", "True", "sync"]
+
+
+def test_a_sync_only_change_runs_only_sync():
+    """No Stewardship group or validate step runs for Sync's own paths."""
+    decision = affected.decide_paths(SYNC_PATHS, ROOT)
+    assert decision == {**SKIP_STEWARDSHIP, "sync": True}
+
+
+def test_a_stewardship_only_change_skips_sync(cached_closure):
+    """Stewardship's own paths keep today's groups and skip Sync's tests."""
+    changed = [
+        pinned.WORKER,
+        "tests/stewardship/test_x.py",
+        "docs/specs/stewardship/a.md",
+    ]
+    decision = affected.decide_paths(changed, ROOT)
+    assert stewardship_part(decision) == paths.decide_paths(changed, ROOT)
+    assert decision["stewardship"] is True
+    assert decision["sync"] is False
+
+
+def test_documentation_runs_both_products_validate_steps():
+    """General docs run Stewardship's non-database suite and Sync's tests."""
+    decision = affected.decide_paths(["docs/guides/a.md", "CLAUDE.md"], ROOT)
+    assert decision == {**pinned.NONE, "stewardship": True, "sync": True}
+
+
+@pytest.mark.parametrize(
+    "changed,sync",
+    [
+        # Sync's run imports parishkit.config (tests/conftest.py).
+        (["src/parishkit/config.py"], True),
+        # Nothing Sync's run loads imports the print tool.
+        (["src/parishkit/pk_print_ps_ministries.py"], False),
+        # Shared tests run in Stewardship's run unless Sync names them.
+        (["tests/test_config.py"], False),
+        (["tests/test_import_boundary.py"], True),
+        (["tests/conftest.py"], True),
+        # Shared non-Python files always run Sync.
+        (["src/parishkit/data.json"], True),
+        # A deleted shared module's importers cannot be traced.
+        (["src/parishkit/gone.py"], True),
+    ],
+)
+def test_shared_changes_run_sync_only_within_its_import_closure(
+    changed, sync, cached_closure
+):
+    """Shared code keeps Stewardship's groups and runs Sync when it can reach it."""
+    decision = affected.decide_paths(changed, ROOT)
+    assert stewardship_part(decision) == paths.decide_paths(changed, ROOT)
+    assert decision["stewardship"] is True
+    assert decision["sync"] is sync
+
+
+def test_sync_closure_follows_imports_but_not_stewardship(tmp_path):
+    """A synthetic tree pins each edge of Sync's closure, and parse failures."""
+    files = {
+        "src/parishkit/__init__.py": "",
+        "src/parishkit/sync/__init__.py": "from . import views\n",
+        "src/parishkit/sync/views.py": "from .. import retry\n",
+        "src/parishkit/retry.py": "APP = 'parishkit.files'\n",
+        "src/parishkit/files.py": "",
+        "src/parishkit/unused.py": "",
+        "tests/conftest.py": "PLUGINS = ('parishkit.stewardship.plugin',)\n",
+        "src/parishkit/stewardship/__init__.py": "",
+        "src/parishkit/stewardship/plugin.py": "import parishkit.unused\n",
+        # pytest puts tests/ on the path, so a bare name reaches a helper.
+        "tests/sync/test_a.py": "import helpers\nimport yaml\n",
+        "tests/helpers.py": "",
+        # Settings naming a shared app make Django import its app modules.
+        "src/parishkit/sync/settings.py": "APPS = ['parishkit.portal']\n",
+        "src/parishkit/portal/__init__.py": "",
+        "src/parishkit/portal/apps.py": "",
+        "src/parishkit/portal/models/__init__.py": "",
+        "src/parishkit/portal/models/page.py": "",
+        "src/parishkit/portal/templatetags/tags.py": "",
+        "src/parishkit/portal/admin.py": "",
+        "src/parishkit/portal/migrations/0001_initial.py": "",
+        "src/parishkit/portal/management/commands/seed.py": "",
+        "src/parishkit/portal/views.py": "",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    assert affected.sync_modules(tmp_path) == {
+        "src/parishkit/__init__.py",
+        "src/parishkit/sync/__init__.py",
+        "src/parishkit/sync/views.py",
+        "src/parishkit/retry.py",
+        "src/parishkit/files.py",
+        "tests/conftest.py",
+        "tests/sync/test_a.py",
+        "tests/helpers.py",
+        "src/parishkit/sync/settings.py",
+        "src/parishkit/portal/__init__.py",
+        "src/parishkit/portal/apps.py",
+        "src/parishkit/portal/models/__init__.py",
+        "src/parishkit/portal/models/page.py",
+        "src/parishkit/portal/templatetags/tags.py",
+        "src/parishkit/portal/admin.py",
+        "src/parishkit/portal/migrations/0001_initial.py",
+        "src/parishkit/portal/management/commands/seed.py",
+    }
+    groups = dict.fromkeys(paths.GROUPS, True)
+    unused = affected.decide_paths(
+        ["src/parishkit/unused.py"], tmp_path, lambda changed, root: groups
+    )
+    assert unused["sync"] is False
+    (tmp_path / "src/parishkit/files.py").write_text("def broken(:\n")
+    assert affected.sync_modules(tmp_path) is None
+    unknown = affected.decide_paths(
+        ["src/parishkit/unused.py"], tmp_path, lambda changed, root: groups
+    )
+    assert unknown["sync"] is True
+
+
+def test_sync_roots_name_the_shared_tests_the_sync_run_collects():
+    """SYNC_ROOTS and tests/conftest.py's SYNC_SHARED_TESTS stay in step."""
+    import conftest
+
+    shared = {path.relative_to(ROOT).as_posix() for path in conftest.SYNC_SHARED_TESTS}
+    roots = set(affected.SYNC_ROOTS)
+    assert shared <= roots
+    assert {
+        root for root in roots if root.startswith("tests/") and "*" not in root
+    } == {
+        "tests/conftest.py",
+        *shared,
+    }
+
+
+@pytest.mark.parametrize("changed", [[], [""]])
+def test_an_empty_change_runs_everything(changed):
+    """A diff that lists nothing is suspicious, never a free pass."""
+    assert affected.decide_paths(changed, ROOT) == dict.fromkeys(affected.OUTPUTS, True)
+
+
+@pytest.mark.parametrize(
+    "event,jobs",
+    [("push", ""), ("workflow_dispatch", "all"), ("schedule", "")],
+)
+def test_other_events_run_everything_without_git(event, jobs):
+    """Only a pull request or an "affected" dispatch may skip anything."""
+
+    def git(root, *args):
+        raise AssertionError("git must not be consulted")
+
+    assert affected.decide(event, ROOT, jobs, git) == dict.fromkeys(
+        affected.OUTPUTS, True
+    )
+
+
+def test_a_pull_request_classifies_its_merge_commit_diff():
+    """The pull request's paths come from quality_paths' merge-commit diff."""
+    answers = {"rev-list": ["m b h"], "diff": SYNC_PATHS}
+
+    def git(root, *args):
+        return answers[args[0]]
+
+    assert affected.decide("pull_request", ROOT, "", git) == {
+        **SKIP_STEWARDSHIP,
+        "sync": True,
+    }
+    answers["diff"] = None
+    assert affected.decide("pull_request", ROOT, "", git) == dict.fromkeys(
+        affected.OUTPUTS, True
+    )
+
+
+def test_main_writes_step_outputs(tmp_path, monkeypatch, capsys):
+    """``--paths`` prints each path's kind, then every output for the step."""
+    monkeypatch.chdir(ROOT)
+    output = tmp_path / "github-output"
+    assert affected.main(["--paths", *SYNC_PATHS, "--output", str(output)]) == 0
+    expected = [
+        f"{name}={'true' if name == 'sync' else 'false'}" for name in affected.OUTPUTS
+    ]
+    assert output.read_text().splitlines() == expected
+    assert capsys.readouterr().out.splitlines() == [
+        f"# {SYNC_PATHS[0]}: sync",
+        f"# {SYNC_PATHS[1]}: sync",
+        *expected,
+    ]
+
+
+def workflow_jobs():
+    """The CI workflow's jobs."""
+    return yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+
+
+def validate_steps():
+    """The validate job's steps by name."""
+    return {step.get("name"): step for step in workflow_jobs()["validate"]["steps"]}
+
+
+def test_validate_classifies_with_the_per_product_wrapper():
+    """CI's job selection comes from this classifier, run from the checkout."""
+    classify = validate_steps()["Classify changed paths"]
+    assert classify["id"] == "paths"
+    assert classify["run"] == (
+        'python tools/ci/affected.py --event "$EVENT" --jobs "$JOBS" '
+        '--output "$GITHUB_OUTPUT"'
+    )
+
+
+def test_sync_tests_are_their_own_job_outside_validate():
+    """A Sync failure must never skip Stewardship's jobs.
+
+    Every Stewardship heavy job needs validate, so Sync's tests run in a
+    job of their own that follows validate's ``sync`` output. No gate needs
+    it: it is not a required check yet.
+    """
+    jobs = workflow_jobs()
+    assert jobs["validate"]["outputs"]["sync"] == "${{ steps.paths.outputs.sync }}"
+    assert not any(
+        "parishkit.sync" in step.get("run", "") for step in validate_steps().values()
+    )
+    sync = jobs["sync-tests"]
+    assert sync["needs"] == "validate"
+    assert sync["if"] == (
+        "${{ github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}"
+    )
+    # The same checkout and installation as validate.
+    validate = validate_steps()
+    setup = {step["name"]: step for step in sync["steps"][:-1]}
+    for name in ("Set up Python", "Install dependencies"):
+        assert setup[name] == validate[name], name
+    assert sync["steps"][0]["uses"] == validate["Check out repository"]["uses"]
+    run = sync["steps"][-1]["run"]
+    assert run.startswith("python -m pytest tests ")
+    assert "--ds=parishkit.sync.settings.test" in run
+    assert "--require-no-skips" in run
+    assert not any(
+        "sync-tests" in str(job.get("needs", ""))
+        for name, job in jobs.items()
+        if name != "sync-tests"
+    )
+
+
+def test_a_sync_only_change_runs_only_lint_and_sync_tests():
+    """Every validate step after the lint steps follows Stewardship's output.
+
+    Checkout, installation and lint run for everything; each pytest or
+    Django step is skipped when its output is false, as are the heavy jobs
+    (their groups are all false for a Sync-only change, as
+    test_a_sync_only_change_runs_only_sync shows), which leaves sync-tests.
+    """
+    steps = validate_steps()
+    gated = {
+        "Select database tests for an affected-jobs dispatch": (
+            "steps.paths.outputs.postgresql == 'true'"
+        ),
+        "Fast application and CI contracts": (
+            "steps.paths.outputs.stewardship != 'false'"
+        ),
+        "Complete non-database suite": "steps.paths.outputs.stewardship != 'false'",
+        "Migration drift": "steps.paths.outputs.stewardship != 'false'",
+    }
+    for name, condition in gated.items():
+        assert condition in steps[name]["if"], name
+    runners = {
+        name
+        for name, step in steps.items()
+        if "pytest" in step.get("run", "") or "django" in step.get("run", "")
+    }
+    assert runners == set(gated) - {
+        "Select database tests for an affected-jobs dispatch"
+    }

@@ -10,6 +10,8 @@ from parishkit.stewardship.web import report_markup
 from parishkit.stewardship.web.buttons import email_button
 from parishkit.stewardship.web.report_markup import button as report_button
 
+from .source_scope import stewardship_python
+
 STATIC = (
     Path(__file__).parents[2] / "src/parishkit/stewardship/accounts/static/stewardship"
 )
@@ -65,13 +67,13 @@ def test_only_the_portal_stylesheet_reads_the_dark_scheme():
     source = Path(__file__).parents[2] / "src/parishkit"
     readers = sorted(
         path.relative_to(source).as_posix()
-        for path in source.rglob("*.py")
+        for path in stewardship_python(source)
         if "DARK_COLORS" in path.read_text()
     )
     assert readers == ["stewardship/web/design_tokens.py"]
     chart_readers = sorted(
         path.relative_to(source).as_posix()
-        for path in source.rglob("*.py")
+        for path in stewardship_python(source)
         if "DARK_CHART_COLORS" in path.read_text()
     )
     assert chart_readers == ["stewardship/web/design_tokens.py"]
@@ -224,7 +226,7 @@ def test_only_the_shared_component_builds_email_buttons():
     source = Path(__file__).parents[2] / "src/parishkit"
     builders = sorted(
         path.relative_to(source).as_posix()
-        for path in source.rglob("*.py")
+        for path in stewardship_python(source)
         if "mso-padding-alt" in path.read_text()
     )
     assert builders == [
