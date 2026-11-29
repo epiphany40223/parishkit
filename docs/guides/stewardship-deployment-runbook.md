@@ -62,8 +62,12 @@ Collect, outside the runtime root and outside the repository:
   `client_id` and `client_secret`, with the authorized redirect URI
   `<public origin>/admin/oauth/callback`; the initial Administrator's Google
   address; the ParishSoft API key and its organization; the Google Workspace
-  mail account; and, optionally, a Slack bot token and channel ID. All but the
-  OAuth client are entered through the setup wizard and installed by the
+  mail account; and, optionally, a Slack bot token and channel ID. The OAuth
+  client is the one file placed on the host by hand. The initial
+  Administrator's Google address is given to the bootstrap command
+  (`--admin-email`) during
+  [first database and application startup](stewardship-runtime.md#first-database-and-application-startup).
+  The rest are entered through the setup wizard and installed by the
   credential installers, not copied onto the host by hand. The Google Cloud
   project the OAuth client belongs to needs its audience, publishing status
   and scopes set as the

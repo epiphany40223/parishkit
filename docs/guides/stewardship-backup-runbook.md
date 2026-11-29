@@ -348,13 +348,17 @@ by a Workspace administrator:
 2. In the Google Admin console, under Security → Access and data control →
    API controls → Manage domain-wide delegation, edit the service account's
    client ID and add the scope `https://www.googleapis.com/auth/drive`
-   alongside `https://mail.google.com/`. Changes can take several minutes
-   to take effect. Domain-wide delegation lets the key act as **any** user
-   in the Workspace domain, so with this scope it can reach every user's
-   Drive, not only the delegated mailbox user's (the mail scope already
-   reaches every mailbox the same way). Keep this service account in a
-   Google Cloud project used for nothing else, limit who can create or
-   download its keys, and replace a key that may have been exposed.
+   alongside `https://mail.google.com/`. Google says a change can take up
+   to 24 hours but usually takes effect sooner
+   ([domain-wide delegation](https://knowledge.workspace.google.com/admin/apps/control-api-access-with-domain-wide-delegation),
+   checked November 29, 2026). Domain-wide delegation lets the key act as
+   **any** user in the Workspace domain, so with this scope it can reach
+   every user's Drive, not only the delegated mailbox user's (the mail
+   scope already reaches every mailbox the same way). Keep this service
+   account in a Google Cloud project used for nothing else (not, for
+   example, a project shared with the ParishKit Sync tools), limit who can
+   create or download its keys, and replace a key that may have been
+   exposed.
 3. Create the backup folder, preferably in a **shared drive** so it does not
    belong to one person, and add the delegated mailbox user to that shared
    drive as **Content manager** (a My Drive folder owned by that user also
