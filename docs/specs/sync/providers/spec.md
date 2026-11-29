@@ -37,14 +37,30 @@ The Shared Drive handling is extracted from Stewardship's
   configured: Google Workspace, Microsoft 365, or a future back-end. Modules
   never import or call a provider directly, so a new back-end needs no
   module changes.
-- **Back-ends** build on the shared `parishkit.email` providers. The
-  Microsoft 365 back-end is a placeholder today (its `send` raises
-  `ConfigError`); it is implemented in
-  [#2218](https://github.com/epiphany40223/parishkit/issues/2218) with
-  Microsoft Graph `sendMail` and app-only credentials from the credential
-  store, tested with fake HTTP in normal CI plus a human-run smoke test. A
-  back-end is **not offered** in setup or settings until it is implemented
-  and tested.
+- **Back-ends** build on the shared `parishkit.email` providers, with
+  credentials from the credential store. They are tested with fake HTTP in
+  normal CI, plus a human-run smoke test. A back-end is **not offered** in
+  setup or settings until it is implemented and tested.
+- **What a back-end is:** a `parishkit.email.base.EmailProvider`. Its
+  `send(message, dry_run=False)` takes a provider-neutral `Email` (text
+  and/or HTML, attachments, inline images, cc, bcc) and either sends it or,
+  with `dry_run`, only builds it. The core service (#2214) chooses the
+  provider and passes credentials as values from the credential store,
+  never files.
+- **Microsoft 365** (`parishkit.email.ms365.MS365Provider`): Graph
+  `sendMail` as the sender's mailbox, with an app-only token from the
+  client-credentials flow (plain HTTPS, no Microsoft library). The app needs
+  the Mail.Send application permission. Graph's JSON message has one body,
+  so HTML wins over the text alternative. Requests are limited to about
+  4 MB in all. Only throttling (429, 503) is retried, honouring
+  `Retry-After`, so a message is never sent twice. A longer wait, or
+  throttling that outlasts the retries, is handed to the caller
+  (`throttled`, with `retry_after`). A connection lost mid-send, or a
+  server error other than 503, is reported as `delivery_unknown` and
+  never repeated. Display names are allowed: the
+  bare address names the mailbox. The CLI tools'
+  `provider_from_config` still refuses `ms365`; they are retired by #2227.
+  Smoke test: `scripts/smoke-tests/ms365-email.py`.
 - **No mail from dry runs:** a Preview run sends no notifications; it shows
   what it would have sent. The shared providers have no Testing-mode
   recipient redirect (that lives in Stewardship-specific code), so Sync
