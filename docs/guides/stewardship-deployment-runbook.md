@@ -32,6 +32,9 @@ the rendered ingress network has no IPv6, so Docker would forward every IPv6
 visitor from one bridge address, and the per-address sign-in limits would
 treat all of those Families as one client and start refusing them.
 
+The [Google setup guide](stewardship-google-setup.md) walks through every
+Google item below, click by click.
+
 Collect, outside the runtime root and outside the repository:
 
 - The **image digest** of the release to install, copied from the GitHub
