@@ -89,16 +89,16 @@ the later issue replaces the implementation without touching callers.
   - [x] **1.6** Create `src/parishkit/sync/gunicorn_conf.py` (one `gthread` worker, bind from the bootstrap, no preload, no control socket, `post_worker_init` calls `scheduler.start()`), the no-op `parishkit.sync.scheduler` seam, `wsgi.py`, and the `parishkit-sync` entry point (`parishkit.sync.cli:main`: `serve` runs gunicorn in-process, anything else is a Django management command) in `pyproject.toml` `[project.scripts]`, with its `scripts/parishkit-sync/` wrapper. Tests pin `workers == 1` and the hook.
     _Spec: spec.md#process-model, ../jobs/spec.md#concurrency_
 
-- [ ] **2** Sign-in: OIDC, allowlist, verified identity, subject binding (`pr/sync-core-signin`, Refs #2212)
-  - [ ] **2.1** Create the `parishkit.sync.accounts` app with `AllowlistEntry` (normalized email, unique; bound issuer and subject, both empty until first sign-in; who added it and when) and `IdentityProvider` (kind `google` or `entra`, client ID, Entra tenant ID). No local passwords: an authentication backend that only restores sessions, never authenticates a password.
+- [x] **2** Sign-in: OIDC, allowlist, verified identity, subject binding (`pr/sync-core-signin`, Refs #2212)
+  - [x] **2.1** Create the `parishkit.sync.accounts` app with `AllowlistEntry` (normalized address, unique; bound issuer and subject, both empty until first sign-in; who added it and when; the Django user whose sessions it backs, deleted when the entry is removed or its binding reset) and `IdentityProvider` (kind `google` or `entra`, client ID, Entra tenant ID). No local passwords: an authentication backend that only restores sessions, never authenticates a password.
     _Spec: spec.md#sign-in_
-  - [ ] **2.2** Create the `parishkit.sync.audit` app and `audit.record(...)` seam (append-only), and the `parishkit.sync.notify.send(...)` seam.
+  - [x] **2.2** Create the `parishkit.sync.audit` app and `audit.record(...)` seam (append-only), and the `parishkit.sync.notify.send(...)` seam.
     _Spec: ../logging/spec.md#audit_
-  - [ ] **2.3** Write the sign-in decision as one pure function over verified claims and the configured provider, returning an admitted entry or a refusal reason. Enumerate every refusal branch in this file before coding (see the table below).
+  - [x] **2.3** Write the sign-in decision as pure functions (`accounts/identity.py`: `verify_id_token`, `identity_from_claims`) over the ID token and the configured provider, plus `signin.admit` for the allowlist and binding; each refusal is a reason code. Enumerate every refusal branch in this file before coding (see the table below).
     _Spec: spec.md#sign-in_
-  - [ ] **2.4** Wire allauth's generic OpenID Connect provider with Google and Entra presets (discovery URL `https://accounts.google.com` or `https://login.microsoftonline.com/<tenant>/v2.0`), PKCE, a one-use nonce, signature verification even after a direct token exchange, and apps built in memory from `IdentityProvider` (never `SocialApp` rows). An adapter refuses signup and account linking; admission logs the user in directly and records the binding. Refusals are audited with issuer and subject only.
+  - [x] **2.4** Wire allauth's generic OpenID Connect provider with Google and Entra presets (discovery URL `https://accounts.google.com` or `https://login.microsoftonline.com/<tenant>/v2.0`), PKCE, a one-use nonce, RS256-only signature verification against the provider's published keys even after a direct token exchange, the issuer pinned by the preset (never read from discovery), claims from the ID token only (no userinfo), and apps built in memory from `IdentityProvider` (never `SocialApp` rows). An adapter refuses signup and account linking; admission logs the user in directly and records the binding. Refusals are audited with issuer and subject only.
     _Spec: spec.md#sign-in_
-  - [ ] **2.5** Tests with fake signed ID tokens (a test RSA key and JWKS) for every branch in the table, including an nOAuth-style token from another tenant and an unverified Google email; a removed entry ends existing sessions.
+  - [x] **2.5** Tests with fake signed ID tokens (a test RSA key and JWKS) for every branch in the table, including an nOAuth-style token from another tenant and an unverified Google email; a removed entry ends existing sessions.
     _Spec: spec.md#sign-in_
 
 - [ ] **3** First-run setup, recovery and Settings (`pr/sync-core-setup`, Closes #2212)
@@ -115,7 +115,28 @@ the later issue replaces the implementation without touching callers.
 
 ## Sign-in decision branches
 
-Filled in by task 2.3; each row names the test that pins it.
+Checks run in this order; the first that fails decides. Each refusal is
+audited as `sign_in` / `refused` with its reason code and, once the token
+is verified, its issuer and subject, nothing else. Removing an entry or
+resetting its binding ends its sessions
+(`test_removing_the_entry_ends_its_sessions`,
+`test_resetting_the_binding_ends_its_sessions`).
 
 | # | Condition | Outcome | Test |
 |---|---|---|---|
+| 1 | Callback cancelled at the provider, error callback, missing, forged or replayed state, unconfigured provider ID, discovery or key fetch failure | `provider_error` | `tests/sync/test_signin.py`: `test_cancelled_at_the_provider`, `test_unknown_or_replayed_state`, `test_callback_for_an_unconfigured_provider`, `test_key_fetch_failure`, `test_discovery_failure_at_start`, `test_discovery_failure_at_callback` |
+| 2 | No ID token in the token response, or an empty or oversized one | `token_missing` | `tests/sync/test_identity.py::test_token_missing`, `tests/sync/test_signin.py::test_token_problems_through_the_flow` |
+| 3 | Header algorithm is not RS256 (HS256 key confusion, `none`) | `token_algorithm` | `tests/sync/test_identity.py`: `test_token_symmetric_algorithm`, `test_token_unsigned` |
+| 4 | Key ID not in the provider's published keys | `token_key` | `tests/sync/test_identity.py::test_token_unknown_key` |
+| 5 | Not a JWT, bad signature, expired, wrong audience, or missing `iss`/`sub`/`aud`/`exp`/`iat` | `token_invalid` | `tests/sync/test_identity.py`: `test_token_not_a_jwt`, `test_token_bad_signature`, `test_token_expired`, `test_token_for_another_client`, `test_token_missing_required_claim` |
+| 6 | Audience list includes another client, or `azp` names another client | `audience` | `tests/sync/test_identity.py::test_token_shared_audience` |
+| 7 | Subject empty, not a string, or over 255 characters | `subject` | `tests/sync/test_identity.py::test_subject_unusable` |
+| 8 | Issuer is not the preset's: another Entra tenant (nOAuth), `common`, the v1 issuer, or Entra's issuer on a Google sign-in | `issuer` | `tests/sync/test_identity.py`: `test_entra_noauth_token_from_another_tenant`, `test_entra_multi_tenant_and_v1_issuers`, `test_google_rejects_other_issuers`; `tests/sync/test_signin.py::test_noauth_token_through_the_flow` |
+| 9 | Entra `tid` missing or not the parish tenant | `tenant` | `tests/sync/test_identity.py::test_entra_tenant_mismatch` |
+| 10 | Nonce missing or not this sign-in's (replayed token) | `nonce` | `tests/sync/test_identity.py`: `test_nonce_mismatch`, `test_no_expected_nonce`; `tests/sync/test_signin.py::test_wrong_nonce_through_the_flow` |
+| 11 | Google `email_verified` not exactly `true` | `email_unverified` | `tests/sync/test_identity.py::test_google_email_unverified`, `tests/sync/test_signin.py::test_unverified_google_email_through_the_flow` |
+| 12 | No usable address: Google `email`, or Entra `preferred_username` (the `email` claim is ignored) | `address_missing` | `tests/sync/test_identity.py`: `test_google_address_missing`, `test_entra_without_upn_is_refused_even_with_email`, `test_entra_ignores_the_email_claim` |
+| 13 | Address not on the allowlist | `not_allowlisted` | `tests/sync/test_signin.py::test_not_allowlisted` |
+| 14 | Entry bound to a different (issuer, subject), including a provider switch; also notified | `subject_mismatch` | `tests/sync/test_signin.py`: `test_subject_mismatch_is_refused_audited_and_notified`, `test_issuer_change_counts_as_a_mismatch` |
+| 15 | Allowlisted, unbound | Admitted; (issuer, subject) bound | `tests/sync/test_signin.py::test_first_sign_in_binds_and_logs_in` |
+| 16 | Allowlisted, bound to the same (issuer, subject); Google's two issuer forms count as one; addresses compare normalized | Admitted | `tests/sync/test_signin.py`: `test_bound_identity_signs_in_again`, `test_entra_sign_in_matches_the_upn`, `test_google_issuer_forms_bind_the_same_identity`, `test_mixed_case_entry_is_admitted` |

@@ -29,6 +29,8 @@ import pytest
 from django.conf import settings as django_settings
 from django.test import Client
 
+from sync.conftest import BACKEND
+
 HERE = Path(__file__).parent
 # Playwright's sync API runs an asyncio loop in the test thread, and Django
 # refuses database calls while a loop is running. The calls here (the live
@@ -141,13 +143,23 @@ class App:
     def sign_in(self, context):
         """Give a browser context a signed-in administrator's session.
 
-        Sign-in itself is not built yet; like the unit tests' ``signed_in``
-        fixture, this logs a user in through Django's test client and copies
-        the session cookie into the browser.
+        Like the unit tests' ``signed_in`` fixture, this logs a bound
+        allowlisted administrator in through Django's test client (no
+        provider round trip) and copies the session cookie into the browser.
         """
+        from parishkit.sync.accounts.models import AllowlistEntry
+
         client = Client()
-        user, _ = self.user_model.objects.get_or_create(username="admin@example.org")
-        client.force_login(user, backend="django.contrib.auth.backends.ModelBackend")
+        user, _ = self.user_model.objects.get_or_create(username="sync-test")
+        AllowlistEntry.objects.get_or_create(
+            address="admin@example.org",
+            defaults={
+                "issuer": "https://accounts.google.com",
+                "subject": "subject",
+                "user": user,
+            },
+        )
+        client.force_login(user, backend=BACKEND)
         cookie = client.cookies[django_settings.SESSION_COOKIE_NAME]
         context.add_cookies(
             [{"name": cookie.key, "value": cookie.value, "url": self.origin}]
@@ -162,7 +174,6 @@ def app(live_server, settings, django_user_model, fixture_urls):
     # not be Secure here; production keeps them Secure behind Caddy.
     settings.SESSION_COOKIE_SECURE = False
     settings.CSRF_COOKIE_SECURE = False
-    settings.AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
     return App(live_server.url, django_user_model)
 
 

@@ -2,13 +2,17 @@
 
 from django.urls import path
 
+from parishkit.sync.accounts import views as accounts
+
 from . import views
 
 app_name = "sync"
 
 urlpatterns = [
     path("health", views.health, name="health"),
-    path("sign-in/", views.sign_in, name="sign-in"),
+    path("sign-in/", accounts.sign_in, name="sign-in"),
+    path("sign-in/start/", accounts.start, name="sign-in-start"),
+    path("sign-out/", accounts.sign_out, name="sign-out"),
     # Answers for the in-place helper (sync.js), never pages.
     path("session/csrf-token", views.csrf_token, name="csrf-token"),
     path("session/state", views.state, name="state"),

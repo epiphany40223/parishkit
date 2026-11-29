@@ -58,7 +58,15 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.staticfiles",
+    "allauth",
+    "allauth.account",
+    "allauth.socialaccount",
+    "allauth.socialaccount.providers.openid_connect",
     "parishkit.sync.core",
+    "parishkit.sync.accounts",
+    "parishkit.sync.audit",
+    # The plaintext stub for secrets; #2213 replaces this app (see its docs).
+    "parishkit.sync.secrets",
 ]
 
 MIDDLEWARE = [
@@ -78,6 +86,8 @@ MIDDLEWARE = [
     "parishkit.sync.inplace.LoginRequiredMiddleware",
     # After sign-in, so a signed-out request is sent to sign in, not refused.
     "parishkit.sync.maintenance.MaintenanceMiddleware",
+    # Required by allauth; none of allauth's account pages are routed.
+    "allauth.account.middleware.AccountMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -96,9 +106,9 @@ TEMPLATES = [
     }
 ]
 
-# No local passwords: sign-in adds its own session-only backend; until then
-# nothing can authenticate.
-AUTHENTICATION_BACKENDS: list[str] = []
+# No local passwords: the only backend restores sessions of bound allowlist
+# entries and never authenticates anything itself (accounts.backends).
+AUTHENTICATION_BACKENDS = ["parishkit.sync.accounts.backends.AllowlistBackend"]
 LOGIN_URL = "sync:sign-in"
 # A refused form is "This page is out of date" in Sync's frame (UI-R-004),
 # never Django's default 403 page (UI-R-003).
@@ -111,6 +121,17 @@ CSRF_FAILURE_VIEW = "parishkit.sync.core.views.csrf_failure"
 # (default ``<data_dir>/static``); the production profile sets it.
 STATIC_URL = "/static/"
 STATIC_ROOT: Path | None = None
+
+# allauth runs only the OpenID Connect protocol (accounts.signin). No
+# allauth URLs are routed, signup is closed, provider apps come from the
+# IdentityProvider row (never SocialApp rows) and tokens are not stored.
+SOCIALACCOUNT_ADAPTER = "parishkit.sync.accounts.signin.SyncSocialAccountAdapter"
+SOCIALACCOUNT_STORE_TOKENS = False
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
+SOCIALACCOUNT_AUTO_SIGNUP = False
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*"]
+ACCOUNT_EMAIL_VERIFICATION = "none"
 
 # Sync-specific names, so these cookies cannot collide with another ParishKit
 # portal (such as Stewardship's pk_admin_csrf) served from the same host.

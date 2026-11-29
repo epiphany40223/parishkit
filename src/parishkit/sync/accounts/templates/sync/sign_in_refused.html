@@ -1,0 +1,9 @@
+{% extends "sync/base.html" %}
+{% block content %}
+{% if no_access %}
+<p>This account cannot sign in to ParishKit Sync. Ask an administrator to add it, or sign in with a different account.</p>
+{% else %}
+<p>Sign-in didn't finish. Please try again.</p>
+{% endif %}
+<p><a href="{% url 'sync:sign-in' %}">Back to sign in</a></p>
+{% endblock %}

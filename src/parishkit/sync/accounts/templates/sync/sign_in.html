@@ -1,0 +1,12 @@
+{% extends "sync/base.html" %}
+{% block content %}
+{% if provider %}
+<form method="post" action="{% url 'sync:sign-in-start' %}">
+{% csrf_token %}
+<input type="hidden" name="next" value="{{ next }}">
+<button type="submit">{% if provider.kind == "entra" %}Sign in with Microsoft{% else %}Sign in with Google{% endif %}</button>
+</form>
+{% else %}
+<p>Sign-in is not set up yet. Finish the setup wizard first.</p>
+{% endif %}
+{% endblock %}

@@ -9,14 +9,19 @@ from pathlib import Path
 import pytest
 from django.test import Client
 
+import parishkit.sync as sync
 import parishkit.sync.core as core
 from parishkit.sync import csp
 from parishkit.sync.core import shell
 
 # Resolved from the package, so the checks hold from any working directory.
 CORE = Path(core.__file__).parent
-TEMPLATES = CORE / "templates" / "sync"
 STATIC = CORE / "static" / "sync"
+
+
+def templates():
+    """Every Sync template, from every Sync app (core, accounts, ...)."""
+    return sorted(Path(sync.__file__).parent.rglob("templates/sync/*.html"))
 
 
 class InlineFinder(HTMLParser):
@@ -143,9 +148,9 @@ def test_every_navigation_page_is_inline_free(signed_in, name):
 
 def test_template_sources_have_no_inline_script_or_style():
     """The templates themselves, including blocks a page may not render."""
-    templates = sorted(TEMPLATES.glob("*.html"))
-    assert len(templates) >= 7, TEMPLATES
-    for template in templates:
+    found = templates()
+    assert len(found) >= 8, found
+    for template in found:
         text = template.read_text()
         assert "<style" not in text, template
         assert " style=" not in text, template
@@ -163,8 +168,8 @@ def test_static_files_load_nothing_from_another_site():
         text = path.read_text()
         assert "url(http" not in text and 'import url("http' not in text, path
         assert 'fetch("http' not in text and "fetch('http" not in text, path
-    templates = sorted(TEMPLATES.glob("*.html"))
-    assert len(templates) >= 7
-    for template in templates:
+    found = templates()
+    assert len(found) >= 8
+    for template in found:
         text = template.read_text()
         assert 'src="http' not in text and 'href="http' not in text, template

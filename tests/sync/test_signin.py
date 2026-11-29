@@ -1,0 +1,551 @@
+"""The whole sign-in flow through allauth, with a fake provider.
+
+These pin the database-backed branches of the decision table (allowlist,
+subject binding, provider errors) and what is audited for each.
+"""
+
+import logging
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from allauth.socialaccount.providers.openid_connect.views import (
+    OpenIDConnectOAuth2Adapter,
+)
+from django.contrib.auth import get_user_model
+
+from parishkit.sync import notify
+from parishkit.sync import secrets as secret_store
+from parishkit.sync.accounts import signin
+from parishkit.sync.accounts.backends import AllowlistBackend
+from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
+from parishkit.sync.audit.models import AuditRecord
+
+from .oidc import (
+    CLIENT_ID,
+    ENTRA_ISSUER,
+    GOOGLE_ISSUER,
+    OTHER_TENANT,
+    TENANT,
+    FakeProvider,
+    entra_claims,
+    google_claims,
+)
+
+pytestmark = pytest.mark.django_db
+
+DISCOVERY = {
+    "issuer": "ignored-the-preset-pins-it",
+    "authorization_endpoint": "https://idp.example/authorize",
+    "token_endpoint": "https://idp.example/token",
+    "jwks_uri": "https://idp.example/keys",
+    "token_endpoint_auth_methods_supported": ["client_secret_post"],
+}
+
+
+@pytest.fixture(scope="module")
+def idp():
+    """One fake provider for the module."""
+    return FakeProvider()
+
+
+@pytest.fixture
+def network(monkeypatch, idp):
+    """Replace every provider network call with the fake provider.
+
+    ``network.response`` is what the token endpoint returns; tests set its
+    ``id_token``.
+    """
+
+    class Network:
+        response: dict = {"access_token": "access"}
+        fetched: list = []
+
+    def fetch(url):
+        Network.fetched.append(url)
+        assert url == DISCOVERY["jwks_uri"]
+        return idp.jwks()
+
+    monkeypatch.setattr(
+        OpenIDConnectOAuth2Adapter, "openid_config", property(lambda s: DISCOVERY)
+    )
+    monkeypatch.setattr(signin, "fetch_json", fetch)
+    monkeypatch.setattr(
+        signin.SyncOIDCAdapter,
+        "get_access_token_data",
+        lambda self, *a, **k: dict(Network.response),
+    )
+    return Network
+
+
+def configure(kind="google"):
+    """Configure the identity provider and its client secret."""
+    IdentityProvider(
+        kind=kind, client_id=CLIENT_ID, tenant_id=TENANT if kind == "entra" else ""
+    ).save()
+    secret_store.put(IdentityProvider.CLIENT_SECRET, "client-secret-value")
+
+
+def allow(address="admin@example.org", **fields):
+    """Put an address on the allowlist."""
+    return AllowlistEntry.objects.create(address=address, **fields)
+
+
+def start(client, next_url="/runs/"):
+    """POST the sign-in button; return the state and nonce sent to the IdP."""
+    response = client.post("/sign-in/start/", {"next": next_url})
+    assert response.status_code == 302
+    location = urlsplit(response["Location"])
+    assert location.netloc == "idp.example"
+    query = {k: v[0] for k, v in parse_qs(location.query).items()}
+    return query
+
+
+def finish(client, network, idp, claims, provider="google", state=None):
+    """Run a whole sign-in whose ID token has ``claims`` (nonce filled in)."""
+    query = start(client)
+    claims = {**claims, "nonce": query["nonce"]} if "nonce" in claims else claims
+    network.response = {"access_token": "access", "id_token": idp.token(claims)}
+    return client.get(
+        f"/sign-in/{provider}/callback/",
+        {"code": "the-code", "state": state or query["state"]},
+    )
+
+
+def last_audit():
+    """The newest audit record."""
+    return AuditRecord.objects.first()
+
+
+# --- the redirect ---------------------------------------------------------
+
+
+def test_start_sends_pkce_nonce_and_scopes(client, network):
+    """The redirect carries state, a nonce, PKCE and only the needed scopes."""
+    configure()
+    query = start(client)
+    assert query["client_id"] == CLIENT_ID
+    assert query["redirect_uri"] == "http://testserver/sign-in/google/callback/"
+    assert set(query["scope"].split()) == {"openid", "email"}
+    assert query["code_challenge_method"] == "S256"
+    assert len(query["nonce"]) >= 32 and query["state"]
+    assert query["prompt"] == "select_account"
+
+
+def test_start_for_entra_asks_for_the_upn(client, network):
+    """Entra sign-in asks for the profile scope, which carries the UPN."""
+    configure("entra")
+    assert set(start(client)["scope"].split()) == {"openid", "profile", "email"}
+
+
+def test_start_is_post_only(client, network):
+    """A GET cannot start sign-in (no cross-site sign-in links)."""
+    configure()
+    assert client.get("/sign-in/start/").status_code == 405
+
+
+def test_start_without_a_provider(client):
+    """Before setup there is nothing to sign in with."""
+    assert client.post("/sign-in/start/").status_code == 403
+    page = client.get("/sign-in/").content.decode()
+    assert "not set up yet" in page
+
+
+def test_sign_in_page_shows_the_provider(client, network):
+    """The sign-in page names the configured provider and keeps next."""
+    configure("entra")
+    page = client.get("/sign-in/?next=/logs/").content.decode()
+    assert "Sign in with Microsoft" in page
+    assert 'value="/logs/"' in page
+
+
+@pytest.mark.parametrize("unsafe", ["https://evil.example/", "//evil.example/", "x"])
+def test_unsafe_next_falls_back_to_the_dashboard(unsafe):
+    """Only paths on this site are followed after sign-in."""
+    assert signin.safe_next(unsafe) == "/"
+
+
+def test_no_socialapp_rows_are_used(network):
+    """Apps come from IdentityProvider only; the secret stays in the seam."""
+    configure()
+    apps = signin.SyncSocialAccountAdapter().list_apps(None)
+    assert [(a.provider, a.provider_id, a.pk) for a in apps] == [
+        ("openid_connect", "google", None)
+    ]
+    assert apps[0].settings["fetch_userinfo"] is False
+
+
+# --- admission ------------------------------------------------------------
+
+
+def test_first_sign_in_binds_and_logs_in(client, network, idp):
+    """The first sign-in records (issuer, subject) and starts a session."""
+    configure()
+    allow()
+    response = finish(client, network, idp, google_claims())
+    assert response.status_code == 302
+    assert response["Location"] == "/runs/"
+    entry = AllowlistEntry.objects.get()
+    assert (entry.issuer, entry.subject) == (GOOGLE_ISSUER, "google-subject-1")
+    assert entry.bound_at is not None
+    assert client.get("/runs/").status_code == 200
+    record = last_audit()
+    assert (record.action, record.actor, record.outcome) == (
+        "sign_in",
+        "admin@example.org",
+        "ok",
+    )
+
+
+def test_bound_identity_signs_in_again(client, network, idp):
+    """The same (issuer, subject) is admitted again, as the same user."""
+    configure()
+    allow()
+    finish(client, network, idp, google_claims())
+    user = AllowlistEntry.objects.get().user
+    client.post("/sign-out/")
+    assert client.get("/runs/").status_code == 302
+    finish(client, network, idp, google_claims())
+    assert AllowlistEntry.objects.get().user == user
+    assert client.get("/runs/").status_code == 200
+
+
+def test_entra_sign_in_matches_the_upn(client, network, idp):
+    """Entra admits by UPN even when the email claim names someone else."""
+    configure("entra")
+    allow()
+    claims = entra_claims(email="other@example.org")
+    assert finish(client, network, idp, claims, "entra").status_code == 302
+    assert AllowlistEntry.objects.get().issuer == ENTRA_ISSUER
+
+
+def test_not_allowlisted(client, network, idp):
+    """An address that is not on the allowlist is refused and audited."""
+    configure()
+    allow("someone@example.org")
+    response = finish(client, network, idp, google_claims())
+    assert response.status_code == 403
+    assert "cannot sign in" in response.content.decode()
+    assert last_audit().details == {
+        "reason": "not_allowlisted",
+        "issuer": GOOGLE_ISSUER,
+        "subject": "google-subject-1",
+    }
+    assert client.get("/runs/").status_code == 302
+
+
+def test_subject_mismatch_is_refused_audited_and_notified(client, network, idp, caplog):
+    """The bound address with a different subject is refused and audited."""
+    configure()
+    allow(issuer=GOOGLE_ISSUER, subject="original-subject")
+    with caplog.at_level(logging.WARNING, logger=notify.__name__):
+        response = finish(client, network, idp, google_claims())
+    assert response.status_code == 403
+    assert last_audit().details == {
+        "reason": "subject_mismatch",
+        "issuer": GOOGLE_ISSUER,
+        "subject": "google-subject-1",
+    }
+    assert "different account" in caplog.text
+    entry = AllowlistEntry.objects.get()
+    assert entry.subject == "original-subject"
+    assert entry.user is None
+
+
+def test_issuer_change_counts_as_a_mismatch(client, network, idp):
+    """Switching providers does not silently rebind an entry."""
+    configure("entra")
+    allow(issuer=GOOGLE_ISSUER, subject="entra-subject-1")
+    response = finish(client, network, idp, entra_claims(), "entra")
+    assert response.status_code == 403
+    assert last_audit().details["reason"] == "subject_mismatch"
+
+
+def test_noauth_token_through_the_flow(client, network, idp):
+    """An nOAuth token from another tenant is refused end to end."""
+    configure("entra")
+    allow()
+    attacker = entra_claims(
+        iss=f"https://login.microsoftonline.com/{OTHER_TENANT}/v2.0",
+        tid=OTHER_TENANT,
+        email="admin@example.org",
+    )
+    response = finish(client, network, idp, attacker, "entra")
+    assert response.status_code == 403
+    assert last_audit().details["reason"] == "issuer"
+    assert not AllowlistEntry.objects.get().bound
+
+
+def test_unverified_google_email_through_the_flow(client, network, idp):
+    """An unverified Google email is refused end to end."""
+    configure()
+    allow()
+    response = finish(client, network, idp, google_claims(email_verified=False))
+    assert response.status_code == 403
+    assert last_audit().details["reason"] == "email_unverified"
+
+
+def test_wrong_nonce_through_the_flow(client, network, idp):
+    """A token minted for another sign-in (its own nonce) is refused."""
+    configure()
+    allow()
+    query = start(client)
+    network.response = {
+        "access_token": "access",
+        "id_token": idp.token(google_claims(nonce="from-another-sign-in")),
+    }
+    response = client.get(
+        "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
+    )
+    assert response.status_code == 403
+    assert last_audit().details["reason"] == "nonce"
+
+
+# --- provider errors --------------------------------------------------------
+
+
+def test_cancelled_at_the_provider(client, network):
+    """The person cancelling at the provider is a provider_error refusal."""
+    configure()
+    query = start(client)
+    response = client.get(
+        "/sign-in/google/callback/",
+        {"error": "access_denied", "state": query["state"]},
+    )
+    assert response.status_code == 403
+    assert last_audit().details == {"reason": "provider_error"}
+
+
+def test_unknown_or_replayed_state(client, network, idp):
+    """A callback without a live state (forged or replayed) is refused."""
+    configure()
+    allow()
+    query = start(client)
+    finish_response = client.get("/sign-in/google/callback/", {"code": "c"})
+    assert finish_response.status_code == 403
+    network.response = {
+        "access_token": "a",
+        "id_token": idp.token(google_claims(nonce=query["nonce"])),
+    }
+    first = client.get(
+        "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
+    )
+    assert first.status_code == 302
+    client.post("/sign-out/")
+    replay = client.get(
+        "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
+    )
+    assert replay.status_code == 403
+
+
+def test_callback_for_an_unconfigured_provider(client, network):
+    """A callback naming a provider that is not configured is refused."""
+    configure()
+    response = client.get("/sign-in/entra/callback/", {"code": "c", "state": "s"})
+    assert response.status_code == 403
+    assert last_audit().details == {"reason": "provider_error"}
+
+
+def test_key_fetch_failure(client, network, idp, monkeypatch):
+    """If the provider's keys cannot be fetched, sign-in is refused."""
+    import requests
+
+    configure()
+    allow()
+
+    def down(url):
+        raise requests.ConnectionError("down")
+
+    monkeypatch.setattr(signin, "fetch_json", down)
+    response = finish(client, network, idp, google_claims())
+    assert response.status_code == 403
+    assert last_audit().details == {"reason": "provider_error"}
+
+
+def test_token_problems_through_the_flow(client, network, idp):
+    """A token response without an ID token is refused."""
+    configure()
+    allow()
+    query = start(client)
+    network.response = {"access_token": "access"}
+    response = client.get(
+        "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
+    )
+    assert response.status_code == 403
+    assert last_audit().details == {"reason": "token_missing"}
+
+
+def test_audit_never_holds_the_token_or_address(client, network, idp):
+    """Refusal records hold the reason, issuer and subject only."""
+    configure()
+    finish(client, network, idp, google_claims())
+    record = last_audit()
+    text = repr((record.actor, record.target, record.details))
+    assert "admin@example.org" not in text.lower()
+    assert "eyJ" not in text
+    assert set(record.details) <= {"reason", "issuer", "subject"}
+
+
+# --- sessions ---------------------------------------------------------------
+
+
+def signed_in_entry(client, network, idp):
+    """Sign in once and return the bound entry."""
+    configure()
+    allow()
+    finish(client, network, idp, google_claims())
+    return AllowlistEntry.objects.get()
+
+
+def test_removing_the_entry_ends_its_sessions(client, network, idp):
+    """A removed administrator's session stops working at once."""
+    entry = signed_in_entry(client, network, idp)
+    entry.delete()
+    assert client.get("/runs/").status_code == 302
+    assert not get_user_model().objects.exists()
+
+
+def test_resetting_the_binding_ends_its_sessions(client, network, idp):
+    """Resetting the binding ends sessions and lets a new subject bind."""
+    entry = signed_in_entry(client, network, idp)
+    entry.reset_binding()
+    assert client.get("/runs/").status_code == 302
+    entry.refresh_from_db()
+    assert not entry.bound and entry.user is None
+    finish(client, network, idp, google_claims(sub="new-subject"))
+    entry.refresh_from_db()
+    assert entry.subject == "new-subject"
+
+
+def test_backend_never_authenticates():
+    """No credentials of any kind authenticate."""
+    backend = AllowlistBackend()
+    assert backend.authenticate(None, username="admin", password="x") is None
+    assert backend.authenticate(None) is None
+
+
+def test_backend_needs_a_bound_entry(django_user_model):
+    """A user without a bound allowlist entry has no session."""
+    user = django_user_model.objects.create(username="sync-x")
+    assert AllowlistBackend().get_user(user.pk) is None
+    entry = allow(user=user)
+    assert AllowlistBackend().get_user(user.pk) is None
+    entry.issuer, entry.subject = GOOGLE_ISSUER, "s"
+    entry.save()
+    assert AllowlistBackend().get_user(user.pk) == user
+
+
+def test_sign_out_needs_post(client, network, idp):
+    """Sign-out is a CSRF-protected POST."""
+    signed_in_entry(client, network, idp)
+    assert client.get("/sign-out/").status_code == 405
+    assert client.post("/sign-out/").status_code == 302
+    assert client.get("/runs/").status_code == 302
+
+
+def test_sign_in_works_during_maintenance(client, network, idp, settings, tmp_path):
+    """Signing in and out are not configuration changes."""
+    settings.SYNC_MAINTENANCE_FILE = tmp_path / "maintenance"
+    settings.SYNC_MAINTENANCE_FILE.touch()
+    signed_in_entry(client, network, idp)
+    assert client.get("/runs/").status_code == 200
+    assert client.post("/sign-out/").status_code == 302
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/accounts/login/",
+        "/accounts/signup/",
+        "/accounts/password/reset/",
+        "/accounts/3rdparty/",
+        "/accounts/oidc/google/login/",
+    ],
+)
+def test_no_allauth_pages_are_routed(client, url):
+    """allauth's account, signup, password and connect pages do not exist."""
+    response = client.get(url)
+    assert response.status_code in (302, 404)
+    if response.status_code == 302:
+        assert response["Location"].startswith("/sign-in/")
+
+
+# --- review regressions ------------------------------------------------------
+
+
+def broken_discovery(monkeypatch):
+    """Make the provider's discovery document unreachable."""
+    import requests
+
+    def fail(self):
+        raise requests.ConnectionError("discovery down")
+
+    monkeypatch.setattr(OpenIDConnectOAuth2Adapter, "openid_config", property(fail))
+
+
+def test_discovery_failure_at_start(client, network, monkeypatch):
+    """An unreachable provider at the start is an audited refusal, not a 500."""
+    configure()
+    broken_discovery(monkeypatch)
+    response = client.post("/sign-in/start/")
+    assert response.status_code == 403
+    assert last_audit().details == {"reason": "provider_error"}
+
+
+def test_discovery_failure_at_callback(client, network, monkeypatch):
+    """An unreachable provider at the callback is an audited refusal."""
+    configure()
+    query = start(client)
+    broken_discovery(monkeypatch)
+    response = client.get(
+        "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
+    )
+    assert response.status_code == 403
+    assert last_audit().details == {"reason": "provider_error"}
+
+
+def test_mixed_case_entry_is_admitted(client, network, idp):
+    """An entry typed with capitals matches the provider's address."""
+    configure()
+    allow("Admin@Example.ORG ")
+    assert AllowlistEntry.objects.get().address == "admin@example.org"
+    assert finish(client, network, idp, google_claims()).status_code == 302
+
+
+def test_case_variants_cannot_both_exist():
+    """Uniqueness holds on the normalized address."""
+    from django.db import IntegrityError, transaction
+
+    allow("admin@example.org")
+    with pytest.raises(IntegrityError), transaction.atomic():
+        allow("ADMIN@example.org")
+
+
+@pytest.mark.parametrize("bad", ["", "not-an-address", "@example.org"])
+def test_invalid_entry_address_is_refused(bad):
+    """An entry must hold a usable address."""
+    with pytest.raises(ValueError):
+        allow(bad)
+
+
+def test_google_issuer_forms_bind_the_same_identity(client, network, idp):
+    """Either accepted Google issuer form matches the same binding."""
+    configure()
+    allow()
+    finish(client, network, idp, google_claims(iss="accounts.google.com"))
+    assert AllowlistEntry.objects.get().issuer == GOOGLE_ISSUER
+    client.post("/sign-out/")
+    assert finish(client, network, idp, google_claims()).status_code == 302
+
+
+def test_reset_binding_is_all_or_nothing(client, network, idp, monkeypatch):
+    """If the old user cannot be deleted, the binding is not cleared either."""
+    entry = signed_in_entry(client, network, idp)
+
+    def fail(self, *args, **kwargs):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(get_user_model(), "delete", fail)
+    with pytest.raises(RuntimeError):
+        entry.reset_binding()
+    entry = AllowlistEntry.objects.get()
+    assert entry.bound and entry.user is not None

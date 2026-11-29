@@ -59,8 +59,9 @@ session it does not have.{% endcomment %}
       </div>
       {% endfor %}
     </nav>
-    {% block sidebar_foot %}{% comment %}The foot of the sidebar: the appearance
-    switch and the signed-in account with Sign out (sign-in PR).{% endcomment %}{% endblock %}
+    {% block sidebar_foot %}
+    <form method="post" action="{% url 'sync:sign-out' %}">{% csrf_token %}<button class="btn" type="submit">Sign out</button></form>
+    {% endblock %}
   </aside>
 {% endif %}
 
