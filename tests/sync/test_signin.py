@@ -116,6 +116,12 @@ def last_audit():
     return AuditRecord.objects.first()
 
 
+def assert_logged_not_audited(caplog, reason):
+    """An unverified refusal is logged with its reason and never audited."""
+    assert not AuditRecord.objects.filter(outcome="refused").exists()
+    assert f"sign-in refused before verification: {reason}" in caplog.text
+
+
 # --- the redirect ---------------------------------------------------------
 
 
@@ -303,7 +309,7 @@ def test_wrong_nonce_through_the_flow(client, network, idp):
 # --- provider errors --------------------------------------------------------
 
 
-def test_cancelled_at_the_provider(client, network):
+def test_cancelled_at_the_provider(caplog, client, network):
     """The person cancelling at the provider is a provider_error refusal."""
     configure()
     query = start(client)
@@ -312,7 +318,7 @@ def test_cancelled_at_the_provider(client, network):
         {"error": "access_denied", "state": query["state"]},
     )
     assert response.status_code == 403
-    assert last_audit().details == {"reason": "provider_error"}
+    assert_logged_not_audited(caplog, "provider_error")
 
 
 def test_unknown_or_replayed_state(client, network, idp):
@@ -337,15 +343,15 @@ def test_unknown_or_replayed_state(client, network, idp):
     assert replay.status_code == 403
 
 
-def test_callback_for_an_unconfigured_provider(client, network):
+def test_callback_for_an_unconfigured_provider(caplog, client, network):
     """A callback naming a provider that is not configured is refused."""
     configure()
     response = client.get("/sign-in/entra/callback/", {"code": "c", "state": "s"})
     assert response.status_code == 403
-    assert last_audit().details == {"reason": "provider_error"}
+    assert_logged_not_audited(caplog, "provider_error")
 
 
-def test_key_fetch_failure(client, network, idp, monkeypatch):
+def test_key_fetch_failure(caplog, client, network, idp, monkeypatch):
     """If the provider's keys cannot be fetched, sign-in is refused."""
     import requests
 
@@ -358,10 +364,10 @@ def test_key_fetch_failure(client, network, idp, monkeypatch):
     monkeypatch.setattr(signin, "fetch_json", down)
     response = finish(client, network, idp, google_claims())
     assert response.status_code == 403
-    assert last_audit().details == {"reason": "provider_error"}
+    assert_logged_not_audited(caplog, "provider_error")
 
 
-def test_token_problems_through_the_flow(client, network, idp):
+def test_token_problems_through_the_flow(caplog, client, network, idp):
     """A token response without an ID token is refused."""
     configure()
     allow()
@@ -371,7 +377,7 @@ def test_token_problems_through_the_flow(client, network, idp):
         "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
     )
     assert response.status_code == 403
-    assert last_audit().details == {"reason": "token_missing"}
+    assert_logged_not_audited(caplog, "token_missing")
 
 
 def test_audit_never_holds_the_token_or_address(client, network, idp):
@@ -482,16 +488,16 @@ def broken_discovery(monkeypatch):
     monkeypatch.setattr(OpenIDConnectOAuth2Adapter, "openid_config", property(fail))
 
 
-def test_discovery_failure_at_start(client, network, monkeypatch):
+def test_discovery_failure_at_start(caplog, client, network, monkeypatch):
     """An unreachable provider at the start is an audited refusal, not a 500."""
     configure()
     broken_discovery(monkeypatch)
     response = client.post("/sign-in/start/")
     assert response.status_code == 403
-    assert last_audit().details == {"reason": "provider_error"}
+    assert_logged_not_audited(caplog, "provider_error")
 
 
-def test_discovery_failure_at_callback(client, network, monkeypatch):
+def test_discovery_failure_at_callback(caplog, client, network, monkeypatch):
     """An unreachable provider at the callback is an audited refusal."""
     configure()
     query = start(client)
@@ -500,7 +506,7 @@ def test_discovery_failure_at_callback(client, network, monkeypatch):
         "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
     )
     assert response.status_code == 403
-    assert last_audit().details == {"reason": "provider_error"}
+    assert_logged_not_audited(caplog, "provider_error")
 
 
 def test_mixed_case_entry_is_admitted(client, network, idp):
@@ -549,3 +555,36 @@ def test_reset_binding_is_all_or_nothing(client, network, idp, monkeypatch):
         entry.reset_binding()
     entry = AllowlistEntry.objects.get()
     assert entry.bound and entry.user is not None
+
+
+def test_sign_in_starts_the_session_clocks(client, network, idp):
+    """A real sign-in records when the session began."""
+    from parishkit.sync.accounts import sessions
+
+    signed_in_entry(client, network, idp)
+    session = client.session
+    assert session[sessions.SIGNED_IN_AT] == session[sessions.ACTIVE_AT]
+
+
+@pytest.fixture(autouse=True)
+def _info_logs(caplog):
+    """Capture the sign-in module's INFO records."""
+    caplog.set_level(logging.INFO, logger=signin.__name__)
+
+
+def test_signing_in_again_rotates_the_session_key(client, network, idp):
+    """A second sign-in in the same browser gets a new key; the old one dies."""
+    signed_in_entry(client, network, idp)
+    old_key = client.session.session_key
+    finish(client, network, idp, google_claims())
+    assert client.session.session_key != old_key
+    from django.contrib.sessions.models import Session
+
+    assert not Session.objects.filter(session_key=old_key).exists()
+
+
+def test_sign_out_after_the_session_ended(client):
+    """Sign out with no live session lands on the plain sign-in page."""
+    response = client.post("/sign-out/")
+    assert response.status_code == 302
+    assert response["Location"] == "/sign-in/"

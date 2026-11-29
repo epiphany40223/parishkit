@@ -12,8 +12,9 @@ rest:
 * the session: the administrator is logged in directly, and allauth's own
   account, signup and connect flows are never reached.
 
-Every refusal is audited with its reason code and, when known, the token's
-issuer and subject; nothing else from the token is recorded.
+A refusal of a verified identity is audited with its reason code, issuer
+and subject; earlier refusals are logged with their reason code only (see
+``refuse``). Nothing else from the token is recorded.
 """
 
 import logging
@@ -37,6 +38,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from parishkit.sync import audit, notify
 from parishkit.sync import secrets as secret_store
 
+from . import sessions
 from .identity import Identity, Refused, identity_from_claims, verify_id_token
 from .models import AllowlistEntry, IdentityProvider
 from .providers import preset
@@ -153,7 +155,12 @@ class SyncOIDCAdapter(OpenIDConnectOAuth2Adapter):
             raise ImmediateHttpResponse(
                 refuse(request, Refused("provider_error"))
             ) from None
+        # A new session key on every sign-in, even when this browser is
+        # already signed in as the same administrator (login() keeps the key
+        # then), so a copied key never outlives its own 12-hour lifetime.
+        request.session.cycle_key()
         login(request, entry.user, backend=BACKEND)
+        sessions.begin(request)
         audit.record("sign_in", actor=entry.address)
         raise ImmediateHttpResponse(HttpResponseRedirect(state.get("next") or HOME))
 
@@ -199,10 +206,19 @@ def admit(identity: Identity) -> AllowlistEntry:
 
 
 def refuse(request, refusal: Refused):
-    """Audit a refusal and return the page that explains it."""
-    details = {"reason": refusal.reason}
-    if refusal.issuer:
-        details["issuer"] = refusal.issuer
+    """Record a refusal and return the page that explains it.
+
+    A refusal of a verified ID token (one that names its issuer) is
+    audited: someone proved an identity and was turned away. A refusal
+    before any token was verified (a cancelled or forged callback, an
+    unreachable provider, a bad token) is logged instead. Anyone can send
+    those to the unauthenticated callback, and auditing them would let
+    them grow the append-only audit trail without limit.
+    """
+    if not refusal.issuer:
+        LOGGER.info("sign-in refused before verification: %s", refusal.reason)
+        return refusal_page(request, refusal.reason)
+    details = {"reason": refusal.reason, "issuer": refusal.issuer}
     if refusal.subject:
         details["subject"] = refusal.subject
     audit.record("sign_in", outcome="refused", details=details)

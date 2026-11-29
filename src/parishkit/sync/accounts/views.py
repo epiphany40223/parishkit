@@ -45,10 +45,15 @@ def callback(request, provider_id):
     return signin.callback(request, provider_id)
 
 
+@login_not_required
 @maintenance_exempt
 @require_POST
 def sign_out(request):
-    """End the session (a CSRF-protected POST)."""
+    """End the session (a CSRF-protected POST).
+
+    Not behind the sign-in requirement: a Sign out pressed after the
+    session has already timed out simply lands on the sign-in page.
+    """
     logout(request)
     return HttpResponseRedirect("/sign-in/")
 

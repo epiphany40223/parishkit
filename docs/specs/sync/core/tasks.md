@@ -102,6 +102,8 @@ the later issue replaces the implementation without touching callers.
     _Spec: spec.md#sign-in_
   - [x] **2.6** Per-administrator appearance (Administrator decision via [#2436](https://github.com/epiphany40223/parishkit/issues/2436)): `AllowlistEntry.appearance` (`device`, `light` or `dark`, default `device`) in its own migration. `base.html` renders `<html data-theme>` on the server for light or dark only, with no attribute for device or signed-out pages, so there is no browser storage and no flash on load. A CSRF-protected `POST /account/appearance/` answers JSON (200 saved, 400 unknown value, 403 signed out), never a redirect; the maintenance barrier refuses it, and each change is audited. The switch and its script come from #2436's assets.
     _Spec: spec.md#sign-in_
+  - [x] **2.7** Session lifetime (Administrator decision on #2212): `accounts/sessions.py` ends sessions after 60 minutes idle or 12 hours absolute, renewing activity at most once a minute. **For #2436's refresh helper:** automatic refreshes send `X-ParishKit-Read: passive` on GET or HEAD; they are served but never renew the session, and once it has ended they get `401` JSON `{"error": "signed_out"}` instead of a redirect. A POST is never passive.
+    _Spec: spec.md#sign-in_
 
 - [ ] **3** First-run setup, recovery and Settings (`pr/sync-core-setup`, Closes #2212)
   - [ ] **3.1** Setup token: generated with `secrets`, stored as a SHA-256 hash, compared in constant time, single use, invalidated when setup finishes. Wizard access requires it.
@@ -117,9 +119,13 @@ the later issue replaces the implementation without touching callers.
 
 ## Sign-in decision branches
 
-Checks run in this order; the first that fails decides. Each refusal is
-audited as `sign_in` / `refused` with its reason code and, once the token
-is verified, its issuer and subject, nothing else. Removing an entry or
+Checks run in this order; the first that fails decides. A refusal of a
+verified token (rows from `issuer` on, which know the issuer) is audited as
+`sign_in` / `refused` with its reason code, issuer and subject, nothing
+else. Earlier refusals (rows 1-6) are logged with their reason code only:
+anyone can send them to the unauthenticated callback, so auditing them
+would let anyone grow the append-only audit trail. Every sign-in rotates
+the session key (`test_signing_in_again_rotates_the_session_key`). Removing an entry or
 resetting its binding ends its sessions
 (`test_removing_the_entry_ends_its_sessions`,
 `test_resetting_the_binding_ends_its_sessions`).

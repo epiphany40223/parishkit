@@ -45,6 +45,11 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
   administrator resets the binding by removing and re-adding the entry.
 - Sessions, cookies and CSRF tokens use Sync-specific names so they cannot
   collide with another ParishKit portal on the same host.
+- **Session lifetime:** the same as Stewardship's Admin portal, 60 minutes
+  idle and 12 hours absolute. A page's automatic refresh does not count as
+  activity, so an open tab still times out; once the session has ended,
+  the refresh gets a "signed out" answer it can act on, never the sign-in
+  page.
 
 ## First-run setup
 
@@ -113,3 +118,7 @@ Sync never imports `parishkit.stewardship`.
   Microsoft accounts.
 - **Multiple gunicorn workers:** each adds tens of MB; one worker is enough
   for a handful of administrators.
+- **A sign-in rate limiter:** there is nothing to guess locally. Sign-in is
+  OpenID Connect only, with no passwords, and the one-time setup token has
+  at least 128 bits of entropy, is stored hashed and is compared in
+  constant time. Revisit if a password or code ever becomes a way in.

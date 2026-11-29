@@ -23,12 +23,14 @@ asset).
 """
 
 import os
+import time
 from pathlib import Path
 
 import pytest
 from django.conf import settings as django_settings
 from django.test import Client
 
+from parishkit.sync.accounts import sessions
 from sync.conftest import BACKEND
 
 HERE = Path(__file__).parent
@@ -160,6 +162,10 @@ class App:
             },
         )
         client.force_login(user, backend=BACKEND)
+        # As sign-in does: start the session's idle and absolute clocks.
+        session = client.session
+        session[sessions.SIGNED_IN_AT] = session[sessions.ACTIVE_AT] = time.time()
+        session.save()
         cookie = client.cookies[django_settings.SESSION_COOKIE_NAME]
         context.add_cookies(
             [{"name": cookie.key, "value": cookie.value, "url": self.origin}]

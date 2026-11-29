@@ -80,6 +80,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Idle and absolute session limits; passive refreshes do not renew.
+    "parishkit.sync.accounts.sessions.SessionPolicyMiddleware",
     # Every page needs a signed-in administrator unless its view is marked
     # login_not_required (health, sign-in, setup). Sync's subclass answers
     # the in-place helper with 401 JSON instead of a redirect (UI-S-003).
@@ -146,6 +148,9 @@ CSRF_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
+# The cookie outlives no session: accounts.sessions ends sessions after 60
+# minutes idle or 12 hours in all.
+SESSION_COOKIE_AGE = 12 * 60 * 60
 
 # Caddy terminates TLS and forwards the scheme and host. Trusting these
 # headers is safe only because ProxyTrustMiddleware deletes them from any

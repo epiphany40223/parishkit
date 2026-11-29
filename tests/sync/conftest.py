@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 
+import time
+
 import pytest
 
 BROWSER_TESTS = Path(__file__).parent / "browser"
@@ -41,6 +43,10 @@ def signed_in(client, django_user_model):
         user=user,
     )
     client.force_login(user, backend=BACKEND)
+    # As sign-in does: start the session's idle and absolute clocks.
+    session = client.session
+    session["sync_signed_in_at"] = session["sync_active_at"] = time.time()
+    session.save()
     return client
 
 
