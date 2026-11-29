@@ -35,9 +35,27 @@ class FakeWebClient:
         FakeWebClient.posts.append(kwargs)
 
 
+def logger_state():
+    """Snapshot the handlers, level and propagation of every logger in play."""
+    names = [""] + [
+        name
+        for name in logging.Logger.manager.loggerDict
+        if name.startswith(("parishkit", "pin."))
+    ]
+    return {
+        name: (list(log.handlers), log.level, log.propagate)
+        for name in names
+        for log in [logging.getLogger(name)]
+    }
+
+
 @pytest.fixture
 def slack(monkeypatch, tmp_path):
-    """Install a fake slack_sdk; return the token file to configure."""
+    """Install a fake slack_sdk; return the token file to configure.
+
+    Afterwards every logger touched is put back as it was, and handlers the
+    test added are closed, so no fake Slack handler outlives its test.
+    """
     FakeWebClient.built, FakeWebClient.posts, FakeWebClient.attempts = [], [], []
     FakeWebClient.fail_with = None
     module = types.ModuleType("slack_sdk")
@@ -45,7 +63,17 @@ def slack(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "slack_sdk", module)
     token_file = tmp_path / "slack-token.txt"
     token_file.write_text("  xoxb-pinned-token \n", encoding="utf-8")
-    return token_file
+    before = logger_state()
+    yield token_file
+    for name, log in [(n, logging.getLogger(n)) for n in logger_state()]:
+        handlers, level, propagate = before.get(name, ([], logging.NOTSET, True))
+        for handler in log.handlers:
+            if handler not in handlers:
+                handler.close()
+        log.handlers[:] = handlers
+        log.setLevel(level)
+        log.propagate = propagate
+    FakeWebClient.fail_with = None
 
 
 def configure(token_file, name, **kwargs):
@@ -90,14 +118,23 @@ def test_package_logger_names_are_compacted(slack):
     assert FakeWebClient.posts[-1]["text"].endswith("WARNING pk.pin_compact: hello")
 
 
-def test_delivery_failure_warns_once_and_never_raises(slack, caplog):
-    """A Slack failure is a warning on parishkit.api, not an exception."""
+def test_delivery_failure_warns_once_and_never_raises(slack):
+    """A Slack failure is one warning on parishkit.api, not an exception."""
     logger = configure(slack, "pin.failure", slack_level="ERROR")
     FakeWebClient.fail_with = RuntimeError("slack down")
-    caplog.set_level(logging.WARNING, logger="parishkit.api")
-    logger.error("problem")  # must not raise
-    warnings = [r.getMessage() for r in caplog.records if r.name == "parishkit.api"]
-    assert warnings == ["Slack API request failed for channel #alerts: slack down"]
+    # Record on parishkit.api itself: the parishkit logger may not propagate.
+    records = []
+    recorder = logging.Handler(logging.WARNING)
+    recorder.emit = records.append
+    api = logging.getLogger("parishkit.api")
+    api.addHandler(recorder)
+    try:
+        logger.error("problem")  # must not raise
+    finally:
+        api.removeHandler(recorder)
+    assert [r.getMessage() for r in records] == [
+        "Slack API request failed for channel #alerts: slack down"
+    ]
 
 
 def test_failure_warning_does_not_loop_through_slack(slack):

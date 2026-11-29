@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from parishkit.config import ConfigError
+from parishkit.notify.base import Notifier
+from parishkit.notify.slack import SlackNotifier
 
 DEFAULT_LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 DEFAULT_SLACK_LEVEL = logging.CRITICAL
@@ -25,7 +27,7 @@ LOG_FILE_MODE = 0o600
 PACKAGE_LOGGER_NAME = "parishkit"
 DISPLAY_LOGGER_NAME = "pk"
 API_LOGGER = logging.getLogger(f"{PACKAGE_LOGGER_NAME}.api")
-_SLACK_FAILURE_WARNING_ACTIVE = False
+_NOTIFY_FAILURE_WARNING_ACTIVE = False
 
 
 def display_logger_name(name: str) -> str:
@@ -129,46 +131,50 @@ class CompressingRotatingFileHandler(RotatingFileHandler):
         Path(source).unlink()
 
 
-class SlackLogHandler(logging.Handler):
-    """Send log records to Slack using a bot token."""
+class NotifierLogHandler(logging.Handler):
+    """Send log records through a ``parishkit.notify`` notifier."""
 
-    def __init__(self, *, token: str, channel: str) -> None:
-        """Create a handler that posts records to ``channel`` via ``token``.
-
-        ``slack_sdk`` is imported lazily so installations that never enable
-        Slack notifications do not need the optional dependency; a missing
-        import is surfaced as a clear ``ConfigError``.
-        """
+    def __init__(self, notifier: Notifier) -> None:
+        """Create a handler that sends each formatted record via ``notifier``."""
         super().__init__()
-        self.channel = channel
-        try:
-            from slack_sdk import WebClient
-        except ImportError as exc:  # pragma: no cover - exercised by config users
-            raise ConfigError("slack_sdk is required for Slack logging") from exc
-        self.client = WebClient(token=token)
+        self.notifier = notifier
 
     def emit(self, record: logging.LogRecord) -> None:
-        """Post a formatted record to Slack, swallowing delivery failures.
+        """Send a formatted record, swallowing delivery failures.
 
-        Any error while contacting Slack is routed through ``handleError`` so a
+        Any error while sending is routed through ``handleError`` so a
         notification problem never propagates back into the code that logged
-        the original message.
+        the original message. The failure is reported once as a warning on
+        ``parishkit.api``; if that warning is itself routed here and also
+        fails, it is not reported again, so a dead notification service
+        cannot loop.
         """
-        global _SLACK_FAILURE_WARNING_ACTIVE
+        global _NOTIFY_FAILURE_WARNING_ACTIVE
         try:
-            self.client.chat_postMessage(channel=self.channel, text=self.format(record))
+            self.notifier.send(self.format(record))
         except Exception as exc:  # pragma: no cover - do not mask original errors
-            if not _SLACK_FAILURE_WARNING_ACTIVE:
-                _SLACK_FAILURE_WARNING_ACTIVE = True
+            if not _NOTIFY_FAILURE_WARNING_ACTIVE:
+                _NOTIFY_FAILURE_WARNING_ACTIVE = True
                 try:
+                    # Read defensively: reporting a failure must never raise.
                     API_LOGGER.warning(
-                        "Slack API request failed for channel %s: %s",
-                        self.channel,
+                        "%s request failed for %s: %s",
+                        getattr(self.notifier, "service", type(self.notifier).__name__),
+                        getattr(self.notifier, "destination", "its destination"),
                         exc,
                     )
                 finally:
-                    _SLACK_FAILURE_WARNING_ACTIVE = False
+                    _NOTIFY_FAILURE_WARNING_ACTIVE = False
             self.handleError(record)
+
+
+class SlackLogHandler(NotifierLogHandler):
+    """Send log records to Slack using a bot token (the CLI tools' handler)."""
+
+    def __init__(self, *, token: str, channel: str) -> None:
+        """Create a handler that posts records to ``channel`` via ``token``."""
+        super().__init__(SlackNotifier(token=token, channel=channel))
+        self.channel = channel
 
 
 def _read_secret_file(path: Path) -> str:
