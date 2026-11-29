@@ -1,4 +1,4 @@
-"""ParishKit Sync: the web portal that runs the parish's data sync modules.
+"""ParishKit Sync: the web portal that runs ParishKit's periodic integrations.
 
 Sync is a separate product from Stewardship (docs/specs/sync/spec.md): it
 never imports ``parishkit.stewardship``, Stewardship never imports it, and

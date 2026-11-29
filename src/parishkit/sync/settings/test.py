@@ -1,14 +1,12 @@
-"""Minimal Django settings for Sync's tests (a placeholder until #2212).
+"""Settings for Sync's tests: fixed values, no files outside the test's own."""
 
-Sync's tests run in their own pytest process under these settings, never
-under Stewardship's (tests/conftest.py, #2207). The in-memory database keeps
-the run credential- and service-free.
-"""
+from .base import *  # noqa: F403
+from .base import sqlite_database
 
-SECRET_KEY = "test-scaffold-only-not-a-production-secret"
-DEBUG = False
-ALLOWED_HOSTS = ["testserver", "localhost", "127.0.0.1", "[::1]"]
-INSTALLED_APPS = []
-DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
-USE_TZ = True
-TIME_ZONE = "UTC"
+SECRET_KEY = "sync-test-only-not-a-production-secret"
+ALLOWED_HOSTS = ["testserver", "localhost", "127.0.0.1"]
+# pytest-django gives SQLite tests their own in-memory database.
+DATABASES = sqlite_database(":memory:")
+DATABASES["default"]["NAME"] = ":memory:"
+# Tests that exercise the barrier point this at a file under tmp_path.
+SYNC_MAINTENANCE_FILE = None

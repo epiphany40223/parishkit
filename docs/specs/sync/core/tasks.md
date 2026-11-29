@@ -47,7 +47,10 @@ The file is `parishkit-sync --config`, else `$PARISHKIT_SYNC_CONFIG`, else
 `$PARISHKIT_ROOT/config/sync.yaml` (`PARISHKIT_ROOT` falls back to
 `/opt/parishkit`). Only the default location may be absent. Each path key
 also has a `parishkit-sync` option (`--data-dir` and so on) that wins over
-the file. Logs go to stdout and, later, to SQLite (see
+the file. Only `parishkit-sync migrate` creates the database file (setting
+incremental auto-vacuum before anything else is written); every other
+connection opens it `mode=rw`, so a lost data volume fails the health check.
+Logs go to stdout and, later, to SQLite (see
 [logging](../logging/spec.md#console-output)), so there is no log-file path.
 
 ## Seams for later issues
@@ -66,18 +69,18 @@ the later issue replaces the implementation without touching callers.
 
 ## Tasks
 
-- [ ] **1** Skeleton: Django project, SQLite, proxy trust, maintenance, page shell (`pr/sync-core-skeleton`, Refs #2212)
-  - [ ] **1.1** Create `src/parishkit/sync/runtime.py`: load and validate the bootstrap file (see Runtime configuration) with `PARISHKIT_ROOT` defaults and command-line overrides; create the secret key (0600) on first use. Unit tests cover every default, override and malformed value.
+- [x] **1** Skeleton: Django project, SQLite, proxy trust, maintenance, page shell (`pr/sync-core-skeleton`, Refs #2212)
+  - [x] **1.1** Create `src/parishkit/sync/runtime.py`: load and validate the bootstrap file (see Runtime configuration) with `PARISHKIT_ROOT` defaults and command-line overrides; create the secret key (0600) on first use. Unit tests cover every default, override and malformed value.
     _Spec: ../spec.md#architecture, spec.md#process-model_
-  - [ ] **1.2** Create `src/parishkit/sync/settings/base.py` and `test.py`: SQLite with WAL, `synchronous=NORMAL`, `auto_vacuum=INCREMENTAL` (effective only on a new database, so it must be set before the first table), `transaction_mode=IMMEDIATE` and a busy timeout; Sync-specific cookie names (`pk_sync_session`, `pk_sync_csrf`, `pk_sync_language`); secure, HttpOnly, SameSite=Lax cookies; `production` settings from the installed bootstrap; `LoginRequiredMiddleware` so every page except health and sign-in needs a session. Tests pin the pragmas and cookie names.
+  - [x] **1.2** Create `src/parishkit/sync/settings/base.py` and `test.py`: SQLite with WAL, `synchronous=NORMAL`, `auto_vacuum=INCREMENTAL` (effective only on a new database, so it must be set before the first table), `transaction_mode=IMMEDIATE` and a busy timeout; Sync-specific cookie names (`pk_sync_session`, `pk_sync_csrf`, `pk_sync_language`); secure, HttpOnly, SameSite=Lax cookies; `production` settings from the installed bootstrap; `LoginRequiredMiddleware` so every page except health and sign-in needs a session. Tests pin the pragmas and cookie names.
     _Spec: spec.md#process-model, spec.md#sign-in_
-  - [ ] **1.3** Create `src/parishkit/sync/proxy.py`: middleware that keeps `X-Forwarded-Proto`/`X-Forwarded-Host`/`X-Forwarded-For` only when the peer address is inside `trusted_proxies`, and strips them otherwise, so `SECURE_PROXY_SSL_HEADER` and `USE_X_FORWARDED_HOST` are safe. Tests cover trusted, untrusted, IPv6 and malformed values.
+  - [x] **1.3** Create `src/parishkit/sync/proxy.py`: middleware that keeps `X-Forwarded-Proto`/`X-Forwarded-Host`/`X-Forwarded-For` only when the peer address is inside `trusted_proxies`, and strips them otherwise, so `SECURE_PROXY_SSL_HEADER` and `USE_X_FORWARDED_HOST` are safe. Tests cover trusted, untrusted, IPv6 and malformed values.
     _Spec: spec.md#process-model, ../deployment/spec.md#https_
-  - [ ] **1.4** Create `src/parishkit/sync/maintenance.py`: `active()` (flag file present), a middleware that refuses state-changing requests (any non-safe method outside sign-in) with 503 and "An update is in progress", and a decorator for views that must also refuse. The health endpoint is always served and reports `maintenance: true`. Tests cover refusal, health and lifting.
+  - [x] **1.4** Create `src/parishkit/sync/maintenance.py`: `active()` (flag file present), a middleware that refuses state-changing requests (any non-safe method outside sign-in) with 503 and "An update is in progress", and a decorator for views that must also refuse. The health endpoint is always served and reports `maintenance: true`. Tests cover refusal, health and lifting.
     _Spec: ../deployment/spec.md#updater_
-  - [ ] **1.5** Create the `parishkit.sync.core` app: `/health` (JSON, no session, no database write), a minimal base template and placeholder pages for Dashboard, Modules, Runs, Logs, Audit, Credentials, Settings and About, plus a placeholder sign-in page. Tests: each page needs sign-in; health is public.
+  - [x] **1.5** Create the `parishkit.sync.core` app: `/health` (JSON, no session, no database write), a minimal base template and placeholder pages for Dashboard, Modules, Runs, Logs, Audit, Credentials, Settings and About, plus a placeholder sign-in page. Tests: each page needs sign-in; health is public.
     _Spec: spec.md#pages_
-  - [ ] **1.6** Create `src/parishkit/sync/gunicorn_conf.py` (one `gthread` worker, bind from the bootstrap, no preload, no control socket, `post_worker_init` calls `scheduler.start()`), the no-op `parishkit.sync.scheduler` seam, `wsgi.py`, and the `parishkit-sync` entry point (`parishkit.sync.cli:main`: `serve` runs gunicorn in-process, anything else is a Django management command) in `pyproject.toml` `[project.scripts]`, with its `scripts/parishkit-sync/` wrapper. Tests pin `workers == 1` and the hook.
+  - [x] **1.6** Create `src/parishkit/sync/gunicorn_conf.py` (one `gthread` worker, bind from the bootstrap, no preload, no control socket, `post_worker_init` calls `scheduler.start()`), the no-op `parishkit.sync.scheduler` seam, `wsgi.py`, and the `parishkit-sync` entry point (`parishkit.sync.cli:main`: `serve` runs gunicorn in-process, anything else is a Django management command) in `pyproject.toml` `[project.scripts]`, with its `scripts/parishkit-sync/` wrapper. Tests pin `workers == 1` and the hook.
     _Spec: spec.md#process-model, ../jobs/spec.md#concurrency_
 
 - [ ] **2** Sign-in: OIDC, allowlist, verified identity, subject binding (`pr/sync-core-signin`, Refs #2212)
