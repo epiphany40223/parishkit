@@ -39,6 +39,9 @@ this repository.
 | The sending mailbox, From address and Reply-to address | The setup wizard's **Outgoing email settings** step |
 | Optional: a Google Drive folder for off-site backups | The setup wizard's **Off-site backups (optional)** step, or later under Integrations |
 
+Nothing here involves GitHub: the release image is public (since
+2026-11-29), so a new host needs no registry login or token.
+
 You need three kinds of access: **Owner** (or Editor) of the Google Cloud
 project, **super administrator** of the parish's Google Workspace (for
 domain-wide delegation), and control of the parish domain's DNS records

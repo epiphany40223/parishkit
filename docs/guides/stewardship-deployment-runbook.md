@@ -42,13 +42,10 @@ Collect, outside the runtime root and outside the repository:
   `ghcr.io/<owner>/<repository>/stewardship@sha256:<64 hex>` reference. The
   release workflow writes that line when the human pushes a
   `stewardship-vX.Y.Z` tag (`vX.Y.Z` up to 1.23.0); a
-  tag such as `:1.2.3` is never deployed, only the digest. Do not assume the
-  host can pull it anonymously: on 2026-11-02 a pull without credentials was
-  refused as `unauthorized`, so the package is not anonymously pullable now.
-  A host needs a registry login with a short-lived `read:packages` token
-  (see
-  [Log in to the registry first](stewardship-backup-runbook.md#scripted-replacement-and-drill-restore)
-  and the
+  tag such as `:1.2.3` is never deployed, only the digest. The package has
+  been public since 2026-11-29, so a host pulls it anonymously and needs no
+  registry login (before that date it was private, and a host needed a
+  short-lived `read:packages` login; see the
   [release image guide](stewardship-release-image.md#the-image-is-published-by-the-release-tag-and-only-then)).
 - The **deployment YAML**: schema version 1, `profile: production`, the HTTPS
   `public_origin`, `trusted_proxy_hops: 1`, and the absolute `paths.root`.
@@ -571,10 +568,8 @@ sequence with the commands that exist.
      not built by this repository's release workflow for that tag. The
      [release image guide](stewardship-release-image.md#the-pushed-digest-is-smoke-tested-and-attested)
      says what it checks.
-   - Pull it: `docker pull NEW_DIGEST`. The package is not anonymously
-      pullable, so log in first as the
-      [backup runbook](stewardship-backup-runbook.md#scripted-replacement-and-drill-restore)
-      describes, and log out afterwards.
+   - Pull it: `docker pull NEW_DIGEST`. The package is public (since
+     2026-11-29), so no registry login is needed.
    - Collect its static files: create an empty `cache/static.next` owned by
      `10001:10001` with mode `0700` and run `collect-static` into it in the
      new image, exactly as first installation does. Nothing serves that
@@ -913,7 +908,7 @@ longer a one-time step: since #2333 step 4 sets them with
 earlier [worker connection limit](#worker-connection-limit-339) and
 [mail dispatch connection limit](#mail-dispatch-connection-limit)
 `ALTER ROLE`s too. It does not read the release notes for you,
-check the host's disk space or registry login, or repeat a runtime
+check the host's disk space, or repeat a runtime
 fallback (it refuses one instead). The operational log writer guard is
 among the things the upgrade check itself verifies. It does install the
 [text search extension](#text-search-extension-765) before every migration
