@@ -101,6 +101,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "parishkit.sync.maintenance.context",
                 "parishkit.sync.core.shell.context",
+                "parishkit.sync.accounts.context.appearance",
             ]
         },
     }

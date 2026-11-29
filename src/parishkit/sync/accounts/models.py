@@ -9,6 +9,9 @@ from django.dispatch import receiver
 from .identity import normalize_address
 from .providers import KINDS
 
+DEVICE = "device"
+APPEARANCES = [(DEVICE, "Device"), ("light", "Light"), ("dark", "Dark")]
+
 
 class IdentityProvider(models.Model):
     """The one identity provider administrators sign in with (one row).
@@ -59,6 +62,9 @@ class AllowlistEntry(models.Model):
     )
     added_at = models.DateTimeField(auto_now_add=True)
     added_by = models.CharField(max_length=254, blank=True)
+    # Light or dark pages for this administrator, on every browser they use;
+    # "device" follows the browser's own setting (#2436).
+    appearance = models.CharField(max_length=10, choices=APPEARANCES, default=DEVICE)
 
     class Meta:
         ordering = ["address"]

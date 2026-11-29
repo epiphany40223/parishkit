@@ -13,6 +13,7 @@ urlpatterns = [
     path("sign-in/", accounts.sign_in, name="sign-in"),
     path("sign-in/start/", accounts.start, name="sign-in-start"),
     path("sign-out/", accounts.sign_out, name="sign-out"),
+    path("account/appearance/", accounts.set_appearance, name="appearance"),
     # Answers for the in-place helper (sync.js), never pages.
     path("session/csrf-token", views.csrf_token, name="csrf-token"),
     path("session/state", views.state, name="state"),

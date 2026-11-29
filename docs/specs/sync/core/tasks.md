@@ -100,6 +100,8 @@ the later issue replaces the implementation without touching callers.
     _Spec: spec.md#sign-in_
   - [x] **2.5** Tests with fake signed ID tokens (a test RSA key and JWKS) for every branch in the table, including an nOAuth-style token from another tenant and an unverified Google email; a removed entry ends existing sessions.
     _Spec: spec.md#sign-in_
+  - [x] **2.6** Per-administrator appearance (Administrator decision via [#2436](https://github.com/epiphany40223/parishkit/issues/2436)): `AllowlistEntry.appearance` (`device`, `light` or `dark`, default `device`) in its own migration. `base.html` renders `<html data-theme>` on the server for light or dark only, with no attribute for device or signed-out pages, so there is no browser storage and no flash on load. A CSRF-protected `POST /account/appearance/` answers JSON (200 saved, 400 unknown value, 403 signed out), never a redirect; the maintenance barrier refuses it, and each change is audited. The switch and its script come from #2436's assets.
+    _Spec: spec.md#sign-in_
 
 - [ ] **3** First-run setup, recovery and Settings (`pr/sync-core-setup`, Closes #2212)
   - [ ] **3.1** Setup token: generated with `secrets`, stored as a SHA-256 hash, compared in constant time, single use, invalidated when setup finishes. Wizard access requires it.
