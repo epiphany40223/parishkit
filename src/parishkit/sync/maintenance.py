@@ -7,6 +7,10 @@ file on the data volume (``SYNC_MAINTENANCE_FILE``): the updater creates it
 and removes it, and because it lives on the volume it survives the
 container restart between those steps.
 
+The updater may write a short reason into the file (for example "Updating
+to version 1.4.0"). Its first line is shown with the barrier's message on
+every page and in refused changes; an empty file shows the message alone.
+
 While the file exists:
 
 * every state-changing request (any method other than GET, HEAD or OPTIONS)
@@ -31,6 +35,40 @@ def active() -> bool:
     return path is not None and path.exists()
 
 
+# The longest reason shown; the file is written by the host, but a page is
+# no place for a long one.
+REASON_LENGTH = 200
+
+
+def reason() -> str | None:
+    """Return the reason the updater wrote into the flag file, if any.
+
+    The first non-blank line, without control characters, cut to
+    ``REASON_LENGTH``. ``None`` when the barrier is down, the file is empty,
+    or it cannot be read (the barrier itself still stands).
+    """
+    path = settings.SYNC_MAINTENANCE_FILE
+    if path is None:
+        return None
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            text = handle.read(4096)
+    except OSError:
+        return None
+    for line in text.splitlines():
+        line = "".join(ch for ch in line if ch.isprintable()).strip()
+        if line:
+            return line[:REASON_LENGTH]
+    return None
+
+
+def context(request) -> dict:
+    """Template context: ``maintenance`` and its ``reason`` while the barrier is up."""
+    if not active():
+        return {"maintenance": None}
+    return {"maintenance": {"message": MESSAGE, "reason": reason()}}
+
+
 def maintenance_exempt(view):
     """Mark a view whose POSTs stay allowed during maintenance."""
     view.maintenance_exempt = True
@@ -39,7 +77,9 @@ def maintenance_exempt(view):
 
 def refusal() -> HttpResponse:
     """Return the response for a change refused by the barrier."""
-    response = HttpResponse(MESSAGE, status=503, content_type="text/plain")
+    why = reason()
+    text = f"{MESSAGE} {why}" if why else MESSAGE
+    response = HttpResponse(text, status=503, content_type="text/plain")
     response["Retry-After"] = "60"
     return response
 

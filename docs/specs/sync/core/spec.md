@@ -15,6 +15,11 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UX rules:
   logs, audit records and module state.
 - The admin UI requires JavaScript and refreshes live regions in place rather
   than holding long-lived connections.
+- **Maintenance barrier:** while an update holds it (see
+  [Updater](../deployment/spec.md#updater)), every page says an update is in
+  progress and changes are refused with the same message. The updater may
+  write a short reason into the barrier's flag file; its first line is shown
+  with the message.
 
 ## Sign-in
 

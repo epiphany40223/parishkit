@@ -7,6 +7,7 @@
 </head>
 <body>
 {% comment %}Minimal, unstyled shell. The page design belongs to #2436.{% endcomment %}
+{% if maintenance %}<p role="status">{{ maintenance.message }}{% if maintenance.reason %} {{ maintenance.reason }}{% endif %}</p>{% endif %}
 {% if pages %}
 <nav aria-label="Main">
 <ul>

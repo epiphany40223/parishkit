@@ -84,3 +84,41 @@ def test_signed_in_post_is_refused_end_to_end(signed_in, flag):
     flag.touch()
     response = signed_in.post("/settings/")
     assert response.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "content, expected",
+    [
+        ("", None),
+        ("\n  \n", None),
+        ("Updating to 1.4.0\nsecond line", "Updating to 1.4.0"),
+        ("  padded \x1b[31m  ", "padded [31m"),
+        ("x" * 500, "x" * maintenance.REASON_LENGTH),
+    ],
+)
+def test_reason_is_the_files_first_line(flag, content, expected):
+    """The reason is the first non-blank line, cleaned and cut short."""
+    flag.write_text(content)
+    assert maintenance.reason() == expected
+
+
+def test_no_reason_without_the_file(flag):
+    """No barrier, no reason."""
+    assert maintenance.reason() is None
+
+
+def test_refusal_includes_the_reason(flag):
+    """A refused change says why."""
+    flag.write_text("Updating to 1.4.0\n")
+    response = process("post", view)
+    assert response.content.decode() == f"{maintenance.MESSAGE} Updating to 1.4.0"
+
+
+@pytest.mark.django_db
+def test_pages_show_the_barrier_and_reason(flag, signed_in):
+    """Every page says an update is in progress, with the reason, escaped."""
+    assert maintenance.MESSAGE not in signed_in.get("/runs/").content.decode()
+    flag.write_text("Updating <b>now</b>")
+    page = signed_in.get("/runs/").content.decode()
+    assert maintenance.MESSAGE in page
+    assert "Updating &lt;b&gt;now&lt;/b&gt;" in page
