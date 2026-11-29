@@ -56,14 +56,18 @@
         </ul>
       </div>
     </nav>
-    <fieldset class="appearance">
-      <legend>Appearance</legend>
-      <div class="segmented">
-        <label title="Light"><input type="radio" name="appearance" value="light"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sun"/></svg><span class="visually-hidden">Light</span></label>
-        <label title="Dark"><input type="radio" name="appearance" value="dark"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
-        <label title="Match this device"><input type="radio" name="appearance" value="device" checked><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
-      </div>
-    </fieldset>
+    <form class="appearance" data-appearance method="post">
+      <input type="hidden" name="csrfmiddlewaretoken" value="prototype">
+      <fieldset>
+        <legend>Appearance</legend>
+        <div class="segmented">
+          <label title="Light"><input type="radio" name="appearance" value="light"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+          <label title="Dark"><input type="radio" name="appearance" value="dark"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+          <label title="Match this device"><input type="radio" name="appearance" value="device" checked><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+        </div>
+      </fieldset>
+      <p class="status-line" data-appearance-status role="status"></p>
+    </form>
     <div class="account">
       <span class="avatar" aria-hidden="true">PR</span>
       <span><span class="account-name">Pat Rivera</span><span class="account-email">pat.rivera@stexample.org</span></span>

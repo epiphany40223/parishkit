@@ -1,21 +1,10 @@
 /*
- * Applies the saved colour scheme before first paint (#2436).
+ * Marks the page as running JavaScript before first paint (#2436).
  *
- * Loaded with a plain <script src> in <head>, before the stylesheet, so a
- * person who chose Dark never sees a light flash. The choice lives only in
- * this browser (localStorage key "sync-theme": "light" or "dark"; absent
- * means follow the device). Every storage access is guarded because
- * storage can be blocked.
+ * Loaded with a plain <script src> in <head>, before the stylesheet. The
+ * colour scheme itself needs no script: the server renders
+ * <html data-theme="light|dark"> from the signed-in administrator's
+ * Appearance preference (no attribute means "Match this device"), so the
+ * first paint is already right on every computer.
  */
-(function () {
-  var root = document.documentElement;
-  root.classList.add("js");
-  try {
-    var saved = window.localStorage.getItem("sync-theme");
-    if (saved === "light" || saved === "dark") {
-      root.setAttribute("data-theme", saved);
-    }
-  } catch (e) {
-    /* Storage blocked: follow the device. */
-  }
-})();
+document.documentElement.classList.add("js");

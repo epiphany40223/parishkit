@@ -37,12 +37,20 @@
 
   /**
    * Wires the Appearance radio group: Light, Dark or Device. The choice is
-   * applied at once, saved in this browser only, and mirrored to other
-   * open tabs through the storage event.
+   * the signed-in administrator's preference: it applies at once, then is
+   * saved to the account in place (the form's action, CSRF token included),
+   * so it follows them to every computer. A failed save puts the previous
+   * choice back and says why on the group's status line. Without a form
+   * action (the static prototype) the choice lasts for this page only.
    */
   function initAppearance() {
     var root = document.documentElement;
-    var radios = document.querySelectorAll('input[name="appearance"]');
+    var form = document.querySelector("[data-appearance]");
+    if (!form) {
+      return;
+    }
+    var radios = form.querySelectorAll('input[name="appearance"]');
+    var status = form.querySelector("[data-appearance-status]");
     function current() {
       return root.getAttribute("data-theme") || "device";
     }
@@ -59,22 +67,25 @@
     apply(current());
     radios.forEach(function (radio) {
       radio.addEventListener("change", function () {
+        var previous = current();
         apply(radio.value);
-        try {
-          if (radio.value === "device") {
-            window.localStorage.removeItem("sync-theme");
-          } else {
-            window.localStorage.setItem("sync-theme", radio.value);
-          }
-        } catch (e) {
-          /* Storage blocked: the choice lasts for this page only. */
+        var action = form.getAttribute("action");
+        if (!action) {
+          return;
         }
+        status.textContent = "";
+        fetch(action, { method: "POST", body: new FormData(form), credentials: "same-origin" })
+          .then(function (response) {
+            if (!response.ok) {
+              throw new Error(String(response.status));
+            }
+            status.textContent = "Saved.";
+          })
+          .catch(function () {
+            apply(previous);
+            status.textContent = "Couldn't save your appearance. Try again.";
+          });
       });
-    });
-    window.addEventListener("storage", function (event) {
-      if (event.key === "sync-theme") {
-        apply(event.newValue || "device");
-      }
     });
   }
 
