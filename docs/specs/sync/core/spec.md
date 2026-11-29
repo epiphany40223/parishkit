@@ -28,6 +28,10 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
   **Microsoft Entra**. Each parish registers its own OAuth client; the setup
   wizard explains how.
 - There are no local passwords.
+- Sign-in returns to the page the administrator was going to, if it is a
+  page on this site (never another site). Every sign-in asks the provider
+  to show its account chooser, so after a refusal "Sign in with a different
+  account" lets another account be picked.
 - Only addresses on the **administrator allowlist** may sign in. Each entry
   is one specific email address; there are no domain-wide or
   group-membership rules.

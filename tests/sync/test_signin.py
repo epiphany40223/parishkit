@@ -509,6 +509,83 @@ def test_discovery_failure_at_callback(caplog, client, network, monkeypatch):
     assert_logged_not_audited(caplog, "provider_error")
 
 
+def test_a_malformed_discovery_document_is_a_provider_failure(
+    caplog, client, network, monkeypatch
+):
+    """A discovery document without the endpoints Sync needs is the same
+    refusal as an unreachable provider, at the start and at the callback."""
+    configure()
+    query = start(client)
+    monkeypatch.setattr(
+        OpenIDConnectOAuth2Adapter, "openid_config", property(lambda s: {"issuer": "x"})
+    )
+    assert client.post("/sign-in/start/").status_code == 403
+    response = client.get(
+        "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
+    )
+    assert response.status_code == 403
+    assert_logged_not_audited(caplog, "provider_error")
+    assert "lacks authorization_endpoint" in caplog.text
+
+
+def test_an_unreadable_keys_document_is_a_provider_failure(
+    caplog, client, network, idp, monkeypatch
+):
+    """Keys that are not JSON are a provider failure, like keys that cannot
+    be fetched (``test_key_fetch_failure``)."""
+    configure()
+    allow()
+
+    def garbage(url):
+        raise ValueError("not JSON")
+
+    monkeypatch.setattr(signin, "fetch_json", garbage)
+    response = finish(client, network, idp, google_claims())
+    assert response.status_code == 403
+    assert "could not fetch the provider's keys: ValueError" in caplog.text
+    assert_logged_not_audited(caplog, "provider_error")
+
+
+def test_a_fault_after_the_token_was_verified_is_not_a_provider_failure(
+    caplog, client, network, idp, monkeypatch
+):
+    """A ValueError from Sync's own allowlist code is a 500 with its
+    traceback, never "Sign-in didn't finish" or a provider-failure log."""
+    configure()
+    allow()
+
+    def broken(identity):
+        raise ValueError("a fault in Sync")
+
+    monkeypatch.setattr(signin, "admit", broken)
+    client.raise_request_exception = False
+    response = finish(client, network, idp, google_claims())
+    assert response.status_code == 500
+    assert "a fault in Sync" in caplog.text  # the traceback, logged
+    assert "could not" not in caplog.text
+    assert "provider_error" not in caplog.text
+    assert not AuditRecord.objects.filter(outcome="refused").exists()
+
+
+def test_a_broken_preset_is_not_a_provider_failure(client, network, monkeypatch):
+    """A preset that cannot be built (Sync's configuration) is a 500 at the
+    start and at the callback, not a refusal."""
+    configure()
+    query = start(client)
+
+    def broken(kind, tenant_id=""):
+        raise ValueError("bad tenant")
+
+    monkeypatch.setattr(signin, "preset", broken)
+    client.raise_request_exception = False
+    assert client.post("/sign-in/start/").status_code == 500
+    response = client.get(
+        "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
+    )
+    assert response.status_code == 500
+    assert not AuditRecord.objects.filter(outcome="refused").exists()
+
+
 def test_mixed_case_entry_is_admitted(client, network, idp):
     """An entry typed with capitals matches the provider's address."""
     configure()
@@ -588,3 +665,38 @@ def test_sign_out_after_the_session_ended(client):
     response = client.post("/sign-out/")
     assert response.status_code == 302
     assert response["Location"] == "/sign-in/"
+
+
+def test_refusal_offers_another_account_and_keeps_next(client, network, idp):
+    """A refused account can retry with the chooser, back to the same page."""
+    configure()
+    query = start(client, next_url="/logs/")
+    network.response = {
+        "access_token": "a",
+        "id_token": idp.token(google_claims(nonce=query["nonce"])),
+    }
+    response = client.get(
+        "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
+    )
+    page = response.content.decode()
+    assert response.status_code == 403
+    assert "Sign in with a different account" in page
+    assert 'name="next" value="/logs/"' in page
+    retry = start(client, next_url="/logs/")
+    assert retry["prompt"] == "select_account"
+
+
+def test_refusal_without_provider_links_back(client):
+    """With no provider configured there is nothing to retry."""
+    page = client.post("/sign-in/start/").content.decode()
+    assert "Back to sign in" in page and "Try again" not in page
+
+
+@pytest.mark.parametrize("unsafe", ["//evil.example/", "https://evil.example/"])
+def test_retry_never_carries_an_unsafe_next(client, network, monkeypatch, unsafe):
+    """A refused start echoes only a same-site next into the retry form."""
+    configure()
+    broken_discovery(monkeypatch)
+    page = client.post("/sign-in/start/", {"next": unsafe}).content.decode()
+    assert 'name="next" value="/"' in page
+    assert "evil.example" not in page

@@ -5,5 +5,13 @@
 {% else %}
 <p>Sign-in didn't finish. Please try again.</p>
 {% endif %}
+{% if can_retry %}
+<form method="post" action="{% url 'sync:sign-in-start' %}">
+{% csrf_token %}
+<input type="hidden" name="next" value="{{ next }}">
+<button type="submit">{% if no_access %}Sign in with a different account{% else %}Try again{% endif %}</button>
+</form>
+{% else %}
 <p><a href="{% url 'sync:sign-in' %}">Back to sign in</a></p>
+{% endif %}
 {% endblock %}

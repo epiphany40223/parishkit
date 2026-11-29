@@ -114,6 +114,25 @@ class SyncSocialAccountAdapter(DefaultSocialAccountAdapter):
         raise ImmediateHttpResponse(refuse(request, Refused("provider_error")))
 
 
+class ProviderUnreachable(Exception):
+    """The provider's discovery document could not be fetched or read.
+
+    Raised only by ``SyncOIDCAdapter.openid_config``, so ``start`` and
+    ``callback`` can turn exactly that, and nothing else, into the
+    "Sign-in didn't finish" refusal. The message is the failure's class
+    name, never the provider's text.
+    """
+
+
+# Network and document failures while fetching a provider document (the
+# discovery document, the signing keys): unreachable, an HTTP error, or a
+# body that is not JSON. Nothing else is caught under this name, so a fault
+# in Sync's own code propagates as a 500 with its traceback.
+FETCH_FAILURES = (requests.RequestException, ValueError)
+# What Sync reads from the discovery document.
+DISCOVERY_KEYS = ("authorization_endpoint", "token_endpoint", "jwks_uri")
+
+
 def fetch_json(url: str) -> dict:
     """Fetch a provider JSON document (discovery or keys) over HTTPS."""
     with get_adapter().get_requests_session() as session:
@@ -125,24 +144,54 @@ def fetch_json(url: str) -> dict:
 class SyncOIDCAdapter(OpenIDConnectOAuth2Adapter):
     """Finish the sign-in from the signed ID token, then log in or refuse."""
 
+    @property
+    def openid_config(self):
+        """The discovery document, or ``ProviderUnreachable``.
+
+        allauth reads it while building its client, outside its own error
+        handling, in both the redirect and the callback; a document that
+        cannot be fetched, is not JSON, or lacks an endpoint Sync needs is
+        a provider failure, not a fault in Sync.
+        """
+        try:
+            document = super().openid_config
+        except FETCH_FAILURES as exc:
+            raise ProviderUnreachable(type(exc).__name__) from exc
+        missing = [key for key in DISCOVERY_KEYS if key not in document]
+        if missing:
+            raise ProviderUnreachable(f"discovery document lacks {missing[0]}")
+        return document
+
     def complete_login(self, request, app, token, **kwargs):
         """Verify the ID token, apply the rules, and end the request here.
 
         This always raises ``ImmediateHttpResponse``: allauth's own login
-        handling (which could create accounts) is never reached.
+        handling (which could create accounts) is never reached. Only the
+        provider interaction (fetching the keys) is turned into the generic
+        refusal; the rules raise ``Refused`` with a reason, and a fault in
+        Sync's own code (the preset, the allowlist, the session) propagates
+        as a 500 with its traceback.
         """
         provider = IdentityProvider.current()
         state = getattr(request, "sync_oauth_state", None) or {}
+        if provider is None or provider.kind != app.provider_id:
+            raise ImmediateHttpResponse(refuse(request, Refused("provider_error")))
+        rules = preset(provider.kind, provider.tenant_id)
         try:
-            if provider is None or provider.kind != app.provider_id:
-                raise Refused("provider_error")
+            keys = fetch_json(self.openid_config["jwks_uri"])
+        except (ProviderUnreachable, *FETCH_FAILURES) as exc:
+            LOGGER.info(
+                "sign-in could not fetch the provider's keys: %s", type(exc).__name__
+            )
+            raise ImmediateHttpResponse(
+                refuse(request, Refused("provider_error"))
+            ) from None
+        try:
             claims = verify_id_token(
-                kwargs["response"].get("id_token"),
-                keys=fetch_json(self.openid_config["jwks_uri"]),
-                client_id=app.client_id,
+                kwargs["response"].get("id_token"), keys=keys, client_id=app.client_id
             )
             identity = identity_from_claims(
-                preset(provider.kind, provider.tenant_id),
+                rules,
                 claims,
                 tenant_id=provider.tenant_id,
                 nonce=(state.get("data") or {}).get("nonce", ""),
@@ -150,11 +199,6 @@ class SyncOIDCAdapter(OpenIDConnectOAuth2Adapter):
             entry = admit(identity)
         except Refused as refusal:
             raise ImmediateHttpResponse(refuse(request, refusal)) from None
-        except PROVIDER_FAILURES:
-            LOGGER.info("sign-in could not fetch the provider's keys")
-            raise ImmediateHttpResponse(
-                refuse(request, Refused("provider_error"))
-            ) from None
         # A new session key on every sign-in, even when this browser is
         # already signed in as the same administrator (login() keeps the key
         # then), so a copied key never outlives its own 12-hour lifetime.
@@ -233,12 +277,24 @@ def refuse(request, refusal: Refused):
 
 
 def refusal_page(request, reason: str):
-    """Render the refusal: 'no access' for allowlist outcomes, else generic."""
+    """Render the refusal: 'no access' for allowlist outcomes, else generic.
+
+    The page offers to try again: a new sign-in that keeps the page the
+    administrator was going to (the sign-in's own ``next``, checked again)
+    and, like every sign-in, asks the provider to show its account chooser,
+    so a different account can be picked.
+    """
     no_access = reason in {"not_allowlisted", "subject_mismatch"}
+    state = getattr(request, "sync_oauth_state", None) or {}
     return render(
         request,
         "sync/sign_in_refused.html",
-        {"title": "Sign-in refused", "no_access": no_access},
+        {
+            "title": "Sign-in refused",
+            "no_access": no_access,
+            "can_retry": configured_provider() is not None,
+            "next": safe_next(state.get("next") or request.POST.get("next")),
+        },
         status=403,
     )
 
@@ -254,31 +310,36 @@ def safe_next(value: object) -> str:
     return HOME
 
 
-# Network and document failures talking to the provider. allauth reads the
-# discovery document while it builds its client, outside its own error
-# handling, so start() and callback() turn these into a refusal themselves.
-PROVIDER_FAILURES = (requests.RequestException, ValueError, KeyError)
-
-
 def start(request):
-    """Begin sign-in: redirect to the provider with a fresh nonce and PKCE."""
+    """Begin sign-in: redirect to the provider with a fresh nonce and PKCE.
+
+    Only the provider being unreachable (``ProviderUnreachable``, from the
+    discovery read allauth does while building its client) is a refusal
+    here; a fault in Sync's own configuration, such as a preset that cannot
+    be built, propagates as a 500 with its traceback.
+    """
     current = configured_provider()
     if current is None:
         return refusal_page(request, "provider_error")
     provider_row, _ = current
+    scopes = list(preset(provider_row.kind, provider_row.tenant_id).scopes)
+    next_url = safe_next(request.POST.get("next"))
     nonce = stdlib_secrets.token_urlsafe(32)
     try:
         provider = get_adapter(request).get_provider(request, provider_row.kind)
+        # The redirect reads the discovery document through Sync's adapter,
+        # whose openid_config turns a failure into ProviderUnreachable.
+        provider.oauth2_adapter_class = SyncOIDCAdapter
         return provider.redirect(
             request,
             process="login",
-            next_url=safe_next(request.POST.get("next")),
+            next_url=next_url,
             data={"nonce": nonce},
-            scope=list(preset(provider_row.kind, provider_row.tenant_id).scopes),
+            scope=scopes,
             auth_params={"nonce": nonce, "prompt": "select_account"},
         )
-    except PROVIDER_FAILURES as exc:
-        LOGGER.info("sign-in could not reach the provider: %s", type(exc).__name__)
+    except ProviderUnreachable as exc:
+        LOGGER.info("sign-in could not reach the provider: %s", exc)
         return refuse(request, Refused("provider_error"))
 
 
@@ -286,14 +347,17 @@ def callback(request, provider_id):
     """Finish sign-in at the provider's redirect.
 
     A callback for a provider that is not (or no longer) configured, or a
-    provider that cannot be reached, is a refusal like any other, never a
-    404 or a 500.
+    provider whose discovery document cannot be read, is a refusal like any
+    other, never a 404 or a 500. allauth handles the token exchange's own
+    failures (``on_authentication_error``); nothing else is caught, so a
+    fault in Sync's code after the identity was accepted is a 500 with its
+    traceback.
     """
     try:
         view = SyncCallbackView.adapter_view(SyncOIDCAdapter(request, provider_id))
         return view(request)
     except SocialApp.DoesNotExist:
         return refuse(request, Refused("provider_error"))
-    except PROVIDER_FAILURES as exc:
-        LOGGER.info("sign-in could not reach the provider: %s", type(exc).__name__)
+    except ProviderUnreachable as exc:
+        LOGGER.info("sign-in could not reach the provider: %s", exc)
         return refuse(request, Refused("provider_error"))
