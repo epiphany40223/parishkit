@@ -1,4 +1,6 @@
-"""Sync and Stewardship never import each other; shared code imports neither.
+"""Import rules every product obeys, run in both products' test runs.
+
+Sync and Stewardship never import each other; shared code imports neither.
 
 The products ship separately (docs/specs/sync/spec.md, "Product boundaries",
 #2207), and CI skips one product's jobs for the other's changes only because
@@ -6,7 +8,10 @@ of this boundary (tools/ci/affected.py). The check is static, with no Django
 and no imports of the code, so it runs in both products' test runs: every
 Python file under ``src/parishkit`` and the product test trees is parsed, and
 each import, relative import or dotted module string that names a product
-package it may not use fails here.
+package it may not use fails here. Repo-wide source rules that must also hold
+for Sync live here too, because Sync's run collects this file
+(SYNC_SHARED_TESTS in tests/conftest.py) and Stewardship's tests do not run
+for a Sync-only change.
 """
 
 import importlib.util
@@ -100,3 +105,36 @@ def test_the_boundary_check_fires_for_every_kind_of_crossing(tmp_path):
         ("tests/sync/test_a.py", "tests.stewardship"),
         ("tests/sync/test_a.py", "tests.stewardship.factory"),
     ]
+
+
+def test_no_oauth2client_imports():
+    """No package source references the deprecated oauth2client library."""
+    for path in (ROOT / "src" / "parishkit").rglob("*.py"):
+        assert "oauth2client" not in path.read_text(encoding="utf-8"), path
+
+
+# ParishSoft's write entry points. Stewardship's publication worker is their
+# only caller, which tests/stewardship/test_publication_worker.py pins over
+# the whole source tree; Stewardship's tests do not run for a Sync-only
+# change, so this repeats the rule for Sync's own trees in Sync's run.
+# Change this list and that test's owner names together.
+PARISHSOFT_WRITES = (
+    "BoundedPublicationSession",
+    "write_member_contact",
+    "probe_member_record",
+    "open_operator",
+    "contact_smoke",
+    "contact_writes",
+)
+
+
+def test_sync_never_names_a_parishsoft_write_entry_point():
+    """Sync reads ParishSoft; only Stewardship's worker may write to it."""
+    found = [
+        (path.relative_to(ROOT).as_posix(), name)
+        for tree in ("src/parishkit/sync", "tests/sync")
+        for path in sorted((ROOT / tree).rglob("*.py"))
+        for name in PARISHSOFT_WRITES
+        if name in path.read_text(encoding="utf-8")
+    ]
+    assert found == []

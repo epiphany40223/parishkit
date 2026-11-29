@@ -22,6 +22,8 @@ from parishkit.stewardship.accounts.admin_caller import (
 from parishkit.stewardship.audit.schemas import Action
 from parishkit.stewardship.observability import correlation
 
+from .source_scope import stewardship_python
+
 SOURCE = Path(admin_caller.__file__).parents[2]
 
 
@@ -201,7 +203,7 @@ def test_only_admin_caller_constructs_callers_in_production():
     pattern = re.compile(r"\bAdminCaller\s*\(")
     offenders = [
         str(path.relative_to(SOURCE))
-        for path in SOURCE.rglob("*.py")
+        for path in stewardship_python(SOURCE)
         if path.name != "admin_caller.py" and pattern.search(path.read_text())
     ]
     assert offenders == []
@@ -211,7 +213,7 @@ def test_from_automation_is_called_only_from_admin_cli():
     """The command-line constructor has one caller, the host command line."""
     offenders = [
         str(path.relative_to(SOURCE))
-        for path in SOURCE.rglob("*.py")
+        for path in stewardship_python(SOURCE)
         if path.name not in {"admin_cli.py", "admin_caller.py"}
         and "from_automation(" in path.read_text()
     ]
