@@ -105,6 +105,53 @@ the browser, container and other environment-gated tests skip by design,
 which is why mounted documentation keeps compose-core rather than relying on
 `validate` alone.
 
+### Products: Stewardship and Sync
+
+`validate` runs the classifier through `tools/ci/affected.py` (#2207), which
+wraps `quality_paths` for the two products. Each path is `stewardship`,
+`sync`, `shared` (`src/parishkit` outside both packages, and the top-level
+`tests/*.py`) or `infrastructure` (everything else). Stewardship's groups come
+from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`
+and `tests/sync/`), so a change without Sync paths gets exactly the groups
+described above. Two more outputs decide the rest:
+
+- `stewardship` is false only for a Sync-only change, which then skips
+  `validate`'s fast contracts, complete non-database suite and migration
+  drift check as well as every heavy group.
+- `sync` runs the `sync-tests` job for Sync's paths, infrastructure, shared
+  non-Python files, and shared Python inside the static import closure of
+  Sync's test run. Stewardship's own paths skip it.
+
+`sync-tests` is a job of its own, after `validate`, because every
+Stewardship heavy job needs `validate`: a failing Sync test inside it would
+skip them all. It is not a required check yet. So a Sync-only change runs
+`validate`'s checkout, installation and lint, then `sync-tests`, and nothing
+else. The import-boundary test (`tests/test_import_boundary.py`) is
+what makes skipping one product for the other's paths safe: neither product
+imports the other, and shared code imports neither. Because Sync's run
+collects it, it also holds the repo-wide source rules Sync must obey (no
+`oauth2client`, no ParishSoft write entry points in Sync's trees).
+Stewardship-only inventories that scan the source tree skip Sync's trees
+through `tests/stewardship/source_scope.py`.
+
+Each product's tests run in their own pytest process under their own Django
+settings, which `tests/conftest.py` enforces. Plain `python -m pytest` uses
+Stewardship's settings and collects everything except `tests/sync`, as before.
+Sync's run collects `tests/sync` and the shared tests it names:
+
+```sh
+python -m pytest tests --ds parishkit.sync.settings.test
+```
+
+The run follows whichever settings pytest-django chooses, so an exported
+`DJANGO_SETTINGS_MODULE=parishkit.sync…` also narrows a plain
+`python -m pytest` to Sync's tests. CI always passes `--ds`.
+
+To check a decision by hand, `python tools/ci/affected.py --paths PATH...`
+prints each path's kind and every output. `tests/test_ci_affected.py` replays
+every case `test_quality_paths.py` pins through the wrapper, with and without
+Sync paths added.
+
 ### Dispatched runs
 
 `gh workflow run ci.yml --ref BRANCH` runs every job: the `jobs` input
