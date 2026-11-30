@@ -186,9 +186,13 @@ def test_cross_link_without_an_answer_falls_back_to_the_ordinary_post(
             route.fulfill(response=response)
 
     page.route("**" + LIVE, answer)
-    page.locator(f"#log-audit-{AUDIT}-related").click()
+    # The fallback is a full navigation to the same address, so wait for it
+    # rather than polling the page while the old document is torn down: an
+    # evaluate that lands mid-teardown raises instead of answering (#2464).
+    with page.expect_navigation():
+        page.locator(f"#log-audit-{AUDIT}-related").click()
     # The ordinary load replaced the page, mark and all.
-    eventually(page, "() => document.querySelector('h1')?.dataset.mark ?? null", None)
+    assert page.evaluate(MARKED) is None
     visible(page.locator("#table").get_by_text(COUNT).first)
     assert len(sent) == 2 and sent[0] == sent[1]
 
