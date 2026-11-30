@@ -9,9 +9,12 @@ out of date (naming who and when, UI-R-004) or with the config's lock;
 import re
 from contextlib import contextmanager
 from urllib.parse import unquote
+from uuid import uuid4
 
 import pytest
+from django.db import connection
 from django.http import QueryDict
+from django.test.utils import CaptureQueriesContext
 
 from parishkit.sync.modules import storage, table, views
 
@@ -73,6 +76,37 @@ def bulk(client, action, ids, view="", headers=TABLE, bases=None):
             storage.record_base(NAME, record_id) if base is None else base
         )
     return client.post(BULK + ("?" + view if view else ""), data, headers=headers)
+
+
+def plant_rules(count, actor=B):
+    """Store ``count`` rules (rule-000 …, every other one on, priorities
+    1 to 9) as one revision, as a large real config would be after its
+    import; return their ids in name order."""
+    seed = add_rule("seed@example.org", actor=actor)
+    newest = storage.newest(NAME)
+    template = stored(seed)
+    planted = [
+        {
+            **template,
+            "id": uuid4().hex,
+            "group": f"rule-{index:03}@example.org",
+            "enabled": index % 2 == 0,
+            "priority": index % 9 + 1,
+        }
+        for index in range(count)
+    ]
+    ids = [rule["id"] for rule in planted]
+    plant_revision(
+        module=NAME,
+        number=newest.number + 1,
+        actor=actor,
+        config_version=newest.config_version,
+        document={**newest.document, "rules": planted},
+        kind="save",
+        touched={"module": False, "records": sorted([*ids, seed])},
+        collections=["rules"],
+    )
+    return ids
 
 
 @pytest.fixture
@@ -1013,3 +1047,48 @@ def test_an_unknown_collection_is_not_found(signed_in):
     """A collection the module doesn't have is 404."""
     response = signed_in.post(f"{MODULE}nope/bulk/", {"action": "on"}, headers=TABLE)
     assert response.status_code == 404
+
+
+# ---- Scale (the real configs: 102 group rules, 76 rosters) ---------------------
+
+
+@pytest.mark.parametrize(
+    "query", ["", "?per_page=all", "?sort=-priority&status=off", "?q=rule-05"]
+)
+def test_the_tables_queries_do_not_grow_with_its_rows(signed_in, query):
+    """The module page and the table's region read the same number of
+    queries for 3 rules as for 120 (no query per row)."""
+
+    def count(url, **headers):
+        """The queries one GET of ``url`` makes."""
+        with CaptureQueriesContext(connection) as queries:
+            assert signed_in.get(url, headers=headers).status_code == 200
+        return len(queries)
+
+    plant_rules(3)
+    small = (count(MODULE + query), count(MODULE + query, **TABLE))
+    plant_rules(120)
+    assert len(names(body(signed_in.get(MODULE + "?per_page=all")))) == 120
+    assert (count(MODULE + query), count(MODULE + query, **TABLE)) == small
+
+
+def test_bulk_changes_and_undo_of_many_rules_take_a_fixed_number_of_queries(
+    signed_in,
+):
+    """Turning off 100 rules, and its Undo, read and write in a number of
+    queries that doesn't grow with the rules named."""
+
+    def count(ids):
+        """The queries of one Turn off of ``ids`` and of its Undo."""
+        touches = storage.last_touches(NAME)
+        bases = {record_id: touches[record_id][0] for record_id in ids}
+        with CaptureQueriesContext(connection) as changed:
+            assert bulk(signed_in, "off", ids, bases=bases).status_code == 200
+        undone = storage.newest(NAME).number
+        with CaptureQueriesContext(connection) as undo:
+            response = signed_in.post(UNDO, {"number": undone}, headers=TABLE)
+            assert response.status_code == 200
+        return len(changed), len(undo)
+
+    ids = plant_rules(200)[::2]  # the rules that are on
+    assert count(ids[:2]) == count(ids)
