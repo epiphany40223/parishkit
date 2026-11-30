@@ -60,6 +60,12 @@ and its sub-issues.
   each with its own image and release. Neither imports the other. Code that
   both use lives in `src/parishkit/` outside `sync/` and `stewardship/`, and
   an import-boundary test enforces this (see [CI and release](#ci-and-release)).
+  The Stewardship image leaves out `src/parishkit/sync/`
+  ([#2208](https://github.com/epiphany40223/parishkit/issues/2208)); the
+  shared `parishkit` wheel still contains both. Sync's image
+  ([#2209](https://github.com/epiphany40223/parishkit/issues/2209)) needs its
+  own Dockerfile-specific ignore file, since the repository-root one builds
+  no Sync source.
 - **Reads ParishSoft only.** Sync reads ParishSoft and never creates a
   ParishSoft write session: its code names none of ParishSoft's write entry
   points, whose only caller is Stewardship's publication worker.

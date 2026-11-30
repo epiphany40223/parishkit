@@ -274,3 +274,9 @@
 !src/parishkit/stewardship/schema/weekly_completion.sql
 !src/parishkit/stewardship/schema/weekly_dispatch.sql
 !src/parishkit/stewardship/schema/daily_dispatch.sql
+# Sync is a separate product with its own image (#2208): the Stewardship image
+# ships only Stewardship and shared code. Last, so it overrides every source
+# re-include above; `/**` because a bare directory rule does not exclude files
+# an earlier `!` rule re-included. Sync's own image needs its own
+# Dockerfile-specific ignore file: this policy builds no Sync source.
+src/parishkit/sync/**

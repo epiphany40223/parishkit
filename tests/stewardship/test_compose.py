@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -446,6 +447,11 @@ def test_build_context_excludes_synthetic_private_files(tmp_path, ignore_kind):
         "requirements/local.txt",
         "new-unlisted-directory/private.py",
         "deploy/stewardship/private.yaml",
+        # Sync ships in its own image, never Stewardship's (#2208).
+        "src/parishkit/sync/__init__.py",
+        "src/parishkit/sync/settings/test.py",
+        "src/parishkit/sync/templates/sync/page.html",
+        "src/parishkit/sync/static/sync/app.css",
     }
     for relative in allowed | denied:
         path = context / relative
@@ -480,6 +486,145 @@ def test_build_context_excludes_synthetic_private_files(tmp_path, ignore_kind):
         else "deploy/stewardship/Dockerfile.dockerignore"
     )
     assert exported == allowed | recipe_files
+
+
+def ignore_pattern(pattern):
+    """Translate one Docker ignore pattern (without any `!`) into a path regex.
+
+    The ignore files use only literal file paths, `*` (within one segment),
+    `**/` (zero or more directories) and a trailing or lone `**` (anything).
+    A literal directory is deliberately NOT treated as covering its files:
+    Docker does not exclude files an earlier `!` rule re-included that way
+    (image_source_expected refuses a re-included directory instead).
+    """
+    # Anything else (`!`, `?`, `[...]`, escapes, a leading `/` or `./`) would
+    # be read literally here, so the simulation would diverge from Docker.
+    assert re.fullmatch(r"(?!\.?/)[\w.*/-]+", pattern), f"unsupported rule: {pattern}"
+    text = re.escape(pattern)
+    text = text.replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*")
+    return re.compile(text.replace(r"\*", "[^/]*"))
+
+
+def image_source_expected():
+    """List the checkout's `src/` files the Stewardship build context admits.
+
+    Walks the working tree, as `docker build` does, skipping bytecode caches.
+    Docker applies ignore rules in order and the last match wins; the file is
+    default-deny, so a path is admitted when its last matching rule is a
+    re-include (`!`).
+    """
+    rules = [
+        line
+        for line in (DEPLOY / "Dockerfile.dockerignore").read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+    compiled = []
+    for rule in rules:
+        keep = rule.startswith("!")
+        pattern = rule.removeprefix("!")
+        # Docker re-includes a whole directory's files under `!dir`, which
+        # this simulation does not model, so such a rule must fail loudly.
+        assert not (keep and (ROOT / pattern).is_dir()), f"re-included dir: {rule}"
+        compiled.append((keep, ignore_pattern(pattern)))
+    admitted = set()
+    for file in (ROOT / "src").rglob("*"):
+        if not file.is_file() or "__pycache__" in file.parts:
+            continue
+        path = file.relative_to(ROOT).as_posix()
+        verdicts = [keep for keep, regex in compiled if regex.fullmatch(path)]
+        if verdicts and verdicts[-1]:
+            admitted.add(path)
+    return admitted
+
+
+def test_ignore_pattern_translation():
+    """The ignore-pattern translation matches Docker's semantics for our rules."""
+    assert ignore_pattern("src/**/*.py").fullmatch("src/parishkit/app.py")
+    assert ignore_pattern("src/**/*.py").fullmatch("src/app.py")
+    assert not ignore_pattern("src/**/*.py").fullmatch("src/parishkit/app.pyc")
+    sync = ignore_pattern("src/parishkit/sync/**")
+    assert sync.fullmatch("src/parishkit/sync/__init__.py")
+    assert sync.fullmatch("src/parishkit/sync/settings/test.py")
+    assert not sync.fullmatch("src/parishkit/syncx.py")
+    assert ignore_pattern("**").fullmatch("anything/at/all")
+    assert not ignore_pattern("README.md").fullmatch("README.mdx")
+    for unsupported in (
+        "!src/a.py",
+        "src/?.py",
+        "src/[ab].py",
+        "/src/app.py",
+        "./src/a.py",
+    ):
+        with pytest.raises(AssertionError, match="unsupported rule"):
+            ignore_pattern(unsupported)
+
+
+@pytest.mark.skipif(
+    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
+    reason="explicit opt-in required for built-image checks",
+)
+def test_built_image_ships_stewardship_source_without_sync():
+    """Inspect the BUILT image's own /app/src, never a development overlay.
+
+    The development Compose overlay bind-mounts the checkout's `src/` over
+    `/app/src`, so pk-local containers see Sync's code; this runs the image
+    directly with no mounts and no network. Sync is a separate product with
+    its own image (#2208): no `parishkit/sync` file is in Stewardship's image
+    and `parishkit.sync` does not import there. Every file the ignore file
+    re-includes for Stewardship (templates, static assets, schema SQL, the
+    timezone list, vendor licences) is still present. The tag is the one
+    every check here uses: compose_environment drops STEWARDSHIP_IMAGE. An
+    image built before this rule still has Sync, hence the rebuild hints.
+    """
+    rebuild = "Rebuild the development image"
+    script = (
+        "import importlib.util, json, pathlib\n"
+        "root = pathlib.Path('/app')\n"
+        "files = sorted(p.relative_to(root).as_posix()"
+        " for p in (root / 'src').rglob('*') if p.is_file())\n"
+        "print(json.dumps({'files': files,"
+        " 'sync': importlib.util.find_spec('parishkit.sync') is not None,"
+        " 'stewardship': importlib.util.find_spec('parishkit.stewardship')"
+        " is not None}))\n"
+    )
+    result = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--entrypoint",
+            "python",
+            "parishkit-stewardship:development",
+            "-c",
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    # Show Docker's own error (a missing image, a failed script), not only
+    # its exit code.
+    assert result.returncode == 0, f"{rebuild} if it is missing: {result.stderr}"
+    image = json.loads(result.stdout)
+    shipped = set(image["files"])
+    assert not image["sync"], f"parishkit.sync imports in the image; {rebuild}"
+    assert image["stewardship"]
+    stale = [path for path in shipped if path.startswith("src/parishkit/sync/")]
+    assert not stale, f"Sync files in the image; {rebuild}: {stale}"
+    expected = image_source_expected()
+    # The checkout still has Sync; only the image leaves it out.
+    assert not [path for path in expected if path.startswith("src/parishkit/sync/")]
+    for required in (
+        "src/parishkit/stewardship/accounts/timezone_names_v1.txt",
+        "src/parishkit/stewardship/schema/functions.sql",
+        "src/parishkit/stewardship/accounts/static/stewardship/vendor/LICENSES.txt",
+    ):
+        assert required in expected, required
+    missing = sorted(expected - shipped)
+    assert not missing, f"{rebuild}; missing: {missing}"
 
 
 @pytest.mark.skipif(
