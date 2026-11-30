@@ -11,6 +11,7 @@ import json
 import re
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+from unittest import mock
 from urllib.parse import unquote
 
 import pytest
@@ -34,6 +35,18 @@ pytestmark = pytest.mark.django_db
 ME = "admin@example.org"
 INPLACE = {"X-ParishKit-Inplace": "1"}
 SLOTS = {**INPLACE, "X-ParishKit-Region": "slots-region"}
+
+
+def flip_last_byte(ciphertext) -> bytes:
+    """``ciphertext`` with its last byte changed, so it no longer decrypts.
+
+    Flipping a bit always changes the byte; overwriting it with a fixed
+    value would leave it unchanged whenever it already had that value.
+    """
+    data = bytes(ciphertext)
+    return data[:-1] + bytes([data[-1] ^ 1])
+
+
 # Shaped like real secrets, but random: never real ones.
 API_KEY = "ps-api-key-5f1d9c0b7a3e4d21"
 SLACK = "xoxb-1234-5678-AbCdEfGhIjKlMnOp"
@@ -237,7 +250,7 @@ def test_each_status_is_a_word_an_icon_and_a_colour(page, setup, badge, word, no
     slots.bind("contact", "constant_contact", name, actor=ME)
     if setup == "unreadable":
         row_ = Credential.objects.get(name=name)
-        row_.ciphertext = bytes(row_.ciphertext)[:-1] + b"\0"
+        row_.ciphertext = flip_last_byte(row_.ciphertext)
         row_.save()
     body = row(text(page.get("/credentials/")), "constant_contact")
     assert f'<span class="badge {badge}">' in body and word in body
@@ -429,7 +442,7 @@ def test_an_unreadable_credential_has_no_fingerprint(page):
     """Its key is gone: "Unreadable" in place of the fingerprint."""
     name = api_key()
     row_ = Credential.objects.get(name=name)
-    row_.ciphertext = bytes(row_.ciphertext)[:-1] + b"\0"
+    row_.ciphertext = flip_last_byte(row_.ciphertext)
     row_.save()
     body = stored_row(text(page.get("/credentials/")), "ParishSoft key")
     assert "cred-fp" not in body and "Unreadable" in body
@@ -485,7 +498,11 @@ def test_binding_saves_in_place_and_is_audited_without_values(page):
     assert "Slot parishsoft" in body.split("data-inplace-also")[1]
     assert slots.bindings() == {("core", "parishsoft"): name}
     record = AuditRecord.objects.get(action="credential.bound")
-    assert (record.actor, record.target) == (ME, "core.parishsoft")
+    assert (record.actor, record.target, record.module) == (
+        ME,
+        "core.parishsoft",
+        "core",
+    )
     assert leaked(API_KEY.encode(), json.dumps(record.details)) == []
 
     response = bind(page, "core", "parishsoft", name)
@@ -498,7 +515,8 @@ def test_binding_saves_in_place_and_is_audited_without_values(page):
     response = bind(page, "core", "parishsoft", "")
     assert status_words(response) == "Saved. The slot parishsoft has no credential now."
     assert slots.bindings() == {}
-    assert AuditRecord.objects.get(action="credential.unbound").actor == ME
+    unbound = AuditRecord.objects.get(action="credential.unbound")
+    assert (unbound.actor, unbound.module) == (ME, "core")
     assert store.get(name) == API_KEY  # the credential stays stored
 
 
@@ -729,17 +747,20 @@ def rotated_with_two_old_records(sync_keyring) -> str:
 def tamper(label: str) -> None:
     """Alter a record's ciphertext so that its own key no longer opens it."""
     row_ = Credential.objects.get(label=label)
-    row_.ciphertext = bytes(row_.ciphertext)[:-1] + b"\0"
+    row_.ciphertext = flip_last_byte(row_.ciphertext)
     row_.save()
 
 
 def audited(action: str, minutes_ago: int) -> None:
     """A re-encryption audit record for the newest key, ``minutes_ago``
-    (explicit times, so a start and a finish never tie)."""
-    audit.record(action, actor="re-encryption", target=LATER_ID)
-    AuditRecord.objects.filter(pk=AuditRecord.objects.latest("pk").pk).update(
-        at=timezone.now() - timedelta(minutes=minutes_ago)
-    )
+    (explicit times, so a start and a finish never tie).
+
+    The record is written at that time, never moved afterwards: the audit
+    table refuses updates (its append-only triggers).
+    """
+    when = timezone.now() - timedelta(minutes=minutes_ago)
+    with mock.patch("django.utils.timezone.now", return_value=when):
+        audit.record(action, actor="re-encryption", target=LATER_ID)
 
 
 def test_a_run_going_on_reads_re_encrypting(page, sync_keyring):

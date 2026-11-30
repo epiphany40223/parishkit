@@ -89,9 +89,16 @@ def serve() -> int:
     refused with a clear message instead. Then the modules are checked and
     their config upgraded (``prepare_modules``). gunicorn is imported only here,
     so ``--version`` and management commands do not need it.
+
+    This process becomes gunicorn's master, which forks the worker, so its
+    log records are written without the writer thread
+    (``logbook.writer.without_thread``).
     """
     import django
 
+    from parishkit.sync.logbook import writer
+
+    writer.without_thread()
     django.setup()
     from parishkit.sync.core.checks import HINT, manifest_problems
 
@@ -181,11 +188,13 @@ def prepare_modules() -> str | None:
 
     A module whose own upgrade fails does not stop the portal: it is
     recorded for the health check and the administrators (modules spec,
-    Config upgrades). Database connections are closed afterwards, so
-    gunicorn's worker never inherits one across its fork.
+    Config upgrades). The log records this logs are written, then database
+    connections are closed, so gunicorn's worker never inherits one across
+    its fork.
     """
     from django.db import DatabaseError, connections
 
+    from parishkit.sync import logbook
     from parishkit.sync.modules import registry
     from parishkit.sync.modules.manifest import ManifestError
     from parishkit.sync.modules.upgrades import upgrade_all
@@ -204,6 +213,9 @@ def prepare_modules() -> str | None:
     except DatabaseError:
         return UNUSABLE
     finally:
+        # serve's records wait for this flush (no writer thread in the
+        # master); it needs a connection, so it comes before closing them.
+        logbook.flush()
         connections.close_all()
     return None
 
@@ -254,7 +266,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         runtime.initialize_database(bootstrap.database)
     from django.core.management import execute_from_command_line
 
+    from parishkit.sync import logbook
+
     # Host key commands are spelled with hyphens, like create-key.
     command = HYPHENATED.get(command, command)
-    execute_from_command_line(["parishkit-sync", command, *args])
+    # Records from a host command say so, and are written before it exits
+    # (normally or not): the log writer is only a buffer.
+    try:
+        with logbook.context(source="host"):
+            execute_from_command_line(["parishkit-sync", command, *args])
+    finally:
+        logbook.flush()
     return 0

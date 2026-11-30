@@ -69,6 +69,8 @@ INSTALLED_APPS = [
     "parishkit.sync.secrets",
     "parishkit.sync.setup",
     "parishkit.sync.modules",
+    # The log table and its handler (see the logging spec).
+    "parishkit.sync.logbook",
 ]
 
 # The installed modules: dotted paths of their Manifest objects (modules
@@ -183,12 +185,27 @@ SYNC_MAINTENANCE_FILE: Path | None = None
 SYNC_KEYRING_DIR: Path | None = None
 SYNC_KEYRING_HOST_DIR: str | None = None
 
-# Only run summaries and errors go to stdout; full detail will live in
-# SQLite (see the logging spec's Console output).
+# Sync's records at INFO and above go to the log table, through a queue
+# (parishkit.sync.logbook); the console gets only errors, warnings and run
+# summaries (extra={"console": True}), as the logging spec's Console output
+# says. Of Django's own records only errors are stored: a request's 404 or
+# 403 is noise there, but a 500 or a refused host is worth keeping.
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "filters": {"console": {"()": "parishkit.sync.logbook.ConsoleFilter"}},
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "filters": ["console"]},
+        "sqlite": {"class": "parishkit.sync.logbook.SyncLogHandler", "level": "INFO"},
+        "sqlite_errors": {
+            "class": "parishkit.sync.logbook.SyncLogHandler",
+            "level": "ERROR",
+        },
+    },
     "root": {"handlers": ["console"], "level": "WARNING"},
-    "loggers": {"parishkit.sync": {"level": "INFO"}},
+    "loggers": {
+        "parishkit.sync": {"level": "INFO", "handlers": ["sqlite"]},
+        "django.request": {"handlers": ["sqlite_errors"]},
+        "django.security": {"handlers": ["sqlite_errors"]},
+    },
 }

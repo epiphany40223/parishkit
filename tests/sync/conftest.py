@@ -96,6 +96,48 @@ def sync_keyring(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_log_writer(monkeypatch):
+    """Give every test its own log writer, so no test sees another's records.
+
+    Under the tests' in-memory database the writer holds rows until
+    ``logbook.flush()`` (see ``parishkit.sync.logbook.writer``); a test that
+    reads the log table flushes first.
+    """
+    from parishkit.sync.logbook import writer
+
+    monkeypatch.setattr(writer, "_writer", None)
+
+
+@pytest.fixture(autouse=True)
+def _empty_audit_trail_before_flush(request):
+    """After a transactional test, empty the audit table through its gate.
+
+    pytest-django ends such a test (``transaction=True``, ``live_server``)
+    with Django's flush, a ``DELETE`` on every table, and the audit table's
+    append-only triggers refuse that while the gate is shut. Emptying it
+    is retention's kind of deletion, so it goes the way retention does:
+    through ``audit.retention_gate()`` inside one transaction. This is the
+    only test code outside the gate's own tests that opens it.
+    """
+    marker = request.node.get_closest_marker("django_db")
+    transactional = (marker is not None and marker.kwargs.get("transaction")) or (
+        {"transactional_db", "live_server"} & set(request.fixturenames)
+    )
+    if not transactional:
+        yield
+        return
+    # Set up the database first, so this teardown runs before its flush.
+    request.getfixturevalue("transactional_db")
+    yield
+    from django.db import connection, transaction
+
+    from parishkit.sync import audit
+
+    with transaction.atomic(), audit.retention_gate(), connection.cursor() as cursor:
+        cursor.execute("DELETE FROM sync_audit_auditrecord")
+
+
+@pytest.fixture(autouse=True)
 def _setup_finished(request):
     """Database tests run on a finished setup unless marked otherwise.
 

@@ -20,13 +20,13 @@ from django.core.management import call_command
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
-from parishkit.sync import cli, runtime
+from parishkit.sync import cli, logbook, runtime
 from parishkit.sync import secrets as store
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.secrets import crypto, keyring
 from parishkit.sync.secrets.crypto import CredentialUnavailable, Key, Keyring
 
-from .leaks import leaked
+from .leaks import index_terms, leaked, stored_texts
 
 NAME = "identity_provider.client_secret"
 VALUE = "an-oauth-client-secret-value-0123456789"
@@ -437,7 +437,8 @@ def test_an_older_key_still_decrypts_after_a_newer_one_arrives(sync_keyring):
 def test_values_never_reach_logs_audit_or_reprs(caplog, sync_keyring):
     """Saving the provider's secret (the store's one caller today) writes no
     form of it to the log, the audit trail, the row's repr or the stored
-    bytes, and no form of the master key to the log or audit trail."""
+    bytes, and no form of the master key to the log or audit trail. The log
+    and audit tables and their full-text indexes hold neither."""
     from parishkit.sync.accounts.changes import set_provider
     from parishkit.sync.secrets.models import Credential
 
@@ -451,9 +452,15 @@ def test_values_never_reach_logs_audit_or_reprs(caplog, sync_keyring):
     assert details, "the save is audited"
     (path,) = sync_keyring.iterdir()
     material = base64.b64decode(path.read_bytes().strip())
+    assert logbook.flush()
+    assert index_terms("sync_audit_auditrecord"), "the audit index is read"
+    tables = [
+        *stored_texts("sync_audit_auditrecord"),
+        *stored_texts("sync_logs_logrecord"),
+    ]
     texts = [caplog.text, *details, repr(row), str(row), bytes(row.ciphertext)]
-    assert leaked(secret.encode(), *texts) == []
-    assert leaked(material, caplog.text, *details) == []
+    assert leaked(secret.encode(), *texts, *tables) == []
+    assert leaked(material, caplog.text, *details, *tables) == []
 
 
 @pytest.mark.django_db
