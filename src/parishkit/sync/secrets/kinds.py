@@ -80,6 +80,15 @@ class Kind:
     # Merge a replacement into the stored value (an OAuth client keeps its
     # tokens when only its secret changes).
     carry: Callable[[str, str], str] = lambda old, new: new
+    # The part of the value the Credentials page fingerprints: the part an
+    # administrator entered, so the fingerprint changes only when they
+    # replace it (an OAuth client's tokens change on every refresh).
+    identity: Callable[[str], str] = lambda value: value
+    # The address that starts the provider's authorization (OAuth's
+    # Connect or Reconnect) for the credential with this internal name, or
+    # None when it cannot start now. None here means the kind has no
+    # connect flow; #2221 supplies the first. See ``credentials.connect_url``.
+    connect_url: Callable[[str], str | None] | None = None
 
 
 def _token(fields: Mapping[str, str], name: str, label: str) -> str:
@@ -221,6 +230,15 @@ def _oauth_ready(value: str) -> bool:
     return bool(json.loads(value).get("refresh_token"))
 
 
+def _oauth_identity(value: str) -> str:
+    """The client ID and secret, without the tokens a refresh replaces."""
+    data = json.loads(value)
+    return json.dumps(
+        {"client_id": data["client_id"], "client_secret": data["client_secret"]},
+        sort_keys=True,
+    )
+
+
 def _oauth_carry(old: str, new: str) -> str:
     """Keep the tokens when the client ID is unchanged (a new secret only).
 
@@ -258,6 +276,7 @@ KINDS: dict[str, Kind] = {
             expires_at=_oauth_expiry,
             ready=_oauth_ready,
             carry=_oauth_carry,
+            identity=_oauth_identity,
         ),
         Kind(
             "slack_token",

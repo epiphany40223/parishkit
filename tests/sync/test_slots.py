@@ -7,6 +7,7 @@ names to ``Slot`` (or raises a ``LookupError``), and
 ``storage.is_enabled(name)`` says whether a module is on.
 """
 
+import dataclasses
 import json
 import sys
 import types
@@ -528,6 +529,157 @@ def test_a_binding_the_slot_no_longer_accepts_is_not_used(modules):
     slots.bind("parishsoft", "api", name, actor=ACTOR)
     registry = sys.modules["parishkit.sync.modules"].registry
     registry.get("parishsoft").credentials["api"] = Slot(("slack_token",), "Now Slack")
-    assert slots.status("parishsoft", "api") == slots.SlotStatus("not_set")
+    # Not set, but saying which kind it is still bound to (task 5.0).
+    assert slots.status("parishsoft", "api") == slots.SlotStatus(
+        "not_set", stale_kind="api_key"
+    )
     with pytest.raises(SlotUnavailable):
         slots.value_for("parishsoft", "api")
+
+
+# --- the core's own slot ----------------------------------------------------
+
+
+def test_the_core_owns_the_parishsoft_slot():
+    """Declared by the store, not a manifest; the core is always on, so its
+    jobs get the value without any module being enabled."""
+    assert slots.declared("core", "parishsoft") == Slot(
+        ("api_key",), "ParishSoft connection"
+    )
+    with pytest.raises(UnknownSlot):
+        slots.declared("core", "nope")
+    with pytest.raises(SlotUnavailable):
+        slots.value_for("core", "parishsoft")
+    slots.bind("core", "parishsoft", api_key(), actor=ACTOR)
+    assert slots.value_for("core", "parishsoft") == API_KEY
+    assert slots.status("core", "parishsoft").state == "valid"
+
+
+def test_no_module_may_take_the_cores_name():
+    """The registry refuses a module called "core" (test_modules_registry)."""
+    from parishkit.sync.modules.manifest import RESERVED
+
+    assert slots.CORE in RESERVED
+
+
+def test_all_slots_lists_the_core_first_then_modules_by_name(settings):
+    """The page's iterator: owner, its label, whether it is on, the slot."""
+    from .fake_module.slots import PATHS
+
+    settings.SYNC_MODULES = PATHS
+    listed = [(o.owner, o.owner_label, o.on, o.name) for o in slots.all_slots()]
+    assert listed == [
+        ("core", "Sync itself", True, "parishsoft"),
+        ("contact", "Constant Contact", False, "constant_contact"),
+        ("groups", "Google Groups", False, "google.directory"),
+        ("groups", "Google Groups", False, "slack"),
+    ]
+    settings.SYNC_MODULES = []
+    assert [o.owner for o in slots.all_slots()] == ["core"]
+
+
+# --- last used --------------------------------------------------------------
+
+
+def listed(name):
+    """The page's facts about the credential (its times included)."""
+    return next(item for item in credentials.listing() if item.name == name)
+
+
+def last_used(name):
+    """The credential's ``last_used_at``."""
+    return listed(name).last_used_at
+
+
+def test_a_jobs_read_records_when_it_was_last_used():
+    """value_for sets last_used_at, without moving set_at (no save())."""
+    name = api_key()
+    slots.bind("core", "parishsoft", name, actor=ACTOR)
+    set_at = listed(name).set_at
+    assert last_used(name) is None
+    slots.value_for("core", "parishsoft")
+    assert last_used(name) is not None
+    assert listed(name).set_at == set_at
+
+
+def test_last_used_moves_at_most_once_a_minute(monkeypatch):
+    """Within a minute nothing is written; after it, the time moves."""
+    name = api_key()
+    slots.bind("core", "parishsoft", name, actor=ACTOR)
+    start = timezone.now()
+    monkeypatch.setattr(slots.timezone, "now", lambda: start)
+    slots.value_for("core", "parishsoft")
+    assert last_used(name) == start
+    monkeypatch.setattr(slots.timezone, "now", lambda: start + timedelta(seconds=59))
+    slots.value_for("core", "parishsoft")
+    assert last_used(name) == start
+    later = start + timedelta(minutes=1, seconds=1)
+    monkeypatch.setattr(slots.timezone, "now", lambda: later)
+    slots.value_for("core", "parishsoft")
+    assert last_used(name) == later
+
+
+def test_a_failed_last_used_write_never_fails_the_read(monkeypatch, caplog):
+    """A database error while recording the use is logged by type only and
+    dropped: the job still gets its value, and the caller's transaction
+    stays usable."""
+    from django.db import OperationalError, transaction
+    from django.db.models.query import QuerySet
+
+    name = api_key()
+    slots.bind("core", "parishsoft", name, actor=ACTOR)
+
+    def locked(self, **kwargs):
+        """Fail as a locked database would."""
+        raise OperationalError("database is locked")
+
+    monkeypatch.setattr(QuerySet, "update", locked)
+    with transaction.atomic():
+        assert slots.value_for("core", "parishsoft") == API_KEY
+        assert store.is_set(name)  # the transaction still works
+    monkeypatch.undo()
+    assert last_used(name) is None
+    assert "could not record when a credential was last used (OperationalError)" in (
+        caplog.text
+    )
+    assert API_KEY not in caplog.text and name not in caplog.text
+
+
+@pytest.mark.django_db(transaction=True)
+def test_outside_a_transaction_the_write_waits_only_briefly():
+    """Outside a caller's transaction, the write waits at most USE_WAIT_MS
+    for SQLite's lock, and the connection's own wait comes back after."""
+    from django.db import connection
+
+    def wait():
+        """The connection's lock wait now, in ms."""
+        with connection.cursor() as cursor:
+            cursor.execute("PRAGMA busy_timeout")
+            return cursor.fetchone()[0]
+
+    before = wait()
+    seen = []
+    with slots._short_wait():
+        seen.append(wait())
+    assert seen == [slots.USE_WAIT_MS] and wait() == before
+    name = api_key()
+    slots.bind("core", "parishsoft", name, actor=ACTOR)
+    assert slots.value_for("core", "parishsoft") == API_KEY
+    assert last_used(name) is not None
+
+
+# --- the connect hook -------------------------------------------------------
+
+
+def test_a_kind_without_a_connect_flow_has_no_connect_address(monkeypatch):
+    """No real kind has one yet (#2221 adds OAuth's); a kind that does gets
+    the credential's internal name and gives the address."""
+    name = api_key()
+    assert all(kind.connect_url is None for kind in kinds.KINDS.values())
+    assert credentials.connect_url(name) is None
+    assert credentials.connect_url("no-such.credential") is None
+    hooked = dataclasses.replace(
+        kinds.KINDS["api_key"], connect_url=lambda n: f"/connect/{n}/"
+    )
+    monkeypatch.setitem(kinds.KINDS, "api_key", hooked)
+    assert credentials.connect_url(name) == f"/connect/{name}/"

@@ -18,6 +18,9 @@ from pydantic import BaseModel, ValidationError
 from . import schema
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,48}[a-z0-9]$")
+# Names no module may take: "core" owns Sync's own credential slots
+# (``secrets.slots.CORE``), so a module called that would share them.
+RESERVED = frozenset({"core"})
 
 
 class ManifestError(ValueError):
@@ -89,6 +92,8 @@ def check(manifest: Manifest) -> schema.Node:
 
     if not isinstance(name, str) or not NAME.match(name):
         raise refuse("the name must be 2-50 lowercase letters, digits or dashes")
+    if name in RESERVED:
+        raise refuse("the name is reserved for Sync itself")
     if not manifest.title or not manifest.version:
         raise refuse("the title and version are required")
     if not isinstance(manifest.config_version, int) or manifest.config_version < 1:

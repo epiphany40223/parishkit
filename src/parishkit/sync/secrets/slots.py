@@ -9,17 +9,24 @@ slots. Modules see only:
 * ``binding_url(module, slot)``, the Credentials page address to link to;
 * ``value_for(module, slot)``, for jobs only.
 
-The Credentials page also uses ``choices``, ``bind`` and ``unbind``, which
-are audited without values. This module never imports the module framework
-at import time (manifests import ``Slot`` from here); the registry and the
-enabled state are read lazily.
+Sync itself owns slots too: the owner ``core`` declares them here
+(``CORE_SLOTS``), not in a manifest, and is always on; no module may be
+called ``core`` (``modules.manifest.RESERVED``).
+
+The Credentials page also uses ``all_slots``, ``bindings``, ``choices``,
+``bind`` and ``unbind``; binding is audited without values. This module
+never imports the module framework at import time (manifests import
+``Slot`` from here); the registry and the enabled state are read lazily.
 """
 
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
-from django.db import transaction
+from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
 from parishkit.sync import audit
@@ -33,6 +40,13 @@ EXPIRING = timedelta(days=7)
 ZERO = timedelta(0)
 # The Credentials page (#2213's last slice).
 CREDENTIALS_PAGE = "/credentials/"
+# ``last_used_at`` moves at most this often, so a busy job does not write
+# on every read.
+USE_INTERVAL = timedelta(minutes=1)
+# How long recording a use may wait for SQLite's write lock, in ms: the
+# read it follows must never wait on it.
+USE_WAIT_MS = 100
+LOGGER = logging.getLogger(__name__)
 
 NOT_SET = "not_set"
 VALID = "valid"
@@ -82,25 +96,71 @@ class SlotStatus:
     key is lost or replaced) or ``not_authorized`` (an OAuth client the
     provider has not authorized yet).
     ``credential`` is the bound credential's label; ``checked`` is false
-    while no provider check has passed ("Not checked").
+    while no provider check has passed ("Not checked"). ``stale_kind`` is
+    set only on a ``not_set`` slot that is still bound, to a credential of
+    a kind it no longer accepts: that credential's kind, so the page can
+    say why the slot needs another one.
     """
 
     state: str
     credential: str | None = None
     expires_at: datetime | None = None
     checked: bool = False
+    stale_kind: str | None = None
+
+
+# The owner of Sync's own slots, and how the Credentials page names it.
+CORE = "core"
+CORE_LABEL = "Sync itself"
+# Sync's own slots (credential-store spec, "Slots and binding"): the core
+# is always on, so these are never refused for a disabled owner.
+CORE_SLOTS = {
+    "parishsoft": Slot(("api_key",), "ParishSoft connection"),
+}
+
+
+@dataclass(frozen=True)
+class Owned:
+    """One slot with its owner, for the Credentials page.
+
+    ``owner`` is ``core`` or a module's name, ``owner_label`` what the page
+    calls it, and ``on`` whether it is enabled (the core always is).
+    """
+
+    owner: str
+    owner_label: str
+    on: bool
+    name: str
+    slot: Slot
+
+
+def all_slots() -> Iterator[Owned]:
+    """Every declared slot: the core's first, then each module's, by name."""
+    from parishkit.sync.modules import registry, storage
+
+    for name, slot in sorted(CORE_SLOTS.items()):
+        yield Owned(CORE, CORE_LABEL, True, name, slot)
+    for manifest in sorted(registry.all(), key=lambda manifest: manifest.name):
+        declared_slots = getattr(manifest, "credentials", {})
+        if not declared_slots:
+            continue
+        on = storage.is_enabled(manifest.name)
+        for name, slot in sorted(declared_slots.items()):
+            yield Owned(manifest.name, manifest.title, on, name, slot)
 
 
 def declared(module: str, slot: str) -> Slot:
     """Return the slot ``module``'s manifest declares as ``slot``.
 
     Raises ``LookupError``: the registry's own for an unknown module,
-    ``UnknownSlot`` for an unknown slot.
+    ``UnknownSlot`` for an unknown slot. The core's slots are ``CORE_SLOTS``.
     """
-    from parishkit.sync.modules import registry
+    if module == CORE:
+        found = CORE_SLOTS.get(slot)
+    else:
+        from parishkit.sync.modules import registry
 
-    manifest = registry.get(module)
-    found = getattr(manifest, "credentials", {}).get(slot)
+        found = getattr(registry.get(module), "credentials", {}).get(slot)
     if found is None:
         raise UnknownSlot(f"The {module} module has no credential slot {slot!r}.")
     return found
@@ -121,9 +181,11 @@ def status(module: str, slot: str) -> SlotStatus:
     """The state of ``module``'s ``slot`` (see ``SlotStatus``)."""
     wanted = declared(module, slot)
     binding = _binding(module, slot)
-    if binding is None or binding.credential.kind not in wanted.kinds:
-        # Unbound, or bound under a manifest that accepted other kinds.
+    if binding is None:
         return SlotStatus(NOT_SET)
+    if binding.credential.kind not in wanted.kinds:
+        # Bound under a manifest that accepted other kinds (task 5.0).
+        return SlotStatus(NOT_SET, stale_kind=binding.credential.kind)
     row = binding.credential
     facts = {
         "credential": row.label or row.name,
@@ -147,6 +209,18 @@ def status(module: str, slot: str) -> SlotStatus:
 def binding_url(module: str, slot: str) -> str:
     """The Credentials page, opened at ``module``'s ``slot``."""
     return f"{CREDENTIALS_PAGE}?{urlencode({'module': module, 'slot': slot})}"
+
+
+def bindings() -> dict[tuple[str, str], str]:
+    """Every binding: ``(owner, slot)`` to the bound credential's name."""
+    from .models import SlotBinding
+
+    return {
+        (module, slot): name
+        for module, slot, name in SlotBinding.objects.values_list(
+            "module", "slot", "credential__name"
+        )
+    }
 
 
 def choices(module: str, slot: str) -> list[Summary]:
@@ -195,12 +269,15 @@ def value_for(module: str, slot: str) -> str:
     Raises ``SlotUnavailable`` when the module is disabled, the slot is not
     bound (or bound to a kind it no longer accepts), or its credential
     cannot be read or is not ready (an OAuth client not authorized yet).
+    The core is always on. A value handed over is recorded as used
+    (``note_use``).
     """
-    from parishkit.sync.modules import storage
-
     wanted = declared(module, slot)
-    if not storage.is_enabled(module):
-        raise SlotUnavailable(module, slot)
+    if module != CORE:
+        from parishkit.sync.modules import storage
+
+        if not storage.is_enabled(module):
+            raise SlotUnavailable(module, slot)
     binding = _binding(module, slot)
     fits = binding is not None and binding.credential.kind in wanted.kinds
     try:
@@ -209,4 +286,52 @@ def value_for(module: str, slot: str) -> str:
         value = None
     if value is None or not KINDS[binding.credential.kind].ready(value):
         raise SlotUnavailable(module, slot) from None
+    note_use(binding.credential)
     return value
+
+
+def note_use(row) -> None:
+    """Record that a job just read ``row``'s credential, at most once a minute.
+
+    Best effort: the read it follows must never fail or wait because of
+    it. So it is skipped within a minute of the last record; it is one
+    UPDATE (never ``save()``, which would move ``set_at``) in a savepoint,
+    so a failure leaves a caller's transaction usable; outside a caller's
+    transaction SQLite waits at most ``USE_WAIT_MS`` for its write lock
+    (inside one, the ``IMMEDIATE`` transaction already holds it). Any
+    database error is logged by type only (no value, no name) and dropped.
+    """
+    from .models import Credential
+
+    now = timezone.now()
+    if row.last_used_at is not None and now - row.last_used_at < USE_INTERVAL:
+        return
+    try:
+        with _short_wait(), transaction.atomic():
+            Credential.objects.filter(pk=row.pk).update(last_used_at=now)
+    except DatabaseError as exc:
+        LOGGER.warning(
+            "Sync could not record when a credential was last used (%s).",
+            type(exc).__name__,
+        )
+
+
+@contextmanager
+def _short_wait():
+    """Lower SQLite's lock wait for what runs inside, outside a transaction.
+
+    The connection's own wait is put back afterwards. Inside a transaction
+    (which already holds the lock) or on another database, nothing changes.
+    """
+    if connection.vendor != "sqlite" or connection.in_atomic_block:
+        yield
+        return
+    with connection.cursor() as cursor:
+        cursor.execute("PRAGMA busy_timeout")
+        before = int(cursor.fetchone()[0])
+        cursor.execute(f"PRAGMA busy_timeout = {USE_WAIT_MS}")
+    try:
+        yield
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute(f"PRAGMA busy_timeout = {before}")

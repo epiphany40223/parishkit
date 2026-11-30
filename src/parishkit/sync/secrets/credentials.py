@@ -5,8 +5,12 @@ fields into one value (``kinds``), the provider check runs if the kind has
 one, and only then is the value encrypted and stored. A refused value
 leaves the stored one as it was. Every save is audited with the kind and
 whether it was checked, never the value.
+
+The page lists what is stored through ``listing`` (facts, never a value),
+and ``connect_url`` gives it a kind's connect address (OAuth's Reconnect).
 """
 
+import hashlib
 import secrets as stdlib_secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,8 +25,10 @@ from . import (
     MAX_VALUE_BYTES,
     CredentialUnavailable,
     KeyringError,
+    current_keyring,
     get,
     put,
+    sealed_of,
     store_problem,
 )
 from .kinds import KINDS, CheckFailed, InvalidValue, run_check
@@ -154,3 +160,114 @@ def summaries(kinds: tuple[str, ...] | None = None) -> list[Summary]:
         )
         for row in rows.order_by("label", "name")
     ]
+
+
+def fingerprint(value: str) -> str:
+    """A short fingerprint of a credential's value: ``SHA256:3f9a…c41e``.
+
+    The first and last four hex digits of the value's SHA-256. Every value
+    stored here is a machine-generated secret (an API key, a Slack token,
+    a service account's key, an OAuth client secret), far too random to be
+    guessed from 32 bits of its hash, so this tells credentials apart and
+    matches a copy elsewhere without revealing anything usable.
+    """
+    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()
+    return f"SHA256:{digest[:4]}…{digest[-4:]}"
+
+
+@dataclass(frozen=True)
+class Stored:
+    """What the Credentials page shows about one stored record; never a value.
+
+    ``kind_label`` is ``None`` for a secret with no module kind (stored
+    with ``secrets.put``, such as the sign-in client secret), which the
+    page lists read-only. ``facts`` are the kind's safe facts (a service
+    account's address, never its key); ``fingerprint`` is ``None`` when the
+    record cannot be read (its key is gone, or it was altered).
+    """
+
+    name: str
+    label: str
+    kind: str
+    kind_label: str | None
+    facts: dict[str, str]
+    checked: bool
+    set_by: str
+    set_at: datetime
+    last_used_at: datetime | None
+    key_id: str
+    fingerprint: str | None
+
+
+def _read(row, ring) -> str | None:
+    """``row``'s value with the keyring already loaded, or ``None`` if unreadable."""
+    sealed = sealed_of(row)
+    if ring is None or sealed is None:
+        return None
+    try:
+        return ring.decrypt(row.name, sealed).decode("utf-8")
+    except (CredentialUnavailable, UnicodeDecodeError):
+        return None
+
+
+def listing() -> list["Stored"]:
+    """Every stored record, by label, as the Credentials page shows it.
+
+    Each value is decrypted here only to compute its fingerprint and its
+    kind's facts; neither repeats the value. The keyring is read once, and
+    an unusable one makes every record read as unreadable (the page shows
+    why in its Encryption keys section).
+    """
+    from .models import Credential
+    from .reencrypt import MALFORMED
+
+    try:
+        ring = current_keyring()
+    except KeyringError:
+        ring = None
+    stored = []
+    for row in Credential.objects.order_by("label", "name"):
+        kind = KINDS.get(row.kind)
+        value = _read(row, ring)
+        facts: dict[str, str] = {}
+        identity = value
+        if kind is not None and value is not None:
+            try:
+                facts = kind.facts(value)
+                identity = kind.identity(value)
+            except (ValueError, KeyError, TypeError):
+                # A value of the wrong shape for its kind (altered, or
+                # stored before a kind changed): no facts, the whole value.
+                facts, identity = {}, value
+        stored.append(
+            Stored(
+                name=row.name,
+                label=row.label or row.name,
+                kind=row.kind,
+                kind_label=kind.label if kind else None,
+                facts=facts,
+                checked=row.checked_at is not None,
+                set_by=row.set_by,
+                set_at=row.set_at,
+                last_used_at=row.last_used_at,
+                key_id=row.key_id if isinstance(row.key_id, str) else MALFORMED,
+                fingerprint=fingerprint(identity) if identity is not None else None,
+            )
+        )
+    return stored
+
+
+def connect_url(name: str) -> str | None:
+    """Where to start the provider's authorization for credential ``name``.
+
+    ``None`` when there is no such credential, its kind has no connect flow
+    (``Kind.connect_url``), or the flow cannot start now. The page offers
+    Reconnect only when this gives an address (5b renders it).
+    """
+    from .models import Credential
+
+    row = Credential.objects.filter(name=name).only("kind").first()
+    kind = KINDS.get(row.kind) if row is not None else None
+    if kind is None or kind.connect_url is None:
+        return None
+    return kind.connect_url(name)

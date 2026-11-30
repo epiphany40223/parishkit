@@ -176,6 +176,9 @@ no dependencies and no build step
     bottom of the window, so nothing above it moves and it stays in view.
   - Unsaved edits stay; a Save attempted meanwhile says it was not saved
     and stays available.
+  - A Save in an open dialog says so on the dialog's own status line, with
+    the same sign-in link there: everything behind a modal dialog is out
+    of reach. The dialog stays open with the person's choices.
   - Passive reads never extend the session; its lifetimes are assumed of
     the core (see [Back-end behaviour](#back-end-behaviour-the-designs-assume)).
   - [Prototype](prototypes/states.html#session-h).
@@ -402,13 +405,33 @@ its module's schema. The example's fields are illustrative; the
 
 [Prototype](prototypes/credentials.html).
 
-- **Slots table:** each named slot, what uses it, its credential and
-  status (Valid, Expires in 6 days, Refresh failed, Not set).
+- **Slots table:** each named slot, Sync's own first, what uses it (and
+  whether it is on), its credential, status and last use. The status
+  words are Valid, Expires in 6 days, Refresh failed, Not set, Unreadable
+  and Not authorized, with the reason beneath when it needs attention (a
+  credential of a kind the slot no longer accepts, Not checked, needed
+  before the module is turned on). A row's button opens a dialog that
+  binds the slot in place
+  ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)). If any
+  binding changed since the page loaded, nothing is saved; the dialog comes
+  back open over the current slots with the person's choice still
+  selected, says what the slot holds now, and Save then applies the choice
+  ([UI-R-004](../../ui-conventions/spec.md#pages-and-navigation)). A
+  choice that can no longer fill the slot is not kept: the dialog says so
+  and asks for another. Cancel discards a kept choice; reopened from its
+  row, the dialog shows the current binding. While Save is out, the
+  choices cannot change. A module page's link to a slot marks and focuses
+  its row.
 - **Stored credentials:** name, kind, who set it and when, last used,
   fingerprint and key ID, with Reconnect, Replace and Delete. No secret is
   shown ([UI-R-017](../../ui-conventions/spec.md#controls-and-saving)).
-- **Encryption keys:** the keys in use with counts, a rotation's progress,
-  and a note that rotation runs on the host.
+  What each column holds is in the
+  [credentials spec](../credential-store/spec.md#display-and-reveal).
+- **Encryption keys:** the keys in use with counts, retired keys, a
+  rotation's progress, and a note that rotation runs on the host. Until
+  self-updating regions arrive
+  ([#2460](https://github.com/epiphany40223/parishkit/issues/2460)), a
+  Refresh button reads the section again in place.
 - **Delete:** refused, with the reason, while an enabled module uses the
   credential. The dialog names the slots that would be left empty.
 - **Reveal:** offered only on the credential's own page, after a recent

@@ -7,6 +7,7 @@ changing callers. Details must never hold tokens, secrets or ID-token
 contents beyond issuer and subject.
 """
 
+from datetime import datetime
 from typing import Any
 
 
@@ -33,4 +34,16 @@ def record(
         target=target,
         outcome=outcome,
         details=details or {},
+    )
+
+
+def last_at(action: str, *, target: str = "") -> datetime | None:
+    """When ``action`` on ``target`` was last recorded, or ``None`` if never."""
+    from .models import AuditRecord
+
+    return (
+        AuditRecord.objects.filter(action=action, target=target)
+        .order_by("-at", "-pk")
+        .values_list("at", flat=True)
+        .first()
     )

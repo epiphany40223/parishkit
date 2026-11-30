@@ -20,6 +20,7 @@ ASSETS = (
     "sync/components/wizard.js",
     "sync/components/settings.css",
     "sync/components/settings.js",
+    "sync/components/credentials.css",
 )
 
 
