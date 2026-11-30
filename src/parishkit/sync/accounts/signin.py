@@ -346,7 +346,8 @@ def refuse(request, refusal: Refused):
             logging.WARNING,
             "Sign-in refused: an allowlisted address arrived with a different "
             "account than the one bound to it",
-            "Remove and re-add the entry if the account was legitimately re-created.",
+            "If the account was legitimately re-created, select Unlink account "
+            "for the address in Settings; its next sign-in links the new account.",
         )
     return refusal_page(request, refusal.reason)
 

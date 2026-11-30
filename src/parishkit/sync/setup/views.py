@@ -37,11 +37,7 @@ Wrong codes are logged, not audited: anyone can send them, and the audit
 trail is append-only.
 """
 
-import functools
-import hashlib
-import json
 import logging
-import zoneinfo
 
 from django.contrib.auth.decorators import login_not_required
 from django.db import transaction
@@ -51,17 +47,14 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
-from parishkit.sync import audit, maintenance, secrets
+from parishkit.sync import audit, inplace, maintenance, secrets
+from parishkit.sync.accounts import changes
 from parishkit.sync.accounts.identity import normalize_address
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
-from parishkit.sync.accounts.providers import (
-    ENTRA,
-    GOOGLE,
-    KINDS,
-    NAMES,
-    valid_tenant_id,
-)
+from parishkit.sync.accounts.providers import ENTRA, GOOGLE, KINDS, NAMES
 from parishkit.sync.accounts.sessions import session_exempt
+from parishkit.sync.core import changes as core_changes
+from parishkit.sync.core.changes import zone_groups, zone_label
 from parishkit.sync.core.models import CoreSettings
 
 from . import tokens
@@ -101,57 +94,6 @@ FIELD_IDS = {
 }
 KEY_SAVED = "I saved the key in our password manager"
 KEYS_SAVED = "I saved the keys in our password manager"
-
-# The time zones offered first, with names a parish office recognises; the
-# rest of the IANA database follows. The select offers exactly ZONES, and
-# the server accepts exactly ZONES: one rule for both (UI-R-015).
-COMMON_ZONES = (
-    ("America/New_York", "Eastern (New York)"),
-    ("America/Chicago", "Central (Chicago)"),
-    ("America/Denver", "Mountain (Denver)"),
-    ("America/Phoenix", "Mountain, no daylight saving (Phoenix)"),
-    ("America/Los_Angeles", "Pacific (Los Angeles)"),
-    ("America/Anchorage", "Alaska (Anchorage)"),
-    ("Pacific/Honolulu", "Hawaii (Honolulu)"),
-    ("America/Puerto_Rico", "Atlantic (Puerto Rico)"),
-)
-
-
-@functools.cache
-def other_zones() -> tuple[tuple[str, str], ...]:
-    """Every other place-named IANA zone, sorted, plus UTC.
-
-    Legacy aliases (``US/Eastern``, ``EST5EDT``, ``Etc/GMT+5``) are left
-    out: each has a place-named equivalent, and the list is long enough.
-    Cached: the database is read from disk and does not change while Sync
-    runs.
-    """
-    common = {name for name, _ in COMMON_ZONES}
-    names = sorted(
-        name
-        for name in zoneinfo.available_timezones()
-        if "/" in name
-        and name not in common
-        and not name.startswith(("Etc/", "SystemV/", "US/"))
-    )
-    return tuple(
-        [(name, name.replace("_", " ")) for name in names]
-        + [("UTC", "Coordinated Universal Time (UTC)")]
-    )
-
-
-def zone_groups() -> list[tuple[str, list[tuple[str, str]]]]:
-    """The time zone select's option groups: (label, [(value, text)])."""
-    return [("United States", list(COMMON_ZONES)), ("Other", other_zones())]
-
-
-def zone_label(name: str) -> str:
-    """The words the select shows for zone ``name``."""
-    for _, zones in zone_groups():
-        for value, text in zones:
-            if value == name:
-                return text
-    return name
 
 
 def step_url(name: str) -> str:
@@ -407,22 +349,7 @@ def revision(name: str, steps) -> str:
         values = [SAVED[other]() for other in steps if other != "finish"]
     else:
         values = SAVED[name]()
-    blob = json.dumps(values, default=str).encode()
-    return hashlib.sha256(blob).hexdigest()[:16]
-
-
-def saved_provider() -> list:
-    """The provider as saved. ``configure`` runs on every save, so the
-    change time also moves when only the client secret is replaced."""
-    provider = IdentityProvider.current()
-    if provider is None:
-        return []
-    return [provider.kind, provider.client_id, provider.tenant_id, provider.updated_at]
-
-
-def saved_allowlist() -> list:
-    """The allowlist the administrator step shows and replaces in."""
-    return list(AllowlistEntry.objects.order_by("pk").values_list("pk", "address"))
+    return inplace.fingerprint(values)
 
 
 def saved_keys() -> list:
@@ -430,16 +357,12 @@ def saved_keys() -> list:
     return [[key.key_id, key.fingerprint] for key in secrets.escrow_keys()]
 
 
-def saved_timezone() -> str:
-    """The parish time zone as saved (empty if never saved)."""
-    return CoreSettings.load().timezone
-
-
 SAVED = {
-    "provider": saved_provider,
-    "administrator": saved_allowlist,
+    # Settings builds its sections' versions from the same functions.
+    "provider": changes.saved_provider,
+    "administrator": changes.saved_allowlist,
     "escrow": saved_keys,
-    "timezone": saved_timezone,
+    "timezone": core_changes.saved_timezone,
 }
 
 
@@ -532,59 +455,9 @@ def provider_context(request, steps, done, posted) -> dict:
 
 
 def save_provider(request, token) -> dict:
-    """Save the provider; the secret is kept when the field is left empty."""
-    kind = request.POST.get("kind", "")
-    client_id = request.POST.get("client_id", "").strip()
-    tenant_id = request.POST.get("tenant_id", "").strip().lower()
-    secret = request.POST.get("client_secret", "").strip()
-    errors = {}
-    if kind not in KINDS:
-        errors["kind"] = "Choose Google or Microsoft Entra."
-    if not client_id:
-        errors["client_id"] = (
-            "Enter the client ID from the provider's app registration."
-        )
-    # A secret belongs to one app registration: it may be kept only while
-    # the provider, tenant and client ID stay the same.
-    current = IdentityProvider.current()
-    same_client = current is not None and (
-        current.kind,
-        current.client_id,
-        current.tenant_id,
-    ) == (kind, client_id, tenant_id if kind == ENTRA else "")
-    if not secret and not (
-        same_client and secrets.is_set(IdentityProvider.CLIENT_SECRET)
-    ):
-        errors["client_secret"] = (
-            "Enter the client secret."
-            if current is None
-            else "Enter the client secret for this provider and client ID."
-        )
-    if kind == ENTRA and not valid_tenant_id(tenant_id):
-        errors["tenant_id"] = (
-            "Enter the directory (tenant) ID: the letters, numbers and dashes "
-            "on the app registration's Overview page."
-        )
-    if errors:
-        return errors
-    # The provider, its secret, any binding resets and the audit record
-    # commit together, so a new client is never left with the old secret.
-    with transaction.atomic():
-        reset = IdentityProvider.configure(kind, client_id, tenant_id)
-        if secret:
-            secrets.put(IdentityProvider.CLIENT_SECRET, secret)
-        audit.record(
-            "identity_provider.set",
-            actor=ACTOR,
-            details={
-                "kind": kind,
-                "client_id": client_id,
-                "tenant_id": tenant_id if kind == ENTRA else "",
-                "client_secret_changed": bool(secret),
-                "bindings_reset": reset,
-            },
-        )
-    return {}
+    """Save the provider (``accounts.changes.set_provider``, which Settings
+    shares); the secret is kept when the field is left empty."""
+    return changes.set_provider(request.POST, actor=ACTOR)
 
 
 def wizard_entry() -> AllowlistEntry | None:
@@ -637,12 +510,13 @@ def save_administrator(request, token) -> dict:
     mine = wizard_entry()
     if mine is not None and mine.address == address:
         return {}
+    # Settings' Add and Remove (``accounts.changes``), composed: the new
+    # address goes on first, so removing the old one never leaves the
+    # list empty. An address already on the list stays as it is.
     if not AllowlistEntry.objects.filter(address=address).exists():
-        AllowlistEntry.objects.create(address=address, added_by=ACTOR)
-        audit.record("allowlist.add", actor=ACTOR, target=address)
+        changes.add_entry(address, actor=ACTOR)
     if mine is not None:
-        mine.delete()
-        audit.record("allowlist.remove", actor=ACTOR, target=mine.address)
+        changes.remove_entry(mine.pk, actor=ACTOR)
     return {}
 
 
@@ -696,15 +570,9 @@ def timezone_context(request, steps, done, posted) -> dict:
 
 
 def save_timezone(request, token) -> dict:
-    """Save the parish time zone, one of the select's zones."""
-    name = request.POST.get("timezone", "").strip()
-    if name not in {value for _, zones in zone_groups() for value, _ in zones}:
-        return {"timezone": "Choose the parish's time zone from the list."}
-    settings = CoreSettings.load()
-    settings.timezone = name
-    settings.save()
-    audit.record("settings.set", actor=ACTOR, details={"timezone": name})
-    return {}
+    """Save the parish time zone, one of the select's zones
+    (``core.changes.set_timezone``, which Settings shares)."""
+    return core_changes.set_timezone(request.POST.get("timezone", ""), actor=ACTOR)
 
 
 def finish_context(request, steps, done, posted) -> dict:

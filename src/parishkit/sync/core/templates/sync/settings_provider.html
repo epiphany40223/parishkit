@@ -1,0 +1,60 @@
+{% load static %}{% comment %}
+The sign-in provider section's region. Fields follow UI-R-014 (only the
+chosen provider's fields show; the hidden tenant is disabled, so it is not
+sent), UI-R-015 (marks and a summary) and UI-R-017 (the secret is set or
+not set only, with a field that replaces it). The saved kind, client and
+tenant ride on the form so settings.js can say before saving whether the
+change signs everyone out. Save is unavailable until something changes,
+except on a refused form, which shows what was submitted.
+{% endcomment %}{% with form=forms.provider %}
+<form method="post" action="{% url 'sync:settings-provider' %}" novalidate data-inplace data-inplace-region="provider-region" data-settings-form data-saved-kind="{{ provider.kind|default:'' }}" data-saved-client="{{ provider.client_id|default:'' }}" data-saved-tenant="{{ provider.tenant_id|default:'' }}"{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ form.version }}">
+  {% include "sync/settings_notices.html" with what="the sign-in provider" reload=True %}
+  <fieldset class="settings-kind" aria-describedby="s-kind-help s-kind-error">
+    <legend>Provider</legend>
+    <div class="segmented">
+      <label><input type="radio" id="s-kind-google" name="kind" value="{{ google }}"{% if kind == google %} checked{% endif %} data-provider-choice>Google</label>
+      <label><input type="radio" id="s-kind-entra" name="kind" value="{{ entra }}"{% if kind == entra %} checked{% endif %} data-provider-choice>Microsoft Entra</label>
+    </div>
+    <p class="help" id="s-kind-help">The one your parish uses for staff email.</p>
+    <p class="field-error" id="s-kind-error">{% if form.errors.kind %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ form.errors.kind }}{% endif %}</p>
+  </fieldset>
+  <div class="field">
+    <label class="label" for="s-redirect">Redirect URI</label>
+    <p class="help" id="s-redirect-help">A new sign-in app needs this address. It tells the provider where to send people after they sign in.</p>
+    <div class="settings-inline">
+      <input class="input input-mono" id="s-redirect" type="text" readonly value="{{ redirect_uri }}" data-redirect-google="{{ redirect_uris.google }}" data-redirect-entra="{{ redirect_uris.entra }}" aria-describedby="s-redirect-help">
+      <button class="btn" type="button" data-copy="s-redirect" aria-describedby="s-redirect-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy<span class="visually-hidden"> redirect URI</span></button>
+    </div>
+    <p class="status-line" id="s-redirect-status" role="status"></p>
+  </div>
+  <div class="field">
+    <label class="label" for="s-client-id"><span data-provider="{{ google }}"{% if kind != google %} hidden{% endif %}>Client ID</span><span data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>Application (client) ID</span></label>
+    <p class="help" id="s-client-id-help"><span data-provider="{{ google }}"{% if kind != google %} hidden{% endif %}>In Google Cloud console, under APIs &amp; Services, then Credentials.</span><span data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>On the app registration's Overview page in the Microsoft Entra admin center.</span></p>
+    <input class="input input-mono" id="s-client-id" name="client_id" type="text" spellcheck="false" autocomplete="off" value="{{ client_id }}" aria-describedby="s-client-id-help s-client-id-error"{% if form.errors.client_id %} aria-invalid="true"{% endif %}>
+    <p class="field-error" id="s-client-id-error">{% if form.errors.client_id %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ form.errors.client_id }}{% endif %}</p>
+  </div>
+  <div class="field">
+    <label class="label" for="s-secret">Client secret</label>
+    <p class="help" id="s-secret-help">{% if secret_set %}A client secret is saved; it is never shown. Enter a new one only to replace it.{% else %}No client secret is saved. It is never shown once saved.{% endif %}</p>
+    <div class="settings-inline">
+      <input class="input input-mono" id="s-secret" name="client_secret" type="password" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"{% if secret_set %} placeholder="Saved"{% endif %} aria-describedby="s-secret-help s-secret-error"{% if form.errors.client_secret %} aria-invalid="true"{% endif %}>
+      <button class="btn" type="button" data-reveal="s-secret" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-eye"/></svg><span data-reveal-word>Show</span><span class="visually-hidden"> client secret</span></button>
+    </div>
+    <p class="field-error" id="s-secret-error">{% if form.errors.client_secret %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ form.errors.client_secret }}{% endif %}</p>
+  </div>
+  {% comment %}UI-R-014: shown, and sent, only for Microsoft Entra.{% endcomment %}
+  <div class="field" data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>
+    <label class="label" for="s-tenant">Directory (tenant) ID</label>
+    <p class="help" id="s-tenant-help">Also on the Overview page. Sync accepts sign-ins from this tenant only.</p>
+    <input class="input input-mono" id="s-tenant" name="tenant_id" type="text" spellcheck="false" autocomplete="off" value="{{ tenant_id }}" aria-describedby="s-tenant-help s-tenant-error"{% if form.errors.tenant_id %} aria-invalid="true"{% endif %}{% if kind != entra %} disabled{% endif %}>
+    <p class="field-error" id="s-tenant-error">{% if form.errors.tenant_id %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ form.errors.tenant_id }}{% endif %}</p>
+  </div>
+  <div class="notice notice-warning settings-warning">
+    <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>
+    <div class="notice-body"><p class="notice-title">A new provider, client ID or tenant signs everyone out</p><p>Every administrator, you included, signs in again with the new app. A new client secret alone keeps everyone signed in. If the new app doesn't work, someone with access to the Sync server can run <code>parishkit-sync recover setup-token</code>.</p></div>
+  </div>
+  {% include "sync/settings_save.html" with id="provider" label="Save sign-in provider" %}
+</form>
+{% endwith %}

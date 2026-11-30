@@ -1,0 +1,808 @@
+"""The Settings page: sign-in provider, administrators and time zone.
+
+Core spec "Settings"; Sync UI spec, "The in-place helper", "Configuration
+form" and "Collection table". Rules cited: UI-R-002 (navigation), UI-R-004
+(out-of-date forms), UI-R-010 (in place), UI-R-013 (unavailable with a
+reason), UI-R-014/015/017 (fields, errors, secrets), UI-R-022 (status
+notices) and UI-R-032 (row actions).
+"""
+
+import re
+from contextlib import contextmanager
+from types import SimpleNamespace
+from urllib.parse import unquote
+
+import pytest
+from django.test import Client
+
+from parishkit.sync import secrets
+from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
+from parishkit.sync.audit.models import AuditRecord
+from parishkit.sync.core import settings_page
+from parishkit.sync.core.models import CoreSettings
+
+from .oidc import CLIENT_ID, TENANT
+
+pytestmark = pytest.mark.django_db
+
+SECRET = "client-secret-value"
+ME = "admin@example.org"
+# What the in-place helper sends with a section's form (sync.js).
+INPLACE = {"X-ParishKit-Inplace": "1"}
+VERSIONS = {
+    "/settings/provider/": settings_page.provider_version,
+    "/settings/timezone/": settings_page.timezone_version,
+}
+
+
+@pytest.fixture
+def configured(signed_in):
+    """A signed-in administrator on a finished setup with a Google client."""
+    IdentityProvider.configure("google", CLIENT_ID)
+    secrets.put(IdentityProvider.CLIENT_SECRET, SECRET)
+    CoreSettings.load().finish_setup()
+    return signed_in
+
+
+def version_for(url: str) -> str:
+    """The current version of the section ``url`` saves."""
+    return VERSIONS.get(url, settings_page.admins_version)()
+
+
+def post(client, url, data=None, *, region=None, version=None):
+    """Post a section's form as the page would, with its current version.
+
+    With ``region``, as the in-place helper does (the marker and the
+    region); without, as a browser posting the form itself.
+    """
+    data = {"version": version_for(url) if version is None else version, **(data or {})}
+    headers = {**INPLACE, "X-ParishKit-Region": region} if region else {}
+    return client.post(url, data, headers=headers)
+
+
+def status_words(response) -> str:
+    """The words the helper puts on the control's status line."""
+    return unquote(response["X-ParishKit-Status"])
+
+
+def last(action):
+    """The newest audit record for ``action``."""
+    return AuditRecord.objects.filter(action=action).first()
+
+
+# ---- The page --------------------------------------------------------------
+
+
+def test_page_shows_settings_never_the_secret(configured):
+    """The page shows each setting; the secret only as saved (UI-R-017)."""
+    page = configured.get("/settings/").content.decode()
+    assert CLIENT_ID in page and "A client secret is saved" in page
+    assert SECRET not in page
+    assert re.search(r'id="s-secret"[^>]*type="password"', page)
+    assert 'data-1p-ignore data-lpignore="true" data-bwignore' in page
+    assert f"{ME}<span" in page and '<span class="cell-sub">You</span>' in page
+    assert '<option value="UTC" selected>' in page
+
+
+def test_settings_is_current_in_the_administration_group(configured):
+    """UI-R-002: Settings sits under Administration, marked current, and
+    the page heading matches the menu label."""
+    page = configured.get("/settings/").content.decode()
+    group = page.split('<h2 class="nav-heading">Administration</h2>')[1]
+    group = group.split("</ul>")[0]
+    assert re.search(r'href="/settings/" aria-current="page"', group)
+    assert "<h1>Settings</h1>" in page
+
+
+def test_page_needs_sign_in(client):
+    """Signed out, the page and its forms send the browser to sign in."""
+    assert client.get("/settings/")["Location"].startswith("/sign-in/")
+    response = client.post("/settings/timezone/", {"timezone": "UTC"})
+    assert response["Location"].startswith("/sign-in/")
+
+
+def test_every_section_saves_in_place_with_its_version(configured):
+    """UI-R-010, UI-R-004: each form is an in-place form naming its region,
+    carrying the CSRF token and the section's version."""
+    page = configured.get("/settings/").content.decode()
+    for action, region, version in (
+        ("/settings/provider/", "provider-region", settings_page.provider_version()),
+        ("/settings/timezone/", "timezone-region", settings_page.timezone_version()),
+        ("/settings/administrators/add/", "admins-region", None),
+    ):
+        form = page.split(f'action="{action}"')[1].split("</form>")[0]
+        assert f'data-inplace data-inplace-region="{region}"' in form
+        assert 'name="csrfmiddlewaretoken"' in form
+        expected = version or settings_page.admins_version()
+        assert f'name="version" value="{expected}"' in form
+        assert f'<div id="{region}">' in page
+
+
+def test_save_is_unavailable_until_something_changes(configured):
+    """Sync UI spec "Configuration form": Save is unavailable with "No
+    changes to save" (UI-R-013), and Add until an address is typed."""
+    page = configured.get("/settings/").content.decode()
+    for button in ("provider-save", "timezone-save"):
+        tag = re.search(rf'<button[^>]*id="{button}"[^>]*>', page).group(0)
+        assert 'aria-disabled="true"' in tag
+        assert 'data-unavailable="prerequisite"' in tag
+        assert 'data-reason-prerequisite="No changes to save."' in tag
+    add = re.search(r'<button[^>]*id="add-admin"[^>]*>', page).group(0)
+    assert 'data-unavailable="prerequisite"' in add
+    assert "Enter an email address to add." in page
+
+
+def test_the_settings_not_built_yet_say_so(configured):
+    """UI-R-022: the core settings that later issues own are named in a
+    status notice, not offered as controls that cannot work.
+
+    Each owning issue adds its section and removes its line here (and the
+    whole notice goes when the list is empty): the parish name and logo
+    #2437, the ParishSoft connection #2219 (with #2213's credential slot),
+    notifications and mail #2468 (with #2213), updates #2226, how long logs
+    are kept #2215, and concurrent module runs #2214."""
+    page = configured.get("/settings/").content.decode()
+    notice = page.split("data-not-yet>")[1].split("</div>\n  </section>")[0]
+    assert 'class="notice notice-info"' in page
+    assert "Not available in this version" in notice
+    for item in (
+        "The parish name and logo",  # 2437
+        "The ParishSoft connection",  # 2219 (+ 2213)
+        "Notifications and mail",  # 2468 (+ 2213)
+        "Updates",  # 2226
+        "How long logs are kept",  # 2215
+        "How many module runs can happen at once",  # 2214
+    ):
+        assert item in notice
+    assert "#i-info" in notice
+
+
+# ---- Saving in place (UI-R-010) --------------------------------------------
+
+
+def test_change_timezone_in_place(configured):
+    """The helper gets only the section's HTML and the status words; the
+    change is audited with the administrator as actor."""
+    response = post(
+        configured,
+        "/settings/timezone/",
+        {"timezone": "America/Denver"},
+        region="timezone-region",
+    )
+    body = response.content.decode()
+    assert response.status_code == 200
+    assert response["X-ParishKit-Region"] == "timezone-region"
+    assert "<html" not in body and 'id="s-tz"' in body
+    assert '<option value="America/Denver" selected>' in body
+    assert status_words(response) == "Saved. Schedules run in Mountain (Denver) time."
+    assert CoreSettings.load().timezone == "America/Denver"
+    record = last("settings.set")
+    assert (record.actor, record.details) == (ME, {"timezone": "America/Denver"})
+    # The new region carries the new version, so the next save is current.
+    assert settings_page.timezone_version() in body
+
+
+def test_change_timezone_without_the_helper_returns_to_the_page(configured):
+    """A browser posting the form itself is sent back to the page."""
+    response = post(configured, "/settings/timezone/", {"timezone": "America/Denver"})
+    assert (response.status_code, response["Location"]) == (303, "/settings/")
+    assert CoreSettings.load().timezone == "America/Denver"
+
+
+def test_invalid_timezone_is_refused_at_the_field(configured):
+    """UI-R-015: the field is marked, the summary links to it, and nothing
+    is saved."""
+    response = post(
+        configured,
+        "/settings/timezone/",
+        {"timezone": "Nowhere"},
+        region="timezone-region",
+    )
+    body = response.content.decode()
+    assert response.status_code == 400
+    assert response["X-ParishKit-Region"] == "timezone-region"
+    assert status_words(response) == settings_page.REFUSED
+    assert re.search(r'id="s-tz"[^>]*aria-invalid="true"', body)
+    assert '<a href="#s-tz" data-error-for="s-tz">Choose the parish' in body
+    assert 'id="s-tz-error"><svg' in body
+    # A refused form shows what was submitted, so Save stays available.
+    assert "data-refused" in body
+    assert 'data-unavailable="prerequisite"' not in body
+    assert CoreSettings.load().timezone == ""  # none saved
+
+
+# ---- Out of date (UI-R-004) ------------------------------------------------
+
+
+def test_a_stale_timezone_save_is_refused_and_keeps_the_edit(configured):
+    """Someone else saved first: nothing is saved, the edit stays, and Save
+    waits for a reload."""
+    old = settings_page.timezone_version()
+    other = Client()
+    other.cookies = configured.cookies
+    post(other, "/settings/timezone/", {"timezone": "America/Chicago"})
+    response = post(
+        configured,
+        "/settings/timezone/",
+        {"timezone": "America/Denver"},
+        region="timezone-region",
+        version=old,
+    )
+    body = response.content.decode()
+    assert response.status_code == 409
+    assert status_words(response) == settings_page.OUT_OF_DATE
+    assert "This page is out of date" in body
+    assert '<option value="America/Denver" selected>' in body
+    assert "See the current settings (opens a new tab)" in body
+    assert 'data-reason-prerequisite="Reload the page to save again."' in body
+    assert "data-stale" in body
+    assert CoreSettings.load().timezone == "America/Chicago"
+
+
+@pytest.mark.parametrize(
+    "url, region, refused, corrected",
+    [
+        (
+            "/settings/timezone/",
+            "timezone-region",
+            {"timezone": "Nowhere"},
+            {"timezone": "America/Denver"},
+        ),
+        (
+            "/settings/provider/",
+            "provider-region",
+            {"kind": "google", "client_id": ""},
+            {"kind": "google", "client_id": CLIENT_ID},
+        ),
+    ],
+)
+def test_a_refused_form_keeps_the_version_it_was_checked_against(
+    configured, monkeypatch, url, region, refused, corrected
+):
+    """UI-R-004: a save lands between a refusal's check and its answer;
+    the refused form still carries the checked version, so correcting the
+    error is refused as out of date instead of overwriting that save."""
+    checked = version_for(url)
+    real = settings_page.answer
+
+    def racing_answer(*args, **kwargs):
+        """Another administrator saves just after the check."""
+        settings = CoreSettings.load()
+        settings.timezone = "America/Chicago"
+        settings.save()
+        IdentityProvider.configure("google", CLIENT_ID)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(settings_page, "answer", racing_answer)
+    response = post(configured, url, refused, region=region)
+    monkeypatch.undo()
+    assert response.status_code == 400
+    shown = re.search(r'name="version" value="([^"]*)"', response.content.decode())
+    assert shown.group(1) == checked != version_for(url)
+    retry = post(configured, url, corrected, region=region, version=shown.group(1))
+    assert retry.status_code == 409
+    assert CoreSettings.load().timezone == "America/Chicago"
+
+
+def test_a_save_without_a_version_is_out_of_date(configured):
+    """The server always checks: a form without its version saves nothing."""
+    response = configured.post("/settings/timezone/", {"timezone": "America/Denver"})
+    assert response.status_code == 409
+    assert CoreSettings.load().timezone == ""  # none saved
+
+
+def test_a_stale_provider_save_is_refused(configured):
+    """A new secret saved meanwhile makes the provider section out of date,
+    and the typed values (never the secret) stay."""
+    old = settings_page.provider_version()
+    secrets.put(IdentityProvider.CLIENT_SECRET, "rotated-meanwhile")
+    IdentityProvider.configure("google", CLIENT_ID)
+    response = post(
+        configured,
+        "/settings/provider/",
+        {"kind": "google", "client_id": "typed-client", "client_secret": "typed"},
+        region="provider-region",
+        version=old,
+    )
+    body = response.content.decode()
+    assert response.status_code == 409
+    assert 'value="typed-client"' in body and 'typed"' not in body
+    assert IdentityProvider.current().client_id == CLIENT_ID
+    assert secrets.get(IdentityProvider.CLIENT_SECRET) == "rotated-meanwhile"
+
+
+def test_a_stale_administrator_action_shows_the_current_list(configured):
+    """The list changed meanwhile: nothing is done, the current list is
+    shown with its version, and the typed address stays to try again."""
+    old = settings_page.admins_version()
+    AllowlistEntry.objects.create(address="added@example.org")
+    response = post(
+        configured,
+        "/settings/administrators/add/",
+        {"address": "typed@example.org"},
+        region="admins-region",
+        version=old,
+    )
+    body = response.content.decode()
+    assert response.status_code == 409
+    assert "This page is out of date" in body
+    assert "The list below is current now" in body
+    assert "added@example.org" in body
+    assert 'value="typed@example.org"' in body
+    assert settings_page.admins_version() in body
+    assert not AllowlistEntry.objects.filter(address="typed@example.org").exists()
+
+
+def test_a_first_sign_in_does_not_make_the_list_stale(configured):
+    """Binding an account is not a change to the list."""
+    entry = AllowlistEntry.objects.create(address="other@example.org")
+    before = settings_page.admins_version()
+    entry.issuer, entry.subject = "issuer", "subject"
+    entry.save()
+    assert settings_page.admins_version() == before
+
+
+def test_a_new_secret_alone_changes_the_provider_version(configured):
+    """The provider's version follows every save, a new secret included."""
+    before = settings_page.provider_version()
+    post(
+        configured,
+        "/settings/provider/",
+        {"kind": "google", "client_id": CLIENT_ID, "client_secret": "rotated"},
+    )
+    assert settings_page.provider_version() != before
+
+
+# ---- Administrators (UI-R-030 to UI-R-032) ---------------------------------
+
+
+def test_administrators_are_a_table_with_named_row_actions(configured):
+    """A table in its scrolling region; each row's actions are icon buttons
+    named for the row, each opening its own confirm dialog."""
+    other = AllowlistEntry.objects.create(address="other@example.org")
+    page = configured.get("/settings/").content.decode()
+    me = AllowlistEntry.objects.get(address=ME)
+    assert re.search(r'class="table-wrap"[^>]*role="region"[^>]*tabindex="0"', page)
+    assert '<th scope="row" class="settings-address">other@example.org' in page
+    for entry in (me, other):
+        assert f'aria-label="Remove {entry.address}"' in page
+        assert f'data-confirm="remove-dialog-{entry.pk}"' in page
+        dialog = page.split(f'id="remove-dialog-{entry.pk}"')[1].split("</dialog>")[0]
+        assert f"Remove {entry.address}?" in dialog
+        assert 'data-inplace data-inplace-region="admins-region"' in dialog
+        assert "data-dialog-cancel>Cancel</button>" in dialog
+        assert 'class="btn btn-danger"' in dialog
+    # Your own row says what removing it does to you.
+    mine = page.split(f'id="remove-dialog-{me.pk}"')[1].split("</dialog>")[0]
+    assert "you are signed out at once" in mine
+    # Unlink account is offered on the linked address only.
+    assert f'aria-label="Unlink account of {ME}"' in page
+    assert "Unlink account of other@example.org" not in page
+    unlink = page.split(f'id="unlink-dialog-{me.pk}"')[1].split("</dialog>")[0]
+    assert "Unlink account</button>" in unlink
+    assert "Links at next sign-in" in page and ">Linked</span>" in page
+
+
+def test_remove_on_the_last_administrator_is_unavailable_with_its_reason(configured):
+    """UI-R-013: the last Remove stays in place, unavailable, its reason on
+    the line it names as its description."""
+    entry = AllowlistEntry.objects.get()
+    page = configured.get("/settings/").content.decode()
+    button = re.search(rf'<button[^>]*id="remove-{entry.pk}"[^>]*>', page).group(0)
+    assert 'aria-disabled="true"' in button
+    assert 'data-unavailable="prerequisite"' in button
+    assert 'aria-describedby="admins-line"' in button
+    reason = "The last administrator can't be removed: add another administrator first."
+    assert f'<p class="status-line" id="admins-line">{reason}</p>' in page
+
+
+def test_add_and_remove_an_administrator_in_place(configured):
+    """Addresses are added normalized and removed, each audited, each
+    answered with the administrators' region."""
+    response = post(
+        configured,
+        "/settings/administrators/add/",
+        {"address": "New@Example.org"},
+        region="admins-region",
+    )
+    assert response.status_code == 200
+    assert response["X-ParishKit-Region"] == "admins-region"
+    assert status_words(response) == "Added. They can sign in now."
+    assert "new@example.org" in response.content.decode()
+    entry = AllowlistEntry.objects.get(address="new@example.org")
+    assert (last("allowlist.add").actor, last("allowlist.add").target) == (
+        ME,
+        "new@example.org",
+    )
+    response = post(
+        configured,
+        f"/settings/administrators/{entry.pk}/remove/",
+        region="admins-region",
+    )
+    assert status_words(response) == "Removed. That address can no longer sign in."
+    assert "new@example.org" not in response.content.decode()
+    assert not AllowlistEntry.objects.filter(address="new@example.org").exists()
+    assert last("allowlist.remove").target == "new@example.org"
+
+
+@pytest.mark.parametrize(
+    "address, message", [("nope", "full email address"), (ME, "already on the list")]
+)
+def test_add_is_refused_at_the_field(configured, address, message):
+    """Bad and duplicate addresses are marked at the field and summarized."""
+    response = post(
+        configured,
+        "/settings/administrators/add/",
+        {"address": address},
+        region="admins-region",
+    )
+    body = response.content.decode()
+    assert response.status_code == 400
+    assert message in body
+    assert re.search(r'id="s-admin-address"[^>]*aria-invalid="true"', body)
+    assert 'data-error-for="s-admin-address"' in body
+    assert f'value="{address}"' in body
+    assert AllowlistEntry.objects.count() == 1
+
+
+def test_last_administrator_cannot_be_removed(configured):
+    """Removing the only entry would lock everyone out: the server refuses
+    it too, whatever the page showed."""
+    entry = AllowlistEntry.objects.get()
+    response = post(
+        configured,
+        f"/settings/administrators/{entry.pk}/remove/",
+        region="admins-region",
+    )
+    assert response.status_code == 400
+    assert status_words(response) == settings_page.NOTHING_DONE
+    body = response.content.decode()
+    assert "Nothing was changed" in body and "Add another administrator" in body
+    assert AllowlistEntry.objects.exists()
+
+
+def test_removing_yourself_signs_you_out(configured):
+    """Your own entry can go while another remains; your session ends, and
+    the answer says so."""
+    AllowlistEntry.objects.create(address="other@example.org")
+    me = AllowlistEntry.objects.get(address=ME)
+    response = post(
+        configured,
+        f"/settings/administrators/{me.pk}/remove/",
+        region="admins-region",
+    )
+    assert "You are signed out now" in status_words(response)
+    assert "You are signed out" in response.content.decode()
+    assert configured.get("/settings/")["Location"].startswith("/sign-in/")
+
+
+def test_unlink_an_account(configured, django_user_model):
+    """Unlinking a binding ends that administrator's sessions."""
+    other_user = django_user_model.objects.create(username="sync-other")
+    other = AllowlistEntry.objects.create(
+        address="other@example.org", issuer="i", subject="s", user=other_user
+    )
+    response = post(
+        configured,
+        f"/settings/administrators/{other.pk}/reset/",
+        region="admins-region",
+    )
+    assert status_words(response).startswith("Unlinked.")
+    other.refresh_from_db()
+    assert not other.bound
+    assert not django_user_model.objects.filter(username="sync-other").exists()
+    assert last("allowlist.reset_binding").target == "other@example.org"
+
+
+@pytest.mark.parametrize("action", ["remove", "reset"])
+def test_row_actions_keep_the_address_typed_in_add(configured, action):
+    """Remove and Unlink account swap the whole section, Add's field too:
+    the address typed there and sent along is shown again, saved or out of
+    date, and is not added."""
+    other = AllowlistEntry.objects.create(
+        address="other@example.org", issuer="i", subject="s"
+    )
+    page = configured.get("/settings/").content.decode()
+    dialog = page.split(f'id="{action.replace("reset", "unlink")}-dialog-{other.pk}"')
+    form = dialog[1].split("</form>")[0]
+    assert '<input type="hidden" name="address" value="" data-draft>' in form
+    url = f"/settings/administrators/{other.pk}/{action}/"
+    draft = {"address": "typed@example.org"}
+    response = post(configured, url, draft, region="admins-region")
+    assert response.status_code == 200
+    assert 'id="s-admin-address"' in (body := response.content.decode())
+    assert re.search(r'id="s-admin-address"[^>]*value="typed@example.org"', body)
+    stale = post(configured, url, draft, region="admins-region", version="old")
+    assert stale.status_code == 409
+    assert re.search(
+        r'id="s-admin-address"[^>]*value="typed@example.org"', stale.content.decode()
+    )
+    assert not AllowlistEntry.objects.filter(address="typed@example.org").exists()
+
+
+def test_unknown_entry_is_explained(configured):
+    """An entry removed meanwhile gets a message, not a 500."""
+    response = post(configured, "/settings/administrators/999/reset/")
+    assert response.status_code == 400
+    assert "no longer on the list" in response.content.decode()
+
+
+# ---- The sign-in provider --------------------------------------------------
+
+
+def test_the_page_warns_before_a_provider_change(configured):
+    """The warning is there before anyone saves."""
+    page = configured.get("/settings/").content.decode()
+    assert "A new provider, client ID or tenant signs everyone out" in page
+    assert "A new client secret alone keeps everyone signed in" in page
+    assert f'data-saved-kind="google" data-saved-client="{CLIENT_ID}"' in page
+
+
+def test_new_secret_keeps_everyone_signed_in(configured):
+    """Rotating only the secret keeps bindings and sessions."""
+    response = post(
+        configured,
+        "/settings/provider/",
+        {"kind": "google", "client_id": CLIENT_ID, "client_secret": "rotated"},
+        region="provider-region",
+    )
+    assert response.status_code == 200
+    assert status_words(response) == "Saved. Everyone stays signed in."
+    assert "rotated" not in response.content.decode()
+    assert secrets.get(IdentityProvider.CLIENT_SECRET) == "rotated"
+    assert configured.get("/settings/").status_code == 200
+    details = last("identity_provider.set").details
+    assert details["client_secret_changed"] is True
+    assert "rotated" not in repr(details)
+
+
+def test_new_client_signs_everyone_out(configured):
+    """Another provider or client resets bindings, including your own."""
+    response = post(
+        configured,
+        "/settings/provider/",
+        {
+            "kind": "entra",
+            "client_id": "entra-client",
+            "tenant_id": TENANT,
+            "client_secret": "entra-secret",
+        },
+        region="provider-region",
+    )
+    assert response.status_code == 200
+    words = status_words(response)
+    assert "signs in again with the new provider" in words
+    assert "You are signed out now" in words
+    assert "entra-secret" not in response.content.decode()
+    assert IdentityProvider.current().tenant_id == TENANT
+    assert not AllowlistEntry.objects.get().bound
+    assert configured.get("/settings/")["Location"].startswith("/sign-in/")
+
+
+def test_new_client_without_its_secret_is_refused(configured):
+    """The old secret cannot be kept for a different client."""
+    response = post(
+        configured,
+        "/settings/provider/",
+        {"kind": "google", "client_id": "another"},
+        region="provider-region",
+    )
+    body = response.content.decode()
+    assert response.status_code == 400
+    assert "client secret for this provider" in body
+    assert re.search(r'id="s-secret"[^>]*aria-invalid="true"', body)
+    assert IdentityProvider.current().client_id == CLIENT_ID
+
+
+def test_refused_provider_keeps_what_was_typed(configured):
+    """UI-R-015, UI-R-017: the refused section shows the typed values and
+    marks each refused field; never the secret."""
+    response = post(
+        configured,
+        "/settings/provider/",
+        {
+            "kind": "entra",
+            "client_id": "entra-client",
+            "tenant_id": "not-a-guid",
+            "client_secret": "typed-secret",
+        },
+        region="provider-region",
+    )
+    body = response.content.decode()
+    assert response.status_code == 400
+    assert 'value="entra-client"' in body and 'value="not-a-guid"' in body
+    assert re.search(r'id="s-kind-entra"[^>]*checked', body)
+    assert re.search(r'id="s-tenant"[^>]*aria-invalid="true"', body)
+    assert 'data-error-for="s-tenant"' in body
+    assert "typed-secret" not in body
+
+
+def test_the_tenant_shows_only_for_microsoft(configured):
+    """UI-R-014: the tenant field is hidden and disabled (not sent) for
+    Google."""
+    page = configured.get("/settings/").content.decode()
+    assert re.search(r'id="s-tenant"[^>]*disabled', page)
+    assert '<div class="field" data-provider="entra" hidden>' in page
+
+
+def test_provider_check_runs_in_the_save_transaction(configured, monkeypatch):
+    """The saved-provider check runs inside the transaction that saves.
+
+    Sync's SQLite transactions take the write lock when they begin, so no
+    other change can land between the check and the save. The test client
+    already wraps the test in a transaction, so the check must be nested
+    one level deeper than the view itself.
+    """
+    from django.db import connection
+
+    from parishkit.sync.accounts import changes
+
+    depths = []
+    real = IdentityProvider.current.__func__
+
+    def recording(cls):
+        depths.append(len(connection.savepoint_ids))
+        return real(cls)
+
+    monkeypatch.setattr(IdentityProvider, "current", classmethod(recording))
+    changes.set_provider(
+        {"kind": "google", "client_id": CLIENT_ID, "client_secret": ""}, actor=ME
+    )
+    assert depths and depths[0] >= 1
+
+
+def test_the_wizard_and_settings_share_the_change_functions(monkeypatch):
+    """One validation and audit rule for both pages."""
+    from parishkit.sync.accounts import changes
+    from parishkit.sync.core import changes as core_changes
+    from parishkit.sync.setup import views as wizard
+
+    assert wizard.changes is changes and wizard.core_changes is core_changes
+    # UI-R-004: the wizard's step revisions and Settings' section versions
+    # are built from the same saved values, by the same fingerprint.
+    assert wizard.SAVED["provider"] is changes.saved_provider
+    assert wizard.SAVED["administrator"] is changes.saved_allowlist
+    assert wizard.SAVED["timezone"] is core_changes.saved_timezone
+    assert settings_page.timezone_version() == wizard.revision(
+        "timezone", wizard.STEPS["setup"]
+    )
+    calls = []
+    monkeypatch.setattr(
+        changes, "set_provider", lambda data, actor: calls.append(actor) or {}
+    )
+
+    class Request:
+        POST = {}
+
+    assert wizard.save_provider(Request(), None) == {}
+    assert calls == [wizard.ACTOR]
+
+
+@pytest.mark.parametrize("ending", ["remove", "unlink"])
+@pytest.mark.parametrize(
+    "url, data",
+    [
+        ("/settings/timezone/", {"timezone": "America/Denver"}),
+        ("/settings/administrators/add/", {"address": "new@example.org"}),
+    ],
+)
+def test_an_administrator_removed_while_waiting_changes_nothing(
+    configured, monkeypatch, ending, url, data
+):
+    """The actor is re-checked under the write lock: removed or unlinked
+    after being let in (which changes neither the provider's nor the time
+    zone's version), the save is refused as signed out."""
+    AllowlistEntry.objects.create(address="other@example.org")
+    version = version_for(url)
+    real = settings_page.transaction.atomic
+
+    @contextmanager
+    def racing():
+        """Another administrator removes or unlinks this one first."""
+        mine = AllowlistEntry.objects.get(address=ME)
+        mine.reset_binding() if ending == "unlink" else mine.delete()
+        with real():
+            yield
+
+    # Only the page's own transaction: Django's is used everywhere else.
+    monkeypatch.setattr(settings_page, "transaction", SimpleNamespace(atomic=racing))
+    response = post(configured, url, data, region="admins-region", version=version)
+    assert response.status_code == 401
+    assert response.json()["error"] == "signed_out"
+    assert CoreSettings.load().timezone == ""
+    assert not AllowlistEntry.objects.filter(address="new@example.org").exists()
+    assert not AuditRecord.objects.filter(
+        action__in=["settings.set", "allowlist.add"]
+    ).exists()
+
+
+def test_a_browser_post_from_a_removed_administrator_goes_to_sign_in(
+    configured, monkeypatch
+):
+    """Without the helper, the refusal is the way to sign in."""
+    AllowlistEntry.objects.create(address="other@example.org")
+    real = settings_page.transaction.atomic
+
+    @contextmanager
+    def racing():
+        """This administrator is unlinked first."""
+        AllowlistEntry.objects.get(address=ME).reset_binding()
+        with real():
+            yield
+
+    version = version_for("/settings/timezone/")
+    # Only the page's own transaction: Django's is used everywhere else.
+    monkeypatch.setattr(settings_page, "transaction", SimpleNamespace(atomic=racing))
+    response = post(
+        configured, "/settings/timezone/", {"timezone": "UTC"}, version=version
+    )
+    assert response.status_code == 302
+    assert response["Location"].startswith("/sign-in/")
+    assert CoreSettings.load().timezone == ""
+
+
+# ---- Maintenance, CSRF and addresses --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url, data",
+    [
+        ("/settings/timezone/", {"timezone": "America/Denver"}),
+        (
+            "/settings/provider/",
+            {"kind": "google", "client_id": "x", "client_secret": "y"},
+        ),
+        ("/settings/administrators/add/", {"address": "new@example.org"}),
+    ],
+)
+def test_changes_are_refused_during_maintenance(
+    configured, settings, tmp_path, url, data
+):
+    """Settings saves are configuration: the barrier refuses them, with the
+    page or, for the helper, JSON in the barrier's words."""
+    settings.SYNC_MAINTENANCE_FILE = tmp_path / "maintenance"
+    settings.SYNC_MAINTENANCE_FILE.write_text("Updating to 1.4.0\n")
+    assert post(configured, url, data).status_code == 503
+    response = post(configured, url, data, region="admins-region")
+    assert response.status_code == 503
+    assert response.json()["error"] == "maintenance"
+    assert CoreSettings.load().timezone == ""  # none saved
+    assert IdentityProvider.current().client_id == CLIENT_ID
+    assert AllowlistEntry.objects.count() == 1
+
+
+def test_the_page_during_maintenance_marks_every_change_unavailable(
+    configured, settings, tmp_path
+):
+    """The page still opens, and carries the reason sync.js puts on every
+    Settings control (UI-R-013)."""
+    settings.SYNC_MAINTENANCE_FILE = tmp_path / "maintenance"
+    settings.SYNC_MAINTENANCE_FILE.write_text("Updating to 1.4.0\n")
+    response = configured.get("/settings/")
+    assert response.status_code == 200
+    assert (
+        'data-maintenance="Changes are paused while Sync installs an update '
+        '(Updating to 1.4.0)."' in response.content.decode()
+    )
+
+
+def test_changes_need_a_csrf_token(configured):
+    """Every Settings form is CSRF-protected."""
+    checked = Client(enforce_csrf_checks=True)
+    checked.cookies = configured.cookies
+    response = post(checked, "/settings/timezone/", {"timezone": "America/Denver"})
+    assert response.status_code == 403
+    assert CoreSettings.load().timezone == ""  # none saved
+
+
+def test_get_of_a_section_returns_to_the_page(configured):
+    """A GET of a section's address changes nothing and shows the page."""
+    entry = AllowlistEntry.objects.get()
+    for url in (
+        f"/settings/administrators/{entry.pk}/remove/",
+        "/settings/timezone/",
+        "/settings/provider/",
+    ):
+        response = configured.get(url)
+        assert (response.status_code, response["Location"]) == (303, "/settings/")
+    assert AllowlistEntry.objects.exists()

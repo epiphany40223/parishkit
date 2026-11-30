@@ -1,0 +1,65 @@
+{% extends "sync/base.html" %}
+{% load static %}
+{% comment %}
+The Settings page (core spec "Settings"; Sync UI spec, Administration).
+Each section is a region the in-place helper swaps (UI-R-010): its form
+saves without leaving the page, and the server answers with the section's
+own template (core/settings_page.py, REGIONS). components/settings.js adds
+what the page needs beyond sync.js: Save unavailable until something
+changes, the provider's own fields (UI-R-014), Show/Hide and Copy, the
+confirm dialogs and the browser's prompt before leaving with changes.
+No inline script or style (UI-S-001).
+{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'sync/components/settings.css' %}">
+<script src="{% static 'sync/components/settings.js' %}" defer></script>{% endblock %}
+{% block data_line %}<p class="data-line">How administrators sign in, who they are, and the parish time zone. Every module shares these.</p>{% endblock %}
+{% block content %}
+<div class="settings">
+  <section class="settings-section" aria-labelledby="provider-h">
+    <h2 id="provider-h">Sign-in provider</h2>
+    <p class="help settings-intro">Administrators sign in with the parish's own Google or Microsoft sign-in app (an "OAuth client"). Change it only when the parish moves to a new one.</p>
+    <div id="provider-region">{% include "sync/settings_provider.html" %}</div>
+  </section>
+
+  <section class="settings-section" aria-labelledby="admins-h">
+    <h2 id="admins-h">Administrators</h2>
+    <p class="help settings-intro">Only these email addresses can sign in to Sync. Each address is linked to the account that first signs in with it.</p>
+    <div id="admins-region">{% include "sync/settings_admins.html" %}</div>
+    {% comment %}Outside the region, so it is the same live region before
+    and after a swap: a confirm dialog's outcome is moved here once the
+    dialog has closed (settings.js).{% endcomment %}
+    <p class="status-line" id="admins-result" role="status"></p>
+  </section>
+
+  <section class="settings-section" aria-labelledby="timezone-h">
+    <h2 id="timezone-h">Parish time zone</h2>
+    <div id="timezone-region">{% include "sync/settings_timezone.html" %}</div>
+  </section>
+
+  <section class="settings-section" aria-labelledby="more-h">
+    <h2 id="more-h">More settings</h2>
+    {% comment %}The rest of the core spec's Settings belongs to later issues:
+    the parish name and logo (#2437), the ParishSoft connection (#2219, with
+    #2213's credential slots), notifications and mail (#2468, with #2213's
+    secret slots), updates
+    (#2226), log retention (#2215) and concurrent runs (#2214). Until each
+    adds its section, the page says so (UI-R-022) instead of offering
+    controls that cannot work.{% endcomment %}
+    <div class="notice notice-info" data-not-yet>
+      <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-info"/></svg>
+      <div class="notice-body">
+        <p class="notice-title">Not available in this version</p>
+        <p>These settings arrive with later parts of Sync. Nothing is needed here now.</p>
+        <ul class="settings-later">
+          <li>The parish name and logo</li>
+          <li>The ParishSoft connection</li>
+          <li>Notifications and mail</li>
+          <li>Updates</li>
+          <li>How long logs are kept</li>
+          <li>How many module runs can happen at once</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

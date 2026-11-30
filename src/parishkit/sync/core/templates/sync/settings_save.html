@@ -1,0 +1,11 @@
+{% comment %}
+A section's Save button and its reserved status line (UI-R-010). Save is
+unavailable with "No changes to save" until something changes (Sync UI
+spec, "Configuration form"; settings.js lifts and restores the reason);
+a refused form showing what was submitted has changes already. An
+out-of-date form keeps Save unavailable until the page is reloaded
+(UI-R-004).
+{% endcomment %}<div class="settings-actions">
+  <button class="btn btn-primary settings-save" id="{{ id }}-save" type="submit" aria-describedby="{{ id }}-status"{% if form.stale %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="Reload the page to save again."{% elif form.posted is None %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="No changes to save."{% else %} data-reason-prerequisite="No changes to save."{% endif %}>{{ label }}</button>
+  <p class="status-line" id="{{ id }}-status" role="status">{% if form.stale %}Reload the page to save again.{% elif form.posted is None %}No changes to save.{% endif %}</p>
+</div>

@@ -5,7 +5,7 @@ from django.urls import path
 from parishkit.sync.accounts import views as accounts
 from parishkit.sync.setup import views as setup
 
-from . import views
+from . import settings_page, views
 
 app_name = "sync"
 
@@ -27,6 +27,24 @@ urlpatterns = [
     *(
         path(f"{name}/", views.placeholder(name, title), name=name)
         for name, title in views.PAGES
-        if name != "dashboard"
+        if name not in {"dashboard", "settings"}
+    ),
+    path("settings/", settings_page.settings_page, name="settings"),
+    path("settings/provider/", settings_page.provider, name="settings-provider"),
+    path("settings/timezone/", settings_page.timezone, name="settings-timezone"),
+    path(
+        "settings/administrators/add/",
+        settings_page.add_administrator,
+        name="settings-add",
+    ),
+    path(
+        "settings/administrators/<int:entry_id>/remove/",
+        settings_page.remove_administrator,
+        name="settings-remove",
+    ),
+    path(
+        "settings/administrators/<int:entry_id>/reset/",
+        settings_page.reset_administrator,
+        name="settings-reset",
     ),
 ]
