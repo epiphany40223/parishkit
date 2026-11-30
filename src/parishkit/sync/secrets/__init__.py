@@ -37,6 +37,7 @@ __all__ = [
     "escrow_keys",
     "fingerprint_of",
     "get",
+    "host_path",
     "is_set",
     "readable",
     "put",
@@ -112,35 +113,57 @@ def put(
     updates an existing record and raises ``LookupError`` if there is none,
     so a credential deleted meanwhile is never recreated. Refuses with
     ``NoMasterKey`` when the keyring holds no key: a secret is never stored
-    unencrypted.
+    unencrypted. The keyring is read inside the write transaction, which
+    holds the database's write lock (``IMMEDIATE``), so ``delete-key``
+    (which deletes a key under that lock) can never remove the key between
+    choosing it and the record being written, on either path.
     """
+    from django.db import transaction
+
     from .models import Credential
 
     check_name(name)
     unknown = set(metadata) - set(METADATA)
     if unknown:
         raise TypeError(f"put() got unknown metadata {sorted(unknown)}")
-    ring = current_keyring()
-    if ring is None:
-        raise NoMasterKey()
-    sealed = ring.encrypt(name, value.encode("utf-8"))
-    fields = {
-        "key_id": sealed.key_id,
-        "nonce": sealed.nonce,
-        "ciphertext": sealed.ciphertext,
-        "set_by": actor,
-        **metadata,
-    }
-    if replace_only:
-        # One UPDATE: nothing to recreate if the row is gone.
-        from django.utils import timezone
+    with transaction.atomic():
+        ring = current_keyring()
+        if ring is None:
+            raise NoMasterKey()
+        sealed = ring.encrypt(name, value.encode("utf-8"))
+        fields = {
+            "key_id": sealed.key_id,
+            "nonce": sealed.nonce,
+            "ciphertext": sealed.ciphertext,
+            "set_by": actor,
+            **metadata,
+        }
+        if replace_only:
+            # One UPDATE: nothing to recreate if the row is gone.
+            from django.utils import timezone
 
-        if not Credential.objects.filter(name=name).update(
-            **fields, set_at=timezone.now()
-        ):
-            raise LookupError(f"No stored credential is called {name!r}.")
-        return
-    Credential.objects.update_or_create(name=name, defaults=fields)
+            if not Credential.objects.filter(name=name).update(
+                **fields, set_at=timezone.now()
+            ):
+                raise LookupError(f"No stored credential is called {name!r}.")
+            return
+        Credential.objects.update_or_create(name=name, defaults=fields)
+
+
+def sealed_of(row) -> Sealed | None:
+    """The stored record's ``Sealed`` value, or ``None`` if it is malformed.
+
+    SQLite does not enforce column types, so an altered record can hold
+    text or a number where bytes belong; that reads as unavailable, never
+    as an error.
+    """
+    fields = (row.key_id, row.nonce, row.ciphertext)
+    if not (
+        isinstance(fields[0], str)
+        and all(isinstance(value, bytes | memoryview) for value in fields[1:])
+    ):
+        return None
+    return Sealed(row.key_id, bytes(row.nonce), bytes(row.ciphertext))
 
 
 def get(name: str) -> str | None:
@@ -161,13 +184,9 @@ def get(name: str) -> str | None:
         ring = current_keyring()
     except KeyringError:
         raise CredentialUnavailable() from None
-    fields = (row.key_id, row.nonce, row.ciphertext)
-    if ring is None or not (
-        isinstance(fields[0], str)
-        and all(isinstance(value, bytes | memoryview) for value in fields[1:])
-    ):
+    sealed = sealed_of(row)
+    if ring is None or sealed is None:
         raise CredentialUnavailable()
-    sealed = Sealed(row.key_id, bytes(row.nonce), bytes(row.ciphertext))
     try:
         return ring.decrypt(name, sealed).decode("utf-8")
     except UnicodeDecodeError:
@@ -232,11 +251,20 @@ def escrow_keys() -> list[EscrowKey]:
     ring = current_keyring()
     if ring is None:
         return []
-    host_dir = getattr(_settings(), "SYNC_KEYRING_HOST_DIR", None) or str(keyring_dir())
     return [
-        EscrowKey(key.id, f"{host_dir.rstrip('/')}/{key.id}.key", key.fingerprint)
+        EscrowKey(key.id, host_path(f"{key.id}.key"), key.fingerprint)
         for key in ring.keys.values()
     ]
+
+
+def host_path(filename: str) -> str:
+    """Where ``filename`` in the keyring is on the host (``keyring_host_dir``).
+
+    The commands shown to an administrator run on the host, which may see
+    the keyring at another path than this process does (a container).
+    """
+    host_dir = getattr(_settings(), "SYNC_KEYRING_HOST_DIR", None) or str(keyring_dir())
+    return f"{host_dir.rstrip('/')}/{filename}"
 
 
 def escrow_problem() -> str | None:

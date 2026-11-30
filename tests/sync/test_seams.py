@@ -62,7 +62,7 @@ def test_escrow_lists_the_keyring(sync_keyring):
 
 
 # The tests that may read the model directly: this file, and the store's own.
-MODEL_READERS = {"test_seams.py", "test_credentials.py"}
+MODEL_READERS = {"test_seams.py", "test_credentials.py", "test_rotation.py"}
 
 
 def test_only_the_store_imports_its_model():

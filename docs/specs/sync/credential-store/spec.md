@@ -49,24 +49,45 @@ Overview: [Sync spec](../spec.md).
   cannot be decrypted.
 - The setup wizard asks the administrator to escrow the key (for example in
   a password manager). A database backup is useless without it.
-- **Rotation** is a **host-side** command (for example
-  `parishkit-sync rotate-key`), like [recovery](../core/spec.md#host-side-recovery):
-  1. It writes a new key file into the keyring directory, next to the old
-     one, and restarts Sync.
-  2. Sync encrypts new writes with the newest key and re-encrypts every
-     existing record to it in the background. The Credentials page shows
-     the key IDs in use and the re-encryption progress.
-  3. Before re-encryption finishes, the command requires the administrator
-     to confirm the new key is escrowed.
-  4. The old key is then **retired, not deleted**: it stays in the keyring
+- **Rotation** is a **host-side** command, like
+  [recovery](../core/spec.md#host-side-recovery). The Sync container
+  mounts the keyring read-only, so the administrator runs these commands
+  on the host in a one-off container of the same image, as Sync's account,
+  that mounts the data volume and the keyring read-write; the deployment
+  documentation gives the exact command
+  ([#2225](https://github.com/epiphany40223/parishkit/issues/2225)):
+  1. `parishkit-sync rotate-key` writes a new key under a pending name that
+     Sync ignores, and prints its key ID, its fingerprint and the command
+     that shows it. Only once the administrator types the key ID,
+     confirming it is escrowed, is the key put in place; otherwise the
+     pending key is removed and nothing changes. A key is therefore never
+     used before it is escrowed. A key that would not be the newest (the
+     clock is behind, or someone else rotated meanwhile) is refused. The
+     command then says to restart Sync.
+  2. New writes use the newest key at once. At each start, Sync
+     re-encrypts every record still on an older key in the background, one
+     record per transaction; a record saved meanwhile keeps its new value,
+     and one it cannot read is left as it is and counted. The start and the
+     finish are audited with counts per key. The Credentials page shows the
+     key IDs in use and how many records each holds.
+  3. The old key is then **retired, not deleted**: it stays in the keyring
      for decryption only, because retained database backups and the
      updater's rollback snapshot may still hold records encrypted with it.
-     Key files are tiny. Deleting a retired key is a separate, explicit host
-     command that warns which backups would become unreadable. Escrow covers
-     every key in the keyring, not just the newest.
+     Key files are tiny. `parishkit-sync delete-key KEY_ID` deletes a
+     retired key: it refuses the newest key and any key a stored credential
+     still uses, warns which backups would become unreadable, and requires
+     the key ID to be typed. Escrow covers every key in the keyring, not
+     just the newest.
 
   The UI shows rotation status but cannot start or finish a rotation.
-  Every step is audited.
+  Every use of either command, refused ones included, is audited (actor
+  `host`) and sends a notification. Publishing or deleting a key happens
+  in one write transaction with its audit record, holding the database's
+  write lock, and every credential write chooses its key inside its own
+  transaction: no credential can be written with a key as it is deleted,
+  and if the database cannot be written, the keyring is not changed.
+  Before deleting a key, `delete-key` flushes the database to disk (a full
+  checkpoint), so a power cut cannot bring back records that need it.
 - Anyone with root on the host can read the key and the credentials. That is
   accepted; host access is treated as already compromised.
 
