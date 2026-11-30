@@ -331,6 +331,53 @@ def test_a_section_is_read_only_while_its_save_is_out(settings_page, app):
     expect(page.locator(f"#remove-{entry.pk}")).to_have_js_property("inert", False)
 
 
+# Two holds of one section through the shared helper (sync.js holdFields),
+# released in the order given, then the first one again: the address
+# field's read-only state after each step.
+OVERLAP = """first => {
+  const sync = window.ParishKitSync;
+  const field = document.getElementById("s-admin-address");
+  const holds = [sync.hold(field.form, null), sync.hold(field.form, null)];
+  const order = first === "first" ? [0, 1] : [1, 0];
+  const seen = [field.readOnly];
+  sync.release(holds[order[0]]);
+  seen.push(field.readOnly);
+  sync.release(holds[order[0]]);
+  seen.push(field.readOnly);
+  sync.release(holds[order[1]]);
+  seen.push(field.readOnly);
+  return seen;
+}"""
+
+
+@pytest.mark.parametrize("first", ["first", "second"])
+def test_overlapping_holds_release_only_together(settings_page, app, first):
+    """Requests out together may hold the same field: it stays held until
+    the last of them is answered, whichever is answered first, and
+    releasing one twice takes nothing from the other (round-6 B1)."""
+    visit(settings_page, app.url("/settings/"))
+    assert settings_page.evaluate(OVERLAP, first) == [True, True, True, False]
+
+
+def test_a_field_read_only_before_a_hold_stays_so(settings_page, app):
+    """A property set before any hold (the page's own) is never cleared
+    by a release."""
+    visit(settings_page, app.url("/settings/"))
+    assert settings_page.evaluate(
+        """() => {
+          const sync = window.ParishKitSync;
+          const field = document.getElementById("s-admin-address");
+          field.readOnly = true;
+          const one = sync.hold(field.form, null);
+          const two = sync.hold(field.form, null);
+          sync.release(one);
+          sync.release(two);
+          sync.release([[field, "readOnly"]]);
+          return field.readOnly;
+        }"""
+    )
+
+
 def test_a_held_choice_cannot_change_through_its_label(settings_page, app):
     """UI-R-010: while a save is out, a choice is held with its label too
     (a click on an inert radio's label would still check it), so the

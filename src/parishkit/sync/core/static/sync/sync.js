@@ -949,6 +949,11 @@
 
   // The inputs that take typing, so read-only rather than inert while held.
   var TYPED = /^(text|email|password|search|url|tel|number)$/;
+  // How many holds (holdFields) keep each element's property set, by
+  // element: {property: count}. Requests out together (a module's switch
+  // and a page of its History) may hold the same field; only the last
+  // release clears it.
+  var holdCounts = new WeakMap();
 
   /**
    * Holds the fields inside ``container`` while a request is out (UI-R-010):
@@ -968,16 +973,33 @@
    * Copy, Show and row actions); ``options.skipDialogs`` leaves anything
    * inside a <dialog> in the container alone (a row's dialog has its own
    * request). Returns what was changed, for release().
+   *
+   * Holds are counted per element and property (holdCounts): requests out
+   * together may hold the same field, and the first answered must not let
+   * it go while the other is still out. The first hold sets the property
+   * and the last release clears it. A property already set before any
+   * hold through here (the page's own read-only field, an inert dialog
+   * opener) is someone else's: never counted, never cleared.
    */
   function holdFields(container, submitter, options) {
     options = options || {};
     var held = [];
-    /** Sets ``property`` on ``el`` unless it is set already, remembering it. */
+    /** Holds ``property`` on ``el`` (counted), remembering it for release. */
     function hold(el, property) {
-      if (!el[property]) {
-        el[property] = true;
-        held.push([el, property]);
+      var counts = holdCounts.get(el);
+      if (!counts) {
+        counts = {};
+        holdCounts.set(el, counts);
       }
+      if (!counts[property]) {
+        if (el[property]) {
+          return; // set by something else: not a hold's to clear
+        }
+        el[property] = true;
+        counts[property] = 0;
+      }
+      counts[property] += 1;
+      held.push([el, property]);
     }
     var selector = options.buttons ? "input, select, textarea, button" : "input, select, textarea";
     container.querySelectorAll(selector).forEach(function (el) {
@@ -996,10 +1018,27 @@
     return held;
   }
 
-  /** Undoes holdFields, whatever the outcome (a swapped-out field is gone anyway). */
+  /**
+   * Undoes holdFields, whatever the outcome (a swapped-out field is gone
+   * anyway): each of its holds ends, and a property is cleared when no
+   * other hold still keeps it. Releasing the same holds again, or a hold
+   * the helper never counted, does nothing (a count never goes below 0).
+   */
   function release(held) {
+    if (held.pkReleased) {
+      return;
+    }
+    held.pkReleased = true;
     held.forEach(function (pair) {
-      pair[0][pair[1]] = false;
+      var counts = holdCounts.get(pair[0]);
+      if (!counts || !counts[pair[1]]) {
+        return; // no matching hold
+      }
+      counts[pair[1]] -= 1;
+      if (!counts[pair[1]]) {
+        delete counts[pair[1]];
+        pair[0][pair[1]] = false;
+      }
     });
   }
 
