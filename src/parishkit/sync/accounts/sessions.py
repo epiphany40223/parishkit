@@ -19,7 +19,7 @@ renews, ends or creates one, whoever asks. It must also be
 ``login_not_required`` and answer the same to everyone.
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from django.contrib.auth import logout
 from django.urls import Resolver404, resolve
@@ -33,9 +33,18 @@ IDLE = timedelta(minutes=60)
 ABSOLUTE = timedelta(hours=12)
 # How stale the recorded activity may get before a request rewrites it.
 RENEW_EVERY = timedelta(minutes=1)
+# How recent a step-up's fresh authentication at the provider must be to
+# reveal a credential (credential-store spec, "Display and reveal"), and
+# how far ahead of ours the provider's clock may be in ``auth_time``.
+RECENT = timedelta(minutes=5)
+SKEW = 60
 
 SIGNED_IN_AT = "sync_signed_in_at"
 ACTIVE_AT = "sync_active_at"
+# A step-up's validated, fresh ``auth_time``, and the mark that the last
+# step-up came back without one (``step_up``).
+REAUTH_AT = "sync_reauth_at"
+REAUTH_UNCONFIRMED = "sync_reauth_unconfirmed"
 
 
 def now() -> float:
@@ -76,6 +85,57 @@ def exempt(request) -> bool:
 def begin(request) -> None:
     """Start the lifetime of a session that has just signed in."""
     request.session[SIGNED_IN_AT] = request.session[ACTIVE_AT] = now()
+
+
+def step_up(request, auth_time: object) -> bool:
+    """Record a step-up sign-in's fresh authentication, if the provider gave one.
+
+    A step-up is the sign-in the credential page's "Sign in again to
+    reveal" starts (``signin.start`` with ``reauth``): it asks the provider
+    for a fresh authentication (``max_age=0``), and ``auth_time``, from the
+    verified ID token, is when the provider last authenticated the person.
+    Only a time within ``RECENT`` before now (up to ``SKEW`` after it, for
+    a provider clock ahead of ours) opens Reveal (``REAUTH_AT``); a missing
+    or older one leaves Reveal closed and marks the session
+    (``REAUTH_UNCONFIRMED``) so the page can say why. The sign-in itself
+    succeeds either way. Returns whether it was fresh.
+    """
+    at = now()
+    fresh = (
+        isinstance(auth_time, int | float)
+        and not isinstance(auth_time, bool)
+        and -SKEW <= at - auth_time < RECENT.total_seconds()
+    )
+    if fresh:
+        request.session[REAUTH_AT] = min(float(auth_time), at)
+        request.session.pop(REAUTH_UNCONFIRMED, None)
+    else:
+        request.session.pop(REAUTH_AT, None)
+        request.session[REAUTH_UNCONFIRMED] = True
+    return fresh
+
+
+def reauthenticated_at(request) -> datetime | None:
+    """When a step-up last authenticated this session (``step_up``), if ever."""
+    at = request.session.get(REAUTH_AT)
+    if not isinstance(at, float | int):
+        return None
+    return datetime.fromtimestamp(at, UTC)
+
+
+def reauthenticated_recently(request) -> bool:
+    """Whether a step-up authenticated this session within ``RECENT``.
+
+    What Reveal needs. Never ``SIGNED_IN_AT``: an ordinary sign-in only
+    picks an account, so it proves nothing about who is at the browser.
+    """
+    at = request.session.get(REAUTH_AT)
+    return isinstance(at, float | int) and 0 <= now() - at < RECENT.total_seconds()
+
+
+def reauth_unconfirmed(request) -> bool:
+    """Whether the last step-up came back without a fresh authentication."""
+    return request.session.get(REAUTH_UNCONFIRMED) is True
 
 
 def expired(session, at: float) -> bool:

@@ -5,7 +5,7 @@ from django.urls import path
 from parishkit.sync.accounts import views as accounts
 from parishkit.sync.setup import views as setup
 
-from . import credentials_page, escrow, settings_page, views
+from . import credential_actions, credentials_page, escrow, settings_page, views
 
 app_name = "sync"
 
@@ -33,6 +33,30 @@ urlpatterns = [
     ),
     path("credentials/", credentials_page.credentials_page, name="credentials"),
     path("credentials/bind/", credentials_page.bind, name="credentials-bind"),
+    path("credentials/add/", credential_actions.add_choose, name="credential-kinds"),
+    path(
+        "credentials/add/<str:kind>/",
+        credential_actions.add,
+        name="credential-add",
+    ),
+    # A credential's internal name (``credentials.new_name``) has a dot, so
+    # it never collides with "add" or "bind".
+    path("credentials/<str:name>/", credential_actions.credential, name="credential"),
+    path(
+        "credentials/<str:name>/replace/",
+        credential_actions.replace,
+        name="credential-replace",
+    ),
+    path(
+        "credentials/<str:name>/delete/",
+        credential_actions.delete,
+        name="credential-delete",
+    ),
+    path(
+        "credentials/<str:name>/reveal/",
+        credential_actions.reveal,
+        name="credential-reveal",
+    ),
     path("settings/", settings_page.settings_page, name="settings"),
     path("settings/provider/", settings_page.provider, name="settings-provider"),
     path("settings/timezone/", settings_page.timezone, name="settings-timezone"),

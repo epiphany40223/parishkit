@@ -89,6 +89,13 @@ class Kind:
     # None when it cannot start now. None here means the kind has no
     # connect flow; #2221 supplies the first. See ``credentials.connect_url``.
     connect_url: Callable[[str], str | None] | None = None
+    # The stored values of the non-secret fields (``Field.secret`` false),
+    # by field name, so the Replace form starts from them; never a secret.
+    shown: Callable[[str], dict[str, str]] = lambda value: {}
+    # Whether an administrator may reveal the stored value on the
+    # credential's own page (``credentials.reveal``). Not for an OAuth
+    # client, whose value holds the provider's tokens.
+    revealable: bool = True
 
 
 def _token(fields: Mapping[str, str], name: str, label: str) -> str:
@@ -164,6 +171,11 @@ def _service_account_facts(value: str) -> dict[str, str]:
     }
 
 
+def _service_account_shown(value: str) -> dict[str, str]:
+    """The Replace form's non-secret field: the address it acts as."""
+    return {"subject": json.loads(value)["subject"]}
+
+
 def _oauth(fields: Mapping[str, str]) -> str:
     """An OAuth client; its tokens arrive later from the provider.
 
@@ -216,6 +228,11 @@ def _oauth_facts(value: str) -> dict[str, str]:
     }
 
 
+def _oauth_shown(value: str) -> dict[str, str]:
+    """The Replace form's non-secret field: the client ID."""
+    return {"client_id": json.loads(value)["client_id"]}
+
+
 def _oauth_expiry(value: str) -> datetime | None:
     """When the refresh token expires, if the provider gave it an expiry.
 
@@ -263,6 +280,7 @@ KINDS: dict[str, Kind] = {
             ),
             _service_account,
             facts=_service_account_facts,
+            shown=_service_account_shown,
         ),
         Kind(
             "oauth",
@@ -277,6 +295,8 @@ KINDS: dict[str, Kind] = {
             ready=_oauth_ready,
             carry=_oauth_carry,
             identity=_oauth_identity,
+            shown=_oauth_shown,
+            revealable=False,
         ),
         Kind(
             "slack_token",

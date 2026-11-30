@@ -26,8 +26,12 @@ encrypts it. Three parts:
   * **During an update**: binding is configuration, so the maintenance
     barrier refuses it (503) like any change.
 
-* **Stored credentials**: every stored record, read-only in this slice
-  (#2213 5b adds Add, Replace, Delete and Reveal). Secrets with no module
+* **Stored credentials** (region ``stored-region``): every stored record,
+  each module credential linking to its own page
+  (``credential_actions``), with Reconnect (a kind with a connect flow),
+  Replace and Delete. Delete asks first in a dialog that names the slots
+  it would empty, and saves in place; it is unavailable, with the reason,
+  while an owner that is on uses the credential. Secrets with no module
   kind, such as the sign-in client secret, are listed but never offered
   actions here: Settings changes that one.
 * **Encryption keys** (region ``keys-region``): the keys in use with their
@@ -59,6 +63,7 @@ from .settings_page import me
 TEMPLATE = "sync/credentials.html"
 REGIONS = {
     "slots-region": "sync/credentials_slots.html",
+    "stored-region": "sync/credentials_stored.html",
     "keys-region": "sync/credentials_keys.html",
 }
 OUT_OF_DATE = "Not saved: this page is out of date."
@@ -214,25 +219,90 @@ def slot_rows(request, bound: dict, stored: dict, kept: dict | None) -> list[dic
     return rows
 
 
-def stored_rows(stored: list[credentials.Stored], bound: dict) -> list[dict]:
+def join_words(words: list[str]) -> str:
+    """``words`` joined as a sentence lists them: "a", "a and b", "a, b and c"."""
+    return " and ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
+
+
+def owner_words(use: slots.Use) -> str:
+    """Who uses a slot, in words: "Sync itself (the ParishSoft connection)",
+    or a module's title with whether it is on: "Google Groups (on)"."""
+    if use.owner == slots.CORE:
+        return f"{use.owner_label} (the {use.slot_label})"
+    return f"{use.owner_label} ({'on' if use.on else 'off'})"
+
+
+def in_use_words(busy: list[slots.Use]) -> str:
+    """Why Delete is refused (UI-R-013): who uses the credential, and what
+    to do first."""
+    names = list(dict.fromkeys(owner_words(use) for use in busy))
+    verb = "uses" if len(names) == 1 else "use"
+    where = "its slot" if len(busy) == 1 else "those slots"
+    modules = any(use.owner != slots.CORE for use in busy)
+    return (
+        f"Can't delete: {join_words(names)} {verb} it. Choose another "
+        f"credential for {where} first{', or turn the module off' if modules else ''}."
+    )
+
+
+def delete_version(set_at: datetime, used: list[slots.Use]) -> str:
+    """What a Delete dialog showed (UI-R-004): when the credential was last
+    set and the slots it fills. A replacement or another binding makes it
+    stale (``credentials.delete`` checks it under its write lock)."""
+    return inplace.fingerprint([set_at, [[u.owner, u.slot] for u in used]])
+
+
+def delete_state(
+    item: credentials.Stored, used: list[slots.Use], outcome: dict | None
+) -> dict:
+    """A module credential's Delete: refused (with words) or its dialog.
+
+    ``off`` are the slots of modules that are off, which Delete empties and
+    the dialog names. ``outcome`` is a Delete answer's (``credential_actions``):
+    when it is about this credential, its dialog comes back open
+    (``reopen``) with ``notice`` saying why nothing was deleted.
+    """
+    busy = [use for use in used if use.on]
+    reopen = bool(outcome) and outcome.get("name") == item.name
+    return {
+        "id": escape_id(item.name),
+        "refusal": in_use_words(busy) if busy else "",
+        "off": [use for use in used if not use.on],
+        "version": delete_version(item.set_at, used),
+        "reopen": reopen,
+        "notice": outcome.get("notice", "") if reopen else "",
+    }
+
+
+def stored_rows(
+    stored: list[credentials.Stored],
+    bound: dict,
+    used: dict[str, list[slots.Use]],
+    outcome: dict | None = None,
+) -> list[dict]:
     """The Stored credentials table's rows.
 
     Each names the slots it fills (every binding, an uninstalled module's
     too: it still holds the credential). A secret with no module kind is
     read-only here: the sign-in client secret points to Settings, any other
-    is Sync's own.
+    is Sync's own; only module credentials get a page, Reconnect, Replace
+    and Delete (``delete_state``; ``outcome`` is a Delete answer's).
     """
-    used: dict[str, list[str]] = {}
+    names: dict[str, list[str]] = {}
     for (_owner, slot), name in sorted(bound.items()):
-        used.setdefault(name, []).append(slot)
-    return [
-        {
+        names.setdefault(name, []).append(slot)
+    rows = []
+    for item in stored:
+        row = {
             "item": item,
-            "slots": used.get(item.name, []),
+            "slots": names.get(item.name, []),
             "sign_in": item.name == IdentityProvider.CLIENT_SECRET,
         }
-        for item in stored
-    ]
+        if item.kind_label:
+            row["delete"] = delete_state(item, used.get(item.name, []), outcome)
+            row["connect"] = credentials.connect_url(item.name)
+        rows.append(row)
+    return rows
 
 
 def key_added(key_id: str) -> datetime | None:
@@ -276,28 +346,36 @@ def keys_context(stored: list[credentials.Stored]) -> dict:
 
 
 def context(request, **outcome) -> dict:
-    """The page's context; ``outcome`` is a binding's refusal, if any.
+    """The page's context; ``outcome`` is a binding's or a Delete's.
 
     ``refused`` (words) shows at the top of the Slots region after a
     refused binding. ``stale`` (out of date) carries the refused form
     (``kept``): its slot's dialog comes back open with the choice kept,
     or, when that slot is gone, the notice heads the region instead.
+    ``delete`` is a Delete answer's outcome (``credential_actions``): a
+    refused credential's dialog comes back open, and ``gone`` or
+    ``deleted`` head the Stored credentials region.
     """
     bound = slots.bindings()
     stored = credentials.listing()
     kept = outcome.get("kept")
+    deleting = outcome.get("delete")
     rows = slot_rows(request, bound, {item.name: item for item in stored}, kept)
+    region = inplace.region(request)
     return {
         "title": "Credentials",
         "current": "credentials",
         "version": bindings_version(bound),
         "slot_rows": rows,
         "reopened": any(row["reopen"] for row in rows),
-        "stored_rows": stored_rows(stored, bound),
+        "stored_rows": stored_rows(stored, bound, slots.uses(), deleting),
+        "deleting": deleting or {},
         "settings_url": reverse("sync:settings"),
-        # A region answer also carries the Stored credentials table, which
-        # sync.js swaps in beside it (data-inplace-also).
-        "also_stored": inplace.region(request) == "slots-region",
+        # A region answer also carries the table beside it that the action
+        # changed, which sync.js swaps in too (data-inplace-also): a
+        # binding changes the Stored table's slot lines, a Delete the slots.
+        "also_stored": region == "slots-region",
+        "also_slots": region == "stored-region",
         "stale": outcome.get("stale", False),
         "refused": outcome.get("refused", ""),
         **keys_context(stored),

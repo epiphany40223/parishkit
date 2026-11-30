@@ -120,7 +120,9 @@ def stored_row(body: str, label: str) -> str:
     """The Stored credentials row whose name starts with ``label``."""
     table = body.split('id="stored-table"')[1]
     match = re.search(
-        rf'<th scope="row" class="cred-name">{re.escape(label)}.*?</tr>', table, re.S
+        rf'<th scope="row" class="cred-name">(?:<a [^>]*>)?{re.escape(label)}.*?</tr>',
+        table,
+        re.S,
     )
     assert match, label
     return match.group(0)
@@ -147,7 +149,7 @@ def status_words(response) -> str:
 
 def test_credentials_is_current_in_the_administration_group(page):
     """UI-R-002: under Administration, marked current; the heading matches;
-    the header line is the prototype's. No Add button in this slice."""
+    the header line is the prototype's, with Add credential beside it."""
     body = text(page.get("/credentials/"))
     group = body.split('<h2 class="nav-heading">Administration</h2>')[1].split("</ul>")[
         0
@@ -155,7 +157,10 @@ def test_credentials_is_current_in_the_administration_group(page):
     assert 'href="/credentials/" aria-current="page"' in group
     assert "<h1>Credentials</h1>" in body
     assert "They are stored encrypted, and this page never shows them." in body
-    assert "Add credential" not in body
+    assert re.search(
+        r'<a class="btn btn-primary" href="/credentials/add/">.*?Add credential</a>',
+        body,
+    )
     assert "/static/sync/components/credentials.css" in body
 
 
