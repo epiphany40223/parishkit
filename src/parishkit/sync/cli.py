@@ -11,7 +11,9 @@ Usage::
 ``create-key`` runs on the host (the installer calls it): it writes a new
 credential master key into the keyring directory, without Django or the
 database. Any other command is a Django management command (``migrate``,
-``check``, ``runserver``, ``recover``, ``setup``). The options come before
+``check``, ``runserver``, ``recover``, ``setup``, and the host key commands
+``rotate-key`` and ``delete-key``, spelled with hyphens like
+``create-key``). The options come before
 the command and override the bootstrap file (see
 ``parishkit.sync.runtime``).
 """
@@ -28,6 +30,10 @@ from parishkit.sync import runtime
 
 SETTINGS_PACKAGE = "parishkit.sync.settings"
 SETTINGS = SETTINGS_PACKAGE + ".production"
+
+
+# The Django commands behind hyphenated ``parishkit-sync`` commands.
+HYPHENATED = {"rotate-key": "rotate_key", "delete-key": "delete_key"}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -248,5 +254,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         runtime.initialize_database(bootstrap.database)
     from django.core.management import execute_from_command_line
 
+    # Host key commands are spelled with hyphens, like create-key.
+    command = HYPHENATED.get(command, command)
     execute_from_command_line(["parishkit-sync", command, *args])
     return 0

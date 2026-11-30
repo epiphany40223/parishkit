@@ -179,20 +179,27 @@ def new_key_id(now: datetime | None = None) -> str:
     return (now or datetime.now(UTC)).strftime("sync-%Y%m%dT%H%M%SZ")
 
 
-def create(directory: Path, now: datetime | None = None) -> Key:
-    """Write a new random key into ``directory`` at mode 0400, and return it.
+# A key written by ``rotate-key`` but not yet confirmed as escrowed. Its
+# name does not match ``<key ID>.key``, so ``load`` ignores it.
+PENDING = ".pending-"
 
-    The host-side ``create-key`` command calls this. The directory is made
-    (mode 0700) if needed. The key is written in full to a hidden temporary
-    file and then hard-linked into place, which fails if a key with that ID
-    already exists, so no key is ever overwritten or seen half-written.
-    Both are flushed to disk before it returns.
 
-    Every step works relative to the directory opened once without
-    following a symbolic link, and its owner comes from that open
-    directory, so swapping the keyring for a link part-way cannot redirect
-    the write. Run as root (``sudo``) on a keyring Sync's account owns, the
-    new file is given to that owner, so Sync can still read every key.
+def pending_name(key_id: str) -> str:
+    """The file name of a pending (unconfirmed) key."""
+    return f"{PENDING}{key_id}{SUFFIX}"
+
+
+@contextlib.contextmanager
+def _opened(directory: Path, *, sync: bool = True):
+    """Open the keyring for writing; yield its descriptor and its ``stat``.
+
+    The directory is made (mode 0700) if needed and opened once without
+    following a symbolic link. Every change works relative to that
+    descriptor, and the owner comes from it, so swapping the keyring for a
+    link part-way cannot redirect a write. Unless ``sync`` is false (the
+    caller flushes itself), the directory is flushed to disk before this
+    returns: a power cut must not lose a key that records use, or bring
+    back a deleted one.
     """
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
@@ -202,8 +209,29 @@ def create(directory: Path, now: datetime | None = None) -> Key:
     try:
         owner = os.fstat(dir_fd)
         _check_directory(directory, owner)
+        yield dir_fd, owner
+        if sync:
+            os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
+def create(directory: Path, now: datetime | None = None, *, pending=False) -> Key:
+    """Write a new random key into ``directory`` at mode 0400, and return it.
+
+    ``create-key`` calls this; ``rotate-key`` calls it with ``pending`` set,
+    which writes the key under ``pending_name`` (ignored by ``load``) until
+    ``publish`` puts it in place. The key is written in full to a hidden
+    temporary file and then hard-linked to its name, which fails if a file
+    by that name exists, so no key is ever overwritten or seen
+    half-written. Run as root (``sudo``) on a keyring Sync's account owns,
+    the new file is given to that owner, so Sync can still read every key.
+    """
+    with _opened(directory) as (dir_fd, owner):
         key = Key(new_key_id(now), secrets.token_bytes(KEY_BYTES))
-        name = f"{key.id}{SUFFIX}"
+        name = pending_name(key.id) if pending else f"{key.id}{SUFFIX}"
+        if pending and _exists(f"{key.id}{SUFFIX}", dir_fd):
+            raise _taken(f"{key.id}{SUFFIX}", directory)
         temporary = f".{key.id}.{secrets.token_hex(8)}.tmp"
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
         fd = os.open(temporary, flags, 0o400, dir_fd=dir_fd)
@@ -215,18 +243,93 @@ def create(directory: Path, now: datetime | None = None) -> Key:
                 # On disk before anything can be encrypted with it.
                 handle.flush()
                 os.fsync(handle.fileno())
-            try:
-                os.link(temporary, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
-            except FileExistsError:
-                raise KeyringError(
-                    f"A key named {name} already exists in {directory}; "
-                    "wait a second and run the command again."
-                ) from None
+            _link(temporary, name, dir_fd, directory)
         finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(temporary, dir_fd=dir_fd)
-        # And its name too: a power cut must not lose a key records use.
-        os.fsync(dir_fd)
-    finally:
-        os.close(dir_fd)
     return key
+
+
+def _exists(name: str, dir_fd: int) -> bool:
+    """Whether ``name`` exists in the opened keyring (links not followed)."""
+    try:
+        os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _taken(name: str, directory: Path) -> KeyringError:
+    """The error for a key name already in use."""
+    return KeyringError(
+        f"A key named {name} already exists in {directory}; wait a second "
+        "and run the command again."
+    )
+
+
+def _link(source: str, name: str, dir_fd: int, directory: Path) -> None:
+    """Hard-link ``source`` to ``name`` in the keyring, never over a file."""
+    try:
+        os.link(source, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except FileExistsError:
+        raise _taken(name, directory) from None
+
+
+def publish(directory: Path, key_id: str) -> None:
+    """Put the pending key ``key_id`` in place, so Sync uses it.
+
+    From then on it is the newest key: new writes are encrypted with it.
+    The link is flushed to disk before this returns; if that fails, the
+    link is removed again and the error raised, so a key that might not
+    survive a power cut is never left in use. ``rotate-key`` calls this
+    under the database's write lock, so nothing can have been encrypted
+    with the key yet. Removing the pending name afterwards is tidying
+    only: a leftover is ignored by ``load``.
+    """
+    with _opened(directory, sync=False) as (dir_fd, _owner):
+        name = f"{key_id}{SUFFIX}"
+        _link(pending_name(key_id), name, dir_fd, directory)
+        try:
+            os.fsync(dir_fd)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.unlink(name, dir_fd=dir_fd)
+            raise
+        with contextlib.suppress(OSError):
+            os.unlink(pending_name(key_id), dir_fd=dir_fd)
+
+
+def discard(directory: Path, key_id: str) -> None:
+    """Remove the pending key ``key_id`` (never confirmed, never used)."""
+    with (
+        _opened(directory) as (dir_fd, _owner),
+        contextlib.suppress(FileNotFoundError),
+    ):
+        os.unlink(pending_name(key_id), dir_fd=dir_fd)
+
+
+class NotFlushed(KeyringError):
+    """A key file was removed, but the keyring could not be flushed to disk.
+
+    The removal cannot be undone, so it is a change made, not a refusal.
+    """
+
+
+def delete(directory: Path, key_id: str) -> None:
+    """Remove the key file for ``key_id``; ``delete-key`` checks first.
+
+    Raises ``NotFlushed`` if the file is gone but flushing the directory
+    failed, so the caller reports a change rather than a refusal.
+    """
+    with _opened(directory, sync=False) as (dir_fd, _owner):
+        try:
+            os.unlink(f"{key_id}{SUFFIX}", dir_fd=dir_fd)
+        except FileNotFoundError:
+            raise KeyringError(f"There is no key {key_id} in {directory}.") from None
+        try:
+            os.fsync(dir_fd)
+        except OSError as exc:
+            raise NotFlushed(
+                f"{key_id} was deleted from {directory}, but the keyring could "
+                f"not be flushed to disk ({exc.strerror})."
+            ) from None

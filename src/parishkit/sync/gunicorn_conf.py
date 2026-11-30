@@ -31,5 +31,10 @@ control_socket_disable = True
 
 
 def post_worker_init(worker):
-    """Start the scheduler once the single worker has loaded the app."""
+    """Start the scheduler, and re-encrypt credentials still on an older
+    master key (after a rotation) in the background, once the single
+    worker has loaded the app."""
+    from parishkit.sync.secrets import reencrypt
+
     scheduler.start()
+    reencrypt.start()

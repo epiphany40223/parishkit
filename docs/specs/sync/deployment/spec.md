@@ -81,8 +81,10 @@ documentation gives a version-pinned URL, never `main`. It:
   part of the re-measurement on
   [#2212](https://github.com/epiphany40223/parishkit/issues/2212).
 
-Documentation also covers backing up the data volume and the master key, and
-recovery. Tracking:
+Documentation also covers backing up the data volume and the master key,
+recovery, and running the host key commands (`rotate-key`, `delete-key`) in
+a one-off container (see
+[rotation](../credential-store/spec.md#master-key)). Tracking:
 [#2225](https://github.com/epiphany40223/parishkit/issues/2225).
 
 ## Updater
