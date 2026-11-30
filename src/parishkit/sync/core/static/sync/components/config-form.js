@@ -329,15 +329,13 @@
    * requests that would replace its region are held too (``replacing``).
    */
   function hold(form, submitter, also, othersOnly) {
-    var entry = { held: [], outer: replacing(form), submitter: submitter };
+    var outer = replacing(form);
+    var entry = { held: [], outer: outer, back: outer.concat(resetControls(outer)), submitter: submitter };
     var ok = whenAnswered(form, function () {
       holds.splice(holds.indexOf(entry), 1);
       entry.held.forEach(sync.release);
-      entry.outer.forEach(function (other) {
-        other.pkHeld -= 1;
-        if (!other.pkHeld) {
-          sync.removeReason(other, "held");
-        }
+      entry.back.forEach(function (el) {
+        holdBack(el, false);
       });
       if (form.isConnected && form.hasAttribute("data-cf-switch")) {
         form.querySelectorAll("input[type=radio]").forEach(function (radio) {
@@ -362,17 +360,49 @@
     // The requests whose answer would replace this one's region: their
     // forms refuse to send (a reason of their own, which sync.js honours
     // for Enter in a field too), and their buttons and Revert's are inert
-    // meanwhile, so nothing seems to answer a press. The reason is counted
-    // per form (sync.js keeps one copy of a reason): two requests out (the
-    // switch and a page of History) each hold it, and the first answered
-    // takes back only its own share.
-    entry.outer.forEach(function (other) {
-      other.pkHeld = (other.pkHeld || 0) + 1;
-      if (other.pkHeld === 1) {
-        sync.addReason(other, "held");
-      }
+    // meanwhile, so nothing seems to answer a press; Reset's are
+    // unavailable with words instead (resetControls).
+    entry.back.forEach(function (el) {
+      holdBack(el, true);
     });
     holdOuter(entry, document);
+  }
+
+  // Why Reset can't be chosen while another request on the page is out.
+  var WAIT = "Available once the page finishes updating.";
+
+  /**
+   * Gives ``el`` the "held" reason, or takes back one share of it. It is
+   * counted per element (sync.js keeps one copy of a reason): two requests
+   * out (the switch and a page of History) each hold it, and the first
+   * answered takes back only its own share. A control (not a form) is
+   * then unavailable with WAIT on its line (UI-R-013).
+   */
+  function holdBack(el, on) {
+    el.pkHeld = (el.pkHeld || 0) + (on ? 1 : -1);
+    if (on && el.pkHeld === 1) {
+      if (el.tagName !== "FORM") {
+        el.setAttribute("data-reason-held", WAIT);
+      }
+      sync.addReason(el, "held");
+    } else if (!on && el.pkHeld <= 0) {
+      el.pkHeld = 0;
+      sync.removeReason(el, "held");
+    }
+  }
+
+  /**
+   * Reset to defaults' opener and button (damaged config), when Reset is
+   * among the ``outer`` requests held back: unlike Revert's row buttons
+   * they are held visibly, with the reason, as Reset's dialog would
+   * otherwise open on a request that can't be sent and say nothing.
+   */
+  function resetControls(outer) {
+    var reset = outer.some(function (form) {
+      return form.closest("[data-reset-dialog]");
+    });
+    return reset ? Array.prototype.slice.call(
+      document.querySelectorAll("[data-reset-open], [data-reset-dialog] button[type=submit]")) : [];
   }
 
   // What hold() holds through the shared helper: buttons too, and nothing
@@ -789,7 +819,7 @@
     go.textContent = discards ? "Discard edits and revert" : "Revert to revision " + number;
     go.classList.toggle("btn-danger", discards);
     go.classList.toggle("btn-primary", !discards);
-    clearRevertLine(go);
+    clearDialogLine(go);
     dialog.pkOpener = button.id; // onClose returns focus there
     dialog.showModal();
   }
@@ -803,24 +833,24 @@
       return;
     }
     var dialog = document.querySelector("[data-reset-dialog]");
-    sync.say(document.getElementById("cf-reset-status"), "");
+    clearDialogLine(dialog.querySelector("#reset-go"));
     dialog.pkOpener = button.id; // onClose returns focus there
     dialog.showModal();
   }
 
   /**
-   * Clears an earlier outcome from the dialog's line, unless Revert is
-   * unavailable (an update installing): then its reason is written back,
-   * as the line is the button's description (UI-R-013). Removing an absent
-   * reason recomputes the button, and with the shown reason forgotten the
-   * top reason is said again.
+   * Clears an earlier outcome from a confirm dialog's line (Revert's,
+   * Reset's: its button's description), unless the button is unavailable
+   * (an update installing): then its reason is written back, never erased
+   * (UI-R-013). Removing an absent reason recomputes the button, and with
+   * the shown reason forgotten the top reason is said again.
    */
-  function clearRevertLine(go) {
+  function clearDialogLine(go) {
     if (go.hasAttribute("data-unavailable")) {
       go.removeAttribute("data-shown-reason");
       sync.removeReason(go, "refused");
     } else {
-      sync.say(document.getElementById("cf-revert-status"), "");
+      sync.say(document.getElementById(go.getAttribute("aria-describedby")), "");
     }
   }
 

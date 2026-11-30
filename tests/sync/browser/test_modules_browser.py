@@ -973,6 +973,62 @@ def test_damaged_config_is_reset_from_its_notice(page, app):
     assert storage.newest(NAME).kind == "reset"
 
 
+WAIT = "Available once the page finishes updating."
+
+
+@pytest.mark.parametrize("other", ["switch", "history"])
+def test_reset_is_unavailable_while_another_request_is_out(page, app, other):
+    """While the switch (Off) or a page of History is out, Reset's answer
+    would undo theirs: its opener (and its button) are unavailable with
+    the reason beside it (UI-R-013), so its dialog can't open on a
+    request that wouldn't be sent; then Reset works again."""
+    storage.set_module_enabled(NAME, True, actor=ADMIN)
+    damaged_config()
+    visit(page, app.url(f"{MODULE}?tab=history"))
+    opener = page.locator("#reset-open")
+    if other == "switch":
+        held = hold_posts(page, "/enabled/")
+        page.locator(f"#switch-{NAME}-off").focus()
+        page.keyboard.press("Space")
+    else:
+        held = hold_history(page)
+        page.locator("#compare-2").click()
+    expect(opener).to_have_attribute("aria-disabled", "true")
+    line = opener.get_attribute("aria-describedby").split()[0]
+    expect(page.locator(f"#{line}")).to_have_text(WAIT)
+    expect(page.locator("#reset-go")).to_have_attribute("aria-disabled", "true")
+    opener.click(force=True)
+    page.wait_for_timeout(100)
+    expect(page.locator("#reset-dialog")).to_be_hidden()
+    held[0].continue_()
+    expect(opener).not_to_have_attribute("aria-disabled", "true")
+    expect(page.locator(f"#{line}")).to_have_text("")
+    expect(page.locator("#reset-go")).not_to_have_attribute("aria-disabled", "true")
+    show_reset(page)
+
+
+def test_reset_says_why_it_is_unavailable_during_an_update(
+    page, app, settings, tmp_path
+):
+    """UI-R-013: under the update barrier the Reset dialog's button is
+    unavailable and its line says why, each time the dialog opens (opening
+    it never erases the reason); nothing is sent."""
+    damaged_config()
+    flag(settings, tmp_path)
+    visit(page, app.url(MODULE))
+    posts = record(page, "POST", "/reset/")
+    dialog = page.locator("#reset-dialog")
+    for _ in range(2):
+        show_reset(page)
+        expect(page.locator("#reset-go")).to_have_attribute("aria-disabled", "true")
+        expect(page.locator("#cf-reset-status")).to_have_text(MAINTENANCE)
+        page.locator("#reset-go").click(force=True)
+        dialog.get_by_role("button", name="Cancel").click()
+        expect(dialog).to_be_hidden()
+    page.wait_for_timeout(300)
+    assert posts == []
+
+
 def test_damaged_config_has_nothing_to_type_into_and_leaves_freely(page, app):
     """Damaged config is shown as text: typing changes nothing, and
     leaving never asks to discard edits (there can be none)."""
