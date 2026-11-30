@@ -430,7 +430,10 @@ def test_the_whole_wizard_finishes_and_offers_sign_in(page, app):
     page.locator("#w-admin").fill("pat.rivera@example.org")
     page.get_by_role("button", name="Save and continue").click()
     page.wait_for_url(app.url("/setup/escrow/"))
-    page.get_by_role("button", name="Continue to Time zone and ParishSoft").click()
+    # The test keyring's key is shown; the primary waits for the tickbox,
+    # and once ticked the step has a change to save (UI-R-040).
+    page.get_by_label("I saved the key in our password manager").check()
+    page.get_by_role("button", name="Save and continue").click()
     page.wait_for_url(app.url("/setup/timezone/"))
     page.locator("#w-tz").select_option("America/Chicago")
     page.get_by_role("button", name="Save and continue").click()

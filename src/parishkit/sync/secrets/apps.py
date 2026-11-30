@@ -1,11 +1,11 @@
-"""Django app configuration for the secrets seam (#2213 replaces it)."""
+"""Django app configuration for the encrypted credential store."""
 
 from django.apps import AppConfig
 
 
 class SecretsConfig(AppConfig):
-    """Holds only the plaintext stub table, in its own migration."""
+    """The encrypted credential store (see the package docs)."""
 
     name = "parishkit.sync.secrets"
     label = "sync_secrets"
-    verbose_name = "ParishKit Sync secrets (stub)"
+    verbose_name = "ParishKit Sync credentials"

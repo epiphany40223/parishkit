@@ -5,20 +5,46 @@ Overview: [Sync spec](../spec.md).
 
 ## Storage
 
-- Each credential is one SQLite record encrypted with **AES-256-GCM**.
+- Each credential is one SQLite record encrypted with **AES-256-GCM**, with
+  a fresh random 96-bit nonce for every encryption.
 - Each record carries a key ID, so keys can rotate.
-- The credential's name is bound in as associated data, so encrypted values
-  cannot be swapped between records.
+- The credential's immutable internal name (a slug such as
+  `identity_provider.client_secret`) is bound in as associated data, with
+  the key ID and a format version, so encrypted values cannot be swapped
+  between records or relabelled with another key. Anything an administrator
+  can edit, such as a display label, is a separate field outside it.
+- Every failure to decrypt (a missing key, an altered record, a record
+  copied from another credential) gives the same error, which names no key,
+  value or credential.
 - Metadata stays in clear text: kind, scopes, who set it and when, last used,
   expiry and a fingerprint.
 
 ## Master key
 
 - The installer generates a random 256-bit key into a **keyring directory**
-  on the host (for example `/etc/parishkit-sync/keys/`, one file per key ID,
-  mode 0400) and mounts that directory into the container **read-only as a
-  secret**. The web app can read keys but never write, replace or remove
-  them.
+  on the host (for example `/etc/parishkit-sync/keys/`) with
+  `parishkit-sync create-key`, and mounts that directory into the container
+  **read-only as a secret**. The web app can read keys but never write,
+  replace or remove them.
+  - Each key is one file, `<key ID>.key`, holding the key as one line of
+    base64, so `sudo cat` prints what goes into the password manager.
+  - Key IDs are `sync-` plus the creation time in UTC (for example
+    `sync-20261130T071500Z`). The newest ID encrypts new writes; every key
+    decrypts.
+  - Key files must be mode 0400 (0600 is accepted). A key file the group or
+    others can access, or a directory they can write, is refused with the
+    file's path and the expected mode. So is a key file that is a symbolic
+    link, one the account running Sync cannot read, or a key file or
+    directory another account (other than root) owns. Run as root on a
+    keyring Sync's account owns, `create-key` gives the new file to that
+    account. Forms and the escrow
+    step show the problem; they never fail with a server error.
+  - Sync reads the directory from the bootstrap key `keyring_dir` (default
+    `$PARISHKIT_ROOT/credentials/sync-keys`, or `--keyring-dir`). When it
+    runs in a container, `keyring_host_dir` names the same directory on the
+    host, for the command the escrow step shows.
+  - With no key, storing a credential is refused, naming the command that
+    creates one; a credential is never stored unencrypted.
 - The key lives outside the data volume, so a copy of the database alone
   cannot be decrypted.
 - The setup wizard asks the administrator to escrow the key (for example in
@@ -69,7 +95,13 @@ loudly.
 ## Display and reveal
 
 - The UI shows metadata only by default.
-- **Reveal** requires a recent sign-in and writes an audit record.
+- **Reveal** requires a sign-in within the last 5 minutes and writes an
+  audit record.
+- **Replace** checks the new value with its provider when the kind has a
+  check: a failed check refuses the save and keeps the old value. A kind
+  with no check yet saves without one, and the credential's status reads
+  "Not checked" until a check passes. Each module's issue supplies its
+  kind's check.
 - Setting, replacing, revealing and deleting a credential are all audited
   (see [logging](../logging/spec.md#audit)).
 
@@ -77,7 +109,10 @@ loudly.
 
 One encryption helper, shared with Stewardship if it fits without changing
 Stewardship's behavior (Stewardship's general-encryption key handling is the
-prior art).
+prior art). Sync's helper is modelled on it but separate for now, because
+Sync cannot import Stewardship code;
+[#2470](https://github.com/epiphany40223/parishkit/issues/2470) tracks
+extracting one shared helper.
 
 ## Rejected approaches
 

@@ -90,6 +90,8 @@ FIELD_IDS = {
     "tenant_id": "w-tenant",
     "address": "w-admin",
     "key_saved": "w-key-saved",
+    "keyring": "w-keyring",
+    "provider_secret": "w-provider-secret",
     "timezone": "w-tz",
 }
 KEY_SAVED = "I saved the key in our password manager"
@@ -288,7 +290,7 @@ def step(request, name):
                 errors = SAVE[name](request, token)
         if stale:
             LOGGER.info("setup step %s refused: changed since its page loaded", name)
-        elif name == "finish":
+        elif name == "finish" and not errors.keys() & {"keyring", "provider_secret"}:
             if errors:
                 # Host recovery issued a newer code after this page opened.
                 return ended(request, "replaced", 409)
@@ -352,9 +354,32 @@ def revision(name: str, steps) -> str:
     return inplace.fingerprint(values)
 
 
+def escrow_state() -> tuple[list, str | None]:
+    """The keys to escrow and, if the keyring is unusable, why (never a key).
+
+    An unusable keyring (a key file others can read, one Sync cannot open)
+    is shown on the escrow step instead of failing the page.
+    """
+    try:
+        keys = secrets.escrow_keys()
+    except secrets.KeyringError as exc:
+        return [], str(exc)
+    if not keys and secrets.any_stored():
+        # Stored credentials but no key: the keyring is missing, not new.
+        return [], (
+            "Sync has stored credentials but finds no master key in its "
+            "keyring. Restore the key files from the password manager into "
+            "the keyring; a new key cannot read what is already stored."
+        )
+    return keys, None
+
+
 def saved_keys() -> list:
     """The master keys the escrow step confirms were saved."""
-    return [[key.key_id, key.fingerprint] for key in secrets.escrow_keys()]
+    keys, problem = escrow_state()
+    return [[key.key_id, key.fingerprint] for key in keys] + (
+        [["unusable", problem]] if problem else []
+    )
 
 
 SAVED = {
@@ -448,7 +473,7 @@ def provider_context(request, steps, done, posted) -> dict:
         "kind": kind,
         "client_id": client_id,
         "tenant_id": tenant_id,
-        "secret_set": secrets.is_set(IdentityProvider.CLIENT_SECRET),
+        "secret_set": secrets.readable(IdentityProvider.CLIENT_SECRET),
         "redirect_uris": redirect_uris,
         "redirect_uri": redirect_uris[kind],
     }
@@ -523,12 +548,13 @@ def save_administrator(request, token) -> dict:
 def escrow_context(request, steps, done, posted) -> dict:
     """Facts about each master key to save (never the key) and the tickbox.
 
-    None until #2213's credential store; the step then says so and lets
-    setup go on.
+    With no key yet the step says so and lets setup go on; with an unusable
+    keyring it names the problem and setup waits until it is fixed.
     """
-    keys = secrets.escrow_keys()
+    keys, problem = escrow_state()
     return {
         "keys": keys,
+        "keyring_problem": problem,
         "key_saved_label": KEYS_SAVED if len(keys) > 1 else KEY_SAVED,
         # A revisited step that was done had the box ticked; a refused one
         # shows what was submitted.
@@ -539,8 +565,13 @@ def escrow_context(request, steps, done, posted) -> dict:
 
 
 def save_escrow(request, token) -> dict:
-    """Require the tickbox when there are keys; continue when there are none."""
-    keys = secrets.escrow_keys()
+    """Require the tickbox when there are keys; continue when there are none.
+
+    An unusable keyring is refused: a key nobody can read is no backup.
+    """
+    keys, problem = escrow_state()
+    if problem:
+        return {"keyring": problem}
     if not keys:
         return {}
     if request.POST.get("key_saved") != "yes":
@@ -579,20 +610,36 @@ def finish_context(request, steps, done, posted) -> dict:
     """What each step saved, for Review and finish (never a secret)."""
     provider = IdentityProvider.current()
     timezone = CoreSettings.load().zone
+    # Only setup has the escrow step; recovering sign-in does not.
+    keys, problem = escrow_state() if "escrow" in steps else ([], None)
     return {
         "provider": provider,
         "provider_name": NAMES.get(provider.kind) if provider else None,
-        "secret_set": secrets.is_set(IdentityProvider.CLIENT_SECRET),
+        "secret_set": secrets.readable(IdentityProvider.CLIENT_SECRET),
         "entries": AllowlistEntry.objects.order_by("pk"),
-        "keys": secrets.escrow_keys(),
+        "keys": keys,
+        "keyring_problem": problem,
         "timezone_label": zone_label(timezone),
         "change": {name: step_url(name) for name in steps},
     }
 
 
 def save_finish(request, token) -> dict:
-    """Finish: invalidate the code and open sign-in."""
+    """Finish: invalidate the code and open sign-in.
+
+    Not while the keyring is unusable: a key nobody can read is no backup,
+    and sign-in could not read its client secret either.
+    """
     scope = token.scope
+    if scope == SETUP and (problem := escrow_state()[1]):
+        return {"keyring": problem}
+    if not secrets.readable(IdentityProvider.CLIENT_SECRET):
+        # Sign-in would open closed: the saved secret's key is gone or
+        # changed since the provider step.
+        return {
+            "provider_secret": "Sync cannot read the saved client secret. "
+            "Change the sign-in provider and enter the secret again."
+        }
     request.session.pop(DONE, None)
     with transaction.atomic():
         if not tokens.finish(request, token):

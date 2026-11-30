@@ -107,13 +107,23 @@ def outcome(reason: str) -> Outcome:
     return OUTCOMES.get(reason) or OUTCOMES["provider_error"]
 
 
-def page(request, reason: str | None = None, *, next_url: str, provider):
+def page(
+    request,
+    reason: str | None = None,
+    *,
+    next_url: str,
+    provider,
+    unavailable: bool = False,
+):
     """Render the sign-in page, plainly or reporting ``reason``.
 
     ``provider`` is the configured ``IdentityProvider``, or ``None`` before
     setup, when the card says so instead of offering a button. ``next_url``
     (already checked by ``signin.safe_next``) rides in the form, so a sign-in
     after an outcome still returns to the page the person asked for.
+    ``unavailable`` says sign-in is set up but cannot work right now (its
+    stored client secret cannot be read), so the card says that instead,
+    in place of any refusal's notice (the status stays the refusal's).
     """
     name = NAMES[provider.kind] if provider else NO_PROVIDER
     context = {
@@ -126,9 +136,12 @@ def page(request, reason: str | None = None, *, next_url: str, provider):
         "button": f"Sign in with {name}",
         "notice": None,
         "next": next_url,
+        "unavailable": unavailable,
     }
     status = 200
-    if reason:
+    if reason and unavailable:
+        status = outcome(reason).status
+    elif reason:
         found = outcome(reason)
         body = found.body.format(provider=name)
         context.update(

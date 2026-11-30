@@ -65,7 +65,7 @@ INSTALLED_APPS = [
     "parishkit.sync.core",
     "parishkit.sync.accounts",
     "parishkit.sync.audit",
-    # The plaintext stub for secrets; #2213 replaces this app (see its docs).
+    # The encrypted credential store (see its docs).
     "parishkit.sync.secrets",
     "parishkit.sync.setup",
 ]
@@ -172,6 +172,11 @@ X_FRAME_OPTIONS = "DENY"
 # Sync settings. The production profile fills these from the bootstrap file.
 SYNC_TRUSTED_PROXIES: tuple = ()
 SYNC_MAINTENANCE_FILE: Path | None = None
+# The credential master keys (``parishkit.sync.secrets.keyring``), and where
+# that directory is on the host, for the escrow command. With no directory
+# there is no key, and storing a credential is refused.
+SYNC_KEYRING_DIR: Path | None = None
+SYNC_KEYRING_HOST_DIR: str | None = None
 
 # Only run summaries and errors go to stdout; full detail will live in
 # SQLite (see the logging spec's Console output).

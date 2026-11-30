@@ -16,6 +16,8 @@ DATABASES = sqlite_database(_BOOTSTRAP.database)
 ALLOWED_HOSTS = list(_BOOTSTRAP.allowed_hosts)
 SYNC_TRUSTED_PROXIES = _BOOTSTRAP.trusted_proxies
 SYNC_MAINTENANCE_FILE = _BOOTSTRAP.maintenance_file
+SYNC_KEYRING_DIR = _BOOTSTRAP.keyring_dir
+SYNC_KEYRING_HOST_DIR = _BOOTSTRAP.keyring_host_dir
 STATIC_ROOT = _BOOTSTRAP.static_root
 
 # Hashed names (sync.<hash>.css) so the proxy can cache static files for a

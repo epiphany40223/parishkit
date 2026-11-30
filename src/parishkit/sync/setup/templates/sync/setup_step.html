@@ -118,7 +118,12 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
 
         {% elif step == "escrow" %}
         <p class="wizard-intro">Sync encrypts every password and token it stores with a master key. The key is a file on this server, kept apart from Sync's database.</p>
-        {% if keys %}
+        {% if keyring_problem %}
+        <div class="notice notice-danger" id="w-keyring" tabindex="-1">
+          <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+          <div class="notice-body"><p class="notice-title">Sync cannot use its master keys</p><p>{{ keyring_problem }}</p><p>Fix this on the server, then reload this page.</p></div>
+        </div>
+        {% elif keys %}
         {% comment %}The key itself is never on this page (Sync UI spec): its
         file, ID and fingerprint, and the host command that prints it.{% endcomment %}
         {% for key in keys %}
@@ -176,7 +181,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
         <dl class="wizard-review">
           <div class="wizard-review-group">
             <dt>Sign-in provider</dt>
-            <dd><p>{{ provider_name }}</p><p class="small muted mono">{{ provider.client_id }}</p>{% if provider.kind == entra %}<p class="small muted mono">Tenant {{ provider.tenant_id }}</p>{% endif %}<p class="small muted">{% if secret_set %}Client secret saved{% else %}No client secret saved{% endif %}</p></dd>
+            <dd><p>{{ provider_name }}</p><p class="small muted mono">{{ provider.client_id }}</p>{% if provider.kind == entra %}<p class="small muted mono">Tenant {{ provider.tenant_id }}</p>{% endif %}{% if errors.provider_secret %}<p class="field-error" id="w-provider-secret" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.provider_secret }}</p>{% else %}<p class="small muted">{% if secret_set %}Client secret saved{% else %}No client secret saved{% endif %}</p>{% endif %}</dd>
             <dd class="wizard-review-change"><a class="small" href="{{ change.provider }}" data-step-link="Sign-in provider">Change<span class="visually-hidden"> sign-in provider</span></a></dd>
           </div>
           {% if scope != "identity" %}
@@ -187,7 +192,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
           </div>
           <div class="wizard-review-group">
             <dt>Master key</dt>
-            <dd>{% for key in keys %}<p>Key <code>{{ key.key_id }}</code>, copy saved in the password manager</p>{% empty %}<p>No master key yet</p>{% endfor %}</dd>
+            <dd>{% if keyring_problem %}<p class="field-error" id="w-keyring" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>Sync cannot use its master keys: {{ keyring_problem }}</p>{% else %}{% for key in keys %}<p>Key <code>{{ key.key_id }}</code>, copy saved in the password manager</p>{% empty %}<p>No master key yet</p>{% endfor %}{% endif %}</dd>
             <dd class="wizard-review-change"><a class="small" href="{{ change.escrow }}" data-step-link="Save the master key">Change<span class="visually-hidden"> master key</span></a></dd>
           </div>
           <div class="wizard-review-group">
@@ -206,13 +211,13 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
             {% comment %}Both labels share one grid cell, so switching them
             moves nothing (UI-R-011). Continue is unavailable, with the reason
             on the status line, until the master key's box is ticked.{% endcomment %}
-            <button class="btn btn-primary wizard-next" type="submit" aria-describedby="wizard-status" data-next{% if step == "escrow" and keys and not key_saved %} data-unavailable="prerequisite"{% endif %}>
+            <button class="btn btn-primary wizard-next" type="submit" aria-describedby="wizard-status" data-next{% if keyring_problem or step == "escrow" and keys and not key_saved or step == "finish" and not secret_set %} data-unavailable="prerequisite"{% endif %}>
               <span data-label="continue">{{ primary }}</span>
               {% if step != "finish" %}<span data-label="save" data-inactive>Save and continue</span>{% endif %}
             </button>
           </div>
         </div>
-        <p class="status-line wizard-status" id="wizard-status" role="status">{% if step == "escrow" and keys and not key_saved %}Tick “{{ key_saved_label }}” to continue.{% endif %}</p>
+        <p class="status-line wizard-status" id="wizard-status" role="status">{% if keyring_problem %}Fix the master key problem above to {% if step == "finish" %}finish{% else %}continue{% endif %}.{% elif step == "finish" and not secret_set %}Change the sign-in provider and enter its client secret again to finish.{% elif step == "escrow" and keys and not key_saved %}Tick “{{ key_saved_label }}” to continue.{% endif %}</p>
       </form>
     </div>
   </div>

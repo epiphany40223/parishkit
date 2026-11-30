@@ -27,6 +27,7 @@ def sign_in(request):
         flag if flag in outcomes.FLAGS else None,
         next_url=signin.safe_next(request.GET.get("next")),
         provider=current[0] if current else None,
+        unavailable=signin.unavailable(current),
     )
 
 

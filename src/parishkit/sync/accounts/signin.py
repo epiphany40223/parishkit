@@ -52,12 +52,24 @@ def configured_provider() -> tuple[IdentityProvider, str] | None:
     """Return the configured provider and its client secret, if both exist.
 
     Sign-in stays closed until first-run setup has finished, even though
-    the wizard saves the provider at its first step.
+    the wizard saves the provider at its first step. It is also closed,
+    never a server error, while the client secret cannot be read (a key
+    file with the wrong mode, a keyring that did not mount): the log says
+    why, naming files and modes but never a key or the secret.
     """
     if not CoreSettings.setup_finished():
         return None
     provider = IdentityProvider.current()
-    secret = secret_store.get(IdentityProvider.CLIENT_SECRET) if provider else None
+    try:
+        secret = secret_store.get(IdentityProvider.CLIENT_SECRET) if provider else None
+    except secret_store.CredentialUnavailable:
+        LOGGER.warning(
+            "Sign-in is unavailable: the identity provider's client secret "
+            "cannot be read. %s",
+            secret_store.store_problem()
+            or "Its stored record could not be decrypted with the keyring.",
+        )
+        return None
     return (provider, secret) if provider and secret else None
 
 
@@ -352,21 +364,43 @@ def refuse(request, refusal: Refused):
     return refusal_page(request, refusal.reason)
 
 
-def refusal_page(request, reason: str):
+def unavailable(current) -> bool:
+    """Say whether sign-in is set up but cannot work right now.
+
+    ``current`` is ``configured_provider()``'s answer. Setup is finished
+    and a provider is saved, yet there is no usable client secret (its
+    keyring is unusable or the record cannot be decrypted): the page says
+    sign-in is unavailable rather than "not set up yet".
+    """
+    return (
+        current is None
+        and CoreSettings.setup_finished()
+        and IdentityProvider.current() is not None
+    )
+
+
+_NOT_GIVEN = object()
+
+
+def refusal_page(request, reason: str, current=_NOT_GIVEN):
     """Render the sign-in page reporting the refusal (``outcomes``).
 
     The page offers to try again: a new sign-in that keeps the page the
     administrator was going to (the sign-in's own ``next``, checked again)
     and, like every sign-in, asks the provider to show its account chooser,
-    so a different account can be picked.
+    so a different account can be picked. A caller that already has
+    ``configured_provider()``'s answer passes it as ``current``, so an
+    unreadable secret is logged once per request.
     """
     state = getattr(request, "sync_oauth_state", None) or {}
-    current = configured_provider()
+    if current is _NOT_GIVEN:
+        current = configured_provider()
     return outcomes.page(
         request,
         reason,
         next_url=safe_next(state.get("next") or request.POST.get("next")),
         provider=current[0] if current else None,
+        unavailable=unavailable(current),
     )
 
 
@@ -391,7 +425,7 @@ def start(request):
     """
     current = configured_provider()
     if current is None:
-        return refusal_page(request, "provider_error")
+        return refusal_page(request, "provider_error", current)
     provider_row, _ = current
     scopes = list(preset(provider_row.kind, provider_row.tenant_id).scopes)
     next_url = safe_next(request.POST.get("next"))

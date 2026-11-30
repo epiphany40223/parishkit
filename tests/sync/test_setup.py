@@ -15,9 +15,11 @@ from parishkit.sync import secrets
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
+from parishkit.sync.secrets import keyring
 from parishkit.sync.setup import tokens
 from parishkit.sync.setup.models import IDENTITY, SETUP, SetupToken
 
+from .leaks import encodings
 from .oidc import CLIENT_ID, TENANT
 from .wizard_client import WizardClient, revision_on
 
@@ -46,7 +48,7 @@ def run_wizard(client, scope=SETUP, **provider):
     client.post("/setup/provider/", {**GOOGLE_STEP, **provider})
     if scope == SETUP:
         client.post("/setup/administrator/", {"address": "Admin@Example.org"})
-        client.post("/setup/escrow/", {})
+        client.post("/setup/escrow/", {"key_saved": "yes"})
         client.post("/setup/timezone/", {"timezone": "America/Chicago"})
     return client.post("/setup/finish/")
 
@@ -144,7 +146,7 @@ def test_finishing_invalidates_the_token(client):
     claim(client, token)
     client.post("/setup/provider/", GOOGLE_STEP)
     client.post("/setup/administrator/", {"address": "admin@example.org"})
-    client.post("/setup/escrow/", {})
+    client.post("/setup/escrow/", {"key_saved": "yes"})
     client.post("/setup/timezone/", {"timezone": "UTC"})
     assert client.post("/setup/finish/")["Location"] == "/setup/"
     assert not SetupToken.objects.exists()
@@ -171,6 +173,7 @@ def test_whole_wizard_opens_sign_in(client):
         "setup.token_claimed",
         "identity_provider.set",
         "allowlist.add",
+        "setup.escrow_confirmed",
         "settings.set",
         "setup.finished",
     ]
@@ -276,15 +279,18 @@ def info_notice(page: str, title: str) -> str:
     return notice
 
 
-def test_escrow_step_without_keys_continues(client):
-    """Until #2213 there are no keys: the step says so in a UI-R-022 info
-    notice (the #i-info icon, "No master key to save yet") and lets setup
-    go on. #2213 removes this notice: its keyring loader makes
-    escrow_keys() return the keys, and the step then requires the
-    tickbox."""
+def test_escrow_step_without_keys_continues(client, settings, monkeypatch):
+    """With no key the step says so in a UI-R-022 info notice (the #i-info
+    icon, "No master key to save yet") and lets setup go on. The provider
+    step stores its secret first, which needs a key, so the keyring goes
+    away only after it, and the stored secret is hidden (a stored
+    credential with no key is a lost keyring, pinned below). #2213's
+    escrow slice makes this case refuse."""
     claim(client, tokens.issue(SETUP))
     client.post("/setup/provider/", GOOGLE_STEP)
     client.post("/setup/administrator/", {"address": "admin@example.org"})
+    settings.SYNC_KEYRING_DIR = None
+    monkeypatch.setattr(secrets, "any_stored", lambda: False)
     notice = info_notice(
         text(client.get("/setup/escrow/")), "No master key to save yet"
     )
@@ -307,12 +313,84 @@ def test_escrow_step_with_keys_needs_confirmation(client, monkeypatch):
     assert AuditRecord.objects.filter(action="setup.escrow_confirmed").exists()
 
 
+def test_escrow_step_names_an_unusable_keyring(client, sync_keyring):
+    """A key file others can read is named on the step (never a server
+    error), Continue waits, and Review and finish still opens."""
+    claim(client, tokens.issue(SETUP))
+    client.post("/setup/provider/", GOOGLE_STEP)
+    client.post("/setup/administrator/", {"address": "admin@example.org"})
+    (path,) = sync_keyring.iterdir()
+    path.chmod(0o644)
+    page = text(client.get("/setup/escrow/"))
+    assert "Sync cannot use its master keys" in page and str(path) in page
+    assert "Fix the master key problem above to continue." in page
+    refused = client.post("/setup/escrow/", {"key_saved": "yes"})
+    assert refused.status_code == 400 and 'href="#w-keyring"' in text(refused)
+    assert not AuditRecord.objects.filter(action="setup.escrow_confirmed").exists()
+    assert client.get("/setup/finish/").status_code in (200, 302)
+    path.chmod(0o400)
+    assert client.post("/setup/escrow/", {"key_saved": "yes"}).status_code == 302
+
+
+def test_finish_names_an_unusable_keyring_and_waits(client, sync_keyring):
+    """A keyring that broke after the escrow step: Review and finish says
+    so on the master key row (not "No master key yet") and will not
+    finish until it is fixed."""
+    through(client, "finish")
+    (path,) = sync_keyring.iterdir()
+    path.chmod(0o644)
+    page = text(client.get("/setup/finish/"))
+    assert "Sync cannot use its master keys" in page and str(path) in page
+    assert "No master key yet" not in page
+    assert "Fix the master key problem above to finish." in page
+    refused = client.post("/setup/finish/", {})
+    assert refused.status_code == 400 and 'href="#w-keyring"' in text(refused)
+    assert not CoreSettings.setup_finished()
+    path.chmod(0o400)
+    assert client.post("/setup/finish/", {}).status_code == 302
+    assert CoreSettings.setup_finished()
+
+
+def test_a_lost_keyring_is_not_a_new_install(client, settings):
+    """Stored credentials but no keyring: the escrow step says the keys
+    must be restored (a new key cannot read them), not "no key yet"."""
+    through(client, "escrow")
+    settings.SYNC_KEYRING_DIR = None
+    page = text(client.get("/setup/escrow/"))
+    assert "finds no master key" in page and "No master key to save yet" not in page
+    assert client.post("/setup/escrow/", {"key_saved": "yes"}).status_code == 400
+
+
+def test_finish_refuses_a_client_secret_it_cannot_read(client, sync_keyring):
+    """The key that sealed the secret was replaced after the provider step:
+    Review and finish says so on the provider row and will not finish
+    into a closed sign-in; entering the secret again fixes it."""
+    through(client, "finish")
+    (old,) = sync_keyring.iterdir()
+    sync_keyring.chmod(0o700)
+    old.unlink()
+    keyring.create(sync_keyring)
+    client.post("/setup/escrow/", {"key_saved": "yes"})
+    page = text(client.get("/setup/finish/"))
+    assert "No client secret saved" in page
+    # Finish is unavailable before the click, with the reason (UI-R-013).
+    assert 'data-unavailable="prerequisite"' in page
+    assert "enter its client secret again to finish." in page
+    refused = client.post("/setup/finish/", {})
+    assert refused.status_code == 400
+    assert 'href="#w-provider-secret"' in text(refused)
+    assert "Sync cannot read the saved client secret" in text(refused)
+    assert not CoreSettings.setup_finished()
+    assert client.post("/setup/provider/", GOOGLE_STEP).status_code == 302
+    assert client.post("/setup/finish/", {}).status_code == 302
+
+
 def test_timezone_must_be_a_real_zone(client):
     """Only IANA timezone names are accepted."""
     claim(client, tokens.issue(SETUP))
     client.post("/setup/provider/", GOOGLE_STEP)
     client.post("/setup/administrator/", {"address": "admin@example.org"})
-    client.post("/setup/escrow/", {})
+    client.post("/setup/escrow/", {"key_saved": "yes"})
     response = client.post("/setup/timezone/", {"timezone": "Mars/Olympus"})
     assert response.status_code == 400
     assert CoreSettings.load().timezone == ""  # none saved
@@ -399,7 +477,7 @@ def test_finish_summary_names_microsoft(client):
         "/setup/provider/", {**GOOGLE_STEP, "kind": "entra", "tenant_id": TENANT}
     )
     client.post("/setup/administrator/", {"address": "admin@example.org"})
-    client.post("/setup/escrow/", {})
+    client.post("/setup/escrow/", {"key_saved": "yes"})
     client.post("/setup/timezone/", {"timezone": "UTC"})
     page = client.get("/setup/finish/").content.decode()
     review = page[page.index('class="wizard-review"') :]
@@ -413,7 +491,7 @@ def test_finish_does_not_consume_a_replacement_token(client, monkeypatch):
     claim(client, tokens.issue(SETUP))
     client.post("/setup/provider/", GOOGLE_STEP)
     client.post("/setup/administrator/", {"address": "admin@example.org"})
-    client.post("/setup/escrow/", {})
+    client.post("/setup/escrow/", {"key_saved": "yes"})
     client.post("/setup/timezone/", {"timezone": "UTC"})
     replacement = []
     real_finish = tokens.finish
@@ -435,7 +513,7 @@ def test_provider_change_rolls_back_if_the_secret_cannot_be_saved(client, monkey
     run_wizard(WizardClient())
     claim(client, tokens.issue(IDENTITY))
 
-    def fail(name, value):
+    def fail(name, value, **kwargs):
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(secrets, "put", fail)
@@ -527,7 +605,7 @@ def through(client, last, **provider):
     posts = {
         "provider": {**GOOGLE_STEP, **provider},
         "administrator": {"address": "admin@example.org"},
-        "escrow": {},
+        "escrow": {"key_saved": "yes"},
         "timezone": {"timezone": "America/Chicago"},
     }
     for name in steps[: steps.index(last) if last in steps else len(steps)]:
@@ -728,20 +806,6 @@ def test_finishing_says_so_once_then_offers_sign_in(client):
 
 
 # --- the master key never reaches the page ------------------------------------
-
-
-def encodings(key: bytes) -> list[bytes]:
-    """Every form of ``key`` a page could plausibly carry."""
-    forms = [
-        key,
-        base64.b64encode(key),
-        base64.urlsafe_b64encode(key),
-        base64.b64encode(key).rstrip(b"="),
-        base64.urlsafe_b64encode(key).rstrip(b"="),
-        key.hex().encode(),
-        key.hex().upper().encode(),
-    ]
-    return forms + [form.decode("latin-1").encode() for form in forms]
 
 
 def test_the_master_key_step_never_renders_the_key(client, monkeypatch, tmp_path):
@@ -949,7 +1013,7 @@ def test_a_new_code_prefills_the_saved_time_zone(client):
     claim(other, tokens.issue(SETUP))
     other.post("/setup/provider/", GOOGLE_STEP)
     other.post("/setup/administrator/", {"address": "admin@example.org"})
-    other.post("/setup/escrow/", {})
+    other.post("/setup/escrow/", {"key_saved": "yes"})
     page = text(other.get("/setup/timezone/"))
     assert "data-unset" not in field_tag(page, "w-tz")
     assert '<option value="America/Chicago" selected>' in page
