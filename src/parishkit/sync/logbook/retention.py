@@ -109,9 +109,11 @@ CHECKPOINT_WAIT_MS = 100
 EARLY_QUIET_SECONDS = 900.0
 # PRAGMA auto_vacuum's value for INCREMENTAL.
 INCREMENTAL = 2
-# Free disk below the larger of these raises the low disk alert.
+# Free disk below ``low_disk_threshold`` raises the low disk alert: a tenth
+# of the disk, but never less than 1 GB nor more than 5 GB.
 LOW_DISK_FRACTION = 0.1
 LOW_DISK_BYTES = 1024**3
+LOW_DISK_CEILING_BYTES = 5 * 1024**3
 
 
 @dataclass(frozen=True)
@@ -369,6 +371,19 @@ class Pass:
     still_due: bool = False
 
 
+def low_disk_threshold(total: int) -> int:
+    """The free space below which a disk of ``total`` bytes is low.
+
+    A tenth of the disk, between 1 GB and 5 GB. On the smallest supported
+    VM (8.7 GB) that is 1 GB, the disk budget's margin. The 5 GB ceiling
+    keeps a big disk from alarming while it still has plenty of room: an
+    alert people learn to ignore is worse than none.
+    """
+    return int(
+        max(LOW_DISK_BYTES, min(LOW_DISK_FRACTION * total, LOW_DISK_CEILING_BYTES))
+    )
+
+
 def run_pass(using: str = "default") -> Pass | None:
     """Make one retention pass; ``None`` when another process holds the lease.
 
@@ -497,7 +512,7 @@ def _check(using: str, result: Pass, cap: int) -> Sizes:
         measured = sizes(cursor)
         non_log = _non_log_bytes(cursor)
     disk = shutil.disk_usage(os.path.dirname(measured.path) or ".")
-    threshold = max(LOW_DISK_FRACTION * disk.total, LOW_DISK_BYTES)
+    threshold = low_disk_threshold(disk.total)
     found = {}
     if non_log is not None and non_log > cap / 4:
         found[health.NON_LOG] = {"non_log": non_log, "cap": cap}

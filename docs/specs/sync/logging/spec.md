@@ -236,9 +236,17 @@ console to journald, which bounds it (see
 ## Low disk
 
 Every retention pass (hourly, and early ones) checks the free space on the
-disk that holds the data directory. Below 10% of the disk or 1 GB,
-whichever is larger, it raises the `low_disk` [alert](#alerts): a
-dashboard alert and one notification.
+disk that holds the data directory. Below the threshold it raises the
+`low_disk` [alert](#alerts): a dashboard alert and one notification.
+
+The threshold is 10% of the disk, but never less than 1 GB nor more than
+5 GB: `max(1 GB, min(10% of the disk, 5 GB))`.
+
+- On the smallest supported VM (8.7 GB) that is 1 GB, the margin in the
+  [disk budget](../deployment/spec.md#disk-budget).
+- On a 50 GB disk it is 5 GB, and it stays 5 GB on any bigger disk.
+  Without the ceiling, a large disk would alarm while it still had tens of
+  gigabytes free, and an alert people learn to ignore is worse than none.
 
 ## Shared code
 

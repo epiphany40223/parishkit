@@ -6,8 +6,9 @@ findings to ``update``, which keeps them in the one ``LogHealth`` row:
 * ``non_log``: data other than logs takes more than a quarter of the size
   cap, so log retention cannot make room by deleting logs;
 * ``over_cap``: the database is still over its cap after a full pass;
-* ``low_disk``: the data directory's disk has less free space than 10% of
-  its size or 1 GB, whichever is larger.
+* ``low_disk``: the data directory's disk has less free space than
+  ``retention.low_disk_threshold``: 10% of its size, but at least 1 GB and
+  at most 5 GB.
 
 A finding notifies the administrators once, when it starts; it clears when
 a pass no longer finds it, and notifies again if it comes back.

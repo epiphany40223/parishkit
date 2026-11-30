@@ -855,11 +855,27 @@ def test_each_finding_notifies_once_clears_and_can_recur(code, conditions, sent)
     assert len(sent) == 2
 
 
-def test_free_disk_below_a_tenth_or_1_gb_is_low(conditions, monkeypatch):
-    """The threshold is the larger of 10% of the disk and 1 GB."""
-    conditions["free"] = 10 * GB - 1  # under 10% of 100 GB
+@pytest.mark.parametrize(
+    "total, threshold",
+    [
+        (int(8.7 * GB), GB),  # the smallest VM: 1 GB, the disk budget's margin
+        (50 * GB, 5 * GB),  # a tenth
+        (1024 * GB, 5 * GB),  # a big disk: never more than 5 GB
+        (5 * GB, GB),  # a tiny disk: never less than 1 GB
+        (30 * GB, 3 * GB),
+    ],
+)
+def test_the_low_disk_threshold_is_a_tenth_between_1_and_5_gb(total, threshold):
+    """A tenth of the disk, but at least 1 GB and at most 5 GB."""
+    assert retention.low_disk_threshold(total) == threshold
+
+
+def test_free_disk_below_the_threshold_is_low(conditions, monkeypatch):
+    """A 100 GB disk is low under 5 GB free (the ceiling), not under 10 GB;
+    a 5 GB disk is low under 1 GB (the floor)."""
+    conditions["free"] = 5 * GB - 1
     assert conditions["run"]() == [health.LOW_DISK]
-    conditions["free"] = 10 * GB
+    conditions["free"] = 5 * GB
     assert conditions["run"]() == []
     monkeypatch.setattr(
         retention.shutil, "disk_usage", lambda _: Usage(5 * GB, 4 * GB, GB - 1)

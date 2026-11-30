@@ -119,7 +119,7 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   - audit records: 730 days (two years, as the prototype says).
 - **Alerts:** retention keeps its findings in one `LogHealth` row: non-log
   content above a quarter of the cap; the cap still exceeded after a full
-  pass; free disk below 10% or 1 GB, whichever is larger. `logbook.alerts()`
+  pass; free disk below 10% of the disk, but at least 1 GB and at most 5 GB. `logbook.alerts()`
   returns them for the Dashboard to show. Each finding is sent once, when
   it starts, through `parishkit.sync.notify.send`. `/health` reports a
   warning while any finding stands, and never says what it is.
