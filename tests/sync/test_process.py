@@ -21,11 +21,14 @@ def test_cookie_names_are_sync_specific():
 
 
 def test_middleware_order():
-    """Proxy trust runs first; the barrier runs after the sign-in check."""
+    """Proxy trust runs first, then the CSP envelope (UI-S-001); the barrier
+    runs after the sign-in check."""
     middleware = settings.MIDDLEWARE
     assert middleware[0] == "parishkit.sync.proxy.ProxyTrustMiddleware"
+    assert middleware[1] == "parishkit.sync.csp.ContentSecurityPolicyMiddleware"
+    assert "django.contrib.auth.middleware.LoginRequiredMiddleware" not in middleware
     assert middleware.index(
-        "django.contrib.auth.middleware.LoginRequiredMiddleware"
+        "parishkit.sync.inplace.LoginRequiredMiddleware"
     ) < middleware.index("parishkit.sync.maintenance.MaintenanceMiddleware")
 
 

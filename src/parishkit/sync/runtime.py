@@ -5,8 +5,8 @@ Settings). What must be known *before* the database can be opened lives in a
 small bootstrap YAML file instead:
 
 * ``data_dir``: the data volume (default ``$PARISHKIT_ROOT/sync``);
-* ``database``, ``secret_key_file``, ``maintenance_file``: files inside it
-  by default;
+* ``database``, ``secret_key_file``, ``maintenance_file``, ``static_root``:
+  files (and the collected static directory) inside it by default;
 * ``allowed_hosts``: the portal's DNS name(s);
 * ``trusted_proxies``: networks whose forwarded headers are trusted;
 * ``bind``: gunicorn's listen address on the private container network.
@@ -47,7 +47,13 @@ DEFAULT_BIND = "0.0.0.0:8000"
 
 # The bootstrap keys that name files or directories. The command line can
 # override exactly these.
-PATH_KEYS = ("data_dir", "database", "secret_key_file", "maintenance_file")
+PATH_KEYS = (
+    "data_dir",
+    "database",
+    "secret_key_file",
+    "maintenance_file",
+    "static_root",
+)
 _KEYS = {*PATH_KEYS, "allowed_hosts", "trusted_proxies", "bind"}
 
 Network = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -61,6 +67,7 @@ class Bootstrap:
     database: Path
     secret_key_file: Path
     maintenance_file: Path
+    static_root: Path
     allowed_hosts: tuple[str, ...]
     trusted_proxies: tuple[Network, ...]
     bind: str
@@ -135,6 +142,7 @@ def load(
         database=paths.get("database", data_dir / "sync.sqlite3"),
         secret_key_file=paths.get("secret_key_file", data_dir / "secret_key"),
         maintenance_file=paths.get("maintenance_file", data_dir / "maintenance"),
+        static_root=paths.get("static_root", data_dir / "static"),
         allowed_hosts=_strings(data.get("allowed_hosts"), "allowed_hosts"),
         trusted_proxies=_networks(data.get("trusted_proxies")),
         bind=bind.strip(),

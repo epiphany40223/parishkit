@@ -1,0 +1,39 @@
+{% extends "sync/base.html" %}
+{% block content %}
+<form method="post" action="/fixture/" data-inplace data-inplace-region="saved">
+  {% csrf_token %}
+  <div class="field">
+    <label class="label" for="note">Note</label>
+    <input class="input" id="note" name="note" type="text">
+    <p class="field-error"></p>
+  </div>
+  <div class="inline-status">
+    <button class="btn btn-primary" id="save" type="submit" aria-describedby="save-status">Save</button>
+    <p class="status-line" id="save-status" role="status"></p>
+  </div>
+</form>
+<div id="saved">{% include "sync_tests/saved.html" %}</div>
+<form method="get" action="/fixture/#clock" data-inplace data-inplace-region="saved">
+  <div class="field">
+    <label class="label" for="q">Search</label>
+    <input class="input" id="q" name="q" type="search">
+    <p class="field-error"></p>
+  </div>
+  <div class="inline-status">
+    <button class="btn" id="search" type="submit" aria-describedby="search-status">Search</button>
+    <p class="status-line" id="search-status" role="status"></p>
+  </div>
+</form>
+<form method="post" action="/fixture/ping/" data-inplace>
+  {% csrf_token %}
+  <div class="inline-status">
+    <button class="btn" id="ping" type="submit" aria-describedby="ping-status">Ping</button>
+    <p class="status-line" id="ping-status" role="status"></p>
+  </div>
+</form>
+<section aria-labelledby="clock-h">
+  <h2 id="clock-h">Clock</h2>
+  <div id="clock" data-poll data-poll-status="clock-status">{% include "sync_tests/clock.html" %}</div>
+  <p class="status-line" id="clock-status" role="status"></p>
+</section>
+{% endblock %}

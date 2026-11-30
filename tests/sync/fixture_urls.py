@@ -1,0 +1,101 @@
+"""A test-only URLconf: Sync's routes plus pages that exercise the shell.
+
+* ``/fixture/``: a page built on the shell that uses the in-place helper, with
+  a ``data-inplace`` form updating the ``saved`` region and a ``data-poll``
+  region ``clock``. Its views answer through ``parishkit.sync.inplace`` the
+  way a real page will (Settings and sign-in adopt the helper later).
+* ``/fixture/ping/``: a regionless in-place action answering 204.
+* ``/boom/``: a view that fails, to render the 500 page.
+
+The unit tests and the browser tests share it (``fixture_urls`` fixture).
+"""
+
+from django.contrib.auth.decorators import login_not_required
+from django.http import HttpResponse
+from django.urls import include, path
+from django.views.decorators.http import require_http_methods
+
+from parishkit.sync import inplace
+
+# State the fixture views share with the tests, reset by the fixture.
+STATE = {"notes": [], "ticks": 0, "alert": False, "pings": 0}
+
+REGIONS = {
+    "saved": "sync_tests/saved.html",
+    "clock": "sync_tests/clock.html",
+}
+
+
+def context(request):
+    """The fixture page's context."""
+    return {
+        "title": "Fixture",
+        "current": None,
+        "notes": STATE["notes"],
+        "alert": STATE["alert"],
+        "query": request.GET.get("q", ""),
+    }
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def fixture(request):
+    """The fixture page, its region reads and its in-place saves.
+
+    A note of ``conflict`` is refused as out of date with the region's HTML
+    (the UI spec's in-place "This page is out of date" state); ``refuse``
+    gets the JSON form of the same refusal; anything else is saved.
+    """
+    if request.method == "POST":
+        note = request.POST.get("note", "")
+        if note == "conflict":
+            return inplace.respond(
+                request,
+                "sync_tests/page.html",
+                context(request) | {"conflict": True},
+                regions=REGIONS,
+                status=409,
+            )
+        if note == "refuse":
+            return inplace.refuse(request, 409, "out_of_date", "Someone else saved.")
+        STATE["notes"].append(note)
+        return inplace.respond(
+            request,
+            "sync_tests/page.html",
+            context(request),
+            regions=REGIONS,
+            status_text="Saved.",
+        )
+    if inplace.region(request) == "clock":
+        STATE["ticks"] += 1
+    return inplace.respond(
+        request,
+        "sync_tests/page.html",
+        context(request) | {"ticks": STATE["ticks"]},
+        regions=REGIONS,
+        poll_after=1,
+    )
+
+
+@require_http_methods(["POST"])
+def ping(request):
+    """A regionless action: nothing to re-render, so 204 with a status."""
+    STATE["pings"] += 1
+    response = HttpResponse(status=204)
+    response[inplace.STATUS_HEADER] = "Pinged."
+    return response
+
+
+@login_not_required
+def boom(request):
+    """A view that fails, so the 500 page can be rendered."""
+    raise RuntimeError("boom")
+
+
+urlpatterns = [
+    path("fixture/", fixture, name="fixture"),
+    path("fixture/ping/", ping, name="ping"),
+    path("boom/", boom, name="boom"),
+    path("", include("parishkit.sync.core.urls")),
+]
+handler404 = "parishkit.sync.core.views.page_not_found"
+handler500 = "parishkit.sync.core.views.server_error"
