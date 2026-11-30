@@ -507,3 +507,27 @@ def test_a_failure_outside_an_update_records_that_it_turned_the_module_off(
     assert failed.details["turned_off"] is True
     assert sent[0][2].startswith("The upgraded settings")
     assert "The module is turned off; it stays off." in sent[0][2]
+
+
+def test_upgrade_audit_records_name_the_module(fake_module, sent):
+    """A failed startup upgrade, a failed retry, and the retry that
+    upgrades are each audited under the module (the Audit page's module
+    filter), as are turning it on and off."""
+    stored(1, version_1(retries="lots"))
+    ModuleState.objects.create(module=NAME, enabled=True)
+    assert upgrades.upgrade_all() == [NAME]
+    with pytest.raises(storage.Refused):
+        storage.set_module_enabled(NAME, True, actor="a@example.org")
+    rewrite_revisions(NAME, document=version_1())
+    storage.set_module_enabled(NAME, True, actor="a@example.org")
+    storage.set_module_enabled(NAME, False, actor="a@example.org")
+    audited = list(
+        AuditRecord.objects.order_by("pk").values_list("action", "outcome", "module")
+    )
+    assert audited == [
+        ("module.config.upgrade", "failed", NAME),
+        ("module.config.upgrade", "failed", NAME),
+        ("module.config.upgrade", "ok", NAME),
+        ("module.enable", "ok", NAME),
+        ("module.disable", "ok", NAME),
+    ]

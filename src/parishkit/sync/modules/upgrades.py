@@ -137,6 +137,7 @@ def upgrade(manifest) -> ConfigRevision | None:
             actor=SYSTEM,
             target=manifest.name,
             details={"revision": revision.number, "from": latest.config_version},
+            module=manifest.name,
         )
     return revision
 
@@ -166,6 +167,7 @@ def fail(manifest, reason: str) -> None:
             # The system stopped a running module: the trail shows it.
             "turned_off": turned_off,
         },
+        module=manifest.name,
     )
     if blocks_update:
         consequence = (

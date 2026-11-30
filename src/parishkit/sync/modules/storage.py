@@ -246,6 +246,7 @@ def newest(name: str) -> ConfigRevision:
                 actor=SYSTEM,
                 target=name,
                 details={"revision": 1},
+                module=name,
             )
     return revision
 
@@ -563,6 +564,7 @@ def write(
             actor=actor,
             target=name,
             details={"revision": revision.number, "records": what["records"]},
+            module=name,
         )
     return revision
 
@@ -1329,7 +1331,10 @@ def set_module_enabled(name: str, on: bool, *, actor: str) -> bool:
             state.enabled = on
             state.save(update_fields=["enabled"])
             audit.record(
-                "module.enable" if on else "module.disable", actor=actor, target=name
+                "module.enable" if on else "module.disable",
+                actor=actor,
+                target=name,
+                module=name,
             )
     return upgraded
 
@@ -1367,6 +1372,7 @@ def retry_upgrade(manifest: Manifest, actor: str) -> str | None:
         target=manifest.name,
         outcome="failed",
         details={"reason": reason, "retried": True},
+        module=manifest.name,
     )
     return reason
 

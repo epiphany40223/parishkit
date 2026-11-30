@@ -808,3 +808,48 @@ def test_a_step_toward_valid_config_is_audited_like_any_save():
         (A, NAME, "ok", {"revision": step.number, "records": ["r1"]}),
         (B, NAME, "ok", {"revision": valid.number, "records": ["r2"]}),
     ]
+
+
+def test_every_config_write_is_audited_under_its_module(fake_module):
+    """Each audit record of a config write names the module (``module``,
+    the Audit page's module filter): create, save, record writes, bulk
+    changes and Undo, revert, reset, and turning the module on and off."""
+    storage.newest(NAME)
+    storage.save(NAME, {"retries": 4}, actor=A, base=storage.module_base(NAME))
+    _, rule = storage.add_record(NAME, "rules", {"group": "lectors"}, actor=A)
+    on = storage.set_enabled(
+        NAME, "rules", {rule: storage.record_base(NAME, rule)}, True, actor=A
+    )
+    storage.undo(NAME, on.number, actor=A)
+    storage.delete_records(
+        NAME, "rules", {rule: storage.record_base(NAME, rule)}, actor=A
+    )
+    newest = storage.newest(NAME)
+    storage.revert(NAME, 1, actor=A, base=newest.number)
+    newest = storage.newest(NAME)
+    plant_revision(  # damaged config, which only a repair such as Reset changes
+        module=NAME,
+        number=newest.number + 1,
+        actor=B,
+        config_version=newest.config_version,
+        document={**newest.document, "options": True},
+        kind="save",
+        touched={"module": True, "records": []},
+        collections=COLLECTIONS,
+    )
+    storage.reset(NAME, actor=A, base=newest.number + 1)
+    storage.set_module_enabled(NAME, True, actor=A)
+    storage.set_module_enabled(NAME, False, actor=A)
+    audited = list(AuditRecord.objects.values_list("action", "module"))
+    assert {action for action, _ in audited} == {
+        "module.config.create",
+        "module.config.save",
+        "module.config.record",
+        "module.config.bulk",
+        "module.config.undo",
+        "module.config.revert",
+        "module.config.reset",
+        "module.enable",
+        "module.disable",
+    }
+    assert {module for _, module in audited} == {NAME}
