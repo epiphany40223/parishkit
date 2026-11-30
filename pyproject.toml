@@ -43,6 +43,14 @@ stewardship = [
   "pycountry>=26.2.16,<27",
   "phonenumbers>=9.0.39,<10",
 ]
+sync = [
+  "Django>=5.2.17,<5.3",
+  "django-allauth[socialaccount]==65.22.1",
+  "gunicorn>=26.1.0,<27; sys_platform != 'win32'",
+  "cryptography>=50.0.1,<51",
+  "tzdata>=2026.2",
+  "pydantic>=2.13,<3",
+]
 google = [
   "google-api-python-client>=2.139.0",
   "google-auth>=2.33.0",
