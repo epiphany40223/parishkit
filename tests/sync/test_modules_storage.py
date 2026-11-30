@@ -334,6 +334,8 @@ def test_reverting_to_an_older_config_version_upgrades_it_first():
         "group": "lectors",
         "enabled": True,
         "priority": 5,
+        "handling": {"when_leaving": "keep", "tone": "warm"},
+        "link": None,
         "sources": [],
     }
     assert reverted.config_version == 3
@@ -415,8 +417,10 @@ def test_a_records_history_lists_only_the_revisions_that_changed_it():
     one = add("lectors")  # revision 2
     add("ushers")  # revision 3
     edit(one, priority=4)  # revision 4
-    numbers = [r.number for r in storage.record_history(NAME, "rules", one)]
-    assert numbers == [4, 2]
+    revisions = storage.record_history(NAME, "rules", one)
+    assert [r.number for r in revisions] == [4, 2]
+    # Each revision holds the whole config: the list never loads them.
+    assert all(r.get_deferred_fields() == {"document"} for r in revisions)
 
 
 def test_the_audit_never_holds_document_contents():

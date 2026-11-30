@@ -1,0 +1,6 @@
+{% load static %}{% comment %}
+Preview this change: unavailable with its reason until previews exist
+(#2214, which replaces this one include; #2216 task 4.3). UI-R-013: the
+reason is shown beside the button, as its description.
+{% endcomment %}<button class="btn" type="button" id="cf-preview" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="cf-preview-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-eye"/></svg>Preview this change</button>
+<span class="cf-preview-reason" id="cf-preview-reason">Previews arrive in a later version of Sync.</span>

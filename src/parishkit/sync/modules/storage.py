@@ -178,15 +178,19 @@ def module_part(document: dict, collections: Iterable[str]) -> dict:
 MODULE = "module"
 
 
-def last_touches(name: str) -> dict[str, tuple[int, str, datetime]]:
+def last_touches(
+    name: str, upto: int | None = None
+) -> dict[str, tuple[int, str, datetime]]:
     """For each part of module ``name``, the newest revision that changed
     it, as ``(number, actor, at)``: ``MODULE`` for the module-level fields,
     else a record id (a deleted record's is the revision that deleted it).
-    One read of the revisions' ``touched``, newest first."""
+    ``upto`` limits it to revisions up to that number: as of the revision
+    a page shows. One read of the revisions' ``touched``, newest first."""
     found = {}
-    revisions = ConfigRevision.objects.filter(module=name).values_list(
-        "number", "actor", "at", "touched"
-    )
+    revisions = ConfigRevision.objects.filter(module=name)
+    if upto is not None:
+        revisions = revisions.filter(number__lte=upto)
+    revisions = revisions.values_list("number", "actor", "at", "touched")
     for number, actor, at, changed in revisions:
         changed = changed or {}
         parts = list(changed.get("records", []))
@@ -197,17 +201,20 @@ def last_touches(name: str) -> dict[str, tuple[int, str, datetime]]:
     return found
 
 
-def module_base(name: str) -> int:
+def module_base(name: str, upto: int | None = None) -> int:
     """The base a page carries for the module-level fields (revision 1 is
-    created first, as reading the config would)."""
+    created first, as reading the config would). A page passes the number
+    of the revision it shows as ``upto``, so a save made since cannot give
+    its old values a newer token (UI-R-004)."""
     newest(name)
-    return last_touches(name).get(MODULE, (0,))[0]
+    return last_touches(name, upto).get(MODULE, (0,))[0]
 
 
-def record_base(name: str, record_id: str) -> int:
-    """The base a page carries for a record (0 for one that never existed)."""
+def record_base(name: str, record_id: str, upto: int | None = None) -> int:
+    """The base a page carries for a record (0 for one that never existed);
+    ``upto`` as for ``module_base``."""
     newest(name)
-    return last_touches(name).get(record_id, (0,))[0]
+    return last_touches(name, upto).get(record_id, (0,))[0]
 
 
 def require_base(name: str, part: str, base: int, touches: dict | None = None):
@@ -222,10 +229,21 @@ def require_base(name: str, part: str, base: int, touches: dict | None = None):
         raise OutOfDate(who, when)
 
 
+def items_of(document: dict, collection: str) -> list:
+    """A collection's items, or none when what is stored there isn't a list
+    (an old-shape document not upgraded yet, where it may be a flag)."""
+    value = document.get(collection)
+    return value if isinstance(value, list) else []
+
+
 def find(document: dict, collection: str, record_id: str):
-    """``(index, record)`` of a record in a collection, or ``(None, None)``."""
-    for index, record in enumerate(document.get(collection) or []):
-        if record.get("id") == record_id:
+    """``(index, record)`` of a record in a collection, or ``(None, None)``.
+
+    The document may be in an old shape (not upgraded yet) or fail
+    today's checks, so a collection that isn't a list, and an item that
+    isn't a record, are passed over rather than read."""
+    for index, record in enumerate(items_of(document, collection)):
+        if isinstance(record, dict) and record.get("id") == record_id:
             return index, record
     return None, None
 
@@ -292,11 +310,13 @@ def record_history(name: str, collection: str, record_id: str) -> list[ConfigRev
     """The revisions that changed one record, newest first.
 
     Revision numbers are shared by the whole module, so this list has gaps.
+    Only ``touched`` is read to choose them, so the documents (a whole
+    config each) are left unloaded.
     """
     collection_of(name, collection)
     return [
         revision
-        for revision in ConfigRevision.objects.filter(module=name)
+        for revision in ConfigRevision.objects.filter(module=name).defer("document")
         if record_id in (revision.touched or {}).get("records", [])
     ]
 
@@ -526,14 +546,31 @@ def save_record(
     return write(name, apply, actor=actor, kind="record")
 
 
-def add_record(name: str, collection: str, data: dict, *, actor: str):
+def add_record(
+    name: str,
+    collection: str,
+    data: dict,
+    *,
+    actor: str,
+    source: tuple[str, int] | None = None,
+):
     """Add a record with a new id (Add, and Duplicate with a copy of another
-    record's fields); return the revision and the new id."""
+    record's fields); return the revision and the new id.
+
+    Duplicate passes ``source``, the copied record's id and the base its
+    page showed: the copy is refused as out of date when that record has
+    changed since (UI-R-004), or as gone when it was deleted, rather than
+    silently copying what the page never showed, such as a field the form
+    can't edit yet."""
     collection_of(name, collection)
     record_id = schema.new_id()
 
     def apply(document, latest):
-        """Append the new record."""
+        """Append the new record, once its source is known unchanged."""
+        if source is not None:
+            if find(document, collection, source[0])[1] is None:
+                raise Refused("not_found", NOT_FOUND)
+            require_base(name, source[0], source[1])
         document.setdefault(collection, []).append({**data, "id": record_id})
         return document
 

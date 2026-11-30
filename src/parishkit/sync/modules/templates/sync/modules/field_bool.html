@@ -1,0 +1,15 @@
+{% comment %}On/Off: a segmented two-way choice (a third, Not set, when the
+field may be empty). A stored value that is none of these (config that fails
+today's checks) is an extra choice, checked and said to be invalid
+(Field.odd). The mark goes on the radios; the group's help and error line
+describe it.{% endcomment %}<fieldset class="field" aria-describedby="{{ field.described_by }}">
+  <legend class="label">{% include "sync/modules/field_label.html" %}</legend>
+  <div class="segmented">
+    <label><input type="radio" id="{{ field.id }}-on" name="{{ field.name }}" value="on"{% if field.value == "on" %} checked{% endif %}{% if field.error %} aria-invalid="true"{% endif %}>On</label>
+    <label><input type="radio" id="{{ field.id }}-off" name="{{ field.name }}" value="off"{% if field.value == "off" %} checked{% endif %}{% if field.error %} aria-invalid="true"{% endif %}>Off</label>
+    {% if field.node.nullable %}<label><input type="radio" id="{{ field.id }}-unset" name="{{ field.name }}" value=""{% if field.value == "" %} checked{% endif %}{% if field.error %} aria-invalid="true"{% endif %}>Not set</label>{% endif %}
+    {% if field.odd %}<label><input type="radio" id="{{ field.id }}-other" name="{{ field.name }}" value="{{ field.value }}" checked{% if field.error %} aria-invalid="true"{% endif %}>{{ field.odd }}</label>{% endif %}
+  </div>
+  {% if field.node.help %}<p class="help" id="{{ field.id }}-help">{{ field.node.help }}</p>{% endif %}
+  {% include "sync/modules/field_error.html" %}
+</fieldset>

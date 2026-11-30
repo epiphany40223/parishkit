@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 
 # What a field can be. "reference" is reserved for #2217's durable entity
@@ -60,9 +60,13 @@ class ConfigModel(BaseModel):
     validated when Pydantic fills them in (``validate_default``), with the
     field's constraints and the model's own field validators, so a record
     added without a field never stores a value the next read refuses.
+    Numbers are finite (``allow_inf_nan=False``): NaN and the infinities
+    have no JSON form, so a document holding one could not be stored.
     """
 
-    model_config = ConfigDict(extra="forbid", validate_default=True)
+    model_config = ConfigDict(
+        extra="forbid", validate_default=True, allow_inf_nan=False
+    )
 
 
 def new_id() -> str:
@@ -97,6 +101,13 @@ class Node:
     choice's allowed values; ``item`` a list's or collection's item node;
     ``children`` a group's fields; ``variants`` a union's groups, keyed by
     their ``type`` value. ``nullable`` means the field may be left empty.
+    ``unique`` (``json_schema_extra={"unique": True}``) marks a record field
+    whose value identifies the record to people, such as a group address:
+    Duplicate gives it its default (empty when it has none) rather than
+    copying it. ``default`` is in the document's JSON form, as a stored
+    value is (a nested model as a dict, an Enum member as its value), so a
+    form shows a default exactly as it shows a saved value.
+    ``number_type`` tells a "decimal" field's float from its Decimal.
     """
 
     name: str
@@ -105,10 +116,12 @@ class Node:
     title: str
     help: str = ""
     widget: str = ""
+    unique: bool = False
     required: bool = False
     nullable: bool = False
     default: Any = None
     choices: tuple = ()
+    number_type: str = ""
     item: "Node | None" = None
     children: tuple["Node", ...] = ()
     variants: dict[str, "Node"] = field(default_factory=dict)
@@ -174,13 +187,19 @@ def group(model, name: str, path: tuple, *, top=False, title=None) -> Node:
 
 
 def check_model(model, path: tuple) -> None:
-    """Refuse a model that would drop unknown keys."""
+    """Refuse a model that would drop unknown keys, or accept a number
+    the document can't hold (NaN, infinity: ConfigModel refuses both)."""
     if not (isinstance(model, type) and issubclass(model, BaseModel)):
         raise SchemaError(f"{where(path)}: not a Pydantic model")
     if model.model_config.get("extra") != "forbid":
         raise SchemaError(
             f"{where(path)}: {model.__name__} must derive from ConfigModel "
             "(unknown keys must be refused)"
+        )
+    if model.model_config.get("allow_inf_nan", True) is not False:
+        raise SchemaError(
+            f"{where(path)}: {model.__name__} must refuse NaN and infinite "
+            "numbers (allow_inf_nan can't be turned on)"
         )
 
 
@@ -209,12 +228,16 @@ def node(model, name: str, info: FieldInfo, path: tuple, *, top: bool) -> Node:
     # (``check_defaults``), before this field's default is built from it.
     discriminator = info.discriminator
     built = shape(annotation, path, discriminator, top=top, extra=extra)
+    check_finite(info.metadata, path)
     try:
         default = (
             None if info.is_required() else info.get_default(call_default_factory=True)
         )
     except ValidationError:
         raise SchemaError(f"{where(path)}: its default is not a valid value") from None
+    # The JSON form, as storage saves it (model_dump(mode="json")): a raw
+    # model instance or Enum member would match no stored-value shape.
+    default = TypeAdapter(info.annotation).dump_python(default, mode="json")
     if built["kind"] == "collection" and default:
         # Records are added (with framework ids), never defaulted: a
         # default record would appear in every document that lacks the
@@ -229,6 +252,7 @@ def node(model, name: str, info: FieldInfo, path: tuple, *, top: bool) -> Node:
         title=info.title or humanize(name),
         help=info.description or "",
         widget=str(extra.get("widget", "")),
+        unique=bool(extra.get("unique")),
         required=info.is_required(),
         nullable=nullable,
         default=default,
@@ -295,6 +319,19 @@ def is_union(annotation) -> bool:
     return typing.get_origin(annotation) in (typing.Union, types.UnionType)
 
 
+def check_finite(metadata, path: tuple) -> None:
+    """Refuse a constraint that turns ConfigModel's finite-numbers rule off
+    (``allow_inf_nan=True``), on a field or inside an ``Annotated`` type
+    such as a list's items: NaN and infinity have no JSON form."""
+    for meta in metadata:
+        inner = meta.metadata if isinstance(meta, FieldInfo) else [meta]
+        if any(getattr(item, "allow_inf_nan", None) for item in inner):
+            raise SchemaError(
+                f"{where(path)}: a number must be finite (allow_inf_nan can't "
+                "be turned on)"
+            )
+
+
 def strip_annotated(annotation):
     """Return the bare type and the discriminator ``Annotated`` metadata names."""
     discriminator = None
@@ -315,6 +352,8 @@ def shape(annotation, path, discriminator=None, *, top=False, extra=None) -> dic
     supported; anything else raises ``SchemaError`` naming the field.
     """
     extra = extra or {}
+    if typing.get_origin(annotation) is typing.Annotated:
+        check_finite(typing.get_args(annotation)[1:], path)
     annotation, inner = strip_annotated(annotation)
     discriminator = discriminator or inner
     reference = reference_kind(annotation)
@@ -325,7 +364,12 @@ def shape(annotation, path, discriminator=None, *, top=False, extra=None) -> dic
     if annotation is int:
         return {"kind": "integer"}
     if annotation in (float, Decimal):
-        return {"kind": "decimal"}
+        # One kind of field for both, but stored apart: a float as a JSON
+        # number, a Decimal as its text (model_dump(mode="json")).
+        return {
+            "kind": "decimal",
+            "number_type": "float" if annotation is float else "decimal",
+        }
     if annotation is str:
         return {"kind": "text"}
     if typing.get_origin(annotation) is Literal:
@@ -574,6 +618,8 @@ def message(item: dict) -> str:
         return "Enter a whole number."
     if kind in ("float_parsing", "float_type", "decimal_parsing", "decimal_type"):
         return "Enter a number."
+    if kind == "finite_number":
+        return "Enter a finite number."
     if kind in ("bool_parsing", "bool_type"):
         return "Choose On or Off."
     if kind in ("literal_error", "enum"):

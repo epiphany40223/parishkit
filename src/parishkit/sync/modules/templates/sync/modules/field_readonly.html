@@ -1,0 +1,12 @@
+{% load static %}{% comment %}
+A field this form can't edit (yet: a discriminated union until #2216's
+phase 3, a list of groups, a reference until #2217; or a list whose items
+one item per line can't show): its value in words, saying why (field.note). Nothing is sent for it; a save keeps the stored value. A problem
+with it is marked here like any field's, and the summary links to it.
+{% endcomment %}<div class="field field-wide cf-readonly">
+  <span class="label" id="{{ field.id }}-label">{{ field.node.title }}</span>
+  {% if field.node.help %}<p class="help" id="{{ field.id }}-help">{{ field.node.help }}</p>{% endif %}
+  <p class="cf-readonly-value" id="{{ field.id }}" tabindex="-1" role="group" aria-labelledby="{{ field.id }}-label" aria-describedby="{{ field.id }}-note {{ field.id }}-error">{{ field.summary }}</p>
+  <p class="cf-readonly-note" id="{{ field.id }}-note"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-info"/></svg>{{ field.note }}</p>
+  {% include "sync/modules/field_error.html" %}
+</div>

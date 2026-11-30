@@ -48,6 +48,10 @@ keeps its config.
   typed. A module's own validator supplies its own plain message.
 - Every model refuses unknown keys, so a misspelled field in an upgrade or
   a form is an error, not lost data.
+- Config numbers are finite. NaN and the infinities have no JSON form, so
+  `ConfigModel` refuses them (`allow_inf_nan=False`) whenever a document is
+  validated, and registration refuses a model or field that turns that
+  off.
 - Every field's default must pass its own checks, including the model's
   field validators, in every model the schema reaches, records and union
   variants included. Registration refuses a module otherwise, and defaults
@@ -68,6 +72,10 @@ keeps its config.
     of union variants with their own `id` field, never counts as one.
   - A record may have an `enabled` field, which the collection table's Turn
     on and Turn off act on, and a `label` naming it in History and diffs.
+  - A record field marked `json_schema_extra={"unique": True}` identifies
+    the record to people (such as a group address). Duplicate gives it
+    its default (empty when it has none) instead of copying it, including
+    a field the form can't edit yet.
 
 ## Generated UI
 
@@ -75,7 +83,14 @@ The core renders all config UI from the schema; modules write no UI code.
 Its components and their states are in the
 [Sync UI spec](../ui/spec.md#pages-and-components).
 
-- Forms for scalar and nested fields.
+- Forms for scalar and nested fields: text, numbers, On/Off, choices,
+  lists of scalars (one item per line) and nested groups. A field the
+  renderer can't edit yet is shown as a read-only summary, and a save keeps
+  its stored value.
+- A module's page holds its module-level settings and History; each record
+  has its own page, with its own History (the revisions that changed it),
+  and Add and Duplicate pages. Revert from a record's History restores only
+  that record.
 - **Collection tables** for lists of records, which dominate real configs
   (for example 102 Google Group rules or 76 roster spreadsheets): search,
   sort, add, edit, duplicate, delete, and bulk enable and disable.

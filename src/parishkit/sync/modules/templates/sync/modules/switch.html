@@ -1,0 +1,22 @@
+{% load static %}{% comment %}
+One module's On/Off switch, the region switch-<name> on the Modules page and
+the module's page. It saves on change (UI-R-016), saying so on its status
+line; turning on retries a failed configuration upgrade first, and a
+refusal (still failing, or an update installing) is said on the same line
+while config-form.js puts the switch back. A recorded upgrade failure is
+shown under the switch until it is fixed. On the module's own page (``whole``)
+a switch with a recorded failure updates the whole page (cf-region) instead:
+turning on may save the upgrade as a new revision, which changes the form's
+values, its lock and base, and History.
+{% endcomment %}<form class="cf-switch" id="switch-form-{{ module.name }}" method="post" action="{% url 'sync:module-enabled' module.name %}" data-inplace data-inplace-region="{% if whole and module.upgrade_error %}cf-region{% else %}switch-{{ module.name }}{% endif %}" data-inplace-status="switch-status-{{ module.name }}" data-cf-switch>
+  {% csrf_token %}
+  <fieldset aria-describedby="switch-status-{{ module.name }}{% if module.upgrade_error %} switch-error-{{ module.name }}{% endif %}">
+    <legend class="visually-hidden">{{ module.title }}</legend>
+    <div class="segmented">
+      <label><input type="radio" id="switch-{{ module.name }}-on" name="on" value="on"{% if module.enabled %} checked{% endif %}>On</label>
+      <label><input type="radio" id="switch-{{ module.name }}-off" name="on" value="off"{% if not module.enabled %} checked{% endif %}>Off</label>
+    </div>
+  </fieldset>
+  {% if module.upgrade_error %}<p class="cf-switch-problem" id="switch-error-{{ module.name }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>Its configuration upgrade failed ({{ module.upgrade_error }}). Turning it on tries again.</p>{% endif %}
+  <p class="status-line" id="switch-status-{{ module.name }}" role="status"></p>
+</form>

@@ -1,0 +1,13 @@
+{% comment %}A text, whole-number or decimal field. Numbers are typed as text
+(the phone's keyboard follows inputmode); the server parses and checks them
+(UI-R-015: one rule, on the server). widget "wide" spans the form; widget
+"textarea" takes several lines: its value follows a line break, which the
+HTML parser drops, so a value that starts with one keeps it. A one-line field
+whose stored value has a line break is shown read-only instead (forms.misfit).
+Inputs are named field.name (cfg: and the path), apart from the form's own.{% endcomment %}<div class="field{% if field.node.widget == 'wide' or field.node.widget == 'textarea' %} field-wide{% endif %}">
+  <label class="label" for="{{ field.id }}">{% include "sync/modules/field_label.html" %}</label>
+  {% if field.node.help %}<p class="help" id="{{ field.id }}-help">{{ field.node.help }}</p>{% endif %}
+  {% if field.node.widget == "textarea" %}<textarea class="textarea" id="{{ field.id }}" name="{{ field.name }}" aria-describedby="{{ field.described_by }}"{% if field.error %} aria-invalid="true"{% endif %}>
+{{ field.value }}</textarea>{% else %}<input class="input" id="{{ field.id }}" name="{{ field.name }}" type="text" value="{{ field.value }}"{% if field.inputmode %} inputmode="{{ field.inputmode }}"{% endif %} spellcheck="false" autocomplete="off" aria-describedby="{{ field.described_by }}"{% if field.error %} aria-invalid="true"{% endif %}>{% endif %}
+  {% include "sync/modules/field_error.html" %}
+</div>

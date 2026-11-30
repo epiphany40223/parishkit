@@ -1,0 +1,118 @@
+/*
+ * The generated module pages (#2216; Sync UI spec, "Configuration form",
+ * prototype config-form.html): the Modules list and its switches, a
+ * module's or a record's form rendered from its schema, and the History
+ * tab. Built from the family components in parishkit.css; token colours
+ * only; every class is prefixed "cf-".
+ */
+
+/* hidden beats each class's display (a tab panel, UI-R-014's fields). */
+.cf-main [hidden] { display: none !important; }
+
+.cf-form { max-width: 46rem; }
+.cf-main .tabs { margin-bottom: var(--s5); }
+
+/* A field that may be left empty says so after its title. */
+.cf-optional { font-weight: 400; color: var(--text-muted); }
+
+/* A two-way choice keeps its own width inside a field's grid. */
+.cf-form .segmented { justify-self: start; }
+
+/* A nested model renders as a titled group under a rule line. */
+.cf-group { margin: var(--s6) 0 0; padding: var(--s5) 0 0; border: 0; border-top: 1px solid var(--border); }
+.cf-group > legend { float: left; width: 100%; margin-bottom: var(--s4); padding: 0; font-size: var(--text-lg); font-weight: 600; }
+.cf-group > legend + * { clear: both; }
+.cf-section-help { margin-bottom: var(--s4); }
+
+/* A field the form can't edit yet: its value in words, and why. */
+.cf-readonly-value {
+  margin: var(--s1) 0 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+.cf-readonly-note { display: flex; align-items: flex-start; gap: var(--s1); margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
+.cf-readonly-note .icon { flex: none; margin-top: .1rem; }
+.cf-list { min-height: 6rem; }
+
+/* ---- Page actions ------------------------------------------------------ */
+
+.cf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s3); padding-top: var(--s4); border-top: 1px solid var(--border); }
+.cf-actions .cf-return { margin-inline-start: auto; }
+/* Wide enough for the spinner too, so saving moves nothing beside it. */
+.cf-save { min-width: 6rem; }
+.cf-preview-reason { font-size: var(--text-sm); color: var(--text-muted); }
+.cf-status { align-items: flex-start; }
+.cf-status .icon, .cf-status .spinner { flex: none; margin-top: .15rem; }
+.cf-problem { margin-bottom: var(--s4); max-width: 46rem; }
+
+/* The error summary's list sits close under its title. */
+.cf-main .error-summary { margin-bottom: var(--s4); }
+.cf-main .error-summary ul { margin: var(--s1) 0 0; padding-inline-start: 1.1rem; }
+/* Stacked links: each at least 24px tall (UI-A-004), as on Settings. */
+.cf-main .error-summary li a { display: inline-block; min-height: 1.5rem; padding-block: .125rem; }
+/* An edited field's entry, and once every listed field is edited the whole
+   summary, go away but keep their space, so the fields below don't move
+   under the pointer (UI-R-011). */
+.cf-main .error-summary.is-cleared, .cf-main .error-summary li.is-cleared { visibility: hidden; }
+
+/* ---- The Modules list and the switch ----------------------------------- */
+
+.cf-modules tbody th { font-weight: 500; text-align: start; }
+.cf-main .cell-sub { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); }
+.cf-switch fieldset { margin: 0; padding: 0; border: 0; }
+.cf-switch .status-line { margin: var(--s1) 0 0; }
+.cf-switch-problem { display: flex; align-items: flex-start; gap: var(--s1); max-width: 24rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--warning); }
+.cf-switch-problem .icon { flex: none; margin-top: .1rem; }
+.cf-empty { padding: var(--s6) var(--s4); border: 1px dashed var(--border-control); border-radius: var(--radius-lg); text-align: center; }
+.cf-empty p { margin: 0; }
+
+/* The interim record lists (replaced by the collection table, #2216 2.4). */
+.cf-records { max-width: 46rem; margin-top: var(--s8); padding-top: var(--s5); border-top: 1px solid var(--border); }
+.cf-records h2 { margin-bottom: var(--s2); font-size: var(--text-lg); }
+.cf-record-list { margin: 0 0 var(--s3); padding-inline-start: 1.1rem; }
+.cf-record-list li + li { margin-top: var(--s1); }
+
+/* ---- History ----------------------------------------------------------- */
+
+/* Numbers right-aligned: the shared .num loses to ".table td { text-align:
+   start }" on specificity, so the table restates it. */
+.cf-main .table .num { text-align: end; }
+.cf-main .table-footer .select { width: auto; }
+.cf-reasons { margin: var(--s2) 0 0; }
+/* On a phone the revision table scrolls sideways inside its frame; the
+   summary keeps a readable width instead of a one-word column. */
+.cf-rev-summary { min-width: 16rem; }
+.cf-main .actions-cell { white-space: nowrap; }
+
+.cf-diff-panel { margin-top: var(--s5); }
+.cf-diff-field + .cf-diff-field { margin-top: var(--s4); }
+.cf-diff-field h4 { margin: 0 0 var(--s2); font-size: var(--text-md); }
+.cf-diff { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; font-size: var(--text-md); }
+.cf-diff li { display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s2) var(--s3); }
+.cf-diff li + li { border-top: 1px solid var(--border); }
+.cf-diff .is-removed { background: var(--danger-soft); }
+.cf-diff .is-added { background: var(--success-soft); }
+.cf-diff-tag { display: inline-flex; align-items: center; gap: var(--s1); flex: none; width: 6rem; font-size: var(--text-sm); font-weight: 600; }
+.cf-diff .is-removed .cf-diff-tag { color: var(--danger); }
+.cf-diff .is-added .cf-diff-tag { color: var(--success); }
+.cf-diff-value { min-width: 0; overflow-wrap: anywhere; }
+
+/* The Revert dialog's reserved status line, tall enough for its longest
+   message (a refusal: two lines wide, four on a phone), so neither the
+   wait reason nor a refusal moves the buttons below it. */
+.cf-dialog-status { min-height: 3em; margin: var(--s3) 0 0; }
+
+@media (width < 40rem) {
+  /* A notice's action drops under its text instead of squeezing it. */
+  .cf-main .notice { flex-wrap: wrap; }
+  .cf-main .notice-body { flex-basis: 12rem; }
+  .cf-main .notice-action { margin-inline-start: calc(1rem + var(--s3)); white-space: normal; }
+  .cf-actions .cf-return { margin-inline-start: 0; }
+  .cf-actions .btn { flex: 1 1 auto; }
+  .cf-diff li { flex-direction: column; gap: 0; }
+  .cf-dialog-status { min-height: 6em; }
+}

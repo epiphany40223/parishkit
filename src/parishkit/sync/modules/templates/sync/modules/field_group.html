@@ -1,0 +1,6 @@
+{% comment %}A nested model: its fields under a titled group (fieldset and
+legend), rendered by the same includes.{% endcomment %}<fieldset class="cf-group" id="{{ field.id }}"{% if field.node.help %} aria-describedby="{{ field.id }}-help"{% endif %}>
+  <legend>{{ field.node.title }}</legend>
+  {% if field.node.help %}<p class="help cf-section-help" id="{{ field.id }}-help">{{ field.node.help }}</p>{% endif %}
+  {% for child in field.children %}{% include child.template with field=child %}{% endfor %}
+</fieldset>

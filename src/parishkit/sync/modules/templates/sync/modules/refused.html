@@ -1,0 +1,10 @@
+{% extends "sync/base.html" %}
+{% comment %}A change refused for a form the browser posted itself (the
+in-place helper gets JSON instead, UI-R-003). "back" is the posting page.{% endcomment %}
+{% block page %}
+<div class="state-page">
+  <h1 class="state-title">Nothing was changed</h1>
+  <p>{{ message }}</p>
+  <div class="actions"><a class="btn btn-primary" href="{{ back }}">Return to the previous page</a></div>
+</div>
+{% endblock %}

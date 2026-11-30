@@ -38,6 +38,20 @@ class Options(ConfigModel):
     tone: Tone = Field(Tone.PLAIN, title="Tone")
 
 
+def kept_warmly() -> Options:
+    """A rule's own handling: not the Options defaults, and an Enum member
+    that is not the first, so a form must show the factory's values."""
+    return Options(when_leaving="keep", tone=Tone.WARM)
+
+
+class ListLink(ConfigModel):
+    """An outside list a rule is tied to: a nullable group (read-only)."""
+
+    model_config = {"title": "Linked list"}
+
+    address: str = Field("", title="List address")
+
+
 class MinistrySource(ConfigModel):
     """A union variant: members of ministries."""
 
@@ -70,9 +84,17 @@ class Rule(Record):
         description="The group this rule keeps in step.",
         min_length=1,
         max_length=60,
+        json_schema_extra={"unique": True},
     )
     enabled: bool = Field(False, title="On")
     priority: int = Field(5, title="Priority", ge=1, le=9)
+    handling: Options = Field(default_factory=kept_warmly, title="Handling")
+    link: ListLink | None = Field(
+        None,
+        title="Linked list",
+        description="Each rule is tied to its own list.",
+        json_schema_extra={"unique": True},
+    )
     sources: list[Source] = Field(
         default_factory=list,
         title="Sources",
@@ -104,8 +126,11 @@ class FakeConfig(ConfigModel):
     )
     retries: int = Field(3, title="Retries", ge=0, le=10)
     threshold: Decimal = Field(Decimal("0.5"), title="Threshold")
+    ratio: float = Field(0.25, title="Match ratio")
     notify: bool = Field(True, title="Send reports")
+    digest: bool | None = Field(None, title="Send a digest")
     report_to: str | None = Field(None, title="Report address")
+    notes: str = Field("", title="Notes", json_schema_extra={"widget": "textarea"})
     keywords: list[str] = Field(default_factory=list, title="Keywords")
     options: Options = Field(default_factory=Options, title="Options")
     rules: list[Rule] = Field(default_factory=list, title="Rules")

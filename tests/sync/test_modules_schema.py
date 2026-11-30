@@ -1,9 +1,9 @@
 """The config schema reader, plain-language errors and diffs (#2216, 1.3)."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 import pytest
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from parishkit.sync.modules import schema
 from parishkit.sync.modules.schema import ConfigModel, Record
@@ -25,8 +25,11 @@ def test_every_field_kind_is_read(tree):
         "display_name": "text",
         "retries": "integer",
         "threshold": "decimal",
+        "ratio": "decimal",
         "notify": "bool",
+        "digest": "bool",
         "report_to": "text",
+        "notes": "text",
         "keywords": "list",
         "options": "group",
         "rules": "collection",
@@ -52,9 +55,32 @@ def test_a_collection_holds_records_and_hides_their_id(tree):
         "group",
         "enabled",
         "priority",
+        "handling",
+        "link",
         "sources",
     ]
     assert rule.child("group").required
+
+
+def test_unique_marks_the_fields_duplicate_leaves_empty(tree):
+    """``json_schema_extra={"unique": True}`` marks a field Duplicate must
+    not copy (a rule's group address, its linked list); every other field
+    copies."""
+    rule = tree.child("rules").item
+    assert [child.name for child in rule.children if child.unique] == [
+        "group",
+        "link",
+    ]
+    assert not any(child.unique for child in tree.children)
+
+
+def test_defaults_are_in_the_documents_json_form(tree):
+    """A default reads as a stored value does: a factory's model as a dict
+    of its values, an Enum member as its value, a Decimal as text."""
+    rule = tree.child("rules").item
+    assert rule.child("handling").default == {"when_leaving": "keep", "tone": "warm"}
+    assert tree.child("options").child("tone").default == "plain"
+    assert tree.child("threshold").default == "0.5"
 
 
 def test_a_union_has_one_group_per_type(tree):
@@ -195,6 +221,42 @@ def test_errors_are_plain_and_keyed_by_field_path(tree):
         "rules.2.sources.0.ministries.0": "Enter a valid value.",
         "typo": "This isn't one of these settings.",
     }
+
+
+@pytest.mark.parametrize("number", [float("inf"), float("-inf"), float("nan"), "1e400"])
+def test_numbers_must_be_finite(number, tree):
+    """NaN and the infinities have no JSON form: ConfigModel refuses them
+    in Sync's words, typed ("1e400" overflows to infinity) or not."""
+    assert errors_for({"ratio": number}, tree) == {"ratio": "Enter a finite number."}
+
+
+def test_a_model_or_field_allowing_infinite_numbers_is_refused():
+    """Registration refuses turning ConfigModel's finite rule off, for a
+    whole model or one field, naming where."""
+
+    class Loud(ConfigModel):
+        """A model that takes NaN."""
+
+        model_config = ConfigDict(allow_inf_nan=True)
+        ratio: float = 0.5
+
+    class Config(ConfigModel):
+        """One field that takes NaN, beside a finite one."""
+
+        fine: float = 0.5
+        ratio: float = Field(0.5, allow_inf_nan=True)
+
+    class Items(ConfigModel):
+        """A list whose items take NaN."""
+
+        ratios: list[Annotated[float, Field(allow_inf_nan=True)]] = []
+
+    with pytest.raises(schema.SchemaError, match="ratios: a number must be finite"):
+        schema.read(Items)
+    with pytest.raises(schema.SchemaError, match="Loud must refuse NaN"):
+        schema.read(Loud)
+    with pytest.raises(schema.SchemaError, match="ratio: a number must be finite"):
+        schema.read(Config)
 
 
 def test_errors_never_repeat_the_input(tree):

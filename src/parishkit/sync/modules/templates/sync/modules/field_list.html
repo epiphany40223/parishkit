@@ -1,0 +1,7 @@
+{% comment %}A list of scalars: one item per line. A problem with one item is
+named on the list's error line ("Item 2: …").{% endcomment %}<div class="field field-wide">
+  <label class="label" for="{{ field.id }}">{% include "sync/modules/field_label.html" %}</label>
+  <p class="help" id="{{ field.id }}-help">{% if field.node.help %}{{ field.node.help }} {% endif %}One per line.</p>
+  <textarea class="textarea cf-list" id="{{ field.id }}" name="{{ field.name }}" rows="4" spellcheck="false" aria-describedby="{{ field.id }}-help {{ field.id }}-error"{% if field.error %} aria-invalid="true"{% endif %}>{{ field.value }}</textarea>
+  {% include "sync/modules/field_error.html" %}
+</div>

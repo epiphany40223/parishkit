@@ -21,6 +21,8 @@ ASSETS = (
     "sync/components/settings.css",
     "sync/components/settings.js",
     "sync/components/credentials.css",
+    "sync/components/config-form.css",
+    "sync/components/config-form.js",
 )
 
 
