@@ -1,5 +1,10 @@
-{% extends "sync/base.html" %}
-{% block content %}
-<p>ParishKit Sync is installed, but its setup isn't finished, so nobody can sign in yet.</p>
-<p><a href="{% url 'sync:setup' %}">Continue setup</a> with the one-time setup token that the installer printed on the host. If you no longer have it, someone with access to the Sync host can run <code>parishkit-sync setup</code> for a new one.</p>
+{% extends "sync/setup_base.html" %}
+{% comment %}Every page but the wizard and health, until setup has finished
+(setup.middleware).{% endcomment %}
+{% block page %}
+<div class="state-page wizard-state">
+  <h1 class="state-title">{{ title }}</h1>
+  <p>ParishKit Sync is installed, but its setup isn't finished, so nobody can sign in yet. Setup needs the code the installer printed on the server; if it's lost, someone with access to the server can run <code>parishkit-sync recover setup-token</code> for a new one.</p>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'sync:setup' %}">Continue setup</a></div>
+</div>
 {% endblock %}

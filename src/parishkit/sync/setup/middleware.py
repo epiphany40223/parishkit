@@ -10,6 +10,7 @@ Django logs those as errors, and an unfinished setup is not one.
 
 from django.http import JsonResponse
 from django.shortcuts import render
+from django.urls import reverse
 
 from parishkit.sync.accounts.sessions import passive
 
@@ -40,5 +41,9 @@ class SetupRequiredMiddleware:
         return render(
             request,
             "sync/setup_unfinished.html",
-            {"title": "Setup isn't finished"},
+            {
+                "title": "Setup isn't finished",
+                # Its passive read, so the update notice lifts in place.
+                "state_url": reverse("sync:setup-state"),
+            },
         )

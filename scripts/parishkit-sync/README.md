@@ -12,7 +12,7 @@ parishkit-sync [--config FILE] [--data-dir DIR] [--database FILE]
 
 - `serve` runs gunicorn with one worker (see
   [core](../../docs/specs/sync/core/spec.md#process-model)).
-- `setup` prints a one-time setup token and the setup wizard's address
+- `setup` prints a one-time setup code and the setup wizard's address
   (before setup has finished; the installer runs it).
 - `recover reset-binding ADDRESS`, `recover add ADDRESS` and
   `recover setup-token` recover sign-in from the host when nobody can sign

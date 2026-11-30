@@ -1,0 +1,23 @@
+{% extends "sync/setup_base.html" %}
+{% load static %}
+{% comment %}
+"This setup code no longer works" (Sync UI spec, "Common states"): the code
+was used in another browser, replaced by a newer one, or ended when setup
+finished. It says why and what to do next.
+{% endcomment %}
+{% block page %}
+<section class="wizard-done is-ended" aria-labelledby="ended-title">
+  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-lock"/></svg>
+  <h1 id="ended-title">{{ title }}</h1>
+  {% if reason == "used" %}
+  <p>It was already entered in another browser, and each code works in one browser only. Carry on in that browser, or ask someone with access to the server to run <code>{{ recover }}</code> for a new code.</p>
+  <a class="btn btn-primary" href="{% url 'sync:setup' %}">Enter a setup code</a>
+  {% elif reason == "replaced" %}
+  <p>A newer setup code replaced it. Enter the newest code. If you don't have it, someone with access to the server can run <code>{{ recover }}</code> for a new one.</p>
+  <a class="btn btn-primary" href="{% url 'sync:setup' %}">Enter a setup code</a>
+  {% else %}
+  <p>Setup was finished, which ended its code. Sign in to change settings. If nobody can sign in, someone with access to the server can run <code>{{ recover }}</code> for a new code.</p>
+  <a class="btn btn-primary" href="{% url 'sync:sign-in' %}">{% if provider_name %}Sign in with {{ provider_name }}{% else %}Go to sign-in{% endif %}</a>
+  {% endif %}
+</section>
+{% endblock %}

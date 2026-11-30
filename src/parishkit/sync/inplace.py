@@ -114,6 +114,14 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
     warning without losing edits.
     """
 
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        """Leave a ``session_exempt`` view alone before asking who is signed
+        in: Django's check reads ``request.user`` first, which would load
+        the session such a view must never touch."""
+        if getattr(view_func, "session_exempt", False):
+            return None
+        return super().process_view(request, view_func, view_args, view_kwargs)
+
     def handle_no_permission(self, request, view_func):
         """Answer 401 ``signed_out`` to the helper, a redirect to a person."""
         if is_script_request(request):

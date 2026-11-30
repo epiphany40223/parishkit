@@ -19,6 +19,9 @@ urlpatterns = [
     path("session/csrf-token", views.csrf_token, name="csrf-token"),
     path("session/state", views.state, name="state"),
     path("setup/", setup.enter, name="setup"),
+    path("setup/left/", setup.left, name="setup-left"),
+    # The setup pages' passive state read (sync.js), never a page.
+    path("setup/state", setup.state, name="setup-state"),
     path("setup/<slug:name>/", setup.step, name="setup-step"),
     path("", views.placeholder("dashboard", "Dashboard"), name="dashboard"),
     *(

@@ -97,17 +97,7 @@ def state(request):
     words the page needs: ``refusal`` (beside each control), and the
     banner's ``message`` and ``reason`` as ``base.html`` renders them.
     """
-    if not maintenance.active():
-        return JsonResponse({"maintenance": None})
-    return JsonResponse(
-        {
-            "maintenance": {
-                "refusal": maintenance.refusal_text(),
-                "message": maintenance.MESSAGE,
-                "reason": maintenance.reason(),
-            }
-        }
-    )
+    return JsonResponse({"maintenance": maintenance.state()})
 
 
 @login_not_required

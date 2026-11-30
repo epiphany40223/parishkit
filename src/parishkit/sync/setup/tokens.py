@@ -60,6 +60,18 @@ def claim(request, candidate: str) -> SetupToken | None:
     return row
 
 
+def used(candidate: str) -> bool:
+    """Say whether ``candidate`` is the code another browser already claimed.
+
+    Compared in constant time like ``claim``, so the page can say the code
+    was used rather than that it is wrong. A replaced or finished code is
+    not stored at all, so it reads as wrong.
+    """
+    row = SetupToken.objects.filter(claimed_at__isnull=False).first()
+    expected = row.digest if row else _NO_TOKEN
+    return hmac.compare_digest(digest(candidate), expected) and row is not None
+
+
 def claimed(request) -> SetupToken | None:
     """Return the token this browser has claimed, if it still stands."""
     secret = request.session.get(CLAIM)

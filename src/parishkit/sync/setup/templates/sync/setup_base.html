@@ -1,0 +1,18 @@
+{% extends "sync/base.html" %}
+{% load static %}
+{% comment %}
+Every setup page (Sync UI spec, "First-run setup wizard"): the minimal
+header, no sidebar (nobody is signed in), and the wizard's stylesheet and
+script. No inline script, style or event handlers (UI-S-001).
+{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'sync/components/wizard.css' %}">
+<script src="{% static 'sync/components/wizard.js' %}" defer></script>{% endblock %}
+{% block body_class %} class="wizard-body"{% endblock %}
+{% block bare_header %}
+<header class="wizard-top">
+  <span class="brand-mark" aria-hidden="true">PK</span>
+  <span class="wizard-product">ParishKit Sync</span>
+  <span class="wizard-sep" aria-hidden="true"></span>
+  <span class="wizard-context">Setup</span>
+</header>
+{% endblock %}

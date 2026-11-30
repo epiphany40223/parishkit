@@ -54,7 +54,7 @@ class Command(BaseCommand):
         reset.add_argument("address")
         add = actions.add_parser("add", help="put an address on the allowlist")
         add.add_argument("address")
-        actions.add_parser("setup-token", help="print a new one-time setup token")
+        actions.add_parser("setup-token", help="print a new one-time setup code")
 
     def handle(self, *args, action, **options):
         """Run the action; audit and notify every use, refused ones too.
@@ -121,7 +121,7 @@ class Command(BaseCommand):
         scope = IDENTITY if CoreSettings.setup_finished() else SETUP
         token = tokens.issue(scope)
         return (
-            "Issued a new one-time setup token.",
+            "Issued a new one-time setup code.",
             {"scope": scope},
             setup_instructions(token),
         )

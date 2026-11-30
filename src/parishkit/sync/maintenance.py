@@ -89,6 +89,19 @@ def context(request) -> dict:
     }
 
 
+def state() -> dict | None:
+    """The barrier as a passive state read reports it (UI-R-013 re-checks).
+
+    ``None`` while it is down, else the words a page needs: ``refusal``
+    (beside each control) and the banner's ``message`` and ``reason`` as
+    ``base.html`` renders them. The signed-in pages' ``/session/state`` and
+    the setup pages' ``/setup/state`` both answer with it.
+    """
+    if not active():
+        return None
+    return {"refusal": refusal_text(), "message": MESSAGE, "reason": reason()}
+
+
 def maintenance_exempt(view):
     """Mark a view whose POSTs stay allowed during maintenance."""
     view.maintenance_exempt = True

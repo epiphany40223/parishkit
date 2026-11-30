@@ -1,54 +1,231 @@
-{% extends "sync/base.html" %}
-{% block content %}
-<p>Step {{ number }} of {{ count }}</p>
-<ol aria-label="Setup steps">
-{% for row in steps %}<li>{% if row.url and row.state != "current" %}<a href="{{ row.url }}">{{ row.title }}</a>{% else %}<span{% if row.state == "current" %} aria-current="step"{% endif %}>{{ row.title }}</span>{% endif %} ({% if row.state == "done" %}done{% elif row.state == "current" %}current step{% else %}to do{% endif %})</li>{% endfor %}
-</ol>
-{% if errors %}<div role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
-<form method="post">
-{% csrf_token %}
-{% if step == "provider" %}
-<p>Administrators sign in with the parish's Google Workspace or Microsoft 365 accounts. Register a web app with the provider, then copy its details here.</p>
-<fieldset>
-<legend>Provider</legend>
-<label><input type="radio" name="kind" value="{{ google }}"{% if provider.kind == google %} checked{% endif %}> Google</label>
-<label><input type="radio" name="kind" value="{{ entra }}"{% if provider.kind == entra %} checked{% endif %}> Microsoft</label>
-</fieldset>
-<p>Register this redirect URI with the provider: for Google, <code>{{ redirect_uris.google }}</code>; for Microsoft, <code>{{ redirect_uris.entra }}</code>. A Microsoft app must be <strong>single tenant</strong> (accounts in this organizational directory only).</p>
-<label for="client_id">Client ID</label>
-<input id="client_id" name="client_id" value="{{ provider.client_id|default:'' }}" autocomplete="off">
-<label for="tenant_id">Directory (tenant) ID, Microsoft only</label>
-<input id="tenant_id" name="tenant_id" value="{{ provider.tenant_id|default:'' }}" autocomplete="off">
-<label for="client_secret">Client secret</label>
-<input id="client_secret" name="client_secret" type="password" autocomplete="off">
-<p>{% if secret_set %}A client secret is saved. Leave this empty to keep it, unless you change the provider, tenant or client ID.{% else %}No client secret is saved yet.{% endif %}</p>
-{% elif step == "administrator" %}
-<p>Only addresses on the administrator list can sign in. Enter the address of the first administrator; more can be added later in Settings.</p>
-{% if entries %}<p>Already on the list:</p><ul>{% for entry in entries %}<li>{{ entry.address }}</li>{% endfor %}</ul>{% endif %}
-<label for="address">Administrator's email address</label>
-<input id="address" name="address" type="email" autocomplete="off">
-{% elif step == "escrow" %}
-{% if keys %}
-<p>Sync encrypts stored credentials with these keys. Copy each one into a safe place outside Sync, such as the parish's password manager. A backup of Sync's data cannot be read without them.</p>
-<ul>{% for key_id, key in keys %}<li>{{ key_id }}: <code>{{ key }}</code></li>{% endfor %}</ul>
-<label><input type="checkbox" name="stored" value="yes"> I have stored every key somewhere safe outside Sync</label>
-{% else %}
-<p>Key escrow is not available yet: this version of Sync does not have the encrypted credential store. Continue to the next step.</p>
-{% endif %}
-{% elif step == "timezone" %}
-<p>Schedules and times are shown in the parish's timezone.</p>
-<label for="timezone">Timezone</label>
-<input id="timezone" name="timezone" list="timezones" value="{{ timezone }}" autocomplete="off">
-<datalist id="timezones">{% for name in timezones %}<option value="{{ name }}">{% endfor %}</datalist>
-{% elif step == "finish" %}
-<p>Check these settings, then finish. The setup token stops working, and you sign in with the provider.</p>
-<ul>
-<li>Provider: {% if provider.kind == entra %}Microsoft{% else %}Google{% endif %} (client ID {{ provider.client_id }})</li>
-{% if count > 2 %}<li>Administrators: {% for entry in entries %}{{ entry.address }}{% if not forloop.last %}, {% endif %}{% endfor %}</li>
-<li>Timezone: {{ timezone }}</li>{% endif %}
-</ul>
-{% endif %}
-{% if back %}<a href="{{ back }}">Back</a>{% endif %}
-<button type="submit">{% if step == "finish" %}Finish setup{% else %}Next{% endif %}</button>
-</form>
+{% extends "sync/setup_base.html" %}
+{% load static %}
+{% comment %}
+One wizard step (Sync UI spec, "First-run setup wizard"; prototype
+wizard.html; UI-R-040). The stepper: the step bar, the heading with the
+progress line and Leave setup, and the step list (beside the form at 64rem
+and wider, a closed disclosure below). Then the step's form, with Back at
+the left and one primary at the right reading "Continue to <next step>";
+components/wizard.js switches it to "Save and continue" once the step has
+changes, asks before Back, a step link or Leave setup discards them, and
+keeps Continue unavailable until the master key's box is ticked.
+
+Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
+(a refused field is marked at the field and in the summary) and UI-R-017
+(a secret is never rendered back: set or not set only).
+{% endcomment %}
+{% block page %}
+<div class="wizard" data-wizard data-step-title="{{ title }}">
+  <ol class="stepbar" aria-label="Setup progress">
+    {% for row in steps %}
+    <li{% if row.tip %} class="stepbar-{{ row.tip }}"{% endif %}><a class="stepbar-seg{% if row.state == 'done' %} is-done{% endif %}" href="{{ row.url }}" data-step-link="{{ row.title }}"{% if row.state == "current" %} aria-current="step"{% elif row.state == "locked" %} aria-disabled="true"{% endif %}><span class="stepbar-bar"></span><span class="visually-hidden">Step {{ row.number }} of {{ count }}: {{ row.title }}, {{ row.words|lower }}</span></a><span class="stepbar-tip" aria-hidden="true">{{ row.title }}{% if row.state == "locked" %}: {{ row.words|lower }}{% endif %}</span></li>
+    {% endfor %}
+  </ol>
+  <div class="wizard-stepper-head">
+    <div>
+      <h1 id="wizard-title">{{ title }}</h1>
+      <p class="data-line">Step {{ number }} of {{ count }} · {{ done_count }} of {{ count }} steps completed{% if next_title %} · Next: {{ next_title }}{% endif %}</p>
+    </div>
+    <a class="btn btn-quiet btn-sm" href="{% url 'sync:setup-left' %}" data-leave>Leave setup</a>
+  </div>
+
+  <div class="wizard-layout">
+    <nav class="wizard-steps-wide" aria-label="Setup steps">
+      {% include "sync/setup_steplist.html" %}
+    </nav>
+
+    <div class="wizard-content">
+      <details class="wizard-steps-narrow">
+        <summary><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-chevron-down"/></svg>All steps <span class="muted">{{ done_count }} of {{ count }} completed</span></summary>
+        <nav aria-label="Setup steps">{% include "sync/setup_steplist.html" %}</nav>
+      </details>
+
+      <form method="post" novalidate data-wizard-form{% if errors or stale and step != "finish" %} data-unsaved{% endif %}>
+        {% csrf_token %}
+        {% comment %}What this step showed as saved when the page was built; a
+        save made from an older page is refused as out of date (UI-R-004).{% endcomment %}
+        <input type="hidden" name="revision" value="{{ revision }}">
+        {% if stale %}
+        {% comment %}UI-R-004 in a UI-R-022 warning: word, icon and colour.
+        wizard.js focuses it. The person's entries stay in the fields (a
+        secret is never sent back, UI-R-017).{% endcomment %}
+        <div class="notice notice-warning" tabindex="-1" data-stale-notice>
+          <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>
+          <div class="notice-body">
+            <p class="notice-title">This page is out of date</p>
+            {% if step == "finish" %}
+            <p>A setting changed in another tab or browser after you opened this page, so setup did not finish. Check the settings below, then finish again.</p>
+            {% else %}
+            <p>{{ title }} was changed in another tab or browser after you opened this page, so nothing was saved. Your entries are still below; save again to replace that change{% if step == "provider" %} (enter the client secret again if you typed one){% endif %}, or see the saved version.</p>
+            {% endif %}
+          </div>
+          {% if step != "finish" %}<a class="notice-action" href="{{ url }}" data-step-link="{{ title }}" data-saved-version>See the saved version</a>{% endif %}
+        </div>
+        {% endif %}
+        {% include "sync/setup_summary.html" %}
+
+        {% if step == "provider" %}
+        <p class="wizard-intro">Administrators sign in to Sync with their parish Google or Microsoft account; Sync has no passwords of its own. Your parish creates its own sign-in app (an "OAuth client") and pastes its details here.</p>
+        <fieldset class="wizard-provider" aria-describedby="w-kind-error">
+          <legend>Sign-in provider</legend>
+          <div class="segmented">
+            <label><input type="radio" id="w-kind-google" name="kind" value="{{ google }}"{% if kind == google %} checked{% endif %} data-provider-choice>Google</label>
+            <label><input type="radio" id="w-kind-entra" name="kind" value="{{ entra }}"{% if kind == entra %} checked{% endif %} data-provider-choice>Microsoft Entra</label>
+          </div>
+          <p class="help">Choose the one your parish uses for staff email.</p>
+          <p class="field-error" id="w-kind-error">{% if errors.kind %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.kind }}{% endif %}</p>
+        </fieldset>
+        <div class="field">
+          <label class="label" for="w-redirect">Redirect URI</label>
+          <p class="help" id="w-redirect-help">Paste this into the OAuth client when you create it. It tells your provider where to send people after they sign in.</p>
+          <div class="wizard-inline">
+            <input class="input input-mono" id="w-redirect" type="text" readonly value="{{ redirect_uri }}" data-redirect-google="{{ redirect_uris.google }}" data-redirect-entra="{{ redirect_uris.entra }}" aria-describedby="w-redirect-help">
+            <button class="btn" type="button" data-copy="w-redirect" aria-describedby="w-redirect-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy<span class="visually-hidden"> redirect URI</span></button>
+          </div>
+          <p class="status-line" id="w-redirect-status" role="status"></p>
+        </div>
+        <div class="field">
+          <label class="label" for="w-client-id"><span data-provider="{{ google }}"{% if kind != google %} hidden{% endif %}>Client ID</span><span data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>Application (client) ID</span></label>
+          <p class="help" id="w-client-id-help"><span data-provider="{{ google }}"{% if kind != google %} hidden{% endif %}>In Google Cloud console, under APIs &amp; Services, then Credentials. It ends in .apps.googleusercontent.com.</span><span data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>On the app registration's Overview page in the Microsoft Entra admin center.</span></p>
+          <input class="input input-mono" id="w-client-id" name="client_id" type="text" spellcheck="false" autocomplete="off" value="{{ client_id }}" aria-describedby="w-client-id-help w-client-id-error"{% if errors.client_id %} aria-invalid="true"{% endif %}>
+          <p class="field-error" id="w-client-id-error">{% if errors.client_id %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.client_id }}{% endif %}</p>
+        </div>
+        <div class="field">
+          <label class="label" for="w-secret">Client secret</label>
+          <p class="help" id="w-secret-help">{% if secret_set %}A client secret is saved; it is never shown again. Enter a new one only to replace it.{% else %}No client secret is saved yet. <span data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>Paste the secret's Value, not its Secret ID. </span>It is never shown again.{% endif %}</p>
+          <div class="wizard-inline">
+            <input class="input input-mono" id="w-secret" name="client_secret" type="password" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"{% if secret_set %} placeholder="Saved"{% endif %} aria-describedby="w-secret-help w-secret-error"{% if errors.client_secret %} aria-invalid="true"{% endif %}>
+            <button class="btn" type="button" data-reveal="w-secret" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-eye"/></svg><span data-reveal-word>Show</span><span class="visually-hidden"> client secret</span></button>
+          </div>
+          <p class="field-error" id="w-secret-error">{% if errors.client_secret %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.client_secret }}{% endif %}</p>
+        </div>
+        {% comment %}UI-R-014: shown, and sent, only for Microsoft Entra.{% endcomment %}
+        <div class="field" data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>
+          <label class="label" for="w-tenant">Directory (tenant) ID</label>
+          <p class="help" id="w-tenant-help">Also on the Overview page. Sync accepts sign-ins from this tenant only, so an account from another organization can never get in.</p>
+          <input class="input input-mono" id="w-tenant" name="tenant_id" type="text" spellcheck="false" autocomplete="off" value="{{ tenant_id }}" aria-describedby="w-tenant-help w-tenant-error"{% if errors.tenant_id %} aria-invalid="true"{% endif %}{% if kind != entra %} disabled{% endif %}>
+          <p class="field-error" id="w-tenant-error">{% if errors.tenant_id %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.tenant_id }}{% endif %}</p>
+        </div>
+
+        {% elif step == "administrator" %}
+        <p class="wizard-intro">This person signs in first. They can add other administrators later in Settings.</p>
+        <div class="field">
+          <label class="label" for="w-admin">First administrator's email address</label>
+          <p class="help" id="w-admin-help">{% if entries|length > 1 %}On the list now: {% for entry in entries %}{{ entry.address }}{% if not forloop.last %}, {% endif %}{% endfor %}. {% endif %}Their own parish staff account, the one they sign in with. Only exact addresses on Sync's list can sign in.</p>
+          <input class="input" id="w-admin" name="address" type="text" inputmode="email" autocomplete="off" spellcheck="false" value="{{ address }}" aria-describedby="w-admin-help w-admin-error"{% if errors.address %} aria-invalid="true"{% endif %}>
+          <p class="field-error" id="w-admin-error">{% if errors.address %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.address }}{% endif %}</p>
+        </div>
+
+        {% elif step == "escrow" %}
+        <p class="wizard-intro">Sync encrypts every password and token it stores with a master key. The key is a file on this server, kept apart from Sync's database.</p>
+        {% if keys %}
+        {% comment %}The key itself is never on this page (Sync UI spec): its
+        file, ID and fingerprint, and the host command that prints it.{% endcomment %}
+        {% for key in keys %}
+        <div class="wizard-keybox">
+          <dl class="facts">
+            <div><dt>Key file on the server</dt><dd><code>{{ key.path }}</code></dd></div>
+            <div><dt>Key ID</dt><dd><code>{{ key.key_id }}</code></dd></div>
+            <div><dt>Fingerprint</dt><dd><code>{{ key.fingerprint }}</code></dd></div>
+          </dl>
+          {% if forloop.first %}<p class="small"><strong>Why save a copy:</strong> a backup of Sync's database is useless without {% if keys|length > 1 %}these keys{% else %}this key{% endif %}. If this server is lost, you need both the backup and the key to restore Sync. Keep the copy somewhere other than this server, such as the parish password manager.</p>{% endif %}
+          <p class="small muted" id="w-cmd-help-{{ forloop.counter }}">Print the key on the server with this command, then paste it into your password manager. This page never shows the key itself.</p>
+          <div class="wizard-command">
+            <code id="w-cmd-{{ forloop.counter }}">{{ key.command }}</code>
+            <button class="btn" type="button" data-copy="w-cmd-{{ forloop.counter }}" aria-describedby="w-cmd-help-{{ forloop.counter }} w-cmd-status-{{ forloop.counter }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy command<span class="visually-hidden"> for key {{ key.key_id }}</span></button>
+          </div>
+          <p class="status-line" id="w-cmd-status-{{ forloop.counter }}" role="status"></p>
+        </div>
+        {% endfor %}
+        <div class="field">
+          <label class="check"><input type="checkbox" id="w-key-saved" name="key_saved" value="yes"{% if key_saved %} checked{% endif %} aria-describedby="w-key-saved-error"{% if errors.key_saved %} aria-invalid="true"{% endif %} data-key-saved>{{ key_saved_label }}</label>
+          <p class="field-error" id="w-key-saved-error">{% if errors.key_saved %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.key_saved }}{% endif %}</p>
+        </div>
+        {% else %}
+        <div class="notice notice-info">
+          <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-info"/></svg>
+          <div class="notice-body"><p class="notice-title">No master key to save yet</p><p>This version of Sync doesn't store passwords or tokens yet, so it has no master key. Continue to the next step.</p></div>
+        </div>
+        {% endif %}
+
+        {% elif step == "timezone" %}
+        <div class="field">
+          <label class="label" for="w-tz">Parish time zone</label>
+          <p class="help" id="w-tz-help">Schedules such as "every day at 2:00 AM" run in this time zone. Each person still sees times in their own browser's time zone. <span data-tz-detected></span></p>
+          <select class="select" id="w-tz" name="timezone" aria-describedby="w-tz-help w-tz-error"{% if errors.timezone %} aria-invalid="true"{% endif %} data-tz{% if timezone_unset %} data-unset{% endif %}>
+            {% for label, zones in zone_groups %}
+            <optgroup label="{{ label }}">
+              {% for value, text in zones %}<option value="{{ value }}"{% if value == timezone %} selected{% endif %}>{{ text }}</option>{% endfor %}
+            </optgroup>
+            {% endfor %}
+          </select>
+          <p class="field-error" id="w-tz-error">{% if errors.timezone %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.timezone }}{% endif %}</p>
+        </div>
+        <h2>ParishSoft connection</h2>
+        {% comment %}The API key is a credential slot (#2213) and Check
+        connection belongs to the ParishSoft module (#2219, Sync UI spec
+        "Back-end behaviour the designs assume"); until then the step says
+        so instead of offering fields that cannot work.{% endcomment %}
+        <div class="notice notice-info">
+          <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-info"/></svg>
+          <div class="notice-body"><p class="notice-title">Not available in this version</p><p>Connecting ParishSoft, with Check connection, arrives with Sync's ParishSoft module. Nothing is needed here now.</p></div>
+        </div>
+
+        {% elif step == "finish" %}
+        <p class="wizard-intro">Check these settings, then finish. Finishing ends the setup code; later changes happen in Settings.</p>
+        <dl class="wizard-review">
+          <div class="wizard-review-group">
+            <dt>Sign-in provider</dt>
+            <dd><p>{{ provider_name }}</p><p class="small muted mono">{{ provider.client_id }}</p>{% if provider.kind == entra %}<p class="small muted mono">Tenant {{ provider.tenant_id }}</p>{% endif %}<p class="small muted">{% if secret_set %}Client secret saved{% else %}No client secret saved{% endif %}</p></dd>
+            <dd class="wizard-review-change"><a class="small" href="{{ change.provider }}" data-step-link="Sign-in provider">Change<span class="visually-hidden"> sign-in provider</span></a></dd>
+          </div>
+          {% if scope != "identity" %}
+          <div class="wizard-review-group">
+            <dt>First administrator</dt>
+            <dd>{% for entry in entries %}<p>{{ entry.address }}</p>{% endfor %}</dd>
+            <dd class="wizard-review-change"><a class="small" href="{{ change.administrator }}" data-step-link="First administrator">Change<span class="visually-hidden"> first administrator</span></a></dd>
+          </div>
+          <div class="wizard-review-group">
+            <dt>Master key</dt>
+            <dd>{% for key in keys %}<p>Key <code>{{ key.key_id }}</code>, copy saved in the password manager</p>{% empty %}<p>No master key yet</p>{% endfor %}</dd>
+            <dd class="wizard-review-change"><a class="small" href="{{ change.escrow }}" data-step-link="Save the master key">Change<span class="visually-hidden"> master key</span></a></dd>
+          </div>
+          <div class="wizard-review-group">
+            <dt>Time zone and ParishSoft</dt>
+            <dd><p>{{ timezone_label }}</p><p class="small muted">ParishSoft: not available in this version</p></dd>
+            <dd class="wizard-review-change"><a class="small" href="{{ change.timezone }}" data-step-link="Time zone and ParishSoft">Change<span class="visually-hidden"> time zone and ParishSoft</span></a></dd>
+          </div>
+          {% endif %}
+        </dl>
+        {% endif %}
+
+        <div class="wizard-actions">
+          <div class="wizard-slot-back">{% if back %}<a class="btn" href="{{ back }}" data-back>Back</a>{% endif %}</div>
+          <div class="wizard-slot-mid"></div>
+          <div class="wizard-slot-next">
+            {% comment %}Both labels share one grid cell, so switching them
+            moves nothing (UI-R-011). Continue is unavailable, with the reason
+            on the status line, until the master key's box is ticked.{% endcomment %}
+            <button class="btn btn-primary wizard-next" type="submit" aria-describedby="wizard-status" data-next{% if step == "escrow" and keys and not key_saved %} data-unavailable="prerequisite"{% endif %}>
+              <span data-label="continue">{{ primary }}</span>
+              {% if step != "finish" %}<span data-label="save" data-inactive>Save and continue</span>{% endif %}
+            </button>
+          </div>
+        </div>
+        <p class="status-line wizard-status" id="wizard-status" role="status">{% if step == "escrow" and keys and not key_saved %}Tick “{{ key_saved_label }}” to continue.{% endif %}</p>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% comment %}Asks before Back, a step link, a Change link or Leave setup
+discards the step's changes (UI-R-040); wizard.js fills in the words.{% endcomment %}
+<dialog class="dialog" aria-labelledby="discard-title" aria-describedby="discard-body" data-discard-dialog>
+  <div class="dialog-header"><h2 id="discard-title" data-discard-title>Discard your changes and go back?</h2></div>
+  <div class="dialog-body"><p id="discard-body" data-discard-body>Your changes to {{ title }} are not saved.</p></div>
+  <div class="dialog-footer">
+    <button class="btn" type="button" data-discard-stay>Stay</button>
+    <button class="btn btn-danger" type="button" data-discard-go>Discard and go back</button>
+  </div>
+</dialog>
 {% endblock %}

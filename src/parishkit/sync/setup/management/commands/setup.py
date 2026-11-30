@@ -14,8 +14,8 @@ class Command(BaseCommand):
     """Issue the first-run setup token (the installer runs this)."""
 
     help = (
-        "Print a one-time setup token and the address of the setup wizard. "
-        "A new token replaces any earlier one. Only before setup has finished; "
+        "Print a one-time setup code and the address of the setup wizard. "
+        "A new code replaces any earlier one. Only before setup has finished; "
         "after that, use 'recover setup-token'."
     )
 

@@ -1,15 +1,30 @@
-{% extends "sync/base.html" %}
-{% block content %}
-{% if finished %}
-<p>Setup has already finished; settings are changed on the Settings page. If nobody can sign in, someone with access to the Sync host can run <code>parishkit-sync recover setup-token</code> for a new setup token.</p>
-{% else %}
-<p>Enter the one-time setup token that the installer printed on the host.</p>
-{% endif %}
-{% if refused %}<p role="alert">That setup token is not valid, or it has already been used. Ask for a new one on the host with <code>parishkit-sync {% if finished %}recover setup-token{% else %}setup{% endif %}</code>.</p>{% endif %}
-<form method="post">
-{% csrf_token %}
-<label for="token">Setup token</label>
-<input id="token" name="token" autocomplete="off" required>
-<button type="submit">Continue</button>
-</form>
+{% extends "sync/setup_base.html" %}
+{% load static %}
+{% comment %}
+The setup code page: the code the installer (or host recovery) printed on
+the server, typed here. A refused code is marked at the field with an error
+summary (UI-R-015). The code is never in the address. wizard.js sends the
+form once: the button is busy with "Checking…" until the next page.
+{% endcomment %}
+{% block page %}
+<div class="wizard-entry">
+  <h1>{{ title }}</h1>
+  {% if finished %}
+  <p>Setup is finished; change settings on the Settings page after you <a href="{% url 'sync:sign-in' %}">sign in</a>. If nobody can sign in, someone with access to the server can run <code>{{ recover }}</code> for a setup code that reopens the sign-in provider step.</p>
+  {% else %}
+  <p>Enter the setup code that the installer printed on the server.</p>
+  {% endif %}
+  <form method="post" novalidate data-setup-entry>
+    {% csrf_token %}
+    {% include "sync/setup_summary.html" %}
+    <div class="field">
+      <label class="label" for="w-code">Setup code</label>
+      <p class="help" id="w-code-help">It works in one browser only. Lost it? Someone with access to the server can run <code>{{ recover }}</code> for a new one.</p>
+      <input class="input input-mono" id="w-code" name="code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="w-code-help w-code-error"{% if errors.code %} aria-invalid="true"{% endif %}>
+      <p class="field-error" id="w-code-error">{% if errors.code %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.code }}{% endif %}</p>
+    </div>
+    <button class="btn btn-primary" type="submit" aria-describedby="w-code-status">Continue</button>
+    <p class="status-line" id="w-code-status" role="status"></p>
+  </form>
+</div>
 {% endblock %}

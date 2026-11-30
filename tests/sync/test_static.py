@@ -16,6 +16,8 @@ ASSETS = (
     "sync/sync.js",
     "sync/components/shell.css",
     "sync/components/states.css",
+    "sync/components/wizard.css",
+    "sync/components/wizard.js",
 )
 
 
