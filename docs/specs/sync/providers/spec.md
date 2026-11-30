@@ -54,9 +54,17 @@ The Shared Drive handling is extracted from Stewardship's
 ## Notify
 
 Operational alerts (failed runs, broken references, credential refresh
-failures, low disk, update outcomes) at a configured minimum level. The Slack
-code that lives in `parishkit.logging` and `parishkit.cli` today moves behind
-this interface.
+failures, low disk, update outcomes) at a configured minimum level.
+
+- **Interface:** `parishkit.notify.base.Notifier` sends one plain-text
+  message and raises on failure; it names its service and destination for
+  diagnostics, never a secret. The Slack back-end is
+  `parishkit.notify.slack.SlackNotifier` (bot token and channel).
+- **CLI tools:** their Slack notifications now go through this interface
+  (`parishkit.logging.NotifierLogHandler`) with unchanged behavior: same
+  options and levels, same message text, same failure warning. The minimum
+  level stays with the caller (the logging handler's level for the CLI
+  tools, a core setting for Sync).
 
 ## Extraction rules
 

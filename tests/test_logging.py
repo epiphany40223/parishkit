@@ -9,13 +9,14 @@ from parishkit.logging import (
     DEFAULT_MAX_BYTES,
     CompressingRotatingFileHandler,
     JsonLogFormatter,
-    SlackLogHandler,
+    NotifierLogHandler,
     describe_handlers,
     display_logger_name,
     log_extra,
     parse_log_level,
     setup_logging,
 )
+from parishkit.notify.slack import SlackNotifier
 
 
 def test_setup_logging_console_defaults():
@@ -269,10 +270,11 @@ def test_slack_handler_logs_api_warning_on_delivery_failure(caplog):
             """Simulate a Slack API failure."""
             raise RuntimeError("slack down")
 
-    handler = SlackLogHandler.__new__(SlackLogHandler)
-    logging.Handler.__init__(handler)
-    handler.channel = "#alerts"
-    handler.client = Client()
+    notifier = SlackNotifier.__new__(SlackNotifier)
+    notifier.channel = "#alerts"
+    notifier.destination = "channel #alerts"
+    notifier.client = Client()
+    handler = NotifierLogHandler(notifier)
     handler.setFormatter(logging.Formatter("%(message)s"))
     record = logging.LogRecord(
         "test.slack.failure",
