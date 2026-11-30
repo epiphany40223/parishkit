@@ -12,8 +12,9 @@
  *   (UI-R-015); while a save is out everything its answer replaces (the
  *   whole page region) is held, and while any request is out so are the
  *   requests whose answer would replace it (Save and Revert, for the
- *   switch or a page of History), counted, so two requests out never
- *   release each other's holds; an outcome said on a status line the
+ *   switch or a page of History), through the shared hold helper, which
+ *   counts holds so two requests out never release each other's; an
+ *   outcome said on a status line the
  *   answer just put on the page is written a moment later, so it is
  *   announced;
  * - a module's On/Off switch saves on change (UI-R-016) and goes back to
@@ -46,7 +47,6 @@
 
   var sync = null;
   var BUSY = /(^|\s)busy(\s|$)/;
-  var TEXT = /^(text|email|password|search|url|tel|number)$/;
   var SUFFIX = " · ParishKit Sync";
   // The dialogs that confirm a change and stay open while it is out.
   var CONFIRMS = "[data-revert-dialog], [data-reset-dialog]";
@@ -313,28 +313,27 @@
 
   /**
    * Keeps a form read-only while its save is out (UI-R-010: the answer
-   * replaces it, so an edit made meanwhile would be lost without a word).
-   * Text fields (a textarea, or an input of a TEXT type) become read-only;
-   * every other control (radios, checkboxes, selects, buttons) inert, and
-   * so do its labels, since a click on a label would still change a
-   * choice. The submitter, hidden inputs and anything inside a <dialog>
-   * are left alone. Only what was not already set is set, and recorded,
-   * so a request that ends without a swap (a refusal on the status line)
-   * undoes exactly this; a switch also goes back to what is saved.
+   * replaces it, so an edit made meanwhile would be lost without a word),
+   * through the shared helper (ParishKitSync.hold): text fields become
+   * read-only, every other control inert with its labels; the submitter,
+   * hidden inputs and anything inside a <dialog> are left alone. Holds are
+   * counted there, so requests out together never release each other's.
+   * A request that ends without a swap (a refusal on the status line)
+   * releases exactly its own holds; a switch also goes back to what is
+   * saved.
    *
-   * Temporary: replaced by the shared ParishKitSync.hold (#2213 slice 5a) ``also`` lists other
-   * elements whose controls are held with it: the region the answer
-   * replaces (cf-region for a save, and for a switch updating the whole
-   * page). With ``othersOnly`` the form's own controls stay as they are
-   * (History's paging, whose own controls are swapped anyway). Whatever
-   * the form, the requests that would replace its region are held too
-   * (``replacing``).
+   * ``also`` lists other elements whose controls are held with it: the
+   * region the answer replaces (cf-region for a save, and for a switch
+   * updating the whole page). With ``othersOnly`` the form's own controls
+   * stay as they are (History's paging, whose own controls are swapped
+   * anyway). Whatever the form, the requests that would replace its
+   * region are held too (``replacing``).
    */
   function hold(form, submitter, also, othersOnly) {
     var entry = { held: [], outer: replacing(form), submitter: submitter };
     var ok = whenAnswered(form, function () {
       holds.splice(holds.indexOf(entry), 1);
-      entry.held.forEach(release);
+      entry.held.forEach(sync.release);
       entry.outer.forEach(function (other) {
         other.pkHeld -= 1;
         if (!other.pkHeld) {
@@ -359,16 +358,15 @@
     }
     holds.push(entry);
     (othersOnly ? [] : [form]).concat(also || []).forEach(function (each) {
-      each.querySelectorAll("input, select, textarea, button").forEach(function (el) {
-        holdOne(entry, el);
-      });
+      entry.held.push(sync.hold(each, submitter, HOLD));
     });
     // The requests whose answer would replace this one's region: their
     // forms refuse to send (a reason of their own, which sync.js honours
     // for Enter in a field too), and their buttons and Revert's are inert
-    // meanwhile, so nothing seems to answer a press. Counted: two requests
-    // out (the switch and a page of History) each hold them, and the
-    // first answered releases only its own share.
+    // meanwhile, so nothing seems to answer a press. The reason is counted
+    // per form (sync.js keeps one copy of a reason): two requests out (the
+    // switch and a page of History) each hold it, and the first answered
+    // takes back only its own share.
     entry.outer.forEach(function (other) {
       other.pkHeld = (other.pkHeld || 0) + 1;
       if (other.pkHeld === 1) {
@@ -378,78 +376,34 @@
     holdOuter(entry, document);
   }
 
+  // What hold() holds through the shared helper: buttons too, and nothing
+  // inside a <dialog> (a dialog's form has its own request).
+  var HOLD = { buttons: true, skipDialogs: true };
+
   /**
    * Holds, under ``root``, the controls of the requests ``entry`` holds
-   * back: their forms' buttons, and Revert's buttons in their region.
-   * Run again on content swapped in while the request is out (a page of
-   * History answered first brings new Revert buttons).
-   * Temporary: replaced by the shared ParishKitSync.hold (#2213 slice 5a)
+   * back: their forms' buttons, and Revert's buttons in their region (not
+   * their fields: typing goes on while the switch's request is out). Run
+   * again on content swapped in while the request is out (a page of
+   * History answered first brings new Revert buttons). The shared helper
+   * holds what a container's querySelectorAll finds; here the container
+   * names just those buttons.
    */
   function holdOuter(entry, root) {
+    var found = [];
     entry.outer.forEach(function (other) {
       var region = regionAround(other)[0];
-      var found = Array.prototype.slice.call(other.querySelectorAll("button[type=submit]"))
-        .concat(region ? Array.prototype.slice.call(region.querySelectorAll("[data-revert]")) : []);
-      found.forEach(function (el) {
-        if (root === document || root.contains(el)) {
-          holdOne(entry, el);
-        }
-      });
+      Array.prototype.slice.call(other.querySelectorAll("button[type=submit]"))
+        .concat(region ? Array.prototype.slice.call(region.querySelectorAll("[data-revert]")) : [])
+        .forEach(function (el) {
+          if ((root === document || root.contains(el)) && found.indexOf(el) < 0) {
+            found.push(el);
+          }
+        });
     });
-  }
-
-  /**
-   * Makes one control read-only (text) or inert, with its labels, for
-   * ``entry``'s request. The submitter, hidden inputs and anything inside
-   * a <dialog> are left alone.
-   * Temporary: replaced by the shared ParishKitSync.hold (#2213 slice 5a)
-   */
-  function holdOne(entry, el) {
-    if (el === entry.submitter || el.type === "hidden" || el.closest("dialog")) {
-      return;
-    }
-    if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TEXT.test(el.type))) {
-      set(entry, el, "readOnly");
-      return;
-    }
-    set(entry, el, "inert");
-    Array.prototype.forEach.call(el.labels || [], function (label) {
-      set(entry, label, "inert");
-    });
-  }
-
-  /**
-   * Holds a property for ``entry``, counting holds per element: the first
-   * sets it (unless something else already had, which is then left
-   * alone), and only the last release clears it, so overlapping requests
-   * never release each other's holds. Each hold is recorded once per
-   * entry.
-   * Temporary: replaced by the shared ParishKitSync.hold (#2213 slice 5a)
-   */
-  function set(entry, el, property) {
-    var counts = el.pkHolds || (el.pkHolds = {});
-    if (entry.held.some(function (pair) { return pair[0] === el && pair[1] === property; })) {
-      return;
-    }
-    if (!counts[property]) {
-      if (el[property]) {
-        return; // not set by a hold: not a hold's to clear
-      }
-      el[property] = true;
-      counts[property] = 0;
-    }
-    counts[property] += 1;
-    entry.held.push([el, property]);
-  }
-
-  /** Ends one hold of a property; the last one clears it (``set``). */
-  function release(pair) {
-    var el = pair[0];
-    var counts = el.pkHolds || {};
-    counts[pair[1]] -= 1;
-    if (!counts[pair[1]]) {
-      delete counts[pair[1]];
-      el[pair[1]] = false;
+    if (found.length) {
+      var only = { querySelectorAll: function () { return found; } };
+      entry.held.push(sync.hold(only, entry.submitter, HOLD));
     }
   }
 

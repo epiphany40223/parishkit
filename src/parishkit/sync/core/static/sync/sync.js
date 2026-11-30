@@ -959,8 +959,9 @@
    * Holds the fields inside ``container`` while a request is out (UI-R-010):
    * the answer replaces them, so an edit made meanwhile would be neither
    * sent nor kept. The one copy for every page: the Credentials page's
-   * dialogs (submitInPlace) and Settings' sections (settings.js, through
-   * window.ParishKitSync.hold).
+   * dialogs (submitInPlace), and through window.ParishKitSync.hold
+   * Settings' sections (settings.js) and the module pages
+   * (config-form.js).
    *
    * Text fields become read-only, so focus stays and a screen reader says
    * why typing does nothing. Other fields (choices, lists) become inert
