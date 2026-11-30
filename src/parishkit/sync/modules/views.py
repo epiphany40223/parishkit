@@ -64,9 +64,12 @@ class Loaded:
     """A module's newest config, as its pages show it.
 
     ``document`` is the config as the current model reads it, or, when the
-    stored config fails today's checks or is not upgraded, as stored;
-    ``problem`` then says why (shown above the form), and ``writable`` is
-    false when nothing can be saved until the config is upgraded.
+    stored config fails today's checks, is not upgraded or is damaged, as
+    stored; ``problem`` then says why (shown above the form), and
+    ``writable`` is false when nothing can be saved until the config is
+    upgraded. ``damage`` says where its shape is broken
+    (``storage.Damaged``): then only a Revert or Reset can be made, and
+    the damage notice says which.
     """
 
     manifest: Manifest
@@ -75,6 +78,7 @@ class Loaded:
     document: dict
     problem: str = ""
     writable: bool = True
+    damage: str = ""
 
     @property
     def name(self) -> str:
@@ -93,14 +97,18 @@ def load(name: str) -> Loaded:
         revision, config = storage.current(name)
     except storage.Refused as error:
         # Shown as stored, so the fixes can be made (storage.toward_valid).
-        revision = storage.newest(name)
+        # Damage is shown, and its repair offered, against the revision
+        # judged damaged: a repair saved since makes the page out of date.
+        damage = error.problem if isinstance(error, storage.Damaged) else ""
+        revision = error.revision if damage else storage.newest(name)
         return Loaded(
             manifest,
             tree,
             revision,
             copy.deepcopy(revision.document),
-            error.message,
+            "" if damage else error.message,  # the damage notice says it
             writable=error.code != "not_upgraded",
+            damage=damage,
         )
     return Loaded(manifest, tree, revision, config.model_dump(mode="json"))
 
@@ -242,6 +250,7 @@ def history(path: str, loaded: Loaded, paging: Paging, record=None) -> dict:
     shown = list(revisions[start : start + size] if size else revisions)
     newest = revisions[0].number if total else None
     view = Paging(paging.rows, page, paging.compare)
+    unrevertable = storage.can_revert(name, loaded.revision)
     return {
         "rows": [
             {
@@ -266,6 +275,9 @@ def history(path: str, loaded: Loaded, paging: Paging, record=None) -> dict:
         "previous": page - 1 if page > 1 else None,
         "next": page + 1 if page < pages else None,
         "newest": newest,
+        # Why no revision can be restored now (UI-R-013), from the check
+        # storage refuses a revert with.
+        "unrevertable": unrevertable.message if unrevertable else "",
         "compare": compared(loaded, paging.compare, record),
         "record": record is not None,
         "path": path,
@@ -327,8 +339,9 @@ def current_form(loaded: Loaded, revision: ConfigRevision) -> dict:
     """A revision's document in the current version, for comparing.
 
     Config stored in today's version is used as stored when it fails the
-    current checks (stuck config can still be compared); older config must
-    upgrade cleanly.
+    current checks or is damaged (stuck config can still be compared,
+    ``schema.diff`` showing what it can); older config must upgrade
+    cleanly.
     """
     try:
         return storage.upgrade_document(
@@ -338,7 +351,7 @@ def current_form(loaded: Loaded, revision: ConfigRevision) -> dict:
             revision.config_version,
             revision.collections,
         )
-    except storage.Invalid:
+    except (storage.Invalid, storage.UpgradeFailed):
         if revision.config_version != loaded.manifest.config_version:
             raise
         return copy.deepcopy(revision.document)
@@ -408,9 +421,70 @@ def form(
     }
 
 
+DAMAGED_LOCK = (
+    "Unavailable: this module's stored settings are damaged. Repair them "
+    "first, as the notice at the top of the page says."
+)
+
+
 def lock_reason(loaded: Loaded) -> str:
-    """Why nothing can be saved, if so (config not upgraded)."""
+    """Why nothing can be saved, if so: config not upgraded. (Damaged
+    config has no form at all: ``readonly``.)"""
     return "" if loaded.writable else storage.NOT_UPGRADED
+
+
+def repair(loaded: Loaded) -> dict | None:
+    """How damaged config can be repaired, for its notice: the newest
+    revision a whole Revert can restore (``None`` if none can), whether
+    Reset to defaults is offered (only when the defaults pass today's
+    checks), and Reset's form. ``None`` for config that isn't damaged."""
+    if not loaded.damage:
+        return None
+    name = loaded.name
+    return {
+        "problem": loaded.damage,
+        "revision": storage.restorable(name),
+        # The check storage refuses a Reset with (only damaged config).
+        "reset": storage.can_reset(name, loaded.revision) is None,
+        "action": reverse("sync:module-reset", args=[name]),
+        "base": loaded.revision.number,
+        "next": loaded.revision.number + 1,
+        "lost": stored_records(loaded.document, loaded.tree),
+    }
+
+
+def stored_records(document, tree: schema.Node) -> str:
+    """What Reset would discard, counted honestly for its confirmation:
+    each collection's records ("3 rules"), never an item that isn't a
+    record, and "can't be counted" for a collection (or a document) not
+    stored as a list (an object)."""
+    if not isinstance(document, dict):
+        return "the stored settings and records, which can't be counted"
+    parts = []
+    for key, node in schema.collections(tree).items():
+        value = document.get(key, [])
+        if isinstance(value, list):
+            count = sum(1 for item in value if schema.id_of(item) is not None)
+            noun = node.item.title.lower()
+            parts.append(f"{count} {noun}{'' if count == 1 else 's'}")
+        else:
+            parts.append(f"the stored {node.title.lower()}, which can't be counted")
+    return "; ".join(parts) or "no records"
+
+
+def readonly(node: schema.Node, value, whole: str) -> list[dict]:
+    """Damaged config shown with no inputs: each field's title and its
+    value in words, read as tolerantly as Compare reads it
+    (``forms.summary``: a part not in its field's shape is "can't be shown
+    (stored as …)"). ``whole`` names the value when it isn't an object."""
+    if not isinstance(value, dict):
+        return [{"title": whole, "value": schema.unreadable(value)}]
+    names = set(schema.collections(node)) if node.kind == "group" else set()
+    return [
+        {"title": child.title, "value": forms.summary(value.get(child.name), child)}
+        for child in node.children
+        if child.name not in names
+    ]
 
 
 # ---- Page contexts ---------------------------------------------------------
@@ -419,12 +493,16 @@ def lock_reason(loaded: Loaded) -> str:
 def module_row(manifest: Manifest) -> dict:
     """One module's line on the Modules page (and its switch)."""
     state = ModuleState.objects.filter(module=manifest.name).first()
+    # The check storage refuses turning on with (UI-R-013); off is always
+    # allowed.
+    on_refused = storage.can_enable(manifest.name)
     return {
         "name": manifest.name,
         "title": manifest.title,
         "description": manifest.description,
         "enabled": bool(state and state.enabled),
         "upgrade_error": state.upgrade_error if state else "",
+        "on_unavailable": on_refused.message if on_refused else "",
         "url": reverse("sync:module", args=[manifest.name]),
     }
 
@@ -434,7 +512,7 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
     save was refused, else as saved), the record lists and History."""
     name = loaded.name
     collections = list(schema.collections(loaded.tree))
-    if state is None:
+    if state is None and not loaded.damage:
         state = form(
             loaded.tree,
             storage.module_part(loaded.document, collections),
@@ -453,7 +531,16 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
         "module": module_row(loaded.manifest),
         "subject": loaded.manifest.title,
         "problem": loaded.problem,
+        "repair": repair(loaded),
         "form": state,
+        "readonly": readonly(
+            loaded.tree,
+            loaded.document,
+            "The settings",
+        )
+        if loaded.damage
+        else None,
+        "unavailable": DAMAGED_LOCK if loaded.damage else "",
         # Replaced by the collection table (#2216 task 2.4).
         "collections": [
             {
@@ -461,6 +548,7 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
                 "title": node.title,
                 "item": node.item.title,
                 "add": reverse("sync:record-new", args=[name, key]),
+                "unavailable": DAMAGED_LOCK if loaded.damage else "",
                 **record_links(loaded, key, node),
             }
             for key, node in schema.collections(loaded.tree).items()
@@ -489,12 +577,12 @@ def record_links(loaded: Loaded, key: str, node: schema.Node) -> dict:
             "unlisted": f"{node.title} can't be listed until this module's "
             "settings are upgraded.",
         }
-    value = loaded.document.get(key, [])
-    if not isinstance(value, list):
+    value = schema.fields_of(loaded.document).get(key, [])
+    if not isinstance(value, list):  # damaged: the notice above says so
         return {
             "records": [],
             "unlisted": f"{node.title} can't be listed: they aren't stored as "
-            "a list. Fixing the settings fixes this.",
+            "a list, which the notice above explains.",
         }
     records = []
     for index, record in enumerate(value):
@@ -523,7 +611,7 @@ def record_context(
     # As of the revision shown, not a fresh read: a save between the two
     # reads would otherwise pair old values with a new token (UI-R-004).
     token = storage.record_base(name, record_id, loaded.revision.number)
-    if state is None:
+    if state is None and not loaded.damage:
         state = form(
             node.item,
             record,
@@ -547,7 +635,10 @@ def record_context(
         },
         "subject": label,
         "problem": loaded.problem,
+        "repair": repair(loaded),
         "form": state,
+        "readonly": readonly(node.item, record, label) if loaded.damage else None,
+        "unavailable": DAMAGED_LOCK if loaded.damage else "",
         "history": history(url, loaded, paging, (collection, record_id)),
         "tab": tab,
         "url": url + paging.query("history" if tab == "history" else None),
@@ -567,7 +658,7 @@ def new_context(request, loaded, collection, *, source=None, state=None):
     ``source`` with the fields marked ``unique`` left empty."""
     node = collection_node(loaded, collection)
     name = loaded.name
-    if state is None:
+    if state is None and not loaded.damage:
         values = forms.blank_unique(node.item, source) if source else {}
         values.pop("id", None)
         state = form(
@@ -579,8 +670,9 @@ def new_context(request, loaded, collection, *, source=None, state=None):
             locked=lock_reason(loaded),
             new=True,
         )
-    state["source"] = source.get("id") if source else ""
-    if source and "source_base" not in state:
+    if state is not None:
+        state["source"] = source.get("id") if source else ""
+    if state is not None and source and "source_base" not in state:
         # The copy's revision token: Add refuses it if the source has
         # changed since (storage.add_record).
         state["source_base"] = storage.record_base(
@@ -599,7 +691,10 @@ def new_context(request, loaded, collection, *, source=None, state=None):
         },
         "subject": title,
         "problem": loaded.problem,
+        "repair": repair(loaded),
         "form": state,
+        "readonly": [] if loaded.damage else None,
+        "unavailable": DAMAGED_LOCK if loaded.damage else "",
         "url": request.get_full_path(),
     }
 
@@ -740,6 +835,28 @@ def module_revert(request, name):
     """Restore one revision of the whole module, as a new revision."""
     load(name)
     return revert(request, name, None, reverse("sync:module", args=[name]))
+
+
+@require_POST
+def module_reset(request, name):
+    """Reset damaged config to the module's defaults, as a new revision
+    (the damage notice offers it, behind a confirmation)."""
+    load(name)
+    url = reverse("sync:module", args=[name])
+    base = number(request.POST.get("base"))
+    try:
+        revision = storage.reset(name, actor=actor(request), base=base or 0)
+    except storage.Refused as error:
+        return refusal(request, error)
+    if not inplace.is_script_request(request):
+        return HttpResponseRedirect(url, status=303)
+    fresh = load(name)
+    return answer(
+        request,
+        fresh,
+        module_context(request, fresh),
+        status_text=saved_words(revision, "Reset to the defaults. Saved"),
+    )
 
 
 @require_http_methods(["GET", "HEAD", "POST"])

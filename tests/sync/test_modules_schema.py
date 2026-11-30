@@ -325,7 +325,7 @@ def test_diff_names_changed_fields_by_title(tree):
         ("Display name", "changed", "Example Parish", "Other"),
         ("Send reports", "changed", "On", "Off"),
         ("Keywords", "changed", "", "a, b"),
-        ("Options › Tone", "changed", "plain", "warm"),
+        ("Options › Tone", "changed", "Plain", "Warm"),
     ]
     assert all(c.record is None for c in changes)
 

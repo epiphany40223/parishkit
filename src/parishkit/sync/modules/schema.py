@@ -10,7 +10,16 @@ This module is the one place that reads a model:
   found when the module registers, not when a page is drawn;
 * ``plain_errors(error, tree)`` turns a ``ValidationError`` into messages
   keyed by field path, in Sync's words, never Pydantic's or the input's;
-* ``diff(old, new, tree)`` lists the changed fields by titled path.
+* ``diff(old, new, tree)`` lists the changed fields by titled path;
+* ``shape_problem(document, tree)`` says why a document's shape is broken
+  (a group that isn't an object, a collection that isn't a list of
+  records with unique ids, a union whose type isn't a single value), the
+  damage no save of the generated form can repair (storage refuses every
+  write but a whole-document Revert or Reset to config that passes).
+
+Every reader here takes a document as stored, which may fail today's
+checks or have a broken shape: a part not in the shape its field reads is
+summarized as "can't be shown (stored as …)" (``fits``), never a failure.
 
 Models derive from ``ConfigModel`` (unknown keys are refused, so a typo in a
 form or an upgrade never vanishes silently). The records of a collection
@@ -483,12 +492,27 @@ def record_ids(document: dict, tree: Node) -> dict[str, list]:
 
 def ids_in(document: dict, keys: Iterable[str]) -> dict[str, list]:
     """The record ids under each of ``keys`` (collection names), by key.
-    A missing key has none; an item that is not a record gives ``None``."""
+    A missing key has none; an item that is not a record, or whose id is
+    not text, gives ``None`` (no record identity at all)."""
+    fields = fields_of(document)
     return {
-        key: [item.get("id") if isinstance(item, dict) else None for item in value]
+        key: [id_of(item) for item in value]
         for key in keys
-        if isinstance(value := document.get(key, []), list)
+        if isinstance(value := fields.get(key, []), list)
     }
+
+
+def fields_of(document) -> dict:
+    """A stored document's fields: the document itself, or none when it
+    isn't an object at all (damaged config, ``shape_problem``), so every
+    reader of a stored document can read any JSON value without failing."""
+    return document if isinstance(document, dict) else {}
+
+
+def id_of(item) -> str | None:
+    """A collection item's id: its text ``id``, else ``None``."""
+    found = item.get("id") if isinstance(item, dict) else None
+    return found if isinstance(found, str) else None
 
 
 def record_problem(before: dict, after: dict) -> tuple[str, str] | None:
@@ -498,11 +522,14 @@ def record_problem(before: dict, after: dict) -> tuple[str, str] | None:
     document (touched records, History and Undo name a record by id
     alone), and each collection must keep exactly its records: none
     dropped, added, repeated or moved. Returns the collection and a plain
-    message.
+    message. Items without an id (``None``) are not records, so never
+    the same id as each other; they still count as items here.
     """
     seen = set()
     for key, ids in after.items():
         for record_id in ids:
+            if record_id is None:
+                continue  # not a record: it shares no id with anything
             if record_id in seen:
                 return key, DUPLICATE_ID
             seen.add(record_id)
@@ -653,6 +680,164 @@ def message(item: dict) -> str:
     return FALLBACK
 
 
+# ---- Shapes ---------------------------------------------------------------
+
+# What a union's type may be: a single value (a Literal's), never a list
+# or an object, which could not even be looked up.
+DISCRIMINATORS = (str, int, float, bool)
+
+
+def stored_kind(value) -> str:
+    """What kind of value is stored, in words, never the value itself."""
+    if value is None:
+        return "nothing"
+    if isinstance(value, bool):
+        return "On or Off"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, str):
+        return "text"
+    if isinstance(value, list):
+        return "a list"
+    if isinstance(value, dict):
+        return "a group of fields"
+    return "something else"
+
+
+def unreadable(value) -> str:
+    """How a value in the wrong shape is shown."""
+    return f"can't be shown (stored as {stored_kind(value)})"
+
+
+def variant_of(node: Node, value) -> Node | None:
+    """The union variant a stored value names by its type, or ``None``
+    (not an object, no such type, or a type that isn't a single value)."""
+    kind = value.get("type") if isinstance(value, dict) else None
+    return node.variants.get(kind) if isinstance(kind, DISCRIMINATORS) else None
+
+
+def fits(value, node: Node) -> bool:
+    """Whether ``value`` has the shape ``node`` reads, one level down,
+    which every reader here relies on: a group or union an object (a
+    union's type a single value), a collection a list of objects with a
+    text id, any other list a list (of objects, for groups and unions).
+    Nothing (``None``) fits all but a collection; a scalar field fits
+    anything, shown as text."""
+    if value is None:
+        return node.kind != "collection"
+    if node.kind == "group":
+        return isinstance(value, dict)
+    if node.kind == "union":
+        kind = value.get("type") if isinstance(value, dict) else []
+        return kind is None or isinstance(kind, DISCRIMINATORS)
+    if node.kind == "collection":
+        return isinstance(value, list) and all(id_of(item) for item in value)
+    if node.kind == "list":
+        if not isinstance(value, list):
+            return False
+        if node.item.kind in ("group", "union"):
+            return all(item is not None and fits(item, node.item) for item in value)
+    return True
+
+
+def shown(value, node: Node) -> str:
+    """A value as a change shows it: as text when it fits its field,
+    "Set" for a group, union or list of them, else "can't be shown"."""
+    if not fits(value, node):
+        return unreadable(value)
+    if value is None:
+        return ""
+    if node.kind in ("group", "union", "collection") or (
+        node.kind == "list" and node.item.kind in ("group", "union")
+    ):
+        return "Set"
+    return display(value, node)
+
+
+def shape_problem(document, tree: Node) -> str | None:
+    """Why a document's shape is broken, in plain words, or ``None``.
+
+    The shape is what each field holds, not its value: a group (or a
+    required union or list) is an object (a list), never nothing; a
+    collection is a list of records, each an object with a text id unique
+    in the whole document; a union's type is a single value; nested
+    groups, union variants and records are checked the same way. A wrong
+    value in the right shape (text in a number field, an unknown choice)
+    is not a broken shape: the form can still change it. The words name
+    the field by its titles and a record by its position, never a stored
+    value or id.
+    """
+    if not isinstance(document, dict):
+        return "the settings aren't stored as a group of fields"
+    return group_problem(document, tree, (), set())
+
+
+def group_problem(value: dict, node: Node, path: tuple, ids: set) -> str | None:
+    """The first broken shape among a group's fields (absent ones are
+    fine: their defaults fill in)."""
+    for child in node.children:
+        if child.name in value:
+            where = path + (child.title,)
+            problem = field_problem(value[child.name], child, where, ids)
+            if problem:
+                return problem
+    return None
+
+
+def field_problem(value, node: Node, path: tuple, ids: set) -> str | None:
+    """The first broken shape in one field's value (``shape_problem``)."""
+    where = SEPARATOR.join(path)
+    expected = "a list" if node.kind in ("list", "collection") else "a group of fields"
+    if node.kind in SCALARS:
+        return None
+    if value is None:
+        if node.kind == "collection" or not node.nullable:
+            return f"{where} is stored as nothing, not {expected}"
+        return None
+    if node.kind == "union":
+        if not isinstance(value, dict):
+            return f"{where} is stored as {stored_kind(value)}, not {expected}"
+        if not fits(value, node):
+            return f"{where} has a type that isn't a single value"
+        variant = variant_of(node, value)
+        return group_problem(value, variant, path, ids) if variant else None
+    if node.kind == "group":
+        if not isinstance(value, dict):
+            return f"{where} is stored as {stored_kind(value)}, not {expected}"
+        return group_problem(value, node, path, ids)
+    if not isinstance(value, list):
+        return f"{where} is stored as {stored_kind(value)}, not {expected}"
+    for index, item in enumerate(value):
+        place = path + (f"{node.item.title or 'Item'} {index + 1}",)
+        if node.kind == "collection":
+            problem = record_shape(item, node, place, ids)
+        elif node.item.kind in ("group", "union"):
+            if item is None:
+                problem = f"{SEPARATOR.join(place)} is stored as nothing"
+            else:
+                problem = field_problem(item, node.item, place, ids)
+        else:
+            problem = None
+        if problem:
+            return problem
+    return None
+
+
+def record_shape(item, node: Node, place: tuple, ids: set) -> str | None:
+    """A collection item's broken shape: not an object, no text id, an id
+    another record has, or a broken shape inside it."""
+    where = SEPARATOR.join(place)
+    if not isinstance(item, dict):
+        return f"{where} is stored as {stored_kind(item)}, not a record"
+    record_id = id_of(item)
+    if not record_id:
+        return f"{where} has no id"
+    if record_id in ids:
+        return f"{where} has the same id as another record"
+    ids.add(record_id)
+    return group_problem(item, node.item, place, ids)
+
+
 # ---- Diffs ----------------------------------------------------------------
 
 
@@ -680,14 +865,46 @@ class Change:
 
 
 def display(value, node: Node) -> str:
-    """A stored value as the pages show it."""
+    """A stored scalar (or list of scalars) in words, the same wherever a
+    value is read back: Compare and History's changes, the read-only view
+    and its summaries. On or Off only for a stored true or false, a choice
+    by its label, and any other value of an On/Off or a choice "<value>
+    (not a valid choice)", as the form says it (never a confident On for
+    "maybe" or Off for 0); an object or list where one value belongs is
+    "can't be shown (stored as …)", never Python's text for it. Nothing is
+    "" (an item of a list is "can't be shown (stored as nothing)")."""
     if value is None:
         return ""
+    if node.kind == "list":
+        if not isinstance(value, list):
+            return unreadable(value)
+        return ", ".join(
+            unreadable(item) if item is None else display(item, node.item)
+            for item in value
+        )
+    if isinstance(value, (dict, list)):
+        return unreadable(value)
     if node.kind == "bool":
-        return "On" if value else "Off"
-    if node.kind == "list" and isinstance(value, list):
-        return ", ".join(display(item, node.item) for item in value)
+        if isinstance(value, bool):
+            return "On" if value else "Off"
+        return not_a_choice(value)
+    if node.kind == "choice":
+        known = any(
+            type(choice) is type(value) and choice == value for choice in node.choices
+        )
+        return choice_label(value) if known else not_a_choice(value)
     return str(value)
+
+
+def choice_label(value) -> str:
+    """A choice's value as people read it: "remove" becomes "Remove"."""
+    return humanize(str(value))
+
+
+def not_a_choice(value) -> str:
+    """An On/Off's or a choice's stored value that is none of its choices,
+    as the form says it."""
+    return f"{choice_label(value) if value != '' else 'Not set'} (not a valid choice)"
 
 
 def label(record: dict, node: Node, index: int) -> str:
@@ -707,9 +924,21 @@ def label(record: dict, node: Node, index: int) -> str:
 
 
 def diff(old: dict, new: dict, tree: Node) -> list[Change]:
-    """List what changed from ``old`` to ``new``, both valid documents."""
+    """List what changed from ``old`` to ``new``.
+
+    Either may fail today's checks, or have a broken shape (stored config
+    being repaired, an old revision compared): a part not stored in the
+    shape its field reads (``fits``) is one change, each side shown as it
+    is or as "can't be shown (stored as …)", never a failure; so is a whole
+    document that isn't an object (any JSON value, ``null`` included).
+    """
     changes: list[Change] = []
-    walk_group(old or {}, new or {}, tree, (), None, changes)
+    if old != new and not (isinstance(old, dict) and isinstance(new, dict)):
+        sides = (
+            "Set" if isinstance(side, dict) else unreadable(side) for side in (old, new)
+        )
+        return [Change(("The settings",), "changed", *sides)]
+    walk(old, new, tree, (), None, changes)
     return changes
 
 
@@ -730,6 +959,12 @@ def walk(old, new, node, path, record, changes) -> None:
     """Compare one field's values and append the differences."""
     if old == new:
         return
+    if not (fits(old, node) and fits(new, node)):
+        where = path or ("The settings",)
+        changes.append(
+            Change(where, "changed", shown(old, node), shown(new, node), record)
+        )
+        return
     if node.kind == "group":
         walk_group(old or {}, new or {}, node, path, record, changes)
     elif node.kind == "collection":
@@ -746,11 +981,10 @@ def walk(old, new, node, path, record, changes) -> None:
 
 def item_title(value, node: Node, index: int) -> str:
     """ "Source 2 (Ministry)": a list item's position, and its variant's title."""
-    title = f"{node.item.title} {index + 1}"
-    if node.item.kind == "union" and isinstance(value, dict):
-        variant = node.item.variants.get(value.get("type"))
-        if variant is not None:
-            title += f" ({variant.title})"
+    title = f"{node.item.title or 'Item'} {index + 1}"
+    variant = variant_of(node.item, value) if node.item.kind == "union" else None
+    if variant is not None:
+        title += f" ({variant.title})"
     return title
 
 
@@ -770,6 +1004,7 @@ def walk_items(old, new, node, path, record, changes) -> None:
 
 def walk_variant(old, new, node, path, record, changes) -> None:
     """Compare a union value: a new type is one change; else its fields."""
+    # fits() made both an object (or nothing) with a single-value type.
     old_type = (old or {}).get("type")
     new_type = (new or {}).get("type")
     if old_type != new_type:
@@ -785,7 +1020,8 @@ def walk_variant(old, new, node, path, record, changes) -> None:
 
 
 def walk_collection(old, new, node, path, changes) -> None:
-    """Compare a collection by record id: added, removed and changed records."""
+    """Compare a collection by record id: added, removed and changed
+    records (``fits`` made each a list of objects with a text id)."""
     before = {item["id"]: (index, item) for index, item in enumerate(old)}
     after = {item["id"]: (index, item) for index, item in enumerate(new)}
     for record_id, (index, item) in after.items():

@@ -18,6 +18,8 @@ from parishkit.sync.modules import storage, upgrades
 from parishkit.sync.modules.models import ConfigRevision, ModuleState
 from parishkit.sync.settings.base import sqlite_database
 
+from .revisions import plant_revision, rewrite_revisions
+
 NAME = "fake-module"
 
 # How long the first retry, inside its upgrade, waits for the second to
@@ -60,7 +62,7 @@ def failed_then_fixed(fake_module):
         "options": {"when_leaving": "remove", "tone": "plain"},
         "rules": [{"id": "r1", "group": "lectors", "enabled": True, "sources": []}],
     }
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=1,
         actor="a@example.org",
@@ -71,7 +73,7 @@ def failed_then_fixed(fake_module):
         collections=["rules"],
     )
     assert upgrades.upgrade_all() == [NAME]
-    ConfigRevision.objects.filter(module=NAME).update(document={**old, "retries": 3})
+    rewrite_revisions(NAME, document={**old, "retries": 3})
 
 
 def test_two_retries_at_once_write_one_upgrade(fake_module, file_database, monkeypatch):

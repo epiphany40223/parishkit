@@ -11,8 +11,8 @@ import pytest
 from playwright.sync_api import expect
 
 from parishkit.sync.modules import storage, upgrades
-from parishkit.sync.modules.models import ConfigRevision
 
+from ..revisions import plant_revision, rewrite_revision
 from .conftest import ENGINES, axe_violations, visit
 from .test_settings_browser import MAINTENANCE, MARK, MARKED, flag, hold_posts, record
 
@@ -130,7 +130,7 @@ def failed_upgrade():
 
     revision = storage.newest(NAME)
     revision.config_version = 2
-    revision.save()
+    rewrite_revision(revision)
     ModuleState.objects.create(module=NAME, upgrade_error="step 2 failed")
 
 
@@ -340,7 +340,7 @@ def stored_invalid(**options):
     revision = storage.newest(NAME)
     document = {**revision.document}
     document["options"] = {**document["options"], **options}
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=revision.number + 1,
         actor=ADMIN,
@@ -702,7 +702,7 @@ def test_a_refused_revert_says_why_in_the_dialog(page, app):
     """A revision that fails today's checks: the reason on the dialog's
     line, the dialog open, and Cancel working again."""
     revision = storage.newest(NAME)
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=2,
         actor=ADMIN,
@@ -888,6 +888,109 @@ def test_a_history_answer_keeps_the_tab_chosen_meanwhile(page, app):
     expect(page.locator("#panel-settings")).to_be_visible()
 
 
+# ---- Damaged config ------------------------------------------------------------
+
+
+def damaged_config():
+    """Store config whose shape is broken (a group stored as a flag), as
+    revision 2 after the defaults: Revert to 1 or Reset repairs it."""
+    sound = storage.newest(NAME)
+    plant_revision(
+        module=NAME,
+        number=sound.number + 1,
+        actor=ADMIN,
+        config_version=sound.config_version,
+        document={**sound.document, "options": True},
+        kind="save",
+        touched={"module": True, "records": []},
+        collections=["rules"],
+    )
+
+
+def show_reset(page):
+    """The Reset to defaults dialog, open."""
+    page.locator("#reset-open").click()
+    expect(page.locator("#reset-dialog")).to_be_visible()
+
+
+def test_damaged_config_is_reset_from_its_notice(page, app):
+    """Damaged config: the notice names the damage, the settings are text
+    (no inputs), Add is unavailable with the reason, and Reset to defaults
+    asks first (Cancel
+    goes back to the button), stays open while its request is out, then
+    repairs the page in place and says so on the form's status line."""
+    damaged_config()
+    visit(page, app.url(MODULE))
+    page.evaluate(MARK)
+    notice = page.locator(".cf-damaged")
+    expect(notice).to_contain_text(
+        "Options is stored as On or Off, not a group of fields."
+    )
+    expect(page.locator("#cf-save")).to_have_count(0)
+    expect(page.locator("#add-rules")).to_have_attribute("aria-disabled", "true")
+    show_reset(page)
+    expect(page.locator("#reset-dialog")).to_contain_text("(stored now: 0 rules)")
+    page.locator("#reset-dialog").get_by_role("button", name="Cancel").click()
+    expect(page.locator("#reset-dialog")).to_be_hidden()
+    expect(page.locator("#reset-open")).to_be_focused()
+    held = hold_posts(page, "/reset/")
+    show_reset(page)
+    page.locator("#reset-go").click()
+    cancel = page.locator("#reset-dialog").get_by_role("button", name="Cancel")
+    expect(cancel).to_have_attribute("aria-disabled", "true")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(100)
+    expect(page.locator("#reset-dialog")).to_be_visible()
+    held[0].continue_()
+    expect(page.locator("#cf-status")).to_have_text(
+        "Reset to the defaults. Saved as revision 3; the next run uses it."
+    )
+    expect(page.locator(".cf-damaged")).to_have_count(0)
+    expect(page.locator("#tab-settings")).to_be_focused()
+    assert page.evaluate(MARKED) == "kept"
+    assert storage.newest(NAME).kind == "reset"
+
+
+def test_damaged_config_has_nothing_to_type_into_and_leaves_freely(page, app):
+    """Damaged config is shown as text: typing changes nothing, and
+    leaving never asks to discard edits (there can be none)."""
+    damaged_config()
+    visit(page, app.url(MODULE))
+    page.evaluate(MARK)
+    panel = page.locator("#panel-settings")
+    expect(panel.locator("input, select, textarea")).to_have_count(0)
+    expect(panel).to_contain_text("can't be shown (stored as On or Off)")
+    panel.locator(".cf-readonly-value").first.click()
+    page.keyboard.type("typed")
+    expect(panel).not_to_contain_text("typed")
+    page.locator("nav.nav a", has_text="Logs").click()
+    expect(page).to_have_url(app.url("/logs/"))
+    expect(page.locator("#leave-dialog")).to_have_count(0)
+
+
+def test_damaged_config_cant_be_turned_on(page, app):
+    """On is unavailable with its reason under the switch before anyone
+    tries; choosing it anyway sends nothing, puts the switch back and says
+    why. Off stays available."""
+    damaged_config()
+    visit(page, app.url(MODULE))
+    posts = record(page, "POST", "/enabled/")
+    on = page.locator(f"#switch-{NAME}-on")
+    expect(on).to_have_attribute("aria-disabled", "true")
+    expect(page.locator(f"#switch-on-reason-{NAME}")).to_have_text(storage.DAMAGED_ON)
+    expect(page.locator(f"#switch-{NAME}-off")).not_to_have_attribute(
+        "aria-disabled", "true"
+    )
+    on.focus()
+    page.keyboard.press("Space")
+    expect(page.locator(f"#switch-status-{NAME}")).to_have_text(storage.DAMAGED_ON)
+    expect(page.locator(f"#switch-{NAME}-off")).to_be_checked()
+    page.wait_for_timeout(200)
+    assert posts == []
+    assert not storage.is_enabled(NAME)
+
+
 # ---- axe (UI-A-002) ---------------------------------------------------------
 
 WIDTHS = (1440, 320)
@@ -966,6 +1069,8 @@ STATES = {
     "leave-dialog": (MODULE, show_leave),
     "record": ("record", None),
     "new": (f"{MODULE}rules/new/", None),
+    "damaged": (MODULE, None),
+    "reset-dialog": (MODULE, show_reset),
 }
 
 
@@ -981,6 +1086,8 @@ def test_module_page_states_have_no_axe_violations(
     url, show = STATES[state]
     if state in ("compare", "revert-dialog"):
         save(retries=6)
+    if state in ("damaged", "reset-dialog"):
+        damaged_config()
     if url == "record":
         url = f"{MODULE}rules/{add_rule(sources=[{'type': 'ministry'}])}/"
     context = browser_engine.new_context(

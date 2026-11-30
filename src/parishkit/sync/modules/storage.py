@@ -11,6 +11,13 @@ Each module's config is one JSON document, kept as numbered revisions
   fields, or a record) changed since the page showed it, naming who saved
   that part last and when (UI-R-004);
 * is refused during the updater's maintenance barrier;
+* is refused while the stored document's SHAPE is broken (``Damaged``: a
+  group that isn't an object, a collection that isn't a list of records
+  with unique ids; ``schema.shape_problem``), which no form save can
+  repair, except a whole-document Revert or Reset whose result passes
+  today's checks; and is refused when its own result would be damaged.
+  Config whose shape is sound but whose values fail today's checks can
+  still be fixed part by part (``toward_valid``);
 * validates the whole document against the current schema, refusing with
   plain messages keyed by field path, and refuses a document whose record
   ids repeat anywhere in it or that validation changed;
@@ -40,7 +47,7 @@ from parishkit.sync import audit, maintenance
 
 from . import registry, schema
 from .manifest import Manifest
-from .models import SYSTEM, ConfigRevision, ModuleState, StateEntry
+from .models import SYSTEM, ConfigRevision, ModuleState, StateEntry, persisting
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +99,75 @@ class Invalid(Refused):
         return cls({path: text}, {path: schema.RECORD_PROBLEM_TYPES[text]})
 
 
+class Damaged(Refused):
+    """The stored config's shape is broken (``schema.shape_problem``):
+    ``problem`` says where, in plain words without stored values, and
+    ``revision`` is the revision judged (when one was), so a page shows the
+    damage and offers its repair against that same revision."""
+
+    def __init__(self, message: str, problem: str, revision=None):
+        super().__init__("damaged", message)
+        self.problem = problem
+        self.revision = revision
+
+
+def damaged(problem: str) -> Damaged:
+    """The refusal of a change to config whose shape is broken."""
+    return Damaged(
+        f"Not saved: this module's stored settings are damaged ({problem}). "
+        "Repair them first, as the notice at the top of its page says.",
+        problem,
+    )
+
+
+def structurally_sound(manifest: Manifest, document) -> str | None:
+    """Why a document's shape is broken for module ``manifest``'s current
+    schema, in plain words, or ``None`` when it is sound
+    (``schema.shape_problem``). Shape, not values: a document that fails
+    today's checks in the right shape is sound."""
+    return schema.shape_problem(document, registry.tree(manifest.name))
+
+
+def new_revision(
+    manifest: Manifest,
+    document,
+    refuse: Callable[[str], Exception],
+    **fields,
+) -> ConfigRevision:
+    """Store ``document`` as a new revision of module ``manifest``, in its
+    current ``config_version``: the one place config is saved (write(),
+    revision 1 from the defaults, an upgrade). ConfigRevision refuses to
+    be saved anywhere else, or changed, or written in bulk (models.py).
+
+    The document is final here, normalized as the model dumps it, and its
+    shape must be sound: a model's validator or serializer can break it
+    after every earlier check (a group dumped as null), so a broken shape
+    raises the caller's ``refuse(problem)`` and nothing is saved."""
+    if (problem := structurally_sound(manifest, document)) is not None:
+        raise refuse(problem)
+    # The model refuses every other way to write a revision (models.py).
+    with persisting():
+        return ConfigRevision.objects.create(
+            module=manifest.name,
+            config_version=manifest.config_version,
+            document=document,
+            **fields,
+        )
+
+
+# The public functions that write config, each through ``write`` (whose
+# guard refuses changes to damaged config). tests/sync/test_modules_damage.py
+# checks every function that calls write() is listed, and that each one
+# refuses on damaged config.
+WRITERS: list[str] = []
+
+
+def writer(function):
+    """Lists a public function that writes config (``WRITERS``)."""
+    WRITERS.append(function.__name__)
+    return function
+
+
 class UpgradeFailed(Exception):
     """A document could not be brought to the current ``config_version``;
     the message is a plain reason without document contents."""
@@ -111,12 +187,22 @@ def current(name: str):
     identity checks (a validator that filters records or rewrites ids):
     the refusal names the fields by title, never Pydantic's text or the
     stored values, and the settings page can still save the fixes
-    (``write``). A copy is validated, so the revision is never changed.
+    (``write``). Refused too (``Damaged``) when its shape is broken: a run
+    reads config through here, and #2214's runner records that as a
+    failed run with this reason. A copy is validated, so the revision is
+    never changed.
     """
     manifest = registry.get(name)
     tree = registry.tree(name)
     revision = newest(name)
     check_upgraded(manifest, revision)
+    if (problem := structurally_sound(manifest, revision.document)) is not None:
+        raise Damaged(
+            f"This module's stored settings are damaged ({problem}), so it "
+            "can't run until they are repaired on its page.",
+            problem,
+            revision,
+        )
     try:
         return revision, validated(manifest, tree, copy.deepcopy(revision.document))
     except Invalid as error:
@@ -141,12 +227,15 @@ def newest(name: str) -> ConfigRevision:
             # same record identity rules (registration already refuses
             # defaults that do not).
             document = validate(name, manifest.config_model().model_dump(mode="json"))
-            revision = ConfigRevision.objects.create(
-                module=name,
+            revision = new_revision(
+                manifest,
+                document,
+                lambda problem: Refused(
+                    "damaged",
+                    f"The module's defaults are damaged ({problem}).",
+                ),
                 number=1,
                 actor=SYSTEM,
-                config_version=manifest.config_version,
-                document=document,
                 kind="create",
                 summary="Created from the module's defaults",
                 touched=touched({}, document, registry.tree(name)),
@@ -161,16 +250,29 @@ def newest(name: str) -> ConfigRevision:
     return revision
 
 
+def upgrade_problem(manifest: Manifest, revision: ConfigRevision) -> Refused | None:
+    """The refusal of any change to config stored in another
+    ``config_version`` than the module's, or ``None``."""
+    if revision.config_version != manifest.config_version:
+        return Refused("not_upgraded", NOT_UPGRADED)
+    return None
+
+
 def check_upgraded(manifest: Manifest, revision: ConfigRevision) -> None:
     """Refuse config stored in another ``config_version`` than the module's."""
-    if revision.config_version != manifest.config_version:
-        raise Refused("not_upgraded", NOT_UPGRADED)
+    if (refusal := upgrade_problem(manifest, revision)) is not None:
+        raise refusal
 
 
 def module_part(document: dict, collections: Iterable[str]) -> dict:
-    """The module-level fields of a document: everything but its collections."""
+    """The module-level fields of a document: everything but its
+    collections (none, for a document that isn't an object)."""
     names = set(collections)
-    return {key: value for key, value in document.items() if key not in names}
+    return {
+        key: value
+        for key, value in schema.fields_of(document).items()
+        if key not in names
+    }
 
 
 # The part name of the module-level fields in ``last_touches`` and the
@@ -232,7 +334,7 @@ def require_base(name: str, part: str, base: int, touches: dict | None = None):
 def items_of(document: dict, collection: str) -> list:
     """A collection's items, or none when what is stored there isn't a list
     (an old-shape document not upgraded yet, where it may be a flag)."""
-    value = document.get(collection)
+    value = schema.fields_of(document).get(collection)
     return value if isinstance(value, list) else []
 
 
@@ -272,13 +374,14 @@ def touched(
 
 
 def records_by_id(document: dict, collections: Iterable[str]) -> dict:
-    """Each record of the named collections, by id, with its collection."""
+    """Each record of the named collections, by id, with its collection.
+    An item without a text id (damaged config) is no record: left out."""
     found = {}
     for collection in collections:
-        items = document.get(collection)
+        items = schema.fields_of(document).get(collection)
         for item in items if isinstance(items, list) else []:
-            if isinstance(item, dict):
-                found[item.get("id")] = (collection, item)
+            if (record_id := schema.id_of(item)) is not None:
+                found[record_id] = (collection, item)
     return found
 
 
@@ -391,6 +494,12 @@ def write(
     the document as it was: nothing is saved, and a caller must not offer
     Undo (the newest revision may be someone else's). See the module
     docstring for the rest.
+
+    This is the one guard every write passes (``WRITERS``): config whose
+    shape is broken (``structurally_sound``) is refused (``damaged``)
+    before ``apply`` sees it, unless ``kind`` is a whole repair (a revert
+    or reset), whose result must then pass today's checks in full; and
+    no write may leave a broken shape behind.
     """
     if maintenance.active():
         raise Refused("maintenance", maintenance.refusal_text())
@@ -399,13 +508,29 @@ def write(
     with transaction.atomic():
         latest = newest(name)
         check_upgraded(manifest, latest)
-        current_document, its_collections, stored_errors = renormalized(
-            manifest, tree, latest
-        )
+        damage = structurally_sound(manifest, latest.document)
+        if damage is not None and kind not in REPAIRS:
+            raise damaged(damage)
+        if damage is None:
+            current_document, its_collections, stored_errors = renormalized(
+                manifest, tree, latest
+            )
+        else:
+            # A repair is compared with what is stored, never its
+            # normalized form: a validator may normalize the damage away
+            # (a collection stored as null read as []), and the repair
+            # must still be written.
+            current_document, its_collections, stored_errors = (
+                copy.deepcopy(latest.document),
+                latest.collections,
+                None,
+            )
         changed = apply(copy.deepcopy(current_document), latest)
         try:
             document = validate(name, changed)
         except Invalid as error:
+            if damage is not None:
+                raise  # a repair must pass today's checks, not part-fix
             document = toward_valid(tree, changed, error, stored_errors)
         if document == current_document:
             return None
@@ -413,17 +538,21 @@ def write(
         if callable(summary) or summary is None:
             summary = (summary or summarize)(changes)
         what = touched(current_document, document, tree, its_collections)
-        revision = ConfigRevision.objects.create(
-            module=name,
+        revision = new_revision(
+            manifest,
+            document,
+            lambda problem: Refused(
+                "damaged",
+                f"Not saved: the change would damage the stored settings ({problem}).",
+            ),
             number=latest.number + 1,
             actor=actor,
-            config_version=manifest.config_version,
-            document=document,
             kind=kind,
             summary=summary[:300],
             touched=what,
             collections=sorted(schema.collections(tree)),
         )
+        RESTORABLE.pop(name, None)  # judged against the old newest revision
         audit.record(
             action or f"module.config.{kind}",
             actor=actor,
@@ -431,6 +560,11 @@ def write(
             details={"revision": revision.number, "records": what["records"]},
         )
     return revision
+
+
+# The kinds of write allowed on damaged config: each replaces the whole
+# document (a record revert only one record, which may be the damage).
+REPAIRS = ("revert", "reset")
 
 
 def renormalized(manifest: Manifest, tree: schema.Node, latest: ConfigRevision):
@@ -466,7 +600,7 @@ def stable_errors(error: Invalid, document: dict, tree: schema.Node) -> set:
     found = set()
     for path, kind in error.types.items():
         parts = path.split(".")
-        items = document.get(parts[0])
+        items = schema.fields_of(document).get(parts[0])
         if parts[0] in names and len(parts) > 1 and parts[1].isdigit():
             index = int(parts[1])
             if isinstance(items, list) and index < len(items):
@@ -511,6 +645,7 @@ def summarize(changes: list[schema.Change]) -> str:
     return text
 
 
+@writer
 def save(name: str, data: dict, *, actor: str, base: int) -> ConfigRevision | None:
     """Save the module-level fields ``data`` (collections are saved record by
     record). Refused as out of date when they changed since ``base``."""
@@ -526,6 +661,7 @@ def save(name: str, data: dict, *, actor: str, base: int) -> ConfigRevision | No
     return write(name, apply, actor=actor, kind="save")
 
 
+@writer
 def save_record(
     name: str, collection: str, record_id: str, data: dict, *, actor: str, base: int
 ) -> ConfigRevision | None:
@@ -546,6 +682,7 @@ def save_record(
     return write(name, apply, actor=actor, kind="record")
 
 
+@writer
 def add_record(
     name: str,
     collection: str,
@@ -601,6 +738,7 @@ def labels(
     )
 
 
+@writer
 def delete_records(
     name: str, collection: str, bases: dict[str, int], *, actor: str
 ) -> ConfigRevision | None:
@@ -623,6 +761,7 @@ def delete_records(
     )
 
 
+@writer
 def set_enabled(
     name: str, collection: str, bases: dict[str, int], on: bool, *, actor: str
 ) -> ConfigRevision | None:
@@ -665,6 +804,7 @@ def locate(document: dict, tree: schema.Node, record_id: str):
     return None, None, None
 
 
+@writer
 def undo(name: str, number: int, *, actor: str) -> ConfigRevision | None:
     """Undo bulk revision ``number``: put back the records it changed as they
     were before it, as a new revision. Refused as out of date when any
@@ -719,7 +859,14 @@ def restore(document, tree, record_id, collection, index, record) -> None:
         else:
             document[found_in][at] = record
     elif record is not None:
-        items = document.setdefault(collection, [])
+        items = (
+            document.setdefault(collection, []) if isinstance(document, dict) else None
+        )
+        if not isinstance(items, list):
+            # Only a record revert on damaged config gets here (write's
+            # guard): it can't repair a collection that isn't a list, or a
+            # document that isn't an object.
+            raise damaged(schema.shape_problem(document, tree))
         items.insert(min(index, len(items)), record)
 
 
@@ -734,11 +881,21 @@ def upgrade_document(
     validated and normalized: ``run_upgrades``, then ``normalize``, which
     raises ``Invalid`` when the result does not pass the current schema,
     including when validating it changed the records (a default or a
-    validator adding, replacing or removing one). As ``normalize`` checks
-    the final records against the upgraded ones, together the final
-    records are exactly the ones before."""
+    validator adding, replacing or removing one). A result whose shape is
+    broken (``schema.shape_problem``) is an ``UpgradeFailed``, under the
+    usual rules for a failed upgrade (``upgrades.fail``). As ``normalize``
+    checks the final records against the upgraded ones, together the
+    final records are exactly the ones before."""
     upgraded = run_upgrades(manifest, tree, document, version, collections)
-    return normalize(manifest, tree, upgraded)
+    if (problem := schema.shape_problem(upgraded, tree)) is not None:
+        raise UpgradeFailed(f"the upgrade left the settings damaged ({problem})")
+    normalized = normalize(manifest, tree, upgraded)
+    # The model's own validators and serializers can break it too. Saving
+    # checks that again (new_revision); checking here as well keeps Revert's
+    # and Reset's offers (can_revert, restorable) honest about it.
+    if (problem := schema.shape_problem(normalized, tree)) is not None:
+        raise UpgradeFailed(f"the upgrade left the settings damaged ({problem})")
+    return normalized
 
 
 def old_record_ids(
@@ -816,7 +973,7 @@ def run_upgrades(
                 f"the upgrade from configuration version {step} returned no document"
             )
     for collection, node in current.items():
-        items = document.get(collection, [])
+        items = schema.fields_of(document).get(collection, [])
         if not isinstance(items, list) or not all(
             isinstance(item, dict) and isinstance(item.get("id"), str) for item in items
         ):
@@ -826,6 +983,7 @@ def run_upgrades(
     return document
 
 
+@writer
 def revert(
     name: str,
     number: int,
@@ -850,6 +1008,8 @@ def revert(
     """
     manifest = registry.get(name)
     tree = registry.tree(name)
+    if (refusal := can_revert(name, newest(name))) is not None:
+        raise refusal
     target = revision_of(name, number)
     if record is not None:
         collection, record_id = record
@@ -919,6 +1079,182 @@ def failing_checks(number: int, error: Invalid, tree: schema.Node) -> Refused:
     )
 
 
+# ---- Repairing damaged config ---------------------------------------------
+
+
+def defaults(name: str) -> dict | None:
+    """Module ``name``'s defaults as a document that passes today's checks,
+    or ``None`` when they don't (a model validator that needs a value the
+    defaults leave empty): then Reset is not offered."""
+    manifest = registry.get(name)
+    try:
+        return validate(name, manifest.config_model().model_dump(mode="json"))
+    except (ValidationError, Invalid):
+        return None
+
+
+@writer
+def reset(name: str, *, actor: str, base: int) -> ConfigRevision | None:
+    """Replace the whole config with the module's defaults, as a new
+    revision of kind "reset" (audited as module.config.reset): every
+    record and setting goes, which the page's confirmation names. The
+    repair for damaged config, and only for it (``can_reset``); Revert can
+    bring an earlier revision back afterwards. Refused as out of date when
+    any revision was saved after ``base``, the one the page showed."""
+
+    def apply(document, latest):
+        """The defaults, once the page is known current and Reset is
+        allowed on what it holds (``can_reset``)."""
+        if latest.number != base:
+            raise OutOfDate(latest.actor, latest.at)
+        if (refusal := can_reset(name, latest)) is not None:
+            raise refusal
+        return defaults(name)
+
+    return write(
+        name,
+        apply,
+        actor=actor,
+        kind="reset",
+        summary="Reset to the module's defaults",
+    )
+
+
+# Each action a page offers has one predicate here, which the page uses to
+# show it available or unavailable with the reason (UI-R-013) and storage
+# uses to refuse it, so the two never disagree. Each returns the refusal,
+# or None when the action is allowed.
+
+NOT_DAMAGED = (
+    "Not reset: this module's stored settings aren't damaged. Change them on "
+    "its page, or revert to an earlier revision, instead."
+)
+UNRESETTABLE = (
+    "Not reset: this module's defaults don't pass the current checks, so its "
+    "settings can't be reset to them."
+)
+DAMAGED_ON = (
+    "This module's stored settings are damaged. Revert or reset them before "
+    "turning it on."
+)
+
+
+def can_revert(name: str, revision: ConfigRevision) -> Refused | None:
+    """Whether a revert (of the module or of one record) can be made on
+    module ``name`` as of its newest ``revision``: not while that revision
+    isn't upgraded. Damaged config can be reverted: that is its repair."""
+    return upgrade_problem(registry.get(name), revision)
+
+
+def can_reset(name: str, revision: ConfigRevision) -> Refused | None:
+    """Whether module ``name``'s config, as of its newest ``revision``, can
+    be reset to its defaults: only when it is upgraded and damaged (Reset
+    repairs damage, and is never a way to wipe healthy config), and the
+    defaults pass today's checks."""
+    manifest = registry.get(name)
+    if (refusal := upgrade_problem(manifest, revision)) is not None:
+        return refusal
+    if structurally_sound(manifest, revision.document) is None:
+        return Refused("not_damaged", NOT_DAMAGED)
+    if defaults(name) is None:
+        return Refused("unresettable", UNRESETTABLE)
+    return None
+
+
+def can_enable(name: str) -> Refused | None:
+    """Whether module ``name`` can be turned on now: not while its newest
+    config isn't upgraded or is damaged (it could not run). A recorded
+    upgrade failure is no reason here: turning on retries the upgrade
+    first (``set_module_enabled``), which clears it or refuses. Turning
+    off is always allowed. Reads only: a module with no revision yet starts
+    from defaults, which pass."""
+    manifest = registry.get(name)
+    state = ModuleState.objects.filter(module=name).first()
+    if state is not None and state.upgrade_error:
+        return None
+    revision = ConfigRevision.objects.filter(module=name).first()
+    if revision is None:
+        return None
+    if (refusal := upgrade_problem(manifest, revision)) is not None:
+        return refusal
+    if structurally_sound(manifest, revision.document) is not None:
+        return Refused("damaged", DAMAGED_ON)
+    return None
+
+
+# restorable()'s answers, per module: (key, answer). Revisions are never
+# changed once saved, so the answer holds while the newest revision and
+# the code judging the older ones (restorable_key) stay the same; any
+# write here drops it anyway (write()).
+RESTORABLE: dict[str, tuple[tuple, int | None]] = {}
+
+
+def code_identity(function) -> tuple:
+    """What identifies a function's code across calls: its name and, when
+    it has one, a hash of its compiled code."""
+    code = getattr(function, "__code__", None)
+    return (
+        getattr(function, "__module__", None),
+        getattr(function, "__qualname__", repr(function)),
+        hash(code.co_code) if code is not None else id(function),
+    )
+
+
+def restorable_key(manifest: Manifest, latest: ConfigRevision | None) -> tuple:
+    """What restorable()'s answer for a module depends on: its newest
+    revision (by id, number and time: a test database may reuse a number)
+    and the code that judges the older ones: the config version, the
+    upgrade functions and the model."""
+    model = manifest.config_model
+    return (
+        (latest.pk, latest.number, latest.at) if latest else None,
+        manifest.config_version,
+        tuple(
+            (step, code_identity(function))
+            for step, function in sorted(manifest.upgrades.items())
+        ),
+        (model.__module__, model.__qualname__, id(model)),
+    )
+
+
+def restorable(name: str) -> int | None:
+    """The newest revision before the current one that a whole Revert
+    could restore (it upgrades and passes today's checks), or ``None``.
+    Read only for damaged config, to name its repair.
+
+    Every page of a damaged module asks, and the answer may mean upgrading
+    and validating its whole history, so it is kept per process until the
+    module's newest revision or its code changes (``restorable_key``)."""
+    manifest = registry.get(name)
+    key = restorable_key(manifest, ConfigRevision.objects.filter(module=name).first())
+    cached = RESTORABLE.get(name)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    answer = find_restorable(manifest)
+    RESTORABLE[name] = (key, answer)
+    return answer
+
+
+def find_restorable(manifest: Manifest) -> int | None:
+    """``restorable``'s answer, worked out: each older revision, newest
+    first, until one upgrades and passes today's checks."""
+    tree = registry.tree(manifest.name)
+    revisions = ConfigRevision.objects.filter(module=manifest.name)[1:]
+    for revision in revisions.iterator():
+        try:
+            upgrade_document(
+                manifest,
+                tree,
+                revision.document,
+                revision.config_version,
+                revision.collections,
+            )
+        except (UpgradeFailed, Invalid):
+            continue
+        return revision.number
+    return None
+
+
 # ---- The module itself -----------------------------------------------------
 
 
@@ -932,8 +1268,9 @@ def set_module_enabled(name: str, on: bool, *, actor: str) -> None:
 
     Turning on a module with a recorded upgrade failure first retries its
     upgrade (``retry_upgrade``), and is refused, naming the failure, when
-    it still fails; turning on is also refused while the config is not
-    upgraded.
+    it still fails; then turning on is refused for the reason
+    ``can_enable`` gives (config not upgraded, or damaged), the same one
+    the switch shows beforehand. Turning off is always allowed.
     """
     if maintenance.active():
         raise Refused("maintenance", maintenance.refusal_text())
@@ -945,8 +1282,8 @@ def set_module_enabled(name: str, on: bool, *, actor: str) -> None:
             f"fails ({reason}).",
         )
     with transaction.atomic():
-        if on:
-            check_upgraded(manifest, newest(name))
+        if on and (refusal := can_enable(name)) is not None:
+            raise refusal
         state, _ = ModuleState.objects.get_or_create(module=name)
         if state.enabled == on:
             return

@@ -1,0 +1,18 @@
+{% load static %}{% comment %}
+Damaged config, shown with no inputs at all (modules spec, "Damaged config"):
+each field's title and its value in words, read as tolerantly as Compare reads
+it, so nothing can be typed that could never be saved, and leaving never asks
+to discard edits. The repairs are the notice's (damaged.html): a whole Revert
+from History, or Reset. Add and Duplicate are unavailable with the reason
+(UI-R-013), said on this view's status line.
+{% endcomment %}<div class="cf-form cf-readonly-view" id="cf-view">
+  {% for row in readonly %}<div class="field field-wide cf-readonly">
+    <span class="label">{{ row.title }}</span>
+    <p class="cf-readonly-value">{{ row.value }}</p>
+  </div>{% endfor %}
+  <div class="cf-actions">
+    {% if kind == "record" %}<button class="btn" type="button" id="cf-duplicate" aria-disabled="true" aria-describedby="cf-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Duplicate</button>{% endif %}
+    {% if kind != "module" %}<a class="btn btn-quiet cf-return" href="{{ module.url }}">Return to {{ module.title }}</a>{% endif %}
+  </div>
+  <p class="status-line cf-status" id="cf-status" role="status">{{ unavailable }}</p>
+</div>

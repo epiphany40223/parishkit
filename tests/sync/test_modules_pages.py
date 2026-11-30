@@ -12,8 +12,9 @@ import pytest
 
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.modules import storage, upgrades
-from parishkit.sync.modules.models import ConfigRevision, ModuleState
+from parishkit.sync.modules.models import ModuleState
 
+from .revisions import plant_revision, rewrite_revision
 from .test_csp import inline_parts
 
 NAME = "fake-module"
@@ -182,7 +183,7 @@ def test_a_save_keeps_a_list_holding_another_kind_of_item(signed_in):
     from parishkit.sync.modules import forms
 
     newest = storage.newest(NAME)
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=newest.number + 1,
         actor=B,
@@ -249,7 +250,7 @@ def test_turning_on_from_its_page_after_a_fixed_upgrade_updates_the_page(
     is the page as it now is (no lock, the new base, History has it)."""
     revision = storage.newest(NAME)
     revision.config_version = 2
-    revision.save()
+    rewrite_revision(revision)
     ModuleState.objects.create(module=NAME, upgrade_error="step 2 failed")
     body = signed_in.get(MODULE).content.decode()
     assert switch_region(body) == "cf-region"
@@ -503,7 +504,7 @@ def test_config_that_fails_todays_checks_can_still_be_fixed(signed_in):
     """The stored config fails the current checks: the page says why, shows
     it as stored, and a save that fixes it is accepted."""
     revision = storage.newest(NAME)
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=2,
         actor=B,
@@ -527,7 +528,7 @@ def test_config_not_upgraded_cannot_be_saved(signed_in):
     """Config in an older version: Save is unavailable, with the reason."""
     revision = storage.newest(NAME)
     revision.config_version = 2
-    revision.save()
+    rewrite_revision(revision)
     body = signed_in.get(MODULE).content.decode()
     assert "data-locked" in body
     assert (
@@ -548,25 +549,11 @@ def test_records_of_config_not_upgraded_are_not_listed(signed_in, rules):
     revision = storage.newest(NAME)
     revision.config_version = 2
     revision.document = {**revision.document, "rules": rules}
-    revision.save()
+    rewrite_revision(revision)
     response = signed_in.get(MODULE)
     assert response.status_code == 200
     assert (
         "Rules can&#x27;t be listed until this module&#x27;s settings are upgraded."
-        in response.content.decode()
-    )
-    assert signed_in.get(rule_url("lectors")).status_code == 404
-
-
-@pytest.mark.parametrize("rules", [True, {"lectors": {"group": "x"}}])
-def test_a_collection_stored_as_another_kind_is_not_listed(signed_in, rules):
-    """Config failing today's checks with a collection that isn't a list
-    says so in place of the records, and the page still works."""
-    stored_as(rules=rules)
-    response = signed_in.get(MODULE)
-    assert response.status_code == 200
-    assert (
-        "Rules can&#x27;t be listed: they aren&#x27;t stored as a list."
         in response.content.decode()
     )
     assert signed_in.get(rule_url("lectors")).status_code == 404
@@ -1048,7 +1035,7 @@ def test_revert_refusals(signed_in, maintenance_flag):
     )
     assert (response.status_code, response.json()["error"]) == (404, "not_found")
     revision = storage.newest(NAME)
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=2,
         actor=B,
@@ -1353,7 +1340,7 @@ def stored_as(**changes):
     written, not through storage (as config from an older release, an
     upgrade step or a hand edit could leave it): it fails today's checks."""
     revision = storage.newest(NAME)
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=revision.number + 1,
         actor=B,
@@ -1381,29 +1368,6 @@ def test_a_stale_save_shows_what_was_submitted(signed_in):
     assert response.status_code == 409
     assert 'name="cfg:display_name" type="text" value="Mine"' in (
         response.content.decode()
-    )
-
-
-def test_a_group_or_list_holding_another_kind_is_kept(signed_in):
-    """A group or list whose stored value is another kind (config that
-    fails today's checks) is shown read-only, saying so, and a save of
-    other settings keeps it: never its defaults, nor an empty list."""
-    stored_as(options=None, keywords="lectors")
-    body = signed_in.get(MODULE).content.decode()
-    assert 'name="cfg:options.tone"' not in body
-    assert 'name="cfg:keywords"' not in body
-    assert body.count("isn&#x27;t the kind of value this field holds") == 2
-    response = signed_in.post(
-        MODULE,
-        settings_form(retries="4", **{"options.tone": "warm"}),
-        headers=region("cf-region"),
-    )
-    assert response.status_code == 200
-    document = storage.newest(NAME).document
-    assert (document["options"], document["keywords"], document["retries"]) == (
-        None,
-        "lectors",
-        4,
     )
 
 
@@ -1534,7 +1498,7 @@ def test_a_stored_choice_that_is_no_option_is_shown_and_kept(signed_in):
     revision = storage.newest(NAME)
     document = {**revision.document}
     document["options"] = {**document["options"], "tone": "loud"}
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=2,
         actor=B,

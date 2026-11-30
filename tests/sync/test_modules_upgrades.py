@@ -9,6 +9,8 @@ from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.modules import storage, upgrades
 from parishkit.sync.modules.models import ConfigRevision, ModuleState
 
+from .revisions import plant_revision, rewrite_revisions
+
 NAME = "fake-module"
 COLLECTIONS = ["rules"]  # what the fake module stores as collections
 
@@ -25,7 +27,7 @@ def sent(monkeypatch):
 
 def stored(version, document, number=1):
     """A revision stored by an older version of Sync."""
-    return ConfigRevision.objects.create(
+    return plant_revision(
         module=NAME,
         number=number,
         actor="a@example.org",
@@ -144,7 +146,7 @@ def test_a_later_success_clears_the_failure(
     ModuleState.objects.create(module=NAME, enabled=True)
     upgrades.upgrade_all()
     assert client.get("/health").json()["config_upgrades"] == "failed"
-    ConfigRevision.objects.filter(module=NAME).update(document=version_1())
+    rewrite_revisions(NAME, document=version_1())
     assert upgrades.upgrade_all() == []
     assert client.get("/health").json()["config_upgrades"] == "ok"
     assert ModuleState.objects.get(module=NAME).upgrade_error == ""
@@ -180,7 +182,7 @@ def test_turning_on_a_failed_module_retries_its_upgrade_and_enables_it(
     ModuleState.objects.create(module=NAME, enabled=True)
     upgrades.upgrade_all()
     assert not storage.is_enabled(NAME)
-    ConfigRevision.objects.filter(module=NAME).update(document=version_1())
+    rewrite_revisions(NAME, document=version_1())
     storage.set_module_enabled(NAME, True, actor="a@example.org")
     assert storage.is_enabled(NAME)
     latest = storage.newest(NAME)
@@ -450,7 +452,7 @@ def test_a_second_retry_finds_the_module_upgraded_and_just_enables_it(
     stored(1, version_1(retries="lots"))
     upgrades.upgrade_all()
     reason = ModuleState.objects.get(module=NAME).upgrade_error
-    ConfigRevision.objects.filter(module=NAME).update(document=version_1())
+    rewrite_revisions(NAME, document=version_1())
     storage.set_module_enabled(NAME, True, actor="a@example.org")
     # As the second request saw it: the failure still recorded, module off.
     ModuleState.objects.filter(module=NAME).update(upgrade_error=reason, enabled=False)

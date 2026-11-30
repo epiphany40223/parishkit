@@ -6,7 +6,9 @@ that changed in that revision. Paging and Compare are reads: the GET form
 history-nav answers with this region in place, and its controls report on
 the History status line (cf-history-status). Revert opens the dialog
 (revert.html); the current revision can't be restored, and the first has
-nothing to compare with, each said beside the table (UI-R-013).
+nothing to compare with, and no revision can be restored while the config
+isn't upgraded (history.unrevertable, the reason storage refuses a revert
+with), each said beside the table (UI-R-013).
 {% endcomment %}<div class="cf-history" data-url="{{ history.url }}">
 <form id="history-nav" method="get" action="{{ history.path }}" data-inplace data-inplace-region="history-region" data-inplace-status="cf-history-status" data-inplace-working="Loading…" data-history-nav>
   <input type="hidden" name="tab" value="history">
@@ -36,14 +38,14 @@ nothing to compare with, each said beside the table (UI-R-013).
         <td>{% if row.current %}<span class="badge badge-info">Current</span> {% endif %}{{ row.summary }}</td>
         <td class="actions-cell">
           {% if row.number > 1 %}<button class="btn btn-icon" type="submit" form="history-nav" name="compare" value="{{ row.number }}" id="compare-{{ row.number }}" aria-label="Compare revision {{ row.number }} with revision {{ row.number|add:'-1' }}" title="Compare revision {{ row.number }} with revision {{ row.number|add:'-1' }}" data-inplace-status="cf-history-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-diff"/></svg></button>{% else %}<button class="btn btn-icon" type="button" id="compare-{{ row.number }}" aria-label="Compare revision 1" title="Compare revision 1" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-first-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-diff"/></svg></button>{% endif %}
-          {% if row.current %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-current-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% else %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" data-revert="{{ row.number }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% endif %}
+          {% if row.current %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-current-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% elif history.unrevertable %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-revert-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% else %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" data-revert="{{ row.number }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% endif %}
         </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
-<p class="small muted cf-reasons"><span id="rev-current-reason">Revision {{ history.newest }} is the current one, so it can't be restored.</span> <span id="rev-first-reason">Revision 1 has nothing earlier to compare with.</span></p>
+<p class="small muted cf-reasons">{% if history.unrevertable %}<span id="rev-revert-reason">{{ history.unrevertable }}</span> {% endif %}<span id="rev-current-reason">Revision {{ history.newest }} is the current one, so it can't be restored.</span> <span id="rev-first-reason">Revision 1 has nothing earlier to compare with.</span></p>
 <div class="table-footer">
   <span id="rev-page-reason">Showing {{ history.first }}–{{ history.last }} of {{ history.total }}{% if history.pages == 1 %}: all revisions are on this page{% endif %}.</span>
   <span class="actions">

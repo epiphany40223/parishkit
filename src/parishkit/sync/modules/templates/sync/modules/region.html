@@ -18,15 +18,16 @@ chosen one (?tab=history).
     </div>
     {% if kind == "module" %}<div id="switch-{{ module.name }}" data-cf-region>{% include "sync/modules/switch.html" with whole=True %}</div>{% endif %}
   </div>
+  {% if repair %}{% include "sync/modules/damaged.html" %}{% endif %}
   {% if kind == "new" %}
-  {% include "sync/modules/form.html" %}
+  {% if readonly is not None %}{% include "sync/modules/readonly.html" %}{% else %}{% include "sync/modules/form.html" %}{% endif %}
   {% else %}
   <div class="tabs" role="tablist" aria-label="Views of {{ subject }}" data-tabs>
     <button type="button" role="tab" id="tab-settings" aria-selected="{% if tab == 'history' %}false{% else %}true{% endif %}" aria-controls="panel-settings"{% if tab == "history" %} tabindex="-1"{% endif %}>{% if kind == "module" %}Settings{% else %}{{ collection.item }}{% endif %}</button>
     <button type="button" role="tab" id="tab-history" aria-selected="{% if tab == 'history' %}true{% else %}false{% endif %}" aria-controls="panel-history"{% if tab != "history" %} tabindex="-1"{% endif %}>History</button>
   </div>
   <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings"{% if tab == "history" %} hidden{% endif %}>
-    {% include "sync/modules/form.html" %}
+    {% if readonly is not None %}{% include "sync/modules/readonly.html" %}{% else %}{% include "sync/modules/form.html" %}{% endif %}
     {% if kind == "module" %}
     {% comment %}Interim: a plain list of each collection's records, until
     #2216's collection table (task 2.4) replaces it.{% endcomment %}
@@ -40,7 +41,9 @@ chosen one (?tab=history).
       {% else %}
       <p class="muted">None yet. Select Add {{ collection.item|lower }} to add the first.</p>
       {% endif %}
-      <a class="btn btn-sm" href="{{ collection.add }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ collection.item|lower }}</a>
+      {% if collection.unavailable %}<button class="btn btn-sm" type="button" id="add-{{ collection.name }}" aria-disabled="true" aria-describedby="add-{{ collection.name }}-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ collection.item|lower }}</button>
+      <p class="status-line" id="add-{{ collection.name }}-reason">{{ collection.unavailable }}</p>
+      {% else %}<a class="btn btn-sm" href="{{ collection.add }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ collection.item|lower }}</a>{% endif %}
     </section>
     {% endfor %}
     {% endif %}
@@ -55,5 +58,6 @@ chosen one (?tab=history).
     <div id="history-region" data-cf-region>{% include "sync/modules/history.html" %}</div>
   </div>
   {% include "sync/modules/revert.html" %}
+  {% if repair.reset and kind == "module" %}{% include "sync/modules/reset.html" %}{% endif %}
   {% endif %}
 </div>

@@ -7,6 +7,8 @@ from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.modules import registry, schema, storage
 from parishkit.sync.modules.models import ConfigRevision, StateEntry
 
+from .revisions import plant_revision
+
 NAME = "fake-module"
 COLLECTIONS = ["rules"]  # what the fake module stores as collections
 A = "a@example.org"
@@ -286,7 +288,7 @@ def test_a_record_that_did_not_exist_then_cannot_be_reverted():
 
 def stored(number, version, document, kind="save"):
     """Store a revision directly, as an older version of Sync would have."""
-    return ConfigRevision.objects.create(
+    return plant_revision(
         module=NAME,
         number=number,
         actor=A,
@@ -366,10 +368,31 @@ def test_a_revision_whose_upgrade_fails_is_refused_with_the_reason(
 
     monkeypatch.setitem(fake_module.upgrades, 1, broken)
     stored(1, 1, version_1())
+    stored(2, 3, fake_module.config_model().model_dump(mode="json"))
     with pytest.raises(
         storage.Refused, match="upgrade from configuration version 1 failed"
     ):
-        storage.revert(NAME, 1, actor=A, base=1)
+        storage.revert(NAME, 1, actor=A, base=2)
+
+
+@pytest.mark.parametrize("upgrade_fails", [False, True])
+def test_no_revert_while_the_newest_config_is_not_upgraded(
+    monkeypatch, fake_module, upgrade_fails
+):
+    """Every revert waits for the upgrade, whatever the revision reverted
+    to (storage.can_revert, the reason the History page shows): refused
+    plainly, nothing saved."""
+    if upgrade_fails:
+        monkeypatch.setitem(fake_module.upgrades, 1, lambda document: {}["x"])
+    stored(1, 1, version_1())
+    stored(2, 1, version_1(retries=4))
+    with pytest.raises(storage.Refused) as refused:
+        storage.revert(NAME, 1, actor=A, base=2)
+    assert (refused.value.code, refused.value.message) == (
+        "not_upgraded",
+        storage.NOT_UPGRADED,
+    )
+    assert ConfigRevision.objects.filter(module=NAME).count() == 2
 
 
 def test_changes_are_refused_during_maintenance(maintenance_flag):

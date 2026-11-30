@@ -216,11 +216,12 @@ class Field:
         selected and said to be invalid, so it is seen, kept by a save
         that doesn't touch it, and marked by the check, never silently
         replaced by the first option ("" is Not set's, when there is one)."""
-        found = [(str(value), choice_label(value)) for value in self.node.choices]
+        found = [
+            (str(value), schema.choice_label(value)) for value in self.node.choices
+        ]
         known = [value for value, _ in found] + ([""] if self.node.nullable else [])
         if self.value not in known:
-            words = choice_label(self.value) if self.value else "Not set"
-            found.append((self.value, f"{words} (not a valid choice)"))
+            found.append((self.value, schema.not_a_choice(self.value)))
         return found
 
     @property
@@ -232,18 +233,13 @@ class Field:
         otherwise."""
         if self.node.kind != "bool" or self.value in (ON, OFF, ""):
             return ""
-        return f"{choice_label(self.value)} (not a valid choice)"
+        return schema.not_a_choice(self.value)
 
     @property
     def described_by(self) -> str:
         """The ids of the help and error lines that describe the input."""
         ids = [f"{self.id}-help"] if self.node.help else []
         return " ".join(ids + [f"{self.id}-error"])
-
-
-def choice_label(value) -> str:
-    """A choice's value as people read it: "remove" becomes "Remove"."""
-    return schema.humanize(str(value))
 
 
 def fields(node: schema.Node, values: dict | None, prefix: str = "") -> list[Field]:
@@ -260,8 +256,8 @@ def fields(node: schema.Node, values: dict | None, prefix: str = "") -> list[Fie
         if not editable(child):
             item.summary, item.note = summary(value, child), NOT_YET
         elif misfit(child, value) == KIND:
-            # Whatever it holds, said plainly (not as the kind it should be).
-            item.summary, item.note = ("Empty" if value is None else str(value)), KIND
+            # What it holds, said plainly, never as the kind it should be.
+            item.summary, item.note = schema.unreadable(value), KIND
         elif misfit(child, value):
             item.summary, item.note = summary(value, child), misfit(child, value)
         elif child.kind == "group":
@@ -291,18 +287,27 @@ def shown(value, node: schema.Node) -> str:
 
 def summary(value, node: schema.Node) -> str:
     """A read-only field's value in words: a list by its items' titles
-    ("Source 1 (Ministry), Source 2 (Workgroup)"), a union by its type."""
-    if value in (None, [], {}):
+    ("Source 1 (Ministry), Source 2 (Workgroup)"), a union by its type.
+    A value not in the shape its field reads (stored config that fails
+    today's checks, or is damaged) is "can't be shown (stored as …)"."""
+    if not schema.fits(value, node):
+        return schema.unreadable(value)
+    if value is None or (node.kind not in schema.SCALARS and value in ([], {})):
         return "None yet"
     if node.kind == "list" and isinstance(value, list) and node.item.kind in SCALARS:
         # A list editable as lines but not shown as lines (lines_problem).
-        return "; ".join(str(item).strip() or "(blank)" for item in value)
+        return "; ".join(
+            schema.unreadable(item)
+            if item is None
+            else schema.display(item, node.item).strip() or "(blank)"
+            for item in value
+        )
     if node.kind == "list" and isinstance(value, list):
         return ", ".join(
             schema.item_title(item, node, index) for index, item in enumerate(value)
         )
     if node.kind == "union" and isinstance(value, dict):
-        variant = node.variants.get(value.get("type"))
+        variant = schema.variant_of(node, value)
         return variant.title if variant else "Set"
     if node.kind == "group" and isinstance(value, dict):
         return "; ".join(

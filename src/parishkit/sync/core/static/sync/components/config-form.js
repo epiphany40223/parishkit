@@ -23,6 +23,9 @@
  *   asks before discarding unsaved edits, and holds the form meanwhile;
  * - History's Rows per page, which shows the first page again (and goes
  *   back, with the page, when that request fails);
+ * - the Reset to defaults dialog of damaged config, which stays open
+ *   while its request is out, like Revert's; its outcome then goes on the
+ *   form's status line (the dialog is gone once the config is repaired);
  * - the Revert dialog: it names the revision, warns that unsaved edits are
  *   discarded, stays open while its request is out (Escape and Cancel do
  *   nothing then; a browser that closes it anyway sees it reopen) and
@@ -45,6 +48,8 @@
   var BUSY = /(^|\s)busy(\s|$)/;
   var TEXT = /^(text|email|password|search|url|tel|number)$/;
   var SUFFIX = " · ParishKit Sync";
+  // The dialogs that confirm a change and stay open while it is out.
+  var CONFIRMS = "[data-revert-dialog], [data-reset-dialog]";
   var leaving = false; // True once the person chose to discard and leave.
   var lastFocus = ""; // The id focused when a region's request was sent.
   var holds = []; // Each request now out that holds others (hold).
@@ -171,7 +176,7 @@
     }
     if (form.hasAttribute("data-cf-switch")) {
       if (event.type === "change") {
-        toggle(form);
+        toggle(form, field);
       }
       return;
     }
@@ -264,7 +269,7 @@
       hold(form, event.submitter, regionAround(form));
     } else if (form.hasAttribute("data-cf-switch")) {
       hold(form, null, whole(form) ? regionAround(form) : []);
-    } else if (form.closest("[data-revert-dialog]")) {
+    } else if (form.closest(CONFIRMS)) {
       // No hold: the modal dialog keeps the rest of the page inert.
       follow(form.closest("dialog"), form);
     } else if (form.hasAttribute("data-inplace-region")) {
@@ -283,6 +288,7 @@
     if (region) {
       region.pkLine = control.getAttribute("data-inplace-status") ||
         (control.getAttribute("aria-describedby") || "").split(" ")[0];
+      region.pkOld = region.pkLine ? document.getElementById(region.pkLine) : null;
     }
   }
 
@@ -523,8 +529,20 @@
    * update installing, or its save is out) nothing is sent: the choice goes
    * back and the reason is said on its line.
    */
-  function toggle(form) {
+  function toggle(form, radio) {
     var reasons = (form.getAttribute("data-unavailable") || "").trim();
+    var own = radio && radio.getAttribute("data-cf-unavailable");
+    if (!reasons && own) {
+      // This choice is unavailable (UI-R-013: On for damaged config): it
+      // goes back, and its reason, shown under the switch, is said.
+      form.querySelectorAll("input[type=radio]").forEach(function (each) {
+        each.checked = each.defaultChecked;
+      });
+      var reason = document.getElementById(own);
+      sync.say(document.getElementById(form.getAttribute("data-inplace-status")),
+        reason ? reason.textContent.trim() : "This can't be chosen now.", "lock");
+      return;
+    }
     if (reasons) {
       form.querySelectorAll("input[type=radio]").forEach(function (radio) {
         radio.checked = radio.defaultChecked;
@@ -585,7 +603,8 @@
       }
       var line = document.getElementById(form.getAttribute("data-inplace-status"));
       form.querySelectorAll("input[type=radio]").forEach(function (radio) {
-        if (locked) {
+        // A choice the server rendered unavailable stays so (switch.html).
+        if (locked || radio.hasAttribute("data-cf-unavailable")) {
           radio.setAttribute("aria-disabled", "true");
         } else {
           radio.removeAttribute("aria-disabled");
@@ -716,6 +735,8 @@
     if (button) {
       if (button.hasAttribute("data-revert")) {
         openRevert(button);
+      } else if (button.hasAttribute("data-reset-open")) {
+        openReset(button);
       } else if (button.hasAttribute("data-dialog-cancel")) {
         var dialog = button.closest("dialog");
         if (!busy(dialog)) {
@@ -756,7 +777,7 @@
    */
   function onClose(event) {
     var dialog = event.target;
-    if (dialog.tagName !== "DIALOG" || !dialog.hasAttribute("data-revert-dialog")) {
+    if (dialog.tagName !== "DIALOG" || !dialog.matches(CONFIRMS)) {
       return;
     }
     if (busy(dialog) && dialog.isConnected) {
@@ -793,6 +814,20 @@
     go.classList.toggle("btn-danger", discards);
     go.classList.toggle("btn-primary", !discards);
     clearRevertLine(go);
+    dialog.pkOpener = button.id; // onClose returns focus there
+    dialog.showModal();
+  }
+
+  /**
+   * Opens the Reset to defaults dialog (damaged config), its line clear.
+   * It names what is replaced itself (reset.html).
+   */
+  function openReset(button) {
+    if (button.getAttribute("aria-disabled") === "true") {
+      return;
+    }
+    var dialog = document.querySelector("[data-reset-dialog]");
+    sync.say(document.getElementById("cf-reset-status"), "");
     dialog.pkOpener = button.id; // onClose returns focus there
     dialog.showModal();
   }
@@ -838,18 +873,50 @@
    */
   function announce(region) {
     var id = region.pkLine;
+    var old = region.pkOld;
     region.pkLine = "";
-    var line = id && id !== "cf-revert-status" ? document.getElementById(id) : null;
+    region.pkOld = null;
+    if (!id || id === "cf-revert-status") {
+      return; // nothing noted, or a revert's (``reverted`` moves it)
+    }
+    var line = document.getElementById(id);
     if (line && region.contains(line) && line.textContent.trim()) {
       later(line, line);
+    } else if (!line && old && !old.isConnected && old.textContent.trim()) {
+      // Its line went with the swap (Reset's dialog, gone once the
+      // settings are repaired): the outcome goes on the form's line.
+      var target = region.querySelector("#cf-status");
+      if (target) {
+        later(old, target);
+        // Focus goes to the Settings tab, beside the outcome: now, and
+        // again after the dialog's removal settles (WebKit moves focus
+        // to the body once a removed modal dialog is gone).
+        lastFocus = "";
+        settle(region.querySelector("#tab-settings"));
+      }
     }
+  }
+
+  /** Focuses ``el`` now, and again a moment later if focus was lost. */
+  function settle(el) {
+    if (!el) {
+      return;
+    }
+    el.focus({ preventScroll: true });
+    window.setTimeout(function () {
+      if (el.isConnected && (!document.activeElement || document.activeElement === document.body)) {
+        el.focus({ preventScroll: true });
+      }
+    }, 50);
   }
 
   /**
    * Takes the outcome off ``line`` and writes it on ``target`` a moment
    * later (50 ms), so the status region already exists when its words
    * change and assistive technology announces them. Words written there
-   * meanwhile (an edit's, a new reason's) are newer, and stay.
+   * meanwhile (an edit's, a new reason's) are newer, and stay. Another
+   * ``target``'s own words (the form line's "No changes to save.") give
+   * way to the outcome.
    */
   function later(line, target) {
     var kind = line.classList.contains("status-error") ? "error" :
@@ -857,6 +924,9 @@
       line.classList.contains("status-warn") ? "warn" : "";
     var text = line.textContent.trim();
     sync.say(line, "");
+    if (target !== line) {
+      sync.say(target, "");
+    }
     window.setTimeout(function () {
       if (target.isConnected && !target.textContent.trim()) {
         sync.say(target, text, kind);

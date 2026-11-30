@@ -7,10 +7,10 @@ from pydantic import Field
 
 from parishkit.sync.modules import registry, schema, storage, upgrades
 from parishkit.sync.modules.manifest import Manifest, ManifestError, check
-from parishkit.sync.modules.models import ConfigRevision
 from parishkit.sync.modules.schema import ConfigModel
 
 from .fake_module.identity import MANIFEST, MANIFEST_PATH, Feed, Person
+from .revisions import plant_revision
 
 NAME = MANIFEST.name
 COLLECTIONS = ["people", "places"]  # what the identity module stores
@@ -28,7 +28,7 @@ def identity_module(settings):
 
 def stored(number, version, document):
     """A revision stored directly, as an older version of Sync would have."""
-    return ConfigRevision.objects.create(
+    return plant_revision(
         module=NAME,
         number=number,
         actor=A,
@@ -249,7 +249,7 @@ def test_a_dropped_collection_is_counted_in_a_revert_too():
     """A whole revert of a stored version 1 revision reads its recorded
     collections: the identity module's version 1 recorded ``extras``,
     which version 2 does not have, so it is refused."""
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=1,
         actor=A,
@@ -300,7 +300,7 @@ def test_a_record_revert_is_not_blocked_by_another_collections_records():
     """Revision 1 recorded an ``extras`` collection that version 2 removed
     without acknowledging it (legitimately: the live document's was empty
     by then). Reverting one person from revision 1 only checks people."""
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=1,
         actor=A,
@@ -351,7 +351,7 @@ def test_an_added_empty_collection_is_not_a_module_level_change():
     renormalized document's new empty collection is a collection, so a
     save of one place leaves the module-level fields and their base alone."""
     home = {"id": "place-1", "name": "Home"}
-    ConfigRevision.objects.create(
+    plant_revision(
         module=NAME,
         number=1,
         actor=A,

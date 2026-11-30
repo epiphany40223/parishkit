@@ -10,6 +10,7 @@ urlpatterns = [
     path("<slug:name>/", views.module_page, name="module"),
     path("<slug:name>/enabled/", views.module_enabled, name="module-enabled"),
     path("<slug:name>/revert/", views.module_revert, name="module-revert"),
+    path("<slug:name>/reset/", views.module_reset, name="module-reset"),
     path("<slug:name>/<slug:collection>/new/", views.record_new, name="record-new"),
     path(
         "<slug:name>/<slug:collection>/<str:record_id>/",
