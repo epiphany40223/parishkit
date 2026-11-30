@@ -22,6 +22,8 @@ sign-in there is no account to follow (UI-V-002).
       <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ notice.icon }}"/></svg>
       <div class="notice-body"><p class="notice-title">{{ notice.title }}</p><p>{{ notice.body }}</p></div>
     </div>
+    {% elif provider and reauth %}
+    <p class="signin-lede">Sign in again to reveal a credential: {{ provider_name }} asks you to confirm it's you.</p>
     {% elif provider %}
     <p class="signin-lede">Use the {{ account_kind }} a Sync administrator added for you.</p>
     {% endif %}
@@ -32,6 +34,7 @@ sign-in there is no account to follow (UI-V-002).
     <form method="post" action="{% url 'sync:sign-in-start' %}" data-signin data-maintenance-exempt>
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ next }}">
+      {% if reauth %}<input type="hidden" name="reauth" value="1">{% endif %}
       <button class="btn btn-primary signin-btn" type="submit" data-working="Signing in…">{{ button }}</button>
     </form>
     {% if not notice %}<p class="signin-help">Need access? Ask a Sync administrator to add your address.</p>{% endif %}

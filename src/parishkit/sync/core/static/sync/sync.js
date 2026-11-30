@@ -11,6 +11,9 @@
  *   installs (UI-R-013), and a session that ended is reported in place
  *   without losing edits. Self-updating regions (data-poll) arrive with
  *   #2460.
+ * - Show/Hide on secret fields (data-secret-toggle) and the credential
+ *   page's Reveal (data-reveal-secret), which clears a revealed value
+ *   when the page is left and after a timeout.
  * - Native dialogs opened by a button (data-dialog-open) or by the
  *   server's answer (data-dialog-show), times shown in the browser's time
  *   zone (data-local-time, UI-R-018), progress bars sized from their aria
@@ -902,6 +905,36 @@
       });
   }
 
+  /**
+   * Sends a POST (``request``: a function that builds it from its form as
+   * it is now and returns fetch's promise), or resolves null when it must
+   * not be sent; shared by submitInPlace and Reveal. After the session
+   * ended, a fresh token is required first: without one (still signed
+   * out) nothing is sent and the edits stay. A 403 "out of date" is the
+   * CSRF check refusing a stale token (a sign-in in another tab rotated
+   * the secret): the token is refreshed and the request sent once more;
+   * if the refresh finds the session ended instead, that, not the stale
+   * 403, is the outcome.
+   */
+  function sendFresh(request) {
+    var first = ended
+      ? refreshCsrf().then(function (ok) { return ok ? request() : null; })
+      : request();
+    return first.then(function (response) {
+      if (!response || response.status !== 403) {
+        return response;
+      }
+      return jsonOf(response).then(function (data) {
+        if (!data || data.error !== "out_of_date") {
+          return response;
+        }
+        return refreshCsrf().then(function (refreshed) {
+          return refreshed ? request() : ended ? null : response;
+        });
+      });
+    });
+  }
+
   /** The words and kind for a refusal the server answered with JSON. */
   function refusalWords(status, data, action) {
     if (status === 401 && data.error === "signed_out") {
@@ -978,7 +1011,12 @@
    * data-inplace-region, fills the status line and puts focus back on the
    * control. A reason that still holds when the request ends (an update
    * started meanwhile) stays on the line instead of the outcome. A form in
-   * a dialog keeps its fields unchanged until the answer (holdFields).
+   * a dialog, or one marked data-inplace-hold-fields (a page's whole form,
+   * such as the Credentials page's Add and Replace), keeps its fields
+   * unchanged until the answer (holdFields). When the answer removed the
+   * acting control and the button that opened its dialog (a Delete took
+   * their row away), the outcome goes on the line of what the answer
+   * focuses (data-inplace-focus, with its data-inplace-status).
    */
   function submitInPlace(form, submitter) {
     if (hasReason(form, "busy")) {
@@ -1029,33 +1067,6 @@
       return fetch(url, options);
     }
 
-    /**
-     * Sends the request, or resolves null when it must not be sent. After
-     * the session ended, a fresh token is required first: without one
-     * (still signed out) nothing is sent and the edits stay. A 403 "out of
-     * date" is the CSRF check refusing a stale token: the token is
-     * refreshed and the request sent once more; if the refresh finds the
-     * session ended instead, that, not the stale 403, is the outcome.
-     */
-    function send() {
-      var first = ended
-        ? refreshCsrf().then(function (ok) { return ok ? request() : null; })
-        : request();
-      return first.then(function (response) {
-        if (!response || response.status !== 403) {
-          return response;
-        }
-        return jsonOf(response).then(function (data) {
-          if (!data || data.error !== "out_of_date") {
-            return response;
-          }
-          return refreshCsrf().then(function (refreshed) {
-            return refreshed ? request() : ended ? null : response;
-          });
-        });
-      });
-    }
-
     /** Sets the busy words on the submitter (or the form's line) and shows them. */
     function working_(text) {
       if (submitter) {
@@ -1068,7 +1079,7 @@
     }
 
     addReason(form, "busy");
-    var held = dialog ? holdFields(form, submitter) : [];
+    var held = dialog || form.hasAttribute("data-inplace-hold-fields") ? holdFields(form, submitter) : [];
     var spinner = null;
     if (submitter) {
       submitter.setAttribute("aria-busy", "true");
@@ -1127,7 +1138,7 @@
       say(statusLineOf(target) || line, text, kind);
     }
 
-    send()
+    sendFresh(request)
       .then(function (response) {
         if (!response) {
           done();
@@ -1161,6 +1172,8 @@
               control = again;
             } else if (opener && document.getElementById(opener)) {
               control = document.getElementById(opener);
+            } else if (!control.isConnected && region.querySelector("[data-inplace-focus]")) {
+              control = region.querySelector("[data-inplace-focus]");
             }
             report(statusWords(response), response.ok ? "ok" : "error");
           });
@@ -1462,6 +1475,237 @@
       });
   }
 
+  /* ---- Secret fields (UI-R-017) ---------------------------------------- */
+
+  /**
+   * Show/Hide beside a secret field: a button marked
+   * data-secret-toggle="<field id>" (aria-pressed, its word in
+   * data-secret-word) switches the field between masked and shown. Every
+   * such field masks again when its form is submitted and when the person
+   * leaves the page (UI-R-017). Delegated, so swapped-in forms work too.
+   * (Settings and the wizard keep their own data-reveal toggles.)
+   */
+  function showSecret(button, on) {
+    var field = document.getElementById(button.getAttribute("data-secret-toggle"));
+    if (!field) {
+      return;
+    }
+    field.type = on ? "text" : "password";
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    var word = button.querySelector("[data-secret-word]");
+    if (word) {
+      word.textContent = on ? "Hide" : "Show";
+    }
+    var use = button.querySelector("use");
+    if (use) {
+      use.setAttribute("href", (document.body.getAttribute("data-icons") || "") + "#i-" + (on ? "eye-off" : "eye"));
+    }
+  }
+
+  /** Masks every secret field inside ``root``. */
+  function maskSecrets(root) {
+    root.querySelectorAll("[data-secret-toggle]").forEach(function (button) {
+      showSecret(button, false);
+    });
+  }
+
+  /** Wires Show/Hide, and masking on submit and on leaving the page. */
+  function initSecretToggles() {
+    document.addEventListener("click", function (event) {
+      var target = event.target.closest ? event.target : event.target.parentElement;
+      var button = target && target.closest("[data-secret-toggle]");
+      if (button) {
+        showSecret(button, button.getAttribute("aria-pressed") !== "true");
+      }
+    });
+    document.addEventListener("submit", function (event) {
+      maskSecrets(event.target);
+    }, true);
+    window.addEventListener("pagehide", function () {
+      maskSecrets(document);
+    });
+  }
+
+  /* ---- Reveal (credential-store spec, "Display and reveal") ------------ */
+
+  // What the person is told while the value is being fetched, and when
+  // it is hidden again on leaving the page.
+  var REVEALING = "Revealing…";
+  var HIDDEN_ON_LEAVING = "Hidden again when you left the page.";
+
+  // The page's one Reveal: the token of the latest request (an answer
+  // carrying an older one is dropped), its AbortController, and the timer
+  // that hides a shown value. hideRevealed() moves the token on, so a
+  // request still pending when the page is left or the value hidden can
+  // never show anything: only another deliberate Reveal can.
+  var reveal = { token: 0, controller: null, timer: null };
+
+  /** Shows one step of a Reveal panel and hides the others. */
+  function revealStep(panel, name) {
+    panel.querySelectorAll("[data-reveal-step]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-reveal-step") !== name;
+    });
+  }
+
+  /** Ends a Reveal form's busy state (idempotent). */
+  function revealIdle(form) {
+    removeReason(form, "busy");
+    var button = form.querySelector("button[type=submit]");
+    if (button) {
+      button.removeAttribute("aria-busy");
+    }
+  }
+
+  /**
+   * Clears every revealed value on the page and abandons a pending Reveal
+   * (its answer is dropped, its request aborted). Each panel goes back to
+   * "Reveal"; one that showed a value says why in ``words``, one still
+   * fetching drops its "Revealing…". The value lived only in the input's
+   * value property, so nothing of it is left in the DOM.
+   */
+  function hideRevealed(words) {
+    reveal.token += 1;
+    if (reveal.controller) {
+      reveal.controller.abort();
+      reveal.controller = null;
+    }
+    window.clearTimeout(reveal.timer);
+    reveal.timer = null;
+    document.querySelectorAll("[data-reveal-secret]").forEach(function (panel) {
+      var shown = panel.querySelector('[data-reveal-step="shown"]');
+      var form = panel.querySelector("form[data-reveal-form]");
+      var line = panel.querySelector("[data-reveal-status]");
+      var pending = form && hasReason(form, "busy");
+      panel.querySelectorAll("[data-reveal-value]").forEach(function (input) {
+        input.value = "";
+      });
+      maskSecrets(panel);
+      if (form) {
+        revealIdle(form);
+      }
+      if (shown && !shown.hidden) {
+        revealStep(panel, "ready");
+        say(line, words);
+      } else if (pending) {
+        say(line, "");
+      }
+    });
+  }
+
+  /**
+   * The credential page's Reveal panel (data-reveal-secret). Its steps
+   * (data-reveal-step: signin, ready, shown) are all in the page; one is
+   * shown. "Reveal" POSTs in place (data-reveal-form, one request at a
+   * time); only that answer, JSON with no-store, carries the value, which
+   * goes into the read-only password field's value (never an attribute,
+   * so the page's HTML never holds it) and shows the "shown" step. A
+   * refusal for a sign-in that is not fresh shows the "Sign in again to
+   * reveal" step, a link to the sign-in page.
+   *
+   * Delegated from the document, with the panel found from the form, so a
+   * panel swapped in later (a refused Delete re-renders the credential
+   * page's region) works the same. Whatever panel holds a value is
+   * cleared, and a pending Reveal abandoned, after data-reveal-seconds,
+   * when the person leaves the page (pagehide) and when the page comes
+   * back from the back/forward cache (pageshow, persisted), which the
+   * panel says in words.
+   */
+  function initReveal() {
+    document.addEventListener("submit", function (event) {
+      var form = event.target;
+      var panel = form.matches && form.matches("form[data-reveal-form]") ? form.closest("[data-reveal-secret]") : null;
+      if (!panel) {
+        return;
+      }
+      event.preventDefault();
+      var button = form.querySelector("button[type=submit]");
+      var input = panel.querySelector("[data-reveal-value]");
+      var line = panel.querySelector("[data-reveal-status]");
+      // Unavailable (busy, maintenance; UI-R-013): nothing to do.
+      if (!input || reasonsOf(form).length || reasonsOf(button).length || button.getAttribute("aria-disabled") === "true") {
+        return;
+      }
+      var seconds = Number(panel.getAttribute("data-reveal-seconds")) || 60;
+      reveal.token += 1;
+      var token = reveal.token;
+      var controller = typeof AbortController === "function" ? new AbortController() : null;
+      reveal.controller = controller;
+      addReason(form, "busy");
+      button.setAttribute("aria-busy", "true");
+      say(line, REVEALING, "working");
+      var headers = {};
+      headers[INPLACE_HEADER] = "1";
+      /** Whether this request is still the page's latest Reveal. */
+      function current() {
+        return token === reveal.token;
+      }
+      /**
+       * The Reveal POST, built from the form as it is now: sendFresh may
+       * have refreshed its CSRF token (a sign-in in another tab, such as
+       * the step-up itself, rotates it) before sending it again.
+       */
+      function request() {
+        return fetch(form.getAttribute("action"), { method: "POST", body: new FormData(form), headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store", signal: controller ? controller.signal : undefined });
+      }
+      sendFresh(request)
+        .then(function (response) {
+          if (!response) {
+            // Nothing was sent: the session ended (sessionEnded shows how
+            // to sign in again).
+            if (current()) {
+              revealIdle(form);
+              reveal.controller = null;
+              say(line, "Your session ended.", "error");
+            }
+            return;
+          }
+          return jsonOf(response).then(function (data) {
+            if (!current()) {
+              return; // The page was left or the value hidden meanwhile.
+            }
+            revealIdle(form);
+            reveal.controller = null;
+            if (response.ok && data && typeof data.value === "string") {
+              input.value = data.value;
+              revealStep(panel, "shown");
+              say(line, "Revealed. It is hidden again after " + seconds + " seconds, or when you leave this page.", "ok");
+              panel.querySelector('[data-reveal-step="shown"] [data-secret-toggle]').focus();
+              reveal.timer = window.setTimeout(function () {
+                hideRevealed("Hidden again after " + seconds + " seconds. Select Reveal to see it again.");
+              }, seconds * 1000);
+              return;
+            }
+            if (response.status === 403 && data && data.error === "not_recent") {
+              revealStep(panel, "signin");
+              say(line, data.message, "error");
+              panel.querySelector('[data-reveal-step="signin"] a').focus();
+              return;
+            }
+            var words = data ? refusalWords(response.status, data, false) : { text: UNEXPECTED, kind: "error" };
+            say(line, words.text, words.kind);
+            if (response.status === 503 && data && data.error === "maintenance") {
+              revalidate();
+            }
+          });
+        })
+        .catch(function () {
+          if (current()) {
+            revealIdle(form);
+            reveal.controller = null;
+            say(line, NO_ANSWER, "error");
+          }
+        });
+    });
+    window.addEventListener("pagehide", function () {
+      hideRevealed(HIDDEN_ON_LEAVING);
+    });
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) {
+        hideRevealed(HIDDEN_ON_LEAVING);
+      }
+    });
+  }
+
   // What a page's own script (components/wizard.js) shares with this one:
   // a reason it adds or removes (UI-R-013) and the words it writes on a
   // status line show exactly as this file's own. Scripts load deferred in
@@ -1479,6 +1723,8 @@
   initMaintenance();
   initGates();
   initDialogs();
+  initSecretToggles();
+  initReveal();
   enhance(document);
   initialFocus();
 })();

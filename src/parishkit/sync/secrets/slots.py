@@ -149,6 +149,40 @@ def all_slots() -> Iterator[Owned]:
             yield Owned(manifest.name, manifest.title, on, name, slot)
 
 
+@dataclass(frozen=True)
+class Use:
+    """One slot a stored credential fills, as Delete judges it.
+
+    ``on`` is whether the slot's owner is on: the core always is, a module
+    when it is enabled. A binding left by a module that is no longer
+    installed is named by its module and slot, and counts as on while its
+    stored state still says enabled (the cautious reading).
+    """
+
+    owner: str
+    owner_label: str
+    on: bool
+    slot: str
+    slot_label: str
+
+
+def uses() -> dict[str, list[Use]]:
+    """Every binding, grouped by the bound credential's name."""
+    from parishkit.sync.modules import storage
+
+    known = {(owned.owner, owned.name): owned for owned in all_slots()}
+    found: dict[str, list[Use]] = {}
+    for (owner, slot), name in sorted(bindings().items()):
+        owned = known.get((owner, slot))
+        if owned is not None:
+            use = Use(owner, owned.owner_label, owned.on, slot, owned.slot.label)
+        else:
+            on = owner == CORE or storage.is_enabled(owner)
+            use = Use(owner, owner, on, slot, slot)
+        found.setdefault(name, []).append(use)
+    return found
+
+
 def declared(module: str, slot: str) -> Slot:
     """Return the slot ``module``'s manifest declares as ``slot``.
 

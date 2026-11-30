@@ -1,4 +1,4 @@
-"""Creating and replacing module credentials (API keys, service accounts…).
+"""Creating, replacing, deleting and revealing module credentials.
 
 The Credentials page saves through ``save``: the kind turns the form's
 fields into one value (``kinds``), the provider check runs if the kind has
@@ -6,13 +6,18 @@ one, and only then is the value encrypted and stored. A refused value
 leaves the stored one as it was. Every save is audited with the kind and
 whether it was checked, never the value.
 
+``delete`` removes a credential no slot of an owner that is on uses, and
+unbinds the slots of modules that are off with it; ``reveal`` hands the
+credential's own page its value after a fresh sign-in. Both are audited
+with the name and label only, every refusal included, with its reason.
+
 The page lists what is stored through ``listing`` (facts, never a value),
 and ``connect_url`` gives it a kind's connect address (OAuth's Reconnect).
 """
 
 import hashlib
 import secrets as stdlib_secrets
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -38,7 +43,9 @@ LABEL = "label"
 CHECK = "check"
 KEYRING = "keyring"
 GONE = "credential"
+STALE = "version"
 DELETED = "This credential was deleted while you were editing it."
+REPLACED = "Someone replaced this credential after you opened this page."
 MAX_LABEL = 200
 
 
@@ -70,15 +77,23 @@ def save(
     label: str,
     actor: str,
     name: str | None = None,
+    based_on: datetime | None = None,
 ) -> tuple[str | None, dict[str, str]]:
     """Create (``name`` is ``None``) or replace a credential of ``kind``.
 
     Returns ``(name, {})`` when saved, or ``(None, errors)`` keyed by field
     name (``label``, a kind's field, ``check`` for the provider's refusal,
     ``keyring`` when nothing can be stored now, ``credential`` when the one
-    being replaced was deleted meanwhile). Nothing changes unless it
-    returns no errors. A replacement keeps what the kind carries over from
-    the stored value (an OAuth client's tokens, when its ID is unchanged).
+    being replaced was deleted meanwhile, ``version`` when it was replaced
+    since ``based_on``, the ``set_at`` the form showed). Nothing changes
+    unless it returns no errors. A replacement keeps what the kind carries
+    over from the stored value (an OAuth client's tokens, when its ID is
+    unchanged).
+
+    ``based_on`` is checked again inside the write transaction, after the
+    provider check (which runs outside it, so no network call holds the
+    database's write lock): a replacement saved meanwhile is never
+    overwritten (UI-R-004).
     """
     from .models import Credential
 
@@ -117,6 +132,16 @@ def save(
             value = KINDS[kind].carry(old, value)
     name = name or new_name(kind)
     with transaction.atomic():
+        if based_on is not None:
+            now_at = (
+                Credential.objects.filter(name=name)
+                .values_list("set_at", flat=True)
+                .first()
+            )
+            if now_at is None:
+                return None, {GONE: DELETED}
+            if now_at != based_on:
+                return None, {STALE: REPLACED}
         try:
             put(
                 name,
@@ -210,8 +235,8 @@ def _read(row, ring) -> str | None:
         return None
 
 
-def listing() -> list["Stored"]:
-    """Every stored record, by label, as the Credentials page shows it.
+def listing(name: str | None = None) -> list["Stored"]:
+    """Every stored record (or only ``name``), by label, as the page shows it.
 
     Each value is decrypted here only to compute its fingerprint and its
     kind's facts; neither repeats the value. The keyring is read once, and
@@ -226,7 +251,10 @@ def listing() -> list["Stored"]:
     except KeyringError:
         ring = None
     stored = []
-    for row in Credential.objects.order_by("label", "name"):
+    rows = Credential.objects.order_by("label", "name")
+    if name is not None:
+        rows = rows.filter(name=name)
+    for row in rows:
         kind = KINDS.get(row.kind)
         value = _read(row, ring)
         facts: dict[str, str] = {}
@@ -271,3 +299,180 @@ def connect_url(name: str) -> str | None:
     if kind is None or kind.connect_url is None:
         return None
     return kind.connect_url(name)
+
+
+def stored(name: str) -> "Stored | None":
+    """What the page shows about credential ``name``, or ``None`` if none."""
+    found = listing(name)
+    return found[0] if found else None
+
+
+class InUse(Exception):
+    """Delete refused: slots whose owner is on use the credential.
+
+    ``uses`` lists them (``slots.Use``), so the page can say who.
+    """
+
+    def __init__(self, uses: list):
+        super().__init__("The credential is in use.")
+        self.uses = uses
+
+
+class Gone(LookupError):
+    """Delete refused: no module credential has that name (any more)."""
+
+
+class OutOfDate(Exception):
+    """Delete refused: the credential or its slots changed since it was asked."""
+
+
+def delete(
+    name: str,
+    *,
+    actor: str,
+    unchanged: Callable[[datetime, list], bool] | None = None,
+) -> list:
+    """Delete module credential ``name``; return the slots it was unbound from.
+
+    Refused with ``Gone`` (a ``LookupError``) when there is no such module
+    credential (a secret with no module kind, such as the sign-in client
+    secret, is never deleted here); with ``OutOfDate`` when ``unchanged``
+    (given the credential's ``set_at`` and the slots it fills) says the
+    request was based on something else (UI-R-004, the page's dialog
+    version); and with ``InUse`` while a slot whose owner is on uses it
+    (the core's slots always count). The checks run under the write
+    transaction (SQLite's write lock), so a module turned on or a slot
+    bound meanwhile is seen. The slots of modules that are off are unbound
+    in the same transaction as the delete, so none is left pointing at
+    nothing.
+
+    Every attempt is audited as ``credential.deleted`` with the label and
+    each slot unbound (module and slot names only); a refusal with its
+    ``reason`` code (``gone``, ``out_of_date``, ``in_use``) and, in use,
+    the slots using it. Never a value. ``last_used_at`` is left alone: a
+    delete is not a use.
+    """
+    from .models import Credential, SlotBinding
+    from .slots import uses
+
+    with transaction.atomic():
+        row = Credential.objects.filter(name=name, kind__in=tuple(KINDS)).first()
+        bound = uses().get(name, []) if row is not None else []
+        busy = [use for use in bound if use.on]
+        # Only a module credential's label: a secret with no module kind
+        # is not this page's to describe.
+        details: dict = {"label": row.label if row is not None else ""}
+        if row is None:
+            refusal = Gone(f"No module credential is called {name!r}.")
+            details["reason"] = "gone"
+        elif unchanged is not None and not unchanged(row.set_at, bound):
+            refusal = OutOfDate("The credential or its slots changed.")
+            details["reason"] = "out_of_date"
+        elif busy:
+            refusal = InUse(busy)
+            details["reason"] = "in_use"
+            details["in_use"] = [
+                {"module": use.owner, "slot": use.slot} for use in busy
+            ]
+        else:
+            SlotBinding.objects.filter(credential=row).delete()
+            row.delete()
+            details["unbound"] = [
+                {"module": use.owner, "slot": use.slot} for use in bound
+            ]
+            audit.record(
+                "credential.deleted", actor=actor, target=name, details=details
+            )
+            return bound
+        audit.record(
+            "credential.deleted",
+            actor=actor,
+            target=name,
+            outcome="refused",
+            details=details,
+        )
+    # Raised after the block, so the refusal's audit record is kept.
+    raise refusal
+
+
+class RevealRefused(Exception):
+    """Reveal refused; ``code`` says why, the message says it in words."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+NOT_RECENT = (
+    "Sign in again to reveal it: revealing needs you to confirm who you are "
+    "at sign-in within the last 5 minutes."
+)
+NOT_REVEALABLE = "This credential can't be revealed."
+UNREADABLE = (
+    "This credential can't be read: its master key is missing or it was "
+    "altered. Replace it, or restore the key on the host."
+)
+
+
+def reveal(name: str, *, actor: str, recent: bool) -> str:
+    """Return credential ``name``'s value for its own page; audited.
+
+    ``recent`` is whether the administrator authenticated afresh at the
+    provider within the last 5 minutes
+    (``accounts.sessions.reauthenticated_recently``): the store knows
+    nothing of sessions, so the page says. Refused with ``RevealRefused``
+    when it is not recent, when the credential is not a module credential
+    or its kind is not revealable (an OAuth client: its tokens are never
+    shown), or when it cannot be read. Every attempt is audited as
+    ``credential.revealed`` with the label only (a refusal with its reason
+    code), never the value. Reading it is not a use: ``last_used_at`` stays.
+    """
+    from .models import Credential
+
+    row = Credential.objects.filter(name=name).first()
+    kind = KINDS.get(row.kind) if row is not None else None
+    value = refusal = None
+    if kind is None or not kind.revealable:
+        refusal = RevealRefused("not_revealable", NOT_REVEALABLE)
+    elif not recent:
+        refusal = RevealRefused("not_recent", NOT_RECENT)
+    else:
+        try:
+            value = get(name)
+        except CredentialUnavailable:
+            value = None
+        if value is None:
+            refusal = RevealRefused("unreadable", UNREADABLE)
+    details = {"label": row.label if row is not None else ""}
+    if refusal is not None:
+        details["reason"] = refusal.code
+    audit.record(
+        "credential.revealed",
+        actor=actor,
+        target=name,
+        outcome="refused" if refusal else "ok",
+        details=details,
+    )
+    if refusal is not None:
+        raise refusal
+    return value
+
+
+def shown_fields(name: str) -> dict[str, str]:
+    """The stored values of credential ``name``'s non-secret fields.
+
+    The Replace form starts from them (``Kind.shown``: an OAuth client's
+    ID, the address a service account acts as); never a secret. Empty when
+    the credential cannot be read or has no module kind.
+    """
+    from .models import Credential
+
+    row = Credential.objects.filter(name=name).only("kind").first()
+    kind = KINDS.get(row.kind) if row is not None else None
+    if kind is None:
+        return {}
+    try:
+        value = get(name)
+        return kind.shown(value) if value is not None else {}
+    except (CredentialUnavailable, ValueError, KeyError, TypeError):
+        return {}

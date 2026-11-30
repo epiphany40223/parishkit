@@ -67,6 +67,7 @@ MODEL_READERS = {
     "test_credentials.py",
     "test_rotation.py",
     "test_credentials_page.py",
+    "test_credential_actions.py",
     "conftest.py",
 }
 

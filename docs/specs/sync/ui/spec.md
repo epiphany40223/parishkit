@@ -427,15 +427,39 @@ its module's schema. The example's fields are illustrative; the
   shown ([UI-R-017](../../ui-conventions/spec.md#controls-and-saving)).
   What each column holds is in the
   [credentials spec](../credential-store/spec.md#display-and-reveal).
+  A module credential's name opens its own page. Secrets with no module
+  kind have no page and no action.
+- **Add credential** (the page header) opens a page that asks for the
+  kind, then that kind's form. Replace has its own page too. Both save in
+  place ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)):
+  Add leaves a notice linking to the new credential, and Replace gives the
+  new fingerprint on its status line.
 - **Encryption keys:** the keys in use with counts, retired keys, a
   rotation's progress, and a note that rotation runs on the host. Until
   self-updating regions arrive
   ([#2460](https://github.com/epiphany40223/parishkit/issues/2460)), a
   Refresh button reads the section again in place.
-- **Delete:** refused, with the reason, while an enabled module uses the
-  credential. The dialog names the slots that would be left empty.
-- **Reveal:** offered only on the credential's own page, after a recent
-  sign-in, and audited. It is not offered for OAuth tokens.
+- **Delete:** unavailable, with the reason
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), while an
+  enabled module or Sync itself uses the credential. Otherwise its dialog
+  names each slot of a module that is off that it would leave empty
+  ("Google Groups (off), slot google.directory"). The row goes in place
+  and the table takes focus. A refusal brings the dialog back open with
+  the reason. The rules are in the
+  [credentials spec](../credential-store/spec.md#display-and-reveal).
+- **The credential's own page:** its facts, the slots it fills,
+  Reconnect, Replace, Delete and Reveal.
+- **Reveal:** offered only on the credential's own page, in the steps the
+  prototype shows: "Sign in again to reveal", Reveal, then the value
+  masked with Show/Hide, which the page says it hides again. "Sign in
+  again to reveal" is a link to the sign-in page, whose introduction then
+  says the provider asks the person to confirm who they are. The rules
+  (a fresh authentication at the provider, `no-store`, hiding, no OAuth
+  tokens, audit) are in the
+  [credentials spec](../credential-store/spec.md#display-and-reveal).
+- **Reconnect:** a link, shown only for a kind with a connect flow. The
+  "Reconnected" notice arrives with Constant Contact
+  ([#2221](https://github.com/epiphany40223/parishkit/issues/2221)).
 
 ### Common states
 
@@ -488,7 +512,8 @@ Administrator's agreement.
     most 200 characters, shown after "An update is in progress".
 - **Credentials
   ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)):**
-  - a recent sign-in (about 5 minutes) before Reveal;
+  - a fresh authentication at the provider (within 5 minutes) before
+    Reveal;
   - checking a replaced key with its provider before saving;
   - per-key credential counts;
   - refusing Delete while an enabled module or the core uses the

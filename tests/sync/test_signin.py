@@ -7,6 +7,7 @@ subject binding, provider errors) and what is audited for each.
 import html
 import json
 import logging
+import time
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -53,9 +54,12 @@ def allow(address="admin@example.org", **fields):
     return AllowlistEntry.objects.create(address=address, **fields)
 
 
-def start(client, next_url="/runs/"):
-    """POST the sign-in button; return the state and nonce sent to the IdP."""
-    response = client.post("/sign-in/start/", {"next": next_url})
+def start(client, next_url="/runs/", **form):
+    """POST the sign-in button; return the query sent to the IdP.
+
+    ``form`` adds fields, such as ``reauth="1"`` for a step-up.
+    """
+    response = client.post("/sign-in/start/", {"next": next_url, **form})
     assert response.status_code == 302
     location = urlsplit(response["Location"])
     assert location.netloc == "idp.example"
@@ -63,14 +67,20 @@ def start(client, next_url="/runs/"):
     return query
 
 
-def finish(client, network, idp, claims, provider="google", state=None):
-    """Run a whole sign-in whose ID token has ``claims`` (nonce filled in)."""
-    query = start(client)
+def finish(
+    client, network, idp, claims, provider="google", state=None, form=None, extra=None
+):
+    """Run a whole sign-in whose ID token has ``claims`` (nonce filled in).
+
+    ``form`` adds sign-in form fields (``reauth``); ``extra`` adds query
+    parameters to the callback, as a forger could.
+    """
+    query = start(client, **(form or {}))
     claims = {**claims, "nonce": query["nonce"]} if "nonce" in claims else claims
     network.response = {"access_token": "access", "id_token": idp.token(claims)}
     return client.get(
         f"/sign-in/{provider}/callback/",
-        {"code": "the-code", "state": state or query["state"]},
+        {"code": "the-code", "state": state or query["state"], **(extra or {})},
     )
 
 
@@ -943,3 +953,102 @@ def test_the_app_carries_the_configuration_it_was_built_from():
     row = IdentityProvider(kind="entra", client_id=CLIENT_ID, tenant_id=TENANT)
     used = signin.exchanged_with(signin.build_app(row, "secret"))
     assert (used.kind, used.client_id, used.tenant_id) == ("entra", CLIENT_ID, TENANT)
+
+
+# --- the step-up sign-in (credential-store spec, "Display and reveal") ------
+
+
+def test_an_ordinary_sign_in_asks_for_no_fresh_authentication(client, network, idp):
+    """No max_age, the account chooser as ever, and Reveal stays closed
+    even when the provider sends a fresh ``auth_time``."""
+    from parishkit.sync.accounts import sessions
+
+    configure()
+    allow()
+    query = start(client)
+    assert "max_age" not in query and query["prompt"] == "select_account"
+    finish(client, network, idp, google_claims(auth_time=int(time.time())))
+    session = client.session
+    assert sessions.REAUTH_AT not in session
+    assert sessions.REAUTH_UNCONFIRMED not in session
+    assert last_audit().details == {}
+
+
+@pytest.mark.parametrize(
+    ("kind", "prompt"), [("google", "select_account"), ("entra", "login")]
+)
+def test_a_step_up_asks_for_a_fresh_authentication(client, network, kind, prompt):
+    """max_age=0 always; prompt=login for Entra only, since Google
+    documents none, consent and select_account."""
+    configure(kind)
+    query = start(client, reauth="1")
+    assert (query["max_age"], query["prompt"]) == ("0", prompt)
+
+
+def step_up(client, network, idp, auth_time, **kwargs):
+    """Sign in with a step-up whose token carries ``auth_time`` (or none)."""
+    configure()
+    allow()
+    claims = google_claims(auth_time=auth_time)
+    return finish(client, network, idp, claims, form={"reauth": "1"}, **kwargs)
+
+
+@pytest.mark.parametrize("age", [0, 60, 280, -50])
+def test_a_fresh_auth_time_opens_reveal(client, network, idp, age):
+    """A step-up whose token says the provider authenticated within the
+    last 5 minutes (a clock up to 60 s ahead allowed) opens Reveal."""
+    from parishkit.sync.accounts import sessions
+
+    at = int(time.time()) - age
+    assert step_up(client, network, idp, at).status_code == 302
+    session = client.session
+    assert session[sessions.REAUTH_AT] == pytest.approx(min(at, time.time()), abs=2)
+    assert sessions.REAUTH_UNCONFIRMED not in session
+    assert last_audit().details == {"step_up": "fresh"}
+
+
+@pytest.mark.parametrize("age", [None, 301, 3600, -120])
+def test_a_stale_or_missing_auth_time_signs_in_but_keeps_reveal_closed(
+    client, network, idp, age
+):
+    """The sign-in succeeds; Reveal stays closed and the session says why."""
+    from parishkit.sync.accounts import sessions
+
+    at = None if age is None else int(time.time()) - age
+    response = step_up(client, network, idp, at)
+    assert (response.status_code, response["Location"]) == (302, "/runs/")
+    assert client.get("/runs/").status_code == 200
+    session = client.session
+    assert sessions.REAUTH_AT not in session
+    assert session[sessions.REAUTH_UNCONFIRMED] is True
+    assert last_audit().details == {"step_up": "not_fresh"}
+
+
+def test_a_forged_callback_query_opens_nothing(client, network, idp):
+    """Step-up and next come from the sign-in's server-side state: a
+    callback whose query adds reauth or an off-site next neither opens
+    Reveal nor redirects there."""
+    from parishkit.sync.accounts import sessions
+
+    configure()
+    allow()
+    claims = google_claims(auth_time=int(time.time()))
+    extra = {"reauth": "1", "next": "https://evil.example/"}
+    response = finish(client, network, idp, claims, extra=extra)
+    assert response["Location"] == "/runs/"
+    assert sessions.REAUTH_AT not in client.session
+
+
+@pytest.mark.parametrize("unsafe", ["https://evil.example/", "//evil.example/"])
+def test_the_step_up_page_keeps_next_on_this_site(client, network, unsafe):
+    """The sign-in page carries reauth into its form, and next only when it
+    is a path on this site."""
+    configure()
+    page = client.get("/sign-in/", {"next": "/credentials/a.b/", "reauth": "1"})
+    body = page.content.decode()
+    assert 'name="reauth" value="1"' in body
+    assert 'name="next" value="/credentials/a.b/"' in body
+    assert "asks you to confirm it" in html.unescape(body)
+    body = client.get("/sign-in/", {"next": unsafe, "reauth": "1"}).content.decode()
+    assert 'name="next" value="/"' in body and "evil.example" not in body
+    assert 'name="reauth"' not in client.get("/sign-in/").content.decode()

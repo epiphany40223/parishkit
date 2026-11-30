@@ -213,15 +213,76 @@ loudly.
 - Secrets stored by Sync itself rather than for a slot (the sign-in
   client secret, which Settings changes) are listed read-only, with where
   to change them, and are never offered for a slot or an action there.
-- **Reveal** requires a sign-in within the last 5 minutes and writes an
-  audit record.
-- **Replace** checks the new value with its provider when the kind has a
-  check: a failed check refuses the save and keeps the old value. A kind
-  with no check yet saves without one, and the credential's status reads
-  "Not checked" until a check passes. Each module's issue supplies its
-  kind's check.
+- **Reveal** is offered only on the credential's own page, and only for
+  a module credential whose kind allows it.
+  - It requires a fresh authentication at the identity provider within
+    the last 5 minutes, not merely a sign-in. Otherwise the page offers
+    "Sign in again to reveal": a link to the sign-in page with `next=`
+    set to the credential's page (checked as a path on this site, as for
+    every sign-in) and `reauth=1`. The page keeps `form-action 'self'`.
+  - That step-up sign-in always asks for `max_age=0`. It also sends
+    `prompt=login` to Microsoft Entra; Google keeps
+    `prompt=select_account`, since Google documents only `none`, `consent`
+    and `select_account`. Whether a sign-in is a step-up, and its `next`,
+    are kept server-side in the sign-in's one-use state, never read from
+    the callback's address.
+  - Reveal opens only when the step-up's ID token, after the usual checks
+    (signature, nonce, issuer, audience), carries an `auth_time` within the
+    last 5 minutes (60 seconds of clock skew allowed). That time, and
+    nothing else, is what Reveal checks; neither an ordinary sign-in nor
+    the session's sign-in time opens it. If `auth_time` is missing or too
+    old, the sign-in still succeeds, Reveal stays closed, and the page
+    says "Your sign-in provider didn't confirm a fresh sign-in, so Reveal
+    is unavailable. Use Replace to set a new value."
+  - An ordinary sign-in is unchanged: no `max_age`, `prompt=select_account`.
+  - Whether a real provider honours this is checked by a person on a real
+    tenant of each provider; tests use a fake provider. Google: it asks for
+    the password again and returns a fresh `auth_time`. Microsoft Entra:
+    with `prompt=login` it asks for the password again and returns a fresh
+    `auth_time` once the app registration enables that optional claim
+    ([Sign-in](../core/spec.md#sign-in)). On an Entra install, the page
+    follows the "didn't confirm" sentence with a hint that the app
+    registration may need the `auth_time` optional claim.
+  - Revealing is a POST, never a GET. The value travels only in that
+    request's answer, which is marked `no-store`; it is never in the
+    page's HTML, an address or a log. It is refused during an update
+    (503).
+  - The page shows it in a read-only masked field with Show/Hide, and
+    clears it when the person leaves the page, when the page comes back
+    from the browser's back/forward cache, and after 60 seconds. Nothing
+    of the value stays in the page, and an answer that arrives after it
+    was cleared is dropped.
+  - An OAuth client is never revealed, neither its secret nor its tokens;
+    its page says so and points to Replace. Nor is a secret with no module
+    kind.
+  - Every attempt is audited (`credential.revealed`), a refusal with its
+    reason, never the value. A reveal is not a use: **last used** is not
+    changed.
+- **Add** and **Replace** each have a page with one form built from the
+  kind's fields. A secret field is a masked password input that is never
+  filled back in; the label and the non-secret fields are kept when a
+  save is refused.
+  - **Replace** checks the new value with its provider when the kind has a
+    check: a failed check refuses the save and keeps the old value. A kind
+    with no check yet saves without one, and the credential's status reads
+    "Not checked" until a check passes. Each module's issue supplies its
+    kind's check.
+  - A Replace based on a credential replaced or deleted after the page
+    loaded is refused as out of date
+    ([UI-R-004](../../ui-conventions/spec.md#pages-and-navigation)). The
+    check runs again inside the write transaction, after the provider
+    check.
+- **Delete** is refused while a slot whose owner is on uses the
+  credential: a module that is enabled, or one of the core's slots, which
+  are always on. The refusal names who uses it. Slots of modules that are
+  off are unbound in the same transaction as the delete; turned on later,
+  such a module's slot reads `not_set`.
+- **Reconnect** appears only for a kind whose connect hook gives an
+  address.
 - Setting, replacing, revealing and deleting a credential are all audited
-  (see [logging](../logging/spec.md#audit)).
+  (see [logging](../logging/spec.md#audit)), refused attempts at Delete
+  and Reveal too, with names and labels only. `credential.deleted` lists
+  each slot it unbound, by module and slot name.
 
 ## Shared code
 

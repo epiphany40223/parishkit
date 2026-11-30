@@ -41,7 +41,7 @@ from parishkit.sync.core.models import CoreSettings
 from . import outcomes, sessions
 from .identity import Identity, Refused, identity_from_claims, verify_id_token
 from .models import AllowlistEntry, IdentityProvider
-from .providers import preset
+from .providers import ENTRA, preset
 
 LOGGER = logging.getLogger(__name__)
 BACKEND = "parishkit.sync.accounts.backends.AllowlistBackend"
@@ -281,7 +281,15 @@ class SyncOIDCAdapter(OpenIDConnectOAuth2Adapter):
         request.session.cycle_key()
         login(request, entry.user, backend=BACKEND)
         sessions.begin(request)
-        audit.record("sign_in", actor=entry.address)
+        details = None
+        # A step-up (``start`` with ``reauth``) is known only from the
+        # one-use state allauth keeps in this session, never from the
+        # callback's query string. Its verified token's ``auth_time``
+        # decides whether Reveal opens; the sign-in succeeds either way.
+        if (state.get("data") or {}).get("reauth") is True:
+            fresh = sessions.step_up(request, claims.get("auth_time"))
+            details = {"step_up": "fresh" if fresh else "not_fresh"}
+        audit.record("sign_in", actor=entry.address, details=details)
         raise ImmediateHttpResponse(HttpResponseRedirect(state.get("next") or HOME))
 
 
@@ -401,7 +409,37 @@ def refusal_page(request, reason: str, current=_NOT_GIVEN):
         next_url=safe_next(state.get("next") or request.POST.get("next")),
         provider=current[0] if current else None,
         unavailable=unavailable(current),
+        reauth=(state.get("data") or {}).get("reauth") is True
+        or wants_reauth(request.POST),
     )
+
+
+def wants_reauth(params) -> bool:
+    """Whether a sign-in asks for a step-up (``reauth=1``; see ``start``)."""
+    return params.get("reauth") == "1"
+
+
+def auth_params(kind: str, nonce: str, *, reauth: bool) -> dict:
+    """The authorization request's extra parameters.
+
+    Every sign-in shows the provider's account chooser
+    (``prompt=select_account``). A step-up also asks for a fresh
+    authentication with ``max_age=0`` (OpenID Connect), which obliges the
+    provider to put ``auth_time`` in the ID token; Microsoft Entra is also
+    sent ``prompt=login``, which it honours. Google documents only none,
+    consent and select_account for ``prompt``, so it keeps select_account.
+    Entra sends ``auth_time`` only when the app registration enables that
+    optional ID-token claim, whatever ``max_age`` says; Settings says
+    so, and the credential page hints at it when a step-up comes back
+    without one. Whatever the provider does, ``complete_login`` opens
+    Reveal only on a fresh ``auth_time`` (``sessions.step_up``).
+    """
+    params = {"nonce": nonce, "prompt": "select_account"}
+    if reauth:
+        params["max_age"] = "0"
+        if kind == ENTRA:
+            params["prompt"] = "login"
+    return params
 
 
 def safe_next(value: object) -> str:
@@ -418,6 +456,9 @@ def safe_next(value: object) -> str:
 def start(request):
     """Begin sign-in: redirect to the provider with a fresh nonce and PKCE.
 
+    ``reauth=1`` in the form makes it a step-up (``auth_params``), as the
+    credential page's "Sign in again to reveal" asks.
+
     Only the provider being unreachable (``ProviderUnreachable``, from the
     discovery read allauth does while building its client) is a refusal
     here; a fault in Sync's own configuration, such as a preset that cannot
@@ -429,6 +470,7 @@ def start(request):
     provider_row, _ = current
     scopes = list(preset(provider_row.kind, provider_row.tenant_id).scopes)
     next_url = safe_next(request.POST.get("next"))
+    reauth = wants_reauth(request.POST)
     nonce = stdlib_secrets.token_urlsafe(32)
     try:
         provider = get_adapter(request).get_provider(request, provider_row.kind)
@@ -439,9 +481,11 @@ def start(request):
             request,
             process="login",
             next_url=next_url,
-            data={"nonce": nonce},
+            # Kept server-side in allauth's one-use state (this session),
+            # with next_url: the callback reads both from there.
+            data={"nonce": nonce, "reauth": reauth},
             scope=scopes,
-            auth_params={"nonce": nonce, "prompt": "select_account"},
+            auth_params=auth_params(provider_row.kind, nonce, reauth=reauth),
         )
     except ProviderUnreachable as exc:
         LOGGER.info("sign-in could not reach the provider: %s", exc)
