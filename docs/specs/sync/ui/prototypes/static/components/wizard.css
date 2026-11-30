@@ -1,5 +1,5 @@
 /*
- * First-run setup wizard (#2436). Reached by the one-time setup link, so it
+ * First-run setup wizard (#2436). Reached with the one-time setup code, so it
  * has no sidebar: a minimal header, the stepper (step bar, step list) and
  * one step's form with the stepper button row. Token-only; every class is
  * prefixed "wizard-" or "stepbar-".
