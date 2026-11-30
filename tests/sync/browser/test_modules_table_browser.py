@@ -251,6 +251,24 @@ def test_a_change_never_carries_a_reads_questions(page, app):
     expect(page.locator("[data-cf-reload]")).to_have_count(0)
 
 
+def test_a_change_drops_a_tables_prefixed_search_too(page, app, settings):
+    """On a page of several collections (the identity module's people and
+    places) a table's search carries its table's prefix ("people.search",
+    views.py prefix_of): a change drops it too, as it drops shown and an
+    unprefixed search, and keeps the rest of the address (review r9 L2)."""
+    from ..fake_module import MANIFEST_PATH as FAKE
+    from ..fake_module.identity import MANIFEST, MANIFEST_PATH
+
+    settings.SYNC_MODULES = [FAKE, MANIFEST_PATH]
+    storage.add_record(MANIFEST.name, "people", {"name": "Pat"}, actor=ADMIN)
+    query = "people.rows=50&people.search=Pat&places.search=Home&shown=x&search=1"
+    visit(page, app.url(f"/modules/{MANIFEST.name}/?{query}"))
+    page.locator('[id^="ct-delete-people-"]').click()  # the one person's row
+    with page.expect_request(lambda r: r.method == "POST") as sent:
+        page.locator("#ct-dialog-go-people").click()
+    assert parse_qs(urlparse(sent.value.url).query) == {"people.rows": ["50"]}
+
+
 def test_the_keyboard_selects_and_acts(page, app):
     """Space ticks a focused row's box; the bar's buttons take Enter."""
     rules = three()

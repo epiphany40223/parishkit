@@ -76,6 +76,20 @@ keeps its config.
     the record to people (such as a group address). Duplicate gives it
     its default (empty when it has none) instead of copying it, including
     a field the form can't edit yet.
+  - **No two records of a collection use the same value of a `unique`
+    field.** Text compares without case, leading or trailing spaces, or
+    runs of spaces inside ("Choir  Loft " and "choir loft" are the same);
+    any other value compares exactly, its kind included (`1` is not
+    `"1"`); an empty value is no use. The check is part of validating a
+    whole document, so every write (Save, Add, Duplicate, Undo, a record
+    Revert, Reset) and every upgrade passes it. A duplicate is a value
+    problem on each record's field, named with the other record's value
+    ("Another rule already uses the group address 'choir'."), on the
+    form's field or the table's line. Config that holds duplicates
+    already stays editable and repairable, like other config failing
+    today's checks: a write may not add a problem, so renaming one of
+    them saves, while a third use of the value, or a rename onto another
+    used value, is refused.
 
 ## Generated UI
 

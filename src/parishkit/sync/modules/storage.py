@@ -83,14 +83,23 @@ class Invalid(Refused):
     """The document does not pass the schema; ``errors`` maps field paths to
     plain messages (``schema.plain_errors``), and ``types`` maps the same
     paths to each problem's kind (Pydantic's error type, or a record
-    identity problem's), which identifies it without its wording."""
+    identity problem's), which identifies it without its wording. ``also``
+    holds the kind of a second problem on a path ``types`` already has (a
+    field failing the model's checks whose value another record uses too),
+    so neither identity hides the other."""
 
-    def __init__(self, errors: dict[str, str], types: dict[str, str]):
+    def __init__(
+        self,
+        errors: dict[str, str],
+        types: dict[str, str],
+        also: dict[str, str] | None = None,
+    ):
         super().__init__(
             "invalid", "Not saved: fix the problems shown, then save again."
         )
         self.errors = errors
         self.types = types
+        self.also = also or {}
 
     @classmethod
     def record(cls, problem: tuple[str, str]) -> "Invalid":
@@ -460,19 +469,35 @@ def normalize(manifest: Manifest, tree: schema.Node, document: dict) -> dict:
 
 def validated(manifest: Manifest, tree: schema.Node, document: dict):
     """The typed model of a document, with ``normalize``'s checks; raise
-    ``Invalid`` otherwise."""
+    ``Invalid`` otherwise.
+
+    ``unique`` fields are checked here too (``schema.duplicates``), on the
+    normalized document, so every write (``write`` validates its result
+    whole), revert, reset and upgrade refuses a record whose value another
+    already uses, as one more value problem. A document failing the
+    model's checks is refused with its duplicates as well, so config with
+    both kinds of problem can be fixed one at a time (``toward_valid``)."""
     before = schema.record_ids(document, tree)
     try:
         model = manifest.config_model.model_validate(copy.deepcopy(document))
     except ValidationError as error:
-        raise Invalid(
-            schema.plain_errors(error, tree), schema.error_types(error, tree)
-        ) from None
-    problem = schema.record_problem(
-        before, schema.record_ids(model.model_dump(mode="json"), tree)
-    )
+        errors = schema.plain_errors(error, tree)
+        kinds = schema.error_types(error, tree)
+        also: dict[str, str] = {}
+        taken, taken_kinds = schema.duplicates(document, tree)
+        for path, kind in taken_kinds.items():
+            if path in kinds:
+                also[path] = kind  # the field's own problem is said first
+            else:
+                errors[path], kinds[path] = taken[path], kind
+        raise Invalid(errors, kinds, also) from None
+    dumped = model.model_dump(mode="json")
+    problem = schema.record_problem(before, schema.record_ids(dumped, tree))
     if problem is not None:
         raise Invalid.record(problem)
+    errors, kinds = schema.duplicates(dumped, tree)
+    if errors:
+        raise Invalid(errors, kinds)
     return model
 
 
@@ -601,11 +626,11 @@ def stable_errors(error: Invalid, document: dict, tree: schema.Node) -> set:
     """Each problem's stable identity: its field path, with a record named
     by its id rather than its position (so the problems before and after a
     write that adds or deletes records can be compared), and its kind
-    (``Invalid.types``), never its message text. The same path with a
-    different kind is a different problem."""
+    (``Invalid.types``, and ``also``), never its message text. The same
+    path with a different kind is a different problem."""
     names = schema.collections(tree)
     found = set()
-    for path, kind in error.types.items():
+    for path, kind in [*error.types.items(), *error.also.items()]:
         parts = path.split(".")
         items = schema.fields_of(document).get(parts[0])
         if parts[0] in names and len(parts) > 1 and parts[1].isdigit():

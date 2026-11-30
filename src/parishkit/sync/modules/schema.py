@@ -29,6 +29,7 @@ form or an upgrade never vanishes silently). The records of a collection
 
 import copy
 import enum
+import json
 import re
 import types
 import typing
@@ -471,6 +472,68 @@ def union(annotation, path, discriminator) -> dict:
 def collections(tree: Node) -> dict[str, Node]:
     """The root's collection fields, by name."""
     return {child.name: child for child in tree.children if child.kind == "collection"}
+
+
+# ---- Unique fields -------------------------------------------------------------
+
+
+def unique_key(value) -> str:
+    """What a ``unique`` field's value is compared by: text without case,
+    leading or trailing spaces, or runs of spaces inside ("Choir  Loft "
+    and "choir loft" are the same group); any other value exactly, kinds
+    included (its JSON)."""
+    if isinstance(value, str):
+        return "text:" + " ".join(value.split()).casefold()
+    return "json:" + json.dumps(value, sort_keys=True)
+
+
+def duplicates(document, tree: Node) -> tuple[dict[str, str], dict[str, str]]:
+    """The records whose ``unique`` field (``Node.unique``) holds a value
+    another record of the same collection holds too, as ``Invalid``'s
+    errors and types: each such record's field path ("rules.3.group") with
+    plain words naming the other record's value, and the problem's stable
+    kind, "unique:<compared value>" (``unique_key``). A record is named by
+    its own path, and the value is part of its kind, so config that holds
+    duplicates already stays editable (storage's ``toward_valid``: no write
+    may add a problem), while no write can add a record to a duplicate,
+    or move one onto another value already used. Empty values (nothing,
+    or only spaces) are no use of a value. The document may fail today's
+    checks: anything not shaped as records is skipped."""
+    errors: dict[str, str] = {}
+    kinds: dict[str, str] = {}
+    for name, node in collections(tree).items():
+        items = fields_of(document).get(name)
+        if not isinstance(items, list):
+            continue
+        for child in node.item.children:
+            if not child.unique:
+                continue
+            uses: dict[str, list[int]] = {}
+            for index, item in enumerate(items):
+                value = item.get(child.name) if isinstance(item, dict) else None
+                if value is None or (isinstance(value, str) and not value.strip()):
+                    continue
+                uses.setdefault(unique_key(value), []).append(index)
+            for key, indexes in uses.items():
+                if len(indexes) < 2:
+                    continue
+                for index in indexes:
+                    other = next(each for each in indexes if each != index)
+                    path = f"{name}.{index}.{child.name}"
+                    errors[path] = taken(items[other][child.name], node, child)
+                    kinds[path] = f"unique:{key}"
+    return errors, kinds
+
+
+def taken(value, node: Node, child: Node) -> str:
+    """The plain words for a value another record already uses: "Another
+    rule already uses the group address 'choir'." (the other record's
+    text as stored, its spaces folded), or without the value when it
+    isn't text."""
+    other = f"Another {node.item.title.lower()} already uses"
+    if isinstance(value, str):
+        return f"{other} the {child.title.lower()} '{' '.join(value.split())}'."
+    return f"{other} the same {child.title.lower()}."
 
 
 # ---- Record identity ---------------------------------------------------------
