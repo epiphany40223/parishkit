@@ -122,23 +122,35 @@ described above. Two more outputs decide the rest:
 - `stewardship` is false only for a Sync-only change, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
   drift check as well as every heavy group.
-- `sync` runs the `sync-tests` job for Sync's paths, infrastructure, shared
-  non-Python files, and shared Python inside the static import closure of
-  Sync's test run. Stewardship's own paths skip it.
+- `sync` runs Sync's jobs, `sync-tests` and `sync-browser`, for Sync's
+  paths, infrastructure, shared non-Python files, and shared Python inside
+  the static import closure of Sync's test run. Stewardship's own paths skip it.
 
 `sync-tests` is a job of its own, after `validate`, because every
 Stewardship heavy job needs `validate`: a failing Sync test inside it would
 skip them all. It is not a required check yet. So a Sync-only change runs
-`validate`'s checkout, installation and lint, then `sync-tests`, and nothing
-else. The import-boundary test (`tests/test_import_boundary.py`) is
-what makes skipping one product for the other's paths safe: neither product
-imports the other, and shared code imports neither. Because Sync's run
-collects it, it also holds the repo-wide source rules Sync must obey (no
-`oauth2client`, no ParishSoft write entry points in Sync's trees).
-Stewardship-only inventories that scan the source tree skip Sync's trees
-through `tests/stewardship/source_scope.py`. Some Stewardship-only tests
-still read Sync's trees on purpose. None of them can be broken by a Sync
-change that Sync's own run passes
+`validate`'s checkout, installation and lint, then `sync-tests` and
+`sync-browser`, and nothing else. `sync-browser` (#2458) runs Sync's
+Playwright and axe tests, `tests/sync/browser`, in Chromium in
+Stewardship's pinned Playwright image, with the same Python pins
+(`requirements/stewardship-browser.txt`, which is therefore infrastructure
+to the classifier) and an equal `axe-core` pin in Sync's own
+`package.json` (`tests/test_browser_pins.py`, which both products' runs
+collect). It is a separate job so that `sync-tests` needs no browser.
+`tests/sync/browser` is collected only when
+`PARISHKIT_RUN_SYNC_BROWSER_TESTS=1`, which only `sync-browser` sets, so
+`sync-tests` never sees those tests; in `sync-browser`, as in `sync-tests`,
+`--require-no-skips` fails a skip and an empty selection.
+
+The import-boundary test (`tests/test_import_boundary.py`) is what makes
+skipping one product for the other's paths safe: neither product imports the
+other, and shared code imports neither. Because Sync's run collects it, it
+also holds the repo-wide source rules Sync must obey (no `oauth2client`, no
+ParishSoft write entry points in Sync's trees). Stewardship-only inventories
+that scan the source tree skip Sync's trees through
+`tests/stewardship/source_scope.py`. Some Stewardship-only tests still read
+Sync's trees on purpose. None of them can be broken by a Sync change that
+Sync's own run passes
 ([#2208](https://github.com/epiphany40223/parishkit/issues/2208)), which
 matters because a Sync-only change no longer runs Stewardship's tests. Keep
 it that way when adding one:
@@ -329,37 +341,36 @@ Each product's evidence ignores the other product
 ways. First, a path the classifier (`tools/ci/affected.py`, see
 [Products](#products-stewardship-and-sync)) gives to another product alone,
 and which cannot affect this product's jobs, does not break the tree match:
-for Stewardship that is exactly `src/parishkit/sync/` and `tests/sync/`, so a
-Sync-only change merged after a Stewardship run reuses that run. A
+for Stewardship that is exactly `src/parishkit/sync/` and `tests/sync/`, so
+a Sync-only change merged after a Stewardship run reuses that run. A
 hard-coded ceiling bounds the classifier: only paths under a product's own
 roots (`src/parishkit/<product>/`, `tests/<product>/`,
-`docs/specs/<product>/`, `docs/plans/<product>/`) can ever be ignored. Shared
-code, top-level tests and anything under `.github/`, `tools/`, `deploy/`,
-`requirements/` or `scripts/`, and every root file, break every product's
-match, even when the name says Stewardship. Second, a
-run passes for a product when every job that is not another product's own
-passed and the product's own aggregate jobs (`REQUIRED_JOBS`: `validate`
-plus `sync-tests`, or Stewardship's three gates) ran and passed: a red
-`sync-tests` does not cost Stewardship its evidence, while a red shared job
-(`validate`) fails both, and a run whose product jobs never ran is no
-evidence for that product. Which product owns each job is an explicit table,
-`CI_JOBS`, pinned to `ci.yml`'s jobs; a job it does not list counts as
-shared, so a new job's failure counts against every product until it is
-listed (a test pins the table to `ci.yml`). A
-successful run counts for Sync only when `sync-tests` passed in it, so a
-full run from before Sync had tests is not Sync evidence; a Stewardship
-success is taken as it always was. `release_evidence.py select` reads the
-jobs of a completed run that failed (and, for Sync, one that passed) and
-prints that product's conclusion, so
-`release.yml` and `release.sh` apply it, and say so in a `WARNING:` line (a
-warning annotation in Actions), since the other product is broken at that
-commit. Only a run that failed is forgiven: a cancelled or timed-out run still
-fails (jobs that never started may read as skipped), and so does a run with
-more jobs than one page of the jobs listing. `release.sh`'s watch of the CI
-run ignores the other product's failed jobs the same way
-(`release_evidence.py foreign-jobs` names their job ids, and a matrix job's
-entries share its id), and counts a job that completed without a conclusion
-as failed.
+`docs/specs/<product>/`, `docs/plans/<product>/`) can ever be ignored.
+Shared code, top-level tests and anything under `.github/`, `tools/`,
+`deploy/`, `requirements/` or `scripts/`, and every root file, break every
+product's match, even when the name says Stewardship. Second, a run passes
+for a product when every job that is not another product's own passed and
+the product's own aggregate jobs (`REQUIRED_JOBS`: `validate` plus
+`sync-tests` and `sync-browser`, or Stewardship's three gates) ran and
+passed: a red Sync job does not cost Stewardship its evidence, while a red
+shared job (`validate`) fails both, and a run whose product jobs never ran
+is no evidence for that product. Which product owns each job is an explicit
+table, `CI_JOBS`, pinned to `ci.yml`'s jobs; a job it does not list counts
+as shared, so a new job's failure counts against every product until it is
+listed (a test pins the table to `ci.yml`). A successful run counts for Sync
+only when `sync-tests` and `sync-browser` passed in it, so a full run from
+before Sync had those jobs is not Sync evidence; a Stewardship success is
+taken as it always was. `release_evidence.py select` reads the jobs of a
+completed run that failed (and, for Sync, one that passed) and prints that
+product's conclusion, so `release.yml` and `release.sh` apply it, and say so
+in a `WARNING:` line (a warning annotation in Actions), since the other
+product is broken at that commit. Only a run that failed is forgiven: a
+cancelled or timed-out run still fails (jobs that never started may read as
+skipped), and so does a run with more jobs than one page of the jobs
+listing. `release.sh`'s watch of the CI run ignores the other product's
+failed jobs the same way (`release_evidence.py foreign-jobs` names their job
+ids, and a matrix job's entries share its id), and counts a job that
+completed without a conclusion as failed.
 
 Landing a release train is not a release, so `merge-train.sh` asks
 `select --product all`: every product's paths and jobs count, only

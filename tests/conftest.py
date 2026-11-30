@@ -19,7 +19,7 @@ import pytest
 TESTS = Path(__file__).resolve().parent
 SYNC_TESTS = TESTS / "sync"
 # Top-level shared tests that the Sync run also runs.
-SYNC_SHARED_TESTS = (TESTS / "test_import_boundary.py",)
+SYNC_SHARED_TESTS = (TESTS / "test_import_boundary.py", TESTS / "test_browser_pins.py")
 
 
 def sync_run():

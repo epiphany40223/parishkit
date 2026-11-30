@@ -156,6 +156,7 @@ CI_JOBS = {
     "validate": None,
     "main-tree-evidence": None,
     "sync-tests": "sync",
+    "sync-browser": "sync",
     "stewardship-compose-core": "stewardship",
     "stewardship-operational": "stewardship",
     "stewardship-compose": "stewardship",
@@ -165,7 +166,9 @@ CI_JOBS = {
     "stewardship-postgresql": "stewardship",
 }
 # The jobs that must have run and passed for a run to count for a product:
-# the shared validate and the product's own aggregate jobs (#2208).
+# the shared validate and the product's own aggregate jobs (#2208). Sync's
+# include its browser and axe job (#2458): Sync evidence means its UI was
+# checked, although the branch ruleset does not require that job yet.
 REQUIRED_JOBS = {
     "stewardship": (
         "validate",
@@ -173,7 +176,7 @@ REQUIRED_JOBS = {
         "stewardship-browser",
         "stewardship-postgresql",
     ),
-    "sync": ("validate", "sync-tests"),
+    "sync": ("validate", "sync-tests", "sync-browser"),
 }
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 TIMEOUT_STATUS = 3
@@ -545,7 +548,8 @@ def product_conclusion(repo, run, product=DEFAULT_PRODUCT):
     skipped, so it never counts.
 
     A successful run counts for Sync only if Sync's REQUIRED_JOBS passed in
-    it (a full run from before sync-tests existed is no Sync evidence). A
+    it (a full run from before Sync's jobs, sync-tests and sync-browser,
+    existed is no Sync evidence). A
     Stewardship success is never read, so every recorded Stewardship
     decision stands as it was. A run whose jobs cannot all be read is never
     forgiven, nor verified ("incomplete").
