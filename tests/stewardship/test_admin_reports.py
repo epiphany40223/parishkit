@@ -639,3 +639,37 @@ def test_log_xlsx_report_information_names_the_download():
     for fmt in ("csv", "jsonl"):
         body = log_reads.export_body([row], fmt, zone, as_of=as_of)
         assert b"Report information" not in body and b"Entry limit" not in body
+
+
+def test_xlsx_download_instant_keeps_its_second_at_a_boundary():
+    """A download just before a second states that second everywhere (#2453).
+
+    openpyxl reads a date-time cell back rounded to the millisecond, while
+    the file name and Created drop the fraction: an instant 0.4 ms before
+    01:08:52 read back as 01:08:52.000 in Downloaded at but 01:08:51 in the
+    name. ``download_instant`` truncates the instant to the millisecond
+    once, so the name, the cell and Created agree after the round trip.
+    """
+    from zoneinfo import ZoneInfo
+
+    from openpyxl import load_workbook
+
+    from parishkit.stewardship.audit import log_reads
+    from parishkit.stewardship.web.dates import download_instant
+
+    raw = datetime(2026, 11, 30, 1, 8, 51, 999600, tzinfo=UTC)
+    as_of = download_instant(raw)
+    assert as_of == datetime(2026, 11, 30, 1, 8, 51, 999000, tzinfo=UTC)
+    assert download_instant(as_of) == as_of
+    assert log_reads.export_file_name("xlsx", as_of) == (
+        "stewardship-logs-20261130-010851Z.xlsx"
+    )
+    for zone in (ZoneInfo("UTC"), ZoneInfo("America/Chicago")):
+        book = load_workbook(
+            io.BytesIO(log_reads.export_body([], "xlsx", zone, as_of=as_of))
+        )
+        information = dict(book["Report information"].iter_rows(values_only=True))
+        assert information["Downloaded at"] == as_of.astimezone(zone).replace(
+            tzinfo=None
+        )
+        assert book.properties.created == datetime(2026, 11, 30, 1, 8, 51)

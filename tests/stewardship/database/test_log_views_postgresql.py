@@ -791,6 +791,37 @@ def test_export_downloads_filtered_entries_as_csv_or_json_lines(auth_service, go
     ]
 
 
+class BoundaryClock(datetime):
+    """A clock stopped 0.4 ms before a second boundary (#2453).
+
+    openpyxl reads a date-time cell back rounded to the millisecond, so an
+    unnormalized download at this instant dated its sheet 01:08:52 while
+    its name and Created said 01:08:51.
+    """
+
+    @classmethod
+    def now(cls, tz=None):
+        """The stopped instant, in ``tz`` (UTC when none is given)."""
+        return datetime(2026, 11, 30, 1, 8, 51, 999600, tzinfo=UTC).astimezone(tz)
+
+
+def test_xlsx_download_just_before_a_second_keeps_its_name(
+    auth_service, google, monkeypatch
+):
+    """The name, Downloaded at and Created state one second at a boundary."""
+    diagnostics(("ERROR",))
+    browser, _ = signed_in()
+    monkeypatch.setattr(log_views, "datetime", BoundaryClock)
+    zone = "America/Chicago"
+    workbook = export(
+        browser,
+        {"applied": "yes", "error": "yes", "format": "xlsx", "timezone": zone},
+    )
+    assert workbook.status_code == 200
+    assert "stewardship-logs-20261130-010851Z.xlsx" in workbook["Content-Disposition"]
+    assert named_at_download(workbook["Content-Disposition"], workbook.content, zone)
+
+
 def test_export_times_use_the_chosen_timezone(auth_service, google):
     """UTC by default; a supported zone name shifts every time."""
     diagnostics(("ERROR",))
