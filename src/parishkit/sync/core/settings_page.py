@@ -173,7 +173,7 @@ def context(request, acted: str | None = None, **outcome) -> dict:
         "tenant_id": posted.get(
             "tenant_id", provider.tenant_id if provider else ""
         ).strip(),
-        "secret_set": secrets.is_set(IdentityProvider.CLIENT_SECRET),
+        "secret_set": secrets.readable(IdentityProvider.CLIENT_SECRET),
         "redirect_uris": redirect_uris,
         "redirect_uri": redirect_uris[kind],
         "google": GOOGLE,

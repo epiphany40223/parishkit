@@ -69,14 +69,32 @@ def set_provider(data, *, actor: str) -> dict:
             current.client_id,
             current.tenant_id,
         ) == (kind, client_id, tenant_id)
+        # A blank secret keeps the saved one only if it can still be read:
+        # one whose master key is gone or changed must be entered again.
         if not secret and not (
-            same_client and secrets.is_set(IdentityProvider.CLIENT_SECRET)
+            same_client and secrets.readable(IdentityProvider.CLIENT_SECRET)
         ):
-            errors["client_secret"] = (
-                "Enter the client secret."
-                if current is None
-                else "Enter the client secret for this provider and client ID."
-            )
+            if current is None:
+                errors["client_secret"] = "Enter the client secret."
+            elif same_client and secrets.is_set(IdentityProvider.CLIENT_SECRET):
+                errors["client_secret"] = (
+                    "Sync can no longer read the saved client secret (its "
+                    "master key is missing or changed). Enter it again."
+                )
+            else:
+                errors["client_secret"] = (
+                    "Enter the client secret for this provider and client ID."
+                )
+        # A new secret needs a master key to be stored encrypted, and fits
+        # the store's limit (far above any real client secret).
+        if secret and "client_secret" not in errors:
+            if len(secret.encode("utf-8")) > secrets.MAX_VALUE_BYTES:
+                errors["client_secret"] = (
+                    "This is too long for a client secret. Copy just the "
+                    "secret's value from the app registration."
+                )
+            elif problem := secrets.store_problem():
+                errors["client_secret"] = problem
         if kind == ENTRA and not valid_tenant_id(tenant_id):
             errors["tenant_id"] = (
                 "Enter the directory (tenant) ID: the letters, numbers and "
@@ -86,7 +104,13 @@ def set_provider(data, *, actor: str) -> dict:
             return errors
         reset = IdentityProvider.configure(kind, client_id, tenant_id)
         if secret:
-            secrets.put(IdentityProvider.CLIENT_SECRET, secret)
+            try:
+                secrets.put(IdentityProvider.CLIENT_SECRET, secret, actor=actor)
+            except secrets.KeyringError as exc:
+                # The keyring changed since the check above: undo the
+                # provider change too, and say why beside the field.
+                transaction.set_rollback(True)
+                return {"client_secret": str(exc)}
         audit.record(
             "identity_provider.set",
             actor=actor,

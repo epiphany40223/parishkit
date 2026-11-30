@@ -10,3 +10,5 @@ DATABASES = sqlite_database(":memory:")
 DATABASES["default"]["NAME"] = ":memory:"
 # Tests that exercise the barrier point this at a file under tmp_path.
 SYNC_MAINTENANCE_FILE = None
+# A per-test keyring under tmp_path (tests/sync/conftest.py), never a real one.
+SYNC_KEYRING_DIR = None

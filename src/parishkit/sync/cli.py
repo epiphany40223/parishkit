@@ -4,12 +4,16 @@ Usage::
 
     parishkit-sync [--config FILE] [--data-dir DIR] [--database FILE]
                    [--secret-key-file FILE] [--maintenance-file FILE]
+                   [--static-root DIR] [--keyring-dir DIR]
                    COMMAND [ARGS...]
 
-``serve`` runs gunicorn with ``parishkit.sync.gunicorn_conf``. Any other
-command is a Django management command (``migrate``, ``check``,
-``runserver``, and later ``recover``). The options come before the command
-and override the bootstrap file (see ``parishkit.sync.runtime``).
+``serve`` runs gunicorn with ``parishkit.sync.gunicorn_conf``.
+``create-key`` runs on the host (the installer calls it): it writes a new
+credential master key into the keyring directory, without Django or the
+database. Any other command is a Django management command (``migrate``,
+``check``, ``runserver``, ``recover``, ``setup``). The options come before
+the command and override the bootstrap file (see
+``parishkit.sync.runtime``).
 """
 
 import argparse
@@ -17,6 +21,7 @@ import os
 import sys
 from collections.abc import Sequence
 from importlib.metadata import version
+from shlex import quote
 
 from parishkit.config import ConfigError
 from parishkit.sync import runtime
@@ -94,6 +99,40 @@ def serve() -> int:
     return 0
 
 
+def create_key(bootstrap: runtime.Bootstrap, args: Sequence[str]) -> int:
+    """Write a new master key into the keyring and say how to escrow it.
+
+    Prints the key's ID, file and fingerprint and the command that shows the
+    key, never the key itself, so the terminal log and scrollback stay clean.
+    """
+    from parishkit.sync.secrets.keyring import KeyringError, create
+
+    if args:
+        print("parishkit-sync: create-key takes no arguments", file=sys.stderr)
+        return 2
+    try:
+        key = create(bootstrap.keyring_dir)
+    except (KeyringError, OSError) as exc:
+        print(f"parishkit-sync: {exc}", file=sys.stderr)
+        return 1
+    # This runs on the host, so the file it wrote is the one to show; the
+    # bootstrap's keyring_host_dir is for the escrow step in the container.
+    path = bootstrap.keyring_dir / f"{key.id}.key"
+    print(f"Created master key {key.id}")
+    print(f"  file:        {path}")
+    print(f"  fingerprint: {key.fingerprint}")
+    print("Copy it into the parish password manager now; a backup of the")
+    print(f"database is useless without it. To show it: sudo cat {quote(str(path))}")
+    if bootstrap.keyring_host_dir.rstrip("/") != str(bootstrap.keyring_dir):
+        print(
+            f"Note: this configuration says the keyring is at "
+            f"{bootstrap.keyring_host_dir} on the host, not {bootstrap.keyring_dir}; "
+            "check that the key went where the container will read it.",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for ``parishkit-sync``."""
     argv = sys.argv[1:] if argv is None else argv
@@ -105,6 +144,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if bootstrap is None:
         print(f"parishkit-sync {version('parishkit')}")
         return 0
+    if command == "create-key":
+        return create_key(bootstrap, args)
     # An inherited settings module must be one of Sync's: a shell or image
     # that exports Stewardship's would otherwise run this command against
     # Stewardship's settings and database without any error.

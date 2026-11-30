@@ -1,0 +1,232 @@
+"""The keyring directory: loading master keys read-only, and creating one.
+
+The directory (bootstrap ``keyring_dir``, default
+``$PARISHKIT_ROOT/credentials/sync-keys``) lives outside the data volume, so
+a copy of the database alone cannot be decrypted. It holds one file per key,
+``<key ID>.key``, containing the key as one line of base64 (32 random
+bytes), so ``sudo cat`` prints what goes into the password manager. The
+newest key ID encrypts; every key decrypts, so a retired key keeps old
+backups readable.
+
+The web app only ever reads the directory (it is mounted read-only). Only
+the host-side ``parishkit-sync create-key`` command writes a key, and never
+over an existing one.
+
+A key file that the group or others can access, or that is not a regular
+file, is refused with its path and the expected mode, as is a directory the
+group or others can write: anyone who could read or swap a key could read
+or forge every credential.
+"""
+
+import base64
+import binascii
+import contextlib
+import errno
+import os
+import secrets
+import stat
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .crypto import KEY_BYTES, KEY_ID, Key, Keyring
+
+SUFFIX = ".key"
+EXPECTED_MODE = "0400"
+# A key file is one line of base64; anything much larger is not one.
+MAX_FILE_BYTES = 256
+
+
+class KeyringError(Exception):
+    """The keyring cannot be used; the message says which file and why.
+
+    Messages name paths and modes, never a key or a file's contents.
+    """
+
+
+def _check_owner(path: Path, info: os.stat_result, what: str) -> None:
+    """Refuse a keyring or key file owned by another account than Sync's.
+
+    Its owner could change or replace it whatever its mode says. Root may
+    own it too, since root can do that anyway; and root (``sudo
+    parishkit-sync create-key``) may work on a keyring Sync's account owns.
+    """
+    euid = os.geteuid()
+    if euid != 0 and info.st_uid not in (euid, 0):
+        raise KeyringError(
+            f"The {what} {path} belongs to another account (uid "
+            f"{info.st_uid}); it must belong to the account that runs Sync "
+            f"(uid {os.geteuid()})."
+        )
+
+
+def _check_directory(directory: Path, info: os.stat_result) -> None:
+    """Refuse a keyring that is not a directory, that others can write, or
+    that another account owns."""
+    if not stat.S_ISDIR(info.st_mode):
+        raise KeyringError(f"The keyring {directory} is not a directory.")
+    _check_owner(directory, info, "keyring")
+    if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise KeyringError(
+            f"The keyring {directory} can be written by its group or others "
+            f"(mode {stat.S_IMODE(info.st_mode):04o}); make it mode 0700."
+        )
+
+
+def _unreadable(path: Path, exc: OSError) -> KeyringError:
+    """Turn a filesystem error into a message naming the path and the reason.
+
+    For example a key file owned by root that the account running Sync
+    cannot open. Only the path and the system's reason are named.
+    """
+    reason = os.strerror(exc.errno) if exc.errno else type(exc).__name__
+    return KeyringError(
+        f"Sync cannot read {path} ({reason}); the keyring and its key files "
+        "must be readable by the account that runs Sync."
+    )
+
+
+def _read_key(directory: Path, name: str, dir_fd: int) -> Key:
+    """Load one key file, checking its type, mode and format.
+
+    The file is opened without following a symbolic link, relative to the
+    already opened keyring directory, and the checks look at the opened
+    file itself (``fstat``). So a link to a file elsewhere, or a file
+    swapped in between a check and the read, is never read as a key.
+    """
+    path = directory / name
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise KeyringError(
+                f"The key file {path} is a symbolic link; a key file must be "
+                "a regular file in the keyring itself."
+            ) from None
+        raise _unreadable(path, exc) from None
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        raise KeyringError(f"The key file {path} is not a regular file.")
+    with os.fdopen(fd, "rb") as handle:
+        _check_owner(path, info, "key file")
+        if info.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+            raise KeyringError(
+                f"The key file {path} can be accessed by its group or others "
+                f"(mode {stat.S_IMODE(info.st_mode):04o}); it must be mode "
+                f"{EXPECTED_MODE} (0600 is also accepted)."
+            )
+        try:
+            content = handle.read(MAX_FILE_BYTES + 1)
+        except OSError as exc:
+            raise _unreadable(path, exc) from None
+    try:
+        if len(content) > MAX_FILE_BYTES:
+            raise ValueError
+        material = base64.b64decode(content.strip(), validate=True)
+        if len(material) != KEY_BYTES:
+            raise ValueError
+    except (ValueError, binascii.Error):
+        # The contents are never echoed: a damaged key is still key material.
+        raise KeyringError(
+            f"The key file {path} is not a key: it must hold one line of "
+            f"base64 encoding {KEY_BYTES} bytes."
+        ) from None
+    return Key(name.removesuffix(SUFFIX), material)
+
+
+def load(directory: Path | None) -> Keyring | None:
+    """Return the keyring in ``directory``, or ``None`` if it holds no key.
+
+    Files whose names are not ``<key ID>.key`` (a README, an editor's
+    backup, ``create-key``'s hidden temporary file) are ignored. A missing
+    directory, like an empty one, means no key yet. Every other problem,
+    including a file Sync's account cannot read, is a ``KeyringError``
+    naming the file and the reason.
+    """
+    if directory is None:
+        return None
+    try:
+        dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    except FileNotFoundError:
+        return None
+    except NotADirectoryError:
+        raise KeyringError(f"The keyring {directory} is not a directory.") from None
+    except OSError as exc:
+        raise _unreadable(directory, exc) from None
+    try:
+        _check_directory(directory, os.fstat(dir_fd))
+        try:
+            names = sorted(os.listdir(dir_fd))
+        except OSError as exc:
+            raise _unreadable(directory, exc) from None
+        keys = [
+            _read_key(directory, name, dir_fd)
+            for name in names
+            if name.endswith(SUFFIX) and KEY_ID.match(name.removesuffix(SUFFIX))
+        ]
+    finally:
+        os.close(dir_fd)
+    if not keys:
+        return None
+    try:
+        return Keyring(keys)
+    except ValueError as exc:
+        raise KeyringError(f"The keyring {directory} is not usable: {exc}") from None
+
+
+def new_key_id(now: datetime | None = None) -> str:
+    """Return a key ID for a key made at ``now`` (default: this moment, UTC)."""
+    return (now or datetime.now(UTC)).strftime("sync-%Y%m%dT%H%M%SZ")
+
+
+def create(directory: Path, now: datetime | None = None) -> Key:
+    """Write a new random key into ``directory`` at mode 0400, and return it.
+
+    The host-side ``create-key`` command calls this. The directory is made
+    (mode 0700) if needed. The key is written in full to a hidden temporary
+    file and then hard-linked into place, which fails if a key with that ID
+    already exists, so no key is ever overwritten or seen half-written.
+    Both are flushed to disk before it returns.
+
+    Every step works relative to the directory opened once without
+    following a symbolic link, and its owner comes from that open
+    directory, so swapping the keyring for a link part-way cannot redirect
+    the write. Run as root (``sudo``) on a keyring Sync's account owns, the
+    new file is given to that owner, so Sync can still read every key.
+    """
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise _unreadable(directory, exc) from None
+    try:
+        owner = os.fstat(dir_fd)
+        _check_directory(directory, owner)
+        key = Key(new_key_id(now), secrets.token_bytes(KEY_BYTES))
+        name = f"{key.id}{SUFFIX}"
+        temporary = f".{key.id}.{secrets.token_hex(8)}.tmp"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        fd = os.open(temporary, flags, 0o400, dir_fd=dir_fd)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                if os.geteuid() == 0 and owner.st_uid != 0:
+                    os.fchown(handle.fileno(), owner.st_uid, owner.st_gid)
+                handle.write(base64.b64encode(key.material) + b"\n")
+                # On disk before anything can be encrypted with it.
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.link(temporary, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            except FileExistsError:
+                raise KeyringError(
+                    f"A key named {name} already exists in {directory}; "
+                    "wait a second and run the command again."
+                ) from None
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary, dir_fd=dir_fd)
+        # And its name too: a power cut must not lose a key records use.
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+    return key

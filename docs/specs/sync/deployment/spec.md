@@ -53,7 +53,11 @@ documentation gives a version-pinned URL, never `main`. It:
    redirect URI on a real name).
 2. Installs Podman (the only supported runtime; an existing Docker
    installation is left alone) and a pinned `cosign`.
-3. Creates the data volume and generates the credential master key (see
+3. Creates the data volume and generates the credential master key with
+   `parishkit-sync create-key` into a keyring directory outside it, which
+   the container mounts read-only. The directory and its key files belong
+   to the account the container runs as, since nobody else may read them
+   (see
    [credentials](../credential-store/spec.md#master-key)).
 4. Adds a 1 GB swapfile and disables `multipathd`.
 5. Verifies the image (see [Verification](#verification)), installs the

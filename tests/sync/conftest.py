@@ -44,6 +44,26 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def sync_keyring(monkeypatch, tmp_path_factory):
+    """Give every test its own keyring holding one fresh master key.
+
+    Storing a secret needs a key, as in production. A test that needs no
+    key sets ``settings.SYNC_KEYRING_DIR = None``. The key is random and
+    lives under pytest's temporary directory: never a real one. This sets
+    the real settings object rather than using pytest-django's ``settings``
+    fixture, whose override would hide ``SETTINGS_MODULE`` from every test.
+    """
+    from django.conf import settings
+
+    from parishkit.sync.secrets import keyring
+
+    directory = tmp_path_factory.mktemp("sync-keys")
+    keyring.create(directory)
+    monkeypatch.setattr(settings, "SYNC_KEYRING_DIR", directory)
+    return directory
+
+
+@pytest.fixture(autouse=True)
 def _setup_finished(request):
     """Database tests run on a finished setup unless marked otherwise.
 

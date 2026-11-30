@@ -9,6 +9,7 @@ import html
 import re
 
 import pytest
+from django.db import connection
 
 from parishkit.sync.accounts import outcomes, sessions
 
@@ -239,3 +240,39 @@ def test_every_outcome_has_distinct_words_and_an_icon_in_the_sprite():
         assert f'id="i-{found.icon}"' in sprite, found.icon
         assert found.title not in seen and found.body not in seen
         seen.update({found.title, found.body})
+
+
+@pytest.mark.parametrize("break_it", ["mode", "no_keyring", "tampered"])
+def test_an_unreadable_client_secret_closes_sign_in_without_an_error(
+    client, caplog, settings, sync_keyring, break_it
+):
+    """A key file with the wrong mode, a keyring that did not mount, or an
+    altered record: the page says sign-in is unavailable (never a 500), the
+    button is gone, starting sign-in is refused, and the log says why
+    without the secret."""
+    configure()
+    if break_it == "mode":
+        (path,) = sync_keyring.iterdir()
+        path.chmod(0o644)
+    elif break_it == "no_keyring":
+        settings.SYNC_KEYRING_DIR = None
+    else:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE sync_secrets_credential SET ciphertext = zeroblob(40)"
+            )
+    response = client.get("/sign-in/")
+    page = text(response)
+    assert response.status_code == 200
+    assert "Sign-in is unavailable" in page and notices(page) == ["warning"]
+    assert "signin-btn" not in page and "not set up yet" not in page
+    caplog.clear()
+    started = client.post("/sign-in/start/", {"next": "/"})
+    assert started.status_code == 403
+    page = text(started)
+    assert "Sign-in is unavailable" in page and notices(page) == ["warning"]
+    assert "not set up yet" not in page and "didn't finish" not in page
+    assert caplog.text.count("Sign-in is unavailable") == 1
+    assert "client-secret-value" not in caplog.text
+    if break_it == "mode":
+        assert str(path) in caplog.text

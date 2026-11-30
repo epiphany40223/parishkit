@@ -1,44 +1,182 @@
-"""Seam for secrets and key escrow; #2213 replaces this whole package.
+"""The credential store: encrypted secrets and the master keys' escrow facts.
 
-Every caller stores and reads secrets (today, only the identity
-provider's OAuth client secret) through ``put()`` and ``get()``, and the
-setup wizard's escrow step reads ``escrow_keys()`` (facts about each
-master key, never the key). Until #2213's encrypted credential store
-exists, values sit in ``PlaintextSecretStub``, a deliberately named
-plaintext table that never ships: #2213 must replace it and drop the
-table, and the first Sync release (#2209) cannot happen before #2213.
+Every caller stores and reads secrets through ``put()`` and ``get()``
+(today, only the identity provider's OAuth client secret), and the setup
+wizard's escrow step reads ``escrow_keys()``: facts about each master key,
+never the key. Values are sealed with AES-256-GCM under the newest key in
+the keyring directory (``crypto`` and ``keyring``), bound to their
+credential's immutable name.
 
-Rules that hold now and after #2213: values are never logged, never
-rendered back into a page (only whether one is set), and never included in
-audit details. Only this module may import the stub model; a test fails if
-any other module does.
+Rules: values are never logged, never rendered back into a page (only
+whether one is set) and never included in audit details. Only this package
+may import the ``Credential`` model; a test fails if any other module does.
 """
 
-import hashlib
 import shlex
 from dataclasses import dataclass
+from pathlib import Path
+
+from .crypto import (
+    MAX_PLAINTEXT,
+    CredentialUnavailable,
+    Sealed,
+    check_name,
+    fingerprint_of,
+)
+from .keyring import KeyringError
+from .keyring import load as load_keyring
+
+__all__ = [
+    "any_stored",
+    "CredentialUnavailable",
+    "EscrowKey",
+    "KeyringError",
+    "MAX_VALUE_BYTES",
+    "NoMasterKey",
+    "escrow_problem",
+    "escrow_keys",
+    "fingerprint_of",
+    "get",
+    "is_set",
+    "readable",
+    "put",
+    "store_problem",
+]
+
+# What an operator runs on the host to make the first key.
+CREATE_KEY_COMMAND = "parishkit-sync create-key"
 
 
-def put(name: str, value: str) -> None:
-    """Store (or replace) the secret called ``name``."""
-    from .models import PlaintextSecretStub
+class NoMasterKey(KeyringError):
+    """There is no master key yet, so nothing can be stored."""
 
-    PlaintextSecretStub.objects.update_or_create(name=name, defaults={"value": value})
+    def __init__(self):
+        super().__init__(
+            "There is no credential master key yet. Run "
+            f"“{CREATE_KEY_COMMAND}” on the host, then try again."
+        )
+
+
+def _settings():
+    """Return Django's settings (imported late: the CLI runs without Django)."""
+    from django.conf import settings
+
+    return settings
+
+
+def keyring_dir() -> Path | None:
+    """The keyring directory this process reads, if one is configured."""
+    directory = getattr(_settings(), "SYNC_KEYRING_DIR", None)
+    return Path(directory) if directory else None
+
+
+def current_keyring():
+    """Load the keyring now (it is small), or ``None`` if there is no key.
+
+    Reading it on every use costs a few file reads and means a key added on
+    the host takes effect without a stale copy in memory.
+    """
+    return load_keyring(keyring_dir())
+
+
+# The largest value a credential can hold, in UTF-8 bytes; forms check it.
+MAX_VALUE_BYTES = MAX_PLAINTEXT
+
+
+def store_problem() -> str | None:
+    """Say why a secret cannot be stored right now, or ``None`` if it can.
+
+    Forms call this before saving, so a missing or unusable keyring is a
+    plain message beside the field, not a server error after other changes
+    were made. The message names files and modes, never a key.
+    """
+    try:
+        if current_keyring() is None:
+            return str(NoMasterKey())
+    except KeyringError as exc:
+        return str(exc)
+    return None
+
+
+def put(name: str, value: str, *, actor: str = "") -> None:
+    """Encrypt and store (or replace) the secret called ``name``.
+
+    Refuses with ``NoMasterKey`` when the keyring holds no key: a secret is
+    never stored unencrypted.
+    """
+    from .models import Credential
+
+    check_name(name)
+    ring = current_keyring()
+    if ring is None:
+        raise NoMasterKey()
+    sealed = ring.encrypt(name, value.encode("utf-8"))
+    Credential.objects.update_or_create(
+        name=name,
+        defaults={
+            "key_id": sealed.key_id,
+            "nonce": sealed.nonce,
+            "ciphertext": sealed.ciphertext,
+            "set_by": actor,
+        },
+    )
 
 
 def get(name: str) -> str | None:
-    """Return the secret called ``name``, or ``None`` if it is not set."""
-    from .models import PlaintextSecretStub
+    """Return the secret called ``name``, or ``None`` if it is not set.
 
-    row = PlaintextSecretStub.objects.filter(name=name).first()
-    return row.value if row else None
+    Raises ``CredentialUnavailable`` (which says nothing about the value or
+    why) whenever it is stored but cannot be read: its key is missing, the
+    keyring is unusable, or the record was altered (even to the wrong column
+    type) or copied from another credential. ``store_problem()`` gives the
+    operator the details about the keyring.
+    """
+    from .models import Credential
+
+    row = Credential.objects.filter(name=name).first()
+    if row is None:
+        return None
+    try:
+        ring = current_keyring()
+    except KeyringError:
+        raise CredentialUnavailable() from None
+    fields = (row.key_id, row.nonce, row.ciphertext)
+    if ring is None or not (
+        isinstance(fields[0], str)
+        and all(isinstance(value, bytes | memoryview) for value in fields[1:])
+    ):
+        raise CredentialUnavailable()
+    sealed = Sealed(row.key_id, bytes(row.nonce), bytes(row.ciphertext))
+    try:
+        return ring.decrypt(name, sealed).decode("utf-8")
+    except UnicodeDecodeError:
+        raise CredentialUnavailable() from None
 
 
 def is_set(name: str) -> bool:
     """Say whether a secret called ``name`` is stored, without reading it."""
-    from .models import PlaintextSecretStub
+    from .models import Credential
 
-    return PlaintextSecretStub.objects.filter(name=name).exists()
+    return Credential.objects.filter(name=name).exists()
+
+
+def readable(name: str) -> bool:
+    """Say whether a secret called ``name`` is stored and can be read now.
+
+    A form that lets a saved secret stand must ask this, not ``is_set``: a
+    secret whose key is gone or changed is stored but no use to anyone.
+    """
+    try:
+        return get(name) is not None
+    except CredentialUnavailable:
+        return False
+
+
+def any_stored() -> bool:
+    """Say whether any credential is stored (so a keyring must exist)."""
+    from .models import Credential
+
+    return Credential.objects.exists()
 
 
 @dataclass(frozen=True)
@@ -62,21 +200,32 @@ class EscrowKey:
         return f"sudo cat {shlex.quote(self.path)}"
 
 
-def fingerprint_of(key: bytes) -> str:
-    """Return a short fingerprint of ``key``: 64 bits of its SHA-256, grouped.
-
-    Enough to tell keys apart and to match a password-manager copy; it
-    reveals nothing usable about the key.
-    """
-    digest = hashlib.sha256(key).hexdigest()[:16]
-    return " ".join(digest[i : i + 4] for i in range(0, 16, 4))
-
-
 def escrow_keys() -> list[EscrowKey]:
-    """Return one ``EscrowKey`` for each master key to escrow.
+    """Return one ``EscrowKey`` for each master key in the keyring, oldest first.
 
-    Returns ``[]`` until #2213 supplies the keyring loader; the setup
-    wizard then says the master key arrives later and lets setup go on.
-    #2213 must make the escrow step mandatory when this returns keys.
+    Escrow covers every key, retired ones included, because a backup may
+    need any of them. Returns ``[]`` when there is no key yet, and raises
+    ``KeyringError`` when the keyring is unusable (``escrow_problem`` says
+    why, for a page).
     """
-    return []
+    ring = current_keyring()
+    if ring is None:
+        return []
+    host_dir = getattr(_settings(), "SYNC_KEYRING_HOST_DIR", None) or str(keyring_dir())
+    return [
+        EscrowKey(key.id, f"{host_dir.rstrip('/')}/{key.id}.key", key.fingerprint)
+        for key in ring.keys.values()
+    ]
+
+
+def escrow_problem() -> str | None:
+    """Say why the keyring cannot be listed for escrow, or ``None`` if it can.
+
+    The escrow step shows this instead of failing, naming the file and the
+    reason (never a key), so the administrator can fix it on the host.
+    """
+    try:
+        escrow_keys()
+    except KeyringError as exc:
+        return str(exc)
+    return None

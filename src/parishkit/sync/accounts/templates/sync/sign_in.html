@@ -35,6 +35,11 @@ sign-in there is no account to follow (UI-V-002).
       <button class="btn btn-primary signin-btn" type="submit" data-working="Signing in…">{{ button }}</button>
     </form>
     {% if not notice %}<p class="signin-help">Need access? Ask a Sync administrator to add your address.</p>{% endif %}
+    {% elif unavailable %}
+    <div class="notice notice-warning">
+      <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>
+      <div class="notice-body"><p class="notice-title">Sign-in is unavailable</p><p>Sync cannot read its sign-in settings right now. Whoever runs this server can find why in Sync's log and fix it there.</p></div>
+    </div>
     {% else %}
     <p class="signin-lede">Sign-in is not set up yet. Finish the setup wizard first.</p>
     {% endif %}

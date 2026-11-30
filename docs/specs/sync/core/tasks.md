@@ -40,6 +40,8 @@ database opens lives in a small bootstrap YAML file, loaded through
 | `database` | `<data_dir>/sync.sqlite3` | SQLite database |
 | `secret_key_file` | `<data_dir>/secret_key` | Django signing key, created 0600 on first start |
 | `maintenance_file` | `<data_dir>/maintenance` | Maintenance barrier flag, created and removed by the updater |
+| `keyring_dir` | `$PARISHKIT_ROOT/credentials/sync-keys` | Credential master keys, outside the data volume (see [credentials](../credential-store/spec.md#master-key)) |
+| `keyring_host_dir` | `keyring_dir` | The same directory's path on the host, for the escrow command |
 | `static_root` | `<data_dir>/static` | Where `parishkit-sync collectstatic` puts the static files the proxy serves at `/static/` |
 | `allowed_hosts` | none | The portal's DNS name(s) |
 | `trusted_proxies` | none | Networks whose forwarded headers are trusted |
@@ -71,8 +73,8 @@ the later issue replaces the implementation without touching callers.
 | Notify | `parishkit.sync.notify.send(level, subject, body)` | Logs at WARNING | [#2468](https://github.com/epiphany40223/parishkit/issues/2468) |
 | Scheduler | `parishkit.sync.scheduler.start()`, called once from gunicorn's `post_worker_init` | No-op | [#2214](https://github.com/epiphany40223/parishkit/issues/2214) |
 | Maintenance | `parishkit.sync.maintenance.active()` | Flag-file check | [#2226](https://github.com/epiphany40223/parishkit/issues/2226) (updater writes/removes the file) |
-| Identity client secret | `parishkit.sync.secrets.put(name, value)` / `get(name)` | `PlaintextSecretStub` table in its own migration; only `parishkit.sync.secrets` may import it (a test enforces this); values never logged, rendered or audited | [#2213](https://github.com/epiphany40223/parishkit/issues/2213) must replace it and drop the table; never ships |
-| Key escrow | `parishkit.sync.secrets.escrow_keys() -> list[(key_id, displayable)]` | Returns `[]`; the wizard's escrow step then says escrow is not available yet and does not block finishing | [#2213](https://github.com/epiphany40223/parishkit/issues/2213) must supply the keyring loader and make the step mandatory |
+| Identity client secret | `parishkit.sync.secrets.put(name, value)` / `get(name)` | Encrypted `Credential` records ([credentials](../credential-store/spec.md#storage)); the plaintext stub and its table are gone. Only `parishkit.sync.secrets` may import the model (a test enforces this); values never logged, rendered or audited | [#2213](https://github.com/epiphany40223/parishkit/issues/2213), done in its first PR |
+| Key escrow | `parishkit.sync.secrets.escrow_keys() -> list[EscrowKey]` | The keyring's keys (ID, host path, fingerprint, host command; never the key). The step requires the tickbox when there are keys | [#2213](https://github.com/epiphany40223/parishkit/issues/2213) makes the step mandatory with no key, and prompts installs that finished setup without escrow |
 
 ## Tasks
 

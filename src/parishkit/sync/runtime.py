@@ -7,6 +7,12 @@ small bootstrap YAML file instead:
 * ``data_dir``: the data volume (default ``$PARISHKIT_ROOT/sync``);
 * ``database``, ``secret_key_file``, ``maintenance_file``, ``static_root``:
   files (and the collected static directory) inside it by default;
+* ``keyring_dir``: the credential master keys, outside the data volume
+  (default ``$PARISHKIT_ROOT/credentials/sync-keys``; see
+  ``parishkit.sync.secrets.keyring``);
+* ``keyring_host_dir``: where that directory is on the host, for the
+  command the escrow step shows (default: ``keyring_dir``, as when Sync
+  runs directly on the host);
 * ``allowed_hosts``: the portal's DNS name(s);
 * ``trusted_proxies``: networks whose forwarded headers are trusted;
 * ``bind``: gunicorn's listen address on the private container network.
@@ -53,8 +59,9 @@ PATH_KEYS = (
     "secret_key_file",
     "maintenance_file",
     "static_root",
+    "keyring_dir",
 )
-_KEYS = {*PATH_KEYS, "allowed_hosts", "trusted_proxies", "bind"}
+_KEYS = {*PATH_KEYS, "keyring_host_dir", "allowed_hosts", "trusted_proxies", "bind"}
 
 Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
@@ -68,6 +75,9 @@ class Bootstrap:
     secret_key_file: Path
     maintenance_file: Path
     static_root: Path
+    keyring_dir: Path
+    # A path on the host, shown in the escrow command; never opened here.
+    keyring_host_dir: str
     allowed_hosts: tuple[str, ...]
     trusted_proxies: tuple[Network, ...]
     bind: str
@@ -137,12 +147,23 @@ def load(
     bind = data.get("bind", DEFAULT_BIND)
     if not isinstance(bind, str) or not bind.strip():
         raise ConfigError("bind must be a non-empty host:port string")
+    # The master keys stay off the data volume unless the file says otherwise.
+    # Absolute, so the default host path (the same directory) is absolute
+    # even when --keyring-dir was given relative to the working directory.
+    keyring_dir = paths.get(
+        "keyring_dir", runtime_root(env) / "credentials" / "sync-keys"
+    ).absolute()
+    host_dir = data.get("keyring_host_dir", str(keyring_dir))
+    if not isinstance(host_dir, str) or not host_dir.strip().startswith("/"):
+        raise ConfigError("keyring_host_dir must be an absolute path on the host")
     return Bootstrap(
         data_dir=data_dir,
         database=paths.get("database", data_dir / "sync.sqlite3"),
         secret_key_file=paths.get("secret_key_file", data_dir / "secret_key"),
         maintenance_file=paths.get("maintenance_file", data_dir / "maintenance"),
         static_root=paths.get("static_root", data_dir / "static"),
+        keyring_dir=keyring_dir,
+        keyring_host_dir=host_dir.strip(),
         allowed_hosts=_strings(data.get("allowed_hosts"), "allowed_hosts"),
         trusted_proxies=_networks(data.get("trusted_proxies")),
         bind=bind.strip(),
