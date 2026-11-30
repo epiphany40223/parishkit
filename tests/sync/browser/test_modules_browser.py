@@ -197,6 +197,30 @@ def test_a_switch_whose_retry_upgrades_asks_for_a_reload(page, app):
     assert storage.newest(NAME).number == 3
 
 
+def test_add_and_duplicate_wait_for_the_upgrade(page, app):
+    """A module page one version behind: Add is unavailable with the
+    reason beside it (UI-R-013) and goes nowhere, and so is a record's
+    Duplicate."""
+    rule = add_rule()
+    revision = storage.newest(NAME)
+    revision.config_version = 2
+    rewrite_revision(revision)
+    visit(page, app.url(MODULE))
+    add = page.locator("#add-rules")
+    expect(add).to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#add-rules-reason")).to_have_text(storage.NOT_UPGRADED)
+    add.click(force=True)
+    page.wait_for_timeout(200)
+    expect(page).to_have_url(app.url(MODULE))
+    visit(page, app.url(f"{MODULE}rules/{rule}/"))
+    duplicate = page.locator("#cf-duplicate")
+    expect(duplicate).to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#cf-status")).to_have_text(storage.NOT_UPGRADED)
+    duplicate.click(force=True)
+    page.wait_for_timeout(200)
+    expect(page).to_have_url(app.url(f"{MODULE}rules/{rule}/"))
+
+
 def test_a_history_page_in_flight_lands_after_the_switch_upgrades(page, app):
     """A page of History out while the switch's retry saves an upgrade:
     the switch answers only itself, so History's answer still lands where

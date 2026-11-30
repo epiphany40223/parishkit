@@ -428,9 +428,15 @@ DAMAGED_LOCK = (
 
 
 def lock_reason(loaded: Loaded) -> str:
-    """Why nothing can be saved, if so: config not upgraded. (Damaged
-    config has no form at all: ``readonly``.)"""
-    return "" if loaded.writable else storage.NOT_UPGRADED
+    """Why nothing but a repair can be saved, added or duplicated (Save,
+    Add, Duplicate unavailable with it, UI-R-013), or "": the check storage
+    refuses such a change with (``storage.can_change``), so the page and
+    the server never disagree. Config not upgraded says so in storage's
+    words; damaged config in the page's, which point at its notice."""
+    refusal = storage.can_change(loaded.name, loaded.revision)
+    if refusal is None:
+        return ""
+    return DAMAGED_LOCK if refusal.code == "damaged" else refusal.message
 
 
 def repair(loaded: Loaded) -> dict | None:
@@ -512,6 +518,7 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
     save was refused, else as saved), the record lists and History."""
     name = loaded.name
     collections = list(schema.collections(loaded.tree))
+    locked = lock_reason(loaded)
     if state is None and not loaded.damage:
         state = form(
             loaded.tree,
@@ -520,7 +527,7 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
             # As of the revision shown, not a fresh read (UI-R-004).
             base=storage.module_base(name, loaded.revision.number),
             tree=loaded.tree,
-            locked=lock_reason(loaded),
+            locked=locked,
         )
     paging = Paging.of(request)
     path = reverse("sync:module", args=[name])
@@ -540,7 +547,7 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
         )
         if loaded.damage
         else None,
-        "unavailable": DAMAGED_LOCK if loaded.damage else "",
+        "unavailable": locked,
         # Replaced by the collection table (#2216 task 2.4).
         "collections": [
             {
@@ -548,7 +555,7 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
                 "title": node.title,
                 "item": node.item.title,
                 "add": reverse("sync:record-new", args=[name, key]),
-                "unavailable": DAMAGED_LOCK if loaded.damage else "",
+                "unavailable": locked,
                 **record_links(loaded, key, node),
             }
             for key, node in schema.collections(loaded.tree).items()
@@ -611,6 +618,7 @@ def record_context(
     # As of the revision shown, not a fresh read: a save between the two
     # reads would otherwise pair old values with a new token (UI-R-004).
     token = storage.record_base(name, record_id, loaded.revision.number)
+    locked = lock_reason(loaded)
     if state is None and not loaded.damage:
         state = form(
             node.item,
@@ -619,7 +627,7 @@ def record_context(
             base=token,
             tree=loaded.tree,
             prefix=f"{collection}.{index}.",
-            locked=lock_reason(loaded),
+            locked=locked,
         )
     label = schema.label(record, node, index)
     paging = Paging.of(request)
@@ -638,7 +646,7 @@ def record_context(
         "repair": repair(loaded),
         "form": state,
         "readonly": readonly(node.item, record, label) if loaded.damage else None,
-        "unavailable": DAMAGED_LOCK if loaded.damage else "",
+        "unavailable": locked,
         "history": history(url, loaded, paging, (collection, record_id)),
         "tab": tab,
         "url": url + paging.query("history" if tab == "history" else None),
@@ -658,6 +666,7 @@ def new_context(request, loaded, collection, *, source=None, state=None):
     ``source`` with the fields marked ``unique`` left empty."""
     node = collection_node(loaded, collection)
     name = loaded.name
+    locked = lock_reason(loaded)
     if state is None and not loaded.damage:
         values = forms.blank_unique(node.item, source) if source else {}
         values.pop("id", None)
@@ -667,7 +676,7 @@ def new_context(request, loaded, collection, *, source=None, state=None):
             action=reverse("sync:record-new", args=[name, collection]),
             base=None,
             tree=loaded.tree,
-            locked=lock_reason(loaded),
+            locked=locked,
             new=True,
         )
     if state is not None:
@@ -694,7 +703,7 @@ def new_context(request, loaded, collection, *, source=None, state=None):
         "repair": repair(loaded),
         "form": state,
         "readonly": [] if loaded.damage else None,
-        "unavailable": DAMAGED_LOCK if loaded.damage else "",
+        "unavailable": locked,
         "url": request.get_full_path(),
     }
 

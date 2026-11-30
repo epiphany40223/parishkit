@@ -237,8 +237,9 @@ config.
   document with its own collections, so a dropped collection's records
   appear in their History.
 - Config saved by a newer `config_version` (a downgrade) fails too.
-- Config that is not yet upgraded is neither used nor editable, and
-  History's Revert is unavailable with that reason. Stored
+- Config that is not yet upgraded is neither used nor editable: Save,
+  Add, Duplicate and History's Revert are unavailable with that reason
+  where they are offered. Stored
   config that no longer passes the current checks, record identity
   included, is refused plainly when read, naming the fields. Its settings
   page can still save the fixes one part at a time: on such config a write

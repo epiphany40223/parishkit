@@ -206,6 +206,28 @@ def test_a_save_keeps_a_list_holding_another_kind_of_item(signed_in):
     assert saved["retries"] == 4 and saved["keywords"] == ["a", None, 5]
 
 
+def test_add_and_duplicate_wait_for_the_upgrade(signed_in):
+    """Config one version behind: Add and Duplicate are unavailable where
+    they are offered, with the reason storage refuses them with
+    (storage.can_change, UI-R-013), not only on the page they lead to."""
+    rule = add_rule()
+    revision = storage.newest(NAME)
+    revision.config_version = 2
+    rewrite_revision(revision)
+    assert storage.can_change(NAME, revision).message == storage.NOT_UPGRADED
+    body = signed_in.get(MODULE).content.decode().replace("&#x27;", "'")
+    assert re.search(r'<button[^>]*id="add-rules"[^>]*aria-disabled="true"', body)
+    assert f'id="add-rules-reason">{storage.NOT_UPGRADED}</p>' in body
+    assert 'href="/modules/fake-module/rules/new/"' not in body
+    page = signed_in.get(rule_url(rule)).content.decode().replace("&#x27;", "'")
+    assert re.search(r'<button[^>]*id="cf-duplicate"[^>]*aria-disabled="true"', page)
+    assert "rules/new/?from=" not in page
+    assert f'id="cf-status" role="status">{storage.NOT_UPGRADED}</p>' in page
+    with pytest.raises(storage.Refused) as refused:
+        storage.add_record(NAME, "rules", {"group": "readers"}, actor=B)
+    assert refused.value.code == "not_upgraded"
+
+
 def test_the_switch_posted_without_the_helper_redirects_back(signed_in):
     """A browser posting the switch itself goes back where it was."""
     response = signed_in.post(

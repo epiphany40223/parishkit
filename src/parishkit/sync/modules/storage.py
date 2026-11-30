@@ -507,10 +507,11 @@ def write(
     tree = registry.tree(name)
     with transaction.atomic():
         latest = newest(name)
-        check_upgraded(manifest, latest)
         damage = structurally_sound(manifest, latest.document)
-        if damage is not None and kind not in REPAIRS:
-            raise damaged(damage)
+        if kind in REPAIRS:
+            check_upgraded(manifest, latest)
+        elif (refusal := can_change(name, latest)) is not None:
+            raise refusal
         if damage is None:
             current_document, its_collections, stored_errors = renormalized(
                 manifest, tree, latest
@@ -1137,6 +1138,21 @@ DAMAGED_ON = (
     "This module's stored settings are damaged. Revert or reset them before "
     "turning it on."
 )
+
+
+def can_change(name: str, revision: ConfigRevision) -> Refused | None:
+    """Whether a change that isn't a repair (a save, Add, Duplicate, a
+    bulk change) can be made to module ``name``'s config as of its newest
+    ``revision``: not while it isn't upgraded, nor while its shape is
+    damaged (only a Revert or Reset repairs that). ``write`` refuses every
+    such change with it, and the pages show Add and Duplicate unavailable
+    with its reason."""
+    manifest = registry.get(name)
+    if (refusal := upgrade_problem(manifest, revision)) is not None:
+        return refusal
+    if (problem := structurally_sound(manifest, revision.document)) is not None:
+        return damaged(problem)
+    return None
 
 
 def can_revert(name: str, revision: ConfigRevision) -> Refused | None:
