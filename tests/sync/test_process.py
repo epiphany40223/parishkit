@@ -33,10 +33,12 @@ def test_middleware_order():
 
 
 def test_no_password_backend():
-    """No backend can authenticate a password (or anything) by default."""
+    """The only backend is the session-only allowlist backend."""
     from parishkit.sync.settings import base
 
-    assert base.AUTHENTICATION_BACKENDS == []
+    assert base.AUTHENTICATION_BACKENDS == [
+        "parishkit.sync.accounts.backends.AllowlistBackend"
+    ]
 
 
 def open_database(path, blocker):

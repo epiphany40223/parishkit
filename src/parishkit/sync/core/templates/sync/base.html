@@ -16,12 +16,13 @@ Match this device.
 <link rel="stylesheet" href="{% static 'sync/sync.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/shell.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/states.css' %}">
+{% block head %}{% comment %}A page's own component stylesheet.{% endcomment %}{% endblock %}
 <script src="{% static 'sync/sync.js' %}" defer></script>
 </head>
 {% comment %}The session addresses (token refresh, state re-check) are rendered
 only for a signed-in administrator, so a signed-out page never asks about a
 session it does not have.{% endcomment %}
-<body data-icons="{% static 'sync/icons.svg' %}" data-sign-in-url="{{ sign_in_url }}"{% if signed_in %} data-csrf-url="{% url 'sync:csrf-token' %}" data-state-url="{% url 'sync:state' %}"{% endif %}{% if maintenance %} data-maintenance="{{ maintenance.refusal }}"{% endif %}>
+<body{% block body_class %}{% endblock %} data-icons="{% static 'sync/icons.svg' %}" data-sign-in-url="{{ sign_in_url }}"{% if signed_in %} data-csrf-url="{% url 'sync:csrf-token' %}" data-state-url="{% url 'sync:state' %}"{% endif %}{% if maintenance %} data-maintenance="{{ maintenance.refusal }}"{% endif %}>
 <div class="panel no-js-panel">
   <h1>Sync needs JavaScript</h1>
   <p>Turn it on in your browser settings, then reload this page.</p>
@@ -59,8 +60,32 @@ session it does not have.{% endcomment %}
       </div>
       {% endfor %}
     </nav>
-    {% block sidebar_foot %}{% comment %}The foot of the sidebar: the appearance
-    switch and the signed-in account with Sign out (sign-in PR).{% endcomment %}{% endblock %}
+    {% block sidebar_foot %}
+    {% comment %}The foot of the sidebar (Sync UI spec, "Shell"): the appearance
+    switch, a three-way radio group saved in place by sync.js (UI-V-001 to
+    UI-V-003; the checked radio is the account's stored choice), then the
+    signed-in account with Sign out. Both forms keep working while an update
+    installs, so both are exempt from the maintenance lock, and both submit
+    with a token for the session the browser has now (sync.js refreshes it:
+    signing in again elsewhere rotates the CSRF secret).{% endcomment %}
+    <form class="appearance" data-appearance data-maintenance-exempt method="post" action="{% url 'sync:appearance' %}">
+      {% csrf_token %}
+      <fieldset>
+        <legend>Appearance</legend>
+        <div class="segmented">
+          <label title="Light"><input type="radio" name="appearance" value="light"{% if appearance == "light" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+          <label title="Dark"><input type="radio" name="appearance" value="dark"{% if appearance == "dark" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+          <label title="Match this device"><input type="radio" name="appearance" value="device"{% if appearance == "device" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+        </div>
+      </fieldset>
+      <p class="status-line" data-appearance-status role="status"></p>
+    </form>
+    <div class="account">
+      <span class="avatar" aria-hidden="true">{{ account|slice:":1"|upper }}</span>
+      <span><span class="account-name">{{ account }}</span></span>
+      <form class="account-signout" method="post" action="{% url 'sync:sign-out' %}" data-maintenance-exempt data-fresh-csrf>{% csrf_token %}<button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-signout"/></svg>Sign out</button></form>
+    </div>
+    {% endblock %}
   </aside>
 {% endif %}
 

@@ -128,7 +128,11 @@ def test_a_maintenance_refusal_goes_to_the_status_line(page, app, settings, tmp_
 def test_a_csrf_failure_in_place_says_the_page_is_out_of_date(page, app):
     """A save without its token is refused with the out-of-date words."""
     visit(page, app.url("/fixture/"))
-    page.evaluate("document.querySelector('[name=csrfmiddlewaretoken]').remove()")
+    # The fixture form's own token: the sidebar foot's forms carry theirs.
+    page.evaluate(
+        "document.querySelector('#save').form"
+        ".querySelector('[name=csrfmiddlewaretoken]').remove()"
+    )
     page.locator("#note").fill("x")
     page.locator("#save").click()
     expect(page.locator("#save-status")).to_contain_text(

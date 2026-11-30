@@ -9,14 +9,19 @@ from pathlib import Path
 import pytest
 from django.test import Client
 
+import parishkit.sync as sync
 import parishkit.sync.core as core
 from parishkit.sync import csp
 from parishkit.sync.core import shell
 
 # Resolved from the package, so the checks hold from any working directory.
 CORE = Path(core.__file__).parent
-TEMPLATES = CORE / "templates" / "sync"
 STATIC = CORE / "static" / "sync"
+
+
+def templates():
+    """Every Sync template, from every Sync app (core, accounts, ...)."""
+    return sorted(Path(sync.__file__).parent.rglob("templates/sync/*.html"))
 
 
 class InlineFinder(HTMLParser):
@@ -143,9 +148,9 @@ def test_every_navigation_page_is_inline_free(signed_in, name):
 
 def test_template_sources_have_no_inline_script_or_style():
     """The templates themselves, including blocks a page may not render."""
-    templates = sorted(TEMPLATES.glob("*.html"))
-    assert len(templates) >= 7, TEMPLATES
-    for template in templates:
+    found = templates()
+    assert len(found) >= 7, found
+    for template in found:
         text = template.read_text()
         assert "<style" not in text, template
         assert " style=" not in text, template
@@ -163,8 +168,90 @@ def test_static_files_load_nothing_from_another_site():
         text = path.read_text()
         assert "url(http" not in text and 'import url("http' not in text, path
         assert 'fetch("http' not in text and "fetch('http" not in text, path
-    templates = sorted(TEMPLATES.glob("*.html"))
-    assert len(templates) >= 7
-    for template in templates:
+    found = templates()
+    assert len(found) >= 7
+    for template in found:
         text = template.read_text()
         assert 'src="http' not in text and 'href="http' not in text, template
+
+
+# ---- form-action and the identity provider --------------------------------
+#
+# The sign-in button POSTs to Sync's own start view, which redirects to the
+# provider; Chromium checks form-action on the whole chain, so the sign-in
+# page, and only it, allows the configured provider's authorization origin
+# beside 'self' (csp module docstring; accounts.outcomes).
+
+PROVIDER_ORIGINS = [
+    ("google", "https://accounts.google.com"),
+    ("entra", "https://login.microsoftonline.com"),
+]
+
+
+def directives(policy: str) -> dict:
+    """The policy as a directive-to-value mapping."""
+    return dict(part.split(" ", 1) for part in policy.split("; "))
+
+
+def assert_self_plus(policy: str, origin: str):
+    """``form-action`` is exactly ``'self'`` plus ``origin``; nothing else moved."""
+    found = directives(policy)
+    base = directives(csp.POLICY)
+    assert found.pop("form-action") == f"'self' {origin}"
+    base.pop("form-action")
+    assert found == base
+    assert "*" not in policy
+
+
+def test_policy_builder_changes_only_form_action():
+    """``csp.policy`` with no origin is the one policy; with one, only
+    form-action differs."""
+    assert csp.policy() == csp.POLICY
+    assert_self_plus(csp.policy(("https://idp.example",)), "https://idp.example")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kind, origin", PROVIDER_ORIGINS)
+def test_the_sign_in_page_allows_only_the_providers_origin(client, kind, origin):
+    """UI-S-001: with a provider configured, the sign-in page's form-action
+    is 'self' plus that provider's authorization origin, and no other
+    directive changes."""
+    from .test_signin import configure
+
+    configure(kind)
+    response = client.get("/sign-in/")
+    assert response.status_code == 200
+    assert_self_plus(response["Content-Security-Policy"], origin)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kind, origin", PROVIDER_ORIGINS)
+def test_a_refusal_page_allows_it_too(client, monkeypatch, kind, origin):
+    """The retry button on a refusal is the same form, so its page carries
+    the same form-action."""
+    from .test_signin import broken_discovery, configure
+
+    configure(kind)
+    broken_discovery(monkeypatch)
+    response = client.post("/sign-in/start/", {"next": "/"})
+    assert response.status_code == 403
+    assert_self_plus(response["Content-Security-Policy"], origin)
+
+
+@pytest.mark.django_db
+def test_every_other_response_keeps_form_action_self(signed_in, client, network):
+    """Pages, the start redirect itself, and a 404 stay at 'self' alone."""
+    from .test_signin import configure
+
+    configure()
+    assert signed_in.get("/runs/")["Content-Security-Policy"] == csp.POLICY
+    assert signed_in.get("/no-such-page/")["Content-Security-Policy"] == csp.POLICY
+    redirect = client.post("/sign-in/start/", {"next": "/"})
+    assert redirect.status_code == 302
+    assert redirect["Content-Security-Policy"] == csp.POLICY
+
+
+@pytest.mark.django_db
+def test_the_sign_in_page_before_setup_keeps_form_action_self(client):
+    """No provider, no origin: there is no button to submit."""
+    assert client.get("/sign-in/")["Content-Security-Policy"] == csp.POLICY

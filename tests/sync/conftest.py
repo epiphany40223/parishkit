@@ -1,9 +1,17 @@
 """Shared fixtures for Sync's tests, and the browser tests' collection gate."""
 
 import os
+import time
 from pathlib import Path
 
 import pytest
+from allauth.socialaccount.providers.openid_connect.views import (
+    OpenIDConnectOAuth2Adapter,
+)
+
+from parishkit.sync.accounts import signin
+
+from .oidc import FakeProvider
 
 BROWSER_TESTS = Path(__file__).parent / "browser"
 
@@ -25,17 +33,26 @@ def pytest_ignore_collect(collection_path, config):
     return True if path == BROWSER_TESTS or path.is_relative_to(BROWSER_TESTS) else None
 
 
-# Stands in for sign-in's session-only backend until sign-in lands; the
-# settings have no backend, so nothing can authenticate without this.
-TEST_BACKEND = "django.contrib.auth.backends.ModelBackend"
+BACKEND = "parishkit.sync.accounts.backends.AllowlistBackend"
 
 
 @pytest.fixture
-def signed_in(client, settings, django_user_model):
-    """Return a test client with a signed-in administrator session."""
-    settings.AUTHENTICATION_BACKENDS = [TEST_BACKEND]
-    user = django_user_model.objects.create(username="admin@example.org")
-    client.force_login(user, backend=TEST_BACKEND)
+def signed_in(client, django_user_model):
+    """Return a test client signed in as a bound allowlisted administrator."""
+    from parishkit.sync.accounts.models import AllowlistEntry
+
+    user = django_user_model.objects.create(username="sync-test")
+    AllowlistEntry.objects.create(
+        address="admin@example.org",
+        issuer="https://accounts.google.com",
+        subject="subject",
+        user=user,
+    )
+    client.force_login(user, backend=BACKEND)
+    # As sign-in does: start the session's idle and absolute clocks.
+    session = client.session
+    session["sync_signed_in_at"] = session["sync_active_at"] = time.time()
+    session.save()
     return client
 
 
@@ -52,3 +69,49 @@ def fixture_urls(settings):
     templates[0]["DIRS"] = [str(Path(__file__).parent / "templates")]
     settings.TEMPLATES = templates
     return module
+
+
+# The fake identity provider the sign-in tests talk to, in place of Google
+# or Entra: its discovery document, keys and token endpoint (``sync.oidc``).
+DISCOVERY = {
+    "issuer": "ignored-the-preset-pins-it",
+    "authorization_endpoint": "https://idp.example/authorize",
+    "token_endpoint": "https://idp.example/token",
+    "jwks_uri": "https://idp.example/keys",
+    "token_endpoint_auth_methods_supported": ["client_secret_post"],
+}
+
+
+@pytest.fixture(scope="module")
+def idp():
+    """One fake provider for the module."""
+    return FakeProvider()
+
+
+@pytest.fixture
+def network(monkeypatch, idp):
+    """Replace every provider network call with the fake provider.
+
+    ``network.response`` is what the token endpoint returns; tests set its
+    ``id_token``.
+    """
+
+    class Network:
+        response: dict = {"access_token": "access"}
+        fetched: list = []
+
+    def fetch(url):
+        Network.fetched.append(url)
+        assert url == DISCOVERY["jwks_uri"]
+        return idp.jwks()
+
+    monkeypatch.setattr(
+        OpenIDConnectOAuth2Adapter, "openid_config", property(lambda s: DISCOVERY)
+    )
+    monkeypatch.setattr(signin, "fetch_json", fetch)
+    monkeypatch.setattr(
+        signin.SyncOIDCAdapter,
+        "get_access_token_data",
+        lambda self, *a, **k: dict(Network.response),
+    )
+    return Network

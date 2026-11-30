@@ -1,0 +1,61 @@
+/*
+ * Sync sign-in page (Sync UI spec, "Sign-in"; logo rules #2437).
+ *
+ * The one page outside the shell: a centred card on the subtle surface with
+ * the parish logo and name, the product name, any outcome notice, and one
+ * full-width sign-in button. Token colours only. Adopted from the prototype
+ * at docs/specs/sync/ui/prototypes/static/components/signin.css without its
+ * States catalog.
+ */
+
+.signin-body { background: var(--surface-subtle); }
+
+/* The card renders in the bare shell's content column (base.html), so the
+   page's own gutters go and the card centres in the whole window; the
+   maintenance notice, when shown, keeps a gutter of its own. */
+.signin-body .page { max-width: none; padding: 0; }
+.signin-body .maintenance-notice { margin: var(--s4) var(--s4) 0; }
+
+.signin {
+  display: grid; place-items: center;
+  min-height: 100vh;
+  padding: var(--s8) var(--s4);
+}
+
+.signin-card {
+  width: min(100%, 26rem);
+  padding: var(--s8) var(--s6) var(--s6);
+  text-align: center;
+}
+.signin-card h1 { margin: 0 0 var(--s2); font-size: var(--text-xl); font-weight: 650; }
+.signin-parish { margin: var(--s3) auto var(--s1); font-weight: 600; color: var(--text-muted); font-size: var(--text-md); }
+.signin-lede { margin: 0 auto var(--s5); font-size: var(--text-md); color: var(--text-muted); }
+.signin-card .notice { margin-bottom: var(--s5); text-align: start; }
+.signin-btn { width: 100%; min-height: 2.75rem; font-size: var(--text-base); }
+.signin-help { margin: var(--s5) auto 0; font-size: var(--text-sm); color: var(--text-muted); }
+
+/*
+ * The sign-in logo box: 64 px tall, from square up to 3:1 wide; a wider
+ * logo is scaled to fit inside (object-fit: contain), a portrait one is
+ * centred. Same dark-scheme backing as the sidebar logo (shell.css).
+ */
+.signin-logo {
+  --logo-plate: light-dark(transparent, var(--text));
+  display: block;
+  width: auto; min-width: 4rem; max-width: 12rem;
+  height: 4rem;
+  margin: 0 auto;
+  padding: 3px;
+  object-fit: contain;
+  border-radius: var(--radius-lg);
+  background: var(--logo-plate);
+}
+/* No logo uploaded: the initials mark, at the sign-in size. */
+.signin-mark {
+  display: grid; place-items: center;
+  width: 4rem; height: 4rem;
+  margin: 0 auto;
+  border-radius: var(--radius-lg);
+  background: var(--accent); color: var(--accent-on);
+  font-size: var(--text-xl); font-weight: 650;
+}

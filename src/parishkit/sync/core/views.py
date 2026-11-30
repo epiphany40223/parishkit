@@ -18,7 +18,7 @@ from django.views.decorators.http import require_safe
 from parishkit.sync import inplace, maintenance
 from parishkit.sync.core.shell import PAGES, previous_page
 
-__all__ = ["PAGES", "health", "placeholder", "sign_in"]
+__all__ = ["PAGES", "health", "placeholder"]
 
 log = logging.getLogger(__name__)
 
@@ -64,13 +64,6 @@ def placeholder(name, title):
     view.__name__ = f"{name}_page"
     view.__doc__ = f"Placeholder for the {title} page."
     return view
-
-
-@login_not_required
-@require_safe
-def sign_in(request):
-    """Placeholder sign-in page; identity providers arrive with sign-in."""
-    return render(request, "sync/sign_in.html", {"title": "Sign in"})
 
 
 @never_cache

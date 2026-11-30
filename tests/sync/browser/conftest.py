@@ -23,11 +23,15 @@ asset).
 """
 
 import os
+import time
 from pathlib import Path
 
 import pytest
 from django.conf import settings as django_settings
 from django.test import Client
+
+from parishkit.sync.accounts import sessions
+from sync.conftest import BACKEND
 
 HERE = Path(__file__).parent
 # Playwright's sync API runs an asyncio loop in the test thread, and Django
@@ -138,16 +142,63 @@ class App:
         """The absolute address of ``path``."""
         return self.origin + path
 
-    def sign_in(self, context):
+    def configure_provider(self, kind="google"):
+        """Configure the identity provider, so the sign-in page has a button.
+
+        The browser never reaches the provider: the pages are what is
+        tested. The secret is a test value and is never shown or logged.
+        """
+        from parishkit.sync import secrets as secret_store
+        from parishkit.sync.accounts.models import IdentityProvider
+
+        tenant = "11111111-2222-3333-4444-555555555555" if kind == "entra" else ""
+        IdentityProvider(kind=kind, client_id="client-id", tenant_id=tenant).save()
+        secret_store.put(IdentityProvider.CLIENT_SECRET, "client-secret-value")
+
+    def expire_session(self, context):
+        """Age the browser's session so its next request finds it ended.
+
+        The cookies stay (the CSRF cookie and the page's token are still
+        valid): only the session's clocks move 13 hours back on the server,
+        as an idle or absolute expiry would find them.
+        """
+        from django.contrib.sessions.backends.db import SessionStore
+
+        name = django_settings.SESSION_COOKIE_NAME
+        key = next(c["value"] for c in context.cookies() if c["name"] == name)
+        session = SessionStore(session_key=key)
+        session[sessions.SIGNED_IN_AT] = session[sessions.ACTIVE_AT] = (
+            time.time() - 13 * 3600
+        )
+        session.save()
+
+    def sign_in(self, context, *, expired=False):
         """Give a browser context a signed-in administrator's session.
 
-        Sign-in itself is not built yet; like the unit tests' ``signed_in``
-        fixture, this logs a user in through Django's test client and copies
-        the session cookie into the browser.
+        Like the unit tests' ``signed_in`` fixture, this logs a bound
+        allowlisted administrator in through Django's test client (no
+        provider round trip) and copies the session cookie into the browser.
+        With ``expired`` the session's clocks are 13 hours old, so the next
+        request finds it ended (``accounts.sessions``).
         """
+        from parishkit.sync.accounts.models import AllowlistEntry
+
         client = Client()
-        user, _ = self.user_model.objects.get_or_create(username="admin@example.org")
-        client.force_login(user, backend="django.contrib.auth.backends.ModelBackend")
+        user, _ = self.user_model.objects.get_or_create(username="sync-test")
+        AllowlistEntry.objects.get_or_create(
+            address="admin@example.org",
+            defaults={
+                "issuer": "https://accounts.google.com",
+                "subject": "subject",
+                "user": user,
+            },
+        )
+        client.force_login(user, backend=BACKEND)
+        # As sign-in does: start the session's idle and absolute clocks.
+        session = client.session
+        at = time.time() - (13 * 3600 if expired else 0)
+        session[sessions.SIGNED_IN_AT] = session[sessions.ACTIVE_AT] = at
+        session.save()
         cookie = client.cookies[django_settings.SESSION_COOKIE_NAME]
         context.add_cookies(
             [{"name": cookie.key, "value": cookie.value, "url": self.origin}]
@@ -162,7 +213,6 @@ def app(live_server, settings, django_user_model, fixture_urls):
     # not be Secure here; production keeps them Secure behind Caddy.
     settings.SESSION_COOKIE_SECURE = False
     settings.CSRF_COOKIE_SECURE = False
-    settings.AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
     return App(live_server.url, django_user_model)
 
 

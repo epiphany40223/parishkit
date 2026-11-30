@@ -10,26 +10,41 @@ and load script, style, images and fonts only from Sync's own static files
 references as well as images.
 
 ``form-action 'self'`` also governs the redirects that follow a form
-submission (Chromium enforces it on the whole chain). Sign-in (#2441)
-POSTs to the provider login view, which redirects to the provider, so that
-PR must add the configured provider's authorization origin, and only that
-origin, to ``form-action``, with a test that nothing else is allowed.
+submission (Chromium enforces it on the whole chain). The sign-in page's
+button POSTs to Sync's own start view, which redirects to the identity
+provider, so that one page allows the configured provider's authorization
+origin as well (``accounts.outcomes`` sets ``csp_form_action`` on its
+response; ``accounts.providers.AUTHORIZATION_ORIGINS`` knows the origin):
+only that origin, never a wildcard, and only on the page that holds the
+form. Every other response keeps ``form-action 'self'``.
 """
 
-POLICY = "; ".join(
-    (
-        "default-src 'none'",
-        "script-src 'self'",
-        "style-src 'self'",
-        "img-src 'self'",
-        "font-src 'self'",
-        "connect-src 'self'",
-        "frame-ancestors 'none'",
-        "form-action 'self'",
-        "base-uri 'none'",
-        "object-src 'none'",
-    )
+DIRECTIVES = (
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self'",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "object-src 'none'",
 )
+
+
+def policy(form_action: tuple[str, ...] = ()) -> str:
+    """The policy, with ``form_action`` origins added to ``'self'``."""
+    return "; ".join(
+        " ".join(("form-action", "'self'", *form_action))
+        if directive.startswith("form-action")
+        else directive
+        for directive in DIRECTIVES
+    )
+
+
+# The one policy every response carries unless it names a form-action origin.
+POLICY = policy()
 
 
 class ContentSecurityPolicyMiddleware:
@@ -46,5 +61,6 @@ class ContentSecurityPolicyMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
-        response["Content-Security-Policy"] = POLICY
+        extra = tuple(getattr(response, "csp_form_action", ()))
+        response["Content-Security-Policy"] = policy(extra) if extra else POLICY
         return response

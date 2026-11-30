@@ -143,7 +143,7 @@ def test_refusal_returns_to_the_sending_page(flag):
 def test_pages_carry_the_refusal_for_the_script_during_maintenance(flag, signed_in):
     """UI-R-013: <body data-maintenance> holds the reason sync.js shows beside
     every change control it makes unavailable; absent when the barrier is down."""
-    assert "data-maintenance" not in signed_in.get("/runs/").content.decode()
+    assert 'data-maintenance="' not in signed_in.get("/runs/").content.decode()
     flag.write_text("Updating to <1.4.0>\n")
     page = signed_in.get("/runs/").content.decode()
     assert (

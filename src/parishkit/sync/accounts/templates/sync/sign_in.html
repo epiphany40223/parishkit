@@ -1,0 +1,43 @@
+{% extends "sync/base.html" %}
+{% load static %}
+{% comment %}
+The sign-in page (Sync UI spec, "Sign-in"; prototype signin.html): a centred
+card on the subtle surface with the mark, "ParishKit Sync" (the parish's logo
+and name arrive with #2437), the heading, one line of introduction and one
+full-width primary button. An outcome (accounts.outcomes) replaces the
+introduction with its one notice: an icon, a title and a body (UI-R-022);
+the page title names it. The page carries no sidebar and no theme: before
+sign-in there is no account to follow (UI-V-002).
+{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'sync/components/signin.css' %}">{% endblock %}
+{% block body_class %} class="signin-body"{% endblock %}
+{% block page %}
+<div class="signin">
+  <div class="panel signin-card">
+    <span class="signin-mark" aria-hidden="true">PK</span>
+    <p class="signin-parish">ParishKit Sync</p>
+    <h1>Sign in to ParishKit Sync</h1>
+    {% if notice %}
+    <div class="notice notice-{{ notice.kind }}">
+      <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ notice.icon }}"/></svg>
+      <div class="notice-body"><p class="notice-title">{{ notice.title }}</p><p>{{ notice.body }}</p></div>
+    </div>
+    {% elif provider %}
+    <p class="signin-lede">Use the {{ account_kind }} a Sync administrator added for you.</p>
+    {% endif %}
+    {% if provider %}
+    {% comment %}Signing in must stay possible while an update installs
+    (the view is maintenance-exempt), so the helper leaves this form alone.
+    sync.js gives the button its working words (data-working) once pressed.{% endcomment %}
+    <form method="post" action="{% url 'sync:sign-in-start' %}" data-signin data-maintenance-exempt>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="btn btn-primary signin-btn" type="submit" data-working="Signing in…">{{ button }}</button>
+    </form>
+    {% if not notice %}<p class="signin-help">Need access? Ask a Sync administrator to add your address.</p>{% endif %}
+    {% else %}
+    <p class="signin-lede">Sign-in is not set up yet. Finish the setup wizard first.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

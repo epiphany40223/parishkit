@@ -4,7 +4,7 @@
  * - The navigation drawer below 60rem (focus moves into it and the page
  *   behind is inert while it is open; Escape, the menu button or a click on
  *   the scrim closes it).
- * - The Appearance switch (its form arrives with sign-in).
+ * - The Appearance switch and the sign-in button's working state.
  * - The in-place helper of docs/specs/sync/ui/spec.md, "The in-place
  *   helper": controls marked data-inplace act without leaving the page
  *   (UI-R-010), controls are unavailable with a reason while an update
@@ -127,6 +127,13 @@
    * save puts the last saved choice back and says so on the group's status
    * line, unless a newer choice is already waiting to be sent. Without a
    * form action the choice lasts for this page only.
+   *
+   * The save follows the in-place helper's session rules: it carries the
+   * in-place marker, so refusals arrive as JSON; after the session ended it
+   * asks for a fresh token first and sends nothing while still signed out;
+   * a 403 "out of date" (the token went stale because someone signed in
+   * again in another tab) refreshes the token and sends once more, never
+   * twice; a 401 ends the session on the page.
    */
   function initAppearance() {
     var root = document.documentElement;
@@ -165,26 +172,61 @@
      * Saves one choice, then, once it settles, sends the choice that was
      * made meanwhile (if it differs from what is now saved) or reports.
      */
+    /** One POST of ``value`` with the form's current token. */
+    function attempt(value) {
+      var body = new FormData(form);
+      body.set("appearance", value);
+      var headers = {};
+      headers[INPLACE_HEADER] = "1";
+      // redirect: "manual" so any redirect is a failure (an opaque
+      // response, not 204) instead of a followed 200; the endpoint answers
+      // a real save with 204.
+      return fetch(form.getAttribute("action"), { method: "POST", body: body, headers: headers, credentials: "same-origin", redirect: "manual" });
+    }
+    /** Resolves to whether ``response`` is a saved choice. */
+    function saved_(response) {
+      return response.status === 204;
+    }
     function save(value) {
       saving = true;
       say(status, "Saving…", "working");
-      var body = new FormData(form);
-      body.set("appearance", value);
-      // redirect: "manual" so an ended session's redirect to sign-in is a
-      // failure (an opaque redirect, not ok) instead of a followed 200; the
-      // endpoint answers a real save with 204.
-      fetch(form.getAttribute("action"), { method: "POST", body: body, credentials: "same-origin", redirect: "manual" })
+      var first = ended
+        ? refreshCsrf().then(function (ok) { return ok ? attempt(value) : null; })
+        : attempt(value);
+      // Resolves to "saved", "ended" (the session is over: nothing was or
+      // could be saved) or "failed".
+      first
         .then(function (response) {
-          if (response.status !== 204) {
-            throw new Error(String(response.status));
+          if (!response) {
+            return "ended"; // still signed out: nothing was sent
           }
-          return true;
+          if (saved_(response)) {
+            return "saved";
+          }
+          return jsonOf(response).then(function (data) {
+            if (response.status === 401 && data && data.error === "signed_out") {
+              sessionEnded();
+              return "ended";
+            }
+            if (response.status === 403 && data && data.error === "out_of_date") {
+              return refreshCsrf().then(function (refreshed) {
+                if (!refreshed) {
+                  return ended ? "ended" : "failed";
+                }
+                return attempt(value).then(function (again) {
+                  return saved_(again) ? "saved" : "failed";
+                });
+              });
+            }
+            return "failed";
+          });
         })
         .catch(function () {
-          return false;
+          return "failed";
         })
-        .then(function (ok) {
+        .then(function (outcome) {
           saving = false;
+          var ok = outcome === "saved";
           if (ok) {
             saved = value;
           }
@@ -196,9 +238,14 @@
             say(status, "Saved.");
           } else {
             // Nothing newer was chosen, so the page goes back to the
-            // choice the account still holds.
+            // choice the account still holds, and the line says why
+            // (UI-V-003): the session ended, or something else went wrong.
             apply(saved);
-            say(status, "Couldn't save " + NAMES[value] + ", so " + NAMES[saved] + " is back. Try again.", "error");
+            if (outcome === "ended") {
+              say(status, "Not saved: your session ended. " + NAMES[saved] + " is back; sign in again in the new tab, then choose again.", "error");
+            } else {
+              say(status, "Couldn't save " + NAMES[value] + ", so " + NAMES[saved] + " is back. Try again.", "error");
+            }
           }
         });
     }
@@ -216,6 +263,67 @@
           return;
         }
         save(radio.value);
+      });
+    });
+  }
+
+  /**
+   * The sign-in button's working state (Sync UI spec, "Sign-in": signing
+   * in, with the button working; UI-R-023). The form is an ordinary POST
+   * that leaves for the provider, so there is nothing to report: once
+   * pressed, the button shows the spinner and its data-working words until
+   * the page is left, and a second press sends nothing. Coming back from the
+   * provider through the back/forward cache restores the button.
+   */
+  function initSignIn() {
+    var form = document.querySelector("form[data-signin]");
+    var button = form && form.querySelector("button[type=submit]");
+    if (!button) {
+      return;
+    }
+    var label = button.textContent;
+    form.addEventListener("submit", function (event) {
+      if (button.getAttribute("aria-busy") === "true") {
+        event.preventDefault();
+        return;
+      }
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "";
+      var spinner = document.createElement("span");
+      spinner.className = "spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      button.appendChild(spinner);
+      button.appendChild(document.createTextNode(button.getAttribute("data-working") || "Signing in…"));
+    });
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) {
+        button.removeAttribute("aria-busy");
+        button.textContent = label;
+      }
+    });
+  }
+
+  /**
+   * A native POST form marked data-fresh-csrf (Sign out) submits with a
+   * token for the session the browser has now. Signing in again in another
+   * tab rotates the CSRF secret, so the token rendered into this page would
+   * be refused and Sign out would leave the person signed in. When the form
+   * is submitted, the token is refreshed (the same shared refresh the
+   * in-place helper uses) and the form then submits natively, once; a
+   * refresh that fails (no session any more) still submits, and the server
+   * lands on the sign-in page. form.submit() fires no submit event, so this
+   * cannot loop.
+   */
+  function initFreshTokenForms() {
+    document.querySelectorAll("form[data-fresh-csrf]").forEach(function (form) {
+      form.addEventListener("submit", function (event) {
+        if (event.defaultPrevented || !document.body.getAttribute("data-csrf-url")) {
+          return;
+        }
+        event.preventDefault();
+        refreshCsrf().then(function () {
+          form.submit();
+        });
       });
     });
   }
@@ -990,8 +1098,15 @@
             return;
           }
           if (response.ok && data && "maintenance" in data) {
+            // The session is back; if it had ended, the person signed in
+            // again, which rotated the CSRF secret: every form's token
+            // (native ones included) is refreshed so no save is refused.
+            var resumed = ended;
             sessionResumed();
             setMaintenance(data.maintenance);
+            if (resumed) {
+              refreshCsrf();
+            }
           }
         });
       })
@@ -1011,6 +1126,8 @@
 
   initNavDrawer();
   initAppearance();
+  initSignIn();
+  initFreshTokenForms();
   initInplaceForms();
   initMaintenance();
 })();
