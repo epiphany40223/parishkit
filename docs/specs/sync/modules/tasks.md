@@ -1,0 +1,165 @@
+# ParishKit Sync — Module framework tasks
+
+Implementation tasks for the [modules spec](spec.md), tracked in
+[#2216](https://github.com/epiphany40223/parishkit/issues/2216) (epic
+[#2205](https://github.com/epiphany40223/parishkit/issues/2205)). The pages
+follow the [Sync UI spec](../ui/spec.md) (collection table, configuration
+form, common states) and the
+[ParishKit UI conventions](../../ui-conventions/spec.md).
+
+The work lands as four pull requests, one per phase. Each says
+`Refs #2216` except the last, which closes the issue.
+
+Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
+`[-]` skipped.
+
+## Layout
+
+New code lives in `src/parishkit/sync/modules/`, a Django app labelled
+`sync_modules`, and its tests in `tests/sync/`. Sync never imports
+`parishkit.stewardship`, and no module code lands here: a fake module under
+`tests/sync/fake_module/` exercises every field kind with made-up data.
+
+| Path | Holds |
+|---|---|
+| `modules/manifest.py` | `Manifest` and `Job`, checked when a module registers |
+| `modules/registry.py` | The installed modules (`get(name)`, `all()`), from the `SYNC_MODULES` setting |
+| `modules/schema.py` | Reading a config model into a field tree, plain-language errors, and diffs |
+| `modules/models.py` | `ModuleState`, `ConfigRevision` and `StateEntry` |
+| `modules/storage.py` | Current config, save, record and bulk changes, revert, Undo, and the state store |
+| `modules/upgrades.py` | Startup config upgrades and their failure handling |
+| `modules/views.py`, `templates/sync/modules/`, `static/sync/components/` | The generated pages (from phase 2) |
+
+## Decisions this plan makes
+
+Each is added to the spec in the pull request that implements it.
+
+- **Revisions are per module.** One JSON document per module, as the spec
+  says, so a bulk action across many rules is one revision.
+  - Revision numbers count up per module.
+  - The module's History tab lists every revision. A record's History tab
+    lists the revisions that changed that record, with module-wide
+    numbers, so the numbers there have gaps.
+  - Reverting from a record's page restores only that record. Reverting
+    from the module's History restores the whole document.
+- **Records have identities.** Every record in a collection (a list of
+  records, such as rules) has a framework-assigned `id` that never
+  changes, so a record can be found across revisions, edits and
+  reordering. A record model may add an `enabled` field, which the
+  collection table's Turn on and Turn off act on.
+- **Stale checks are per record.** A record's Save, Revert and Delete are
+  refused as out of date only when that record changed since the page
+  loaded, so two administrators can edit different rules at once. The
+  refusal names who saved last and when (UI-R-004).
+- **Modules register through a setting.** The `SYNC_MODULES` setting lists
+  the dotted paths of manifests: built-in modules in `settings/base.py`, and
+  the fake module in `settings/test.py`.
+- **Startup upgrades run in `parishkit-sync serve`**, before gunicorn
+  starts.
+  - With the maintenance barrier up (an update in progress), a failure
+    fails `/health` (HTTP 503) and names the module, so the updater rolls
+    back.
+  - Without it, the module is disabled, and the failure is audited and
+    sent through `notify.send`.
+- **Per-job schedules and per-job enabling belong to
+  [#2214](https://github.com/epiphany40223/parishkit/issues/2214).** It owns
+  the scheduler and the module's Schedule tab. This issue stores whether the
+  module as a whole is enabled.
+
+## Tasks
+
+- [ ] **1** Manifest, registry, storage, revisions and upgrades: the back end (`pr/sync-modules-core`, Refs #2216)
+  - [ ] **1.1** `modules/manifest.py`: a frozen `Manifest` holding:
+    - `name` (a slug), `title`, `version` and `description`;
+    - `config_model` (a Pydantic model);
+    - `config_version` (at least 1) and `upgrades`, one function per older version, each taking a document and returning the next version's;
+    - `jobs`, each a `Job(name, title, schedule, timeout, stall_timeout)`;
+    - `consumes` and `produces` (dataset names, stored for #2214).
+
+    Registration refuses, with a message naming the module: a missing or extra upgrade step; duplicate job names; a config model whose defaults don't validate; a collection whose record model has no `id`.
+    _Spec: spec.md#manifest_
+  - [ ] **1.2** `modules/registry.py`: loads `SYNC_MODULES` once. `get(name)` raises `UnknownModule`. A Django system check reports a bad manifest at startup.
+    _Spec: spec.md#manifest_
+  - [ ] **1.3** `modules/schema.py`: reads a config model into a field tree that the renderer and diffs share, with these kinds:
+    - text, integer and decimal;
+    - On/Off (bool) and a choice (`Literal` or `Enum`);
+    - a list of scalars;
+    - a nested model (a group);
+    - a collection (a list of records with `id`);
+    - a discriminated union (`Field(discriminator="type")`);
+    - a reference (a typed hook; see 4.1).
+
+    Each field has a title, help text and a widget hint (`json_schema_extra={"widget": …}`). An unsupported annotation fails registration, naming the field: a gap in the renderer is fixed there, never worked around. Pydantic's errors become plain-language messages keyed by field path ("Enter a whole number", "Choose one of …"), never Pydantic's own wording.
+    _Spec: spec.md#config-schema_
+  - [ ] **1.4** `modules/models.py`, in its own migration:
+    - `ModuleState` (module, enabled, upgrade failure);
+    - `ConfigRevision` (module, number, who, when, `config_version`, the full document, the kind (save, revert, bulk, Undo or upgrade) and a one-line summary), with (module, number) unique;
+    - `StateEntry` (module, key, JSON value), the key-value state store.
+
+    A module without a revision starts from its model's defaults, saved as revision 1 by the system on first read.
+    _Spec: spec.md#storage_
+  - [ ] **1.5** `modules/storage.py`, with every write in one transaction:
+    - `current(name)`, returning the revision and the typed config;
+    - `save(name, document, *, actor, base)` for the module-level fields;
+    - for records: `save_record` and `add_record` (a new `id`; a duplicate copies a record under a new `id`), `delete_records`, and `set_enabled(ids, on)`, each bulk change being one revision;
+    - `undo(revision)`, which restores the records a bulk change touched, as a new revision;
+    - `revert(name, number, *, actor, record=None)`;
+    - `diff(a, b)`, giving the changed fields by titled path with the old and new values;
+    - `state.get` and `state.set`.
+
+    Every write validates against the current schema and is refused, naming the reason:
+    - as out of date when its base is stale (who saved last, and when);
+    - during the maintenance barrier;
+    - when a revision can't be upgraded or validated.
+
+    Saves, reverts and Undo are audited (`audit.record`, with no document contents), and enabling or disabling the module is audited too.
+    _Spec: spec.md#saving-preview-and-revisions_
+  - [ ] **1.6** `modules/upgrades.py`: `upgrade_all()` runs each module's upgrades in memory from its stored `config_version`, validates the result, and saves it as one system revision, or saves nothing. Failures follow the startup-upgrade decision above. `serve` calls it, and `/health` reports `config_upgrades: ok | failed` (HTTP 503 while one failed during maintenance).
+    _Spec: spec.md#config-upgrades, ../deployment/spec.md#updater_
+  - [ ] **1.7** The fake module (`tests/sync/fake_module/`): `config_version` 3, with upgrades from 1 and 2, and every field kind from 1.3, including a collection of records with `enabled` and a union. Tests cover registration refusals, every storage path, the stale and maintenance refusals, upgrades (success, failure inside and outside an update, never a partial upgrade), revert from an old `config_version`, an unrevertable revision, diffs, and audit records without document contents.
+    _Spec: spec.md_
+  - [ ] **1.8** Spec: add the decisions above to [spec.md](spec.md) (revisions, record identities, stale checks, registration, startup upgrades) and to the [Sync UI spec's back-end behaviour](../ui/spec.md#back-end-behaviour-the-designs-assume) list.
+    _Spec: spec.md_
+
+- [ ] **2** Generated pages: forms, History and collection tables (`pr/sync-modules-pages`, Refs #2216)
+  - [ ] **2.1** The Modules list and each module's page: every registered module with its enabled state, and an On/Off switch that saves in place (UI-R-010), refused during maintenance with its reason (UI-R-013). The sidebar's Modules section lists the registered modules.
+    _Spec: ../core/spec.md#pages, ../ui/spec.md#syncs-layer_
+  - [ ] **2.2** The configuration form (`config-form.html`): scalars, On/Off, choices, lists of scalars and nested groups, rendered from the field tree with titles and help. Save is unavailable with "No changes to save" until something changes. It saves in place, as #2445's Settings sections do:
+    - 200 with the region and the status words;
+    - 400 with field marks, an error summary and the submitted values (UI-R-015), with errors that clear on edit;
+    - 409 out of date, naming who saved last and when;
+    - 503 during maintenance.
+
+    The leave guard uses a dialog for links inside Sync and the browser's own prompt otherwise. Preview this change is a typed hook (4.3).
+    _Spec: ../ui/spec.md#configuration-form_
+  - [ ] **2.3** The History tab, for the module and for a record: the revision table (25, 50, 100 or All rows), Compare showing the changed fields only, and Revert in a dialog that stays open while its request is out, explains a refusal on its status line, and warns before discarding unsaved edits.
+    _Spec: ../ui/spec.md#configuration-form_
+  - [ ] **2.4** The collection table (`table.html`, UI-R-030 to UI-R-032):
+    - search;
+    - the Show filter (All, Off), kept in the address (`?status=off`);
+    - sortable headings and paging (25, 50, 100 or All);
+    - selection of the current page only, with 24 px targets, where a row that leaves the view is unticked;
+    - the bulk bar (Turn on, Turn off, Delete) under one write lock, each one revision with Undo, its reserved line holding the reason or the result;
+    - row Edit, Duplicate (a new record page copied from the row, with the fields its module marks as unique left empty) and Delete (in a confirm dialog);
+    - Add.
+
+    The Broken filter and notice wait for references (4.1).
+    _Spec: ../ui/spec.md#collection-table_
+  - [ ] **2.5** Browser and axe tests (`tests/sync/browser/test_modules_browser.py`) for every state of 2.1 to 2.4 against the fake module, including two sessions editing one record (out of date) and different records (both saved).
+    _Spec: ../ui/spec.md#common-states_
+
+- [ ] **3** Discriminated unions: variant pickers (`pr/sync-modules-unions`, Refs #2216)
+  - [ ] **3.1** A union field renders a Type select that shows only the chosen variant's fields (UI-R-014: hidden fields are not sent or validated). Changing the type keeps another variant's typed values until Save, and the summary says which fields the save drops. Lists of union records (sources) support add and remove, with numbered titles.
+    _Spec: spec.md#config-schema, ../ui/spec.md#configuration-form_
+  - [ ] **3.2** Diffs and History name the variant ("Source 1 (Ministry)"), and a revert across a variant change validates as a whole. Browser and axe tests.
+    _Spec: spec.md#saving-preview-and-revisions_
+
+- [ ] **4** Typed hooks for later issues (`pr/sync-modules-hooks`, Closes #2216)
+  - [ ] **4.1** References ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)): a `Reference` annotation (kind and multiplicity) that stores durable IDs only. Until #2217 adds the live pickers and current names, the widget shows the stored IDs, and its Change button is unavailable with the reason. Saving with a missing reference is allowed (the UI spec's back-end list). The Broken filter and notice take a `broken(record)` hook that returns nothing until #2217 supplies it.
+    _Spec: spec.md#references_
+  - [ ] **4.2** Credential slots ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)): `Manifest.credentials` maps slot names to `parishkit.sync.secrets.slots.Slot`. The module page's Credentials section shows `slots.status()` and links to `slots.binding_url()`. Config never holds a secret or a binding.
+    _Spec: ../credential-store/spec.md#slots-and-binding_
+  - [ ] **4.3** Jobs, datasets and Preview ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)): the registry checks that every consumed dataset has a producer. Preview this change and Run now stay unavailable with their reason until #2214, and the Schedule tab says the same. A typed `preview_document(name, document)` seam is what #2214 implements.
+    _Spec: ../jobs/spec.md#preview-runs_
+  - [ ] **4.4** Close out: every hook has a test pinning its placeholder, so the issue that owns it replaces one call site.
+    _Spec: spec.md_
