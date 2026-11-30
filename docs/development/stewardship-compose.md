@@ -42,6 +42,15 @@ The root policy also applies to future builds from this checkout unless they
 explicitly override it. Keep credentials out of allowlisted source/build inputs;
 filename exclusions cannot recognize secrets embedded in those files.
 
+The policy's last rule, `src/parishkit/sync/**`, keeps ParishKit Sync, a
+separate product with its own image, out of the Stewardship image
+([#2208](https://github.com/epiphany40223/parishkit/issues/2208)). It needs
+the `/**`: a bare directory rule does not exclude files an earlier `!` rule
+re-included. The development overlay bind-mounts the whole checkout `src/`
+over `/app/src`, so pk-local containers still see `sync/`; the built image
+does not, which `test_built_image_ships_stewardship_source_without_sync`
+checks by running the image with no mounts.
+
 Choose a new runtime directory outside the checkout whose parent already exists.
 On Linux/macOS:
 

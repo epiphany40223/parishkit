@@ -615,6 +615,11 @@ def test_root_and_stewardship_build_exclusions_stay_synchronized():
         line for line in fallback.splitlines() if line and not line.startswith("#")
     ]
     assert rules[0] == "**"
+    # The one exclusion after the re-includes keeps Sync, a separate product
+    # with its own image, out of Stewardship's (#2208). It must stay last, or
+    # a later re-include could readmit Sync files.
+    assert rules[-1] == "src/parishkit/sync/**"
+    rules = rules[:-1]
     assert all(line.startswith("!") for line in rules[1:])
     # Re-including a directory implicitly admits unlisted descendants, too.
     assert not any(line.endswith("/") for line in rules)
