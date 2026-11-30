@@ -23,6 +23,7 @@ from parishkit.sync.accounts import signin
 from parishkit.sync.accounts.backends import AllowlistBackend
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
 from parishkit.sync.audit.models import AuditRecord
+from parishkit.sync.core.models import CoreSettings
 
 from .conftest import DISCOVERY
 from .oidc import (
@@ -44,6 +45,7 @@ def configure(kind="google"):
         kind=kind, client_id=CLIENT_ID, tenant_id=TENANT if kind == "entra" else ""
     ).save()
     secret_store.put(IdentityProvider.CLIENT_SECRET, "client-secret-value")
+    CoreSettings.load().finish_setup()
 
 
 def allow(address="admin@example.org", **fields):
@@ -111,7 +113,11 @@ def test_start_is_post_only(client, network):
 
 
 def test_start_without_a_provider(client):
-    """Before setup there is nothing to sign in with."""
+    """With no provider configured there is nothing to sign in with.
+
+    (Before setup has finished every page says so instead; see
+    ``test_setup.py``.)
+    """
     assert client.post("/sign-in/start/").status_code == 403
     page = client.get("/sign-in/").content.decode()
     assert "not set up yet" in page
@@ -515,7 +521,7 @@ def test_a_fault_after_the_token_was_verified_is_not_a_provider_failure(
     configure()
     allow()
 
-    def broken(identity):
+    def broken(identity, provider):
         raise ValueError("a fault in Sync")
 
     monkeypatch.setattr(signin, "admit", broken)
@@ -872,3 +878,68 @@ def test_a_failed_code_exchange_is_an_unaudited_refusal(
     assert f"sign-in did not finish: {logged}" in caplog.text
     assert_logged_not_audited(caplog, "provider_error")
     assert client.get("/runs/").status_code == 302
+
+
+def test_provider_changed_during_sign_in_does_not_bind(
+    client, network, idp, monkeypatch
+):
+    """A token verified against the old configuration cannot bind afterwards."""
+    configure()
+    allow()
+    real = signin.identity_from_claims
+
+    def change_provider(*args, **kwargs):
+        IdentityProvider.configure("google", "another-client")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(signin, "identity_from_claims", change_provider)
+    response = finish(client, network, idp, google_claims())
+    assert response.status_code == 403
+    assert not AllowlistEntry.objects.get().bound
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"client_id": "another-client"},
+        {"kind": "entra", "client_id": CLIENT_ID, "tenant_id": TENANT},
+    ],
+    ids=["client-id", "provider"],
+)
+def test_provider_changed_during_the_code_exchange_is_refused(
+    caplog, client, network, idp, monkeypatch, change
+):
+    """Host recovery changing the provider while the code is exchanged: the
+    token belongs to the old app, so "Sign-in didn't finish" (logged, not
+    audited, no token recorded) and nothing binds, even though the new
+    configuration is read after the exchange."""
+    configure()
+    allow()
+    real = signin.SyncOIDCAdapter.get_access_token_data
+
+    def exchange_then_change(self, *args, **kwargs):
+        answer = real(self, *args, **kwargs)
+        IdentityProvider.configure(
+            change.get("kind", "google"),
+            change["client_id"],
+            change.get("tenant_id", ""),
+        )
+        return answer
+
+    monkeypatch.setattr(
+        signin.SyncOIDCAdapter, "get_access_token_data", exchange_then_change
+    )
+    response = finish(client, network, idp, google_claims())
+    assert response.status_code == 403
+    assert "didn't finish" in html.unescape(response.content.decode())
+    assert not AllowlistEntry.objects.get().bound
+    assert_logged_not_audited(caplog, "provider_error")
+    assert "id_token" not in caplog.text
+
+
+def test_the_app_carries_the_configuration_it_was_built_from():
+    """exchanged_with() returns exactly the kind, client ID and tenant the
+    app was built with, never the current row."""
+    row = IdentityProvider(kind="entra", client_id=CLIENT_ID, tenant_id=TENANT)
+    used = signin.exchanged_with(signin.build_app(row, "secret"))
+    assert (used.kind, used.client_id, used.tenant_id) == ("entra", CLIENT_ID, TENANT)

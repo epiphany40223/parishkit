@@ -239,13 +239,39 @@ no sidebar. Its five steps are:
 The step list is shown beside the form at 64rem and wider, and collapsed
 below that. Leaving with unsaved changes asks first.
 
-Step completion lives in the session that claimed the one-time setup
-link. A new link (`parishkit-sync recover setup-token`) starts the step
+The wizard opens with a **one-time setup code** that the installer prints
+on the server. The person types it into the setup page; it is never part
+of an address. Step completion lives in the session that entered the
+code. A new code (`parishkit-sync recover setup-token`) starts the step
 bar again, but every saved value is kept and pre-filled, so nothing is
-retyped. Until setup finishes, every page except the wizard and the
-health check shows "Setup isn't finished"; a passive read gets HTTP 409
-with `{"error": "setup_unfinished"}`
-([#2212](https://github.com/epiphany40223/parishkit/issues/2212)).
+retyped. A code that no longer works (entered in another browser already,
+replaced by a newer one, or ended when setup finished) gets a page that
+says so and what to do next: carry on in that browser, enter the newest
+code, or sign in, with the recovery command for a new code. Until setup
+finishes, every page except the wizard and the health check shows "Setup
+isn't finished"; a passive read gets HTTP 409 with
+`{"error": "setup_unfinished"}`
+([#2212](https://github.com/epiphany40223/parishkit/issues/2212)). Setup
+pages have no signed-in session, so they re-check an update through their
+own passive read, `/setup/state`, which never reads, renews, ends or
+creates a session; the update notice lifts in place
+([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). A refused
+step shows what was submitted, never a secret
+([UI-R-015](../../ui-conventions/spec.md#controls-and-saving)), and the
+first administrator step sets one address: a changed address replaces the
+one the wizard added before. A step saved in another tab after this one
+opened is refused as out of date, with the person's entries kept
+([UI-R-004](../../ui-conventions/spec.md#pages-and-navigation)). The setup
+code form sends the code once, however often it is pressed, since the code
+is single-use.
+
+Until the credential store
+([#2213](https://github.com/epiphany40223/parishkit/issues/2213)) creates a
+master key, step 3 says there is no key to save yet and lets setup go on.
+Until the ParishSoft module
+([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) brings the
+API key and Check connection, step 4 has the time zone only and says the
+ParishSoft connection is not available in this version.
 
 ### Collection table
 
@@ -377,8 +403,8 @@ its module's schema. The example's fields are illustrative; the
 - a failed load, a failed action and a failed background refresh;
 - unavailable with a reason, including while an update installs;
 - success;
-- whole-page states (not found, no access, a used setup link, out of date,
-  JavaScript needed);
+- whole-page states (not found, no access, a setup code that no longer
+  works, out of date, JavaScript needed);
 - a save refused because someone else saved first;
 - a session that ended.
 

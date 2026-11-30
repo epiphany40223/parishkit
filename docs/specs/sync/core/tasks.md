@@ -23,9 +23,10 @@ never imports `parishkit.stewardship`.
 | `src/parishkit/sync/maintenance.py` | Maintenance barrier state and middleware |
 | `src/parishkit/sync/cli.py` | The `parishkit-sync` console entry point |
 | `src/parishkit/sync/gunicorn_conf.py` | Single-worker gunicorn configuration |
-| `src/parishkit/sync/core/` | Django app: health, page shell, Settings, setup |
-| `src/parishkit/sync/accounts/` | Django app: allowlist, sign-in, recovery |
+| `src/parishkit/sync/core/` | Django app: health, page shell, core settings (`CoreSettings`) |
+| `src/parishkit/sync/accounts/` | Django app: allowlist, identity provider, sign-in, sessions |
 | `src/parishkit/sync/audit/` | Django app: the audit seam's minimal table |
+| `src/parishkit/sync/setup/` | Django app: setup token, wizard, and the `setup` and `recover` host commands |
 
 ## Runtime configuration
 
@@ -107,16 +108,16 @@ the later issue replaces the implementation without touching callers.
   - [x] **2.8** Sign-in page per the [UI spec](../ui/spec.md#sign-in): the centred card (`static/sync/components/signin.css`), one notice per outcome with the page title naming it (`accounts/outcomes.py`; signed out and session ended arrive through a one-shot session flag), the button's "Signing in…" working state, and browser and axe tests for every state.
     _Spec: ../ui/spec.md#sign-in_
 
-- [ ] **3** First-run setup, recovery and Settings (`pr/sync-core-setup`, Closes #2212)
-  - [ ] **3.1** Setup token: generated with `secrets`, stored as a SHA-256 hash, compared in constant time, single use, invalidated when setup finishes. Wizard access requires it.
+- [ ] **3** First-run setup, recovery and Settings (`pr/sync-core-setup`, Refs #2212; then `pr/sync-core-settings`, Closes #2212)
+  - [x] **3.1** Setup token (`setup/tokens.py`): 256 bits from `secrets`, stored only as its SHA-256, compared with `hmac.compare_digest` even when no token is outstanding. Single use: the first browser to enter it claims it (a fresh random claim in its rotated session, stored hashed), and only that session reaches the wizard. A new token replaces the old one and its claim; finishing deletes it, but only while it still holds this session's claim. Wrong tokens are logged, not audited. The installer runs `parishkit-sync setup` (before setup only), which prints the address and the token; the token is never in the URL.
     _Spec: spec.md#first-run-setup_
-  - [ ] **3.2** Wizard back end and minimal views (stepper Next/Back, plain-language help): identity provider and OAuth client, first administrator, key escrow (through the escrow seam), timezone and core settings.
+  - [x] **3.2** Wizard (`setup/views.py`, templates `setup/templates/sync/setup_*.html`, `components/wizard.css` and `wizard.js`) per the [UI spec's wizard](../ui/spec.md#first-run-setup-wizard) and UI-R-040: the step bar and step list, "Continue to …" with the next step's name (or "Save and continue" once changed), Back and Leave setup that ask before discarding changes, field marks and an error summary (UI-R-015). Steps: sign-in provider (redirect address to copy, secret shown only as set or not set; an empty field keeps it only while the provider, tenant and client ID are unchanged), first administrator, save the master key (its file, ID, fingerprint and host command, never the key; the tickbox gates Continue; with no keys it explains and continues), time zone (a select; ParishSoft waits for #2219), then review and finish. The person types the "setup code"; a code that no longer works gets its own page. Each step saves on its primary and opens only after the earlier ones; saves are refused during maintenance. Sign-in stays closed until setup finishes: until then `setup/middleware.py` answers every page except the wizard and health with "setup isn't finished" (200, linking to the wizard; a passive refresh gets 409 JSON `{"error": "setup_unfinished"}`). Changing the provider kind, tenant or client ID resets every binding (Entra's `sub` differs per application); a new secret alone does not.
     _Spec: spec.md#first-run-setup, ../../ui-conventions/spec.md#wizards_
-  - [ ] **3.3** `parishkit-sync recover`: reset an entry's subject binding, add an entry, or issue a new setup token that reopens the identity-provider step. Every use is audited and notified.
+  - [x] **3.3** `parishkit-sync recover reset-binding ADDRESS | add ADDRESS | setup-token`. After setup, the token opens only the identity-provider step and Finish; before setup, the whole wizard. Every use, refused ones included, is audited and notified; the token is printed only, never audited or notified.
     _Spec: spec.md#host-side-recovery_
-  - [ ] **3.4** The core `Settings` model (single row) and a minimal Settings page; saves refused in maintenance mode and audited.
+  - [ ] **3.4** The core Settings page (`pr/sync-core-settings`): identity provider, allowlist (add, remove, reset binding; the last entry cannot be removed) and timezone; saves refused in maintenance mode and audited. `CoreSettings` (one row: timezone and when setup finished) exists from 3.2; the issues that own the other core settings add their fields in their own migrations.
     _Spec: spec.md#settings_
-  - [ ] **3.5** Runtime handoff: add the 512 MB footprint re-measurement to the PR's human checklist.
+  - [ ] **3.5** Runtime handoff: the 512 MB footprint re-measurement is in `pr/sync-core-setup`'s human checklist.
     _Spec: ../spec.md#footprint_
 
 ## Sign-in decision branches

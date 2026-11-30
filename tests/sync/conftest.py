@@ -36,6 +36,30 @@ def pytest_ignore_collect(collection_path, config):
 BACKEND = "parishkit.sync.accounts.backends.AllowlistBackend"
 
 
+def pytest_configure(config):
+    """Register the marker for tests that start before setup has finished."""
+    config.addinivalue_line(
+        "markers", "setup_unfinished: start before first-run setup has finished"
+    )
+
+
+@pytest.fixture(autouse=True)
+def _setup_finished(request):
+    """Database tests run on a finished setup unless marked otherwise.
+
+    Before setup every page says so (see ``setup.middleware``); most tests
+    are about the portal after setup.
+    """
+    if request.node.get_closest_marker("django_db") is None:
+        return
+    if request.node.get_closest_marker("setup_unfinished"):
+        return
+    request.getfixturevalue("db")
+    from parishkit.sync.core.models import CoreSettings
+
+    CoreSettings.load().finish_setup()
+
+
 @pytest.fixture
 def signed_in(client, django_user_model):
     """Return a test client signed in as a bound allowlisted administrator."""

@@ -12,11 +12,17 @@ defines the header): they are served as usual but never renew the session.
 Once a session has expired here, it continues as signed out, and
 ``inplace.LoginRequiredMiddleware`` answers the page's script with 401 JSON
 rather than a redirect to the HTML sign-in page.
+
+A view marked ``session_exempt`` (the setup pages' passive state read) is
+left out entirely: nothing evaluates the session for it, so it never
+renews, ends or creates one, whoever asks. It must also be
+``login_not_required`` and answer the same to everyone.
 """
 
 from datetime import timedelta
 
 from django.contrib.auth import logout
+from django.urls import Resolver404, resolve
 from django.utils import timezone
 
 from parishkit.sync import inplace
@@ -44,6 +50,27 @@ def passive(request) -> bool:
     is always the administrator's own action, whatever header it carries.
     """
     return inplace.is_passive(request)
+
+
+def session_exempt(view):
+    """Mark a view that never touches the session (see the module doc)."""
+    view.session_exempt = True
+    return view
+
+
+def exempt(request) -> bool:
+    """Say whether ``request`` is for a ``session_exempt`` view.
+
+    Resolved here, before anything evaluates ``request.user`` (which loads
+    the session): this middleware runs ahead of view resolution, and must
+    neither renew nor end the session of such a request. An address that
+    resolves to no view is not exempt.
+    """
+    try:
+        match = resolve(request.path_info, getattr(request, "urlconf", None))
+    except Resolver404:
+        return False
+    return getattr(match.func, "session_exempt", False)
 
 
 def begin(request) -> None:
@@ -79,6 +106,8 @@ class SessionPolicyMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        if exempt(request):
+            return self.get_response(request)
         if request.user.is_authenticated:
             at = now()
             if expired(request.session, at):

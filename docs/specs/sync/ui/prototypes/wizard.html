@@ -186,7 +186,7 @@
 
           <!-- Step 5: review everything, then finish. -->
           <section data-panel="5" hidden>
-            <p class="wizard-intro">Check these settings, then finish. Finishing ends the setup link; later changes happen in Settings.</p>
+            <p class="wizard-intro">Check these settings, then finish. Finishing ends the setup code; later changes happen in Settings.</p>
             <dl class="wizard-review">
               <div class="wizard-review-group">
                 <dt>Sign-in provider</dt>
@@ -233,7 +233,7 @@
     <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>
     <h1 id="done-title" tabindex="-1">Setup is finished</h1>
     <!-- data-provider-name: the script writes the saved provider's name ("Google" or "Microsoft"). -->
-    <p>Sign in with <span data-provider-name>Google</span> to continue. The setup link no longer works; change these settings later in Settings.</p>
+    <p>Sign in with <span data-provider-name>Google</span> to continue. The setup code no longer works; change these settings later in Settings.</p>
     <a class="btn btn-primary" href="#">Sign in with <span data-provider-name>Google</span></a>
   </section>
 
@@ -375,7 +375,7 @@
     <p class="proto-label">Leave setup with unsaved changes</p>
     <div class="dialog wizard-dialog-demo" role="presentation">
       <div class="dialog-header"><h3>Discard your changes and leave setup?</h3></div>
-      <div class="dialog-body"><p>Steps you already saved are kept. Open the setup link again to carry on.</p></div>
+      <div class="dialog-body"><p>Steps you already saved are kept. Return to setup in this browser to carry on.</p></div>
       <div class="dialog-footer"><button class="btn" type="button">Stay</button><button class="btn btn-danger" type="button">Discard and leave</button></div>
     </div>
 
@@ -396,7 +396,7 @@
       <div class="wizard-done">
         <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>
         <h3>Setup is finished</h3>
-        <p>Sign in with Google to continue. The setup link no longer works; change these settings later in Settings.</p>
+        <p>Sign in with Google to continue. The setup code no longer works; change these settings later in Settings.</p>
         <a class="btn btn-primary" href="#">Sign in with Google</a>
       </div>
     </div>
@@ -406,16 +406,16 @@
       <div class="wizard-done is-ended">
         <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-pause"/></svg>
         <h3>Setup isn't finished yet</h3>
-        <p>Your saved steps are kept. Open the setup link again to carry on from Save the master key. Nobody can sign in until setup is finished.</p>
+        <p>Your saved steps are kept. Return to setup in this browser to carry on from Save the master key. Nobody can sign in until setup is finished.</p>
       </div>
     </div>
 
-    <p class="proto-label">Setup link no longer valid</p>
+    <p class="proto-label">Setup code no longer works</p>
     <div class="panel">
       <div class="wizard-done is-ended">
         <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-lock"/></svg>
-        <h3>This setup link doesn't work any more</h3>
-        <p>Setup has already been finished, so its link was ended. Sign in to change settings. If nobody can sign in, issue a new setup link on the server with <code>parishkit-sync recover setup-token</code>.</p>
+        <h3>This setup code no longer works</h3>
+        <p>Setup was finished, which ended its code. Sign in to change settings. If nobody can sign in, someone with access to the server can run <code>parishkit-sync recover setup-token</code> for a new code.</p>
         <a class="btn btn-primary" href="#">Sign in with Google</a>
       </div>
     </div>

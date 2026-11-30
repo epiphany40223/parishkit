@@ -71,14 +71,21 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
 
 ## First-run setup
 
-1. The installer generates a **one-time setup token** and prints the setup
-   URL (see [deployment](../deployment/spec.md#installer)).
-2. The setup wizard, reached only with that token, walks the administrator
+1. The installer generates a **one-time setup code** (a token) and prints
+   it with the setup address (see
+   [deployment](../deployment/spec.md#installer)). The code is typed into
+   the setup page, never put in the address.
+2. The setup wizard, reached only with that code, walks the administrator
    through: choosing the identity provider and entering its OAuth client;
    naming the first administrator; escrowing the credential master key (see
    [credentials](../credential-store/spec.md#master-key)); and the timezone and
    core settings.
-3. Finishing setup invalidates the token. Later changes happen in Settings.
+3. Finishing setup invalidates the code. Later changes happen in Settings.
+
+Until setup has finished, every page except the wizard and the health check
+says that setup isn't finished and links to the wizard. The wizard shows
+each step as done, current or still to do; a step opens once every step
+before it is done.
 
 ### Host-side recovery
 
@@ -87,11 +94,16 @@ OAuth client broke, or the allowlist is wrong), recovery happens on the
 host, which is already trusted with the master key. A management command
 run inside the container (for example `parishkit-sync recover`) can reset
 an allowlist entry's subject binding, add an allowlist entry, or issue a new
-one-time setup token that reopens the identity-provider step. Every use is
+one-time setup code that reopens the identity-provider step. Every use is
 audited and notified.
 
-The wizard uses stepper Next/Back navigation and plain-language help, per the
-UX conventions.
+The wizard follows [UI-R-040](../../ui-conventions/spec.md#wizards): a step
+bar, Back, and a primary that reads "Continue to …" (the next step's name),
+or "Save and continue" once the step has changes. Its steps and help are
+the [Sync UI spec's wizard](../ui/spec.md#first-run-setup-wizard).
+
+Setup saves are configuration, so the maintenance barrier refuses them like
+any other change; they are not among its exemptions.
 
 ## Settings
 

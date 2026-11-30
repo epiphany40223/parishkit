@@ -599,7 +599,7 @@
       if (isDirty()) {
         event.preventDefault();
         openDialog(target, "Discard your changes and leave setup?",
-          "Steps you already saved are kept. Open the setup link again to carry on.",
+          "Steps you already saved are kept. Return to setup in this browser to carry on.",
           "Discard and leave", function () {
             restore(current);
             renderPrimary();

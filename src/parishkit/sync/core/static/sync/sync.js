@@ -1124,6 +1124,12 @@
       });
   }
 
+  // What a page's own script (components/wizard.js) shares with this one:
+  // a reason it adds or removes (UI-R-013) and the words it writes on a
+  // status line show exactly as this file's own. Scripts load deferred in
+  // document order, so a page script that follows sync.js finds it.
+  window.ParishKitSync = { addReason: addReason, removeReason: removeReason, say: say };
+
   initNavDrawer();
   initAppearance();
   initSignIn();

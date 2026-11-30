@@ -36,6 +36,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from parishkit.sync import audit, notify
 from parishkit.sync import secrets as secret_store
+from parishkit.sync.core.models import CoreSettings
 
 from . import outcomes, sessions
 from .identity import Identity, Refused, identity_from_claims, verify_id_token
@@ -48,7 +49,13 @@ HOME = "/"
 
 
 def configured_provider() -> tuple[IdentityProvider, str] | None:
-    """Return the configured provider and its client secret, if both exist."""
+    """Return the configured provider and its client secret, if both exist.
+
+    Sign-in stays closed until first-run setup has finished, even though
+    the wizard saves the provider at its first step.
+    """
+    if not CoreSettings.setup_finished():
+        return None
     provider = IdentityProvider.current()
     secret = secret_store.get(IdentityProvider.CLIENT_SECRET) if provider else None
     return (provider, secret) if provider and secret else None
@@ -70,7 +77,26 @@ def build_app(provider: IdentityProvider, secret: str) -> SocialApp:
             "oauth_pkce_enabled": True,
             # Both providers accept it; naming it saves a discovery read.
             "token_auth_method": "client_secret_post",
+            # Not allauth's: the tenant this app was built for, so the
+            # callback knows the whole configuration its code exchange and
+            # token check used (``exchanged_with``).
+            "sync_tenant_id": provider.tenant_id,
         },
+    )
+
+
+def exchanged_with(app: SocialApp) -> IdentityProvider:
+    """The configuration ``app`` was built from: kind, client ID, tenant.
+
+    allauth builds the app (``list_apps``) when the callback starts and
+    exchanges the code with it, so this, not the provider row read later,
+    is what the ID token is verified and admitted against. An unsaved row,
+    never written.
+    """
+    return IdentityProvider(
+        kind=app.provider_id,
+        client_id=app.client_id,
+        tenant_id=(app.settings or {}).get("sync_tenant_id", ""),
     )
 
 
@@ -207,10 +233,13 @@ class SyncOIDCAdapter(OpenIDConnectOAuth2Adapter):
         Sync's own code (the preset, the allowlist, the session) propagates
         as a 500 with its traceback.
         """
-        provider = IdentityProvider.current()
+        # The configuration the code was exchanged with, which the token is
+        # verified against and which admit() compares with the current one
+        # inside its transaction: host recovery changing the provider at any
+        # point after the exchange began refuses the sign-in ("Sign-in
+        # didn't finish"), so the old app's token never binds.
+        provider = exchanged_with(app)
         state = getattr(request, "sync_oauth_state", None) or {}
-        if provider is None or provider.kind != app.provider_id:
-            raise ImmediateHttpResponse(refuse(request, Refused("provider_error")))
         rules = preset(provider.kind, provider.tenant_id)
         try:
             keys = fetch_keys(self.openid_config["jwks_uri"])
@@ -221,7 +250,9 @@ class SyncOIDCAdapter(OpenIDConnectOAuth2Adapter):
             ) from None
         try:
             claims = verify_id_token(
-                kwargs["response"].get("id_token"), keys=keys, client_id=app.client_id
+                kwargs["response"].get("id_token"),
+                keys=keys,
+                client_id=provider.client_id,
             )
             identity = identity_from_claims(
                 rules,
@@ -229,7 +260,7 @@ class SyncOIDCAdapter(OpenIDConnectOAuth2Adapter):
                 tenant_id=provider.tenant_id,
                 nonce=(state.get("data") or {}).get("nonce", ""),
             )
-            entry = admit(identity)
+            entry = admit(identity, provider)
         except Refused as refusal:
             raise ImmediateHttpResponse(refuse(request, refusal)) from None
         # A new session key on every sign-in, even when this browser is
@@ -251,13 +282,24 @@ class SyncCallbackView(OAuth2CallbackView):
         return state, response
 
 
-def admit(identity: Identity) -> AllowlistEntry:
+def admit(identity: Identity, provider: IdentityProvider) -> AllowlistEntry:
     """Match the identity to the allowlist and its binding; bind on first use.
 
     Runs in one transaction (SQLite's write lock), so two first sign-ins of
-    the same address cannot both bind.
+    the same address cannot both bind. ``provider`` is the configuration the
+    code was exchanged with and the token verified against
+    (``exchanged_with``): if the provider was changed since (which resets
+    every binding), the token belongs to the old configuration and is
+    refused as "Sign-in didn't finish", logged, never bound.
     """
     with transaction.atomic():
+        current = IdentityProvider.current()
+        if current is None or (
+            current.kind,
+            current.client_id,
+            current.tenant_id,
+        ) != (provider.kind, provider.client_id, provider.tenant_id):
+            raise Refused("provider_error")
         entry = AllowlistEntry.objects.filter(address=identity.address).first()
         if entry is None:
             raise Refused(

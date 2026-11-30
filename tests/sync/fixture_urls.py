@@ -123,7 +123,9 @@ urlpatterns = [
     path("fixture/ping/", ping, name="ping"),
     path("fixture/plain/", plain, name="plain"),
     path("boom/", boom, name="boom"),
-    path("", include("parishkit.sync.core.urls")),
+    # Sync's root URLconf, so allauth's callback (the setup wizard's
+    # redirect address) reverses here too.
+    path("", include("parishkit.sync.urls")),
 ]
 handler404 = "parishkit.sync.core.views.page_not_found"
 handler500 = "parishkit.sync.core.views.server_error"

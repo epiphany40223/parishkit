@@ -7,7 +7,7 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
 from .identity import normalize_address
-from .providers import KINDS
+from .providers import ENTRA, KINDS
 
 DEVICE = "device"
 APPEARANCES = [(DEVICE, "Device"), ("light", "Light"), ("dark", "Dark")]
@@ -37,6 +37,32 @@ class IdentityProvider(models.Model):
         """Always row 1: there is exactly one identity provider."""
         self.pk = 1
         super().save(*args, **kwargs)
+
+    @classmethod
+    def configure(cls, kind: str, client_id: str, tenant_id: str = "") -> bool:
+        """Save the provider; return whether existing bindings were reset.
+
+        Bindings record the issuer and subject. Another kind or tenant
+        changes the issuer, and another client ID can change the subject
+        (Microsoft Entra issues a different ``sub`` per application), so
+        every bound administrator would be refused as an account change.
+        Their bindings are reset instead, ending their sessions; each binds
+        again at the next sign-in. Changing only the client secret keeps
+        them.
+        """
+        tenant_id = tenant_id if kind == ENTRA else ""
+        with transaction.atomic():
+            old = cls.current()
+            cls(kind=kind, client_id=client_id, tenant_id=tenant_id).save()
+            changed = old is not None and (old.kind, old.client_id, old.tenant_id) != (
+                kind,
+                client_id,
+                tenant_id,
+            )
+            if changed:
+                for entry in AllowlistEntry.objects.exclude(subject=""):
+                    entry.reset_binding()
+        return changed
 
 
 class AllowlistEntry(models.Model):
