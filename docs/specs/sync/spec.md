@@ -186,8 +186,17 @@ appears (for example, if the host updater outgrows a short script).
   `python -m pytest tests --ds parishkit.sync.settings.test`. Plain
   `python -m pytest` runs Stewardship's and the shared tests.
 - **Release evidence.** A release of product P at commit T is satisfied by a
-  green full P run at a main commit C when the classifier says nothing in
-  C..T can affect P's jobs; otherwise the release runs a full P run at T.
+  full run at a main commit C in which P's own and the shared jobs ran and
+  passed (others may have failed, but never in a cancelled or timed-out
+  run), when every path in C..T is docs-safe or another product's own and
+  cannot affect P's jobs.
+  Only a product's own roots can ever be ignored: shared code, tooling,
+  deployment, workflows, requirements, wrapper scripts and root files always
+  break the match, and the release then runs a full run at T. Main's own
+  health (the release train and `main-tree-evidence`) still
+  needs every product's jobs green. The details are in the guide's
+  [release evidence](../../guides/stewardship-test-efficiency.md#release-evidence)
+  rules.
   Stewardship owns this change
   ([#2208](https://github.com/epiphany40223/parishkit/issues/2208)), building
   on [#2203](https://github.com/epiphany40223/parishkit/issues/2203).

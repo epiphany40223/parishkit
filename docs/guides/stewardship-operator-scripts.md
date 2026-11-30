@@ -54,14 +54,20 @@ A refusal or failure exits with 1, a usage error with 2, and Ctrl-C with
 - [`tools/stewardship-ops/ci-watch.sh`](../../tools/stewardship-ops/ci-watch.sh)
   watches one GitHub Actions run and returns at the first failed job,
   rather than when the slowest shard finishes, or at a merge conflict on
-  the pull request named with it.
+  the pull request named with it. Jobs whose ids
+  `STEWARDSHIP_WATCH_IGNORE_JOBS` lists (another product's own, which
+  `release.sh` passes for the CI evidence run) neither end the watch nor fail
+  a run that plainly failed only in them; a cancelled or timed-out run still
+  fails (see
+  [release evidence](stewardship-test-efficiency.md#release-evidence)).
 - [`tools/stewardship-ops/release.sh`](../../tools/stewardship-ops/release.sh)
   publishes a release once its version bump has merged. It checks the
   version on main's head, finds the full CI run that `release.yml` will
   accept as its
   [release evidence](stewardship-test-efficiency.md#release-evidence) (a
   `CI (jobs: all)` run on the same tree, or one differing only in
-  documentation: the run you name, an existing one such as the nightly train
+  documentation or Sync's own paths, whose Stewardship and shared jobs
+  passed: the run you name, an existing one such as the nightly train
   head's, or, when none passed or is running, one it dispatches with all
   jobs), pushes the annotated tag `stewardship-vVERSION` after you type its
   name (it refuses when that tag, or the old-form `vVERSION`, already

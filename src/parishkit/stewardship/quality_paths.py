@@ -138,6 +138,11 @@ BROWSER_ROOTS = (
     "src/**/models/*.py",
     "src/**/admin.py",
 )
+# Sync's own tree never starts the closure (#2208): the Stewardship
+# browser tests do not load it (Sync's settings and apps belong to Sync's
+# own test run), and the import-boundary test keeps Stewardship from
+# importing it, so Sync's files cannot reach the browser engines.
+BROWSER_EXCLUDED = ("src/parishkit/sync",)
 
 # A dotted application path in a string, such as a settings entry, include()
 # or import_string() target, is followed like an import.
@@ -210,6 +215,7 @@ def browser_modules(root):
         for pattern in BROWSER_ROOTS
         for path in root.glob(pattern)
         if "node_modules" not in path.parts
+        and not any(path.relative_to(root).is_relative_to(x) for x in BROWSER_EXCLUDED)
     ]
     seen = set()
     try:

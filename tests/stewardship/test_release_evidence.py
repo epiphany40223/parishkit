@@ -699,20 +699,6 @@ def product_select(runs, product, trees):
     return chosen and chosen[0]["databaseId"]
 
 
-@pytest.fixture
-def classifier(monkeypatch):
-    """A stand-in for #2207: a product's own paths affect only that product."""
-
-    def affects(product, path):
-        owned = path.startswith(evidence.PRODUCT_ROOTS[product])
-        others = [p for p in evidence.PRODUCTS if p != product]
-        return owned or not any(
-            path.startswith(evidence.PRODUCT_ROOTS[o]) for o in others
-        )
-
-    monkeypatch.setattr(evidence, "affects", affects)
-
-
 @pytest.mark.parametrize(
     ("title", "products"),
     [
@@ -745,16 +731,117 @@ def test_stewardship_is_the_default_product():
         )
 
 
-def test_without_the_classifier_other_product_paths_still_break_the_match():
-    """Until #2207 lands, affects() says yes to every path: today's rule."""
-    trees = {**TREES, **PRODUCT_TREES}
-    assert product_select([run(1, "sync")], "stewardship", trees) is None
-    for path in [*PRODUCT_TREES["sync"], *SHARED_PATHS]:
-        if not evidence.docs_safe(path):
-            assert not evidence.ignorable("stewardship", path), path
+def tracked_paths():
+    """Every path git tracks in this checkout; skip where there is none.
+
+    The application image runs this file without git or a checkout (the
+    in-image suite); validate's host runs always have both (an
+    actions/checkout clone), so the tests that need it run there.
+    """
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    listed = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if listed.returncode != 0:
+        pytest.skip("not a git checkout")
+    return listed.stdout.split("\0")[:-1]
 
 
-def test_another_products_own_paths_keep_a_run_valid(classifier):
+def test_sync_paths_stewardship_ignores_never_reach_its_image():
+    """Every path a Stewardship release may ignore is outside its image (#2208).
+
+    A Stewardship release reuses a run that never saw a change to Sync's own
+    paths only because the image cannot contain them: both build-context
+    ignore files (#2449) must exclude every such tracked path.
+    """
+    tracked = tracked_paths()
+    from .test_compose import ignore_pattern
+
+    ignored = [
+        path
+        for path in tracked
+        if evidence.ignorable("stewardship", path) and not evidence.docs_safe(path)
+    ]
+    assert ignored, "no Sync path to check"
+    for name in (".dockerignore", "deploy/stewardship/Dockerfile.dockerignore"):
+        rules = [
+            (line.startswith("!"), ignore_pattern(line.removeprefix("!")))
+            for line in (ROOT / name).read_text().splitlines()
+            if line and not line.startswith("#")
+        ]
+        for path in ignored:
+            # Docker applies rules in order; the last match wins.
+            kept = [keep for keep, rule in rules if rule.fullmatch(path)]
+            assert kept and not kept[-1], (name, path)
+
+
+def test_stewardship_evidence_changes_only_for_sync_paths():
+    """The one intended change (#2208): Sync's own paths stop breaking the match.
+
+    For every path in the repository, Stewardship's rule is today's
+    (docs-safe paths only) plus exactly src/parishkit/sync/ and tests/sync/,
+    so every recorded Stewardship decision without Sync paths is unchanged.
+    """
+    sync_roots = ("src/parishkit/sync/", "tests/sync/")
+    for path in tracked_paths():
+        expected = evidence.docs_safe(path) or path.startswith(sync_roots)
+        assert evidence.ignorable("stewardship", path) == expected, path
+    # The synthetic product and shared paths below say the same.
+    for path in [*PRODUCT_TREES["sync"], *PRODUCT_TREES["stewardship"], *SHARED_PATHS]:
+        expected = evidence.docs_safe(path) or path.startswith(sync_roots)
+        assert evidence.ignorable("stewardship", path) == expected, path
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "deploy/stewardship/Dockerfile",
+        "tools/stewardship-ops/release.sh",
+        "requirements/stewardship-browser.txt",
+        "scripts/pk-stewardship/pk-stewardship",
+        ".github/workflows/release.yml",
+        "deploy/sync/compose.yaml",
+        "tools/ci/affected.py",
+    ],
+)
+def test_the_floor_is_never_one_products_own(path):
+    """Tools, deploy, workflows, requirements and wrappers break every match.
+
+    The classifier calls some of these Stewardship's own (so Sync's tests
+    skip them), but they lie outside PRODUCT_ROOTS: a change there needs a
+    fresh full run of every product (Administrator, 2026-11-02).
+    """
+    for product in evidence.PRODUCTS:
+        assert not evidence.other_product_only(product, path), (product, path)
+
+
+def test_a_too_broad_classifier_cannot_widen_evidence(monkeypatch):
+    """Outside PRODUCT_ROOTS, a classifier that names a product changes nothing.
+
+    A future OWNED pattern that also matched a shared module, a top-level
+    test or a floor path must not let a release reuse a run that never saw
+    the change.
+    """
+    monkeypatch.setattr(evidence.classifier, "product_of", lambda path: "sync")
+    monkeypatch.setattr(evidence, "affects", lambda product, path: False)
+    for path in [*SHARED_PATHS, "tests/test_import_boundary.py", "deploy/x"]:
+        assert not evidence.ignorable("stewardship", path), path
+    assert evidence.ignorable("stewardship", "src/parishkit/sync/apps.py")
+
+
+def test_a_stewardship_only_file_under_its_roots_spares_sync():
+    """A non-Markdown file the classifier gives Stewardship alone (#2207)."""
+    path = "docs/specs/stewardship/traceability.yaml"
+    assert evidence.classifier.product_of(path) == "stewardship"
+    assert evidence.ignorable("sync", path)
+    assert not evidence.ignorable("stewardship", path)
+
+
+def test_another_products_own_paths_keep_a_run_valid():
     """A Sync-only difference leaves a Stewardship run valid, and back."""
     trees = {**TREES, **PRODUCT_TREES}
     assert product_select([run(1, "sync")], "stewardship", trees) == 1
@@ -768,10 +855,11 @@ def test_another_products_own_paths_keep_a_run_valid(classifier):
 
 @pytest.mark.parametrize("path", SHARED_PATHS)
 def test_shared_paths_always_need_a_fresh_run(monkeypatch, path):
-    """Shared code breaks every product's match, whatever a classifier says.
+    """Shared code breaks every product's match, whatever affects() says.
 
     Administrator, 2026-11-02: a change outside the products' own roots
     always needs a fresh full Stewardship run before a Stewardship release.
+    (test_a_too_broad_classifier_cannot_widen_evidence covers the owner.)
     """
     monkeypatch.setattr(evidence, "affects", lambda product, path: False)
     for product in evidence.PRODUCTS:
@@ -781,9 +869,7 @@ def test_shared_paths_always_need_a_fresh_run(monkeypatch, path):
         assert product_select([run(1, "shared", title=title)], product, trees) is None
 
 
-def test_a_named_run_on_another_products_change_is_used(
-    monkeypatch, capsys, classifier
-):
+def test_a_named_run_on_another_products_change_is_used(monkeypatch, capsys):
     """release.sh's --run path applies the same product rule as the listing."""
     trees = {**TREES, **PRODUCT_TREES}
     record = rest(80, "sync")
@@ -809,9 +895,9 @@ def test_select_takes_a_product_on_the_command_line(monkeypatch, capsys):
 def test_a_product_never_ignores_its_own_paths(monkeypatch):
     """Even a classifier that says "unaffected" cannot hide a product's own code.
 
-    The owner check in other_product_only is the only thing standing between
-    a wrong classifier answer and a Stewardship release shipping Stewardship
-    code that no full run ever saw.
+    other_product_only ignores only another product's paths, so a wrong
+    affects() answer cannot let a Stewardship release ship Stewardship code
+    that no full run ever saw.
     """
     monkeypatch.setattr(evidence, "affects", lambda product, path: False)
     for product in evidence.PRODUCTS:
@@ -820,7 +906,7 @@ def test_a_product_never_ignores_its_own_paths(monkeypatch):
                 assert not evidence.ignorable(product, path), (product, path)
 
 
-def test_a_mixed_diff_needs_a_fresh_full_stewardship_run(classifier):
+def test_a_mixed_diff_needs_a_fresh_full_stewardship_run():
     """A Sync path plus a shared path is not ignorable: the shared path wins."""
     trees = {
         **TREES,
@@ -852,8 +938,9 @@ def test_full_run_titles_follow_ci_run_name():
     A product is told apart only by the dispatch's title, which ci.yml builds
     from its dispatch inputs. Evaluate that run-name for every input value:
     only a jobs=all dispatch may carry a full-run title, and only
-    Stewardship accepts it. Adding a dispatch input (such as a product
-    selector) without a matching run-name and title change fails here.
+    Stewardship (and main's health, ALL) accepts it. Adding a dispatch input
+    (such as a product selector) without a matching run-name and title
+    change fails here.
     """
     import re
 
@@ -868,8 +955,261 @@ def test_full_run_titles_follow_ci_run_name():
     for choice in inputs["jobs"]["options"]:
         title = template.group(1).replace("{0}", choice)
         accepted = {
-            p for p, names in evidence.FULL_RUN_TITLES.items() if title in names
+            p
+            for p, names in evidence.FULL_RUN_TITLES.items()
+            if title in names and p != evidence.ALL
         }
         # Only a jobs=all dispatch runs every group, and today only
         # Stewardship's groups exist, so nobody else may accept it.
         assert accepted == ({"stewardship"} if choice == "all" else set()), title
+
+
+# A product's evidence needs its own and the shared jobs green, not the
+# whole run (#2208): a red sync-tests must not cost Stewardship its evidence.
+
+
+# Every product's required jobs, which pass in a record unless named failed.
+REQUIRED = sorted({job for jobs in evidence.REQUIRED_JOBS.values() for job in jobs})
+
+
+def jobs_record(*failed, passed=None, total=None):
+    """A run's jobs as the REST jobs endpoint reports them."""
+    if passed is None:
+        passed = [job for job in REQUIRED if job not in {name for name, _ in failed}]
+    jobs = [{"name": name, "conclusion": "success"} for name in passed]
+    jobs += [{"name": name, "conclusion": conclusion} for name, conclusion in failed]
+    jobs.append({"name": "main-tree-evidence", "conclusion": "skipped"})
+    return {"total_count": len(jobs) if total is None else total, "jobs": jobs}
+
+
+def conclusion_of(monkeypatch, record, product="stewardship", **state):
+    """product_conclusion of a completed run whose jobs are record."""
+    calls = []
+
+    def fake(what, command):
+        calls.append(command)
+        return record
+
+    monkeypatch.setattr(evidence, "gh_json", fake)
+    listed = run(1, "same", **{"conclusion": "failure", **state})
+    return evidence.product_conclusion("o/r", listed, product), calls
+
+
+@pytest.mark.parametrize(
+    ("failed", "product", "expected"),
+    [
+        # Only another product's own job failed: this product passed.
+        ([("sync-tests", "failure")], "stewardship", "success"),
+        ([("sync-tests", "timed_out")], "stewardship", "success"),
+        ([("stewardship-postgresql-shard (3)", "failure")], "sync", "success"),
+        # The product's own job, or a shared one, failed: so did the product.
+        ([("sync-tests", "failure")], "sync", "failure"),
+        ([("stewardship-postgresql-shard (3)", "failure")], "stewardship", "failure"),
+        ([("validate", "failure")], "stewardship", "failure"),
+        ([("validate", "failure")], "sync", "failure"),
+        ([("main-tree-evidence", "failure")], "stewardship", "failure"),
+        # A cancelled job of the product's own never hides behind Sync's.
+        (
+            [("sync-tests", "failure"), ("stewardship-browser", "cancelled")],
+            "stewardship",
+            "failure",
+        ),
+        # A failed run with no failed job keeps its conclusion.
+        ([], "stewardship", "failure"),
+    ],
+)
+def test_a_product_needs_only_its_own_and_shared_jobs_green(
+    monkeypatch, failed, product, expected
+):
+    """Each failed job counts against its own product and shared ones against all."""
+    conclusion, calls = conclusion_of(monkeypatch, jobs_record(*failed), product)
+    assert conclusion == expected
+    assert calls == [
+        ["gh", "api", "repos/o/r/actions/runs/1/jobs?filter=latest&per_page=100"]
+    ]
+
+
+def test_passing_pending_and_cancelled_runs_read_no_jobs(monkeypatch):
+    """For Stewardship, only a failed run's jobs are read; others decide as before.
+
+    A cancelled or timed-out run is never forgiven, even when only another
+    product's jobs show it: jobs that never started may read as skipped.
+    """
+    for state, expected in (
+        ({"conclusion": "success"}, "success"),
+        ({"status": "in_progress", "conclusion": ""}, ""),
+        ({"conclusion": "cancelled"}, "cancelled"),
+        ({"conclusion": "timed_out"}, "timed_out"),
+    ):
+        conclusion, calls = conclusion_of(monkeypatch, None, "stewardship", **state)
+        assert (conclusion, calls) == (expected, [])
+
+
+@pytest.mark.parametrize("actions", [True, False])
+def test_forgiving_another_products_failure_is_never_silent(
+    monkeypatch, capsys, actions
+):
+    """A forgiven run is a warning: an annotation in Actions, a line elsewhere."""
+    monkeypatch.setenv("GITHUB_ACTIONS", "true" if actions else "")
+    conclusion, _ = conclusion_of(monkeypatch, jobs_record(("sync-tests", "failure")))
+    assert conclusion == "success"
+    err = capsys.readouterr().err
+    assert err.startswith("::warning::WARNING: " if actions else "WARNING: ")
+    assert "only other products' jobs failed: sync-tests" in err
+
+
+def test_a_run_with_unread_jobs_keeps_its_conclusion(monkeypatch, capsys):
+    """More jobs than one page: nothing is forgiven on a partial view."""
+    record = jobs_record(("sync-tests", "failure"), total=150)
+    conclusion, _ = conclusion_of(monkeypatch, record)
+    assert conclusion == "failure"
+    assert "more jobs than one page" in capsys.readouterr().err
+
+
+def test_select_prints_the_products_own_conclusion(monkeypatch, capsys):
+    """select's CONCLUSION, which every caller reads, is the product's own."""
+    fake_gh(monkeypatch, None, [run(85, "same", conclusion="failure")])
+    monkeypatch.setattr(evidence, "differing_paths", lambda *args: TREES[args[2]])
+    records = {
+        "sync-only": jobs_record(("sync-tests", "failure")),
+        "own": jobs_record(("stewardship-operational", "failure")),
+    }
+    argv = ["select", "--repo", "o/r", "--commit", "tag"]
+    for name, conclusion in (("sync-only", "success"), ("own", "failure")):
+        monkeypatch.setattr(
+            evidence,
+            "gh_json",
+            lambda what, command, r=records[name]: (
+                r if "jobs" in command[2] else [run(85, "same", conclusion="failure")]
+            ),
+        )
+        assert evidence.main(argv) == 0
+        assert capsys.readouterr().out == f"85\tcompleted\t{conclusion}\tsame\t0\t1\n"
+
+
+def test_ci_jobs_lists_every_ci_job_and_its_product():
+    """CI_JOBS is exactly ci.yml's jobs, so job ownership cannot drift (#2208).
+
+    No job overrides its name, so a run's job names are the id plus a
+    matrix suffix; an unknown job counts as shared, so it fails every
+    product. No job needs another product's job: a failure there would skip
+    it, and a skipped job reads as passed.
+    """
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    assert set(evidence.CI_JOBS) == set(workflow["jobs"])
+    for name, job in workflow["jobs"].items():
+        assert "name" not in job, name
+        needs = job.get("needs", [])
+        for need in [needs] if isinstance(needs, str) else needs:
+            assert evidence.job_product(need) in (None, evidence.job_product(name)), (
+                name,
+                need,
+            )
+    for product, required in evidence.REQUIRED_JOBS.items():
+        assert required[0] == "validate"
+        assert {evidence.job_product(job) for job in required[1:]} == {product}
+    assert evidence.job_product("sync-tests") == "sync"
+    assert evidence.job_product("stewardship-browser-engine (firefox:1/4)") == (
+        "stewardship"
+    )
+    # A job CI_JOBS does not know, even one named like a product's, is shared.
+    assert evidence.job_product("sync-lint") is None
+
+
+def test_fake_gh_lists_every_required_job():
+    """The ops tests' fake runs pass exactly the jobs evidence requires."""
+    from .test_ops_scripts import REQUIRED_JOBS
+
+    assert set(REQUIRED_JOBS.split()) == set(REQUIRED)
+
+
+def test_foreign_jobs_names_the_other_products_jobs(capsys):
+    """release.sh's watch ignores exactly what product_conclusion forgives."""
+    assert evidence.main(["foreign-jobs"]) == 0
+    assert capsys.readouterr().out == "sync-tests\n"
+    assert evidence.main(["foreign-jobs", "--product", "sync"]) == 0
+    assert capsys.readouterr().out.split() == [
+        job for job, product in evidence.CI_JOBS.items() if product == "stewardship"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("product", "missing"),
+    [
+        ("stewardship", "stewardship-browser"),
+        ("stewardship", "validate"),
+        ("sync", "sync-tests"),
+    ],
+)
+def test_forgiveness_needs_the_products_own_jobs_to_have_run(
+    monkeypatch, capsys, product, missing
+):
+    """A failed run whose own aggregate jobs never ran is no evidence (#2208).
+
+    It says why, since release.sh's watch may have just reported that only
+    ignored jobs failed.
+    """
+    other = "stewardship-postgresql" if product == "sync" else "sync-tests"
+    passed = [job for job in REQUIRED if job not in (missing, other)]
+    record = jobs_record((other, "failure"), (missing, "skipped"), passed=passed)
+    conclusion, _ = conclusion_of(monkeypatch, record, product)
+    assert conclusion == "failure"
+    assert f"required jobs did not all pass: {missing}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        (jobs_record(), "success"),
+        (jobs_record(passed=["validate"]), "incomplete"),
+        (jobs_record(("sync-tests", "skipped")), "incomplete"),
+        (jobs_record(total=150), "incomplete"),
+    ],
+)
+def test_a_sync_success_needs_sync_tests_to_have_passed(monkeypatch, record, expected):
+    """A full run from before sync-tests existed is no Sync evidence (#2208).
+
+    A Stewardship success is never read (test_passing_pending_and_cancelled
+    _runs_read_no_jobs), so every recorded Stewardship decision stands.
+    """
+    conclusion, calls = conclusion_of(monkeypatch, record, "sync", conclusion="success")
+    assert conclusion == expected
+    assert len(calls) == 1
+
+
+# Main's health (merge-train.sh, main-tree-evidence) is not a release: with
+# --product all nothing is forgiven for any product (#2208).
+
+
+def test_all_ignores_only_docs_safe_paths():
+    """For every tracked path, ALL keeps the rule from before products."""
+    for path in [*tracked_paths(), *PRODUCT_TREES["sync"], *SHARED_PATHS]:
+        assert evidence.ignorable(evidence.ALL, path) == evidence.docs_safe(path), path
+    assert evidence.FULL_RUN_TITLES[evidence.ALL] == {"CI (jobs: all)"}
+
+
+def test_all_keeps_a_failed_runs_own_conclusion(monkeypatch):
+    """A red sync-tests fails main's health, and no jobs are read."""
+    record = jobs_record(("sync-tests", "failure"))
+    conclusion, calls = conclusion_of(monkeypatch, record, evidence.ALL)
+    assert (conclusion, calls) == ("failure", [])
+
+
+def test_main_health_callers_ask_for_all_and_releases_do_not():
+    """merge-train.sh and main-tree-evidence pass --product all; releases do not."""
+    for path, wanted in (
+        ("tools/stewardship-ops/merge-train.sh", True),
+        (".github/workflows/ci.yml", True),
+        ("tools/stewardship-ops/release.sh", False),
+        (".github/workflows/release.yml", False),
+    ):
+        # Comments may name the flag; only the commands count.
+        code = "\n".join(
+            line
+            for line in (ROOT / path).read_text().splitlines()
+            if not line.lstrip().startswith("#")
+        )
+        assert "release_evidence.py" in code, path
+        assert ("--product all" in code) == wanted, path

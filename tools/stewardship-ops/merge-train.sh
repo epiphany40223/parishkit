@@ -21,8 +21,10 @@
 #      plus merge commits of the first listed SHAs in order (a resumed
 #      train). Anything else on main means it moved since the train was
 #      built: rebuild the train.
-#   2. Ask release_evidence.py which full CI run decides for TRAIN, as
-#      release.yml would; it must be completed and successful. A pass on a
+#   2. Ask release_evidence.py which full CI run decides for TRAIN, by the
+#      release rule in its strict --product all form (every product's
+#      paths and jobs count, see the test-efficiency guide's release
+#      evidence section); it must be completed and successful. A pass on a
 #      later attempt (failed jobs re-run) is printed as RERUN for the train
 #      record. Then refuse any unmerged pull request from a fork or whose
 #      head branch is main: step 5 lists runs by branch name, so that
@@ -152,7 +154,9 @@ for ((i = 0; i < skip; i++)); do
 done
 
 # 2. The train's full CI run must have passed, by the release gate's rule.
-line=$("$python" "$here/release_evidence.py" select --repo "$repo" \
+# --product all: landing a train on main needs every product's jobs green,
+# with nothing forgiven for one product (#2208).
+line=$("$python" "$here/release_evidence.py" select --product all --repo "$repo" \
     --commit "$train_sha" --checkout "$checkout" --remote "$remote") || {
     status=$?
     if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then

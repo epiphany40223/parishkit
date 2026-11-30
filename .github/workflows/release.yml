@@ -14,8 +14,8 @@ jobs:
   # scenarios) is the release evidence. Rerunning that suite serially here took
   # over two hours, so the release instead requires a successful full CI run
   # (a dispatch: a train's run, or one on main; see #158) on a tree
-  # identical to the tagged commit's apart from docs-safe paths (#662), then
-  # packages exactly the tagged commit.
+  # identical to the tagged commit's apart from docs-safe paths (#662) and
+  # Sync's own (#2208), then packages exactly the tagged commit.
   validate-build:
     runs-on: ubuntu-latest
     # Covers waiting for a just-merged commit's CI run to finish.
@@ -66,8 +66,9 @@ jobs:
           # release needs a dispatched full CI run (named exactly "CI (jobs:
           # all)"; a jobs=affected dispatch may have skipped job groups,
           # #626) on a commit whose tree is identical to the tagged commit's
-          # or differs only in docs-safe paths (#662): a nightly train head
-          # merged into main in order has main's tree under another SHA.
+          # or differs only in docs-safe paths (#662) or Sync's own (#2208): a
+          # nightly train head merged into main in order has main's tree
+          # under another SHA.
           # tools/stewardship-ops/release_evidence.py holds the rule and its
           # closed allowlist and names the deciding run; this step enforces
           # it on every tag push, whoever pushed the tag. Poll while that run
@@ -85,7 +86,7 @@ jobs:
                 exit 1 ;;
               completed)
                 if test "${conclusion}" = success; then
-                  echo "Full CI run ${run} passed on ${head} (${docs} docs-safe paths differ from ${RELEASE_COMMIT})."
+                  echo "Full CI run ${run} passed on ${head} (${docs} paths differ from ${RELEASE_COMMIT}, none outside the docs-safe paths and those owned by another product)."
                   # A pass after re-running failed jobs is still evidence,
                   # but the release names it so a rerun stays visible (#158).
                   if test "${run_attempt:-1}" -gt 1; then
@@ -95,6 +96,12 @@ jobs:
                   echo "commit=${head}" >> "$GITHUB_OUTPUT"
                   echo "docs=${docs}" >> "$GITHUB_OUTPUT"
                   echo "attempt=${run_attempt:-1}" >> "$GITHUB_OUTPUT"
+                  # A run that counts as passed although jobs owned by
+                  # another product failed (#2208) is named in the release
+                  # notes too; a failed read only drops that sentence.
+                  own="$(gh run view "${run}" --repo "${GITHUB_REPOSITORY}" \
+                    --json conclusion -q .conclusion)" || own=unknown
+                  echo "own=${own}" >> "$GITHUB_OUTPUT"
                   exit 0
                 fi
                 echo "::error::Full CI run ${run} on ${head}, the release evidence for ${RELEASE_COMMIT}, did not pass (${conclusion}); fix main and tag a passing commit."
@@ -102,7 +109,7 @@ jobs:
               "")
                 # A just-dispatched run can take a moment to appear.
                 if test "${attempt}" -ge 5; then
-                  echo "::error::No full CI run exists on ${RELEASE_COMMIT} or on a commit whose tree differs from it only in docs-safe paths; run gh workflow run ci.yml --ref main (all jobs) while it is main's head, then re-run this release."
+                  echo "::error::No full CI run exists on ${RELEASE_COMMIT} or on a commit whose tree differs from it only in docs-safe paths or Sync's own; run gh workflow run ci.yml --ref main (all jobs) while it is main's head, then re-run this release."
                   exit 1
                 fi ;;
               *)
@@ -136,6 +143,7 @@ jobs:
           EVIDENCE_COMMIT: ${{ steps.evidence.outputs.commit }}
           EVIDENCE_DOCS: ${{ steps.evidence.outputs.docs }}
           EVIDENCE_ATTEMPT: ${{ steps.evidence.outputs.attempt }}
+          EVIDENCE_OWN: ${{ steps.evidence.outputs.own }}
           DOCS_CHECKS: ${{ steps.docs.outputs.checks }}
         run: |
           if test -f RELEASE_NOTES.md; then
@@ -146,16 +154,21 @@ jobs:
               --write-notes release-notes.md
           fi
           # Name the evidence, as the release log does (#662).
-          printf '\nRelease evidence: full CI run %s/%s/actions/runs/%s on commit `%s` (%s docs-safe paths differ from the tagged tree).\n' \
+          printf '\nRelease evidence: full CI run %s/%s/actions/runs/%s on commit `%s` (%s paths differ from the tagged tree, none outside the docs-safe paths and those owned by another product).\n' \
             "${GITHUB_SERVER_URL}" "${GITHUB_REPOSITORY}" "${EVIDENCE_RUN}" \
             "${EVIDENCE_COMMIT}" "${EVIDENCE_DOCS}" >> release-notes.md
           if test "${EVIDENCE_ATTEMPT:-1}" -gt 1; then
             printf 'That run passed on attempt %s, after its failed jobs were re-run.\n' \
               "${EVIDENCE_ATTEMPT}" >> release-notes.md
           fi
+          if test "${EVIDENCE_OWN:-}" = failure; then
+            printf 'The overall conclusion of that run is failure: only jobs owned by another product failed, and they do not count for this release (#2208).\n' >> release-notes.md
+          fi
           if test -n "${DOCS_CHECKS}"; then
             printf 'Documentation checks on the tagged tree: %s.\n' "${DOCS_CHECKS}" >> release-notes.md
           fi
+          # The image leaves Sync out; the Python distributions do not (#2208).
+          printf '\nThe wheel and sdist attached to this release carry every ParishKit product, including the parishkit.sync package; the Stewardship container image ships only Stewardship and shared code.\n' >> release-notes.md
 
       - name: Upload distributions
         uses: actions/upload-artifact@v4

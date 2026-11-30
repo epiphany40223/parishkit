@@ -12,6 +12,7 @@ taken from its guide at run time. The scripts' own SQL runs against the
 PostgreSQL test schema in database/test_ops_sql_postgresql.py.
 """
 
+import json
 import os
 import re
 import shlex
@@ -205,7 +206,8 @@ def test_sql_state_literals_are_real_states():
 # dispatch CI runs, newest first, one "id[|commit[|run name]]" per line, and
 # `workflow run` puts FAKE_NEW_RUN at its top when that is set, as watching a
 # run puts FAKE_NEWER there (a run started meanwhile); the run list that
-# release_evidence.py reads renders ci_runs as JSON;
+# release_evidence.py reads renders ci_runs as JSON, and a run's jobs list
+# FAKE_RUN_STATE's failed jobs and every other REQUIRED_JOBS job (passed);
 # FAKE_OLD_RELEASE is a release.yml run that always exists, and
 # FAKE_RELEASE_RUN one that exists once the bare remote FAKE_REMOTE holds a
 # tag; a run's log names IMAGE on its "Application image:" line, plus
@@ -213,6 +215,11 @@ def test_sql_state_literals_are_real_states():
 # FAKE_ATTEST_FAIL is set, and its --help names the flags release.sh uses
 # except FAKE_GH_LACKS (one flag, then named only in prose), as an older
 # gh does; with FAKE_HELP_FAIL it fails as a gh without attestation does.
+# Every product's required jobs (release_evidence.REQUIRED_JOBS, which
+# test_release_evidence.py pins this to), which a fake run's jobs list.
+REQUIRED_JOBS = (
+    "validate stewardship-compose stewardship-browser stewardship-postgresql sync-tests"
+)
 FAKE_GH = rf"""
 echo "gh $*" >>"$FAKE_DIR/gh.calls"
 runs=$FAKE_DIR/ci_runs
@@ -220,6 +227,20 @@ prepend() {{ {{ echo "$1"; cat "$runs"; }} >"$runs.new"; mv "$runs.new" "$runs";
 case "$*" in
     "workflow run"*)
         if [ -n "${{FAKE_NEW_RUN-}}" ]; then prepend "$FAKE_NEW_RUN"; fi ;;
+    "api repos/"*/actions/runs/*/jobs*)
+        # A run's jobs (#2208): each job FAKE_RUN_STATE names as failed
+        # failed; every product's other required job passed.
+        IFS='|' read -r _ _ failed <<<"${{FAKE_RUN_STATE:-completed|success|}}"
+        jobs='' n=0
+        for name in {REQUIRED_JOBS}; do
+            case ", $failed, " in *", $name, "*) continue ;; esac
+            jobs+=',{{"name":"'"$name"'","conclusion":"success"}}' n=$((n + 1))
+        done
+        while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            jobs+=',{{"name":"'"$name"'","conclusion":"failure"}}' n=$((n + 1))
+        done <<<"${{failed//, /$'\n'}}"
+        printf '{{"total_count":%s,"jobs":[%s]}}\n' "$n" "${{jobs#,}}" ;;
     "api repos/"*/actions/runs/*)
         # The direct read of one run (#730); FAKE_UNLISTED (run ids,
         # space separated) hides runs from the listing but not from this
@@ -289,7 +310,15 @@ case "$*" in
         fi
         if [ -n "${{FAKE_GH_SLEEP-}}" ]; then sleep "$FAKE_GH_SLEEP" >/dev/null 2>&1; fi
         if [ -n "${{FAKE_GH_FAIL-}}" ]; then echo "no such run" >&2; exit 1; fi
-        echo "${{FAKE_RUN_STATE:-completed|success|}}" ;;
+        # Failed job names come joined by the unit separator, as
+        # ci-watch.sh's query joins them; FAKE_RUN_STATE lists them with ", ".
+        # FAKE_RELEASE_STATE, when set, is the release run's own state.
+        state=${{FAKE_RUN_STATE:-completed|success|}}
+        if [ "$3" = "${{FAKE_RELEASE_RUN-}}" ] &&
+            [ -n "${{FAKE_RELEASE_STATE-}}" ]; then
+            state=$FAKE_RELEASE_STATE
+        fi
+        echo "${{state//, /$'\x1f'}}" ;;
     "pr view"*) echo "${{FAKE_MERGEABLE:-MERGEABLE}}" ;;
     *) echo "unexpected gh $*" >&2; exit 9 ;;
 esac
@@ -335,6 +364,125 @@ def test_watch_refuses_bad_arguments_before_gh(tmp_path):
         result, calls = run_watch(tmp_path / f"u{n}", *args)
         assert result.returncode == 2 and "usage:" in result.stderr
         assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("state", "ignore", "code", "needle"),
+    [
+        # Another product's own failed job is ignored, here and at the end.
+        (
+            "completed|failure|sync-tests",
+            "sync-tests",
+            0,
+            "only ignored jobs failed: sync-tests",
+        ),
+        # Unless nothing is ignored, or the job is not that product's.
+        ("completed|failure|sync-tests", "", 1, "FAILED EARLY"),
+        ("completed|failure|sync-tests", "stewardship-compose", 1, "FAILED EARLY"),
+        # Ids match whole: a new job named like a product's is counted.
+        ("completed|failure|sync-lint", "sync-tests", 1, "FAILED EARLY"),
+        ("completed|failure|sync-tests-extra", "sync-tests", 1, "FAILED EARLY"),
+        # A counted job beside an ignored one still fails early.
+        (
+            "in_progress||sync-tests, stewardship-browser-engine (firefox:1/4)",
+            "sync-tests",
+            1,
+            "failed jobs: stewardship-browser-engine (firefox:1/4)",
+        ),
+        # An ignored id covers its matrix entries.
+        (
+            "completed|failure|stewardship-browser-engine (firefox:1/4)",
+            "stewardship-browser-engine stewardship-browser",
+            0,
+            "only ignored jobs failed",
+        ),
+        # Only a plain failure is forgiven: a cancelled run never is.
+        ("completed|cancelled|sync-tests", "sync-tests", 1, "FAILED: run 123"),
+        ("completed|failure|", "sync-tests", 1, "FAILED: run 123"),
+    ],
+)
+def test_watch_ignores_only_the_named_jobs(tmp_path, state, ignore, code, needle):
+    """release.sh names another product's jobs, whose failures do not count (#2208)."""
+    result, _ = run_watch(
+        tmp_path, "123", FAKE_RUN_STATE=state, STEWARDSHIP_WATCH_IGNORE_JOBS=ignore
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert needle in result.stdout
+
+
+def test_watch_query_names_every_job_that_did_not_pass():
+    """ci-watch.sh's own jq filter, which the fake gh does not run (#2208).
+
+    A cancelled or timed-out job, or one completed with no conclusion,
+    counts as failed, so an ignored job's failure can never hide it;
+    skipped, neutral and unfinished jobs do not.
+    """
+    jq = shutil.which("jq")
+    if jq is None:
+        pytest.skip("jq is not installed")
+    script = (OPS / "ci-watch.sh").read_text()
+    query = script.split("--json status,conclusion,jobs \\\n        -q '")[1]
+    query = query.split("') || query=$?")[0]
+    document = {
+        "status": "completed",
+        "conclusion": "failure",
+        "jobs": [
+            {"name": name, "status": status, "conclusion": conclusion}
+            for name, status, conclusion in (
+                ("validate", "completed", "success"),
+                ("sync-tests", "completed", "failure"),
+                ("stewardship-browser", "completed", "cancelled"),
+                ("stewardship-compose", "completed", "timed_out"),
+                ("stewardship-operational", "completed", "skipped"),
+                ("main-tree-evidence", "completed", "neutral"),
+                ("stewardship-postgresql", "in_progress", None),
+                ("stewardship-pending", "queued", ""),
+                ("stewardship-blank", "completed", None),
+                ("stewardship-empty", "completed", ""),
+            )
+        ],
+    }
+    result = subprocess.run(
+        [jq, "-r", query],
+        input=json.dumps(document),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.split("|") == [
+        "completed",
+        "failure",
+        "sync-tests\x1fstewardship-browser\x1fstewardship-compose"
+        "\x1fstewardship-blank\x1fstewardship-empty\n",
+    ]
+
+
+def test_watch_keeps_a_matrix_job_name_whole(tmp_path):
+    """A matrix job with two values (a ", " in its name) is one ignored job."""
+    bin_dir = fake_gh(tmp_path)
+    stub = bin_dir / "gh"
+    stub.write_text(
+        stub.read_text().replace(
+            "echo \"${state//, /$'\\x1f'}\" ;;",
+            "printf 'completed|failure|sync-tests (a, b)\\x1fsync-tests (c)\\n' ;;",
+        )
+    )
+    result = subprocess.run(
+        ["bash", str(OPS / "ci-watch.sh"), "123"],
+        env=clean_env(
+            tmp_path,
+            bin_dir,
+            FAKE_DIR=str(tmp_path),
+            STEWARDSHIP_WATCH_IGNORE_JOBS="sync-tests",
+        ),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        "only ignored jobs failed: sync-tests (a, b), sync-tests (c)" in result.stdout
+    )
 
 
 def test_watch_refuses_a_run_it_cannot_read(tmp_path):
@@ -423,8 +571,11 @@ def release_repo(tmp_path, version="1.2.3"):
     ops.mkdir(parents=True)
     for name in ("release.sh", "ci-watch.sh", "lib.sh", "release_evidence.py"):
         shutil.copy(OPS / name, ops / name)
-    # release_evidence.py loads the shared release tag rule from tools/.
+    # release_evidence.py loads the shared release tag rule and #2207's
+    # classifier from tools/.
     shutil.copy(OPS.parent / "release_tags.py", ops.parent / "release_tags.py")
+    (ops.parent / "ci").mkdir()
+    shutil.copy(OPS.parent / "ci" / "affected.py", ops.parent / "ci" / "affected.py")
     (work / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
     git("add", "-A", cwd=work)
     git("commit", "-q", "-m", "release", cwd=work)
@@ -917,6 +1068,48 @@ def test_release_dispatches_and_finds_a_new_run(tmp_path):
     assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
 
 
+@pytest.mark.parametrize(
+    ("failed", "release_state", "outcome"),
+    [
+        ("sync-tests", "completed|success|", "tagged"),
+        ("stewardship-operational", "completed|success|", "untested"),
+        # Only the CI run's watch ignores Sync's jobs, never the release run's.
+        ("sync-tests", "completed|failure|sync-tests", "release-failed"),
+    ],
+)
+def test_release_needs_only_stewardships_jobs_green(
+    tmp_path, failed, release_state, outcome
+):
+    """A red Sync job neither ends the CI watch nor the evidence check (#2208)."""
+    work, remote, sha = release_repo(tmp_path)
+    result, _ = run_release(
+        tmp_path,
+        work,
+        "--yes",
+        "1.2.3",
+        ci_runs=f"50|{UNKNOWN}\n",
+        FAKE_HEAD=sha,
+        FAKE_NEW_RUN="51",
+        FAKE_RELEASE_RUN="99",
+        FAKE_RUN_STATE=f"completed|failure|{failed}",
+        FAKE_RELEASE_STATE=release_state,
+    )
+    output = result.stdout + result.stderr
+    if outcome == "untested":
+        assert result.returncode == 1, output
+        assert "CI run 51 did not pass; not tagging" in result.stderr
+        assert remote_tag(remote, "stewardship-v1.2.3") == ""
+        return
+    assert "only ignored jobs failed: sync-tests" in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
+    if outcome == "tagged":
+        assert result.returncode == 0, output
+    else:
+        assert result.returncode == 1, output
+        assert "FAILED EARLY: run 99 (completed): failed jobs: sync-tests" in output
+        assert "Release run 99 did not pass" in result.stderr
+
+
 def test_release_reuses_a_full_run_on_a_docs_only_different_tree(tmp_path):
     """A passed full run on a tree that differs only in docs is evidence (#662).
 
@@ -936,7 +1129,7 @@ def test_release_reuses_a_full_run_on_a_docs_only_different_tree(tmp_path):
     named = ("--yes", "1.2.3", "60")
     result, calls = run_release(tmp_path / "named", work, *named, **common)
     assert result.returncode == 0, result.stderr
-    assert f"CI run 60 on {tested} (2 docs-safe paths differ from {sha})" in (
+    assert f"CI run 60 on {tested} (2 paths differ from {sha}, none outside" in (
         result.stderr
     )
     assert not any("workflow run" in c for c in calls)
@@ -1533,10 +1726,23 @@ def test_a_finished_call_leaves_no_watcher(tmp_path):
 # pull_request run 99N on another head, and FAKE_LIST_FAIL_ONCE
 # fails each branch's first listing after the merge. FAKE_FORK and
 # FAKE_MAIN_HEAD name a pull request from a fork, or whose head is main.
+# Run 7's jobs are the passing REQUIRED_JOBS plus FAKE_RUN_STATE's failed
+# job, if any.
 FAKE_MERGE_GH = r"""
 echo "gh $*" >>"$FAKE_DIR/gh.calls"
 pr=$3
 case "$*" in
+    "api repos/"*/actions/runs/7/jobs*)
+        IFS='|' read -r _ _ failed <<<"${FAKE_RUN_STATE:-completed|success|}"
+        jobs='' n=0
+        for name in REQUIRED_JOBS; do
+            [ "$name" = "$failed" ] && continue
+            jobs+=',{"name":"'"$name"'","conclusion":"success"}' n=$((n + 1))
+        done
+        if [ -n "$failed" ]; then
+            jobs+=',{"name":"'"$failed"'","conclusion":"failure"}' n=$((n + 1))
+        fi
+        printf '{"total_count":%s,"jobs":[%s]}\n' "$n" "${jobs#,}" ;;
     "run list"*ci.yml*displayTitle*)
         IFS='|' read -r st co _ <<<"${FAKE_RUN_STATE:-completed|success|}"
         printf '[{"databaseId":7,"headSha":"%s","status":"%s",' "$FAKE_TRAIN" "$st"
@@ -1614,7 +1820,7 @@ case "$*" in
         git -C "$clone" push -q origin main ;;
     *) echo "unexpected gh $*" >&2; exit 9 ;;
 esac
-"""
+""".replace("REQUIRED_JOBS", REQUIRED_JOBS)
 
 
 def train_repo(tmp_path, extra=False):
@@ -1632,8 +1838,11 @@ def train_repo(tmp_path, extra=False):
     ops.mkdir(parents=True)
     for name in ("merge-train.sh", "lib.sh", "release_evidence.py"):
         shutil.copy(OPS / name, ops / name)
-    # release_evidence.py loads the shared release tag rule from tools/.
+    # release_evidence.py loads the shared release tag rule and #2207's
+    # classifier from tools/.
     shutil.copy(OPS.parent / "release_tags.py", ops.parent / "release_tags.py")
+    (ops.parent / "ci").mkdir()
+    shutil.copy(OPS.parent / "ci" / "affected.py", ops.parent / "ci" / "affected.py")
     git("add", "-A", cwd=work)
     git("commit", "-q", "-m", "base", cwd=work)
     git("remote", "add", "origin", GITHUB_URL, cwd=work)
@@ -1855,6 +2064,10 @@ def test_merge_train_names_a_re_run_evidence_run(tmp_path):
     "state,needle",
     [
         ("completed|failure|", "(completed/failure), not a completed success"),
+        (
+            "completed|failure|stewardship-operational",
+            "(completed/failure), not a completed success",
+        ),
         ("in_progress||", "(in_progress/-), not a completed success"),
     ],
 )
@@ -1872,6 +2085,26 @@ def test_merge_train_refuses_a_train_without_a_passing_run(tmp_path, state, need
     assert result.returncode == 1
     assert needle in result.stderr
     assert not [c for c in calls if c.startswith("gh pr")]
+
+
+def test_merge_train_refuses_a_run_where_only_syncs_jobs_failed(tmp_path):
+    """Landing on main needs every product's jobs green (#2208, --product all).
+
+    A release forgives another product's red jobs; main's health does not,
+    so the run's own conclusion decides and its jobs are never read.
+    """
+    work, _, heads, train = train_repo(tmp_path)
+    result, calls = run_merge_train(
+        tmp_path,
+        work,
+        train,
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train, FAKE_RUN_STATE="completed|failure|sync-tests"),
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "(completed/failure), not a completed success" in result.stderr
+    assert not [c for c in calls if c.startswith("gh pr") or "/jobs" in c]
 
 
 def test_merge_train_refuses_bad_arguments_before_gh(tmp_path):

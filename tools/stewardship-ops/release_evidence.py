@@ -23,7 +23,17 @@ head and a train head:
   refuses the release. Its commit qualifies when the two trees differ in no
   path outside the docs-safe allowlist (or not at all), apart from paths
   that belong only to another product and cannot affect this one's jobs
-  (#2208, see other_product_only; none do until #2207's classifier lands).
+  (#2208, see other_product_only: #2207's classifier, tools/ci/affected.py,
+  decides, but only within the hard-coded PRODUCT_ROOTS).
+- A failed run counts as passed for the product when every job that is not
+  another product's own passed and the product's own aggregate jobs ran
+  and passed (product_conclusion): a failed Sync job does not cost
+  Stewardship its evidence, nor the reverse (#2208). A failed shared job
+  (validate), or a job CI_JOBS does not know, fails every product.
+- --product all is for main's health, not a release (merge-train.sh,
+  main-tree-evidence): every product's paths and jobs count, so only
+  docs-safe paths are ignored, only "CI (jobs: all)" counts and the run's
+  own conclusion stands, exactly the rule before products existed.
 - A run whose commit cannot be read (not fetchable from the remote, such as
   a deleted train branch) and that is newer than any qualifying run decides
   as "unreadable", which callers refuse: it might have been a newer failure.
@@ -45,20 +55,25 @@ tree whenever the deciding run's tree differs.
 
 Usage:
     release_evidence.py select --repo OWNER/NAME --commit SHA
-        [--product stewardship|sync]
+        [--product stewardship|sync|all]
         [--checkout DIR] [--remote NAME] [--limit N]
         [--run ID [--retry-seconds N]]
     release_evidence.py docs-tests
+    release_evidence.py foreign-jobs [--product stewardship|sync]
     release_evidence.py release-order --commit SHA [--checkout DIR]
         [--remote NAME]
 
 prints "RUN_ID STATUS CONCLUSION HEAD_SHA DOCS_PATHS ATTEMPT" (tab
-separated; STATUS is "unreadable" for an unreadable run; DOCS_PATHS counts
-the paths that differ, all docs-safe or another product's own; ATTEMPT is
-the run's latest attempt, more than 1 when failed jobs were re-run, #158)
+separated; STATUS is "unreadable" for an unreadable run; CONCLUSION is the
+product's own, see product_conclusion; DOCS_PATHS counts the paths that
+differ, all docs-safe or another product's own; ATTEMPT is the run's
+latest attempt, more than 1 when failed jobs were re-run, #158)
 for the deciding run, or nothing when no full run qualifies. Progress and
 failures go to stderr. Exit status 3 means a git or gh call passed its time
 limit; 1 means gh failed every attempt.
+
+foreign-jobs prints the job ids of every other product's own jobs, one per
+line, so release.sh's ci-watch.sh can ignore them (#2208).
 
 release-order (#1834) checks the EARLIER_RELEASE_REQUIRED table against the
 remote's previous release tag: it prints each refusal on stderr and exits 1
@@ -77,10 +92,12 @@ import time
 from pathlib import Path, PurePosixPath
 
 # The products a release can be of; --product defaults to Stewardship, so
-# release.sh, merge-train.sh, release.yml and ci.yml's main-tree-evidence
-# keep today's decision without passing it (#2208).
+# release.sh and release.yml need not pass it (#2208). ALL is not a product
+# but main's health (merge-train.sh, main-tree-evidence): a run that every
+# product's evidence would accept, with nothing forgiven for any product.
 PRODUCTS = ("stewardship", "sync")
 DEFAULT_PRODUCT = "stewardship"
+ALL = "all"
 
 # The run names that are a full run of each product. "CI (jobs: all)" is
 # what ci.yml names every full dispatch today, and every recorded run keeps
@@ -90,15 +107,55 @@ FULL_RUN_TITLE = "CI (jobs: all)"
 FULL_RUN_TITLES = {
     "stewardship": frozenset({FULL_RUN_TITLE, "CI (stewardship: all)"}),
     "sync": frozenset({"CI (sync: all)"}),
+    ALL: frozenset({FULL_RUN_TITLE}),
 }
 
-# The paths each product owns alone. Everything else (shared src/parishkit
-# modules, top-level tests, tools, deploy, workflows, requirements,
-# pyproject.toml) is shared: a change there always needs a fresh full run of
-# every product it ships in, whatever a classifier believes (Administrator,
-# 2026-11-02, #2208).
+# The only paths that can ever be one product's own, whatever the
+# classifier (tools/ci/affected.py, #2207) believes: a change anywhere else
+# always needs a fresh full run of every product (Administrator, 2026-11-02,
+# #2208). That covers shared src/parishkit modules and top-level tests, and
+# the floor of tools, deployment, workflows, requirements, wrapper scripts
+# and root files, even the ones named after a product (which the classifier
+# calls Stewardship's, so Sync's tests skip them). A ceiling, not the
+# classifier's patterns, so a too-broad future pattern cannot widen evidence.
 PRODUCT_ROOTS = {
-    product: (f"src/parishkit/{product}/", f"tests/{product}/") for product in PRODUCTS
+    product: (
+        f"src/parishkit/{product}/",
+        f"tests/{product}/",
+        f"docs/specs/{product}/",
+        f"docs/plans/{product}/",
+    )
+    for product in PRODUCTS
+}
+
+# Each ci.yml job id and the product whose own job it is, or None for a job
+# every product shares. A run's job name is the id, plus " (...)" for a
+# matrix job, since no job overrides `name:`. An id missing here counts as
+# shared, so a new job's failure counts against every product until it is
+# listed: the table fails closed (test_release_evidence.py pins it to
+# ci.yml, so an unlisted job fails CI first).
+CI_JOBS = {
+    "validate": None,
+    "main-tree-evidence": None,
+    "sync-tests": "sync",
+    "stewardship-compose-core": "stewardship",
+    "stewardship-operational": "stewardship",
+    "stewardship-compose": "stewardship",
+    "stewardship-browser-engine": "stewardship",
+    "stewardship-browser": "stewardship",
+    "stewardship-postgresql-shard": "stewardship",
+    "stewardship-postgresql": "stewardship",
+}
+# The jobs that must have run and passed for a run to count for a product:
+# the shared validate and the product's own aggregate jobs (#2208).
+REQUIRED_JOBS = {
+    "stewardship": (
+        "validate",
+        "stewardship-compose",
+        "stewardship-browser",
+        "stewardship-postgresql",
+    ),
+    "sync": ("validate", "sync-tests"),
 }
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 TIMEOUT_STATUS = 3
@@ -151,29 +208,51 @@ def docs_safe(path):
     return len(parts) > 1 and parts[0] == "docs" and path.endswith(".md")
 
 
-def affects(product, path):
-    """Whether a changed path can affect any of product's CI job groups.
+def load_tool(name, path):
+    """Load a standard-library helper module by its path in this checkout.
 
-    A conservative stand-in until #2207's per-product classifier is on main:
-    every path affects every product, so evidence is decided exactly as it
-    was before products existed. Wiring in the classifier is the first
-    change of behavior and gets its own reviews (#2208).
+    This script is standalone (release.yml and release.sh run it with a bare
+    Python), so shared helpers are loaded by path, without writing bytecode
+    into the checkout (tests read every file under tools/).
     """
-    return True
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    write_bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = write_bytecode
+    return module
+
+
+# The per-product classifier that also decides CI's job skips (#2207), so
+# evidence and job selection share one mapping and cannot drift apart.
+classifier = load_tool(
+    "affected", Path(__file__).resolve().parents[1] / "ci" / "affected.py"
+)
+
+
+def affects(product, path):
+    """Whether a changed path can affect any of product's CI jobs (#2207)."""
+    return classifier.affects(product, path)
 
 
 def other_product_only(product, path):
     """Whether a changed path is another product's alone and cannot affect product.
 
-    Both must hold: the path lies under another product's own roots (never
-    shared code, see PRODUCT_ROOTS), and the classifier says it cannot
-    affect product's jobs.
+    All must hold: the classifier names another product as the path's owner
+    and says it cannot affect product's jobs, and the path lies under that
+    owner's PRODUCT_ROOTS. For ALL no product is another's, so nothing is.
     """
-    owner = next(
-        (other for other, roots in PRODUCT_ROOTS.items() if path.startswith(roots)),
-        None,
+    if product == ALL:
+        return False
+    owner = classifier.product_of(path)
+    return (
+        owner in PRODUCTS
+        and owner != product
+        and path.startswith(PRODUCT_ROOTS[owner])
+        and not affects(product, path)
     )
-    return owner not in (None, product) and not affects(product, path)
 
 
 def ignorable(product, path):
@@ -337,6 +416,88 @@ def view_run(repo, run_id):
     }
 
 
+def job_product(name):
+    """The product whose own job this is (CI_JOBS), or None if shared or unknown."""
+    return CI_JOBS.get(name.split(" (", 1)[0])
+
+
+def product_conclusion(repo, run, product=DEFAULT_PRODUCT):
+    """The run's conclusion as far as product's own and shared jobs go.
+
+    A completed run that failed counts as a success for product when every
+    job that did not pass (any conclusion but success, skipped or neutral)
+    is another product's own, and every one of product's REQUIRED_JOBS ran
+    and passed (#2208): a red sync-tests must not cost Stewardship its
+    evidence, but a run whose Stewardship jobs never ran is no Stewardship
+    evidence. Only a plain failure is forgiven, as ci-watch.sh forgives it:
+    a cancelled or timed-out run may have marked jobs that never started as
+    skipped, so it never counts.
+
+    A successful run counts for Sync only if Sync's REQUIRED_JOBS passed in
+    it (a full run from before sync-tests existed is no Sync evidence). A
+    Stewardship success is never read, so every recorded Stewardship
+    decision stands as it was. A run whose jobs cannot all be read is never
+    forgiven, nor verified ("incomplete").
+    """
+    conclusion = run["conclusion"]
+    # Stewardship's recorded decisions predate job checks, so only Sync's
+    # successes are verified.
+    verify_success = conclusion == "success" and product == "sync"
+    if product == ALL or run["status"] != "completed":
+        return conclusion
+    if conclusion != "failure" and not verify_success:
+        return conclusion
+    record = gh_json(
+        f"gh api of run {run['databaseId']}'s jobs",
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/actions/runs/{run['databaseId']}/jobs?filter=latest&per_page=100",
+        ],
+    )
+    jobs = record.get("jobs", [])
+    if record.get("total_count") != len(jobs):
+        log(f"run {run['databaseId']} has more jobs than one page; not judged")
+        return "incomplete" if verify_success else conclusion
+    passed = {job["name"] for job in jobs if job.get("conclusion") == "success"}
+    missing = [name for name in REQUIRED_JOBS[product] if name not in passed]
+    if verify_success:
+        if missing:
+            log(f"run {run['databaseId']} lacks passing {product} jobs: {missing}")
+            return "incomplete"
+        return conclusion
+    failed = [
+        job["name"]
+        for job in jobs
+        if job.get("conclusion") not in ("success", "skipped", "neutral")
+    ]
+    foreign = failed and all(
+        job_product(name) not in (None, product) for name in failed
+    )
+    if foreign and missing:
+        # Explain why, as release.sh's watch may just have said only ignored
+        # jobs failed.
+        log(
+            f"run {run['databaseId']} failed only in other products' jobs, but "
+            f"{product}'s required jobs did not all pass: {', '.join(missing)}"
+        )
+    if foreign and not missing:
+        # Never silent: another product is broken at this commit. In Actions
+        # (release.yml, main-tree-evidence) the line is a warning annotation
+        # on the run; elsewhere (release.sh, merge-train.sh) it is printed
+        # for the operator.
+        prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") == "true" else ""
+        print(
+            f"{prefix}WARNING: run {run['databaseId']} counts as passed for "
+            f"{product}: every {product} and shared job passed; only other "
+            f"products' jobs failed: {', '.join(failed)}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return "success"
+    return conclusion
+
+
 def is_full_run(run, product=DEFAULT_PRODUCT):
     """Whether a run is a full CI dispatch of product (the listing filters workflow)."""
     return (
@@ -485,21 +646,10 @@ EARLIER_RELEASE_REQUIRED = {
 }
 
 
-def load_release_tags():
-    """Load tools/release_tags.py, the release tag naming rule (#2203).
-
-    This script is standalone (release.yml and release.sh run it with a bare
-    Python), so the shared helper is loaded by its path in this checkout.
-    """
-    spec = importlib.util.spec_from_file_location(
-        "release_tags", Path(__file__).resolve().parents[1] / "release_tags.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-release_tags = load_release_tags()
+# The release tag naming rule (#2203).
+release_tags = load_tool(
+    "release_tags", Path(__file__).resolve().parents[1] / "release_tags.py"
+)
 
 
 def order_refusals(has_path, previous_tag, previous_has_path):
@@ -588,13 +738,15 @@ def main(argv=None):
     pick = sub.add_parser("select")
     pick.add_argument("--repo", required=True)
     pick.add_argument("--commit", required=True)
-    pick.add_argument("--product", choices=PRODUCTS, default=DEFAULT_PRODUCT)
+    pick.add_argument("--product", choices=(*PRODUCTS, ALL), default=DEFAULT_PRODUCT)
     pick.add_argument("--checkout", default=".")
     pick.add_argument("--remote", default="origin")
     pick.add_argument("--limit", type=int, default=100)
     pick.add_argument("--run", type=int)
     pick.add_argument("--retry-seconds", type=int, default=LIST_RETRY_SECONDS)
     sub.add_parser("docs-tests")
+    foreign = sub.add_parser("foreign-jobs")
+    foreign.add_argument("--product", choices=PRODUCTS, default=DEFAULT_PRODUCT)
     order = sub.add_parser("release-order")
     order.add_argument("--commit", required=True)
     order.add_argument("--checkout", default=".")
@@ -602,6 +754,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "docs-tests":
         print("\n".join(DOCS_TESTS))
+        return 0
+    if args.command == "foreign-jobs":
+        print(
+            "\n".join(
+                job for job, p in CI_JOBS.items() if p not in (None, args.product)
+            )
+        )
         return 0
     if args.command == "release-order":
         try:
@@ -626,21 +785,35 @@ def main(argv=None):
             args.retry_seconds,
             args.product,
         )
+        line = None
+        if chosen is not None:
+            run, paths = chosen
+            # An unreadable run (no paths) keeps its listed conclusion.
+            if paths is None:
+                status, conclusion, count = "unreadable", run["conclusion"], 0
+            else:
+                status, count = run["status"], len(paths)
+                conclusion = product_conclusion(args.repo, run, args.product)
+            # A run that passed only after its failed jobs were re-run is
+            # still evidence, but callers name the attempt so the rerun
+            # stays visible.
+            attempt = run.get("attempt") or 1
+            line = (
+                run["databaseId"],
+                status,
+                conclusion or "-",
+                run["headSha"],
+                count,
+                attempt,
+            )
     except TimedOut:
         return TIMEOUT_STATUS
     except RuntimeError as error:
         log(str(error))
         return 1
     log(f"scanned {len(runs)} dispatched CI runs for {args.product} at {args.commit}")
-    if chosen is not None:
-        run, paths = chosen
-        status = run["status"] if paths is not None else "unreadable"
-        fields = (run["databaseId"], status, run["conclusion"] or "-")
-        count = len(paths) if paths is not None else 0
-        # A run that passed only after its failed jobs were re-run is still
-        # evidence, but callers name the attempt so the rerun stays visible.
-        attempt = run.get("attempt") or 1
-        print(*fields, run["headSha"], count, attempt, sep="\t")
+    if line is not None:
+        print(*line, sep="\t")
     return 0
 
 
