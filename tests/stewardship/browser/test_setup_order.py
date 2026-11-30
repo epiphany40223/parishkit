@@ -246,29 +246,35 @@ def test_back_to_test_slack_after_turning_slack_off_opens_test_email(
     """Going back to Test Slack after Turn off Slack notifications opens the
     next step needing work, Test email, not an error page (#1505).
 
-    The Test Slack page is served at its real address the first time and,
-    from then on, the address answers as the real view does while Slack is
-    off (a redirect). The turn-off form posts to the Slack notifications
-    step's own address, a different one, so every engine keeps Test Slack
-    as a real history entry, and Back fetches it again: it is marked
-    no-store, as the real page is.
+    The Test Slack page is served at its real address the first time from
+    a route; from then on the address answers as the real view does while
+    Slack is off (a redirect). The turn-off form posts to the Slack
+    notifications step's own address, a different one, so every engine
+    keeps Test Slack as a real history entry, and Back fetches it again: it
+    is marked no-store, as the real page is.
+
+    The route is removed once it has served the page (#2469), so nothing
+    intercepts the form post or Back's fetch, and the server answers Back
+    itself. With the route left in place, WebKit on Linux now and then
+    failed go_back with "WebKit encountered an internal error" (its
+    network process aborted on heap corruption) while Back's fetch went
+    through the interception.
     """
     test_slack = component_origin + BY_KEY["slack_test"].url
     served = []
 
-    def first_page_then_server(route):
-        """Serve the Test Slack page once, then let the server answer."""
+    def first_page(route):
+        """Serve the Test Slack page as it reads before Slack is off."""
         served.append(route.request.url)
-        if len(served) > 1:
-            route.continue_()
-            return
         answer = route.fetch(url=component_origin + SLACK_FAILED)
         headers = answer.headers | {"cache-control": "no-store"}
         route.fulfill(response=answer, headers=headers)
 
-    page.route(test_slack, first_page_then_server)
+    page.route(test_slack, first_page)
     page.goto(test_slack)
     has_text(page.locator("h1"), "Test Slack")
+    # No route is left, so nothing intercepts the post or Back's fetch.
+    page.unroute(test_slack, first_page)
     off = page.locator("[data-setup-slack-off]").first
     off.get_by_role("button", name="Turn off Slack notifications").click()
     page.wait_for_url(component_origin + RETEST)
@@ -277,5 +283,6 @@ def test_back_to_test_slack_after_turning_slack_off_opens_test_email(
     assert back.value.status == 302
     page.wait_for_url(component_origin + RETEST)
     has_text(page.locator("h1"), "Test email")
-    assert len(served) == 2
+    # The route served only the first load; the 302 above came from the server.
+    assert served == [test_slack]
     assert "Test Slack" not in track_labels(page)
