@@ -17,6 +17,7 @@ def test_defaults_follow_parishkit_root(tmp_path):
     assert boot.database == tmp_path / "sync" / "sync.sqlite3"
     assert boot.secret_key_file == tmp_path / "sync" / "secret_key"
     assert boot.maintenance_file == tmp_path / "sync" / "maintenance"
+    assert boot.static_root == tmp_path / "sync" / "static"
     assert boot.allowed_hosts == ()
     assert boot.trusted_proxies == ()
     assert boot.bind == runtime.DEFAULT_BIND
@@ -90,6 +91,7 @@ def test_overrides_win_over_file(tmp_path):
             "data_dir": tmp_path / "cli",
             "database": None,
             "maintenance_file": str(tmp_path / "flag"),
+            "static_root": str(tmp_path / "assets"),
         },
         environ={},
     )
@@ -97,6 +99,7 @@ def test_overrides_win_over_file(tmp_path):
     assert boot.database == runtime.Path("/from/file/db")
     assert boot.secret_key_file == tmp_path / "cli" / "secret_key"
     assert boot.maintenance_file == tmp_path / "flag"
+    assert boot.static_root == tmp_path / "assets"
 
 
 def test_override_of_non_path_key_is_refused(tmp_path):

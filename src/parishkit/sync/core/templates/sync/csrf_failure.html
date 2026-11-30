@@ -1,0 +1,10 @@
+{% extends "sync/base.html" %}
+{% comment %}A refused form: "This page is out of date" (UI-R-004 wording,
+UI-R-003 frame). "back" is the posted page's own address.{% endcomment %}
+{% block page %}
+<div class="state-page">
+  <h1 class="state-title">This page is out of date</h1>
+  <p>{{ message }}</p>
+  <div class="actions"><a class="btn btn-primary" href="{{ back }}">Return to the previous page</a></div>
+</div>
+{% endblock %}

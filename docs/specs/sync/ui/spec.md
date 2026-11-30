@@ -59,11 +59,19 @@ family layer then, but not Sync's sidebar shell.
   unchanged under a second, illustrative accent, with both passing AA in
   light and dark. That second hue is not a Stewardship decision.
 - **Shell.** A 240 px sidebar holds, in order:
-  - the parish logo and name, with "ParishKit Sync" beneath;
+  - the parish logo and name, with "ParishKit Sync" beneath (until a
+    parish name is stored, with
+    [#2437](https://github.com/epiphany40223/parishkit/issues/2437), the
+    mark and "ParishKit Sync" alone);
   - navigation grouped as Dashboard, Modules, Activity (Runs, Logs, Audit)
-    and Administration (Credentials, Settings);
+    and Administration (Credentials, Settings, About);
   - the appearance switch;
   - the signed-in account with Sign out.
+
+  While an update runs, every page shows a status notice
+  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)) with the
+  update's reason, and controls that change data are unavailable with
+  that reason ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
 
   Below 60rem the sidebar becomes a drawer behind a menu button in a top
   bar; the top bar shows the parish name, cut short with "…" when long.
@@ -136,7 +144,10 @@ no dependencies and no build step
   seconds its status line reads "Still saving…".
 - **Self-updating regions.** A region marked `data-poll` re-reads itself:
   about every 2 s while work runs, backing off to 10 s, and slower when
-  idle. Each read is a GET with `X-ParishKit-Read: passive`.
+  idle. Each read is a GET with `X-ParishKit-Read: passive`. Polling
+  (`data-poll`) arrives with
+  [#2460](https://github.com/epiphany40223/parishkit/issues/2460); the core
+  ships the rest of the helper first.
 - **Ended session.** A read answered with HTTP 401 and
   `{"error": "signed_out"}` stops every poll on the page.
   - The page shows the warning "Your session ended. Sign in again to

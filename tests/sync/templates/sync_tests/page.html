@@ -1,0 +1,60 @@
+{% extends "sync/base.html" %}
+{% block content %}
+<form method="post" action="/fixture/" data-inplace data-inplace-region="saved">
+  {% csrf_token %}
+  <div class="field">
+    <label class="label" for="note">Note</label>
+    <input class="input" id="note" name="note" type="text">
+    <p class="field-error"></p>
+  </div>
+  <div class="inline-status">
+    <button class="btn btn-primary" id="save" type="submit" aria-describedby="save-status">Save</button>
+    <p class="status-line" id="save-status" role="status"></p>
+  </div>
+</form>
+<div id="saved">{% include "sync_tests/saved.html" %}</div>
+<form method="get" action="/fixture/#clock" data-inplace data-inplace-region="saved" id="search-form">
+  <div class="field">
+    <label class="label" for="q">Search</label>
+    <input class="input" id="q" name="q" type="search">
+    <p class="field-error"></p>
+  </div>
+  <div class="inline-status">
+    <button class="btn" id="search" type="submit" aria-describedby="search-status">Search</button>
+    <p class="status-line" id="search-status" role="status"></p>
+  </div>
+</form>
+<form method="post" action="/fixture/plain/">
+  {% csrf_token %}
+  <button class="btn" id="plain" type="submit">Plain post</button>
+</form>
+<form method="post" action="/fixture/ping/" data-inplace id="ping-form">
+  {% csrf_token %}
+  <div class="inline-status">
+    <button class="btn" id="ping" type="submit" aria-describedby="ping-status">Ping</button>
+    <p class="status-line" id="ping-status" role="status"></p>
+    <button class="btn" id="ping-look" type="submit" formmethod="get" formaction="/fixture/" data-inplace-region="saved" aria-describedby="ping-look-status">Look</button>
+    <p class="status-line" id="ping-look-status" role="status"></p>
+  </div>
+  <div class="inline-status">
+    <button class="btn" id="locked" type="submit" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="locked-status">Locked</button>
+    <p class="status-line" id="locked-status" role="status">Add a note first.</p>
+  </div>
+</form>
+<form id="prereq-form" method="post" action="/fixture/ping/" data-inplace data-unavailable="prerequisite">
+  {% csrf_token %}
+  <div class="inline-status">
+    <button class="btn" id="prereq" type="submit" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="prereq-status">Prereq ping</button>
+    <p class="status-line" id="prereq-status" role="status">Add a note first.</p>
+  </div>
+</form>
+<div class="inline-status">
+  <button class="btn" id="external" type="submit" form="ping-form" aria-describedby="external-status">External ping</button>
+  <p class="status-line" id="external-status" role="status"></p>
+  <button class="btn" id="external-search" type="submit" form="search-form">External search</button>
+</div>
+<section aria-labelledby="clock-h">
+  <h2 id="clock-h">Clock</h2>
+  <div id="clock">{% include "sync_tests/clock.html" %}</div>
+</section>
+{% endblock %}

@@ -1,0 +1,9 @@
+<p id="tick">Clock</p>
+<form method="post" action="/fixture/ping/" data-inplace>
+  {% csrf_token %}
+  <input type="hidden" name="delay" value="2">
+  <div class="inline-status">
+    <button class="btn btn-sm" id="tick-ping" type="submit" aria-describedby="tick-ping-status">Slow ping</button>
+    <p class="status-line" id="tick-ping-status" role="status"></p>
+  </div>
+</form>

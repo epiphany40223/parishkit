@@ -21,11 +21,14 @@ def test_cookie_names_are_sync_specific():
 
 
 def test_middleware_order():
-    """Proxy trust runs first; the barrier runs after the sign-in check."""
+    """Proxy trust runs first, then the CSP envelope (UI-S-001); the barrier
+    runs after the sign-in check."""
     middleware = settings.MIDDLEWARE
     assert middleware[0] == "parishkit.sync.proxy.ProxyTrustMiddleware"
+    assert middleware[1] == "parishkit.sync.csp.ContentSecurityPolicyMiddleware"
+    assert "django.contrib.auth.middleware.LoginRequiredMiddleware" not in middleware
     assert middleware.index(
-        "django.contrib.auth.middleware.LoginRequiredMiddleware"
+        "parishkit.sync.inplace.LoginRequiredMiddleware"
     ) < middleware.index("parishkit.sync.maintenance.MaintenanceMiddleware")
 
 
@@ -118,6 +121,9 @@ def test_production_settings_come_from_the_bootstrap(tmp_path, monkeypatch):
     assert key == production.SECRET_KEY
     assert data / "maintenance" == production.SYNC_MAINTENANCE_FILE
     assert production.ALLOWED_HOSTS == []
+    assert production.STORAGES["staticfiles"]["BACKEND"] == (
+        "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"
+    )
     sys.modules.pop("parishkit.sync.settings.production")
 
 
@@ -226,9 +232,160 @@ def test_main_serve_runs_gunicorn(tmp_path, monkeypatch):
     """``serve`` runs gunicorn in-process."""
     calls = []
     monkeypatch.setattr(runtime, "_current", None)
-    monkeypatch.setattr(cli, "serve", lambda: calls.append(runtime._current))
+    monkeypatch.setattr(cli, "serve", lambda: calls.append(runtime._current) or 0)
     assert cli.main(["--data-dir", str(tmp_path), "serve"]) == 0
     assert calls[0].data_dir == tmp_path
+
+
+def manifest_storage(tmp_path):
+    """Production's hashed storage, rooted at ``tmp_path``."""
+    from django.test import override_settings
+
+    backend = "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"
+    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": backend}}
+    return override_settings(STATIC_ROOT=tmp_path, STORAGES=storages)
+
+
+def test_serve_refuses_to_start_without_the_static_manifest(
+    tmp_path, monkeypatch, capsys
+):
+    """With hashed static names, a missing manifest would fail every page
+    while health passed; serve refuses with a clear message instead."""
+    from parishkit.sync import server
+
+    monkeypatch.setattr(
+        server.SyncApplication, "run", lambda self: pytest.fail("gunicorn ran")
+    )
+    with manifest_storage(tmp_path):
+        assert cli.serve() == 2
+    err = capsys.readouterr().err
+    assert "static files manifest is missing" in err
+    assert "collectstatic" in err
+
+
+def test_serve_starts_once_static_files_are_collected(tmp_path, monkeypatch):
+    """After collectstatic the manifest lists sync/sync.css and serve runs."""
+    from django.core.management import call_command
+
+    from parishkit.sync import server
+
+    ran = []
+    monkeypatch.setattr(server.SyncApplication, "run", lambda self: ran.append(1))
+    with manifest_storage(tmp_path):
+        call_command("collectstatic", interactive=False, verbosity=0)
+        assert cli.serve() == 0
+    assert ran == [1]
+
+
+def test_system_check_reports_a_missing_manifest(tmp_path):
+    """``sync_core.E001`` fires for a missing manifest and is silent with the
+    test settings' plain storage; it is a deployment check only, so migrate
+    and collectstatic never need a manifest."""
+    from django.core.checks import registry
+
+    from parishkit.sync.core import checks
+
+    assert checks.check_static_manifest(None) == []
+    assert checks.check_static_manifest in registry.registry.get_checks(True)
+    assert checks.check_static_manifest not in registry.registry.get_checks(False)
+    with manifest_storage(tmp_path):
+        (missing,) = checks.check_static_manifest(None)
+        assert missing.id == "sync_core.E001" and "missing" in missing.msg
+        assert "collectstatic" in missing.hint
+
+
+def test_system_check_reports_a_damaged_manifest(tmp_path):
+    """A manifest that is not valid JSON (or an unknown version) is a clear
+    problem, not a traceback: serve prints it, check --deploy reports E001."""
+    from parishkit.sync.core import checks
+
+    with manifest_storage(tmp_path):
+        (tmp_path / "staticfiles.json").write_text("{not json")
+        (problem,) = checks.manifest_problems()
+        assert problem == (
+            f"The static files manifest in {tmp_path} cannot be read; it is damaged."
+        )
+        # Valid JSON of the wrong shape: an unknown version, not an object,
+        # or paths that are not names. Each is damaged, never "no manifest".
+        for text in (
+            '{"version": "99", "paths": {}}',
+            "[]",
+            "null",
+            '"x"',
+            '{"version": "1.1", "paths": 7}',
+            '{"version": "1.1", "paths": {"sync/sync.css": 7}}',
+        ):
+            (tmp_path / "staticfiles.json").write_text(text)
+            (problem,) = checks.manifest_problems()
+            assert problem.endswith("cannot be read; it is damaged."), text
+        (error,) = checks.check_static_manifest(None)
+        assert error.id == "sync_core.E001" and "damaged" in error.msg
+
+
+def test_system_check_requires_every_asset_in_the_manifest(tmp_path):
+    """A manifest from a release without a newer asset (here theme.js) is
+    refused: every file the finders list must be present."""
+    import json
+
+    from django.core.management import call_command
+
+    from parishkit.sync.core import checks
+
+    with manifest_storage(tmp_path):
+        call_command("collectstatic", interactive=False, verbosity=0)
+        assert checks.manifest_problems() == []
+        manifest = tmp_path / "staticfiles.json"
+        data = json.loads(manifest.read_text())
+        del data["paths"]["sync/theme.js"]
+        manifest.write_text(json.dumps(data))
+        assert checks.manifest_problems() == [
+            "The static files manifest does not list sync/theme.js."
+        ]
+
+
+def test_system_check_ignores_what_collectstatic_ignores(tmp_path):
+    """A .DS_Store or an editor backup beside the assets is not collected,
+    so the check does not demand it of the manifest."""
+    from django.core.management import call_command
+    from django.test import override_settings
+
+    from parishkit.sync.core import checks
+
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    (extra / ".DS_Store").write_bytes(b"\x00")
+    (extra / "foo.css~").write_text("backup")
+    (extra / "foo.css").write_text("body{}")
+    with (
+        manifest_storage(tmp_path / "collected"),
+        override_settings(STATICFILES_DIRS=[str(extra)]),
+    ):
+        call_command("collectstatic", interactive=False, verbosity=0)
+        assert checks.manifest_problems() == []
+        assert (tmp_path / "collected" / "foo.css").exists()
+        assert not (tmp_path / "collected" / "foo.css~").exists()
+
+
+def test_system_check_detects_an_outdated_hash(tmp_path):
+    """A manifest listing sync/sync.js under another release's hash is stale
+    (the hash of files Django does not post-process must match the source)."""
+    import json
+
+    from django.core.management import call_command
+
+    from parishkit.sync.core import checks
+
+    with manifest_storage(tmp_path):
+        call_command("collectstatic", interactive=False, verbosity=0)
+        manifest = tmp_path / "staticfiles.json"
+        data = json.loads(manifest.read_text())
+        data["paths"]["sync/sync.js"] = "sync/sync.0123456789ab.js"
+        manifest.write_text(json.dumps(data))
+        (problem,) = checks.manifest_problems()
+        assert problem.startswith(
+            "The static files manifest's sync/sync.js is sync/sync.0123456789ab.js"
+        )
+        assert problem.endswith("the manifest is stale.")
 
 
 def test_main_reports_a_bad_bootstrap(tmp_path, capsys):

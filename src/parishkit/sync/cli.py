@@ -70,15 +70,28 @@ def parse(argv: Sequence[str]) -> tuple[runtime.Bootstrap | None, str, list[str]
     return bootstrap, options.command, options.args
 
 
-def serve() -> None:
+def serve() -> int:
     """Run gunicorn in this process, so its forked worker inherits the bootstrap.
 
-    gunicorn is imported only here, so ``--version`` and management
-    commands do not need it.
+    First the static files manifest is checked (``core.checks``): without
+    it every page would fail while the health check passed, so starting is
+    refused with a clear message instead. gunicorn is imported only here,
+    so ``--version`` and management commands do not need it.
     """
+    import django
+
+    django.setup()
+    from parishkit.sync.core.checks import HINT, manifest_problems
+
+    problems = manifest_problems()
+    if problems:
+        for problem in problems:
+            print(f"parishkit-sync: {problem} {HINT}", file=sys.stderr)
+        return 2
     from parishkit.sync.server import SyncApplication
 
     SyncApplication().run()
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -105,8 +118,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     runtime.install(bootstrap)
     if command == "serve":
-        serve()
-        return 0
+        return serve()
     if command == "migrate":
         # The only command that may create the database file.
         runtime.initialize_database(bootstrap.database)

@@ -1,0 +1,5 @@
+{% if conflict %}<div class="notice notice-danger error-summary" role="alert"><div class="notice-body"><p class="notice-title">This page is out of date</p><p>Nothing was saved: someone else saved first.</p></div></div>{% endif %}
+<p id="saved-count">Saved {{ notes|length }} notes</p>
+{% if query %}<p id="query">Query: {{ query }}</p>{% endif %}
+<ul>{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
+{% if late %}<form method="post" action="/fixture/ping/" data-inplace>{% csrf_token %}<button class="btn btn-sm" id="late-ping" type="submit">Late ping</button></form>{% endif %}

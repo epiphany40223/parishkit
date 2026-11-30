@@ -57,20 +57,25 @@ INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
+    "django.contrib.staticfiles",
     "parishkit.sync.core",
 ]
 
 MIDDLEWARE = [
     # First: everything after it reads the scheme, host and client address.
     "parishkit.sync.proxy.ProxyTrustMiddleware",
+    # Next, so that every response below it, errors and refusals included,
+    # leaves with the Content-Security-Policy (UI-S-001).
+    "parishkit.sync.csp.ContentSecurityPolicyMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     # Every page needs a signed-in administrator unless its view is marked
-    # login_not_required (health, sign-in, setup).
-    "django.contrib.auth.middleware.LoginRequiredMiddleware",
+    # login_not_required (health, sign-in, setup). Sync's subclass answers
+    # the in-place helper with 401 JSON instead of a redirect (UI-S-003).
+    "parishkit.sync.inplace.LoginRequiredMiddleware",
     # After sign-in, so a signed-out request is sent to sign in, not refused.
     "parishkit.sync.maintenance.MaintenanceMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -85,6 +90,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "parishkit.sync.maintenance.context",
+                "parishkit.sync.core.shell.context",
             ]
         },
     }
@@ -94,6 +100,17 @@ TEMPLATES = [
 # nothing can authenticate.
 AUTHENTICATION_BACKENDS: list[str] = []
 LOGIN_URL = "sync:sign-in"
+# A refused form is "This page is out of date" in Sync's frame (UI-R-004),
+# never Django's default 403 page (UI-R-003).
+CSRF_FAILURE_VIEW = "parishkit.sync.core.views.csrf_failure"
+
+# Static assets: the family layer, Sync's layer, the icon sprite and the
+# page script live under parishkit/sync/core/static/sync/. In production
+# Caddy serves STATIC_ROOT (packaging work, see the deployment spec), which
+# ``parishkit-sync collectstatic`` fills from the bootstrap's ``static_root``
+# (default ``<data_dir>/static``); the production profile sets it.
+STATIC_URL = "/static/"
+STATIC_ROOT: Path | None = None
 
 # Sync-specific names, so these cookies cannot collide with another ParishKit
 # portal (such as Stewardship's pk_admin_csrf) served from the same host.

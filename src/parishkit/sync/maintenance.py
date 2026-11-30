@@ -13,9 +13,14 @@ every page and in refused changes; an empty file shows the message alone.
 
 While the file exists:
 
+* every page shows the barrier as a status notice (UI-R-022: the spinner
+  for work in progress, with the message and the reason);
 * every state-changing request (any method other than GET, HEAD or OPTIONS)
-  is refused with 503 and "An update is in progress", except views marked
-  ``maintenance_exempt`` (signing in and out change no configuration);
+  is refused with 503, except views marked ``maintenance_exempt`` (signing
+  in and out change no configuration). A page's form gets the refusal as a
+  whole-page state in Sync's frame (UI-R-003); the in-place helper gets a
+  JSON refusal it shows on the control's status line, in the words of the
+  UI spec's "unavailable while an update installs" state;
 * the scheduler starts no new runs: it must check ``active()`` before
   starting one. Draining in-flight steps belongs to the scheduler (#2214)
   and the updater (#2226);
@@ -23,10 +28,16 @@ While the file exists:
 """
 
 from django.conf import settings
-from django.http import HttpResponse
+from django.shortcuts import render
+
+from parishkit.sync import inplace
+from parishkit.sync.core.shell import previous_page
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 MESSAGE = "An update is in progress. Changes are paused until it finishes."
+# What a refused change is told (the UI spec's states.html wording, with
+# the updater's reason in place of its "update 1.4.0" example).
+REFUSAL = "Changes are paused while Sync installs an update."
 
 
 def active() -> bool:
@@ -63,10 +74,19 @@ def reason() -> str | None:
 
 
 def context(request) -> dict:
-    """Template context: ``maintenance`` and its ``reason`` while the barrier is up."""
+    """Template context while the barrier is up: ``maintenance`` with the
+    banner's ``message`` and ``reason``, and the ``refusal`` sentence the
+    shell renders as ``data-maintenance`` on ``<body>`` so sync.js can make
+    every change control unavailable with that reason (UI-R-013)."""
     if not active():
         return {"maintenance": None}
-    return {"maintenance": {"message": MESSAGE, "reason": reason()}}
+    return {
+        "maintenance": {
+            "message": MESSAGE,
+            "reason": reason(),
+            "refusal": refusal_text(),
+        }
+    }
 
 
 def maintenance_exempt(view):
@@ -75,11 +95,33 @@ def maintenance_exempt(view):
     return view
 
 
-def refusal() -> HttpResponse:
-    """Return the response for a change refused by the barrier."""
+def refusal_text() -> str:
+    """The sentence a refused change is told, with the reason if there is one."""
     why = reason()
-    text = f"{MESSAGE} {why}" if why else MESSAGE
-    response = HttpResponse(text, status=503, content_type="text/plain")
+    return f"{REFUSAL[:-1]} ({why})." if why else REFUSAL
+
+
+def refusal(request):
+    """Return the 503 response for a change refused by the barrier.
+
+    The in-place helper gets JSON it shows beside the control; a form posted
+    by the browser itself gets the whole-page state, with a way back to the
+    page it came from (``shell.previous_page``).
+    """
+    text = refusal_text()
+    if inplace.is_script_request(request):
+        response = inplace.refuse(request, 503, "maintenance", text)
+    else:
+        response = render(
+            request,
+            "sync/maintenance.html",
+            {
+                "title": "An update is in progress",
+                "refusal": text,
+                "back": previous_page(request),
+            },
+            status=503,
+        )
     response["Retry-After"] = "60"
     return response
 
@@ -99,4 +141,4 @@ class MaintenanceMiddleware:
             return None
         if getattr(view_func, "maintenance_exempt", False):
             return None
-        return refusal() if active() else None
+        return refusal(request) if active() else None

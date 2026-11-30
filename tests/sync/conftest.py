@@ -1,6 +1,29 @@
-"""Shared fixtures for Sync's tests."""
+"""Shared fixtures for Sync's tests, and the browser tests' collection gate."""
+
+import os
+from pathlib import Path
 
 import pytest
+
+BROWSER_TESTS = Path(__file__).parent / "browser"
+
+
+def pytest_ignore_collect(collection_path, config):
+    """Collect ``tests/sync/browser`` only in the Sync browser job (#2458).
+
+    The browser and axe tests need Playwright, an engine and the npm-installed
+    axe-core, which the normal Sync run does not have. They cannot simply
+    skip: both Sync runs use ``--require-no-skips``, which turns any skip into
+    a failure, so the directory is left out of collection instead unless
+    ``PARISHKIT_RUN_SYNC_BROWSER_TESTS=1`` is set (the job sets it; it is a
+    Sync-only variable, distinct from Stewardship's). Once collected, nothing
+    there may skip either: a missing browser, engine or scanner fails.
+    """
+    if os.environ.get("PARISHKIT_RUN_SYNC_BROWSER_TESTS") == "1":
+        return None
+    path = Path(collection_path)
+    return True if path == BROWSER_TESTS or path.is_relative_to(BROWSER_TESTS) else None
+
 
 # Stands in for sign-in's session-only backend until sign-in lands; the
 # settings have no backend, so nothing can authenticate without this.
@@ -14,3 +37,18 @@ def signed_in(client, settings, django_user_model):
     user = django_user_model.objects.create(username="admin@example.org")
     client.force_login(user, backend=TEST_BACKEND)
     return client
+
+
+@pytest.fixture
+def fixture_urls(settings):
+    """Serve the test-only URLconf and templates (``sync.fixture_urls``)."""
+    from pathlib import Path
+
+    from sync import fixture_urls as module
+
+    module.STATE.update(notes=[], late=False, pings=0, pings_started=0)
+    settings.ROOT_URLCONF = "sync.fixture_urls"
+    templates = [dict(engine) for engine in settings.TEMPLATES]
+    templates[0]["DIRS"] = [str(Path(__file__).parent / "templates")]
+    settings.TEMPLATES = templates
+    return module
