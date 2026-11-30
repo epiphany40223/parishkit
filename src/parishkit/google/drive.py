@@ -75,3 +75,63 @@ def update_file_with_xlsx(
         fields="id,name,mimeType",
     )
     return execute_google_request(request, policy=_WRITE_POLICY)
+
+
+def drive_query_literal(text: str) -> str:
+    """Quote ``text`` as a Drive search string literal.
+
+    Drive's query language takes single-quoted strings in which a backslash
+    and a single quote must be backslash-escaped.
+    """
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def search_files(
+    service: Any,
+    *,
+    name_contains: str = "",
+    mime_type: str | None = None,
+    limit: int = 50,
+    fields: str = "id,name,mimeType,modifiedTime",
+) -> tuple[list[dict[str, Any]], bool]:
+    """Find non-trashed files by title in every drive the user can reach.
+
+    Searches My Drive, files shared with the user and Shared Drives
+    (``corpora=allDrives``), following pages until ``limit`` files are
+    found. ``name_contains`` uses Drive's ``name contains``, which matches
+    the start of words in the title, not any substring. ``mime_type`` keeps
+    one kind of file (for example :data:`GOOGLE_SHEET_MIME_TYPE`).
+    Newest-modified files come first, so a short list shows the likeliest
+    choices. Read-only, so transient failures are retried under the shared
+    policy.
+
+    Returns the files and whether the search was complete: Drive reports
+    ``incompleteSearch`` when some drives could not be searched.
+    """
+    terms = ["trashed = false"]
+    if name_contains:
+        terms.append(f"name contains {drive_query_literal(name_contains)}")
+    if mime_type:
+        terms.append(f"mimeType = {drive_query_literal(mime_type)}")
+    found: list[dict[str, Any]] = []
+    complete = True
+    page_token = None
+    while len(found) < limit:
+        response = execute_google_request(
+            service.files().list(
+                q=" and ".join(terms),
+                corpora="allDrives",
+                includeItemsFromAllDrives=True,
+                supportsAllDrives=True,
+                orderBy="modifiedTime desc",
+                pageSize=min(limit - len(found), 100),
+                pageToken=page_token,
+                fields=f"nextPageToken,incompleteSearch,files({fields})",
+            )
+        )
+        found.extend(response.get("files", []))
+        complete = complete and not response.get("incompleteSearch")
+        page_token = response.get("nextPageToken")
+        if not page_token:
+            break
+    return found[:limit], complete
