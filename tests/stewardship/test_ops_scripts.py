@@ -261,6 +261,15 @@ case "$*" in
             exit 0
         done <"$runs"
         echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+    "run list"*ci.yml*"select(.displayTitle =="*)
+        # release.sh's dispatch_runs: the ids of runs with the title its
+        # query selects (read from the query, so a wrong title finds none).
+        limit=$(printf '%s\n' "$@" | grep -A1 -x -- --limit | tail -n 1)
+        wanted=$(sed 's/.*displayTitle == "\([^"]*\)".*/\1/' <<<"$*")
+        head -n "$limit" "$runs" | while IFS='|' read -r id _ title; do
+            title=${{title:-${{FAKE_TITLE-CI (jobs: all)}}}}
+            if [ "$title" = "$wanted" ]; then echo "$id"; fi
+        done ;;
     "run list"*ci.yml*displayTitle*)
         IFS='|' read -r st co _ <<<"${{FAKE_RUN_STATE:-completed|success|}}"
         sep=""
@@ -1045,9 +1054,16 @@ def test_release_deletes_the_local_tag_when_the_push_fails(tmp_path):
     assert git("tag", "-l", "stewardship-v1.2.3", cwd=work) == ""
 
 
-def test_release_dispatches_and_finds_a_new_run(tmp_path):
-    """Without a run id it dispatches CI and waits for the run that is new."""
+@pytest.mark.parametrize("backfill", [False, True])
+def test_release_dispatches_and_finds_a_new_run(tmp_path, backfill):
+    """Without a run id it dispatches CI and waits for the run that is new.
+
+    A one-product backfill main-tree-evidence dispatched on the same commit
+    meanwhile (52, "CI (sync: all)") is never taken for it (#2208).
+    """
     work, remote, sha = release_repo(tmp_path)
+    # The backfill appears with ours, newest, so it would be found first.
+    new = f"52|{sha}|CI (sync: all)\n51" if backfill else "51"
     result, calls = run_release(
         tmp_path,
         work,
@@ -1055,9 +1071,10 @@ def test_release_dispatches_and_finds_a_new_run(tmp_path):
         "1.2.3",
         ci_runs=f"50|{UNKNOWN}\n",
         FAKE_HEAD=sha,
-        FAKE_NEW_RUN="51",
+        FAKE_NEW_RUN=new,
         FAKE_RELEASE_RUN="99",
     )
+    assert not any(c.startswith("gh run view 52 ") for c in calls)
     assert result.returncode == 0, result.stderr
     assert (
         "gh workflow run ci.yml --repo epiphany40223/parishkit --ref main -f jobs=all"

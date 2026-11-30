@@ -136,7 +136,25 @@ imports the other, and shared code imports neither. Because Sync's run
 collects it, it also holds the repo-wide source rules Sync must obey (no
 `oauth2client`, no ParishSoft write entry points in Sync's trees).
 Stewardship-only inventories that scan the source tree skip Sync's trees
-through `tests/stewardship/source_scope.py`.
+through `tests/stewardship/source_scope.py`. Some Stewardship-only tests
+still read Sync's trees on purpose. None of them can be broken by a Sync
+change that Sync's own run passes
+([#2208](https://github.com/epiphany40223/parishkit/issues/2208)), which
+matters because a Sync-only change no longer runs Stewardship's tests. Keep
+it that way when adding one:
+
+- `test_publication_worker.py`'s scan for ParishSoft write entry points is
+  repeated for Sync's trees by the import-boundary test, with a stricter
+  match, and a test keeps the two name lists in step.
+- `test_quality_paths.py`'s browser-closure test cannot see Sync's tree at
+  all: `quality_paths.BROWSER_EXCLUDED` keeps Sync's files from starting
+  the closure (an L3 finding of #2443's review), and Stewardship may not
+  import them.
+- `test_compose.py`'s image-source test and `test_release_evidence.py`'s
+  tracked-path tests read Sync's paths only to check that they stay out of
+  the Stewardship image and are exactly what a Stewardship release may
+  ignore. The `src/parishkit/sync/**` ignore rules and the exact Sync roots
+  cover any new Sync file.
 
 Each product's tests run in their own pytest process under their own Django
 settings, which `tests/conftest.py` enforces. Plain `python -m pytest` uses
@@ -166,12 +184,29 @@ merges on a dispatched run, this is where path selection saves most of its
 runner time. If fetching `main` fails, the classifier finds no merge base and
 runs everything.
 
-A dispatched run is named `CI (jobs: all)` or `CI (jobs: affected)`. An
+A `product` input (`all`, the default, which runs every product, or
+`stewardship` or `sync`, which run only that product's jobs, #2208) exists
+for `main`'s backfill: `main-tree-evidence` dispatches one-product runs. To
+narrow a branch's run, use `jobs=affected`, which skips only what its
+changed paths cannot affect. A `stewardship` dispatch of a branch is
+allowed: it runs every Stewardship job and is a full Stewardship run (its
+`CI (stewardship: all)` title is Stewardship evidence), and it only skips
+`sync-tests`. A `sync` dispatch runs
+`validate`'s installation and lint and then `sync-tests` (which includes
+the import-boundary test), and the Stewardship gates accept their jobs'
+skip as intentional, saying the run is no Stewardship evidence. It does so
+on `main` only: a Sync-only dispatch skips every Stewardship job whatever
+the branch changes, so on any other ref `validate` refuses it at once, and
+the gates would refuse the skip too, so no branch can show green
+Stewardship checks without running them. A dispatched run is named `CI (jobs: all)` or
+`CI (jobs: affected)` for every product, and `CI (stewardship: all)` or
+`CI (sync: all)` (with `affected` likewise) for one. An
 `affected` dispatch of a commit that is already on `main` when the run starts
 has an empty diff and runs everything, but a run made before the commit
 reached `main` may have skipped groups. `release.yml` and `release.sh`
-therefore accept only a run named exactly `CI (jobs: all)` as release
-evidence, and `release.sh` dispatches with `-f jobs=all`.
+therefore accept only a full run as release evidence: `CI (jobs: all)` or
+`CI (stewardship: all)` for Stewardship, and `CI (jobs: all)` or
+`CI (sync: all)` for Sync. `release.sh` dispatches with `-f jobs=all`.
 
 ### Database test selection
 
@@ -188,7 +223,8 @@ coverage instead (`parishkit.stewardship.quality_select`):
   `src/` file to the database tests that execute it and keeps it as the
   `stewardship-test-map` artifact.
 - The `validate` job's "Select database tests" step takes the map from the
-  newest successful `CI (jobs: all)` run of `main` or a `train/*` branch,
+  newest successful full Stewardship run (`CI (jobs: all)` or
+  `CI (stewardship: all)`) of `main` or a `train/*` branch,
   fetches that run's commit and diffs it against the dispatched head. The
   diff starts at the map's commit, not the merge base, so changes `main` made
   after the map are selected too.
@@ -249,7 +285,8 @@ rule and fallback.
 
 ### Release evidence
 
-A release needs a successful `CI (jobs: all)` dispatch on a commit whose tree
+A release needs a successful full run of its product (see the
+[run names](#dispatched-runs)) on a commit whose tree
 is identical to the tagged commit's, or differs only in docs-safe paths
 ([#662](https://github.com/epiphany40223/parishkit/issues/662)), or, for one
 product's release, also in the other product's own paths, and that run's own
@@ -299,11 +336,7 @@ roots (`src/parishkit/<product>/`, `tests/<product>/`,
 `docs/specs/<product>/`, `docs/plans/<product>/`) can ever be ignored. Shared
 code, top-level tests and anything under `.github/`, `tools/`, `deploy/`,
 `requirements/` or `scripts/`, and every root file, break every product's
-match, even when the name says Stewardship. Until `main-tree-evidence` is
-per product (#2208's next change), that reuse is short-lived on `main`: a
-Sync-only push makes `main-tree-evidence` backfill a full run on the new
-head (it asks `--product all`, see below), and that newer run then decides
-for Stewardship too, with only Sync's own failed jobs forgiven. Second, a
+match, even when the name says Stewardship. Second, a
 run passes for a product when every job that is not another product's own
 passed and the product's own aggregate jobs (`REQUIRED_JOBS`: `validate`
 plus `sync-tests`, or Stewardship's three gates) ran and passed: a red
@@ -328,14 +361,17 @@ run ignores the other product's failed jobs the same way
 entries share its id), and counts a job that completed without a conclusion
 as failed.
 
-Main's own health is not a release, so `merge-train.sh` and `ci.yml`'s
-`main-tree-evidence` ask `select --product all`: every product's paths and
-jobs count, only docs-safe paths are ignored, and only `CI (jobs: all)`
-counts. A train that breaks `sync-tests` is refused, and a Sync-only push to
-`main` still backfills a full run. That full run is also what checks
-`validate`'s whole-tree lint and the import-boundary test for a Sync change
-that a reused Stewardship run predates: the path rule asks whether a change
-can affect the product's job groups, not those shared whole-tree checks.
+Landing a release train is not a release, so `merge-train.sh` asks
+`select --product all`: every product's paths and jobs count, only
+docs-safe paths are ignored, and only `CI (jobs: all)` counts, so a train
+that breaks `sync-tests` is refused. `main-tree-evidence` instead asks each
+product in turn and needs every product covered (see
+[Release trains](#release-trains)): a Sync-only push to `main` backfills only
+a `CI (sync: all)` run, which runs `validate`'s whole-tree lint and
+`sync-tests` (including the import-boundary test), and never decides for
+Stewardship. That backfill is what checks those shared whole-tree checks for
+a Sync change that a reused Stewardship run predates: the path rule asks
+whether a change can affect the product's job groups, not those checks.
 
 Documentation is still a test input. When the evidence tree differs from the
 tagged one, `release.yml` runs Markdown lint over every tracked Markdown file
@@ -361,9 +397,11 @@ jobs.
 
 ### Release trains
 
-The policy: `main` may rest only on a tree with a successful `CI (jobs: all)`
-run on an identical tree, or on one differing only in docs-safe paths (the
-[release evidence](#release-evidence) rule)
+The policy: `main` may rest only on a tree that, for each product, a
+successful full run of that product covers: one on an identical tree, or on
+one differing only in docs-safe paths or the other product's own (the
+[release evidence](#release-evidence) rule, which `main-tree-evidence`
+applies per product)
 ([#158](https://github.com/epiphany40223/parishkit/issues/158)). Release
 trains are how the policy is met. Intermediate commits inside one train's
 merge sequence are untested for the seconds or minutes the sequence takes;
@@ -410,17 +448,25 @@ that run passes and while `main` has not moved. A merge commit of an
 up-to-date branch has the head's tree.
 
 Every push to `main` runs one cheap job, `main-tree-evidence`, instead of the
-suite. It asks `release_evidence.py select --product all` (the release gate's
-rule, with every product's paths and jobs counting; see
+suite. For each product (Stewardship, then Sync) it asks
+`release_evidence.py select --product PRODUCT` (the release gate's rule, see
 [Release evidence](#release-evidence)) which full run decides for `main`'s
-head:
+head, and acts on each answer:
 
 | Deciding run | The job |
 | --- | --- |
 | Completed successfully | passes in about a minute, warning if it passed on a later attempt |
 | Queued or in progress | passes with a notice naming that run, whose own result is the signal |
 | Completed without success | fails, naming the run; a human decides whether to fix `main` or rerun |
-| None, or an unreadable newer run | waits five minutes, then dispatches `CI (jobs: all)` on `main` and passes with a warning |
+| None, or an unreadable newer run | waits five minutes, then dispatches a full run of the uncovered product on `main` (`CI (stewardship: all)` or `CI (sync: all)`, or `CI (jobs: all)` when neither is covered) and passes with a warning |
+
+The job fails when any product's deciding run did not pass, after reporting
+every product. A failure the first check finds ends the job at once: it
+neither waits nor backfills another uncovered product, since a newer push
+could cancel the waiting job and turn the red result grey, and re-running it
+after the fix backfills what is still uncovered. A failure found only after
+the wait (a pending run that completed red meanwhile) still lets that check
+backfill an uncovered product before the job fails.
 
 The five-minute wait is a debounce. The workflow's push concurrency group
 cancels an older push's run when a newer push arrives, so during a train's
@@ -441,14 +487,18 @@ next push check (a docs-only merge, say) fail, and the release gate refuse.
 
 The protected gates (`stewardship-postgresql`, `stewardship-browser`,
 `stewardship-compose`) pass when each of their jobs succeeded or was skipped
-on purpose: successful preflight, a ready (non-draft) `pull_request` or an
-`affected` dispatch, that job's group classified `false`, and the job
-`skipped`. `stewardship-compose` judges compose-core and the operational
-scenarios separately, so a template change can run one and skip the other.
-Drafts, failed or skipped preflight, missing classification, default
-dispatches, failures and cancellations still fail. The PostgreSQL gate
-combines coverage, and keeps the database test map, only when the shards ran
-and measured every test, never on an `affected` dispatch.
+on purpose: successful preflight, a ready (non-draft) `pull_request`, an
+`affected` dispatch or a `product=sync` dispatch of `main` (#2208), that
+job's group classified `false`, and the job `skipped`.
+`stewardship-compose` judges compose-core and the operational scenarios
+separately, so a template change can run one and skip the other. Drafts,
+failed or skipped preflight, missing classification, `jobs=all` dispatches
+of `product=all` or `product=stewardship`, a `product=sync` dispatch of any
+other ref (even with `jobs=affected`), failures and cancellations still
+fail. A skip in a `product=sync` run logs that the run is no Stewardship
+evidence. The PostgreSQL gate combines coverage, and keeps the database
+test map, only when the shards ran and measured every test, never on an
+`affected` dispatch.
 `tests/stewardship/test_quality_paths.py` executes each gate's complete truth
 table.
 

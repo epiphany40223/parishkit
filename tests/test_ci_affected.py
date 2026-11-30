@@ -359,8 +359,66 @@ def test_validate_classifies_with_the_per_product_wrapper():
     assert classify["id"] == "paths"
     assert classify["run"] == (
         'python tools/ci/affected.py --event "$EVENT" --jobs "$JOBS" '
-        '--output "$GITHUB_OUTPUT"'
+        '--product "$PRODUCT" --ref "$REF" --output "$GITHUB_OUTPUT"'
     )
+    assert classify["env"]["PRODUCT"] == "${{ inputs.product }}"
+    assert classify["env"]["REF"] == "${{ github.ref }}"
+
+
+@pytest.mark.parametrize(
+    ("product", "off"),
+    [
+        ("", set()),
+        ("all", set()),
+        ("stewardship", {"sync"}),
+        ("sync", {*affected.GROUPS, "stewardship"}),
+    ],
+)
+def test_a_one_product_dispatch_runs_only_that_products_jobs(product, off):
+    """--product turns the other product's outputs off, and nothing else (#2208)."""
+    everything = dict.fromkeys(affected.OUTPUTS, True)
+    assert affected.for_product(everything, product) == {
+        output: output not in off for output in affected.OUTPUTS
+    }
+    # Narrowing never turns an output on.
+    nothing = dict.fromkeys(affected.OUTPUTS, False)
+    assert affected.for_product(nothing, product) == nothing
+
+
+def test_main_narrows_a_dispatch_to_one_product(tmp_path, monkeypatch):
+    """A full dispatch of Sync alone writes Stewardship's outputs false."""
+    monkeypatch.chdir(ROOT)
+    output = tmp_path / "github-output"
+    argv = ["--event", "workflow_dispatch", "--jobs", "all", "--product", "sync"]
+    argv += ["--ref", "refs/heads/main"]
+    assert affected.main([*argv, "--output", str(output)]) == 0
+    assert output.read_text().splitlines() == [
+        f"{name}={'true' if name == 'sync' else 'false'}" for name in affected.OUTPUTS
+    ]
+
+
+@pytest.mark.parametrize("ref", ["refs/heads/pr/topic", "refs/tags/x", ""])
+@pytest.mark.parametrize("jobs", ["all", "affected"])
+def test_a_sync_dispatch_off_main_is_refused(tmp_path, monkeypatch, capsys, ref, jobs):
+    """A Sync-only dispatch is main's backfill only (#2208).
+
+    On a branch it would skip every Stewardship job whatever the branch
+    changes, so validate fails at once and nothing reads as green.
+    """
+    monkeypatch.chdir(ROOT)
+    output = tmp_path / "github-output"
+    argv = ["--event", "workflow_dispatch", "--jobs", jobs, "--product", "sync"]
+    with pytest.raises(SystemExit) as raised:
+        affected.main([*argv, "--ref", ref, "--output", str(output)])
+    assert raised.value.code == 2
+    assert "product=sync dispatches are main-tree-evidence's backfill" in (
+        capsys.readouterr().err
+    )
+    assert not output.exists()
+    # A Stewardship-only or every-product dispatch of a branch is fine.
+    for product in ("stewardship", "all"):
+        argv = ["--event", "workflow_dispatch", "--jobs", "all", "--product", product]
+        assert affected.main([*argv, "--ref", ref]) == 0
 
 
 def test_sync_tests_are_their_own_job_outside_validate():

@@ -8,12 +8,15 @@ the deciding run.
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from .source_scope import tracked_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
@@ -702,7 +705,7 @@ def product_select(runs, product, trees):
 @pytest.mark.parametrize(
     ("title", "products"),
     [
-        ("CI (jobs: all)", {"stewardship"}),
+        ("CI (jobs: all)", {"stewardship", "sync"}),
         ("CI (stewardship: all)", {"stewardship"}),
         ("CI (sync: all)", {"sync"}),
         ("CI (jobs: affected)", set()),
@@ -714,7 +717,7 @@ def product_select(runs, product, trees):
 def test_full_run_names_per_product(title, products):
     """Each product counts only its own full run names; affected runs never.
 
-    "CI (jobs: all)" runs no Sync job group yet, so it is Stewardship's.
+    "CI (jobs: all)" runs every product's jobs, so it counts for each.
     """
     for product in evidence.PRODUCTS:
         counted = product_select([run(1, "same", title=title)], product, TREES)
@@ -729,26 +732,6 @@ def test_stewardship_is_the_default_product():
         assert evidence.select(runs, "tag", lambda b, t: TREES[b]) == evidence.select(
             runs, "tag", lambda b, t: TREES[b], "stewardship"
         )
-
-
-def tracked_paths():
-    """Every path git tracks in this checkout; skip where there is none.
-
-    The application image runs this file without git or a checkout (the
-    in-image suite); validate's host runs always have both (an
-    actions/checkout clone), so the tests that need it run there.
-    """
-    if shutil.which("git") is None:
-        pytest.skip("git is not installed")
-    listed = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "-z"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if listed.returncode != 0:
-        pytest.skip("not a git checkout")
-    return listed.stdout.split("\0")[:-1]
 
 
 def test_sync_paths_stewardship_ignores_never_reach_its_image():
@@ -879,8 +862,8 @@ def test_a_named_run_on_another_products_change_is_used(monkeypatch, capsys):
 
 
 def test_select_takes_a_product_on_the_command_line(monkeypatch, capsys):
-    """--product sync ignores Stewardship's full runs; a bad product exits 2."""
-    fake_gh(monkeypatch, None, [run(81, "same")])
+    """--product sync ignores Stewardship's own full runs; a bad product exits 2."""
+    fake_gh(monkeypatch, None, [run(81, "same", title="CI (stewardship: all)")])
     monkeypatch.setattr(evidence, "differing_paths", lambda *args: TREES[args[2]])
     argv = ["select", "--repo", "o/r", "--commit", "tag"]
     assert evidence.main([*argv, "--product", "sync"]) == 0
@@ -932,36 +915,94 @@ def test_the_command_line_defaults_to_stewardship(monkeypatch, capsys):
     assert default.startswith("83\t")
 
 
+# ci.yml's run-name, and the title it gives a dispatch of each input pair.
+RUN_NAME = (
+    "${{ github.event_name == 'workflow_dispatch' && (inputs.product == 'all' && "
+    "format('CI (jobs: {0})', inputs.jobs) || "
+    "format('CI ({0}: {1})', inputs.product, inputs.jobs)) || '' }}"
+)
+
+
+def dispatch_title(product, jobs):
+    """The title RUN_NAME gives a dispatch of these inputs.
+
+    Evaluated from RUN_NAME's own text, the way Actions does: its condition
+    picks the first format() when inputs.product has the compared value,
+    else the second, and each {N} takes the Nth argument.
+    """
+    (picked,) = re.findall(r"inputs\.product == '(\w+)'", RUN_NAME)
+    formats = re.findall(r"format\('([^']*)', ([^)]*)\)", RUN_NAME)
+    assert len(formats) == 2, RUN_NAME
+    template, args = formats[0] if product == picked else formats[1]
+    values = {"inputs.product": product, "inputs.jobs": jobs}
+    return template.format(*(values[arg.strip()] for arg in args.split(",")))
+
+
 def test_full_run_titles_follow_ci_run_name():
     """FULL_RUN_TITLES and ci.yml's run-name cannot drift apart (#2208).
 
     A product is told apart only by the dispatch's title, which ci.yml builds
-    from its dispatch inputs. Evaluate that run-name for every input value:
-    only a jobs=all dispatch may carry a full-run title, and only
-    Stewardship (and main's health, ALL) accepts it. Adding a dispatch input
-    (such as a product selector) without a matching run-name and title
+    from its dispatch inputs. For every input pair: only a jobs=all dispatch
+    may carry a full-run title, a product=all one counts for every product
+    (and for a train, ALL), and a one-product one only for its product.
+    Adding a dispatch input or option without a matching run-name and title
     change fails here.
     """
-    import re
-
     import yaml
 
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     # PyYAML reads the bare `on:` key as the boolean true.
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
-    assert set(inputs) == {"jobs"}, "a new dispatch input must reach run-name"
-    template = re.search(r"format\('([^']*)', inputs\.jobs\)", workflow["run-name"])
-    assert template, "run-name must still be built from inputs.jobs"
-    for choice in inputs["jobs"]["options"]:
-        title = template.group(1).replace("{0}", choice)
-        accepted = {
-            p
-            for p, names in evidence.FULL_RUN_TITLES.items()
-            if title in names and p != evidence.ALL
-        }
-        # Only a jobs=all dispatch runs every group, and today only
-        # Stewardship's groups exist, so nobody else may accept it.
-        assert accepted == ({"stewardship"} if choice == "all" else set()), title
+    assert set(inputs) == {"jobs", "product"}, "a new input must reach run-name"
+    assert workflow["run-name"] == RUN_NAME
+    assert inputs["product"]["options"] == ["all", *evidence.PRODUCTS]
+    assert inputs["product"]["default"] == inputs["jobs"]["default"] == "all"
+    for product in inputs["product"]["options"]:
+        for jobs in inputs["jobs"]["options"]:
+            title = dispatch_title(product, jobs)
+            accepted = {
+                p for p, names in evidence.FULL_RUN_TITLES.items() if title in names
+            }
+            if jobs != "all":
+                expected = set()
+            elif product == "all":
+                expected = {*evidence.PRODUCTS, evidence.ALL}
+            else:
+                expected = {product}
+            assert accepted == expected, title
+
+
+def test_the_test_map_comes_from_stewardships_full_runs():
+    """quality_select reads maps from exactly the runs Stewardship counts as full."""
+    from parishkit.stewardship import quality_select
+
+    assert evidence.FULL_RUN_TITLES["stewardship"] == quality_select.FULL_RUNS
+
+
+def test_release_sh_finds_runs_named_as_its_dispatch():
+    """release.sh's dispatch_runs filters on its own dispatch's title (#2208).
+
+    It dispatches ci.yml with jobs=all and no product (so product=all); if
+    that run's name changed without this filter, it would never find its
+    run and would time out.
+    """
+    script = (ROOT / "tools/stewardship-ops/release.sh").read_text()
+    assert "--ref main -f jobs=all\n" in script
+    (title,) = re.findall(r'select\(\.displayTitle == "([^"]*)"\)', script)
+    assert title == dispatch_title("all", "all") == evidence.FULL_RUN_TITLE
+
+
+def test_main_tree_evidence_asks_every_product():
+    """main-tree-evidence's product list is release_evidence.py's (#2208)."""
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    (step,) = [
+        step
+        for step in workflow["jobs"]["main-tree-evidence"]["steps"]
+        if "run" in step
+    ]
+    assert f'products="{" ".join(evidence.PRODUCTS)}"' in step["run"]
 
 
 # A product's evidence needs its own and the shared jobs green, not the
@@ -1179,8 +1220,9 @@ def test_a_sync_success_needs_sync_tests_to_have_passed(monkeypatch, record, exp
     assert len(calls) == 1
 
 
-# Main's health (merge-train.sh, main-tree-evidence) is not a release: with
+# Landing a release train (merge-train.sh) is not a release: with
 # --product all nothing is forgiven for any product (#2208).
+# main-tree-evidence asks each product in turn instead.
 
 
 def test_all_ignores_only_docs_safe_paths():
@@ -1191,17 +1233,18 @@ def test_all_ignores_only_docs_safe_paths():
 
 
 def test_all_keeps_a_failed_runs_own_conclusion(monkeypatch):
-    """A red sync-tests fails main's health, and no jobs are read."""
+    """A red sync-tests fails a train's landing, and no jobs are read."""
     record = jobs_record(("sync-tests", "failure"))
     conclusion, calls = conclusion_of(monkeypatch, record, evidence.ALL)
     assert (conclusion, calls) == ("failure", [])
 
 
-def test_main_health_callers_ask_for_all_and_releases_do_not():
-    """merge-train.sh and main-tree-evidence pass --product all; releases do not."""
+def test_only_the_train_asks_for_all():
+    """merge-train.sh passes --product all; releases and main-tree-evidence do not."""
     for path, wanted in (
         ("tools/stewardship-ops/merge-train.sh", True),
-        (".github/workflows/ci.yml", True),
+        # main-tree-evidence asks each product instead.
+        (".github/workflows/ci.yml", False),
         ("tools/stewardship-ops/release.sh", False),
         (".github/workflows/release.yml", False),
     ):

@@ -531,7 +531,7 @@ def test_a_push_to_main_only_checks_for_full_run_evidence():
     job = main_check()
     assert "needs" not in job and "concurrency" not in job
     assert job["permissions"] == {"contents": "read", "actions": "write"}
-    assert job["timeout-minutes"] == 15
+    assert job["timeout-minutes"] == 25
     checkout, step = job["steps"]
     assert checkout["uses"] == "actions/checkout@v4"
     assert checkout["with"] == {"fetch-depth": 0, "persist-credentials": False}
@@ -540,6 +540,7 @@ def test_a_push_to_main_only_checks_for_full_run_evidence():
     assert step["env"]["DEBOUNCE_SECONDS"] == "300"
     assert "python3 tools/stewardship-ops/release_evidence.py select" in step["run"]
     assert '--commit "${MAIN_COMMIT}"' in step["run"]
+    assert '--product "${product}"' in step["run"]
 
 
 DISPATCH = "gh workflow run ci.yml --repo owner/repository --ref main -f jobs=all"
@@ -549,49 +550,43 @@ PASSED = "7\tcompleted\tsuccess\tabc\t0\t1"
 GONE = "7\tunreadable\tsuccess\tgone\t0\t1"
 
 
-@pytest.mark.parametrize(
-    "selections,main,code,message,events",
-    [
-        ([PASSED], "abc", 0, "Full CI run 7 passed", []),
-        (["7\tcompleted\tsuccess\ttrain\t2\t1"], "abc", 0, "2 docs-safe", []),
-        (["7\tcompleted\tsuccess\tabc\t0\t2"], "abc", 0, "passed on attempt 2", []),
-        (["7\tcompleted\tfailure\tabc\t0\t1"], "abc", 1, "did not pass (failure)", []),
-        (["7\tcompleted\tcancelled\tabc\t0\t1"], "abc", 1, "did not pass (cancel", []),
-        # A pending run is noted, never waited for: its result is the signal.
-        (["7\tin_progress\t-\tabc\t0\t1"], "abc", 0, "::notice::Full CI run 7", []),
-        (["7\tqueued\t-\ttrain\t0\t1"], "abc", 0, "is queued", []),
-        # No run: wait, then dispatch only if main is still this commit and
-        # still uncovered.
-        ([NONE], "abc", 0, "was dispatched on main", [*WAIT, DISPATCH]),
-        ([GONE], "abc", 0, "cannot be fetched", [*WAIT, DISPATCH]),
-        ([NONE], "newer", 0, "main has moved on to newer", WAIT),
-        ([NONE, PASSED], "abc", 0, "Full CI run 7 passed", WAIT),
-        ([NONE, "7\tqueued\t-\tabc\t0\t1"], "abc", 0, "is queued", WAIT),
-    ],
-)
-def test_main_check_acts_on_the_deciding_run(
-    tmp_path, selections, main, code, message, events
-):
-    """Pass, note, fail, or debounce and dispatch, by the deciding run.
+def run_main_check(tmp_path, stewardship, sync, main="abc"):
+    """Run main-tree-evidence's real step with each product's answers.
 
-    Shell functions stand in for python3 (each call answers the next
-    selection, the last one repeating), git ls-remote (main's head after
-    the wait), gh and sleep, which record what they were asked in order;
-    the real step text runs unchanged after them.
+    Shell functions stand in for python3 (each call for a product answers
+    that product's next selection, the last one repeating), git ls-remote
+    (main's head after the wait), gh and sleep, which record what they were
+    asked in order. Returns (result, events, the products asked in order).
     """
-    answers = tmp_path / "answers"
-    answers.write_text("".join(f"{line}\n" for line in selections))
+    for product, selections in (("stewardship", stewardship), ("sync", sync)):
+        (tmp_path / f"answers-{product}").write_text(
+            "".join(f"{line}\n" for line in selections)
+        )
     log = tmp_path / "events"
+    asked = tmp_path / "asked"
     script = (
         "python3() {\n"
-        f'  head -n 1 "{answers}"\n'
-        f'  if [ "$(wc -l <"{answers}")" -gt 1 ]; then\n'
-        f'    tail -n +2 "{answers}" >"{answers}.next"\n'
-        f'    mv "{answers}.next" "{answers}"\n'
+        '  local product="" previous=""\n'
+        '  for arg in "$@"; do\n'
+        '    if [ "$previous" = --product ]; then product=$arg; fi\n'
+        "    previous=$arg\n"
+        "  done\n"
+        f'  echo "$product" >>"{asked}"\n'
+        f'  answers="{tmp_path}/answers-$product"\n'
+        '  answer=$(head -n 1 "$answers")\n'
+        '  if [ "$(wc -l <"$answers")" -gt 1 ]; then\n'
+        '    tail -n +2 "$answers" >"$answers.next"\n'
+        '    mv "$answers.next" "$answers"\n'
         "  fi\n"
+        # The answer FAIL is a failed release_evidence.py call.
+        '  if [ "$answer" = FAIL ]; then return 1; fi\n'
+        '  printf "%s\\n" "$answer"\n'
         "}\n"
+        # FAKE_MAIN FAIL makes ls-remote fail; empty, list no main.
         f'git() {{ echo "git $*" >>"{log}"; '
-        'printf "%s\\trefs/heads/main\\n" "$FAKE_MAIN"; }\n'
+        'if [ "$FAKE_MAIN" = FAIL ]; then return 128; fi; '
+        'if [ -n "$FAKE_MAIN" ]; then '
+        'printf "%s\\trefs/heads/main\\n" "$FAKE_MAIN"; fi; }\n'
         f'gh() {{ echo "gh $*" >>"{log}"; }}\n'
         f'sleep() {{ echo "sleep $*" >>"{log}"; }}\n' + main_check()["steps"][1]["run"]
     )
@@ -608,9 +603,163 @@ def test_main_check_acts_on_the_deciding_run(
         text=True,
         timeout=30,
     )
+    events = log.read_text().splitlines() if log.exists() else []
+    return result, events, asked.read_text().split()
+
+
+@pytest.mark.parametrize(
+    "selections,main,code,message,events",
+    [
+        ([PASSED], "abc", 0, "full CI run 7 passed", []),
+        (["7\tcompleted\tsuccess\ttrain\t2\t1"], "abc", 0, "(2 paths differ", []),
+        (["7\tcompleted\tsuccess\tabc\t0\t2"], "abc", 0, "passed on attempt 2", []),
+        (["7\tcompleted\tfailure\tabc\t0\t1"], "abc", 1, "did not pass (failure)", []),
+        (["7\tcompleted\tcancelled\tabc\t0\t1"], "abc", 1, "did not pass (cancel", []),
+        # A pending run is noted, never waited for: its result is the signal.
+        (["7\tin_progress\t-\tabc\t0\t1"], "abc", 0, "::notice::stewardship: full", []),
+        (["7\tqueued\t-\ttrain\t0\t1"], "abc", 0, "is queued", []),
+        # No run: wait, then dispatch only if main is still this commit and
+        # still uncovered; one run covers both products.
+        (
+            [NONE],
+            "abc",
+            0,
+            "(CI (jobs: all)) was dispatched",
+            [*WAIT, f"{DISPATCH} -f product=all"],
+        ),
+        ([GONE], "abc", 0, "cannot be fetched", [*WAIT, f"{DISPATCH} -f product=all"]),
+        ([NONE], "newer", 0, "main has moved on to newer", WAIT),
+        ([NONE, PASSED], "abc", 0, "full CI run 7 passed", WAIT),
+        ([NONE, "7\tqueued\t-\tabc\t0\t1"], "abc", 0, "is queued", WAIT),
+    ],
+)
+def test_main_check_acts_on_the_deciding_run(
+    tmp_path, selections, main, code, message, events
+):
+    """Pass, note, fail, or debounce and dispatch, by the deciding run.
+
+    Both products get the same answers here, as they do from one
+    "CI (jobs: all)" run; the per-product cases follow.
+    """
+    result, logged, asked = run_main_check(tmp_path, selections, selections, main)
     assert result.returncode == code, result.stdout + result.stderr
     assert message in result.stdout
-    assert (log.read_text().splitlines() if log.exists() else []) == events
+    assert logged == events
+    assert asked[:2] == ["stewardship", "sync"]
+
+
+@pytest.mark.parametrize(
+    "stewardship,sync,code,dispatched",
+    [
+        # A Sync-only push: Stewardship's run still covers main's tree, so
+        # only Sync's jobs run (#2208).
+        ([PASSED], [NONE], 0, "sync"),
+        ([NONE], [PASSED], 0, "stewardship"),
+        # The deciding run failed only for Sync: the job fails, naming Sync.
+        ([PASSED], ["7\tcompleted\tfailure\tabc\t0\t1"], 1, None),
+        # A pending product is covered; only the missing one is dispatched.
+        (["7\tin_progress\t-\tabc\t0\t1"], [NONE], 0, "sync"),
+        # Both missing at first, only Sync after the wait: only Sync's jobs
+        # run, as the re-check decides what is dispatched.
+        ([NONE, PASSED], [NONE], 0, "sync"),
+        # Both failed: the job fails without waiting or dispatching.
+        (
+            ["7\tcompleted\tfailure\tabc\t0\t1"],
+            ["7\tcompleted\tfailure\tabc\t0\t1"],
+            1,
+            None,
+        ),
+    ],
+)
+def test_main_check_covers_each_product(tmp_path, stewardship, sync, code, dispatched):
+    """Every product needs a covering run; only an uncovered one is dispatched."""
+    result, logged, _ = run_main_check(tmp_path, stewardship, sync)
+    assert result.returncode == code, result.stdout + result.stderr
+    if dispatched is None:
+        assert logged == []
+        assert "full CI run of main's tree" in result.stdout
+
+    else:
+        assert logged == [*WAIT, f"{DISPATCH} -f product={dispatched}"]
+        assert f"(CI ({dispatched}: all)) was dispatched" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("sync", "logged_after_wait"),
+    [
+        # Sync was covered meanwhile: nothing to dispatch, the job fails.
+        ([NONE, PASSED], []),
+        # Sync is still uncovered: it is backfilled, then the job fails.
+        ([NONE], [f"{DISPATCH} -f product=sync"]),
+    ],
+)
+def test_main_check_fails_a_run_that_went_red_during_the_wait(
+    tmp_path, sync, logged_after_wait
+):
+    """A pending run that completed red during the wait still fails the job."""
+    stewardship = ["7\tin_progress\t-\tabc\t0\t1", "7\tcompleted\tfailure\tabc\t0\t1"]
+    result, logged, _ = run_main_check(tmp_path, stewardship, sync)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert logged == [*WAIT, *logged_after_wait]
+
+
+def test_main_check_reports_a_failure_before_any_wait(tmp_path):
+    """A failed product ends the job at once, naming what is also uncovered.
+
+    No wait (which a newer push could cancel, turning red to grey) and no
+    backfill of the other product until a human re-runs it.
+    """
+    failed = "7\tcompleted\tfailure\tabc\t0\t1"
+    result, logged, asked = run_main_check(tmp_path, [failed], [NONE])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert logged == []
+    assert asked == ["stewardship", "sync"]
+    assert "for sync either" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("main", "message"),
+    [("FAIL", "Cannot read main's head"), ("", "origin reports no main branch")],
+)
+def test_main_check_fails_when_mains_head_cannot_be_read(tmp_path, main, message):
+    """An unreadable head after the wait fails; it never reads as moved on."""
+    result, logged, _ = run_main_check(tmp_path, [NONE], [NONE], main=main)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert message in result.stdout
+    assert "moved on" not in result.stdout
+    assert logged == WAIT
+
+
+@pytest.mark.parametrize("stewardship", [PASSED, NONE])
+def test_main_check_fails_when_one_products_lookup_fails(tmp_path, stewardship):
+    """One product's failed lookup fails the job at once, whatever the other's.
+
+    It is never read as "no run" (which would backfill it instead).
+    """
+    result, logged, _ = run_main_check(tmp_path, [stewardship], ["FAIL"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Cannot look up the sync full CI run" in result.stdout
+    assert logged == []
+
+
+def test_main_check_refuses_a_failed_lookup():
+    """A failed release_evidence.py call fails the job and dispatches nothing."""
+    job = main_check()["steps"][1]["run"]
+    result = subprocess.run(
+        ["bash", "-e", "-c", "python3() { return 1; }\ngh() { echo gh; }\n" + job],
+        env={
+            "PATH": os.environ["PATH"],
+            "MAIN_COMMIT": "abc",
+            "DEBOUNCE_SECONDS": "300",
+            "GITHUB_REPOSITORY": "owner/repository",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Cannot look up the stewardship full CI run" in result.stdout
+    assert "gh" not in result.stdout.split()
 
 
 def test_build_lock_is_pinned_and_compatible_with_runtime_lock():

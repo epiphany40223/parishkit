@@ -224,20 +224,40 @@ def test_the_fence_sees_every_import_form(tmp_path, source):
     assert "contact_smoke" in _names(planted)
 
 
+# The names that reach a ParishSoft write. This scanner runs only in
+# Stewardship's test run; tests/test_import_boundary.py's PARISHSOFT_WRITES
+# repeats them for Sync's trees in the run both products collect, so a Sync
+# change that would break this scanner fails Sync's own run first (#2208).
+# test_sync_is_scanned_for_every_write_entry_point keeps the two lists in
+# step. CONTACT_WRITES (a helper's flag) is matched as text, the rest as
+# names.
+CONTACT_WRITES = "contact_writes"
+WRITE_ENTRY_POINTS = (
+    "BoundedPublicationSession",
+    "write_member_contact",
+    "probe_member_record",
+    "open_operator",
+    "contact_smoke",
+    CONTACT_WRITES,
+)
+
+
+def test_sync_is_scanned_for_every_write_entry_point():
+    """Sync's run checks every name this Stewardship-only scanner checks."""
+    boundary = SRC.parents[1] / "tests" / "test_import_boundary.py"
+    (writes,) = [
+        node.value
+        for node in ast.parse(boundary.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.Assign)
+        and [getattr(target, "id", None) for target in node.targets]
+        == ["PARISHSOFT_WRITES"]
+    ]
+    assert set(WRITE_ENTRY_POINTS) <= set(ast.literal_eval(writes))
+
+
 def test_only_the_gateway_builds_the_put_session_and_only_the_worker_writes():
     """The PUT is reachable only behind the BG-09 worker."""
-    # tests/test_import_boundary.py's PARISHSOFT_WRITES repeats these names
-    # (and contact_writes) for Sync's run; change both lists together.
-    owners = {
-        name: set()
-        for name in (
-            "BoundedPublicationSession",
-            "write_member_contact",
-            "probe_member_record",
-            "open_operator",
-            "contact_smoke",
-        )
-    }
+    owners = {name: set() for name in WRITE_ENTRY_POINTS if name != CONTACT_WRITES}
     for path in SRC.rglob("*.py"):
         names = _names(path)
         for name, found in owners.items():
@@ -269,7 +289,7 @@ def test_only_the_gateway_builds_the_put_session_and_only_the_worker_writes():
     assert {
         path.relative_to(SRC).as_posix()
         for path in SRC.rglob("*.py")
-        if "contact_writes" in path.read_text(encoding="utf-8")
+        if CONTACT_WRITES in path.read_text(encoding="utf-8")
     } == {"parishsoft_transport.py", "parishsoft_http_worker.py"}
 
 

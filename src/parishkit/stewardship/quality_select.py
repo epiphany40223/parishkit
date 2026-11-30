@@ -46,8 +46,12 @@ from .quality_paths import ALWAYS_RUN, _imported_names, _module_files, needs
 MAP_ARTIFACT = "stewardship-test-map"
 MAP_SCHEMA = 1
 DATABASE_TESTS = "tests/stewardship/database/"
-# The workflow's full-run name; release.sh and release.yml pin the same text.
+# The names of full runs that measure every Stewardship database test, and so
+# carry a test map: every product's ("CI (jobs: all)") or Stewardship's alone
+# (#2208). release_evidence.py's FULL_RUN_TITLES["stewardship"] is the same
+# set (test_release_evidence.py pins them together).
 FULL_RUN = "CI (jobs: all)"
+FULL_RUNS = frozenset({FULL_RUN, "CI (stewardship: all)"})
 # Only full runs of trees that reached (or are about to reach) main carry a
 # map worth reusing; a topic branch's full run may hold unmerged changes.
 MAP_BRANCHES = ("main", "train/*")
@@ -510,7 +514,7 @@ def find_map(root, directory, count, tool=run_tool):
         runs = []
     attempts = 0
     for run in runs:
-        if run.get("displayTitle") != FULL_RUN or not _matches(
+        if run.get("displayTitle") not in FULL_RUNS or not _matches(
             run.get("headBranch", ""), MAP_BRANCHES
         ):
             continue

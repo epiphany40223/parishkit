@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tag and publish a release from main's head, following the release
 # evidence rule that .github/workflows/release.yml enforces: a release needs
-# a successful full CI run ("CI (jobs: all)", a workflow_dispatch) on a
+# a successful full Stewardship CI run (a workflow_dispatch titled as
+# release_evidence.py's FULL_RUN_TITLES lists) on a
 # commit whose tree is identical to the tagged commit's or differs only in
 # docs-safe paths or Sync's own (release_evidence.py holds the rule and its
 # allowlist). See docs/guides/stewardship-operator-scripts.md.
@@ -167,10 +168,14 @@ for flag in --signer-workflow --source-ref --deny-self-hosted-runners; do
     fi
 done
 
-# The ids of the newest workflow_dispatch CI runs on this commit, newest first.
+# The ids of the newest workflow_dispatch CI runs on this commit that are
+# named as this script's own dispatch is ("CI (jobs: all)"), newest first:
+# main-tree-evidence may dispatch a one-product backfill such as "CI (sync:
+# all)" on the same commit, which must never be taken for ours (#2208).
 dispatch_runs() {
     ops_gh run list --repo "$repo" --workflow ci.yml --event workflow_dispatch \
-        --commit "$sha" --limit 20 --json databaseId -q '.[].databaseId'
+        --commit "$sha" --limit 20 --json databaseId,displayTitle \
+        -q '.[] | select(.displayTitle == "CI (jobs: all)") | .databaseId'
 }
 
 # The ids of release.yml runs for a push of the tag on this commit.

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Find the full CI run that is a release's evidence (issue #662).
 
-A release needs a successful full CI run ("CI (jobs: all)", a
-workflow_dispatch of ci.yml) on some commit X whose tree is identical to the
-tagged commit's, or differs only in docs-safe paths. X need not be an
+A release needs a successful full CI run of its product (a
+workflow_dispatch of ci.yml titled as FULL_RUN_TITLES lists) on some commit
+X whose tree is identical to the tagged commit's, or differs only in
+docs-safe paths. X need not be an
 ancestor of the tag: a nightly train head that was tested once and then
 merged into main in the same order has main's tree under a different SHA.
 
@@ -14,8 +15,9 @@ merge-train.sh (before a train merges) ask it the same question about main's
 head and a train head:
 
 - Only a full run of the product being released counts: a workflow_dispatch
-  named exactly as FULL_RUN_TITLES lists for it ("CI (jobs: all)" for
-  Stewardship); a jobs=affected dispatch may have skipped job groups (#626).
+  named exactly as FULL_RUN_TITLES lists for it ("CI (jobs: all)", which
+  runs every product, or "CI (stewardship: all)" / "CI (sync: all)" for one,
+  #2208); a jobs=affected dispatch may have skipped job groups (#626).
 - Only the newest such run on each commit counts, so a later failed or
   cancelled full run on X withdraws X's older success.
 - Runs are considered newest first, and the first whose commit qualifies
@@ -30,10 +32,11 @@ head and a train head:
   and passed (product_conclusion): a failed Sync job does not cost
   Stewardship its evidence, nor the reverse (#2208). A failed shared job
   (validate), or a job CI_JOBS does not know, fails every product.
-- --product all is for main's health, not a release (merge-train.sh,
-  main-tree-evidence): every product's paths and jobs count, so only
-  docs-safe paths are ignored, only "CI (jobs: all)" counts and the run's
-  own conclusion stands, exactly the rule before products existed.
+- --product all is for landing a release train on main, not a release
+  (merge-train.sh): every product's paths and jobs count, so only docs-safe
+  paths are ignored, only "CI (jobs: all)" counts and the run's own
+  conclusion stands, exactly the rule before products existed. ci.yml's
+  main-tree-evidence instead asks each product in turn.
 - A run whose commit cannot be read (not fetchable from the remote, such as
   a deleted train branch) and that is newer than any qualifying run decides
   as "unreadable", which callers refuse: it might have been a newer failure.
@@ -93,20 +96,21 @@ from pathlib import Path, PurePosixPath
 
 # The products a release can be of; --product defaults to Stewardship, so
 # release.sh and release.yml need not pass it (#2208). ALL is not a product
-# but main's health (merge-train.sh, main-tree-evidence): a run that every
+# but a release train's landing on main (merge-train.sh): a run that every
 # product's evidence would accept, with nothing forgiven for any product.
 PRODUCTS = ("stewardship", "sync")
 DEFAULT_PRODUCT = "stewardship"
 ALL = "all"
 
-# The run names that are a full run of each product. "CI (jobs: all)" is
-# what ci.yml names every full dispatch today, and every recorded run keeps
-# counting for Stewardship. It runs no Sync job group yet, so it is not a
-# Sync run; the per-product names arrive with ci.yml's product input.
+# The run names that are a full run of each product (ci.yml's run-name,
+# #2208). "CI (jobs: all)" runs every product's jobs, so it counts for each,
+# and every recorded run keeps counting for Stewardship; a one-product
+# dispatch skips the other product's jobs, so it counts only for its own.
+# A release train (ALL) needs every product's jobs in one run.
 FULL_RUN_TITLE = "CI (jobs: all)"
 FULL_RUN_TITLES = {
     "stewardship": frozenset({FULL_RUN_TITLE, "CI (stewardship: all)"}),
-    "sync": frozenset({"CI (sync: all)"}),
+    "sync": frozenset({FULL_RUN_TITLE, "CI (sync: all)"}),
     ALL: frozenset({FULL_RUN_TITLE}),
 }
 
