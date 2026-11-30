@@ -35,6 +35,18 @@ pytestmark = pytest.mark.django_db
 ME = "admin@example.org"
 INPLACE = {"X-ParishKit-Inplace": "1"}
 SLOTS = {**INPLACE, "X-ParishKit-Region": "slots-region"}
+
+
+def flip_last_byte(ciphertext) -> bytes:
+    """``ciphertext`` with its last byte changed, so it no longer decrypts.
+
+    Flipping a bit always changes the byte; overwriting it with a fixed
+    value would leave it unchanged whenever it already had that value.
+    """
+    data = bytes(ciphertext)
+    return data[:-1] + bytes([data[-1] ^ 1])
+
+
 # Shaped like real secrets, but random: never real ones.
 API_KEY = "ps-api-key-5f1d9c0b7a3e4d21"
 SLACK = "xoxb-1234-5678-AbCdEfGhIjKlMnOp"
@@ -238,7 +250,7 @@ def test_each_status_is_a_word_an_icon_and_a_colour(page, setup, badge, word, no
     slots.bind("contact", "constant_contact", name, actor=ME)
     if setup == "unreadable":
         row_ = Credential.objects.get(name=name)
-        row_.ciphertext = bytes(row_.ciphertext)[:-1] + b"\0"
+        row_.ciphertext = flip_last_byte(row_.ciphertext)
         row_.save()
     body = row(text(page.get("/credentials/")), "constant_contact")
     assert f'<span class="badge {badge}">' in body and word in body
@@ -430,7 +442,7 @@ def test_an_unreadable_credential_has_no_fingerprint(page):
     """Its key is gone: "Unreadable" in place of the fingerprint."""
     name = api_key()
     row_ = Credential.objects.get(name=name)
-    row_.ciphertext = bytes(row_.ciphertext)[:-1] + b"\0"
+    row_.ciphertext = flip_last_byte(row_.ciphertext)
     row_.save()
     body = stored_row(text(page.get("/credentials/")), "ParishSoft key")
     assert "cred-fp" not in body and "Unreadable" in body
@@ -735,7 +747,7 @@ def rotated_with_two_old_records(sync_keyring) -> str:
 def tamper(label: str) -> None:
     """Alter a record's ciphertext so that its own key no longer opens it."""
     row_ = Credential.objects.get(label=label)
-    row_.ciphertext = bytes(row_.ciphertext)[:-1] + b"\0"
+    row_.ciphertext = flip_last_byte(row_.ciphertext)
     row_.save()
 
 
