@@ -1,0 +1,10 @@
+{% extends "sync/base.html" %}
+{% comment %}Server error (UI-R-003). Only "title" is needed; everything else
+in the shell copes with a missing user or database.{% endcomment %}
+{% block page %}
+<div class="state-page">
+  <h1 class="state-title">Something went wrong</h1>
+  <p>Sync hit a problem and couldn't show this page. Try again in a moment. If it keeps happening, tell your IT administrator; the server's log says what went wrong.</p>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'sync:dashboard' %}">Go to the Dashboard</a></div>
+</div>
+{% endblock %}

@@ -5,7 +5,7 @@ Sync UI spec, "The in-place helper"; UI-R-010, UI-R-012, UI-S-003.
 
 import pytest
 from django.conf import settings as django_settings
-from django.test import RequestFactory
+from django.test import Client, RequestFactory
 
 from parishkit.sync import inplace
 
@@ -179,6 +179,72 @@ def test_a_regionless_submission_answers_204_with_a_status(signed_in, fixture_ur
     )
     assert response.status_code == 204
     assert response["X-ParishKit-Status"] == "Pinged."
+
+
+@pytest.mark.django_db
+def test_a_fresh_csrf_token_is_given_to_a_signed_in_page(signed_in):
+    """After signing in again the helper refreshes its token here: JSON,
+    never cached, no CORS, 64 characters that pass the CSRF check."""
+    from django.conf import settings
+    from django.middleware.csrf import CSRF_TOKEN_LENGTH
+
+    response = signed_in.get(
+        "/session/csrf-token", headers={"X-ParishKit-Inplace": "1"}
+    )
+    assert response.status_code == 200
+    token = response.json()["token"]
+    assert len(token) == CSRF_TOKEN_LENGTH
+    assert "no-store" in response["Cache-Control"]
+    assert "Access-Control-Allow-Origin" not in response
+    assert settings.CSRF_COOKIE_NAME in response.cookies
+    # The token works: a strict client with this cookie and token is admitted.
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = signed_in.cookies
+    strict.cookies[settings.CSRF_COOKIE_NAME] = response.cookies[
+        settings.CSRF_COOKIE_NAME
+    ].value
+    assert strict.post("/settings/", {"csrfmiddlewaretoken": token}).status_code in (
+        405,  # the placeholder page accepts no POST; the CSRF check passed
+    )
+
+
+@pytest.mark.django_db
+def test_the_csrf_token_endpoint_needs_a_session_and_a_get(signed_in):
+    """Signed out it is the 401 refusal (or the redirect for a browser); a
+    POST is refused."""
+    anonymous = Client()
+    response = anonymous.get(
+        "/session/csrf-token", headers={"X-ParishKit-Inplace": "1"}
+    )
+    assert response.status_code == 401
+    assert response.json()["error"] == "signed_out"
+    assert anonymous.get("/session/csrf-token").status_code == 302
+    assert signed_in.post("/session/csrf-token").status_code == 405
+
+
+@pytest.mark.django_db
+def test_the_state_endpoint_reports_the_barrier(signed_in, settings, tmp_path):
+    """UI-R-013 re-checks: ``maintenance`` is the refusal sentence while the
+    barrier is up, else null; passive, uncached, 401 when signed out."""
+    url = "/session/state"
+    response = signed_in.get(url, headers=PASSIVE)
+    assert response.status_code == 200
+    assert response.json() == {"maintenance": None}
+    assert "no-store" in response["Cache-Control"]
+    settings.SYNC_MAINTENANCE_FILE = tmp_path / "maintenance"
+    settings.SYNC_MAINTENANCE_FILE.write_text("Updating to 1.4.0\n")
+    assert signed_in.get(url, headers=PASSIVE).json() == {
+        "maintenance": {
+            "refusal": (
+                "Changes are paused while Sync installs an update (Updating to 1.4.0)."
+            ),
+            "message": (
+                "An update is in progress. Changes are paused until it finishes."
+            ),
+            "reason": "Updating to 1.4.0",
+        }
+    }
+    assert Client().get(url, headers=PASSIVE).status_code == 401
 
 
 def test_a_signed_out_browser_is_still_redirected(client, fixture_urls):

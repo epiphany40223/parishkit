@@ -1,0 +1,9 @@
+{% extends "sync/base.html" %}
+{% comment %}Page not found (UI-R-003): fixed text, nothing from the address.{% endcomment %}
+{% block page %}
+<div class="state-page">
+  <h1 class="state-title">Page not found</h1>
+  <p>There's no page at this address. Check the link, or start from the Dashboard.</p>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'sync:dashboard' %}">Go to the Dashboard</a></div>
+</div>
+{% endblock %}

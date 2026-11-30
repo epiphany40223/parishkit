@@ -1,5 +1,7 @@
 """The updater's maintenance barrier: changes refused, health still served."""
 
+import json
+
 import pytest
 from django.http import HttpResponse
 from django.test import RequestFactory
@@ -43,12 +45,17 @@ def test_active_follows_the_file(flag):
 
 @pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])
 def test_changes_are_refused_during_maintenance(flag, method):
-    """Every state-changing method gets 503 and the update message."""
+    """Every state-changing method gets 503 and an in-frame page (UI-R-003)."""
     flag.touch()
     response = process(method, view)
     assert response.status_code == 503
     assert response["Retry-After"] == "60"
-    assert "update is in progress" in response.content.decode()
+    assert response["Content-Type"].startswith("text/html")
+    body = response.content.decode()
+    assert "update is in progress" in body
+    assert maintenance.REFUSAL in body
+    # No Referer: the way back is the Dashboard (shell.previous_page).
+    assert "Return to the previous page" in body and 'href="/"' in body
 
 
 @pytest.mark.parametrize("method", ["get", "head", "options"])
@@ -108,17 +115,70 @@ def test_no_reason_without_the_file(flag):
 
 
 def test_refusal_includes_the_reason(flag):
-    """A refused change says why."""
-    flag.write_text("Updating to 1.4.0\n")
+    """A refused change says why, with the reason escaped."""
+    flag.write_text("Updating to <1.4.0>\n")
     response = process("post", view)
-    assert response.content.decode() == f"{maintenance.MESSAGE} Updating to 1.4.0"
+    assert maintenance.refusal_text() == (
+        "Changes are paused while Sync installs an update (Updating to <1.4.0>)."
+    )
+    body = response.content.decode()
+    assert "installs an update (Updating to &lt;1.4.0&gt;)." in body
+
+
+def test_refusal_returns_to_the_sending_page(flag):
+    """The way back is the same-origin Referer; a foreign one is ignored."""
+    flag.touch()
+    middleware = maintenance.MaintenanceMiddleware(lambda r: HttpResponse())
+    own = RequestFactory().post(
+        "/x", headers={"Referer": "http://testserver/settings/"}
+    )
+    assert 'href="http://testserver/settings/"' in (
+        middleware.process_view(own, view, (), {}).content.decode()
+    )
+    foreign = RequestFactory().post("/x", headers={"Referer": "https://evil.example/"})
+    assert 'href="/"' in middleware.process_view(foreign, view, (), {}).content.decode()
+
+
+@pytest.mark.django_db
+def test_pages_carry_the_refusal_for_the_script_during_maintenance(flag, signed_in):
+    """UI-R-013: <body data-maintenance> holds the reason sync.js shows beside
+    every change control it makes unavailable; absent when the barrier is down."""
+    assert "data-maintenance" not in signed_in.get("/runs/").content.decode()
+    flag.write_text("Updating to <1.4.0>\n")
+    page = signed_in.get("/runs/").content.decode()
+    assert (
+        'data-maintenance="Changes are paused while Sync installs an update '
+        '(Updating to &lt;1.4.0&gt;)."' in page
+    )
+
+
+def test_in_place_refusal_is_json_for_the_helper(flag):
+    """The in-place helper gets a JSON refusal to show beside the control."""
+    flag.write_text("Updating to 1.4.0\n")
+    request = RequestFactory().post("/x", headers={"X-ParishKit-Region": "r"})
+    middleware = maintenance.MaintenanceMiddleware(lambda r: HttpResponse())
+    response = middleware.process_view(request, view, (), {})
+    assert response.status_code == 503
+    assert response["Retry-After"] == "60"
+    assert json.loads(response.content) == {
+        "error": "maintenance",
+        "message": (
+            "Changes are paused while Sync installs an update (Updating to 1.4.0)."
+        ),
+    }
 
 
 @pytest.mark.django_db
 def test_pages_show_the_barrier_and_reason(flag, signed_in):
-    """Every page says an update is in progress, with the reason, escaped."""
+    """Every page says an update is in progress, with the reason, escaped.
+
+    The barrier is a status notice (UI-R-022): the work-in-progress spinner
+    beside the words, announced politely, never colour alone.
+    """
     assert maintenance.MESSAGE not in signed_in.get("/runs/").content.decode()
     flag.write_text("Updating <b>now</b>")
     page = signed_in.get("/runs/").content.decode()
     assert maintenance.MESSAGE in page
     assert "Updating &lt;b&gt;now&lt;/b&gt;" in page
+    assert '<div class="notice notice-info maintenance-notice" role="status">' in page
+    assert '<span class="spinner" aria-hidden="true"></span>' in page

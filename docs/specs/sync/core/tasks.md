@@ -39,9 +39,15 @@ database opens lives in a small bootstrap YAML file, loaded through
 | `database` | `<data_dir>/sync.sqlite3` | SQLite database |
 | `secret_key_file` | `<data_dir>/secret_key` | Django signing key, created 0600 on first start |
 | `maintenance_file` | `<data_dir>/maintenance` | Maintenance barrier flag, created and removed by the updater |
+| `static_root` | `<data_dir>/static` | Where `parishkit-sync collectstatic` puts the static files the proxy serves at `/static/` |
 | `allowed_hosts` | none | The portal's DNS name(s) |
 | `trusted_proxies` | none | Networks whose forwarded headers are trusted |
 | `bind` | `0.0.0.0:8000` | gunicorn listen address (private network) |
+
+`parishkit-sync collectstatic` must run before `serve`: production serves
+hashed static names from a manifest in `static_root`, so `serve` refuses to
+start (and `check --deploy` reports `sync_core.E001`) when the manifest is
+missing or does not list `sync/sync.css`.
 
 The file is `parishkit-sync --config`, else `$PARISHKIT_SYNC_CONFIG`, else
 `$PARISHKIT_ROOT/config/sync.yaml` (`PARISHKIT_ROOT` falls back to

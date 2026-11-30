@@ -1,0 +1,103 @@
+"""The shell's navigation and template context (Sync UI spec, "Sync's layer").
+
+The sidebar lists the pages in the spec's groups: Dashboard, Modules,
+Activity and Administration (UI-R-002: the same groups and entries on every
+page, each page under one entry). Only pages that exist are listed; the
+module pages (#2216) join the Modules group when they are built.
+"""
+
+from dataclasses import dataclass
+
+from django.db import DatabaseError
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One navigation item: its URL name, its label and its sprite icon."""
+
+    name: str
+    title: str
+    icon: str
+
+
+@dataclass(frozen=True)
+class Group:
+    """One navigation group; ``heading`` is ``None`` for the top entries."""
+
+    heading: str | None
+    entries: tuple[Entry, ...]
+
+
+NAV = (
+    Group(None, (Entry("dashboard", "Dashboard", "dashboard"),)),
+    Group("Modules", (Entry("modules", "Modules", "modules"),)),
+    Group(
+        "Activity",
+        (
+            Entry("runs", "Runs", "runs"),
+            Entry("logs", "Logs", "logs"),
+            Entry("audit", "Audit", "audit"),
+        ),
+    ),
+    Group(
+        "Administration",
+        (
+            Entry("credentials", "Credentials", "key"),
+            Entry("settings", "Settings", "settings"),
+            Entry("about", "About", "info"),
+        ),
+    ),
+)
+
+# (URL name, page title) for each page, in menu order.
+PAGES = tuple((entry.name, entry.title) for group in NAV for entry in group.entries)
+
+
+def signed_in(request) -> bool:
+    """Whether ``request`` has a signed-in administrator.
+
+    ``False`` when that cannot be known: no session middleware ran (a
+    failure before it), or the database is unreachable. An error page then
+    still renders, without the sidebar, instead of failing a second time.
+    """
+    user = getattr(request, "user", None)
+    try:
+        return user is not None and user.is_authenticated
+    except DatabaseError:
+        return False
+
+
+def previous_page(request) -> str:
+    """Where a refused POST's "Return to the previous page" leads.
+
+    The POST's own address can be a POST-only route, so the page that sent
+    the form (the Referer) is used when it is this site's own, and the
+    Dashboard otherwise (no Referer, or one from another site).
+    """
+    referer = request.META.get("HTTP_REFERER", "")
+    if referer and url_has_allowed_host_and_scheme(
+        referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return referer
+    return reverse("sync:dashboard")
+
+
+def context(request) -> dict:
+    """Template context for the shell.
+
+    ``signed_in`` says whether the page is rendered for an administrator;
+    ``nav_groups`` is the sidebar's navigation, present only then (a
+    signed-out page such as sign-in or a not-found page has no sidebar, and
+    carries no session addresses for the script); ``sign_in_url`` is where
+    the helper's "Sign in again" link points. The account's ``theme``
+    (UI-V-002) and the parish name arrive with sign-in and Settings and are
+    simply absent until then.
+    """
+    authenticated = signed_in(request)
+    return {
+        "signed_in": authenticated,
+        "nav_groups": NAV if authenticated else None,
+        "sign_in_url": reverse("sync:sign-in"),
+    }

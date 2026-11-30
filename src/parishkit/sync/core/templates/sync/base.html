@@ -1,25 +1,92 @@
-<!doctype html>
-<html lang="en">
+{% load static %}<!doctype html>
+<html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} · ParishKit Sync</title>
+{% comment %}
+Sync's shell (docs/specs/sync/ui/spec.md, "Sync's layer"; UI-R-001, UI-R-002,
+UI-S-001). theme.js is a same-origin file, not inline script: it marks the
+document as running JavaScript before first paint, so the no-JS panel never
+flashes. The colour scheme needs no script at all: data-theme above is the
+account's saved appearance (UI-V-002), supplied by sign-in; no attribute means
+Match this device.
+{% endcomment %}
+<script src="{% static 'sync/theme.js' %}"></script>
+<link rel="stylesheet" href="{% static 'sync/sync.css' %}">
+<link rel="stylesheet" href="{% static 'sync/components/shell.css' %}">
+<link rel="stylesheet" href="{% static 'sync/components/states.css' %}">
+<script src="{% static 'sync/sync.js' %}" defer></script>
 </head>
-<body>
-{% comment %}Minimal, unstyled shell. The page design belongs to #2436.{% endcomment %}
-{% if maintenance %}<p role="status">{{ maintenance.message }}{% if maintenance.reason %} {{ maintenance.reason }}{% endif %}</p>{% endif %}
-{% if pages %}
-<nav aria-label="Main">
-<ul>
-{% for name, label in pages %}
-<li><a href="{% url 'sync:'|add:name %}"{% if name == current %} aria-current="page"{% endif %}>{{ label }}</a></li>
-{% endfor %}
-</ul>
-</nav>
+{% comment %}The session addresses (token refresh, state re-check) are rendered
+only for a signed-in administrator, so a signed-out page never asks about a
+session it does not have.{% endcomment %}
+<body data-icons="{% static 'sync/icons.svg' %}" data-sign-in-url="{{ sign_in_url }}"{% if signed_in %} data-csrf-url="{% url 'sync:csrf-token' %}" data-state-url="{% url 'sync:state' %}"{% endif %}{% if maintenance %} data-maintenance="{{ maintenance.refusal }}"{% endif %}>
+<div class="panel no-js-panel">
+  <h1>Sync needs JavaScript</h1>
+  <p>Turn it on in your browser settings, then reload this page.</p>
+</div>
+<div class="js-required">
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="shell{% if not nav_groups %} shell-bare{% endif %}">
+{% if nav_groups %}
+  <header class="topbar">
+    <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-menu"/></svg>
+      <span class="visually-hidden">Menu</span>
+    </button>
+    <span class="brand-name">{% firstof parish_name "ParishKit Sync" %}</span>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    {% comment %}The parish logo (#2437) replaces the initials mark; the parish
+    name comes from Settings. Until then the mark and name are the product's.{% endcomment %}
+    <a class="brand" href="{% url 'sync:dashboard' %}">
+      <span class="brand-mark" aria-hidden="true">{% firstof parish_initials "PK" %}</span>
+      <span>
+        {% if parish_name %}<span class="brand-name">{{ parish_name }}</span><span class="brand-product">ParishKit Sync</span>{% else %}<span class="brand-name">ParishKit Sync</span>{% endif %}
+      </span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      {% for group in nav_groups %}
+      <div class="nav-group">
+        {% if group.heading %}<h2 class="nav-heading">{{ group.heading }}</h2>{% endif %}
+        <ul>
+          {% for entry in group.entries %}
+          <li><a href="{% url 'sync:'|add:entry.name %}"{% if entry.name == current %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ entry.icon }}"/></svg>{{ entry.title }}</a></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+    </nav>
+    {% block sidebar_foot %}{% comment %}The foot of the sidebar: the appearance
+    switch and the signed-in account with Sign out (sign-in PR).{% endcomment %}{% endblock %}
+  </aside>
 {% endif %}
-<main>
-<h1>{{ title }}</h1>
-{% block content %}{% endblock %}
-</main>
+
+  <main class="main" id="main" tabindex="-1">
+    <div class="page">
+      {% if maintenance %}
+      <div class="notice notice-info maintenance-notice" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <div class="notice-body">
+          <p class="notice-title">{{ maintenance.message }}</p>
+          {% if maintenance.reason %}<p>{{ maintenance.reason }}</p>{% endif %}
+        </div>
+      </div>
+      {% endif %}
+      {% block page %}
+      <div class="page-header">
+        <div>
+          <h1>{{ title }}</h1>
+          {% block data_line %}{% endblock %}
+        </div>
+      </div>
+      {% block content %}{% endblock %}
+      {% endblock %}
+    </div>
+  </main>
+</div>
+</div>
 </body>
 </html>

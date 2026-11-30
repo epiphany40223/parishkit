@@ -24,6 +24,10 @@
     <p class="status-line" id="search-status" role="status"></p>
   </div>
 </form>
+<form method="post" action="/fixture/plain/">
+  {% csrf_token %}
+  <button class="btn" id="plain" type="submit">Plain post</button>
+</form>
 <form method="post" action="/fixture/ping/" data-inplace>
   {% csrf_token %}
   <div class="inline-status">

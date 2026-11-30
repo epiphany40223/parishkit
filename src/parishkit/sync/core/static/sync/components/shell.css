@@ -1,0 +1,71 @@
+/*
+ * Sync page shell and Dashboard (#2436, logo rules #2437).
+ *
+ * The Dashboard's alert stack, module table and live
+ * "Running now" rows. Token colours only. Adopted from the prototype at
+ * docs/specs/sync/ui/prototypes/static/components/shell.css without its
+ * demo frames.
+ */
+
+/* ---- Dashboard --------------------------------------------------------- */
+
+/* Alerts: one notice per problem, most severe first, at the top. */
+.dash-alerts { margin-bottom: var(--s6); }
+/* A notice action that carries an icon (opens a new tab) keeps it inline. */
+.notice-action:has(> .icon) { display: inline-flex; align-items: center; gap: var(--s1); }
+
+/* Nothing wrong: one quiet line in place of the stack. */
+.dash-all-clear { display: flex; align-items: center; gap: var(--s2); margin: 0; font-size: var(--text-md); color: var(--text-muted); }
+.dash-all-clear .icon { color: var(--success); }
+
+/* The data line under the heading, then the reserved refresh line. */
+.dash-refresh { margin-top: var(--s1); min-height: 1.25rem; font-size: var(--text-xs); }
+
+/* Module table cells: a badge with an optional reason beneath. */
+.dash-state { display: grid; justify-items: start; gap: var(--s1); }
+.table .cell-warning { display: flex; gap: var(--s1); align-items: flex-start; font-size: var(--text-sm); color: var(--warning); }
+.table td.run-cell { width: 1%; padding-block: .45rem; white-space: nowrap; text-align: end; }
+.dash-modules { min-width: 46rem; }
+.dash-runs { min-width: 40rem; }
+
+/* Running now: one row per active or waiting step. */
+.live-list { list-style: none; margin: 0; padding: 0; }
+.live-row {
+  display: grid;
+  grid-template-columns: minmax(11rem, 1fr) minmax(14rem, 2fr) auto;
+  align-items: center; gap: var(--s2) var(--s5);
+  padding: var(--s3) var(--s4);
+}
+.live-row + .live-row { border-top: 1px solid var(--border); }
+.live-what a { font-weight: 600; }
+.live-step { display: block; font-size: var(--text-sm); color: var(--text-muted); }
+.live-meta { display: flex; flex-wrap: wrap; gap: 0 var(--s3); margin-top: var(--s1); font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.live-meta strong { color: var(--text); font-weight: 600; }
+.live-control { display: grid; justify-items: end; }
+.live-control .status-line { margin: var(--s1) 0 0; min-height: 1.25rem; font-size: var(--text-xs); }
+@media (width < 40rem) {
+  .live-row { grid-template-columns: minmax(0, 1fr); }
+  .live-control { justify-items: start; }
+}
+
+/* The live progress bar is a native <progress> (its value comes from the
+   server, so no inline style is needed), styled like .progress. */
+.run-progress {
+  appearance: none;
+  display: block;
+  width: 100%; height: .5rem;
+  border: 0; border-radius: 999px;
+  background: var(--surface-sunken);
+  color: var(--accent);
+  overflow: hidden;
+}
+.run-progress::-webkit-progress-bar { background: var(--surface-sunken); border-radius: 999px; }
+.run-progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
+.run-progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
+
+/* A cancel dialog's reserved status line, two lines tall so neither
+   message moves the buttons: why the keep button is waiting, or, in the
+   danger colour, why Sync refused the cancel. */
+.dash-dialog-status { min-height: 3em; align-items: flex-start; }
+.dash-dialog-status.is-error { color: var(--danger); }
+.dash-dialog-status.is-error .icon { margin-top: .15rem; }

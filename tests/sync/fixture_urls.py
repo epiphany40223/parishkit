@@ -5,13 +5,14 @@
   region ``clock``. Its views answer through ``parishkit.sync.inplace`` the
   way a real page will (Settings and sign-in adopt the helper later).
 * ``/fixture/ping/``: a regionless in-place action answering 204.
+* ``/fixture/plain/``: an ordinary (not in-place) POST form's target.
 * ``/boom/``: a view that fails, to render the 500 page.
 
 The unit tests and the browser tests share it (``fixture_urls`` fixture).
 """
 
 from django.contrib.auth.decorators import login_not_required
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseRedirect
 from django.urls import include, path
 from django.views.decorators.http import require_http_methods
 
@@ -85,6 +86,13 @@ def ping(request):
     return response
 
 
+@require_http_methods(["POST"])
+def plain(request):
+    """An ordinary form post, answered the old-fashioned way."""
+    STATE["pings"] += 1
+    return HttpResponseRedirect("/fixture/")
+
+
 @login_not_required
 def boom(request):
     """A view that fails, so the 500 page can be rendered."""
@@ -94,6 +102,7 @@ def boom(request):
 urlpatterns = [
     path("fixture/", fixture, name="fixture"),
     path("fixture/ping/", ping, name="ping"),
+    path("fixture/plain/", plain, name="plain"),
     path("boom/", boom, name="boom"),
     path("", include("parishkit.sync.core.urls")),
 ]

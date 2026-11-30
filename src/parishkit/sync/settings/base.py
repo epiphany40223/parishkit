@@ -90,6 +90,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "parishkit.sync.maintenance.context",
+                "parishkit.sync.core.shell.context",
             ]
         },
     }
@@ -99,6 +100,10 @@ TEMPLATES = [
 # nothing can authenticate.
 AUTHENTICATION_BACKENDS: list[str] = []
 LOGIN_URL = "sync:sign-in"
+# A refused form is "This page is out of date" in Sync's frame (UI-R-004),
+# never Django's default 403 page (UI-R-003).
+CSRF_FAILURE_VIEW = "parishkit.sync.core.views.csrf_failure"
+
 # Static assets: the family layer, Sync's layer, the icon sprite and the
 # page script live under parishkit/sync/core/static/sync/. In production
 # Caddy serves STATIC_ROOT (packaging work, see the deployment spec), which

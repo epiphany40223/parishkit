@@ -9,3 +9,7 @@ class CoreConfig(AppConfig):
     name = "parishkit.sync.core"
     label = "sync_core"
     verbose_name = "ParishKit Sync core"
+
+    def ready(self):
+        """Register the core's system checks."""
+        from . import checks  # noqa: F401
