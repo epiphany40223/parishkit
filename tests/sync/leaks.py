@@ -1,7 +1,8 @@
 """Every form a secret could take on its way into a page, log or error.
 
 Shared by the tests that pin "never rendered, logged or raised" for the
-master key (#2444's escrow step) and stored credentials (#2213).
+master key (#2444's escrow step) and stored credentials (#2213), and
+"never stored" for the log and audit tables and their indexes (#2215).
 """
 
 import base64
@@ -54,3 +55,36 @@ def leaked(secret: bytes, *texts: str | bytes) -> list[bytes]:
     """Return the encodings of ``secret`` that appear in any of ``texts``."""
     blobs = [text.encode() if isinstance(text, str) else text for text in texts]
     return [form for form in encodings(secret) if any(form in blob for blob in blobs)]
+
+
+def index_terms(table: str) -> list[str]:
+    """The terms in ``table``'s FTS5 index (``<table>_fts``), as searched."""
+    from django.db import connection
+
+    fts = f"{table}_fts"
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"CREATE VIRTUAL TABLE IF NOT EXISTS temp.{fts}_terms "
+            f"USING fts5vocab(main, {fts}, row)"
+        )
+        return [term for (term,) in cursor.execute(f"SELECT term FROM {fts}_terms")]
+
+
+def stored_texts(table: str) -> list[str | bytes]:
+    """Everything SQLite holds for ``table`` and its FTS5 index, for
+    ``leaked``: the rows, the index's terms, and its shadow tables both as
+    text and as their raw bytes (the index's pages)."""
+    from django.db import connection
+
+    fts = f"{table}_fts"
+    with connection.cursor() as cursor:
+        rows = cursor.execute(f"SELECT * FROM {table}").fetchall()
+        shadow = [
+            cursor.execute(f"SELECT * FROM {fts}_{part}").fetchall()
+            for part in ("data", "idx", "docsize", "config")
+        ]
+    blobs = [
+        cell for part in shadow for r in part for cell in r if isinstance(cell, bytes)
+    ]
+    terms = " ".join(index_terms(table))
+    return [terms, repr(rows), *(repr(part) for part in shadow), *blobs]

@@ -283,6 +283,7 @@ def bind(module: str, slot: str, credential: str, *, actor: str) -> None:
             actor=actor,
             target=f"{module}.{slot}",
             details={"credential": row.name, "label": row.label},
+            module=module,
         )
 
 
@@ -294,7 +295,12 @@ def unbind(module: str, slot: str, *, actor: str) -> None:
     with transaction.atomic():
         deleted, _ = SlotBinding.objects.filter(module=module, slot=slot).delete()
         if deleted:
-            audit.record("credential.unbound", actor=actor, target=f"{module}.{slot}")
+            audit.record(
+                "credential.unbound",
+                actor=actor,
+                target=f"{module}.{slot}",
+                module=module,
+            )
 
 
 def value_for(module: str, slot: str) -> str:

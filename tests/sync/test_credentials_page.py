@@ -11,6 +11,7 @@ import json
 import re
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+from unittest import mock
 from urllib.parse import unquote
 
 import pytest
@@ -485,7 +486,11 @@ def test_binding_saves_in_place_and_is_audited_without_values(page):
     assert "Slot parishsoft" in body.split("data-inplace-also")[1]
     assert slots.bindings() == {("core", "parishsoft"): name}
     record = AuditRecord.objects.get(action="credential.bound")
-    assert (record.actor, record.target) == (ME, "core.parishsoft")
+    assert (record.actor, record.target, record.module) == (
+        ME,
+        "core.parishsoft",
+        "core",
+    )
     assert leaked(API_KEY.encode(), json.dumps(record.details)) == []
 
     response = bind(page, "core", "parishsoft", name)
@@ -498,7 +503,8 @@ def test_binding_saves_in_place_and_is_audited_without_values(page):
     response = bind(page, "core", "parishsoft", "")
     assert status_words(response) == "Saved. The slot parishsoft has no credential now."
     assert slots.bindings() == {}
-    assert AuditRecord.objects.get(action="credential.unbound").actor == ME
+    unbound = AuditRecord.objects.get(action="credential.unbound")
+    assert (unbound.actor, unbound.module) == (ME, "core")
     assert store.get(name) == API_KEY  # the credential stays stored
 
 
@@ -735,11 +741,14 @@ def tamper(label: str) -> None:
 
 def audited(action: str, minutes_ago: int) -> None:
     """A re-encryption audit record for the newest key, ``minutes_ago``
-    (explicit times, so a start and a finish never tie)."""
-    audit.record(action, actor="re-encryption", target=LATER_ID)
-    AuditRecord.objects.filter(pk=AuditRecord.objects.latest("pk").pk).update(
-        at=timezone.now() - timedelta(minutes=minutes_ago)
-    )
+    (explicit times, so a start and a finish never tie).
+
+    The record is written at that time, never moved afterwards: the audit
+    table refuses updates (its append-only triggers).
+    """
+    when = timezone.now() - timedelta(minutes=minutes_ago)
+    with mock.patch("django.utils.timezone.now", return_value=when):
+        audit.record(action, actor="re-encryption", target=LATER_ID)
 
 
 def test_a_run_going_on_reads_re_encrypting(page, sync_keyring):

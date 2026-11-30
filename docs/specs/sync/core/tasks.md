@@ -59,7 +59,7 @@ also has a `parishkit-sync` option (`--data-dir` and so on) that wins over
 the file. Only `parishkit-sync migrate` creates the database file (setting
 incremental auto-vacuum before anything else is written); every other
 connection opens it `mode=rw`, so a lost data volume fails the health check.
-Logs go to stdout and, later, to SQLite (see
+Logs go to SQLite and, for errors and run summaries, to the console (see
 [logging](../logging/spec.md#console-output)), so there is no log-file path.
 
 ## Seams for later issues
@@ -69,7 +69,8 @@ the later issue replaces the implementation without touching callers.
 
 | Seam | Interface | Now | Owner |
 |---|---|---|---|
-| Audit | `parishkit.sync.audit.record(action, *, actor, target, outcome, details)` | Append-only `AuditRecord` table | [#2215](https://github.com/epiphany40223/parishkit/issues/2215) |
+| Audit | `parishkit.sync.audit.record(action, *, actor, target, outcome, details, module="")` | Append-only `AuditRecord` table, written in the caller's transaction (never queued); `module` feeds the Audit page's module filter. SQLite triggers refuse updates and deletes outside retention's gate ([logging](../logging/spec.md#audit)) | [#2215](https://github.com/epiphany40223/parishkit/issues/2215) |
+| Logging | `logging.getLogger("parishkit.sync.<area>")`, with `parishkit.sync.logbook.context(module=, job=, run=, step=, source=)` and `extra={"fields": {...}}` | INFO and above queued to the `LogRecord` table, secret-named fields redacted; the console gets WARNING and above plus `extra={"console": True}` ([logging](../logging/spec.md#writing-log-records)) | [#2215](https://github.com/epiphany40223/parishkit/issues/2215) |
 | Notify | `parishkit.sync.notify.send(level, subject, body)` | Logs at WARNING | [#2468](https://github.com/epiphany40223/parishkit/issues/2468) |
 | Scheduler | `parishkit.sync.scheduler.start()`, called once from gunicorn's `post_worker_init` | No-op | [#2214](https://github.com/epiphany40223/parishkit/issues/2214) |
 | Maintenance | `parishkit.sync.maintenance.active()` | Flag-file check | [#2226](https://github.com/epiphany40223/parishkit/issues/2226) (updater writes/removes the file) |
