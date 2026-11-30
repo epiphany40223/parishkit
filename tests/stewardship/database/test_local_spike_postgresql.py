@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 from django.test import Client
 
+from parishkit.stewardship.accounts.limiting import BUCKET
 from parishkit.stewardship.campaigns.credential_models import (
     FamilySession,
     RehearsalCredential,
@@ -90,6 +91,26 @@ def browser(address="192.0.2.10"):
     return Browser(None, connection_factory=lambda: ClientConnection(client, address))
 
 
+def freeze_bucket_clock(limiter, monkeypatch):
+    """Run the limiter's real bucket script with Valkey's clock held still.
+
+    The bucket reads the time from Valkey's TIME inside its Lua script, so
+    Python's clocks cannot hold it. The same script is registered with that
+    one call replaced by an instant taken once here and passed as two extra
+    arguments; the token arithmetic is unchanged. With no time passing, no
+    token refills between requests, however slow the runner is.
+    """
+    clock = "redis.call('TIME')"
+    assert BUCKET.count(clock) == 1
+    script = limiter.client.register_script(BUCKET.replace(clock, "{ARGV[3], ARGV[4]}"))
+    seconds, microseconds = limiter.client.time()
+    monkeypatch.setattr(
+        limiter,
+        "bucket_script",
+        lambda keys, args: script(keys=keys, args=[*args, seconds, microseconds]),
+    )
+
+
 def test_a_family_completes_every_step_and_its_submission_is_accepted(
     response_service,  # noqa: F811 - fixture
 ):
@@ -107,12 +128,17 @@ def test_a_family_completes_every_step_and_its_submission_is_accepted(
 
 def test_the_per_source_bucket_names_its_refusals_limited(
     response_service,  # noqa: F811 - fixture
+    real_limiter,
+    monkeypatch,
 ):
     """Past the access burst from one source, the access step is limited.
 
     The bucket refills at two sign-ins a second, faster than a full Family
-    run, so the burst is spent with bare link requests first.
+    run, so the burst is spent with bare link requests first. The bucket's
+    clock is frozen so that no token refills between the refusal and the
+    Family run's own access request on a slow runner (#2465).
     """
+    freeze_bucket_clock(real_limiter, monkeypatch)
     token = family_token(response_service)
     statuses = []
     with web_login():
@@ -122,6 +148,8 @@ def test_the_per_source_bucket_names_its_refusals_limited(
             if statuses[-1] == 429:
                 break
         assert statuses[-1] == 429 and set(statuses[:-1]) == {302}
+        # With no time passing, exactly the burst is admitted.
+        assert len(statuses) == real_limiter.limits.access_burst + 1
         assert run_family(browser("192.0.2.20"), token)["access"][1] == "limited"
         # Another source is not affected.
         assert run_family(browser("192.0.2.21"), token)["access"][1] == "ok"
