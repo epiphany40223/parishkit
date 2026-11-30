@@ -98,28 +98,49 @@ def store_problem() -> str | None:
     return None
 
 
-def put(name: str, value: str, *, actor: str = "") -> None:
+# The facts about a credential, besides its value, that ``put`` may set.
+METADATA = ("kind", "label", "checked_at", "expires_at", "refresh_failed_at")
+
+
+def put(
+    name: str, value: str, *, actor: str = "", replace_only: bool = False, **metadata
+) -> None:
     """Encrypt and store (or replace) the secret called ``name``.
 
-    Refuses with ``NoMasterKey`` when the keyring holds no key: a secret is
-    never stored unencrypted.
+    ``metadata`` sets any of ``METADATA`` (``credentials.save`` uses them;
+    the identity provider's secret needs none). With ``replace_only`` it
+    updates an existing record and raises ``LookupError`` if there is none,
+    so a credential deleted meanwhile is never recreated. Refuses with
+    ``NoMasterKey`` when the keyring holds no key: a secret is never stored
+    unencrypted.
     """
     from .models import Credential
 
     check_name(name)
+    unknown = set(metadata) - set(METADATA)
+    if unknown:
+        raise TypeError(f"put() got unknown metadata {sorted(unknown)}")
     ring = current_keyring()
     if ring is None:
         raise NoMasterKey()
     sealed = ring.encrypt(name, value.encode("utf-8"))
-    Credential.objects.update_or_create(
-        name=name,
-        defaults={
-            "key_id": sealed.key_id,
-            "nonce": sealed.nonce,
-            "ciphertext": sealed.ciphertext,
-            "set_by": actor,
-        },
-    )
+    fields = {
+        "key_id": sealed.key_id,
+        "nonce": sealed.nonce,
+        "ciphertext": sealed.ciphertext,
+        "set_by": actor,
+        **metadata,
+    }
+    if replace_only:
+        # One UPDATE: nothing to recreate if the row is gone.
+        from django.utils import timezone
+
+        if not Credential.objects.filter(name=name).update(
+            **fields, set_at=timezone.now()
+        ):
+            raise LookupError(f"No stored credential is called {name!r}.")
+        return
+    Credential.objects.update_or_create(name=name, defaults=fields)
 
 
 def get(name: str) -> str | None:

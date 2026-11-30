@@ -632,7 +632,7 @@ def test_the_keyring_defaults_outside_the_data_volume(tmp_path):
 # --- the stub's migration ------------------------------------------------------
 
 
-LATEST = "0003_purge_freed_pages"
+LATEST = "0004_credential_slots"
 
 
 def migrate_to(target):
@@ -651,7 +651,7 @@ def test_the_migration_encrypts_stub_values_and_drops_the_stub():
         name=NAME, value=VALUE
     )
     try:
-        migrate_to("0002_encrypted_credentials")
+        migrate_to(LATEST)
         assert store.get(NAME) == VALUE
         from parishkit.sync.secrets.models import Credential
 
@@ -697,6 +697,8 @@ def test_going_back_never_writes_credentials_out():
     store.put(NAME, VALUE)
     with pytest.raises(RuntimeError, match="plaintext"):
         migrate_to("0001_initial")
+    # Later migrations were undone on the way; their columns come back.
+    migrate_to(LATEST)
     assert store.get(NAME) == VALUE
 
 
