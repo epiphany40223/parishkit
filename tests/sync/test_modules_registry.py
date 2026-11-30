@@ -41,6 +41,8 @@ class NeedsValue(ConfigModel):
     [
         ({"name": "Fake Module"}, "lowercase"),
         ({"name": "x"}, "lowercase"),
+        # The core owns Sync's own credential slots (secrets.slots.CORE).
+        ({"name": "core"}, "reserved for Sync itself"),
         ({"title": ""}, "title and version"),
         ({"config_version": 0}, "at least 1"),
         ({"upgrades": {1: lambda d: d}}, r"versions \[1, 2\]"),

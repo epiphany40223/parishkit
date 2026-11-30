@@ -355,6 +355,31 @@ def test_an_unreadable_record_is_left_and_counted(sync_keyring, later):
     assert store.get("a.one") == "value of a.one"
 
 
+def test_a_run_an_error_stops_still_audits_its_finish(sync_keyring, later, monkeypatch):
+    """An unexpected error part-way (the database went away, say) is raised
+    again, but the finish is audited first, as failed, with counts only:
+    the Credentials page must not show a run going on for ever."""
+    put_on_old_key(["a.one", "b.two", "c.three"])
+    keyring.publish(sync_keyring, keyring.create(sync_keyring, pending=True).id)
+    one = reencrypt._reencrypt_one
+    calls = []
+
+    def second_breaks(pk):
+        """Move the first record, then fail."""
+        calls.append(pk)
+        if len(calls) == 2:
+            raise RuntimeError("database gone")
+        return one(pk)
+
+    monkeypatch.setattr(reencrypt, "_reencrypt_one", second_breaks)
+    with pytest.raises(RuntimeError, match="database gone"):
+        reencrypt.run()
+    (finished,) = records("keyring.reencryption_finished")
+    assert (finished.outcome, finished.target) == ("failed", NEW_ID)
+    assert finished.details == {"moved": 1, "unreadable": 0, "left": 2}
+    assert not reencrypt.progress().running
+
+
 def test_a_value_saved_during_reencryption_is_kept(sync_keyring, later, monkeypatch):
     """A record replaced between the read and the write is not overwritten
     with the value read before."""

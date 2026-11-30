@@ -30,6 +30,10 @@ class Credential(models.Model):
     ciphertext = models.BinaryField()
     set_by = models.CharField(max_length=254, blank=True)
     set_at = models.DateTimeField(auto_now=True)
+    # When a job last read it through its slot (``slots.value_for``), kept
+    # to the minute; empty if never. Written with a queryset update, never
+    # ``save()``, which would move ``set_at``.
+    last_used_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         """Name only, so a value never reaches a log or page by accident."""

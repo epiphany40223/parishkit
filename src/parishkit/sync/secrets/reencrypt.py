@@ -6,11 +6,15 @@ background when it starts (``start``, from gunicorn's worker start). Each
 record is its own transaction, so a stop part-way loses nothing and the
 next start carries on. The start and the finish are audited with counts
 per key, never a value. ``key_counts`` gives the Credentials page the key
-IDs in use and how many records each still holds.
+IDs in use and how many records each still holds, and ``progress`` how far
+re-encryption has come and whether a run is going on now.
 """
 
 import logging
 import threading
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
 
 from django.db import connections, transaction
 
@@ -39,6 +43,131 @@ def key_counts() -> dict[str, int]:
         key_id = row["key_id"] if isinstance(row["key_id"], str) else MALFORMED
         counts[key_id] = counts.get(key_id, 0) + row["records"]
     return counts
+
+
+@dataclass(frozen=True)
+class Progress:
+    """Where re-encryption stands, for the Credentials page.
+
+    ``keys`` are the keyring's key IDs, oldest first, and ``newest`` the one
+    that encrypts (``None`` without a key); ``counts`` are ``key_counts()``.
+    Three kinds of record can never move, so they are counted as "can't be
+    read" rather than as waiting: ``unreadable`` ones are on a key the
+    keyring no longer holds, ``malformed`` ones have a key ID that is not
+    even text, and ``damaged`` (the key ID of each, one per record) are on
+    a key the keyring holds but cannot be decrypted with it (their
+    ciphertext or nonce was altered, or copied from another record).
+
+    ``started_at`` and ``finished_at`` are when re-encryption to the newest
+    key last started and last finished (their audit records), or ``None``.
+    """
+
+    keys: tuple[str, ...]
+    newest: str | None
+    counts: dict[str, int]
+    started_at: datetime | None
+    finished_at: datetime | None = None
+    damaged: tuple[str, ...] = ()
+
+    @property
+    def total(self) -> int:
+        """Every stored record."""
+        return sum(self.counts.values())
+
+    @property
+    def on_newest(self) -> int:
+        """Records already on the newest key."""
+        return self.counts.get(self.newest, 0) if self.newest else 0
+
+    @property
+    def malformed(self) -> int:
+        """Records whose key ID is not text (``MALFORMED``)."""
+        return self.counts.get(MALFORMED, 0)
+
+    @property
+    def unreadable(self) -> int:
+        """Records on a key ID the keyring does not hold."""
+        return sum(
+            n for k, n in self.counts.items() if k != MALFORMED and k not in self.keys
+        )
+
+    @property
+    def cannot_read(self) -> int:
+        """Every record no key can read: ``unreadable``, ``malformed`` and
+        ``damaged`` (wherever it is, the newest key included)."""
+        return self.unreadable + self.malformed + len(self.damaged)
+
+    @property
+    def pending(self) -> int:
+        """Records on an older key the keyring still holds that it can
+        decrypt: those that move."""
+        stuck = sum(1 for key_id in self.damaged if key_id != self.newest)
+        return self.total - self.on_newest - self.malformed - self.unreadable - stuck
+
+    @property
+    def running(self) -> bool:
+        """Whether a run to the newest key started and has not finished.
+
+        Every run audits its finish, even one that stops on an error
+        (``run``), so a start not followed by a finish is a run going on.
+        """
+        return self.started_at is not None and (
+            self.finished_at is None or self.finished_at < self.started_at
+        )
+
+    @property
+    def reencrypting(self) -> bool:
+        """Whether records are moving to the newest key now: some can move
+        and a run is going on. Records that can never move do not count,
+        or the page would say "Re-encrypting" for ever."""
+        return self.newest is not None and self.pending > 0 and self.running
+
+    @property
+    def waiting(self) -> bool:
+        """Whether records that can move wait for Sync's next start: no run
+        has started since the rotation, or the last one finished (or
+        stopped on an error) with some left."""
+        return self.newest is not None and self.pending > 0 and not self.running
+
+
+def progress(damaged: Iterable[str] | None = None) -> Progress:
+    """Read re-encryption's progress from the database and the keyring only.
+
+    Gunicorn runs several workers and re-encryption runs in one of them, so
+    nothing in a process's memory can say how far it got: the records'
+    key IDs, whether they can be decrypted and the audit trail can.
+
+    ``damaged`` is the key ID of every record that could not be decrypted
+    (one per record). The Credentials page passes those of
+    ``credentials.listing``, which decrypts every record for its
+    fingerprint anyway, so each record is decrypted once per page; without
+    it, the records are read here. Only those on a key the keyring holds
+    count as damaged (the others are ``unreadable`` or ``malformed``).
+    Raises ``KeyringError`` when the keyring is unusable.
+    """
+    ring = current_keyring()
+    newest = ring.newest.id if ring else None
+    keys = tuple(ring.keys) if ring else ()
+    if damaged is None:
+        from .credentials import listing
+
+        damaged = [item.key_id for item in listing() if item.fingerprint is None]
+    return Progress(
+        keys=keys,
+        newest=newest,
+        counts=key_counts(),
+        started_at=(
+            audit.last_at("keyring.reencryption_started", target=newest)
+            if newest
+            else None
+        ),
+        finished_at=(
+            audit.last_at("keyring.reencryption_finished", target=newest)
+            if newest
+            else None
+        ),
+        damaged=tuple(sorted(key_id for key_id in damaged if key_id in keys)),
+    )
 
 
 def _reencrypt_one(pk: int) -> bool | None:
@@ -77,7 +206,10 @@ def run() -> dict[str, int] | None:
 
     Returns ``None`` when there is nothing to do (no key, or every record
     is on the newest key), else ``moved``, ``unreadable`` and ``left``
-    (records still on older keys). Audited at the start and the finish.
+    (records still on older keys). Audited at the start and the finish,
+    also when an error stops it part-way (outcome ``failed``; the error is
+    raised again), so the audit trail always shows whether a run is going
+    on (``Progress.running``).
     """
     from .models import Credential
 
@@ -103,30 +235,50 @@ def run() -> dict[str, int] | None:
         details={"records_by_key": before},
     )
     tally = {"moved": 0, "unreadable": 0}
-    for pk in stale:
+    try:
+        for pk in stale:
+            try:
+                moved = _reencrypt_one(pk)
+            except KeyringError:
+                moved = None  # the keyring broke part-way: count it, carry on
+            if moved is None:
+                tally["unreadable"] += 1
+            elif moved:
+                tally["moved"] += 1
+    except Exception:
+        # Anything else stops the run (the database went away, say). Its
+        # finish is still audited, as failed, so the Credentials page does
+        # not show a run going on for ever; the next start carries on.
         try:
-            moved = _reencrypt_one(pk)
-        except KeyringError:
-            moved = None  # the keyring broke part-way: count it, carry on
-        if moved is None:
-            tally["unreadable"] += 1
-        elif moved:
-            tally["moved"] += 1
-    left = sum(n for k, n in key_counts().items() if k != ring.newest.id)
-    tally["left"] = left
-    audit.record(
-        "keyring.reencryption_finished",
-        actor=ACTOR,
-        target=ring.newest.id,
-        outcome="ok" if not left else "incomplete",
-        details=tally,
-    )
+            _finish(ring.newest.id, tally, "failed")
+        except Exception:
+            LOGGER.exception("Re-encryption could not audit that it stopped.")
+        raise
+    _finish(ring.newest.id, tally)
     if tally["unreadable"]:
         LOGGER.warning(
             "Re-encryption left %d record(s) it could not read on older keys.",
             tally["unreadable"],
         )
     return tally
+
+
+def _finish(newest: str, tally: dict[str, int], outcome: str = "") -> None:
+    """Audit a run's finish with its tallies (counts only, never a value).
+
+    ``tally`` gains ``left``, the records still on older keys. The outcome
+    is ``failed`` for a run that stopped on an error, else ``ok`` with
+    nothing left or ``incomplete``.
+    """
+    left = sum(n for k, n in key_counts().items() if k != newest)
+    tally["left"] = left
+    audit.record(
+        "keyring.reencryption_finished",
+        actor=ACTOR,
+        target=newest,
+        outcome=outcome or ("ok" if not left else "incomplete"),
+        details=tally,
+    )
 
 
 def _run_in_thread() -> None:

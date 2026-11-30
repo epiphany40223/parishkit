@@ -83,8 +83,22 @@ Overview: [Sync spec](../spec.md).
      re-encrypts every record still on an older key in the background, one
      record per transaction; a record saved meanwhile keeps its new value,
      and one it cannot read is left as it is and counted. The start and the
-     finish are audited with counts per key. The Credentials page shows the
-     key IDs in use and how many records each holds.
+     finish are audited with counts per key; a run that an error stops
+     part-way still audits its finish, as failed. The Credentials page
+     shows the key IDs in use and how many records each holds, and the
+     progress: records on the newest key out of all records. It reads the
+     progress from the records' key IDs, whether they decrypt (the page
+     decrypts each record once, for its fingerprint), the keyring and the
+     audit trail, never from one process's memory, because Sync runs
+     several worker processes. Records that can never move (their key is
+     gone, their key ID is malformed, or they do not decrypt with a key the
+     keyring holds because they were altered or copied) are counted
+     separately, as "can't be read", and never keep the page showing a
+     re-encryption in progress. The page shows "re-encrypting" only while
+     records that can move remain and the newest key's latest
+     re-encryption start is not followed by a finish. Records that can
+     move with no start audited yet, or still left after a finish, show
+     as "waiting for a restart".
   3. The old key is then **retired, not deleted**: it stays in the keyring
      for decryption only, because retained database backups and the
      updater's rollback snapshot may still hold records encrypted with it.
@@ -111,6 +125,10 @@ Overview: [Sync spec](../spec.md).
 - Modules declare named **credential slots** in their manifest (for example
   `parishsoft`, `google.directory`, `constant_contact`); see
   [modules](../modules/spec.md#manifest).
+- Sync itself owns slots too, under the owner name `core`, which no module
+  may take: today one, `parishsoft` (API key), the ParishSoft connection.
+  They are declared by the credential store, not a manifest, and the core
+  is always on.
 - The administrator binds each slot to a stored credential. One credential
   can serve several slots (for example one Google service account).
 - Config never contains secrets.
@@ -123,7 +141,8 @@ Overview: [Sync spec](../spec.md).
     never a value. The state is one of:
     - `not_set`: nothing is bound, or the bound credential is of a kind
       the slot no longer accepts (after a module update); no credential is
-      named;
+      named, but the status carries the bound credential's kind, so the
+      Credentials page can say why the slot needs another one;
     - `valid`;
     - `expiring`: it stops working within 7 days unless an administrator
       acts (for OAuth, the refresh token's expiry when the provider has
@@ -140,7 +159,12 @@ Overview: [Sync spec](../spec.md).
   - `value_for(module, slot)` is for that module's jobs. It refuses with one
     error naming the module and slot when the module is disabled, the slot
     is not bound (or bound to a kind it no longer accepts), or the
-    credential cannot be read or is not authorized yet.
+    credential cannot be read or is not authorized yet. Each value it hands
+    over records the credential's **last used** time, at most once a
+    minute. That record is best effort: a database error is logged without
+    the value or name and dropped, and outside a transaction it waits at
+    most a moment for the write lock, so a job's read never fails or waits
+    because of it.
   - An unknown module or slot is a `LookupError`.
 
 ## Kinds
@@ -156,7 +180,11 @@ Overview: [Sync spec](../spec.md).
 
 Each kind lists the fields the Credentials page asks for and checks their
 shape before anything is stored; a refusal names the field and never
-repeats the value. Replacing an OAuth client's secret keeps its
+repeats the value. A kind may also offer a **connect** flow (the OAuth
+Connect and Reconnect that send the administrator to the provider); none
+does yet, and
+[Constant Contact](https://github.com/epiphany40223/parishkit/issues/2221)
+adds the first. Replacing an OAuth client's secret keeps its
 authorization; a different client ID must be authorized again. A provider
 check that fails on its own (a network error, a bug) is a refusal asking
 to try again; its error is logged by type only, since it may hold the
@@ -172,7 +200,19 @@ loudly.
 
 ## Display and reveal
 
-- The UI shows metadata only by default.
+- The UI shows metadata only by default: the label, kind and the kind's
+  safe facts (a service account's address, an OAuth client's ID), who set
+  it and when, when a job last used it, its fingerprint and the key ID
+  that encrypts it.
+- The **fingerprint** is `SHA256:` and the first and last four hex digits
+  of the SHA-256 of the value, computed when the page is drawn (nothing
+  more is stored). Every stored value is a machine-generated secret, so 32
+  bits of its hash reveal nothing usable. An OAuth client is fingerprinted
+  by its client ID and secret only, since its tokens change at every
+  refresh. A credential that cannot be read shows "Unreadable" instead.
+- Secrets stored by Sync itself rather than for a slot (the sign-in
+  client secret, which Settings changes) are listed read-only, with where
+  to change them, and are never offered for a slot or an action there.
 - **Reveal** requires a sign-in within the last 5 minutes and writes an
   audit record.
 - **Replace** checks the new value with its provider when the kind has a

@@ -11,6 +11,11 @@
  *   installs (UI-R-013), and a session that ended is reported in place
  *   without losing edits. Self-updating regions (data-poll) arrive with
  *   #2460.
+ * - Native dialogs opened by a button (data-dialog-open) or by the
+ *   server's answer (data-dialog-show), times shown in the browser's time
+ *   zone (data-local-time, UI-R-018), progress bars sized from their aria
+ *   values, and the control a page asks to focus on load
+ *   (data-initial-focus).
  *
  * No dependencies and no build step (UI-S-002). Pages carry no inline
  * script (UI-S-001): the values this file needs (the icon sprite's address,
@@ -349,6 +354,9 @@
   var UNEXPECTED = "Sync couldn't finish this. Reload the page, then try again.";
   var SESSION_ENDED_SAVE = "Not saved: your session ended. Sign in again in the new tab, then select Save.";
   var SIGN_IN_FIRST = "Not saved: sign in again first.";
+  // The same outcome inside an open dialog, around its own sign-in link.
+  var DIALOG_SESSION_ENDED = "Not saved: your session ended.";
+  var DIALOG_THEN_SAVE = ", then select Save.";
 
   // Why a control or form is unavailable (UI-R-013), as tokens in its
   // data-unavailable attribute, highest priority first: "busy" (its request
@@ -571,23 +579,205 @@
    * once confirmed) moves nothing below it under the pointer (UI-R-011).
    * The height is set through the CSSOM, which the CSP allows (UI-S-001
    * forbids only style attributes in markup).
+   *
+   * An answer may also carry another region's new content, as
+   * <template data-inplace-also="<id>">, when the action changed what that
+   * region shows too (a binding changes the Credentials page's stored
+   * list): it replaces that region's content, and the template goes.
+   *
+   * An answer may also bring a dialog back open (data-dialog-show, see
+   * showMarkedDialogs): an out-of-date refusal that keeps the person's
+   * choice in the dialog they were using. Its error summary then takes
+   * focus, since everything outside a modal dialog is inert.
    */
   function swap(region, html, focusId) {
     if (region.hasAttribute("data-inplace-hold")) {
       region.style.minHeight = region.getBoundingClientRect().height + "px";
     }
     region.innerHTML = html;
-    initUnavailability(region);
-    if (document.body.getAttribute("data-maintenance")) {
-      lockWithin(region);
-    }
-    var summary = region.querySelector(".error-summary");
-    var target = summary || region.querySelector("[data-inplace-focus]") || (focusId ? document.getElementById(focusId) : null);
+    var roots = [region];
+    region.querySelectorAll("template[data-inplace-also]").forEach(function (template) {
+      var other = document.getElementById(template.getAttribute("data-inplace-also"));
+      if (other) {
+        other.replaceChildren(template.content);
+        roots.push(other);
+      }
+      template.remove();
+    });
+    roots.forEach(function (root) {
+      initUnavailability(root);
+      if (document.body.getAttribute("data-maintenance")) {
+        lockWithin(root);
+      }
+      enhance(root);
+    });
+    var shown = showMarkedDialogs(region);
+    var summary = (shown || region).querySelector(".error-summary");
+    // A dialog shown without a summary keeps the focus showModal gave it.
+    var target = summary || (shown ? null : region.querySelector("[data-inplace-focus]") || (focusId ? document.getElementById(focusId) : null));
     if (target) {
       if (summary && !summary.hasAttribute("tabindex")) {
         summary.setAttribute("tabindex", "-1");
       }
       target.focus({ preventScroll: true });
+    }
+  }
+
+  /* ---- Times, progress bars, dialogs ----------------------------------- */
+
+  /**
+   * Shows every <time data-local-time> inside ``root`` in the browser's
+   * time zone and locale (UI-R-018): the server stores and sends UTC
+   * (``datetime``) and a fallback text of the same shape, never labelled
+   * UTC. "compact" (table cells) adds the year only when it is not this
+   * year; "full" always has it. Run on load and after every swap.
+   */
+  function localTimes(root) {
+    var now = new Date();
+    root.querySelectorAll("time[data-local-time]").forEach(function (el) {
+      var when = new Date(el.getAttribute("datetime"));
+      if (isNaN(when.getTime())) {
+        return;
+      }
+      var options = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+      if (el.getAttribute("data-local-time") === "full" || when.getFullYear() !== now.getFullYear()) {
+        options.year = "numeric";
+      }
+      el.textContent = new Intl.DateTimeFormat(undefined, options).format(when);
+    });
+  }
+
+  /**
+   * Sizes each progress bar's fill from its aria-valuenow and
+   * aria-valuemax, through the CSSOM (UI-S-001 forbids style attributes).
+   */
+  function sizeBars(root) {
+    root.querySelectorAll(".progress[aria-valuenow]").forEach(function (bar) {
+      var max = Number(bar.getAttribute("aria-valuemax")) || 0;
+      var value = Number(bar.getAttribute("aria-valuenow")) || 0;
+      if (bar.firstElementChild) {
+        bar.firstElementChild.style.width = (max > 0 ? Math.min(100, (value / max) * 100) : 0) + "%";
+      }
+    });
+  }
+
+  /** What the page and every swapped region get: local times and bars. */
+  function enhance(root) {
+    localTimes(root);
+    sizeBars(root);
+  }
+
+  /**
+   * Opens every <dialog data-dialog-show> inside ``root`` (showModal), as
+   * if the button its data-opened-by names had opened it: the server marks
+   * a dialog this way when its answer must leave it open, such as the
+   * Credentials page's binding dialog after an out-of-date refusal, which
+   * comes back with the person's choice kept (UI-R-004). The kept choice
+   * is a choice marked data-dialog-checked: it is checked here as the live
+   * state only, so the markup default (``checked``, what the server holds
+   * now) is what closing restores (initDialogs). The marks are removed once
+   * used, so the dialog then behaves like any other. Returns the last
+   * dialog opened, or null.
+   */
+  function showMarkedDialogs(root) {
+    var shown = null;
+    root.querySelectorAll("dialog[data-dialog-show]").forEach(function (dialog) {
+      dialog.removeAttribute("data-dialog-show");
+      dialog.querySelectorAll("[data-dialog-checked]").forEach(function (choice) {
+        choice.removeAttribute("data-dialog-checked");
+        choice.checked = true;
+      });
+      if (!dialog.open) {
+        dialog.showModal();
+        shown = dialog;
+      }
+    });
+    return shown;
+  }
+
+  /** Whether a dialog's request is out (its form is busy). */
+  function dialogBusy(dialog) {
+    var form = dialog.querySelector("form");
+    return !!form && hasReason(form, "busy");
+  }
+
+  /**
+   * Native dialogs a button opens (UI-R-032's dialogs, and the Credentials
+   * page's binding dialog): a button marked data-dialog-open="<id>" opens
+   * that <dialog> with showModal (unless it is unavailable, UI-R-013), and
+   * the dialog remembers it (data-opened-by). A data-dialog-close button
+   * or Escape closes it, except while its form's request is out (UI-R-010:
+   * the answer is awaited, never abandoned). Closing puts the form back as
+   * the server sent it, so Cancel discards the choice (a choice an answer
+   * kept, see showMarkedDialogs, too), removes what only that showing
+   * needed (data-dialog-transient, such as an out-of-date notice), clears
+   * the outcomes on its status lines (a line showing a control's reason
+   * keeps it), and puts focus back on the opener, so reopening shows what
+   * the server holds. A dialog inside a region that an answer replaces goes
+   * with it; submitInPlace then focuses the opener itself. Listeners are
+   * delegated (and "cancel" and "close", which do not bubble, captured),
+   * so swapped-in dialogs work too. Settings' own dialogs (data-confirm,
+   * settings.js) carry none of these attributes and are left alone.
+   */
+  function initDialogs() {
+    document.addEventListener("click", function (event) {
+      var target = event.target.closest ? event.target : event.target.parentElement;
+      var opener = target && target.closest("[data-dialog-open]");
+      if (opener) {
+        var dialog = document.getElementById(opener.getAttribute("data-dialog-open"));
+        if (!dialog || dialog.open || reasonsOf(opener).length || opener.getAttribute("aria-disabled") === "true") {
+          return;
+        }
+        dialog.setAttribute("data-opened-by", opener.id);
+        dialog.showModal();
+        return;
+      }
+      var closer = target && target.closest("[data-dialog-close]");
+      var open = closer && closer.closest("dialog");
+      if (open && !dialogBusy(open)) {
+        open.close();
+      }
+    });
+    document.addEventListener("cancel", function (event) {
+      if (event.target.tagName === "DIALOG" && dialogBusy(event.target)) {
+        event.preventDefault();
+      }
+    }, true);
+    document.addEventListener("close", function (event) {
+      var dialog = event.target;
+      if (dialog.tagName !== "DIALOG" || !dialog.hasAttribute("data-opened-by")) {
+        return;
+      }
+      dialog.querySelectorAll("form").forEach(function (form) {
+        form.reset();
+      });
+      dialog.querySelectorAll("[data-dialog-transient]").forEach(function (el) {
+        el.remove();
+      });
+      var reasonLines = Array.prototype.map.call(dialog.querySelectorAll("[data-shown-reason]"), statusLineOf);
+      dialog.querySelectorAll(".status-line").forEach(function (line) {
+        if (reasonLines.indexOf(line) < 0) {
+          say(line, "");
+        }
+      });
+      var opener = document.getElementById(dialog.getAttribute("data-opened-by"));
+      if (opener) {
+        opener.focus();
+      }
+    }, true);
+  }
+
+  /**
+   * Focuses the control a page marks data-initial-focus, once, on load:
+   * the Credentials page's row that a module page linked to. A page that
+   * arrives with a dialog marked data-dialog-show opens it instead, and
+   * its error summary takes focus.
+   */
+  function initialFocus() {
+    var shown = showMarkedDialogs(document);
+    var target = shown ? shown.querySelector(".error-summary") : document.querySelector("[data-initial-focus]");
+    if (target) {
+      target.focus();
     }
   }
 
@@ -619,15 +809,38 @@
     body.appendChild(title);
     body.appendChild(detail);
     notice.appendChild(body);
-    var link = document.createElement("a");
+    var link = signInLink();
     link.className = "notice-action";
+    notice.appendChild(link);
+    (document.querySelector(".page") || document.body).appendChild(notice);
+  }
+
+  /** The session-ended sign-in action: a link that opens a new tab. */
+  function signInLink() {
+    var link = document.createElement("a");
     link.href = document.body.getAttribute("data-sign-in-url") || "/sign-in/";
     link.target = "_blank";
     link.rel = "noopener";
     link.appendChild(document.createTextNode("Sign in again (opens a new tab)"));
     link.appendChild(icon("external"));
-    notice.appendChild(link);
-    (document.querySelector(".page") || document.body).appendChild(notice);
+    return link;
+  }
+
+  /**
+   * Says on a status line inside an open modal dialog that the session
+   * ended, with the sign-in link right there: the page's own warning
+   * (sessionEnded) sits behind the dialog, where showModal makes it inert
+   * and out of reach, and closing the dialog to reach it would put the
+   * person's choices back (initDialogs). The dialog's reserved line is
+   * tall enough for these words and the link (UI-R-011).
+   */
+  function saySignInHere(line) {
+    say(line, "", "error");
+    var words = document.createElement("span");
+    words.appendChild(document.createTextNode(DIALOG_SESSION_ENDED + " "));
+    words.appendChild(signInLink());
+    words.appendChild(document.createTextNode(DIALOG_THEN_SAVE));
+    line.appendChild(words);
   }
 
   /**
@@ -701,6 +914,62 @@
 
   /* ---- Actions ---------------------------------------------------------- */
 
+  // The inputs that take typing, so read-only rather than inert while held.
+  var TYPED = /^(text|email|password|search|url|tel|number)$/;
+
+  /**
+   * Holds the fields inside ``container`` while a request is out (UI-R-010):
+   * the answer replaces them, so an edit made meanwhile would be neither
+   * sent nor kept. The one copy for every page: the Credentials page's
+   * dialogs (submitInPlace) and Settings' sections (settings.js, through
+   * window.ParishKitSync.hold).
+   *
+   * Text fields become read-only, so focus stays and a screen reader says
+   * why typing does nothing. Other fields (choices, lists) become inert
+   * WITH their labels: a click on an inert choice's label would still
+   * check it. Both still go with the form, unlike disabled ones, so a
+   * request re-sent after a token refresh carries the same values. The
+   * submitter and hidden inputs are left alone.
+   *
+   * ``options.buttons`` also holds the container's buttons (a section's
+   * Copy, Show and row actions); ``options.skipDialogs`` leaves anything
+   * inside a <dialog> in the container alone (a row's dialog has its own
+   * request). Returns what was changed, for release().
+   */
+  function holdFields(container, submitter, options) {
+    options = options || {};
+    var held = [];
+    /** Sets ``property`` on ``el`` unless it is set already, remembering it. */
+    function hold(el, property) {
+      if (!el[property]) {
+        el[property] = true;
+        held.push([el, property]);
+      }
+    }
+    var selector = options.buttons ? "input, select, textarea, button" : "input, select, textarea";
+    container.querySelectorAll(selector).forEach(function (el) {
+      if (el === submitter || el.type === "hidden" || (options.skipDialogs && el.closest("dialog"))) {
+        return;
+      }
+      if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TYPED.test(el.type))) {
+        hold(el, "readOnly");
+        return;
+      }
+      hold(el, "inert");
+      Array.prototype.forEach.call(el.labels || [], function (label) {
+        hold(label, "inert");
+      });
+    });
+    return held;
+  }
+
+  /** Undoes holdFields, whatever the outcome (a swapped-out field is gone anyway). */
+  function release(held) {
+    held.forEach(function (pair) {
+      pair[0][pair[1]] = false;
+    });
+  }
+
   /**
    * Sends one data-inplace form submission with fetch and shows its result
    * in place (UI-R-010): the form and its submitter are busy (one request
@@ -708,7 +977,8 @@
    * five seconds, "Still saving…"; the answer replaces the region named by
    * data-inplace-region, fills the status line and puts focus back on the
    * control. A reason that still holds when the request ends (an update
-   * started meanwhile) stays on the line instead of the outcome.
+   * started meanwhile) stays on the line instead of the outcome. A form in
+   * a dialog keeps its fields unchanged until the answer (holdFields).
    */
   function submitInPlace(form, submitter) {
     if (hasReason(form, "busy")) {
@@ -717,6 +987,11 @@
     var priorEnded = ended; // Whether the session was already known to be over.
     var control = submitter || form;
     var region = regionOf(control, form);
+    // A control in a dialog that the answer replaces (the dialog is inside
+    // the region it updates) hands the outcome and focus to the control
+    // that opened the dialog (data-dialog-open), which outlives the swap.
+    var dialog = control.closest("dialog");
+    var opener = dialog && region && region.contains(dialog) ? dialog.getAttribute("data-opened-by") || "" : "";
     var line = statusLineOf(control);
     var working = control.getAttribute("data-inplace-working") || form.getAttribute("data-inplace-working") || "Saving…";
     var still = "Still " + working.charAt(0).toLowerCase() + working.slice(1);
@@ -793,6 +1068,7 @@
     }
 
     addReason(form, "busy");
+    var held = dialog ? holdFields(form, submitter) : [];
     var spinner = null;
     if (submitter) {
       submitter.setAttribute("aria-busy", "true");
@@ -811,6 +1087,7 @@
     function done() {
       window.clearTimeout(stillTimer);
       removeReason(form, "busy");
+      release(held);
       // The button may have been re-rendered by the swap; only the old
       // one needs restoring.
       if (submitter && submitter.isConnected) {
@@ -827,10 +1104,17 @@
      * Shows the outcome. A reason that still holds (an update started
      * meanwhile) is said after it on the same line, so the person learns
      * both what happened and why the control is unavailable, and the line
-     * stays the control's description (UI-R-013).
+     * stays the control's description (UI-R-013). ``signIn``: the outcome
+     * is that the session ended; a control inside an open dialog then
+     * gets the sign-in link on its own line (saySignInHere).
      */
-    function report(text, kind) {
+    function report(text, kind, signIn) {
       var target = (control.id && document.getElementById(control.id)) || control;
+      var own = statusLineOf(target) || line;
+      if (signIn && own && own.closest("dialog[open]")) {
+        saySignInHere(own);
+        return;
+      }
       var reasons = target === form ? [] : reasonsOf(target);
       if (reasons.length) {
         var top = REASONS.filter(function (reason) {
@@ -849,7 +1133,7 @@
           done();
           // Nothing was sent: the session ended before (SIGN_IN_FIRST) or
           // the token refresh found it had ended (SESSION_ENDED_SAVE).
-          report(ended && document.querySelector(".session-notice") && !priorEnded ? SESSION_ENDED_SAVE : SIGN_IN_FIRST, "error");
+          report(ended && document.querySelector(".session-notice") && !priorEnded ? SESSION_ENDED_SAVE : SIGN_IN_FIRST, "error", true);
           control.focus({ preventScroll: true });
           return;
         }
@@ -858,7 +1142,7 @@
           return response.json().then(function (data) {
             done();
             var words = refusalWords(response.status, data, true);
-            report(words.text, words.kind);
+            report(words.text, words.kind, response.status === 401 && data.error === "signed_out");
             control.focus({ preventScroll: true });
             if (response.status === 503 && data.error === "maintenance") {
               revalidate(); // the barrier is up: show it and watch for its end
@@ -868,7 +1152,16 @@
         if (region && response.headers.get(REGION_HEADER) === region.id) {
           return response.text().then(function (html) {
             done();
-            swap(region, html, control.id);
+            swap(region, html, opener || control.id);
+            var again = control.id ? document.getElementById(control.id) : null;
+            if (again && again.closest("dialog[open]")) {
+              // The answer brought the control's dialog back open (an
+              // out-of-date refusal keeping the choice): the outcome goes
+              // on the control's own line, inside the dialog.
+              control = again;
+            } else if (opener && document.getElementById(opener)) {
+              control = document.getElementById(opener);
+            }
             report(statusWords(response), response.ok ? "ok" : "error");
           });
         }
@@ -1173,7 +1466,10 @@
   // a reason it adds or removes (UI-R-013) and the words it writes on a
   // status line show exactly as this file's own. Scripts load deferred in
   // document order, so a page script that follows sync.js finds it.
-  window.ParishKitSync = { addReason: addReason, removeReason: removeReason, say: say };
+  window.ParishKitSync = {
+    addReason: addReason, removeReason: removeReason, say: say,
+    hold: holdFields, release: release
+  };
 
   initNavDrawer();
   initAppearance();
@@ -1182,4 +1478,7 @@
   initInplaceForms();
   initMaintenance();
   initGates();
+  initDialogs();
+  enhance(document);
+  initialFocus();
 })();
