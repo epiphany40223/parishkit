@@ -526,11 +526,16 @@ Administrator's agreement.
   - the cancel grace period.
 - **Logs and audit
   ([#2215](https://github.com/epiphany40223/parishkit/issues/2215)):**
-  - a log-tail read of lines after a given ID;
-  - log filters in the page address;
-  - plain-language search syntax errors;
-  - streamed exports;
-  - how long the audit is kept.
+  - a log-tail read of lines after a given ID (specified: the logging
+    spec's [Pages and the tail](../logging/spec.md#pages-and-the-tail));
+  - log filters in the page address (specified: its
+    [Filters](../logging/spec.md#filters));
+  - plain-language search syntax errors (specified: its
+    [Search syntax](../logging/spec.md#search-syntax));
+  - streamed exports (specified: its
+    [Exports](../logging/spec.md#exports));
+  - how long the audit is kept: two years (its
+    [Retention](../logging/spec.md#retention)).
 - **Configuration
   ([#2216](https://github.com/epiphany40223/parishkit/issues/2216)):**
   - each bulk action saved as one revision, with Undo (in the

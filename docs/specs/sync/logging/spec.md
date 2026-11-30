@@ -106,9 +106,127 @@ stored.
 
 ## Search and export
 
-- Filters: time range, level, module, job, run, step, actor (audit), plus
-  full-text search.
-- Export of the filtered result as JSONL or CSV; exports are audited.
+The Logs and Audit pages (see the [UI spec](../ui/spec.md#logs-and-audit))
+read through `parishkit.sync.logbook.query`; the exports and the tail are
+in `parishkit.sync.logbook.views`.
+
+### Filters
+
+One filter object, `query.Filters`, serves both pages. It is read from the
+page address and written back to it, so filters survive a reload and a
+shared link. These query-string names are used:
+
+| Name | Values | Default |
+| --- | --- | --- |
+| `range` | `1h`, `24h`, `7d`, `30d`, `all` (everything kept) or `custom` | logs `24h`, audit `7d` |
+| `from`, `to` | the custom range's ends (below); either may be left out | none |
+| `level` | logs only, and above: `debug`, `info`, `warning`, `error` | `info` |
+| `module` | a module's name, or `core` for Sync itself (records about no module) | all modules |
+| `job`, `step` | logs only; exact | all |
+| `run` | logs only; a run number | all |
+| `actor` | audit only; exact, such as an administrator's address or `host` | everyone |
+| `q` | search text (below) | none |
+| `size` | rows per page: `25`, `50` or `100` | `50` |
+
+- **Custom ranges.** `from` and `to` are ISO 8601 date-times with the
+  browser's UTC offset, or `Z`: the `datetime-local` input's value plus the
+  offset the browser has for that date, such as `2026-11-28T13:05-05:00`.
+  Sync stores and compares them in UTC, and writes them back in UTC. A
+  value without an offset is refused, because only the browser knows its
+  zone ([UI-R-018](../../ui-conventions/spec.md)). Both ends are inclusive.
+- **Field errors, never exceptions.** A bad value becomes a field error in
+  words the page shows ("Choose a time after From.", "Enter a run number,
+  such as 42."), and that filter keeps its default. Audit ignores the
+  log-only names, and logs ignore `actor`.
+
+### Pages and the tail
+
+- **Keyset pages.** A page lists records newest first, by `id`. Next asks
+  for the records `before` the page's last `id`, Previous for those
+  `after` its first; never an offset, so a page stays put while records
+  are added. A cursor page that comes back empty, or Previous with less
+  than a page above it, shows the first page instead.
+- **One short read a page.** A page's count ("Showing 51–100 of N"), its
+  position and its rows come from one read transaction (`BEGIN DEFERRED`,
+  which takes no write lock and never waits for a writer), over as soon as
+  the page is read, so it never pins the WAL (see [Retention](#retention)).
+  Sync's transactions are otherwise `IMMEDIATE`, so reads do not use
+  `transaction.atomic()`.
+- **The tail.** `GET /logs/tail.json?after=ID&<filters>` answers the log
+  records after `ID` that the filters match, oldest first, at most 200, in
+  one short read: `{"records": [...], "last": ID, "more": true|false}`.
+  `last` is the `id` to ask after next time (`ID` itself when nothing is
+  new), and `more` says more than 200 were waiting. Each record is as the
+  JSON Lines export writes it. It is for the Logs page's "Newer records".
+
+### Search syntax
+
+The search box takes words and "quoted phrases". Each is quoted for FTS5,
+with any `"` inside doubled, so FTS5's own operators (`AND`, `OR`, `NOT`,
+`NEAR(`, `col:`, `^`, `-`, `+`) are plain words. The terms are joined with
+AND, and a word typed with a trailing `*` (or a phrase with `*` after its
+closing quote) is a prefix. The query is always a bound parameter.
+
+- Outside a phrase, spaces, control characters and lone surrogates separate
+  words; a `"` that starts a word opens a phrase, and one inside a word is
+  part of it (`O"Brien`). A term with no letter or digit (`-`, `^`, `*`)
+  can match nothing the index holds, so it is dropped.
+- An unclosed phrase gets "A quote is not closed. Add the closing " or
+  remove the opening one."; text with nothing left to search gets "Type a
+  word or number to search for."
+- If SQLite still refuses the query, the error is logged and the person
+  gets "Sync couldn't search for that. Try fewer or simpler words.", never
+  a server error.
+- There is no OR and no exclusion, so the page's search help offers only
+  words, phrases and prefixes.
+
+### Exports
+
+- `GET /logs/export.csv`, `/logs/export.jsonl`, `/audit/export.csv` and
+  `/audit/export.jsonl` export what the same filters match, newest first.
+- **Streamed.** The answer is a stream read in chunks of 1,000 records by
+  keyset, one short read per chunk, so nothing is built in memory and a
+  WAL checkpoint can always complete between chunks. The export holds the
+  records matching when it starts; newer ones are left out. With search
+  text, each chunk asks the full-text index for its next 1,000 matches
+  below the last one, so every read stays about a chunk's size however
+  many records match; the tail likewise asks only for matches after its
+  id.
+- **Formats.** JSON Lines: one record's JSON per line. CSV: a header row,
+  then one row per record, with fields or details as JSON. Times are
+  ISO 8601 UTC with `Z`, and a log record's level is its name (`INFO`).
+  A lone surrogate a stored record may hold is written as its `\udXXX`
+  escape, so the stream always encodes and never stops part way.
+- **Formula protection.** A CSV cell that starts with `=`, `+`, `-`, `@`,
+  a tab or a carriage return gets a leading `'`, so a spreadsheet does not
+  run it as a formula.
+- **Name and caching.** The filename has the kind and the date in the
+  parish time zone, such as `sync-logs-2026-11-30.csv` or
+  `sync-audit-2026-11-30.jsonl`, and the answer is `no-store`.
+- **Audited.** Each export is audited as `logs.exported` or
+  `audit.exported` by the administrator, with the format, the filters (as
+  the query string above) and the number of records, never content. The
+  count is read first, with the newest `id` to export, and the record is
+  written before the first row is sent, so one record says everything and
+  an export cut short is still on record. An audit export leaves out its
+  own record.
+
+### Refusals
+
+The tail and the exports are GETs behind the usual sign-in: without a
+session the in-place helper gets 401 `signed_out` and a browser is sent to
+sign in. Like every read, they are served during maintenance. Filters in
+error, or a search FTS5 refuses (its `fts5:` syntax errors and an
+unterminated string), get 400 with the messages above: JSON
+(`error`, `message`, `fields`) for the tail and for the in-place helper, a
+page in Sync's frame for a download the browser asked for itself
+([UI-R-003](../../ui-conventions/spec.md)). Nothing is audited then.
+Any other database error during a search (a locked or damaged database)
+is a real failure and is not blamed on the search text.
+
+Every page, tail and export chunk reads in its own short transaction,
+except inside one already open (an `atomic()` block, Django's manual
+transaction, or an outer read), which it joins and leaves to its owner.
 
 ## Retention
 
