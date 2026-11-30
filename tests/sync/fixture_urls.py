@@ -1,15 +1,18 @@
 """A test-only URLconf: Sync's routes plus pages that exercise the shell.
 
 * ``/fixture/``: a page built on the shell that uses the in-place helper, with
-  a ``data-inplace`` form updating the ``saved`` region and a ``data-poll``
-  region ``clock``. Its views answer through ``parishkit.sync.inplace`` the
-  way a real page will (Settings and sign-in adopt the helper later).
+  a ``data-inplace`` form updating the ``saved`` region and a second region
+  ``clock`` holding a slow save. Its views answer through
+  ``parishkit.sync.inplace`` the way a real page will (Settings and sign-in
+  adopt the helper later).
 * ``/fixture/ping/``: a regionless in-place action answering 204.
 * ``/fixture/plain/``: an ordinary (not in-place) POST form's target.
 * ``/boom/``: a view that fails, to render the 500 page.
 
 The unit tests and the browser tests share it (``fixture_urls`` fixture).
 """
+
+import time
 
 from django.contrib.auth.decorators import login_not_required
 from django.http import HttpResponse, HttpResponseRedirect
@@ -19,7 +22,7 @@ from django.views.decorators.http import require_http_methods
 from parishkit.sync import inplace
 
 # State the fixture views share with the tests, reset by the fixture.
-STATE = {"notes": [], "ticks": 0, "alert": False, "pings": 0}
+STATE = {"notes": [], "late": False, "pings": 0, "pings_started": 0}
 
 REGIONS = {
     "saved": "sync_tests/saved.html",
@@ -33,7 +36,7 @@ def context(request):
         "title": "Fixture",
         "current": None,
         "notes": STATE["notes"],
-        "alert": STATE["alert"],
+        "late": STATE["late"],
         "query": request.GET.get("q", ""),
     }
 
@@ -64,22 +67,23 @@ def fixture(request):
             "sync_tests/page.html",
             context(request),
             regions=REGIONS,
-            status_text="Saved.",
+            # Non-ASCII words prove the status header's encoding.
+            status_text="Saved… it’s done." if note == "fancy" else "Saved.",
         )
-    if inplace.region(request) == "clock":
-        STATE["ticks"] += 1
     return inplace.respond(
-        request,
-        "sync_tests/page.html",
-        context(request) | {"ticks": STATE["ticks"]},
-        regions=REGIONS,
-        poll_after=1,
+        request, "sync_tests/page.html", context(request), regions=REGIONS
     )
 
 
 @require_http_methods(["POST"])
 def ping(request):
-    """A regionless action: nothing to re-render, so 204 with a status."""
+    """A regionless action: nothing to re-render, so 204 with a status.
+
+    ``delay`` (seconds) makes it slow, for tests of what happens meanwhile;
+    ``pings_started`` tells them the request has reached the server.
+    """
+    STATE["pings_started"] += 1
+    time.sleep(float(request.POST.get("delay", 0)))
     STATE["pings"] += 1
     response = HttpResponse(status=204)
     response[inplace.STATUS_HEADER] = "Pinged."

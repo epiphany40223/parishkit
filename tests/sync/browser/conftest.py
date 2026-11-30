@@ -1,0 +1,181 @@
+"""Browser and axe tests for Sync's shell, against the real Django app.
+
+They run in the Sync browser job (#2458) with
+``PARISHKIT_RUN_SYNC_BROWSER_TESTS=1``; without it, ``tests/sync/conftest.py``
+leaves this directory out of collection, because the normal Sync run uses
+``--require-no-skips``, which turns a skip into a failure. Once collected,
+nothing here may skip: a missing browser, engine or scanner fails with a
+clear message.
+
+The job runs Chromium. ``PARISHKIT_SYNC_BROWSER_ENGINES`` (a comma-separated
+list, such as ``chromium,firefox,webkit``) adds engines for a local run.
+
+The pattern (a cached Playwright process per engine, a fresh context per
+test, the pinned axe-core from ``npm ci``) is copied from
+``tests/stewardship/browser`` rather than imported, because Sync never
+imports Stewardship code. Unlike Stewardship, which serves rendered templates
+from a plain HTTP server, these tests use pytest-django's ``live_server``:
+the real middleware (CSP, sign-in, maintenance) answers the browser.
+
+Install the scanner once with ``npm ci --ignore-scripts --prefix
+tests/sync/browser`` (axe-core is a test-only dependency, never a shipped
+asset).
+"""
+
+import os
+from pathlib import Path
+
+import pytest
+from django.conf import settings as django_settings
+from django.test import Client
+
+HERE = Path(__file__).parent
+# Playwright's sync API runs an asyncio loop in the test thread, and Django
+# refuses database calls while a loop is running. The calls here (the live
+# server's thread, the test's own setup) are blocking on purpose; the guard
+# protects an ASGI server, which this is not.
+os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "1")
+KNOWN_ENGINES = ("chromium", "firefox", "webkit")
+ENGINES = tuple(
+    name.strip()
+    for name in os.environ.get("PARISHKIT_SYNC_BROWSER_ENGINES", "chromium").split(",")
+    if name.strip()
+)
+
+# The WCAG 2.2 AA rule set every page and state must pass (UI-A-002).
+AXE_RUN = """async () => (await axe.run(document, {
+    runOnly: {type: 'tag',
+              values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}
+})).violations.map(({id, impact, nodes}) => ({
+    id, impact, targets: nodes.map(n => n.target)
+}))"""
+
+
+@pytest.fixture(scope="session")
+def browser_processes():
+    """One Playwright runner and one cached browser per engine.
+
+    A missing Playwright fails here, never skips (the job requires it).
+    """
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        pytest.fail(
+            "Playwright is not installed: "
+            "pip install -r requirements/stewardship-browser.txt"
+        )
+
+    runner = sync_playwright().start()
+    browsers = {}
+    try:
+        yield (runner, browsers)
+    finally:
+        for browser in browsers.values():
+            browser.close()
+        runner.stop()
+
+
+@pytest.fixture
+def browser_engine(request, browser_processes):
+    """The engine a test is parametrized with (indirect), launched once."""
+    runner, browsers = browser_processes
+    if request.param not in KNOWN_ENGINES:
+        pytest.fail(f"Unsupported test browser: {request.param}")
+    if request.param not in browsers:
+        try:
+            browsers[request.param] = getattr(runner, request.param).launch()
+        except Exception as error:
+            pytest.fail(
+                f"The {request.param} engine could not start; run "
+                f"python -m playwright install {request.param}: {error}"
+            )
+    browser = browsers[request.param]
+    yield browser
+    leaked = list(browser.contexts)
+    for context in leaked:
+        context.close()
+    assert not leaked, "a test left a browser context open"
+
+
+@pytest.fixture(scope="session")
+def axe_source():
+    """The pinned test-only scanner, installed by npm ci (never shipped)."""
+    path = HERE / "node_modules/axe-core/axe.min.js"
+    if not path.is_file():
+        pytest.fail(
+            f"{path} is missing: "
+            "run npm ci --ignore-scripts --prefix tests/sync/browser"
+        )
+    return path.read_text()
+
+
+def visit(page, url, status=200):
+    """Open ``url`` and insist on its status before anything is checked.
+
+    A scan or a check that passes on an error page proves nothing (axe is
+    happy with a 500), so every navigation says what it expects.
+    """
+    response = page.goto(url)
+    assert response is not None, url
+    assert response.status == status, f"{url}: {response.status}, not {status}"
+    return response
+
+
+def axe_violations(page, axe_source):
+    """Run axe against the page's current state; return its violations."""
+    page.evaluate(axe_source)
+    return page.evaluate(AXE_RUN)
+
+
+class App:
+    """The live Sync app: addresses, and a signed-in session for a browser."""
+
+    def __init__(self, origin, user_model):
+        self.origin = origin
+        self.user_model = user_model
+
+    def url(self, path):
+        """The absolute address of ``path``."""
+        return self.origin + path
+
+    def sign_in(self, context):
+        """Give a browser context a signed-in administrator's session.
+
+        Sign-in itself is not built yet; like the unit tests' ``signed_in``
+        fixture, this logs a user in through Django's test client and copies
+        the session cookie into the browser.
+        """
+        client = Client()
+        user, _ = self.user_model.objects.get_or_create(username="admin@example.org")
+        client.force_login(user, backend="django.contrib.auth.backends.ModelBackend")
+        cookie = client.cookies[django_settings.SESSION_COOKIE_NAME]
+        context.add_cookies(
+            [{"name": cookie.key, "value": cookie.value, "url": self.origin}]
+        )
+        return client
+
+
+@pytest.fixture
+def app(live_server, settings, django_user_model, fixture_urls):
+    """The live app with the test URLconf, reachable over plain HTTP."""
+    # The browser talks plain HTTP to the live server, so the cookies must
+    # not be Secure here; production keeps them Secure behind Caddy.
+    settings.SESSION_COOKIE_SECURE = False
+    settings.CSRF_COOKIE_SECURE = False
+    settings.AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
+    return App(live_server.url, django_user_model)
+
+
+@pytest.fixture
+def context(browser_engine):
+    """A fresh browser context per test, with motion reduced (UI-A-007)."""
+    context = browser_engine.new_context(reduced_motion="reduce")
+    yield context
+    context.close()
+
+
+@pytest.fixture
+def page(context, app):
+    """A page in a signed-in context."""
+    app.sign_in(context)
+    return context.new_page()

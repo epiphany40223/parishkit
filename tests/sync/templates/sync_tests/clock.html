@@ -1,13 +1,9 @@
-{% if alert %}<div class="notice notice-danger error-summary" role="alert"><div class="notice-body"><p class="notice-title">Something needs attention</p></div></div>{% endif %}
-<p id="tick">Read {{ ticks }} times</p>
-<div class="field">
-  <label class="label" for="tick-note">Tick note</label>
-  <input class="input" id="tick-note" name="tick_note" type="text">
-  <p class="field-error"></p>
-</div>
-<div class="field">
-  <label class="label" for="tick-pick">Tick pick</label>
-  <select class="select" id="tick-pick" name="tick_pick"><option value="a">A</option><option value="b">B</option></select>
-  <p class="field-error"></p>
-</div>
-<button class="btn btn-sm" type="button">Nudge</button>
+<p id="tick">Clock</p>
+<form method="post" action="/fixture/ping/" data-inplace>
+  {% csrf_token %}
+  <input type="hidden" name="delay" value="2">
+  <div class="inline-status">
+    <button class="btn btn-sm" id="tick-ping" type="submit" aria-describedby="tick-ping-status">Slow ping</button>
+    <p class="status-line" id="tick-ping-status" role="status"></p>
+  </div>
+</form>

@@ -2,3 +2,4 @@
 <p id="saved-count">Saved {{ notes|length }} notes</p>
 {% if query %}<p id="query">Query: {{ query }}</p>{% endif %}
 <ul>{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
+{% if late %}<form method="post" action="/fixture/ping/" data-inplace>{% csrf_token %}<button class="btn btn-sm" id="late-ping" type="submit">Late ping</button></form>{% endif %}

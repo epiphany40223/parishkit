@@ -1,0 +1,183 @@
+"""The shell in a browser: the drawer, the no-JS panel, CSP, no sideways scroll.
+
+Sync UI spec, "Sync's layer"; UI-R-001, UI-S-001, UI-A-005.
+"""
+
+import pytest
+from playwright.sync_api import expect
+
+from .conftest import ENGINES, visit
+
+pytestmark = pytest.mark.parametrize("browser_engine", ENGINES, indirect=True)
+
+NARROW = {"width": 320, "height": 640}
+WIDE = {"width": 1440, "height": 900}
+CONTROLS = "a, button, input, select, textarea, summary, [tabindex]"
+
+
+def focused_inside(page, selector):
+    """Whether the focused element is inside ``selector``."""
+    return page.evaluate(
+        "s => !!document.activeElement && !!document.activeElement.closest(s)",
+        selector,
+    )
+
+
+def test_drawer_opens_inert_page_escape_closes_focus_returns(page, app):
+    """Below 60rem the sidebar is a drawer: opening moves focus into it and
+    makes the page behind inert; Escape closes it and focus returns to the
+    menu button; widening the window closes it too."""
+    page.set_viewport_size(NARROW)
+    visit(page, app.url("/"))
+    sidebar = page.locator("#sidebar")
+    toggle = page.locator("[data-nav-toggle]")
+    expect(sidebar).to_be_hidden()
+    expect(toggle).to_be_visible()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+
+    toggle.click()
+    expect(sidebar).to_be_visible()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    assert focused_inside(page, "#sidebar")
+    assert page.locator("main").get_attribute("inert") is not None
+    # The closed drawer's links are out of the tab order; open, they are in.
+    expect(page.locator("#sidebar a").first).to_be_visible()
+
+    page.keyboard.press("Escape")
+    expect(sidebar).to_be_hidden()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    assert page.evaluate("document.activeElement.hasAttribute('data-nav-toggle')")
+    assert page.locator("main").get_attribute("inert") is None
+
+    # The scrim (a click on the shell itself, outside the drawer) closes it.
+    toggle.click()
+    expect(sidebar).to_be_visible()
+    # x=295: right of the 272 px drawer, left of the reserved scrollbar gutter.
+    page.mouse.click(295, 600)
+    expect(sidebar).to_be_hidden()
+
+    # Widening past 60rem shows the sidebar in place and clears the state.
+    toggle.click()
+    page.set_viewport_size(WIDE)
+    expect(sidebar).to_be_visible()
+    expect(toggle).to_be_hidden()
+    # The media query's change event is asynchronous, so wait for it.
+    expect(page.locator(".shell")).not_to_have_attribute("data-nav-open", "")
+    expect(page.locator("main")).not_to_have_attribute("inert", "")
+
+
+@pytest.mark.parametrize(
+    "path, status",
+    [("/", 200), ("/settings/", 200), ("/sign-in/", 200), ("/no-such-page/", 404)],
+)
+def test_no_page_scrolls_sideways_at_320(page, app, path, status):
+    """Negative check from the spec: at 320 px nothing scrolls sideways."""
+    page.set_viewport_size(NARROW)
+    visit(page, app.url(path), status)
+    expect(page.locator("main")).to_be_visible()
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )
+
+
+def test_without_javascript_only_the_panel_shows(browser_engine, app):
+    """UI-R-001: script off shows the panel and nothing usable."""
+    context = browser_engine.new_context(java_script_enabled=False)
+    app.sign_in(context)
+    try:
+        page = context.new_page()
+        visit(page, app.url("/"))
+        expect(page.get_by_text("Sync needs JavaScript", exact=True)).to_be_visible()
+        expect(page.locator("main")).to_be_hidden()
+        expect(page.locator("#sidebar")).to_be_hidden()
+        controls = page.locator(CONTROLS)
+        assert controls.count() > 0
+        assert not any(
+            controls.nth(index).is_visible() for index in range(controls.count())
+        )
+    finally:
+        context.close()
+
+
+def test_with_javascript_the_shell_shows_and_the_panel_never_does(page, app):
+    """UI-R-001: the marker script runs before paint and reveals the shell."""
+    visit(page, app.url("/"))
+    expect(page.locator("main")).to_be_visible()
+    expect(page.locator(".no-js-panel")).to_be_hidden()
+    assert page.evaluate("document.documentElement.classList.contains('js')")
+
+
+def test_assets_load_under_the_policy_and_icons_render(page, app):
+    """UI-S-001: the stylesheet, script and sprite load from the origin under
+    the strict policy; the browser reports no policy violation."""
+    messages = []
+    failed = []
+    page.on("console", lambda message: messages.append(message.text))
+    page.on("pageerror", lambda error: messages.append(str(error)))
+    page.on(
+        "response",
+        lambda response: (
+            failed.append(response.url) if response.status >= 400 else None
+        ),
+    )
+    visit(page, app.url("/"))
+    expect(page.locator("#sidebar")).to_be_visible()
+    # The stylesheet applied: the sidebar has the subtle surface, not none.
+    background = page.evaluate(
+        "getComputedStyle(document.getElementById('sidebar')).backgroundColor"
+    )
+    assert background not in ("rgba(0, 0, 0, 0)", "transparent", "")
+    # The sprite's <use> resolved: the first navigation icon has a size.
+    width = page.evaluate(
+        "document.querySelector('.nav svg use').getBoundingClientRect().width"
+    )
+    assert width > 0
+    assert not [m for m in messages if "Content Security Policy" in m or "Refused" in m]
+    assert not [m for m in messages if "error" in m.lower()], messages
+    # Every asset the page asked for was found (the @import included).
+    assert failed == []
+
+
+@pytest.mark.parametrize(
+    "scheme, expected", [("light", "rgb(255, 255, 255)"), ("dark", "rgb(21, 23, 28)")]
+)
+def test_the_scheme_follows_the_device_without_script(
+    browser_engine, app, scheme, expected
+):
+    """UI-V-001: with no saved choice the page matches the device, from the
+    stylesheet alone (light-dark()), so the first paint is right."""
+    context = browser_engine.new_context(color_scheme=scheme, reduced_motion="reduce")
+    app.sign_in(context)
+    try:
+        page = context.new_page()
+        visit(page, app.url("/"))
+        assert (
+            page.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+            == expected
+        )
+    finally:
+        context.close()
+
+
+def test_skip_link_is_the_first_stop(page, app):
+    """UI-A-005: Tab reaches the skip link first, visibly; it leads to main."""
+    visit(page, app.url("/"))
+    page.keyboard.press("Tab")
+    skip = page.locator(".skip-link")
+    expect(skip).to_be_focused()
+    expect(skip).to_be_in_viewport()
+    page.keyboard.press("Enter")
+    assert page.evaluate("location.hash") == "#main"
+
+
+def test_maintenance_banner_is_a_status_notice(page, app, settings, tmp_path):
+    """UI-R-022: the barrier shows as a notice with the spinner and words."""
+    settings.SYNC_MAINTENANCE_FILE = tmp_path / "maintenance"
+    settings.SYNC_MAINTENANCE_FILE.write_text("Updating to 1.4.0\n")
+    visit(page, app.url("/runs/"))
+    notice = page.locator(".maintenance-notice")
+    expect(notice).to_be_visible()
+    expect(notice).to_have_attribute("role", "status")
+    expect(notice).to_contain_text("An update is in progress")
+    expect(notice).to_contain_text("Updating to 1.4.0")
+    expect(notice.locator(".spinner")).to_be_visible()
