@@ -17,5 +17,5 @@ else, the server-side restore from a backup.
     {% elif repair.reset %}<p>No earlier revision passes today's checks. To repair them, reset them to the module's defaults{% if kind != "module" %} on <a href="{{ module.url }}">the module's page</a>{% endif %}.</p>
     {% else %}<p>No earlier revision passes today's checks, and neither do the module's defaults, so they can't be repaired here. Restore Sync's database from a backup on the server; Sync's backup and restore guide gives the command.</p>{% endif %}
   </div>
-  {% if repair.reset and kind == "module" %}<button class="btn btn-danger notice-action" type="button" id="reset-open" data-reset-open>Reset to defaults…</button>{% endif %}
+  {% if repair.reset and kind == "module" %}<button class="btn btn-danger notice-action" type="button" id="reset-open" data-reset-open data-cf-action>Reset to defaults…</button>{% endif %}
 </div>

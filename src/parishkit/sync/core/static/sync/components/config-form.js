@@ -20,8 +20,11 @@
  * - a module's On/Off switch saves on change (UI-R-016) and goes back to
  *   what is saved when the change is refused (an update installing, or a
  *   configuration upgrade that still fails); while an update installs its
- *   choices say so beforehand (UI-R-013); one that updates the whole page
- *   asks before discarding unsaved edits, and holds the form meanwhile;
+ *   choices say so beforehand (UI-R-013); its answer is only ever its own
+ *   region, and when turning on saved an upgrade of the settings the page
+ *   shows, every action on the page (data-cf-action: Save, Revert, Reset,
+ *   Add, Duplicate) is unavailable with the switch's words until the page
+ *   is reloaded, while typed edits stay where they are;
  * - History's Rows per page, which shows the first page again (and goes
  *   back, with the page, when that request fails);
  * - the Reset to defaults dialog of damaged config, which stays open
@@ -53,9 +56,6 @@
   var leaving = false; // True once the person chose to discard and leave.
   var lastFocus = ""; // The id focused when a region's request was sent.
   var holds = []; // Each request now out that holds others (hold).
-  // The leave dialog's words when the switch, not a link, would discard.
-  var SWITCH_DISCARD = "Your edits on this page are not saved, and turning " +
-    "the module on or off reloads its settings, which discards them.";
 
   /** Wires the page, when it is a module page and sync.js is there. */
   function init() {
@@ -268,7 +268,7 @@
       // no other request starts that the swap would leave unanswered.
       hold(form, event.submitter, regionAround(form));
     } else if (form.hasAttribute("data-cf-switch")) {
-      hold(form, null, whole(form) ? regionAround(form) : []);
+      hold(form, null, []);
     } else if (form.closest(CONFIRMS)) {
       // No hold: the modal dialog keeps the rest of the page inert.
       follow(form.closest("dialog"), form);
@@ -323,11 +323,10 @@
    * saved.
    *
    * ``also`` lists other elements whose controls are held with it: the
-   * region the answer replaces (cf-region for a save, and for a switch
-   * updating the whole page). With ``othersOnly`` the form's own controls
-   * stay as they are (History's paging, whose own controls are swapped
-   * anyway). Whatever the form, the requests that would replace its
-   * region are held too (``replacing``).
+   * region the answer replaces (cf-region, for a save). With
+   * ``othersOnly`` the form's own controls stay as they are (History's
+   * paging, whose own controls are swapped anyway). Whatever the form, the
+   * requests that would replace its region are held too (``replacing``).
    */
   function hold(form, submitter, also, othersOnly) {
     var entry = { held: [], outer: replacing(form), submitter: submitter };
@@ -446,6 +445,7 @@
       holds.forEach(function (entry) {
         holdOuter(entry, region);
       });
+      reloadLock(region);
       announce(region);
       if (region.id === "cf-region") {
         reverted(region);
@@ -507,23 +507,6 @@
       sync.say(line, words, BUSY.test(reasons) ? "working" : "lock");
       return;
     }
-    if (whole(form) && dirty()) {
-      // Its answer replaces the settings form too: ask first, as leaving
-      // would. Stay puts the switch back.
-      askDiscard(SWITCH_DISCARD, function (dialog) {
-        dialog.close();
-        form.requestSubmit();
-      }, function () {
-        form.querySelectorAll("input[type=radio]").forEach(function (radio) {
-          radio.checked = radio.defaultChecked;
-        });
-        var checked = form.querySelector("input[type=radio]:checked");
-        if (checked) {
-          checked.focus();
-        }
-      });
-      return;
-    }
     form.requestSubmit();
   }
 
@@ -531,11 +514,6 @@
   function regionAround(form) {
     var region = document.getElementById(form.getAttribute("data-inplace-region") || "");
     return region ? [region] : [];
-  }
-
-  /** Whether a switch's answer is the whole page (switch.html). */
-  function whole(form) {
-    return form.getAttribute("data-inplace-region") === "cf-region";
   }
 
   /**
@@ -573,6 +551,43 @@
         }
         form.removeAttribute("data-cf-locked");
       }
+    });
+  }
+
+  /**
+   * After a swap: a switch answering that turning on saved an upgrade of
+   * the settings (its data-cf-reload, switch.html) means the page shows
+   * what is no longer stored. Its words are kept on the page (a later
+   * answer of the switch no longer carries them), and every action on the
+   * page (data-cf-action) is unavailable with them from then on (UI-R-013),
+   * including those a later swap brings (a page of History). Fields are
+   * left alone: typed edits stay, and leaving still asks first.
+   */
+  function reloadLock(region) {
+    var main = document.querySelector(".cf-main");
+    var answer = region.querySelector("[data-cf-reload]");
+    if (!main) {
+      return;
+    }
+    if (answer) {
+      main.setAttribute("data-cf-reload-reason", answer.getAttribute("data-cf-reload"));
+    }
+    var words = main.getAttribute("data-cf-reload-reason");
+    if (!words) {
+      return;
+    }
+    (answer ? document : region).querySelectorAll("[data-cf-action]").forEach(function (el) {
+      // Its reason goes on the line it names (Save's, the table's reasons),
+      // else on one sync.js makes after it.
+      var line = el.getAttribute("data-cf-action");
+      var described = (el.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
+      if (line && described[0] !== line) {
+        el.setAttribute("aria-describedby", [line].concat(described.filter(function (id) {
+          return id !== line;
+        })).join(" "));
+      }
+      el.setAttribute("data-reason-reload", words);
+      sync.addReason(el, "reload");
     });
   }
 
@@ -705,7 +720,14 @@
       }
       return;
     }
-    guard(event, target.closest("a[href]"));
+    var link = target.closest("a[href]");
+    if (link && link.getAttribute("aria-disabled") === "true") {
+      // An unavailable link action (Add, Duplicate) goes nowhere; its
+      // reason is on its line (UI-R-013).
+      event.preventDefault();
+      return;
+    }
+    guard(event, link);
   }
 
   /* ---- Revert (Sync UI spec, History) ------------------------------------ */
@@ -930,7 +952,7 @@
       return;
     }
     event.preventDefault();
-    askDiscard("", function (dialog) {
+    askDiscard(function (dialog) {
       leaving = true;
       // Closed first (pkWent is set, so Stay's handler does nothing): a
       // page kept in the back/forward cache must not come back with it
@@ -943,17 +965,11 @@
   }
 
   /**
-   * Opens the leave dialog: ``body`` replaces its words ("" keeps the
-   * page's, about leaving), ``go`` runs on Discard changes (given the
+   * Opens the leave dialog: ``go`` runs on Discard changes (given the
    * dialog), and ``stay`` when it closes any other way (Stay, Escape).
    */
-  function askDiscard(body, go, stay) {
+  function askDiscard(go, stay) {
     var dialog = document.querySelector("[data-leave-dialog]");
-    var text = dialog.querySelector("#leave-body");
-    if (!dialog.hasAttribute("data-body")) {
-      dialog.setAttribute("data-body", text.textContent);
-    }
-    text.textContent = body || dialog.getAttribute("data-body");
     dialog.pkGo = go;
     dialog.pkWent = false;
     dialog.addEventListener("close", function () {

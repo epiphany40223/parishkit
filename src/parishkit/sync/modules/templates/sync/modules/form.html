@@ -11,7 +11,9 @@ Save is unavailable with "No changes to save" until something changes
 (config-form.js lifts and restores it); a refused form shows what was
 submitted, so it has changes already. An out-of-date form keeps Save
 unavailable until the page is reloaded (UI-R-004), and config that isn't
-upgraded can't be saved at all (UI-R-013).
+upgraded can't be saved at all (UI-R-013). Actions are marked data-cf-action
+(with the id of the line that says why they are unavailable): config-form.js
+makes them all unavailable once the page shows settings no longer stored.
 {% endcomment %}<form class="cf-form" id="cf-form" method="post" action="{{ form.action }}" novalidate data-inplace data-inplace-region="cf-region" data-cf-form{% if form.refused %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}{% if form.locked %} data-locked{% endif %}{% if form.new %} data-new{% endif %}>
   {% csrf_token %}
   {% if form.base is not None %}<input type="hidden" name="base" value="{{ form.base }}">{% endif %}
@@ -19,9 +21,9 @@ upgraded can't be saved at all (UI-R-013).
   {% include "sync/modules/notices.html" %}
   {% for field in form.fields %}{% include field.template %}{% endfor %}
   <div class="cf-actions">
-    <button class="btn btn-primary cf-save" id="cf-save" type="submit" aria-describedby="cf-status"{% if form.stale %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="Reload the page to save again."{% elif form.locked %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{{ form.locked }}"{% elif form.new %}{% elif not form.refused %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="No changes to save."{% else %} data-reason-prerequisite="No changes to save."{% endif %}>{% if form.new %}Add {{ collection.item|lower }}{% else %}Save{% endif %}</button>
+    <button class="btn btn-primary cf-save" id="cf-save" type="submit" aria-describedby="cf-status" data-cf-action="cf-status"{% if form.stale %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="Reload the page to save again."{% elif form.locked %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{{ form.locked }}"{% elif form.new %}{% elif not form.refused %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="No changes to save."{% else %} data-reason-prerequisite="No changes to save."{% endif %}>{% if form.new %}Add {{ collection.item|lower }}{% else %}Save{% endif %}</button>
     {% include "sync/modules/preview.html" %}
-    {% if kind == "record" %}<a class="btn" href="{{ duplicate }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Duplicate</a>{% endif %}
+    {% if kind == "record" %}<a class="btn" href="{{ duplicate }}" data-cf-action="cf-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Duplicate</a>{% endif %}
     {% if kind != "module" %}<a class="btn btn-quiet cf-return" href="{{ module.url }}">Return to {{ module.title }}</a>{% endif %}
   </div>
   <p class="status-line cf-status" id="cf-status" role="status">{% if form.stale %}Reload the page to save again.{% elif form.locked %}{{ form.locked }}{% elif not form.refused and not form.new %}No changes to save.{% endif %}</p>

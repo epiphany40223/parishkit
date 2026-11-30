@@ -11,7 +11,7 @@ from urllib.parse import unquote
 import pytest
 
 from parishkit.sync.audit.models import AuditRecord
-from parishkit.sync.modules import storage, upgrades
+from parishkit.sync.modules import storage, upgrades, views
 from parishkit.sync.modules.models import ModuleState
 
 from .revisions import plant_revision, rewrite_revision
@@ -242,36 +242,52 @@ def switch_region(body):
     return re.search(r'data-inplace-region="([^"]+)"', tag).group(1)
 
 
-def test_turning_on_from_its_page_after_a_fixed_upgrade_updates_the_page(
-    signed_in,
-):
-    """On the module's page a switch with a recorded failure asks for the
-    whole page: the retry saves the upgrade as a revision, so the answer
-    is the page as it now is (no lock, the new base, History has it)."""
+def test_a_switch_whose_retry_upgrades_asks_for_a_reload(signed_in):
+    """The page loaded healthy; then the config is found not upgraded and
+    the failure recorded (a restart, another session). Turning on retries
+    and saves the upgrade, and the answer is still only the switch: it
+    says the settings were upgraded and offers a Reload link to the page
+    as it is (an empty href), with the same words its page shows on the
+    actions it makes unavailable (config-form.js). A save from the page
+    shown before, of a part the upgrade changed, is refused as out of
+    date (the revision tokens, UI-R-004)."""
+    old_base = storage.module_base(NAME)
+    body = signed_in.get(MODULE).content.decode()
+    assert switch_region(body) == "switch-fake-module"
+    # Stored as version 1 (the display name was "name"), so the upgrade
+    # changes the module-level settings.
     revision = storage.newest(NAME)
-    revision.config_version = 2
+    revision.config_version = 1
+    revision.document["name"] = revision.document.pop("display_name")
     rewrite_revision(revision)
     ModuleState.objects.create(module=NAME, upgrade_error="step 2 failed")
-    body = signed_in.get(MODULE).content.decode()
-    assert switch_region(body) == "cf-region"
-    assert "data-locked" in body
-    # The Modules list keeps the switch's own region.
-    assert switch_region(signed_in.get("/modules/").content.decode()) == (
-        "switch-fake-module"
-    )
     response = signed_in.post(
-        f"{MODULE}enabled/", {"on": "on"}, headers=region("cf-region")
+        f"{MODULE}enabled/", {"on": "on"}, headers=region("switch-fake-module")
     )
     assert response.status_code == 200
-    assert response["X-ParishKit-Region"] == "cf-region"
-    assert status_words(response) == "Saved: Fake module is on."
-    page = response.content.decode()
-    upgraded = storage.newest(NAME)
-    assert upgraded.number == 2 and storage.is_enabled(NAME)
-    assert "data-locked" not in page
-    assert f'name="base" value="{storage.module_base(NAME)}"' in page
-    assert 'id="compare-2"' in page  # History lists the upgrade
-    assert switch_region(page) == "switch-fake-module"
+    assert response["X-ParishKit-Region"] == "switch-fake-module"
+    assert status_words(response) == (
+        "Turned on. Its settings were upgraded to the new version; reload the "
+        "page to see and edit them."
+    )
+    answer = response.content.decode()
+    assert f'data-cf-reload="{views.UPGRADED_RELOAD}"' in answer
+    assert '<a href="">Reload</a>' in answer
+    assert storage.newest(NAME).number == 2 and storage.is_enabled(NAME)
+    stale = signed_in.post(
+        MODULE,
+        settings_form(base=str(old_base), retries="4"),
+        headers=region("cf-region"),
+    )
+    assert stale.status_code == 409
+    assert status_words(stale) == "Not saved: this page is out of date."
+    # Without a retry, the usual words and no Reload.
+    for choice in ("off", "on"):
+        again = signed_in.post(
+            f"{MODULE}enabled/", {"on": choice}, headers=region("switch-fake-module")
+        )
+        assert status_words(again) == f"Saved: Fake module is {choice}."
+        assert "data-cf-reload" not in again.content.decode()
 
 
 def test_the_switch_is_refused_during_an_update(signed_in, maintenance_flag):

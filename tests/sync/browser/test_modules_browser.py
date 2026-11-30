@@ -11,6 +11,7 @@ import pytest
 from playwright.sync_api import expect
 
 from parishkit.sync.modules import storage, upgrades
+from parishkit.sync.modules.views import UPGRADED_RELOAD as RELOAD
 
 from ..revisions import plant_revision, rewrite_revision
 from .conftest import ENGINES, axe_violations, visit
@@ -124,8 +125,9 @@ def test_a_refused_switch_goes_back_and_says_why(page, app, monkeypatch):
 
 
 def failed_upgrade():
-    """Config one version behind, with its upgrade's failure recorded: the
-    module page's switch then updates the whole page (switch.html)."""
+    """Config one version behind, with its upgrade's failure recorded (as a
+    restart, or another session, would leave it): turning on retries the
+    upgrade, which now works."""
     from parishkit.sync.modules.models import ModuleState
 
     revision = storage.newest(NAME)
@@ -134,32 +136,87 @@ def failed_upgrade():
     ModuleState.objects.create(module=NAME, upgrade_error="step 2 failed")
 
 
-def test_turning_on_from_its_page_after_a_fixed_upgrade_updates_the_page(page, app):
-    """On the module's page, turning on retries the failed upgrade; when it
-    now succeeds the whole page updates in place (UI-R-010): the warning
-    and the lock go, Save works, History has the upgrade, focus stays on
-    the switch."""
-    failed_upgrade()
+def test_a_switch_whose_retry_upgrades_asks_for_a_reload(page, app):
+    """The page loaded healthy, with unsaved edits, on History's second
+    view; then the upgrade failed elsewhere. Turning on saves the retried
+    upgrade: the answer is only the switch (the page is not replaced), its
+    line says so with a Reload link to the page as it now is (tab and
+    History view kept), and every action is unavailable with that reason
+    (UI-R-013) while the edits stay. Reload still asks before discarding
+    them, then shows the upgraded page."""
+    save(retries=6)
     visit(page, app.url(MODULE))
-    expect(page.locator(".cf-main")).to_contain_text("haven't been upgraded")
     page.evaluate(MARK)
+    field = page.locator("#f-display_name")
+    field.fill("Unsaved")
+    history_tab(page)
+    page.locator("#rev-rows").select_option("50")
+    expect(page).to_have_url(re.compile(r"rows=50"))
+    here = page.url
+    assert "tab=history" in here
+    failed_upgrade()
     page.locator(f"#switch-{NAME}-on").focus()
     page.keyboard.press("Space")
-    expect(page.locator(f"#switch-status-{NAME}")).to_have_text(
-        "Saved: Fake module is on."
-    )
-    expect(page.locator(".cf-main")).not_to_contain_text("haven't been upgraded")
-    expect(page.locator(f"#switch-error-{NAME}")).to_have_count(0)
-    expect(page.locator(f"#switch-{NAME}-on")).to_be_focused()
-    assert page.evaluate(MARKED) == "kept"
-    page.locator("#f-display_name").fill("Upgraded Parish")
-    expect(page.locator("#cf-save")).not_to_have_attribute("aria-disabled", "true")
-    page.locator("#cf-save").click()
-    expect(page.locator("#cf-status")).to_contain_text(
-        "Saved as revision 3; the next run uses it."
-    )
+    expect(page.locator(f"#switch-status-{NAME}")).to_have_text(f"Turned on. {RELOAD}")
+    reload = page.get_by_role("link", name="Reload")
+    assert reload.evaluate("a => a.href") == here
+    add = page.locator("a[data-cf-action]", has_text="Add rule")
+    for action in (page.locator("#cf-save"), page.locator("#revert-1"), add):
+        expect(action).to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#cf-status")).to_have_text(RELOAD)
+    expect(page.locator("#rev-reload-reason")).to_have_text(RELOAD)
+    line = add.get_attribute("aria-describedby").split()[0]
+    expect(page.locator(f"#{line}")).to_have_text(RELOAD)
+    expect(field).to_have_value("Unsaved")
+    assert page.evaluate(MARKED) == "kept"  # no swap of the page
+    # The actions do nothing: Revert opens no dialog, Add goes nowhere.
+    page.locator("#revert-1").click(force=True)
+    expect(page.locator("#revert-dialog")).to_be_hidden()
+    page.get_by_role("tab", name="Settings").click()
+    add.click(force=True)
+    page.wait_for_timeout(200)
+    expect(page).to_have_url(app.url(f"{MODULE}?rows=50"))
+    assert reload.evaluate("a => a.href") == page.url  # follows the tab
     history_tab(page)
-    expect(page.locator("#compare-2")).to_be_visible()
+    here = page.url
+    assert reload.evaluate("a => a.href") == here
+    assert "tab=history" in here and "rows=50" in here
+    reload.click()
+    expect(page.locator("#leave-dialog")).to_be_visible()
+    page.get_by_role("button", name="Discard changes").click()
+    expect(page.locator("#f-display_name")).to_have_value("Example Parish")
+    assert page.evaluate(MARKED) is None  # reloaded
+    expect(page).to_have_url(here)
+    expect(page.locator("#tab-history")).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#rev-rows")).to_have_value("50")
+    expect(page.locator("#compare-3")).to_be_attached()  # the upgrade
+    expect(page.locator(f"#switch-error-{NAME}")).to_have_count(0)
+    expect(page.locator("#cf-save")).not_to_have_attribute(
+        "data-unavailable", re.compile("reload")
+    )
+    assert storage.newest(NAME).number == 3
+
+
+def test_a_history_page_in_flight_lands_after_the_switch_upgrades(page, app):
+    """A page of History out while the switch's retry saves an upgrade:
+    the switch answers only itself, so History's answer still lands where
+    it is shown, and its Revert buttons come unavailable with the reason."""
+    save(retries=6)
+    visit(page, app.url(f"{MODULE}?tab=history"))
+    failed_upgrade()
+    history = hold_history(page)
+    page.locator("#compare-2").click()
+    expect(page.locator("#cf-history-status")).to_contain_text("Loading…")
+    page.locator(f"#switch-{NAME}-on").focus()
+    page.keyboard.press("Space")
+    expect(page.locator(f"#switch-status-{NAME}")).to_have_text(f"Turned on. {RELOAD}")
+    history[0].continue_()
+    expect(page.locator(".cf-diff-panel")).to_be_visible()
+    expect(page.locator("#cf-history-status")).to_have_text(
+        "Showing the changes in revision 2."
+    )
+    expect(page.locator("#revert-1")).to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#rev-reload-reason")).to_have_text(RELOAD)
 
 
 def pageshow(page):
@@ -192,42 +249,6 @@ def test_the_switch_says_it_is_unavailable_before_anyone_tries(
     pageshow(page)
     expect(off).to_have_attribute("aria-disabled", "true")
     expect(status).to_have_text(MAINTENANCE)
-
-
-def test_a_whole_page_switch_asks_before_discarding_edits(page, app):
-    """With unsaved edits, turning on (which updates the whole page) asks
-    first: Stay keeps the edits and puts the switch back, sending nothing;
-    Discard sends, and the form is held until the answer replaces it."""
-    failed_upgrade()
-    visit(page, app.url(MODULE))
-    field = page.locator("#f-display_name")
-    field.fill("Unsaved")
-    on = page.locator(f"#switch-{NAME}-on")
-    posts = record(page, "POST", "/enabled/")
-    on.focus()
-    page.keyboard.press("Space")
-    dialog = page.locator("#leave-dialog")
-    expect(dialog).to_be_visible()
-    expect(dialog).to_contain_text("turning the module on or off reloads its settings")
-    page.get_by_role("button", name="Stay on this page").click()
-    expect(dialog).to_be_hidden()
-    expect(page.locator(f"#switch-{NAME}-off")).to_be_checked()
-    expect(page.locator(f"#switch-{NAME}-off")).to_be_focused()
-    expect(field).to_have_value("Unsaved")
-    assert posts == []
-    held = hold_posts(page, "/enabled/")
-    on.focus()
-    page.keyboard.press("Space")
-    page.get_by_role("button", name="Discard changes").click()
-    expect(dialog).to_be_hidden()
-    expect(page.locator(f"#switch-status-{NAME}")).to_contain_text("Saving")
-    assert field.evaluate("el => el.readOnly")
-    held[0].continue_()
-    expect(page.locator(f"#switch-status-{NAME}")).to_have_text(
-        "Saved: Fake module is on."
-    )
-    expect(page.locator("#f-display_name")).to_have_value("Example Parish")
-    assert not page.locator("#f-display_name").evaluate("el => el.readOnly")
 
 
 def test_the_switch_is_unavailable_during_an_update(page, app, settings, tmp_path):

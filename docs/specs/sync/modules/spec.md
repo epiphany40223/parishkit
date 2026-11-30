@@ -267,7 +267,13 @@ config.
   alert is raised.
 - **Turning a module on** when it has a recorded upgrade failure re-runs its
   upgrade first. If the upgrade now works, it is saved as a system revision,
-  the failure is cleared and the module turns on. If it still fails,
+  the failure is cleared and the module turns on. The switch then says
+  so, with a Reload link to the page as it is (its tab and History view
+  kept), since the page around it shows the settings from before the
+  upgrade. Until it is reloaded, that page's Save, Revert, Reset, Add and
+  Duplicate are unavailable with that reason, and edits typed there stay;
+  a save from it of a part the upgrade changed is refused as out of date
+  anyway. If it still fails,
   turning on is refused with that failure's reason, and the module stays
   off.
 - Either way the failure is audited and sent through the core's

@@ -16,7 +16,7 @@ chosen one (?tab=history).
       {% elif kind == "record" %}<p class="data-line">{{ collection.item }} of {{ module.title }}</p>
       {% else %}<p class="data-line">A new {{ collection.item|lower }} of {{ module.title }}. Nothing is added until you select Add.</p>{% endif %}
     </div>
-    {% if kind == "module" %}<div id="switch-{{ module.name }}" data-cf-region>{% include "sync/modules/switch.html" with whole=True %}</div>{% endif %}
+    {% if kind == "module" %}<div id="switch-{{ module.name }}" data-cf-region>{% include "sync/modules/switch.html" %}</div>{% endif %}
   </div>
   {% if repair %}{% include "sync/modules/damaged.html" %}{% endif %}
   {% if kind == "new" %}
@@ -43,7 +43,7 @@ chosen one (?tab=history).
       {% endif %}
       {% if collection.unavailable %}<button class="btn btn-sm" type="button" id="add-{{ collection.name }}" aria-disabled="true" aria-describedby="add-{{ collection.name }}-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ collection.item|lower }}</button>
       <p class="status-line" id="add-{{ collection.name }}-reason">{{ collection.unavailable }}</p>
-      {% else %}<a class="btn btn-sm" href="{{ collection.add }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ collection.item|lower }}</a>{% endif %}
+      {% else %}<a class="btn btn-sm" href="{{ collection.add }}" data-cf-action><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ collection.item|lower }}</a>{% endif %}
     </section>
     {% endfor %}
     {% endif %}

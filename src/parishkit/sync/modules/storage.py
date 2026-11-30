@@ -1263,7 +1263,7 @@ def is_enabled(name: str) -> bool:
     return ModuleState.objects.filter(module=name, enabled=True).exists()
 
 
-def set_module_enabled(name: str, on: bool, *, actor: str) -> None:
+def set_module_enabled(name: str, on: bool, *, actor: str) -> bool:
     """Turn a module on or off; audited. Refused during maintenance.
 
     Turning on a module with a recorded upgrade failure first retries its
@@ -1271,27 +1271,43 @@ def set_module_enabled(name: str, on: bool, *, actor: str) -> None:
     it still fails; then turning on is refused for the reason
     ``can_enable`` gives (config not upgraded, or damaged), the same one
     the switch shows beforehand. Turning off is always allowed.
+
+    Returns whether that retry saved the upgrade as a new revision: a page
+    showing the module's settings then shows what is no longer stored.
     """
     if maintenance.active():
         raise Refused("maintenance", maintenance.refusal_text())
     manifest = registry.get(name)
-    if on and (reason := retry_upgrade(manifest, actor)) is not None:
-        raise Refused(
-            "upgrade_failed",
-            "This module can't be turned on: its configuration upgrade still "
-            f"fails ({reason}).",
-        )
+    upgraded = False
+    if on:
+        before = newest_number(name)
+        if (reason := retry_upgrade(manifest, actor)) is not None:
+            raise Refused(
+                "upgrade_failed",
+                "This module can't be turned on: its configuration upgrade "
+                f"still fails ({reason}).",
+            )
+        upgraded = newest_number(name) != before
     with transaction.atomic():
         if on and (refusal := can_enable(name)) is not None:
             raise refusal
         state, _ = ModuleState.objects.get_or_create(module=name)
-        if state.enabled == on:
-            return
-        state.enabled = on
-        state.save(update_fields=["enabled"])
-        audit.record(
-            "module.enable" if on else "module.disable", actor=actor, target=name
-        )
+        if state.enabled != on:
+            state.enabled = on
+            state.save(update_fields=["enabled"])
+            audit.record(
+                "module.enable" if on else "module.disable", actor=actor, target=name
+            )
+    return upgraded
+
+
+def newest_number(name: str) -> int | None:
+    """The number of module ``name``'s newest revision (None before any)."""
+    return (
+        ConfigRevision.objects.filter(module=name)
+        .values_list("number", flat=True)
+        .first()
+    )
 
 
 def retry_upgrade(manifest: Manifest, actor: str) -> str | None:

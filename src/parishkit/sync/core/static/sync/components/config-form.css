@@ -67,6 +67,7 @@
 .cf-switch .status-line { margin: var(--s1) 0 0; }
 .cf-switch-problem { display: flex; align-items: flex-start; gap: var(--s1); max-width: 24rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--warning); }
 .cf-switch-problem .icon { flex: none; margin-top: .1rem; }
+.cf-switch-reload { margin: var(--s1) 0 0; font-size: var(--text-sm); }
 .cf-empty { padding: var(--s6) var(--s4); border: 1px dashed var(--border-control); border-radius: var(--radius-lg); text-align: center; }
 .cf-empty p { margin: 0; }
 

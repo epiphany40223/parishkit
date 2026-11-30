@@ -743,33 +743,49 @@ def modules_list(request):
     )
 
 
+# Why a page that showed a module's settings can't act on them after its
+# switch's retry saved an upgrade: the switch's status line, and the reason
+# its page's actions are unavailable (switch.html, config-form.js).
+UPGRADED_RELOAD = (
+    "Its settings were upgraded to the new version; reload the page to see "
+    "and edit them."
+)
+
+
 @require_POST
 def module_enabled(request, name):
     """Turn a module on or off (UI-R-016: the switch is the choice, so it
     saves on change). Turning on retries a failed config upgrade first and
-    is refused, with the reason, while it still fails."""
+    is refused, with the reason, while it still fails.
+
+    The answer is only ever the switch's own region. When the retry saved
+    the upgrade as a revision, the page around the switch shows settings
+    no longer stored, so the switch says so with a Reload link, and its
+    page makes Save, Revert, Reset, Add and Duplicate unavailable with
+    that reason (config-form.js); edits typed there stay, and a save from
+    it would be refused as out of date anyway (UI-R-004)."""
     try:
         manifest = registry.get(name)
     except registry.UnknownModule:
         raise Http404 from None
     on = request.POST.get("on") == forms.ON
     try:
-        storage.set_module_enabled(name, on, actor=actor(request))
+        upgraded = storage.set_module_enabled(name, on, actor=actor(request))
     except storage.Refused as error:
         return refusal(request, error)
     if not inplace.is_script_request(request):
         return HttpResponseRedirect(previous_page(request), status=303)
-    words = f"Saved: {manifest.title} is {'on' if on else 'off'}."
-    if inplace.region(request) == "cf-region":
-        # The module's page asks for itself when an upgrade failure is
-        # recorded (switch.html): the retry may have saved the upgrade as
-        # a revision, so the form, its lock and base, and History change.
-        fresh = load(name)
-        return answer(request, fresh, module_context(request, fresh), status_text=words)
+    if upgraded:
+        words = f"Turned on. {UPGRADED_RELOAD}"
+    else:
+        words = f"Saved: {manifest.title} is {'on' if on else 'off'}."
     return inplace.respond(
         request,
         LIST_TEMPLATE,
-        {"module": module_row(manifest)},
+        {
+            "module": module_row(manifest),
+            "reload": UPGRADED_RELOAD if upgraded else "",
+        },
         regions={f"switch-{name}": SWITCH},
         status_text=words,
     )

@@ -363,10 +363,12 @@
 
   // Why a control or form is unavailable (UI-R-013), as tokens in its
   // data-unavailable attribute, highest priority first: "busy" (its request
-  // is out), "maintenance" (an update installs) and "prerequisite" (the
-  // server rendered it unavailable with a reason of its own). Each is added
-  // and removed on its own; recompute() derives what the page shows.
-  var REASONS = ["busy", "maintenance", "prerequisite"];
+  // is out), "maintenance" (an update installs), "reload" (the page shows
+  // what is no longer stored, until it is reloaded; its words are the
+  // control's data-reason-reload) and "prerequisite" (the server rendered
+  // it unavailable with a reason of its own). Each is added and removed on
+  // its own; recompute() derives what the page shows.
+  var REASONS = ["busy", "maintenance", "reload", "prerequisite"];
 
   // The maintenance watch: while the page shows an update installing, the
   // state is re-read passively every 10 s, backing off to 30 s, until it
@@ -509,7 +511,7 @@
     if (reason === "busy") {
       return el.getAttribute("data-reason-busy") || "Saving…";
     }
-    return el.getAttribute("data-reason-prerequisite") || "";
+    return el.getAttribute("data-reason-" + reason) || "";
   }
 
   /**
@@ -528,9 +530,9 @@
   /**
    * Derives what the page shows from an element's reasons: aria-disabled
    * while any reason holds, and the highest-priority reason's words on its
-   * status line (busy over maintenance over prerequisite). With no reason
-   * left, the control is available and a reason line it showed is cleared.
-   * A form only carries its tokens.
+   * status line (in REASONS order). With no reason left, the control is
+   * available and a reason line it showed is cleared. A form only carries
+   * its tokens.
    */
   function recompute(el) {
     if (el.tagName === "FORM") {

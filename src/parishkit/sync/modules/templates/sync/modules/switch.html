@@ -4,13 +4,15 @@ the module's page. It saves on change (UI-R-016), saying so on its status
 line; turning on retries a failed configuration upgrade first, and a
 refusal (still failing, or an update installing) is said on the same line
 while config-form.js puts the switch back. A recorded upgrade failure is
-shown under the switch until it is fixed. On the module's own page (``whole``)
-a switch with a recorded failure updates the whole page (cf-region) instead:
-turning on may save the upgrade as a new revision, which changes the form's
-values, its lock and base, and History. On is unavailable, with the reason, when storage would refuse
-it (on_unavailable: config not upgraded, or damaged; UI-R-013); Off always
-works.
-{% endcomment %}<form class="cf-switch" id="switch-form-{{ module.name }}" method="post" action="{% url 'sync:module-enabled' module.name %}" data-inplace data-inplace-region="{% if whole and module.upgrade_error %}cf-region{% else %}switch-{{ module.name }}{% endif %}" data-inplace-status="switch-status-{{ module.name }}" data-cf-switch>
+shown under the switch until it is fixed. On is unavailable, with the
+reason, when storage would refuse it (on_unavailable: config not upgraded, or
+damaged; UI-R-013); Off always works. The answer is only ever this region:
+when turning on saved the retried upgrade as a new revision, ``reload`` (the
+same words as the status line's) offers a Reload link to the page as it now
+is, tab and History view kept (an empty href is the page's own address,
+which config-form.js keeps current), and config-form.js makes the page's
+actions unavailable with those words until then.
+{% endcomment %}<form class="cf-switch" id="switch-form-{{ module.name }}" method="post" action="{% url 'sync:module-enabled' module.name %}" data-inplace data-inplace-region="switch-{{ module.name }}" data-inplace-status="switch-status-{{ module.name }}" data-cf-switch>
   {% csrf_token %}
   <fieldset aria-describedby="switch-status-{{ module.name }}{% if module.upgrade_error %} switch-error-{{ module.name }}{% endif %}{% if module.on_unavailable %} switch-on-reason-{{ module.name }}{% endif %}">
     <legend class="visually-hidden">{{ module.title }}</legend>
@@ -22,4 +24,5 @@ works.
   {% if module.on_unavailable %}<p class="cf-switch-problem" id="switch-on-reason-{{ module.name }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>{{ module.on_unavailable }}</p>{% endif %}
   {% if module.upgrade_error %}<p class="cf-switch-problem" id="switch-error-{{ module.name }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>Its configuration upgrade failed ({{ module.upgrade_error }}). Turning it on tries again.</p>{% endif %}
   <p class="status-line" id="switch-status-{{ module.name }}" role="status"></p>
+  {% if reload %}<p class="cf-switch-reload" data-cf-reload="{{ reload }}"><a href="">Reload</a></p>{% endif %}
 </form>
