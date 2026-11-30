@@ -23,7 +23,9 @@ sign-in) and says so.
 A refused step marks each field and lists the errors in a summary
 (UI-R-015). Secrets are never sent back to the browser (UI-R-017), and the
 master key never passes through it: the step names its file, ID and
-fingerprint and the host command that prints it.
+fingerprint and the host command that prints it. Escrow is mandatory: the
+step refuses without a key (naming the host command that creates one) and
+without its tickbox, and records each key it showed as escrowed.
 
 Each step form carries the revision of what the step showed as saved; a
 save whose step was changed since (in another tab sharing the claim) is
@@ -354,11 +356,18 @@ def revision(name: str, steps) -> str:
     return inplace.fingerprint(values)
 
 
+# Why setup cannot go on without a key: it names the host command that
+# makes the first one (``secrets.CREATE_KEY_COMMAND``).
+NO_KEY = str(secrets.NoMasterKey())
+
+
 def escrow_state() -> tuple[list, str | None]:
-    """The keys to escrow and, if the keyring is unusable, why (never a key).
+    """The keys to escrow and, if there are none to save, why (never a key).
 
     An unusable keyring (a key file others can read, one Sync cannot open)
-    is shown on the escrow step instead of failing the page.
+    is shown on the escrow step instead of failing the page. So is a
+    keyring with no key at all: escrow is mandatory, so setup waits until
+    the installer's ``create-key`` has run (``NO_KEY``).
     """
     try:
         keys = secrets.escrow_keys()
@@ -371,6 +380,8 @@ def escrow_state() -> tuple[list, str | None]:
             "keyring. Restore the key files from the password manager into "
             "the keyring; a new key cannot read what is already stored."
         )
+    if not keys:
+        return [], NO_KEY
     return keys, None
 
 
@@ -548,36 +559,48 @@ def save_administrator(request, token) -> dict:
 def escrow_context(request, steps, done, posted) -> dict:
     """Facts about each master key to save (never the key) and the tickbox.
 
-    With no key yet the step says so and lets setup go on; with an unusable
-    keyring it names the problem and setup waits until it is fixed.
+    With no key yet, or an unusable keyring, it names the problem (for no
+    key, the host command that creates one) and setup waits until it is
+    fixed.
     """
     keys, problem = escrow_state()
+    if posted is not None:
+        # A refused save shows what was submitted, except a tick refused as
+        # out of date: it was given for other keys than the ones shown now.
+        ticked = posted.get("key_saved") == "yes" and posted.get(
+            "revision"
+        ) == revision("escrow", steps)
+    else:
+        # Ticked on a revisit only while every key shown is confirmed, so a
+        # key added since then needs a tick of its own.
+        ticked = bool(keys) and not secrets.unescrowed()
     return {
         "keys": keys,
         "keyring_problem": problem,
+        "no_key": problem == NO_KEY,
         "key_saved_label": KEYS_SAVED if len(keys) > 1 else KEY_SAVED,
-        # A revisited step that was done had the box ticked; a refused one
-        # shows what was submitted.
-        "key_saved": posted.get("key_saved") == "yes"
-        if posted is not None
-        else "escrow" in done,
+        "key_saved": ticked,
     }
 
 
 def save_escrow(request, token) -> dict:
-    """Require the tickbox when there are keys; continue when there are none.
+    """Require the tickbox, then record every key shown as escrowed.
 
-    An unusable keyring is refused: a key nobody can read is no backup.
+    Refused with no key (naming the host command that creates one) and
+    with an unusable keyring: a key nobody can read is no backup. The keys
+    are the ones the page showed: the step's revision covers their IDs and
+    fingerprints, so a key added since makes the save out of date first.
+    ``confirm_escrow`` writes the one audit record, with IDs and
+    fingerprints only; once recorded, no page shows the escrow notice for
+    these keys.
     """
     keys, problem = escrow_state()
     if problem:
         return {"keyring": problem}
-    if not keys:
-        return {}
     if request.POST.get("key_saved") != "yes":
         label = KEYS_SAVED if len(keys) > 1 else KEY_SAVED
         return {"key_saved": f"Tick “{label}” to continue."}
-    audit.record("setup.escrow_confirmed", actor=ACTOR, details={"keys": len(keys)})
+    secrets.confirm_escrow(keys, actor=ACTOR)
     return {}
 
 
@@ -613,6 +636,7 @@ def finish_context(request, steps, done, posted) -> dict:
     # Only setup has the escrow step; recovering sign-in does not.
     keys, problem = escrow_state() if "escrow" in steps else ([], None)
     return {
+        "no_key": problem == NO_KEY,
         "provider": provider,
         "provider_name": NAMES.get(provider.kind) if provider else None,
         "secret_set": secrets.readable(IdentityProvider.CLIENT_SECRET),

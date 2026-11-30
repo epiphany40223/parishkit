@@ -47,8 +47,23 @@ Overview: [Sync spec](../spec.md).
     creates one; a credential is never stored unencrypted.
 - The key lives outside the data volume, so a copy of the database alone
   cannot be decrypted.
-- The setup wizard asks the administrator to escrow the key (for example in
-  a password manager). A database backup is useless without it.
+- **Escrow is mandatory.** A database backup is useless without the keys,
+  so each key must be saved outside Sync (for example in the parish
+  password manager), and Sync records that per key ID, with the key's
+  fingerprint.
+  - The setup wizard's escrow step requires its tickbox and records
+    escrow for each key it showed. With no key it refuses, naming
+    `parishkit-sync create-key`, and setup cannot go on.
+  - `rotate-key`'s typed key ID is the escrow confirmation for the new
+    key, recorded with its publication.
+  - Any other key without a recorded escrow (on an install that finished
+    setup before escrow was recorded, or a key added on the host some other
+    way, or a key file replaced under the same ID) gets a blocking notice
+    on every signed-in page until an administrator confirms it
+    ([Sync UI spec](../ui/spec.md#syncs-layer)). The notice shows the
+    path, ID, fingerprint and host command, never the key.
+  - Each confirmation is audited (`keyring.escrow_confirmed`) with the key
+    IDs and fingerprints only.
 - **Rotation** is a **host-side** command, like
   [recovery](../core/spec.md#host-side-recovery). The Sync container
   mounts the keyring read-only, so the administrator runs these commands

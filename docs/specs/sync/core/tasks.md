@@ -74,7 +74,7 @@ the later issue replaces the implementation without touching callers.
 | Scheduler | `parishkit.sync.scheduler.start()`, called once from gunicorn's `post_worker_init` | No-op | [#2214](https://github.com/epiphany40223/parishkit/issues/2214) |
 | Maintenance | `parishkit.sync.maintenance.active()` | Flag-file check | [#2226](https://github.com/epiphany40223/parishkit/issues/2226) (updater writes/removes the file) |
 | Identity client secret | `parishkit.sync.secrets.put(name, value)` / `get(name)` | Encrypted `Credential` records ([credentials](../credential-store/spec.md#storage)); the plaintext stub and its table are gone. Only `parishkit.sync.secrets` may import the model (a test enforces this); values never logged, rendered or audited | [#2213](https://github.com/epiphany40223/parishkit/issues/2213), done in its first PR |
-| Key escrow | `parishkit.sync.secrets.escrow_keys() -> list[EscrowKey]` | The keyring's keys (ID, host path, fingerprint, host command; never the key). The step requires the tickbox when there are keys | [#2213](https://github.com/epiphany40223/parishkit/issues/2213) makes the step mandatory with no key, and prompts installs that finished setup without escrow |
+| Key escrow | `parishkit.sync.secrets.escrow_keys() -> list[EscrowKey]`, `unescrowed()`, `confirm_escrow(keys, *, actor)` | The keyring's keys (ID, host path, fingerprint, host command; never the key) and which have a recorded escrow. The step requires the tickbox, refuses with no key, and records escrow per key; any key without one gets the escrow notice on every signed-in page | [#2213](https://github.com/epiphany40223/parishkit/issues/2213), done in its escrow PR |
 
 ## Tasks
 

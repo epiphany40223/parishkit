@@ -8,6 +8,7 @@ import base64
 import hashlib
 import html
 import logging
+import re
 
 import pytest
 
@@ -173,7 +174,7 @@ def test_whole_wizard_opens_sign_in(client):
         "setup.token_claimed",
         "identity_provider.set",
         "allowlist.add",
-        "setup.escrow_confirmed",
+        "keyring.escrow_confirmed",
         "settings.set",
         "setup.finished",
     ]
@@ -279,38 +280,145 @@ def info_notice(page: str, title: str) -> str:
     return notice
 
 
-def test_escrow_step_without_keys_continues(client, settings, monkeypatch):
-    """With no key the step says so in a UI-R-022 info notice (the #i-info
-    icon, "No master key to save yet") and lets setup go on. The provider
-    step stores its secret first, which needs a key, so the keyring goes
-    away only after it, and the stored secret is hidden (a stored
-    credential with no key is a lost keyring, pinned below). #2213's
-    escrow slice makes this case refuse."""
+def test_escrow_step_without_keys_refuses_and_names_the_command(
+    client, settings, monkeypatch
+):
+    """#2213 slice 4 (mandatory escrow): with no key the step names the host
+    command that creates one, Continue is unavailable with its reason, and
+    a save is refused (UI-R-015: the summary links the notice), so setup
+    cannot go on. The provider step stores its secret first, which needs a
+    key, so the keyring goes away only after it, and the stored secret is
+    hidden (a stored credential with no key is a lost keyring, pinned
+    below)."""
     claim(client, tokens.issue(SETUP))
     client.post("/setup/provider/", GOOGLE_STEP)
     client.post("/setup/administrator/", {"address": "admin@example.org"})
     settings.SYNC_KEYRING_DIR = None
     monkeypatch.setattr(secrets, "any_stored", lambda: False)
-    notice = info_notice(
-        text(client.get("/setup/escrow/")), "No master key to save yet"
-    )
-    assert "Continue to the next step" in notice
-    assert client.post("/setup/escrow/", {})["Location"] == "/setup/timezone/"
+    page = text(client.get("/setup/escrow/"))
+    assert "There is no master key yet" in page
+    assert f"“{secrets.CREATE_KEY_COMMAND}”" in page
+    assert "No master key to save yet" not in page
+    assert 'data-unavailable="prerequisite"' in page
+    assert "Fix the master key problem above to continue." in page
+    refused = client.post("/setup/escrow/", {"key_saved": "yes"})
+    assert refused.status_code == 400
+    page = text(refused)
+    assert 'href="#w-keyring"' in page and secrets.CREATE_KEY_COMMAND in page
+    assert "escrow" not in client.session["sync_setup_done"]
+    assert client.get("/setup/timezone/")["Location"] == "/setup/escrow/"
+    assert not AuditRecord.objects.filter(action="keyring.escrow_confirmed").exists()
+
+
+def test_finish_refuses_without_a_key(client, settings, monkeypatch):
+    """A keyring emptied after the escrow step: Review and finish names the
+    command that creates a key and will not finish."""
+    through(client, "finish")
+    settings.SYNC_KEYRING_DIR = None
+    monkeypatch.setattr(secrets, "any_stored", lambda: False)
+    page = text(client.get("/setup/finish/"))
+    assert secrets.CREATE_KEY_COMMAND in page
+    assert "Sync cannot use its master keys" not in page
+    refused = client.post("/setup/finish/", {})
+    assert refused.status_code == 400 and 'href="#w-keyring"' in text(refused)
+    assert not CoreSettings.setup_finished()
+
+
+def escrowed():
+    """The keys recorded as escrowed, as (key ID, fingerprint), read through
+    the store's own API (the model is the store's alone)."""
+    return [
+        (key.key_id, key.fingerprint)
+        for key in secrets.escrow_keys()
+        if key not in secrets.unescrowed()
+    ]
 
 
 def test_escrow_step_with_keys_needs_confirmation(client, monkeypatch):
-    """When the seam returns keys, they are shown and must be confirmed."""
-    key = secrets.EscrowKey(
-        "k1", "/etc/parishkit-sync/keys/k1.key", "3f9a 61c2 0be4 7d18"
-    )
-    monkeypatch.setattr(secrets, "escrow_keys", lambda: [key])
+    """When the seam returns keys, they are shown and must be confirmed;
+    ticking records escrow for each key shown, with one audit record that
+    names the keys by ID and fingerprint only."""
+    keys = [
+        secrets.EscrowKey("k1", "/etc/parishkit-sync/keys/k1.key", "3f9a 61c2"),
+        secrets.EscrowKey("k2", "/etc/parishkit-sync/keys/k2.key", "0be4 7d18"),
+    ]
+    monkeypatch.setattr(secrets, "escrow_keys", lambda: keys)
     claim(client, tokens.issue(SETUP))
     client.post("/setup/provider/", GOOGLE_STEP)
     client.post("/setup/administrator/", {"address": "admin@example.org"})
     assert b"/keys/k1.key" in client.get("/setup/escrow/").content
     assert client.post("/setup/escrow/", {}).status_code == 400
+    assert secrets.unescrowed() == keys
     assert client.post("/setup/escrow/", {"key_saved": "yes"}).status_code == 302
-    assert AuditRecord.objects.filter(action="setup.escrow_confirmed").exists()
+    assert secrets.unescrowed() == []
+    assert escrowed() == [("k1", "3f9a 61c2"), ("k2", "0be4 7d18")]
+    (record,) = AuditRecord.objects.filter(action="keyring.escrow_confirmed")
+    assert record.actor == "setup wizard"
+    assert record.details == {
+        "keys": [
+            {"key_id": "k1", "fingerprint": "3f9a 61c2"},
+            {"key_id": "k2", "fingerprint": "0be4 7d18"},
+        ]
+    }
+    assert not AuditRecord.objects.filter(action="setup.escrow_confirmed").exists()
+
+
+def test_a_key_added_since_needs_its_own_tick(client, monkeypatch):
+    """A revisited escrow step starts ticked only while every key shown is
+    confirmed, and a tick refused as out of date (it was given for other
+    keys) comes back unticked, so a new key is never confirmed by an old
+    tick."""
+    k1 = secrets.EscrowKey("k1", "/etc/parishkit-sync/keys/k1.key", "3f9a 61c2")
+    k2 = secrets.EscrowKey("k2", "/etc/parishkit-sync/keys/k2.key", "0be4 7d18")
+    keys = [k1]
+    monkeypatch.setattr(secrets, "escrow_keys", lambda: list(keys))
+    claim(client, tokens.issue(SETUP))
+    client.post("/setup/provider/", GOOGLE_STEP)
+    client.post("/setup/administrator/", {"address": "admin@example.org"})
+    old = client.get("/setup/escrow/").content.decode()
+    old_revision = re.search(r'name="revision" value="([^"]+)"', old).group(1)
+    assert (
+        client.post(
+            "/setup/escrow/", {"key_saved": "yes", "revision": old_revision}
+        ).status_code
+        == 302
+    )
+    assert (
+        'id="w-key-saved" name="key_saved" value="yes" autocomplete="off" checked'
+        in (client.get("/setup/escrow/").content.decode())
+    )
+    keys.append(k2)
+    page = client.get("/setup/escrow/").content.decode()
+    assert "/keys/k2.key" in page
+    assert re.search(r'id="w-key-saved"[^>]* checked', page) is None
+    stale = client.post(
+        "/setup/escrow/", {"key_saved": "yes", "revision": old_revision}
+    )
+    assert stale.status_code == 409
+    assert re.search(r'id="w-key-saved"[^>]* checked', stale.content.decode()) is None
+    assert secrets.unescrowed() == [k2]
+
+
+def test_the_wizard_records_the_real_keyring(client, sync_keyring):
+    """Against the test keyring: the step records its one key, and a signed-in
+    page then shows no escrow notice for it."""
+    through(client, "timezone")
+    assert secrets.unescrowed() == []
+    (key,) = secrets.escrow_keys()
+    (record,) = AuditRecord.objects.filter(action="keyring.escrow_confirmed")
+    assert record.details == {
+        "keys": [{"key_id": key.key_id, "fingerprint": key.fingerprint}]
+    }
+    assert not leaked_key(sync_keyring, repr(list(AuditRecord.objects.values())))
+
+
+def leaked_key(directory, text) -> bool:
+    """Whether ``text`` holds any key in ``directory``, in any encoding."""
+    for path in directory.iterdir():
+        key = base64.b64decode(path.read_bytes().strip())
+        if any(form in text.encode() for form in encodings(key)):
+            return True
+    return False
 
 
 def test_escrow_step_names_an_unusable_keyring(client, sync_keyring):
@@ -326,7 +434,7 @@ def test_escrow_step_names_an_unusable_keyring(client, sync_keyring):
     assert "Fix the master key problem above to continue." in page
     refused = client.post("/setup/escrow/", {"key_saved": "yes"})
     assert refused.status_code == 400 and 'href="#w-keyring"' in text(refused)
-    assert not AuditRecord.objects.filter(action="setup.escrow_confirmed").exists()
+    assert not AuditRecord.objects.filter(action="keyring.escrow_confirmed").exists()
     assert client.get("/setup/finish/").status_code in (200, 302)
     path.chmod(0o400)
     assert client.post("/setup/escrow/", {"key_saved": "yes"}).status_code == 302
@@ -811,7 +919,8 @@ def test_finishing_says_so_once_then_offers_sign_in(client):
 def test_the_master_key_step_never_renders_the_key(client, monkeypatch, tmp_path):
     """The step shows the key's file, ID and fingerprint and the host
     command that prints it, and never the key in any encoding (a test key
-    made here, never a real one)."""
+    made here, never a real one); nor does the escrow it records. The
+    escrow notice on signed-in pages has its own test (test_escrow.py)."""
     import os
 
     key = os.urandom(32)
@@ -826,8 +935,9 @@ def test_the_master_key_step_never_renders_the_key(client, monkeypatch, tmp_path
     client.post("/setup/timezone/", {"timezone": "UTC"})
     pages.append(client.get("/setup/finish/"))
     file_text = path.read_bytes()
-    for response in pages:
-        body = response.content
+    # The escrow the step recorded is audited by ID and fingerprint only.
+    assert AuditRecord.objects.filter(action="keyring.escrow_confirmed").exists()
+    for body in [*(response.content for response in pages), audit_text().encode()]:
         for form in [*encodings(key), file_text]:
             assert form not in body
     page = text(pages[0])

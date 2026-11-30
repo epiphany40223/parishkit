@@ -1,0 +1,10 @@
+{% extends "sync/base.html" %}
+{% comment %}
+The whole page a browser that posts the escrow notice's form without the
+in-place helper gets after a refusal (core/escrow.py; UI-R-001 makes that a
+test, not a person). The shell draws the notice, with the refusal, above
+this content.
+{% endcomment %}
+{% block content %}
+<p>Confirm above that the master key is saved in the parish password manager, or go to the <a href="{% url 'sync:dashboard' %}">Dashboard</a>.</p>
+{% endblock %}
