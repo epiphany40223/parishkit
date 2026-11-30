@@ -594,7 +594,8 @@ def test_browser_jobs_run_in_the_pinned_playwright_image():
 def test_ci_cancels_only_superseded_pr_heads():
     """Keep main evidence independent and omit duplicate merge-queue runs.
 
-    Marking a draft ready starts no run (#624). A newer push to main cancels
+    Marking a draft ready starts a run (#2451), in the PR's group, so it
+    supersedes the PR's draft run. A newer push to main cancels
     an older push's run, so only the last push of a train's merge burst runs
     main-tree-evidence (#158); a dispatched full run, including the backfill
     that job starts, has its own group and is never cancelled. No job may
@@ -609,6 +610,7 @@ def test_ci_cancels_only_superseded_pr_heads():
                 "synchronize",
                 "reopened",
                 "converted_to_draft",
+                "ready_for_review",
             ]
         },
         "push": {"branches": ["main"]},
@@ -628,6 +630,43 @@ def test_ci_cancels_only_superseded_pr_heads():
     # validate, which a push skips, and the gate skips a push itself.
     assert workflow["jobs"]["validate"]["if"] == "${{ github.event_name != 'push' }}"
     assert workflow["jobs"]["stewardship-browser-engine"]["needs"] == "validate"
+
+
+def test_a_ready_conversion_runs_as_any_ready_pull_request():
+    """A ready_for_review run is judged exactly like a non-draft PR push (#2451).
+
+    Its event name is "pull_request" and its draft flag is already false, so
+    every heavy job's condition and every gate's EVENT/DRAFT inputs see the
+    context test_quality_paths' truth tables cover as a ready pull request.
+    That holds only while nothing in the workflow reads the event's action,
+    which would tell a ready conversion apart from a push.
+    """
+    text = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert "event.action" not in text
+    workflow = yaml.safe_load(text)
+    conditions, gates = set(), set()
+    for name, job in workflow["jobs"].items():
+        condition = job.get("if", "")
+        if "pull_request.draft" in condition:
+            assert "github.event.pull_request.draft == false" in condition, name
+            conditions.add(name)
+        for step in job.get("steps", ()):
+            draft = step.get("env", {}).get("DRAFT")
+            if draft is not None:
+                assert draft == "${{ github.event.pull_request.draft }}", name
+                gates.add(name)
+    # The draft check must not move somewhere this loop cannot see.
+    assert conditions == {
+        "stewardship-compose-core",
+        "stewardship-operational",
+        "stewardship-browser-engine",
+        "stewardship-postgresql-shard",
+    }
+    assert gates == {
+        "stewardship-compose",
+        "stewardship-browser",
+        "stewardship-postgresql",
+    }
 
 
 @pytest.mark.parametrize(

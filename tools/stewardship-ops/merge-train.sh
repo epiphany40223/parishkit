@@ -24,7 +24,9 @@
 #   2. Ask release_evidence.py which full CI run decides for TRAIN, as
 #      release.yml would; it must be completed and successful. A pass on a
 #      later attempt (failed jobs re-run) is printed as RERUN for the train
-#      record.
+#      record. Then refuse any unmerged pull request from a fork or whose
+#      head branch is main: step 5 lists runs by branch name, so that
+#      branch's runs would not be the pull request's own.
 # Then, for each pull request in order that has not merged yet:
 #   3. Require that its head is still SHA, then retarget it to main if it
 #      was stacked and mark it ready if it is a draft.
@@ -33,11 +35,12 @@
 #      mergeability, then fetch main and require that the new commit's
 #      parents are the previous main and SHA. Anything else landed on main
 #      meanwhile: print MAIN-MOVED and stop.
-#   5. Cancel that pull request's unfinished CI runs, if any (usually none:
-#      marking a draft ready starts no run, #624); the train's run is its
-#      evidence. Pushes to main are never cancelled: ci.yml's
-#      main-tree-evidence job is main's check, and it dispatches a full run
-#      when no run covers main's tree.
+#   5. Cancel that pull request's unfinished pull_request CI runs on SHA, if
+#      any (usually the one that marking a draft ready started, #2451); the
+#      train's run is its evidence. Dispatched runs (merge or release
+#      evidence, backfills), pushes to main and tag runs are never
+#      cancelled: ci.yml's main-tree-evidence job is main's check, and it
+#      dispatches a full run when no run covers main's tree.
 # Finally, compare main's tree with TRAIN's: print TREE-EQUAL, or print
 # TREE-DIFFERS and exit 1 (main-tree-evidence then backfills a full run on
 # main; do not tag until it passes).
@@ -52,7 +55,10 @@
 #   STEWARDSHIP_GIT_REMOTE   git remote for that repository (default origin)
 #   STEWARDSHIP_PYTHON       Python 3.11 or newer (default python3)
 #   STEWARDSHIP_MERGE_TRIES  merge attempts per pull request (default 6)
-#   STEWARDSHIP_POLL_SECONDS pause between merge attempts (default 20)
+#   STEWARDSHIP_POLL_SECONDS pause between merge attempts, and between
+#                            ready-run listings (default 20)
+#   STEWARDSHIP_READY_RUN_TRIES listings while waiting for a ready run to
+#                            cancel, a best-effort runner saving (default 3)
 
 set -euo pipefail
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
@@ -83,8 +89,14 @@ remote=${STEWARDSHIP_GIT_REMOTE:-origin}
 python=${STEWARDSHIP_PYTHON:-python3}
 tries=${STEWARDSHIP_MERGE_TRIES:-6}
 poll=${STEWARDSHIP_POLL_SECONDS:-20}
+ready_tries=${STEWARDSHIP_READY_RUN_TRIES:-3}
 ops_require_count STEWARDSHIP_MERGE_TRIES "$tries"
 ops_require_count STEWARDSHIP_POLL_SECONDS "$poll"
+ops_require_count STEWARDSHIP_READY_RUN_TRIES "$ready_tries"
+# Zero would skip step 5's listing, and its cancels, altogether.
+if [ "$ready_tries" -lt 1 ]; then
+    ops_refuse "STEWARDSHIP_READY_RUN_TRIES must be 1 or more"
+fi
 checkout=$(CDPATH='' cd "$here/../.." && pwd)
 git=(git -C "$checkout")
 
@@ -93,6 +105,14 @@ main_head() {
     ops_limited 120 "git fetch of main" "${git[@]}" fetch -q --no-tags "$remote" \
         "+refs/heads/main:refs/remotes/$remote/main"
     "${git[@]}" rev-parse "$remote/main"
+}
+
+# Print "ID STATUS EVENT HEAD_SHA WORKFLOW_NAME" for each of branch $1's
+# newest workflow runs, of any workflow.
+branch_runs() {
+    ops_gh run list --repo "$repo" --branch "$1" --limit 20 \
+        --json databaseId,status,event,headSha,workflowName \
+        -q '.[] | "\(.databaseId) \(.status) \(.event) \(.headSha) \(.workflowName)"'
 }
 
 # 1. The remote, main, the train and the pull requests' commits.
@@ -149,6 +169,30 @@ if [ "${attempt:-1}" -gt 1 ]; then
     echo "RERUN: full CI run $run passed on attempt $attempt, after its failed jobs were re-run"
 fi
 
+# Each unmerged pull request's head branch, read before anything merges:
+# step 5 lists runs by branch name, so a fork's branch (which may share a
+# name with any branch here) or a head named main would let it cancel runs
+# that are not the pull request's own.
+branches=()
+for i in "${!prs[@]}"; do
+    if [ "$i" -lt "$skip" ]; then
+        branches+=("")
+        continue
+    fi
+    pr=${prs[$i]}
+    # Assigned first, so that a failed gh call stops the script.
+    fields=$(ops_gh pr view "$pr" --repo "$repo" --json headRefName,isCrossRepository \
+        -q '"\(.headRefName) \(.isCrossRepository)"')
+    read -r branch fork <<<"$fields"
+    if [ "$fork" != false ]; then
+        ops_refuse "#$pr comes from a fork; merge it by hand"
+    fi
+    if [ -z "$branch" ] || [ "$branch" = main ]; then
+        ops_refuse "#$pr's head branch is '$branch'; merge it by hand"
+    fi
+    branches+=("$branch")
+done
+
 # 3-5. Merge each pull request in order, checking main after each.
 for i in "${!prs[@]}"; do
     pr=${prs[$i]} sha=${heads[$i]}
@@ -167,9 +211,15 @@ for i in "${!prs[@]}"; do
         ops_gh pr edit "$pr" --repo "$repo" --base main >/dev/null
         ops_log "retargeted #$pr from $base to main"
     fi
-    # Marking a draft ready starts no CI run (#624).
+    # Marking a draft ready starts a CI run (#2451); step 5 cancels it. The
+    # runs already on the branch are noted first, so step 5 can tell the
+    # ready run from the draft's own run on the same head.
+    branch=${branches[$i]}
     draft=$(ops_gh pr view "$pr" --repo "$repo" --json isDraft -q .isDraft)
+    readied=0 earlier=""
     if [ "$draft" = true ]; then
+        readied=1
+        earlier=$(branch_runs "$branch")
         ops_gh pr ready "$pr" --repo "$repo" >/dev/null
     fi
     start=$SECONDS merged=0
@@ -195,12 +245,58 @@ for i in "${!prs[@]}"; do
     fi
     main=$after
     echo "merged #$pr as $main"
-    # Usually nothing to cancel (marking a draft ready starts no run, #624),
-    # but a draft run still in progress would hold runners for nothing.
-    branch=$(ops_gh pr view "$pr" --repo "$repo" --json headRefName -q .headRefName)
-    for id in $(ops_gh run list --repo "$repo" --branch "$branch" --limit 20 \
-        --json databaseId,status -q '.[] | select(.status != "completed") | .databaseId'); do
-        ops_gh run cancel "$id" --repo "$repo" >/dev/null || ops_log "could not cancel run $id of #$pr"
+    # The run that marking a draft ready started (#2451), and any draft
+    # pull_request run still in progress, would hold runners for nothing
+    # (#624). GitHub creates the ready run asynchronously, so after a ready
+    # conversion keep listing (bounded by STEWARDSHIP_READY_RUN_TRIES) until a new
+    # pull_request run of CI on SHA has appeared and been cancelled; a run
+    # created after the last listing would otherwise run to completion on a
+    # merged PR. Residual, cost-only race: a draft run on SHA that GitHub
+    # created only after the snapshot looks like the ready run, which the API
+    # cannot tell apart (both are pull_request runs on SHA).
+    start=$SECONDS cancelled=" "
+    for try in $(seq 1 "$ready_tries"); do
+        # The pull request has merged, so a failed listing is logged and
+        # listed again within the bound, never the end of the train (a
+        # failed cancel is logged and not retried).
+        listed=1
+        if ! listing=$(branch_runs "$branch"); then
+            ops_log "could not list #$pr's runs to cancel (listing $try of $ready_tries)"
+            listing="" listed=0
+        fi
+        seen=0
+        # Distinct names: step 2's evidence fields are script globals. The
+        # listing comes on descriptor 3, so nothing in the loop can read it.
+        while read -r -u 3 run_id run_status run_event run_head run_workflow; do
+            # Only CI's pull_request runs on SHA are this pull request's
+            # (CI is ci.yml's name; test_ops_scripts.py pins the two
+            # together). A dispatched run on the branch may be merge or
+            # release evidence, another workflow's run is not CI, and a fork
+            # pull request on a same-named branch has another head.
+            [ -n "$run_id" ] && [ "$run_workflow" = CI ] &&
+                [ "$run_event" = pull_request ] && [ "$run_head" = "$sha" ] || continue
+            # The ready run is the one new since the ready conversion.
+            if ! grep -q "^$run_id " <<<"$earlier"; then
+                seen=1
+            fi
+            # Each run is cancelled once: a cancelled run may still be
+            # winding down on the next listing.
+            if [ "$run_status" != completed ] && [[ $cancelled != *" $run_id "* ]]; then
+                cancelled+="$run_id "
+                ops_gh run cancel "$run_id" --repo "$repo" >/dev/null </dev/null ||
+                    ops_log "could not cancel run $run_id of #$pr"
+            fi
+        done 3<<<"$listing"
+        if [ "$listed" = 1 ] && { [ "$readied" != 1 ] || [ "$seen" = 1 ]; }; then
+            break
+        fi
+        if [ "$try" -lt "$ready_tries" ]; then
+            sleep "$poll"
+        elif [ "$readied" = 1 ]; then
+            ops_log "gave up waiting for #$pr's ready run to cancel: limit $ready_tries listings, elapsed $((SECONDS - start)) s"
+        else
+            ops_log "gave up listing #$pr's runs to cancel: limit $ready_tries listings, elapsed $((SECONDS - start)) s"
+        fi
     done
 done
 

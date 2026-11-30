@@ -563,13 +563,14 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
 - **CI** (`.github/workflows/ci.yml`) runs `ruff check`,
   `ruff format --check`, `pymarkdown --config .pymarkdown.json scan` and
   `pytest`, plus the Stewardship Compose, browser and PostgreSQL job groups. A
-  draft PR gets fast feedback only; a full run comes from a non-draft PR or a
-  manual dispatch, and marking a draft ready starts none. A push to `main` does
-  not retest: its `main-tree-evidence` job checks that a successful full run
-  already tested the same tree (normally the release train's) and dispatches a
-  full run only when none did. The CI jobs are required status checks on
-  `main`; protected auto-merge replaces the merge queue. PRs also enforce
-  **DCO sign-off** through the repository DCO app. See
+  draft PR gets fast feedback only. A non-draft PR, including one just marked
+  ready (#2451), runs the jobs its changes can affect; a manual dispatch runs
+  the full suite by default. A push to `main` does not retest: its
+  `main-tree-evidence` job checks that a successful full run already tested
+  the same tree (normally the release train's) and dispatches a full run only
+  when none did. The CI jobs are required status checks on `main`; protected
+  auto-merge replaces the merge queue. PRs also enforce **DCO sign-off**
+  through the repository DCO app. See
   the [execution policy](../../guides/stewardship-test-efficiency.md#execution-policy)
   for review gates, test reuse and the merged-result validation tradeoff.
 - **Local validation must match CI** exactly:

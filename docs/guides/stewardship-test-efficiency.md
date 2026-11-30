@@ -24,8 +24,12 @@ provide by testing the integrated tree before anything merges
 ([#158](https://github.com/epiphany40223/parishkit/issues/158)). A push to
 `main` therefore does not rerun the suite. Its only job, `main-tree-evidence`,
 checks that a full run covers `main`'s tree and dispatches one on `main` when
-none does. The full suite also runs on ready PRs and, by default, on a manual
-`workflow_dispatch`, which a release requires for its tagged tree (see
+none does. Ready PRs, including one just marked ready
+([#2451](https://github.com/epiphany40223/parishkit/issues/2451)), run the
+jobs their changes can affect (see
+[path-based job skipping](#path-based-job-skipping)); the full suite runs, by
+default, on a manual `workflow_dispatch`, which a release requires for its
+tagged tree (see
 [release evidence](#release-evidence)). Do not represent auto-merge as
 restoring the removed queue guarantee.
 
@@ -330,7 +334,9 @@ approved PR heads in a fixed order on top of current `main`:
    [`tools/stewardship-ops/merge-train.sh`](../../tools/stewardship-ops/merge-train.sh)
    `TRAIN PR:SHA ...`, in train order. It refuses unless `main` is still the
    train's base and the train's full run passed. It retargets stacked PRs,
-   marks drafts ready, admin-merges each PR pinned to its tested head, and
+   marks drafts ready, admin-merges each PR pinned to its tested head (and
+   afterwards waits briefly for, and cancels, the CI run that marking it
+   ready started, #2451), and
    stops with `MAIN-MOVED` if anything else lands on `main` meanwhile. It
    ends by printing `TREE-EQUAL`, or by printing `TREE-DIFFERS` and exiting
    non-zero. When it stops partway, fix the cause and run it again with the
