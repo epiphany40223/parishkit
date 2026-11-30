@@ -27,7 +27,7 @@ from parishkit.stewardship.source.catalog_names import ministry_display_name
 from parishkit.stewardship.source.ministry_catalog import catalog_names
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.web.contracts import MESSAGES, ErrorCode
-from parishkit.stewardship.web.dates import UnknownZone
+from parishkit.stewardship.web.dates import UnknownZone, download_instant
 from parishkit.stewardship.web.exports import (
     DEFAULT_EXPORT_FORMAT,
     download_headers,
@@ -302,8 +302,9 @@ def export_logs(request):
             if configuration is None or configuration.restore_review_required:
                 return _error(ErrorCode.UNAVAILABLE, 503)
             rows = export_rows(query)
-        # One instant names the file and dates its Report information.
-        now = datetime.now(UTC)
+        # One instant names the file and dates its Report information,
+        # truncated so its cell cannot round into the next second (#2453).
+        now = download_instant(datetime.now(UTC))
         body = export_body(rows, fmt, zone, as_of=now)
         response = HttpResponse(
             body,

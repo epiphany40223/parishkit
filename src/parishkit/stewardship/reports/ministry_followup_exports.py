@@ -505,7 +505,8 @@ def export_body(campaign_id, query, principal, fmt, zone, progress):
         contacts,
         query,
         parish_name=parish.name,
-        requested_at=database_now(),
+        # Truncated so Requested at keeps Created's second (#2453).
+        requested_at=dates.download_instant(database_now()),
         zone=zone,
         roster=roster,
         # A Ministry leader's file is the lean one (#2406).

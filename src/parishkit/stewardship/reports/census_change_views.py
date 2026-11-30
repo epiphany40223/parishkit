@@ -564,7 +564,8 @@ def export_body(campaign_id, result, fmt, zone):
     context = {
         "parish": parish.name,
         "campaign": campaign.active_configuration.name,
-        "as_of": database_now(),
+        # Truncated so Downloaded at keeps Created's second (#2453).
+        "as_of": dates.download_instant(database_now()),
     }
     if fmt == "xlsx":
         return census_xlsx(result, zone, **context)

@@ -299,6 +299,23 @@ XLSX_DATE = 14  # Excel's built-in short date
 XLSX_DATETIME = 22  # Excel's built-in short date and time
 
 
+def download_instant(value):
+    """A download's instant ``value``, truncated to whole milliseconds (#2453).
+
+    One instant names an XLSX download to the second
+    (``%Y%m%d-%H%M%SZ``), fills its Report information sheet's date-time
+    cell and sets the workbook's Created property (#926). The cell is an
+    Excel serial number, which openpyxl reads back rounded to the nearest
+    millisecond, while the name and Created drop the fraction of a second.
+    An instant less than half a millisecond before a second boundary
+    (01:08:51.9996) therefore read back as the next second (01:08:52.000)
+    and no longer matched its own file name. Truncating the instant once,
+    before any of the three uses it, leaves the cell nothing to round
+    (and never changes the second), so all three agree.
+    """
+    return value.replace(microsecond=value.microsecond // 1000 * 1000)
+
+
 class Span(NamedTuple):
     """An inclusive calendar period shown as one value, e.g. a comparison year."""
 

@@ -15,10 +15,11 @@ from uuid import uuid4
 import pytest
 from openpyxl import load_workbook
 
-from parishkit.stewardship import admin_cli
+from parishkit.stewardship import admin_cli, admin_reports
 from parishkit.stewardship.accounts import automation_sessions as automation
 from parishkit.stewardship.accounts.policy import current_principal
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.audit import log_views
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 
@@ -27,7 +28,11 @@ from .automation_builders import paired
 from .test_admin_status_cli_postgresql import without_web_runtimes
 from .test_admin_task_retry_cli_postgresql import runner
 from .test_background_grants_postgresql import task_login
-from .test_log_views_postgresql import diagnostics, named_at_download
+from .test_log_views_postgresql import (
+    BoundaryClock,
+    diagnostics,
+    named_at_download,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -140,7 +145,7 @@ def test_logs_list_pages_through_one_snapshot(admin, google):
     assert not seen & {entry["id"] for entry in second["result"]["entries"]}
 
 
-def test_logs_export_writes_the_pages_download(admin, google):
+def test_logs_export_writes_the_pages_download(admin, google, monkeypatch):
     """The same bytes as the page's download, and the same export event."""
     diagnostics(("ERROR", "CRITICAL", "WARNING"))
     browser, secret, row = paired(admin.service)
@@ -169,7 +174,10 @@ def test_logs_export_writes_the_pages_download(admin, google):
         assert result["format"] == fmt and result["timezone"] == zone
         assert result["file_name"].startswith("stewardship-logs-")
     # XLSX: the page's table sheet cell for cell, then the Report information
-    # sheet dated, as its name is, by the command's own download (#926).
+    # sheet dated, as its name is, by the command's own download (#926),
+    # even just before a second boundary (#2453).
+    monkeypatch.setattr(log_views, "datetime", BoundaryClock)
+    monkeypatch.setattr(admin_reports, "datetime", BoundaryClock)
     zone = "America/Chicago"
     response = page(
         browser,
@@ -188,6 +196,7 @@ def test_logs_export_writes_the_pages_download(admin, google):
         secret=secret,
     )
     assert code == 0, document
+    assert document["result"]["file_name"] == "stewardship-logs-20261130-010851Z.xlsx"
     assert named_at_download(document["result"]["file_name"], body, zone)
     page_book, command_book = (
         load_workbook(io.BytesIO(content)) for content in (response.content, body)

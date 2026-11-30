@@ -213,6 +213,7 @@ def export_logs(caller, service, filters, *, fmt, zone_name, context):
     from .accounts.policy import Capability
     from .audit.log_reads import bounded_read, export_body, export_choice, export_rows
     from .audit.schemas import Action
+    from .web.dates import download_instant
 
     fmt, zone = export_choice(fmt, zone_name)
     query = log_query(filters)
@@ -223,7 +224,8 @@ def export_logs(caller, service, filters, *, fmt, zone_name, context):
         with bounded_read():
             _configured()
             rows = export_rows(query)
-        now = datetime.now(UTC)
+        # As the page: truncated so the sheet keeps the name's second (#2453).
+        now = download_instant(datetime.now(UTC))
         body = export_body(rows, fmt, zone, as_of=now)
         with transaction.atomic():
             current = _recheck(caller, service.store, actor, Capability.SYSTEM_LOGS)
