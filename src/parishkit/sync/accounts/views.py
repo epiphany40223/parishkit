@@ -2,10 +2,10 @@
 
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_not_required
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.views.decorators.http import require_GET, require_POST, require_safe
 
-from parishkit.sync import audit
+from parishkit.sync import audit, inplace
 from parishkit.sync.maintenance import maintenance_exempt
 
 from . import outcomes, signin
@@ -61,24 +61,33 @@ def sign_out(request):
     return HttpResponseRedirect("/sign-in/")
 
 
-@login_not_required
+@maintenance_exempt
 @require_POST
 def set_appearance(request):
     """Save the signed-in administrator's appearance; answer for in-place use.
 
     The page's script applies the choice at once and calls this (a
-    CSRF-protected POST with ``appearance`` = device, light or dark). It
-    answers with JSON and a status, never a redirect: 200 when saved, 400
-    for an unknown value, 403 when not signed in. Django answers a missing
-    CSRF token (403) and the maintenance barrier (503) before this runs.
+    CSRF-protected POST with ``appearance`` = device, light or dark, with
+    the in-place marker; UI-V-003). As the Sync UI spec's "Appearance"
+    says, a stored choice is answered with 204 and never a redirect; the
+    refusals are JSON. Sign-in is required like every other page: once the
+    session has ended (idle or absolute expiry, or signed out elsewhere)
+    the script's request gets the shared 401 ``signed_out`` from
+    ``inplace.LoginRequiredMiddleware`` (UI-S-003), so the page shows the
+    session-ended notice, and 400 is an unknown value. Django answers a
+    missing or stale CSRF token (403) before this runs. Like Sign out, the
+    switch keeps working while an update installs (the UI spec's shell
+    exempts both from the maintenance lock), so the barrier does not
+    refuse it: the choice is the person's own preference, not Sync's data.
     """
     entry = getattr(request.user, "allowlist_entry", None)
-    if not request.user.is_authenticated or entry is None:
-        return JsonResponse({"error": "Sign in again to save this."}, status=403)
+    if entry is None:
+        # A session whose entry was removed meanwhile: the same answer.
+        return inplace.refuse(request, 401, "signed_out", inplace.SIGNED_OUT)
     value = request.POST.get("appearance")
     if value not in {choice for choice, _ in APPEARANCES}:
         return JsonResponse({"error": "Unknown appearance."}, status=400)
     entry.appearance = value
     entry.save(update_fields=["appearance"])
     audit.record("appearance.set", actor=entry.address, details={"appearance": value})
-    return JsonResponse({"appearance": value})
+    return HttpResponse(status=204)

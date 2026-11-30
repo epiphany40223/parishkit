@@ -202,9 +202,11 @@ def test_signed_out_pages_carry_no_session_addresses(client):
         assert 'data-sign-in-url="/sign-in/"' in body
 
 
-def test_the_sidebar_foot_is_left_for_sign_in():
-    """The next PR fills the appearance switch and the account block here."""
+def test_the_sidebar_foot_follows_the_navigation():
+    """Sync UI spec, "Shell": after the navigation come the appearance switch
+    and the account with Sign out (test_appearance pins their markup)."""
     text = BASE.read_text()
-    assert "{% block sidebar_foot %}" in text
-    assert text.index("{% block sidebar_foot %}") > text.index("</nav>")
+    foot = text.index("{% block sidebar_foot %}")
+    assert text.index("</nav>") < foot < text.index("</aside>")
+    assert foot < text.index("data-appearance") < text.index('class="account"')
     assert "data-theme" in text  # UI-V-002: the server renders the theme.

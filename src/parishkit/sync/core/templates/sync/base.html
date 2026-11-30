@@ -61,7 +61,30 @@ session it does not have.{% endcomment %}
       {% endfor %}
     </nav>
     {% block sidebar_foot %}
-    <form method="post" action="{% url 'sync:sign-out' %}">{% csrf_token %}<button class="btn" type="submit">Sign out</button></form>
+    {% comment %}The foot of the sidebar (Sync UI spec, "Shell"): the appearance
+    switch, a three-way radio group saved in place by sync.js (UI-V-001 to
+    UI-V-003; the checked radio is the account's stored choice), then the
+    signed-in account with Sign out. Both forms keep working while an update
+    installs, so both are exempt from the maintenance lock, and both submit
+    with a token for the session the browser has now (sync.js refreshes it:
+    signing in again elsewhere rotates the CSRF secret).{% endcomment %}
+    <form class="appearance" data-appearance data-maintenance-exempt method="post" action="{% url 'sync:appearance' %}">
+      {% csrf_token %}
+      <fieldset>
+        <legend>Appearance</legend>
+        <div class="segmented">
+          <label title="Light"><input type="radio" name="appearance" value="light"{% if appearance == "light" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+          <label title="Dark"><input type="radio" name="appearance" value="dark"{% if appearance == "dark" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+          <label title="Match this device"><input type="radio" name="appearance" value="device"{% if appearance == "device" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+        </div>
+      </fieldset>
+      <p class="status-line" data-appearance-status role="status"></p>
+    </form>
+    <div class="account">
+      <span class="avatar" aria-hidden="true">{{ account|slice:":1"|upper }}</span>
+      <span><span class="account-name">{{ account }}</span></span>
+      <form class="account-signout" method="post" action="{% url 'sync:sign-out' %}" data-maintenance-exempt data-fresh-csrf>{% csrf_token %}<button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-signout"/></svg>Sign out</button></form>
+    </div>
     {% endblock %}
   </aside>
 {% endif %}

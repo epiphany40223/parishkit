@@ -155,6 +155,23 @@ class App:
         IdentityProvider(kind=kind, client_id="client-id", tenant_id=tenant).save()
         secret_store.put(IdentityProvider.CLIENT_SECRET, "client-secret-value")
 
+    def expire_session(self, context):
+        """Age the browser's session so its next request finds it ended.
+
+        The cookies stay (the CSRF cookie and the page's token are still
+        valid): only the session's clocks move 13 hours back on the server,
+        as an idle or absolute expiry would find them.
+        """
+        from django.contrib.sessions.backends.db import SessionStore
+
+        name = django_settings.SESSION_COOKIE_NAME
+        key = next(c["value"] for c in context.cookies() if c["name"] == name)
+        session = SessionStore(session_key=key)
+        session[sessions.SIGNED_IN_AT] = session[sessions.ACTIVE_AT] = (
+            time.time() - 13 * 3600
+        )
+        session.save()
+
     def sign_in(self, context, *, expired=False):
         """Give a browser context a signed-in administrator's session.
 

@@ -21,6 +21,10 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
   progress and changes are refused with the same message. The updater may
   write a short reason into the barrier's flag file; its first line is shown
   with the message.
+  - Exempt, because none of them changes configuration: signing in,
+    signing out, and saving an administrator's appearance (a display
+    preference). A view is exempt only when it is marked
+    `maintenance_exempt`; every other change waits for the update.
 
 ## Sign-in
 

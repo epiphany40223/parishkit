@@ -7,6 +7,7 @@ agree on.
 """
 
 import pytest
+from playwright.sync_api import expect
 
 from .conftest import ENGINES, axe_violations, visit
 from .test_signin_browser import HOLD_SUBMIT
@@ -113,6 +114,25 @@ def test_sign_in_states_have_no_axe_violations(
             page.locator(".signin-btn").click()
             assert page.locator(".signin-btn[aria-busy=true]").is_visible()
         assert page.locator(".signin-card").is_visible()
+        assert axe_violations(page, axe_source) == []
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
+@pytest.mark.parametrize("width", WIDTHS)
+def test_appearance_switch_after_a_save_has_no_axe_violations(
+    browser_engine, app, axe_source, width, scheme
+):
+    """The sidebar foot with the status line filled (UI-V-003, UI-R-022)."""
+    context, page = open_page(
+        browser_engine, app, "/", signed_in=True, width=width, scheme=scheme
+    )
+    try:
+        if width == 320:
+            page.locator("[data-nav-toggle]").click()
+        page.locator(".appearance label").filter(has_text="Dark").click()
+        expect(page.locator("[data-appearance-status]")).to_have_text("Saved.")
         assert axe_violations(page, axe_source) == []
     finally:
         context.close()
