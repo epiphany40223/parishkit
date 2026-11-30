@@ -725,11 +725,13 @@ jobs:
 
   # main may rest only on a tree with a successful full CI run ("CI (jobs:
   # all)") on an identical tree, or one differing only in docs-safe paths:
-  # the release gate's rule, which release_evidence.py holds for both (#158,
-  # #662). Under the release-train procedure the train's run already covers
-  # main's tree, so this costs about a runner-minute. It fails when the
-  # deciding run did not pass (a re-run would hide a real failure; a human
-  # decides) and only notes a pending one, whose own result is the signal.
+  # the release gate's rule in its strict --product all form (every
+  # product's paths and jobs count, #2208), which release_evidence.py holds
+  # for both (#158, #662). Under the release-train procedure the train's run
+  # already covers main's tree, so this costs about a runner-minute. It
+  # fails when the deciding run did not pass (a re-run would hide a real
+  # failure; a human decides) and only notes a pending one, whose own
+  # result is the signal.
   # When no run covers the tree it waits DEBOUNCE_SECONDS first: a newer
   # push in the same concurrency group cancels this job during the wait, so
   # an intermediate commit of a slow train merge never dispatches. Only when
@@ -764,8 +766,10 @@ jobs:
           # Ask the release gate's rule which full run decides for main's
           # head; act on it, or return when no run covers the tree.
           decide() {
+            # --product all: main's health needs every product's jobs green,
+            # with no path or job forgiven for one product (#2208).
             selection="$(python3 tools/stewardship-ops/release_evidence.py select \
-              --repo "${GITHUB_REPOSITORY}" --commit "${MAIN_COMMIT}")"
+              --product all --repo "${GITHUB_REPOSITORY}" --commit "${MAIN_COMMIT}")"
             read -r run status conclusion head docs run_attempt <<<"${selection:-}" || true
             case "${status:-}" in
               completed)

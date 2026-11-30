@@ -414,6 +414,35 @@ def test_browser_closure_covers_what_the_browser_tests_import():
         path.relative_to(ROOT).as_posix() for path in (ROOT / "src").rglob("*.py")
     }
     assert application - REACHABLE
+    # Sync's own tree is never part of it (#2208).
+    assert not [path for path in REACHABLE if path.startswith("src/parishkit/sync/")]
+
+
+def test_sync_settings_and_apps_never_start_the_browser_closure(tmp_path):
+    """Sync's implicit Django modules are not browser roots (#2208).
+
+    The same file names under Stewardship's tree do start the closure, so
+    only the exclusion keeps Sync's out, and a shared change they import no
+    longer runs the browser engines for them.
+    """
+    files = {
+        "tests/stewardship/browser/test_page.py": "",
+        "src/parishkit/__init__.py": "",
+        "src/parishkit/shared.py": "",
+        "src/parishkit/sync/__init__.py": "",
+        "src/parishkit/sync/settings/test.py": "import parishkit.shared\n",
+        "src/parishkit/sync/apps.py": "",
+        "src/parishkit/sync/models.py": "",
+        "src/parishkit/stewardship/__init__.py": "",
+        "src/parishkit/stewardship/apps.py": "",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    assert paths.browser_modules(tmp_path) == {
+        "tests/stewardship/browser/test_page.py",
+        "src/parishkit/stewardship/apps.py",
+    }
 
 
 def test_browser_closure_resolves_relative_and_string_imports(tmp_path):

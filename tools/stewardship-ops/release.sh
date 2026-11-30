@@ -3,8 +3,8 @@
 # evidence rule that .github/workflows/release.yml enforces: a release needs
 # a successful full CI run ("CI (jobs: all)", a workflow_dispatch) on a
 # commit whose tree is identical to the tagged commit's or differs only in
-# docs-safe paths (release_evidence.py holds the rule and its allowlist). See
-# docs/guides/stewardship-operator-scripts.md.
+# docs-safe paths or Sync's own (release_evidence.py holds the rule and its
+# allowlist). See docs/guides/stewardship-operator-scripts.md.
 #
 # Steps, stopping at the first failure:
 #   1. Check that the git remote is the GitHub repository, read main's head
@@ -196,11 +196,14 @@ await_new_run() {
     done
 }
 
-# Watch a run with ci-watch.sh (its lines on stderr, so stdout carries only
-# the digest). A watch that timed out ends this script with the same status.
+# Watch run $1 with ci-watch.sh (its lines on stderr, so stdout carries only
+# the digest), ignoring the failed jobs whose ids $2 lists. A
+# watch that timed out ends this script with the same status.
 watch() {
-    local status=0
-    "$here/ci-watch.sh" "$1" >&2 || status=$?
+    # ${2-}: the release run's watch passes no ignore list, and set -u
+    # (bash 4 and later) refuses an unset $2 in a substitution.
+    local status=0 ignore=${2-}
+    STEWARDSHIP_WATCH_IGNORE_JOBS=${ignore//$'\n'/ } "$here/ci-watch.sh" "$1" >&2 || status=$?
     if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
         exit "$OPS_TIMEOUT_STATUS"
     fi
@@ -237,10 +240,11 @@ evidence() {
 }
 
 # Documentation is a test input. When the evidence tree differs from main's
-# head (docs-safe paths only), run the documentation checks release.yml will
-# run (Markdown lint and release_evidence.py's docs-tests) on main's head in
-# a temporary worktree, so that a failure refuses here, before the tag is
-# pushed. They need STEWARDSHIP_PYTHON to be a development environment.
+# head (docs-safe paths or Sync's own only), run the documentation checks
+# release.yml will run (Markdown lint and release_evidence.py's docs-tests)
+# on main's head in a temporary worktree, so that a failure refuses here,
+# before the tag is pushed. They need STEWARDSHIP_PYTHON to be a
+# development environment.
 docs_checks() {
     local checked=0
     if [ "${docs:-0}" = 0 ]; then
@@ -295,7 +299,7 @@ remove_docs_tree() {
 require_docs_tools() {
     if [ "${docs:-0}" != 0 ] &&
         ! "$python" -c 'import django, pymarkdown, pytest, pytest_django' 2>/dev/null; then
-        ops_refuse "The evidence tree differs from $sha in documentation, so the documentation checks must run here, but $python cannot import django, pymarkdown, pytest and pytest_django; set STEWARDSHIP_PYTHON to a development environment (requirements.txt installed)"
+        ops_refuse "The evidence tree differs from $sha (in documentation or Sync's own paths), so the documentation checks must run here, but $python cannot import django, pymarkdown, pytest and pytest_django; set STEWARDSHIP_PYTHON to a development environment (requirements.txt installed)"
     fi
 }
 
@@ -312,7 +316,7 @@ if [ -n "$run" ]; then
 elif [ -n "${chosen:-}" ] && [ "$status" != unreadable ] &&
     { [ "$status" != completed ] || [ "$conclusion" = success ]; }; then
     run=$chosen
-    ops_log "reusing full CI run $run on $head ($docs docs-safe paths differ)"
+    ops_log "reusing full CI run $run on $head ($docs paths differ, none outside the docs-safe paths and those owned by another product)"
 else
     if [ "${status:-}" = unreadable ]; then
         ops_log "full CI run $chosen's commit $head cannot be read; a new full run on main will decide instead"
@@ -325,8 +329,13 @@ fi
 ops_log "CI run $run"
 require_docs_tools
 
-# 3. Watch it, then check that it still decides and that it passed.
-if ! watch "$run"; then
+# 3. Watch it, then check that it still decides and that it passed. Another
+# product's own jobs (sync-tests) cannot fail Stewardship's evidence
+# (#2208); release_evidence.py names them, as it judges them.
+# Assigned first, so a failed call is refused rather than ignored.
+foreign=$("$python" "$here/release_evidence.py" foreign-jobs) ||
+    ops_refuse "Cannot read the other products' job ids from release_evidence.py"
+if ! watch "$run" "$foreign"; then
     ops_refuse "CI run $run did not pass; not tagging"
 fi
 
@@ -342,7 +351,7 @@ require_evidence() {
 }
 require_evidence "After the watch"
 docs_checks
-ops_log "release evidence: CI run $run on $head ($docs docs-safe paths differ from $sha)"
+ops_log "release evidence: CI run $run on $head ($docs paths differ from $sha, none outside the docs-safe paths and those owned by another product)"
 # A pass after re-running failed jobs is still evidence; say so (#158).
 if [ "${attempt:-1}" -gt 1 ]; then
     ops_log "CI run $run passed on attempt $attempt, after its failed jobs were re-run"

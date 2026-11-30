@@ -376,6 +376,7 @@ def test_release_gate_acts_on_the_deciding_run(tmp_path, selection, code, messag
     """
     script = (
         'python() { printf "%b\\n" "$FAKE_SELECTION"; }\n'
+        'gh() { echo "$*" >"$GH_CALL"; echo success; }\n'
         "sleep() { :; }\n" + release_gate()["run"]
     )
     output = tmp_path / "output"
@@ -384,6 +385,7 @@ def test_release_gate_acts_on_the_deciding_run(tmp_path, selection, code, messag
         env={
             "PATH": os.environ["PATH"],
             "FAKE_SELECTION": selection,
+            "GH_CALL": str(tmp_path / "gh-call"),
             "RELEASE_COMMIT": "abc123",
             "GITHUB_REPOSITORY": "owner/repository",
             "GITHUB_OUTPUT": str(output),
@@ -401,12 +403,45 @@ def test_release_gate_acts_on_the_deciding_run(tmp_path, selection, code, messag
             "commit=abc000",
             "docs=2",
             f"attempt={attempt}",
+            "own=success",
         ]
+        # The run's own conclusion, for the release notes (#2208).
+        assert (tmp_path / "gh-call").read_text() == (
+            "run view 77 --repo owner/repository --json conclusion -q .conclusion\n"
+        )
     assert ("::warning::" in result.stdout) == ("attempt 3" in message)
 
 
+def test_release_gate_survives_an_unreadable_own_conclusion(tmp_path):
+    """A failed read of the run's own conclusion only drops a notes sentence."""
+    script = (
+        'python() { printf "77\\tcompleted\\tsuccess\\tabc000\\t0\\t1\\n"; }\n'
+        "gh() { return 1; }\n"
+        "sleep() { :; }\n" + release_gate()["run"]
+    )
+    output = tmp_path / "output"
+    result = subprocess.run(
+        ["bash", "-e", "-c", script],
+        env={
+            "PATH": os.environ["PATH"],
+            "RELEASE_COMMIT": "abc123",
+            "GITHUB_REPOSITORY": "owner/repository",
+            "GITHUB_OUTPUT": str(output),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert output.read_text().splitlines()[-1] == "own=unknown"
+
+
 def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):
-    """The release notes say when the evidence run passed after a re-run."""
+    """The release notes say when the evidence run passed after a re-run.
+
+    They also say when its own conclusion is failure, counted as passed
+    because only another product's jobs failed (#2208).
+    """
     release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     (notes,) = [
         step
@@ -414,7 +449,13 @@ def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):
         if step.get("name") == "Generate release notes"
     ]
     assert notes["env"]["EVIDENCE_ATTEMPT"] == "${{ steps.evidence.outputs.attempt }}"
-    for attempt, named in (("1", False), ("2", True)):
+    assert notes["env"]["EVIDENCE_OWN"] == "${{ steps.evidence.outputs.own }}"
+    for attempt, own, named in (
+        ("1", "success", False),
+        ("2", "success", True),
+        ("1", "failure", False),
+        ("1", "unknown", False),
+    ):
         (tmp_path / "RELEASE_NOTES.md").write_text("Notes.\n")
         result = subprocess.run(
             ["bash", "-e", "-c", notes["run"]],
@@ -428,6 +469,7 @@ def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):
                 "EVIDENCE_COMMIT": "abc000",
                 "EVIDENCE_DOCS": "0",
                 "EVIDENCE_ATTEMPT": attempt,
+                "EVIDENCE_OWN": own,
             },
             capture_output=True,
             text=True,
@@ -436,6 +478,10 @@ def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):
         assert result.returncode == 0, result.stderr
         text = (tmp_path / "release-notes.md").read_text()
         assert ("passed on attempt 2" in text) == named
+        # A run forgiven for another product's jobs says so (#2208).
+        assert ("jobs owned by another product failed" in text) == (own == "failure")
+        # The distributions carry Sync; only the image leaves it out (#2208).
+        assert "including the parishkit.sync package" in text
 
 
 def test_release_gate_waits_for_a_pending_run(tmp_path):
@@ -446,7 +492,7 @@ def test_release_gate_waits_for_a_pending_run(tmp_path):
         f'  n=$(cat "{counter}" 2>/dev/null || echo 0); echo $((n + 1)) >"{counter}"\n'
         '  if [ "$n" -lt 2 ]; then printf "7\\tin_progress\\t-\\tabc\\t0\\n"; '
         'else printf "7\\tcompleted\\tsuccess\\tabc\\t0\\n"; fi\n'
-        "}\nsleep() { :; }\n" + release_gate()["run"]
+        "}\ngh() { echo success; }\nsleep() { :; }\n" + release_gate()["run"]
     )
     result = subprocess.run(
         ["bash", "-e", "-c", script],

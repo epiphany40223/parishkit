@@ -251,7 +251,9 @@ rule and fallback.
 
 A release needs a successful `CI (jobs: all)` dispatch on a commit whose tree
 is identical to the tagged commit's, or differs only in docs-safe paths
-([#662](https://github.com/epiphany40223/parishkit/issues/662)). That commit
+([#662](https://github.com/epiphany40223/parishkit/issues/662)), or, for one
+product's release, also in the other product's own paths, and that run's own
+product jobs must have passed (see below). That commit
 need not be an ancestor of the tag: after a nightly train head passes one full
 run and its PRs merge into `main` in the same order, `main` has the same tree
 under a new SHA, and the release reuses the train's run instead of paying for
@@ -284,6 +286,56 @@ or lets another run decide, it is read again up to three more times; a
 disagreement that persists is refused, so `release.sh` never tags on a stale
 success or on a run `release.yml` could not see. Each listing logs how many
 runs it returned against how many it asked for.
+
+Each product's evidence ignores the other product
+([#2208](https://github.com/epiphany40223/parishkit/issues/2208)), in two
+ways. First, a path the classifier (`tools/ci/affected.py`, see
+[Products](#products-stewardship-and-sync)) gives to another product alone,
+and which cannot affect this product's jobs, does not break the tree match:
+for Stewardship that is exactly `src/parishkit/sync/` and `tests/sync/`, so a
+Sync-only change merged after a Stewardship run reuses that run. A
+hard-coded ceiling bounds the classifier: only paths under a product's own
+roots (`src/parishkit/<product>/`, `tests/<product>/`,
+`docs/specs/<product>/`, `docs/plans/<product>/`) can ever be ignored. Shared
+code, top-level tests and anything under `.github/`, `tools/`, `deploy/`,
+`requirements/` or `scripts/`, and every root file, break every product's
+match, even when the name says Stewardship. Until `main-tree-evidence` is
+per product (#2208's next change), that reuse is short-lived on `main`: a
+Sync-only push makes `main-tree-evidence` backfill a full run on the new
+head (it asks `--product all`, see below), and that newer run then decides
+for Stewardship too, with only Sync's own failed jobs forgiven. Second, a
+run passes for a product when every job that is not another product's own
+passed and the product's own aggregate jobs (`REQUIRED_JOBS`: `validate`
+plus `sync-tests`, or Stewardship's three gates) ran and passed: a red
+`sync-tests` does not cost Stewardship its evidence, while a red shared job
+(`validate`) fails both, and a run whose product jobs never ran is no
+evidence for that product. Which product owns each job is an explicit table,
+`CI_JOBS`, pinned to `ci.yml`'s jobs; a job it does not list counts as
+shared, so a new job's failure counts against every product until it is
+listed (a test pins the table to `ci.yml`). A
+successful run counts for Sync only when `sync-tests` passed in it, so a
+full run from before Sync had tests is not Sync evidence; a Stewardship
+success is taken as it always was. `release_evidence.py select` reads the
+jobs of a completed run that failed (and, for Sync, one that passed) and
+prints that product's conclusion, so
+`release.yml` and `release.sh` apply it, and say so in a `WARNING:` line (a
+warning annotation in Actions), since the other product is broken at that
+commit. Only a run that failed is forgiven: a cancelled or timed-out run still
+fails (jobs that never started may read as skipped), and so does a run with
+more jobs than one page of the jobs listing. `release.sh`'s watch of the CI
+run ignores the other product's failed jobs the same way
+(`release_evidence.py foreign-jobs` names their job ids, and a matrix job's
+entries share its id), and counts a job that completed without a conclusion
+as failed.
+
+Main's own health is not a release, so `merge-train.sh` and `ci.yml`'s
+`main-tree-evidence` ask `select --product all`: every product's paths and
+jobs count, only docs-safe paths are ignored, and only `CI (jobs: all)`
+counts. A train that breaks `sync-tests` is refused, and a Sync-only push to
+`main` still backfills a full run. That full run is also what checks
+`validate`'s whole-tree lint and the import-boundary test for a Sync change
+that a reused Stewardship run predates: the path rule asks whether a change
+can affect the product's job groups, not those shared whole-tree checks.
 
 Documentation is still a test input. When the evidence tree differs from the
 tagged one, `release.yml` runs Markdown lint over every tracked Markdown file
@@ -358,8 +410,10 @@ that run passes and while `main` has not moved. A merge commit of an
 up-to-date branch has the head's tree.
 
 Every push to `main` runs one cheap job, `main-tree-evidence`, instead of the
-suite. It asks `release_evidence.py select` (the release gate's rule) which
-full run decides for `main`'s head:
+suite. It asks `release_evidence.py select --product all` (the release gate's
+rule, with every product's paths and jobs counting; see
+[Release evidence](#release-evidence)) which full run decides for `main`'s
+head:
 
 | Deciding run | The job |
 | --- | --- |
