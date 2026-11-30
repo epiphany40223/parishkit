@@ -28,6 +28,11 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
   **Microsoft Entra**. Each parish registers its own OAuth client; the setup
   wizard explains how.
 - There are no local passwords.
+- The sign-in page, its outcomes (refused, a different account, signed out,
+  session ended, did not finish, signing in) and their wording are the
+  [Sync UI spec's Sign-in](../ui/spec.md#sign-in). Each outcome re-renders
+  the one page with one notice and a page title that names it; a refusal
+  shows nothing about the account back.
 - Sign-in returns to the page the administrator was going to, if it is a
   page on this site (never another site). Every sign-in asks the provider
   to show its account chooser, so after a refusal "Sign in with a different
@@ -53,7 +58,9 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
   idle and 12 hours absolute. A page's automatic refresh does not count as
   activity, so an open tab still times out; once the session has ended,
   the refresh gets a "signed out" answer it can act on, never the sign-in
-  page.
+  page ([UI-S-003](../../ui-conventions/spec.md#security-relevant-ui)). The
+  next page the person opens is the sign-in page with the "session ended"
+  notice.
 
 ## First-run setup
 

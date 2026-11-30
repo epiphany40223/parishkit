@@ -12,6 +12,8 @@ from dataclasses import dataclass
 GOOGLE = "google"
 ENTRA = "entra"
 KINDS = (GOOGLE, ENTRA)
+# What the pages call each provider ("Sign in with Google").
+NAMES = {GOOGLE: "Google", ENTRA: "Microsoft"}
 
 
 @dataclass(frozen=True)

@@ -8,6 +8,9 @@
 * ``/fixture/ping/``: a regionless in-place action answering 204.
 * ``/fixture/plain/``: an ordinary (not in-place) POST form's target.
 * ``/boom/``: a view that fails, to render the 500 page.
+* ``/fixture/sign-in/<outcome>/``: the sign-in page reporting one outcome
+  (``accounts.outcomes``), so the browser tests can see each without a
+  provider round trip; the flow tests pin that each outcome is reached.
 
 The unit tests and the browser tests share it (``fixture_urls`` fixture).
 """
@@ -103,8 +106,20 @@ def boom(request):
     raise RuntimeError("boom")
 
 
+@login_not_required
+def sign_in_outcome(request, outcome):
+    """The sign-in page showing ``outcome``, with its real status."""
+    from parishkit.sync.accounts import outcomes, signin
+
+    current = signin.configured_provider()
+    return outcomes.page(
+        request, outcome, next_url="/", provider=current[0] if current else None
+    )
+
+
 urlpatterns = [
     path("fixture/", fixture, name="fixture"),
+    path("fixture/sign-in/<slug:outcome>/", sign_in_outcome, name="sign-in-outcome"),
     path("fixture/ping/", ping, name="ping"),
     path("fixture/plain/", plain, name="plain"),
     path("boom/", boom, name="boom"),

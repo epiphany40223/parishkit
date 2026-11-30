@@ -142,12 +142,27 @@ class App:
         """The absolute address of ``path``."""
         return self.origin + path
 
-    def sign_in(self, context):
+    def configure_provider(self, kind="google"):
+        """Configure the identity provider, so the sign-in page has a button.
+
+        The browser never reaches the provider: the pages are what is
+        tested. The secret is a test value and is never shown or logged.
+        """
+        from parishkit.sync import secrets as secret_store
+        from parishkit.sync.accounts.models import IdentityProvider
+
+        tenant = "11111111-2222-3333-4444-555555555555" if kind == "entra" else ""
+        IdentityProvider(kind=kind, client_id="client-id", tenant_id=tenant).save()
+        secret_store.put(IdentityProvider.CLIENT_SECRET, "client-secret-value")
+
+    def sign_in(self, context, *, expired=False):
         """Give a browser context a signed-in administrator's session.
 
         Like the unit tests' ``signed_in`` fixture, this logs a bound
         allowlisted administrator in through Django's test client (no
         provider round trip) and copies the session cookie into the browser.
+        With ``expired`` the session's clocks are 13 hours old, so the next
+        request finds it ended (``accounts.sessions``).
         """
         from parishkit.sync.accounts.models import AllowlistEntry
 
@@ -164,7 +179,8 @@ class App:
         client.force_login(user, backend=BACKEND)
         # As sign-in does: start the session's idle and absolute clocks.
         session = client.session
-        session[sessions.SIGNED_IN_AT] = session[sessions.ACTIVE_AT] = time.time()
+        at = time.time() - (13 * 3600 if expired else 0)
+        session[sessions.SIGNED_IN_AT] = session[sessions.ACTIVE_AT] = at
         session.save()
         cookie = client.cookies[django_settings.SESSION_COOKIE_NAME]
         context.add_cookies(

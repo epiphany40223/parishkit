@@ -4,10 +4,14 @@ These pin the database-backed branches of the decision table (allowlist,
 subject binding, provider errors) and what is audited for each.
 """
 
+import html
+import json
 import logging
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import requests
+from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.providers.openid_connect.views import (
     OpenIDConnectOAuth2Adapter,
 )
@@ -20,61 +24,18 @@ from parishkit.sync.accounts.backends import AllowlistBackend
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
 from parishkit.sync.audit.models import AuditRecord
 
+from .conftest import DISCOVERY
 from .oidc import (
     CLIENT_ID,
     ENTRA_ISSUER,
     GOOGLE_ISSUER,
     OTHER_TENANT,
     TENANT,
-    FakeProvider,
     entra_claims,
     google_claims,
 )
 
 pytestmark = pytest.mark.django_db
-
-DISCOVERY = {
-    "issuer": "ignored-the-preset-pins-it",
-    "authorization_endpoint": "https://idp.example/authorize",
-    "token_endpoint": "https://idp.example/token",
-    "jwks_uri": "https://idp.example/keys",
-    "token_endpoint_auth_methods_supported": ["client_secret_post"],
-}
-
-
-@pytest.fixture(scope="module")
-def idp():
-    """One fake provider for the module."""
-    return FakeProvider()
-
-
-@pytest.fixture
-def network(monkeypatch, idp):
-    """Replace every provider network call with the fake provider.
-
-    ``network.response`` is what the token endpoint returns; tests set its
-    ``id_token``.
-    """
-
-    class Network:
-        response: dict = {"access_token": "access"}
-        fetched: list = []
-
-    def fetch(url):
-        Network.fetched.append(url)
-        assert url == DISCOVERY["jwks_uri"]
-        return idp.jwks()
-
-    monkeypatch.setattr(
-        OpenIDConnectOAuth2Adapter, "openid_config", property(lambda s: DISCOVERY)
-    )
-    monkeypatch.setattr(signin, "fetch_json", fetch)
-    monkeypatch.setattr(
-        signin.SyncOIDCAdapter,
-        "get_access_token_data",
-        lambda self, *a, **k: dict(Network.response),
-    )
-    return Network
 
 
 def configure(kind="google"):
@@ -230,7 +191,7 @@ def test_not_allowlisted(client, network, idp):
     allow("someone@example.org")
     response = finish(client, network, idp, google_claims())
     assert response.status_code == 403
-    assert "cannot sign in" in response.content.decode()
+    assert "can't sign in" in html.unescape(response.content.decode())
     assert last_audit().details == {
         "reason": "not_allowlisted",
         "issuer": GOOGLE_ISSUER,
@@ -586,6 +547,49 @@ def test_a_broken_preset_is_not_a_provider_failure(client, network, monkeypatch)
     assert not AuditRecord.objects.filter(outcome="refused").exists()
 
 
+MALFORMED_DISCOVERY = [
+    None,
+    [],
+    "https://idp.example",
+    {**DISCOVERY, "authorization_endpoint": ""},
+    {**DISCOVERY, "token_endpoint": None},
+    {**DISCOVERY, "jwks_uri": 5},
+]
+
+
+@pytest.mark.parametrize("document", MALFORMED_DISCOVERY, ids=repr)
+def test_a_malformed_discovery_shape_is_a_provider_failure(
+    caplog, client, network, monkeypatch, document
+):
+    """JSON that is not an object, or an endpoint that is not a non-empty
+    string, is refused at the provider boundary, never a TypeError (500)."""
+    configure()
+    monkeypatch.setattr(
+        OpenIDConnectOAuth2Adapter, "openid_config", property(lambda s: document)
+    )
+    assert client.post("/sign-in/start/").status_code == 403
+    assert_logged_not_audited(caplog, "provider_error")
+    assert "discovery document" in caplog.text
+
+
+MALFORMED_KEYS = [None, [], "keys", {"keys": None}, {"keys": {}}, {"keys": [1, 2]}]
+
+
+@pytest.mark.parametrize("document", MALFORMED_KEYS, ids=repr)
+def test_a_malformed_keys_shape_is_a_provider_failure(
+    caplog, client, network, idp, monkeypatch, document
+):
+    """A JWKS that is not an object with a list of key objects is refused at
+    the boundary, never an AttributeError or TypeError during verification."""
+    configure()
+    allow()
+    monkeypatch.setattr(signin, "fetch_json", lambda url: document)
+    response = finish(client, network, idp, google_claims())
+    assert response.status_code == 403
+    assert "could not fetch the provider's keys: keys document" in caplog.text
+    assert_logged_not_audited(caplog, "provider_error")
+
+
 def test_mixed_case_entry_is_admitted(client, network, idp):
     """An entry typed with capitals matches the provider's address."""
     configure()
@@ -686,10 +690,10 @@ def test_refusal_offers_another_account_and_keeps_next(client, network, idp):
     assert retry["prompt"] == "select_account"
 
 
-def test_refusal_without_provider_links_back(client):
-    """With no provider configured there is nothing to retry."""
+def test_refusal_without_provider_offers_nothing(client):
+    """With no provider configured there is nothing to retry with."""
     page = client.post("/sign-in/start/").content.decode()
-    assert "Back to sign in" in page and "Try again" not in page
+    assert "not set up yet" in page and "<form" not in page
 
 
 @pytest.mark.parametrize("unsafe", ["//evil.example/", "https://evil.example/"])
@@ -700,3 +704,171 @@ def test_retry_never_carries_an_unsafe_next(client, network, monkeypatch, unsafe
     page = client.post("/sign-in/start/", {"next": unsafe}).content.decode()
     assert 'name="next" value="/"' in page
     assert "evil.example" not in page
+
+
+# --- the real I/O path, with requests stubbed ------------------------------
+#
+# Everything above stubs fetch_json and the token exchange. These tests run
+# allauth's real discovery read and code exchange and Sync's real fetch_json
+# (get_requests_session, raise_for_status, json) against a fake requests
+# session that answers by URL, so no network is ever touched.
+
+DISCOVERY_URL = "https://accounts.google.com/.well-known/openid-configuration"
+
+
+class FakeResponse:
+    """What ``requests`` would return: status, headers, text, json()."""
+
+    def __init__(self, status=200, text="", content_type="application/json"):
+        self.status_code = status
+        self.text = text
+        self.content = text.encode()
+        self.headers = {"content-type": content_type}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"HTTP {self.status_code}", response=self)
+
+    def json(self):
+        return json.loads(self.text)  # JSONDecodeError is a ValueError
+
+
+def ok(payload):
+    """A 200 JSON answer."""
+    return FakeResponse(200, json.dumps(payload))
+
+
+class FakeSession:
+    """``requests.Session`` as the provider: one answer per URL, no network.
+
+    An answer may be an exception, raised as the network would.
+    """
+
+    def __init__(self, routes):
+        self.routes = routes
+        self.calls = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def request(self, method, url, **kwargs):
+        self.calls.append((method, url))
+        answer = self.routes[url]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def get(self, url, **kwargs):
+        return self.request("GET", url, **kwargs)
+
+
+@pytest.fixture
+def provider_io(monkeypatch, idp):
+    """The provider's documents by URL; tests replace one to break it."""
+    import requests as requests_module
+
+    routes = {
+        DISCOVERY_URL: ok(DISCOVERY),
+        DISCOVERY["jwks_uri"]: ok(idp.jwks()),
+        DISCOVERY["token_endpoint"]: ok({"access_token": "a"}),
+    }
+    session = FakeSession(routes)
+    monkeypatch.setattr(
+        DefaultSocialAccountAdapter, "get_requests_session", lambda self: session
+    )
+    routes["connection_error"] = requests_module.ConnectionError("unreachable")
+    return routes
+
+
+def exchange(client, routes, idp, claims=None):
+    """Start, then finish at the callback with the fake token endpoint."""
+    query = start(client)
+    if claims is not None:
+        routes[DISCOVERY["token_endpoint"]] = ok(
+            {
+                "access_token": "a",
+                "id_token": idp.token({**claims, "nonce": query["nonce"]}),
+            }
+        )
+    return client.get(
+        "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
+    )
+
+
+def test_the_real_io_path_signs_in(client, provider_io, idp):
+    """With every document served, the real discovery read, code exchange and
+    key fetch sign the administrator in (the harness is faithful)."""
+    configure()
+    allow()
+    response = exchange(client, provider_io, idp, google_claims())
+    assert response.status_code == 302 and response["Location"] == "/runs/"
+    assert client.get("/runs/").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [FakeResponse(500, "down"), FakeResponse(200, "<html>", "text/html")],
+    ids=["http-500", "not-json"],
+)
+def test_a_broken_discovery_answer_is_a_provider_failure(
+    caplog, client, provider_io, answer
+):
+    """An HTTP error or a non-JSON body from discovery refuses the start
+    through the real read (raise_for_status, json)."""
+    configure()
+    provider_io[DISCOVERY_URL] = answer
+    assert client.post("/sign-in/start/").status_code == 403
+    assert_logged_not_audited(caplog, "provider_error")
+    assert "could not reach the provider: HTTPError" in caplog.text or (
+        "could not reach the provider: JSONDecodeError" in caplog.text
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [FakeResponse(500, "down"), FakeResponse(200, "not json")],
+    ids=["http-500", "not-json"],
+)
+def test_a_broken_keys_answer_is_a_provider_failure(
+    caplog, client, provider_io, idp, answer
+):
+    """An HTTP error or a non-JSON body from the keys endpoint refuses the
+    callback through the real fetch_json."""
+    configure()
+    allow()
+    provider_io[DISCOVERY["jwks_uri"]] = answer
+    response = exchange(client, provider_io, idp, google_claims())
+    assert response.status_code == 403
+    assert "could not fetch the provider's keys" in caplog.text
+    assert_logged_not_audited(caplog, "provider_error")
+
+
+@pytest.mark.parametrize(
+    "answer, logged",
+    [
+        (FakeResponse(500, "down"), "OAuth2Error"),
+        (FakeResponse(200, json.dumps({"error": "invalid_grant"})), "OAuth2Error"),
+        ("connection_error", "ConnectionError"),
+    ],
+    ids=["http-500", "no-token", "unreachable"],
+)
+def test_a_failed_code_exchange_is_an_unaudited_refusal(
+    caplog, client, provider_io, idp, answer, logged
+):
+    """The code exchange failing (an error status, no token, the network)
+    is "Sign-in didn't finish": logged with the exception's class name only,
+    never audited, nobody signed in."""
+    configure()
+    allow()
+    provider_io[DISCOVERY["token_endpoint"]] = (
+        provider_io["connection_error"] if answer == "connection_error" else answer
+    )
+    response = exchange(client, provider_io, idp)
+    assert response.status_code == 403
+    assert "didn't finish" in html.unescape(response.content.decode())
+    assert f"sign-in did not finish: {logged}" in caplog.text
+    assert_logged_not_audited(caplog, "provider_error")
+    assert client.get("/runs/").status_code == 302

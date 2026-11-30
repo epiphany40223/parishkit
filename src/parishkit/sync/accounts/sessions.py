@@ -21,6 +21,8 @@ from django.utils import timezone
 
 from parishkit.sync import inplace
 
+from . import outcomes
+
 IDLE = timedelta(minutes=60)
 ABSOLUTE = timedelta(hours=12)
 # How stale the recorded activity may get before a request rewrites it.
@@ -81,6 +83,9 @@ class SessionPolicyMiddleware:
             at = now()
             if expired(request.session, at):
                 logout(request)
+                # The sign-in page then says the session ended (UI spec,
+                # "Sign-in"), once: the view pops the flag.
+                request.session[outcomes.SESSION_KEY] = outcomes.EXPIRED
             elif not passive(request) and (
                 at - request.session[ACTIVE_AT] >= RENEW_EVERY.total_seconds()
             ):

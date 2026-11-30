@@ -4,7 +4,7 @@
  * - The navigation drawer below 60rem (focus moves into it and the page
  *   behind is inert while it is open; Escape, the menu button or a click on
  *   the scrim closes it).
- * - The Appearance switch (its form arrives with sign-in).
+ * - The Appearance switch and the sign-in button's working state.
  * - The in-place helper of docs/specs/sync/ui/spec.md, "The in-place
  *   helper": controls marked data-inplace act without leaving the page
  *   (UI-R-010), controls are unavailable with a reason while an update
@@ -217,6 +217,42 @@
         }
         save(radio.value);
       });
+    });
+  }
+
+  /**
+   * The sign-in button's working state (Sync UI spec, "Sign-in": signing
+   * in, with the button working; UI-R-023). The form is an ordinary POST
+   * that leaves for the provider, so there is nothing to report: once
+   * pressed, the button shows the spinner and its data-working words until
+   * the page is left, and a second press sends nothing. Coming back from the
+   * provider through the back/forward cache restores the button.
+   */
+  function initSignIn() {
+    var form = document.querySelector("form[data-signin]");
+    var button = form && form.querySelector("button[type=submit]");
+    if (!button) {
+      return;
+    }
+    var label = button.textContent;
+    form.addEventListener("submit", function (event) {
+      if (button.getAttribute("aria-busy") === "true") {
+        event.preventDefault();
+        return;
+      }
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "";
+      var spinner = document.createElement("span");
+      spinner.className = "spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      button.appendChild(spinner);
+      button.appendChild(document.createTextNode(button.getAttribute("data-working") || "Signing in…"));
+    });
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) {
+        button.removeAttribute("aria-busy");
+        button.textContent = label;
+      }
     });
   }
 
@@ -1011,6 +1047,7 @@
 
   initNavDrawer();
   initAppearance();
+  initSignIn();
   initInplaceForms();
   initMaintenance();
 })();

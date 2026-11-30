@@ -16,12 +16,13 @@ Match this device.
 <link rel="stylesheet" href="{% static 'sync/sync.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/shell.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/states.css' %}">
+{% block head %}{% comment %}A page's own component stylesheet.{% endcomment %}{% endblock %}
 <script src="{% static 'sync/sync.js' %}" defer></script>
 </head>
 {% comment %}The session addresses (token refresh, state re-check) are rendered
 only for a signed-in administrator, so a signed-out page never asks about a
 session it does not have.{% endcomment %}
-<body data-icons="{% static 'sync/icons.svg' %}" data-sign-in-url="{{ sign_in_url }}"{% if signed_in %} data-csrf-url="{% url 'sync:csrf-token' %}" data-state-url="{% url 'sync:state' %}"{% endif %}{% if maintenance %} data-maintenance="{{ maintenance.refusal }}"{% endif %}>
+<body{% block body_class %}{% endblock %} data-icons="{% static 'sync/icons.svg' %}" data-sign-in-url="{{ sign_in_url }}"{% if signed_in %} data-csrf-url="{% url 'sync:csrf-token' %}" data-state-url="{% url 'sync:state' %}"{% endif %}{% if maintenance %} data-maintenance="{{ maintenance.refusal }}"{% endif %}>
 <div class="panel no-js-panel">
   <h1>Sync needs JavaScript</h1>
   <p>Turn it on in your browser settings, then reload this page.</p>

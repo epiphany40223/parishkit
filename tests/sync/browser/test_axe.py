@@ -9,6 +9,7 @@ agree on.
 import pytest
 
 from .conftest import ENGINES, axe_violations, visit
+from .test_signin_browser import HOLD_SUBMIT
 
 pytestmark = pytest.mark.parametrize("browser_engine", ENGINES, indirect=True)
 
@@ -68,6 +69,50 @@ def test_page_has_no_axe_violations(
     )
     try:
         assert page.locator("main").is_visible()
+        assert axe_violations(page, axe_source) == []
+    finally:
+        context.close()
+
+
+# The sign-in page's states (Sync UI spec, "Sign-in"): plain, each outcome
+# and the working button. (path, status, held) where ``held`` presses the
+# button with the native submission stopped, so the working state stays.
+SIGN_IN_STATES = [
+    ("plain", "/sign-in/", 200, False),
+    ("working", "/sign-in/", 200, True),
+    ("not-allowlisted", "/fixture/sign-in/not_allowlisted/", 403, False),
+    ("subject-mismatch", "/fixture/sign-in/subject_mismatch/", 403, False),
+    ("not-finished", "/fixture/sign-in/provider_error/", 403, False),
+    ("signed-out", "/fixture/sign-in/signed_out/", 200, False),
+    ("expired", "/fixture/sign-in/expired/", 200, False),
+]
+
+
+@pytest.mark.parametrize("scheme", SCHEMES)
+@pytest.mark.parametrize("width", WIDTHS)
+@pytest.mark.parametrize(
+    "name, path, status, held", SIGN_IN_STATES, ids=[s[0] for s in SIGN_IN_STATES]
+)
+def test_sign_in_states_have_no_axe_violations(
+    browser_engine, app, axe_source, name, path, status, held, width, scheme
+):
+    """Each sign-in state with a provider configured (UI-R-022, UI-R-023)."""
+    app.configure_provider()
+    context, page = open_page(
+        browser_engine,
+        app,
+        path,
+        signed_in=False,
+        width=width,
+        scheme=scheme,
+        status=status,
+    )
+    try:
+        if held:
+            page.evaluate(HOLD_SUBMIT)
+            page.locator(".signin-btn").click()
+            assert page.locator(".signin-btn[aria-busy=true]").is_visible()
+        assert page.locator(".signin-card").is_visible()
         assert axe_violations(page, axe_source) == []
     finally:
         context.close()

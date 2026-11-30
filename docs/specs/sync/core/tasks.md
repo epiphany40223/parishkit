@@ -104,12 +104,14 @@ the later issue replaces the implementation without touching callers.
     _Spec: spec.md#sign-in_
   - [x] **2.7** Session lifetime (Administrator decision on #2212): `accounts/sessions.py` ends sessions after 60 minutes idle or 12 hours absolute, renewing activity at most once a minute. **For #2436's refresh helper:** automatic refreshes send `X-ParishKit-Read: passive` on GET or HEAD; they are served but never renew the session, and once it has ended they get `401` JSON `{"error": "signed_out"}` instead of a redirect. A POST is never passive.
     _Spec: spec.md#sign-in_
+  - [x] **2.8** Sign-in page per the [UI spec](../ui/spec.md#sign-in): the centred card (`static/sync/components/signin.css`), one notice per outcome with the page title naming it (`accounts/outcomes.py`; signed out and session ended arrive through a one-shot session flag), the button's "Signing in…" working state, and browser and axe tests for every state.
+    _Spec: ../ui/spec.md#sign-in_
 
 - [ ] **3** First-run setup, recovery and Settings (`pr/sync-core-setup`, Closes #2212)
   - [ ] **3.1** Setup token: generated with `secrets`, stored as a SHA-256 hash, compared in constant time, single use, invalidated when setup finishes. Wizard access requires it.
     _Spec: spec.md#first-run-setup_
   - [ ] **3.2** Wizard back end and minimal views (stepper Next/Back, plain-language help): identity provider and OAuth client, first administrator, key escrow (through the escrow seam), timezone and core settings.
-    _Spec: spec.md#first-run-setup, ../../stewardship/ui-conventions/spec.md#wizards_
+    _Spec: spec.md#first-run-setup, ../../ui-conventions/spec.md#wizards_
   - [ ] **3.3** `parishkit-sync recover`: reset an entry's subject binding, add an entry, or issue a new setup token that reopens the identity-provider step. Every use is audited and notified.
     _Spec: spec.md#host-side-recovery_
   - [ ] **3.4** The core `Settings` model (single row) and a minimal Settings page; saves refused in maintenance mode and audited.

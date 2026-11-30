@@ -1,11 +1,17 @@
 """Shared fixtures for Sync's tests, and the browser tests' collection gate."""
 
 import os
+import time
 from pathlib import Path
 
-import time
-
 import pytest
+from allauth.socialaccount.providers.openid_connect.views import (
+    OpenIDConnectOAuth2Adapter,
+)
+
+from parishkit.sync.accounts import signin
+
+from .oidc import FakeProvider
 
 BROWSER_TESTS = Path(__file__).parent / "browser"
 
@@ -63,3 +69,49 @@ def fixture_urls(settings):
     templates[0]["DIRS"] = [str(Path(__file__).parent / "templates")]
     settings.TEMPLATES = templates
     return module
+
+
+# The fake identity provider the sign-in tests talk to, in place of Google
+# or Entra: its discovery document, keys and token endpoint (``sync.oidc``).
+DISCOVERY = {
+    "issuer": "ignored-the-preset-pins-it",
+    "authorization_endpoint": "https://idp.example/authorize",
+    "token_endpoint": "https://idp.example/token",
+    "jwks_uri": "https://idp.example/keys",
+    "token_endpoint_auth_methods_supported": ["client_secret_post"],
+}
+
+
+@pytest.fixture(scope="module")
+def idp():
+    """One fake provider for the module."""
+    return FakeProvider()
+
+
+@pytest.fixture
+def network(monkeypatch, idp):
+    """Replace every provider network call with the fake provider.
+
+    ``network.response`` is what the token endpoint returns; tests set its
+    ``id_token``.
+    """
+
+    class Network:
+        response: dict = {"access_token": "access"}
+        fetched: list = []
+
+    def fetch(url):
+        Network.fetched.append(url)
+        assert url == DISCOVERY["jwks_uri"]
+        return idp.jwks()
+
+    monkeypatch.setattr(
+        OpenIDConnectOAuth2Adapter, "openid_config", property(lambda s: DISCOVERY)
+    )
+    monkeypatch.setattr(signin, "fetch_json", fetch)
+    monkeypatch.setattr(
+        signin.SyncOIDCAdapter,
+        "get_access_token_data",
+        lambda self, *a, **k: dict(Network.response),
+    )
+    return Network

@@ -176,7 +176,7 @@ def test_the_sign_in_page_has_no_sidebar(client):
     body = client.get("/sign-in/").content.decode()
     assert 'class="shell shell-bare"' in body
     assert "<aside" not in body and 'aria-label="Main"' not in body
-    assert "<h1>Sign in</h1>" in body
+    assert "<h1>Sign in to ParishKit Sync</h1>" in body
 
 
 @pytest.mark.django_db

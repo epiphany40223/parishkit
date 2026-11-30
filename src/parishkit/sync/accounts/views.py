@@ -3,29 +3,30 @@
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_not_required
 from django.http import HttpResponseRedirect, JsonResponse
-from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST, require_safe
 
 from parishkit.sync import audit
 from parishkit.sync.maintenance import maintenance_exempt
 
-from . import signin
+from . import outcomes, signin
 from .models import APPEARANCES
 
 
 @login_not_required
 @require_safe
 def sign_in(request):
-    """Show the sign-in button, or say that sign-in is not set up yet."""
+    """The sign-in page, or the notice that sign-in is not set up yet.
+
+    Signing out and an expired session leave a one-shot flag in the
+    session; the page shows that outcome once (Sync UI spec, "Sign-in").
+    """
     current = signin.configured_provider()
-    return render(
+    flag = request.session.pop(outcomes.SESSION_KEY, None)
+    return outcomes.page(
         request,
-        "sync/sign_in.html",
-        {
-            "title": "Sign in",
-            "provider": current[0] if current else None,
-            "next": signin.safe_next(request.GET.get("next")),
-        },
+        flag if flag in outcomes.FLAGS else None,
+        next_url=signin.safe_next(request.GET.get("next")),
+        provider=current[0] if current else None,
     )
 
 
@@ -52,9 +53,11 @@ def sign_out(request):
     """End the session (a CSRF-protected POST).
 
     Not behind the sign-in requirement: a Sign out pressed after the
-    session has already timed out simply lands on the sign-in page.
+    session has already timed out simply lands on the sign-in page. The
+    flag makes that page say "You're signed out of Sync" (UI spec, Sign-in).
     """
     logout(request)
+    request.session[outcomes.SESSION_KEY] = outcomes.SIGNED_OUT
     return HttpResponseRedirect("/sign-in/")
 
 

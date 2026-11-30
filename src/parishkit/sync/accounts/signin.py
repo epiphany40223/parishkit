@@ -31,14 +31,13 @@ from allauth.socialaccount.providers.openid_connect.views import (
 from django.contrib.auth import get_user_model, login
 from django.db import transaction
 from django.http import HttpResponseRedirect
-from django.shortcuts import render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from parishkit.sync import audit, notify
 from parishkit.sync import secrets as secret_store
 
-from . import sessions
+from . import outcomes, sessions
 from .identity import Identity, Refused, identity_from_claims, verify_id_token
 from .models import AllowlistEntry, IdentityProvider
 from .providers import preset
@@ -133,12 +132,50 @@ FETCH_FAILURES = (requests.RequestException, ValueError)
 DISCOVERY_KEYS = ("authorization_endpoint", "token_endpoint", "jwks_uri")
 
 
-def fetch_json(url: str) -> dict:
-    """Fetch a provider JSON document (discovery or keys) over HTTPS."""
+def fetch_json(url: str) -> object:
+    """Fetch a provider JSON document (discovery or keys) over HTTPS.
+
+    Whatever JSON the provider sent comes back; the callers check its
+    shape, since "valid JSON" includes ``null`` and lists.
+    """
     with get_adapter().get_requests_session() as session:
         response = session.get(url)
         response.raise_for_status()
         return response.json()
+
+
+def check_discovery(document: object) -> dict:
+    """Return the discovery document if Sync can use it, else refuse it.
+
+    It must be an object whose endpoints Sync reads are non-empty strings;
+    anything else (``null``, a list, a missing or empty endpoint) is the
+    provider's failure, reported as "Sign-in didn't finish".
+    """
+    if not isinstance(document, dict):
+        raise ProviderUnreachable("discovery document is not an object")
+    for key in DISCOVERY_KEYS:
+        value = document.get(key)
+        if not isinstance(value, str) or not value:
+            raise ProviderUnreachable(f"discovery document lacks {key}")
+    return document
+
+
+def fetch_keys(url: str) -> dict:
+    """Fetch the provider's signing keys (a JWKS document) and check their shape.
+
+    The document must be an object whose ``keys`` is a list of objects;
+    which key matches, and whether it verifies the token, is
+    ``identity.verify_id_token``'s business. A fetch failure or any other
+    shape is ``ProviderUnreachable``.
+    """
+    try:
+        document = fetch_json(url)
+    except FETCH_FAILURES as exc:
+        raise ProviderUnreachable(type(exc).__name__) from exc
+    keys = document.get("keys") if isinstance(document, dict) else None
+    if not isinstance(keys, list) or not all(isinstance(k, dict) for k in keys):
+        raise ProviderUnreachable("keys document is not an object with a list of keys")
+    return document
 
 
 class SyncOIDCAdapter(OpenIDConnectOAuth2Adapter):
@@ -157,18 +194,16 @@ class SyncOIDCAdapter(OpenIDConnectOAuth2Adapter):
             document = super().openid_config
         except FETCH_FAILURES as exc:
             raise ProviderUnreachable(type(exc).__name__) from exc
-        missing = [key for key in DISCOVERY_KEYS if key not in document]
-        if missing:
-            raise ProviderUnreachable(f"discovery document lacks {missing[0]}")
-        return document
+        return check_discovery(document)
 
     def complete_login(self, request, app, token, **kwargs):
         """Verify the ID token, apply the rules, and end the request here.
 
         This always raises ``ImmediateHttpResponse``: allauth's own login
         handling (which could create accounts) is never reached. Only the
-        provider interaction (fetching the keys) is turned into the generic
-        refusal; the rules raise ``Refused`` with a reason, and a fault in
+        provider interaction (fetching the discovery document and the keys,
+        and their shape) is turned into the generic refusal; the rules raise
+        ``Refused`` with a reason, and a fault in
         Sync's own code (the preset, the allowlist, the session) propagates
         as a 500 with its traceback.
         """
@@ -178,11 +213,9 @@ class SyncOIDCAdapter(OpenIDConnectOAuth2Adapter):
             raise ImmediateHttpResponse(refuse(request, Refused("provider_error")))
         rules = preset(provider.kind, provider.tenant_id)
         try:
-            keys = fetch_json(self.openid_config["jwks_uri"])
-        except (ProviderUnreachable, *FETCH_FAILURES) as exc:
-            LOGGER.info(
-                "sign-in could not fetch the provider's keys: %s", type(exc).__name__
-            )
+            keys = fetch_keys(self.openid_config["jwks_uri"])
+        except ProviderUnreachable as exc:
+            LOGGER.info("sign-in could not fetch the provider's keys: %s", exc)
             raise ImmediateHttpResponse(
                 refuse(request, Refused("provider_error"))
             ) from None
@@ -277,25 +310,20 @@ def refuse(request, refusal: Refused):
 
 
 def refusal_page(request, reason: str):
-    """Render the refusal: 'no access' for allowlist outcomes, else generic.
+    """Render the sign-in page reporting the refusal (``outcomes``).
 
     The page offers to try again: a new sign-in that keeps the page the
     administrator was going to (the sign-in's own ``next``, checked again)
     and, like every sign-in, asks the provider to show its account chooser,
     so a different account can be picked.
     """
-    no_access = reason in {"not_allowlisted", "subject_mismatch"}
     state = getattr(request, "sync_oauth_state", None) or {}
-    return render(
+    current = configured_provider()
+    return outcomes.page(
         request,
-        "sync/sign_in_refused.html",
-        {
-            "title": "Sign-in refused",
-            "no_access": no_access,
-            "can_retry": configured_provider() is not None,
-            "next": safe_next(state.get("next") or request.POST.get("next")),
-        },
-        status=403,
+        reason,
+        next_url=safe_next(state.get("next") or request.POST.get("next")),
+        provider=current[0] if current else None,
     )
 
 

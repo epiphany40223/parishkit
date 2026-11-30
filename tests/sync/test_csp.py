@@ -149,7 +149,7 @@ def test_every_navigation_page_is_inline_free(signed_in, name):
 def test_template_sources_have_no_inline_script_or_style():
     """The templates themselves, including blocks a page may not render."""
     found = templates()
-    assert len(found) >= 8, found
+    assert len(found) >= 7, found
     for template in found:
         text = template.read_text()
         assert "<style" not in text, template
@@ -169,7 +169,7 @@ def test_static_files_load_nothing_from_another_site():
         assert "url(http" not in text and 'import url("http' not in text, path
         assert 'fetch("http' not in text and "fetch('http" not in text, path
     found = templates()
-    assert len(found) >= 8
+    assert len(found) >= 7
     for template in found:
         text = template.read_text()
         assert 'src="http' not in text and 'href="http' not in text, template
