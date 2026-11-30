@@ -277,8 +277,12 @@ for i in "${!prs[@]}"; do
             # together). A dispatched run on the branch may be merge or
             # release evidence, another workflow's run is not CI, and a fork
             # pull request on a same-named branch has another head.
-            [ -n "$run_id" ] && [ "$run_workflow" = CI ] &&
-                [ "$run_event" = pull_request ] && [ "$run_head" = "$sha" ] || continue
+            # An explicit if: shellcheck before 0.11 reports `A && B || C`
+            # (SC2015), and the Linux dev image runs an older one.
+            if ! { [ -n "$run_id" ] && [ "$run_workflow" = CI ] &&
+                [ "$run_event" = pull_request ] && [ "$run_head" = "$sha" ]; }; then
+                continue
+            fi
             # The ready run is the one new since the ready conversion.
             if ! grep -q "^$run_id " <<<"$earlier"; then
                 seen=1
