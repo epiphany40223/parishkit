@@ -67,11 +67,14 @@ A refusal or failure exits with 1, a usage error with 2, and Ctrl-C with
   [release evidence](stewardship-test-efficiency.md#release-evidence) (a
   `CI (jobs: all)` or `CI (stewardship: all)` run on the same tree, or one
   differing only in documentation or Sync's own paths, whose Stewardship
-  and shared jobs passed: the run you name, an existing one such as the nightly train
-  head's, or, when none passed or is running, one it dispatches with all
-  jobs), pushes the annotated tag `stewardship-vVERSION` after you type its
-  name (it refuses when that tag, or the old-form `vVERSION`, already
-  exists; see
+  and shared jobs passed: the run you name, an existing one such as the
+  nightly train head's, or, when none passed or is running, one it
+  dispatches with all jobs), runs the checks `release.yml` will run on the
+  tagged tree when that run's tree differs (documentation, and the
+  re-check of Sync's changed paths, where only Sync's own failed tests
+  print a `WARNING:` and let the release go ahead), pushes the annotated
+  tag `stewardship-vVERSION` after you type its name (it refuses when that
+  tag, or the old-form `vVERSION`, already exists; see
   [Versioning and releases](../specs/intro/spec.md#versioning-and-releases);
   run it from a checkout of current main, since an older copy would push an
   old-form tag that no longer starts `release.yml`),

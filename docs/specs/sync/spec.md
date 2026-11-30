@@ -192,7 +192,10 @@ appears (for example, if the host updater outgrows a short script).
   cannot affect P's jobs.
   Only a product's own roots can ever be ignored: shared code, tooling,
   deployment, workflows, requirements, wrapper scripts and root files always
-  break the match, and the release then runs a full run at T.
+  break the match, and the release then runs a full run at T. When another
+  product's own paths differ, the release re-checks the tagged tree: ruff
+  and the import-boundary test, which refuse the release when they fail,
+  and that product's fast tests, which only warn.
   `main-tree-evidence` applies the same rule per product, and a release
   train still needs every product's jobs green. The details are in the
   guide's [release evidence](../../guides/stewardship-test-efficiency.md#release-evidence)

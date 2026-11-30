@@ -54,7 +54,10 @@ package metadata include it), the operator guide whose SQL send-report.sh
 runs, workflows, tools, src, tests, schema, deployment, or requirements.
 Documentation is still a test input (Markdown lint, traceability and
 documentation contracts), so release.yml re-runs those checks on the tagged
-tree whenever the deciding run's tree differs.
+tree whenever the deciding run's tree differs. Another product's own paths
+cannot affect the product's jobs, but the whole-tree checks (ruff, the
+import-boundary test) and that product's own tests never ran on them, so
+release.yml re-runs those too whenever such paths differ (recheck, #2208).
 
 Usage:
     release_evidence.py select --repo OWNER/NAME --commit SHA
@@ -65,6 +68,9 @@ Usage:
     release_evidence.py foreign-jobs [--product stewardship|sync]
     release_evidence.py release-order --commit SHA [--checkout DIR]
         [--remote NAME]
+    release_evidence.py recheck --evidence SHA --commit SHA
+        [--product stewardship|sync] [--checkout DIR] [--remote NAME]
+        [--python PATH]
 
 prints "RUN_ID STATUS CONCLUSION HEAD_SHA DOCS_PATHS ATTEMPT" (tab
 separated; STATUS is "unreadable" for an unreadable run; CONCLUSION is the
@@ -78,15 +84,23 @@ limit; 1 means gh failed every attempt.
 foreign-jobs prints the job ids of every other product's own jobs, one per
 line, so release.sh's ci-watch.sh can ignore them (#2208).
 
+recheck (#2208) compares the evidence commit with the tagged commit and,
+when another product's own paths differ, runs RECHECK's whole-tree checks
+and each such product's FAST_TESTS in the checkout, which must hold the
+tagged tree. It prints what it ran on one line (nothing when no other
+product's paths differ) and exits 1 when a check fails or cannot run.
+
 release-order (#1834) checks the EARLIER_RELEASE_REQUIRED table against the
 remote's previous release tag: it prints each refusal on stderr and exits 1
 when the commit must not be tagged yet, and exits 0 silently otherwise.
 """
 
 import argparse
+import contextlib
 import importlib.util
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -193,8 +207,52 @@ DOCS_TESTS = (
 )
 
 
+# The Django settings each product's tests run under.
+PRODUCT_SETTINGS = {
+    "stewardship": "parishkit.stewardship.settings.test",
+    "sync": "parishkit.sync.settings.test",
+}
+# Each product's fast, database-free tests (#2208): the pytest arguments,
+# before --ds, of the CI job that runs them (test_release_evidence.py pins
+# Sync's to ci.yml's sync-tests). recheck runs them on a tagged tree whose
+# reused evidence never saw that product's changed paths. A product missing
+# here makes recheck refuse: Stewardship's own suite has no fast equivalent
+# yet, so a Sync release reusing evidence across Stewardship paths is
+# refused until #2209 defines one.
+FAST_TESTS = {
+    "sync": ("tests", "-p", "no:cacheprovider", "--require-no-skips", "-q"),
+}
+# The whole-tree checks recheck always runs, which block a release when they
+# fail: -m arguments (test_release_evidence.py pins the ruff ones to ci.yml's
+# validate steps).
+# The import-boundary test runs under the releasing product's settings, as
+# that product's own run collects it; a changed product's FAST_TESTS may run
+# it again under its own (Sync's does), which costs seconds.
+RECHECK = (
+    ("ruff", "check", "."),
+    ("ruff", "format", "--check", "."),
+    ("pytest", "tests/test_import_boundary.py", "-p", "no:cacheprovider", "-q"),
+)
+# The command limited() is running, which stop() kills if this process is
+# stopped. While limited() is starting one (STARTING), stop() leaves the
+# signal in PENDING for limited() to act on once the command exists.
+RUNNING = None
+STARTING = False
+PENDING = None
+# The limit of each recheck command; each finishes in well under a minute.
+# release.sh and release.yml's step bound the whole recheck at more than
+# all of these plus its git calls (test_release_evidence.py computes that
+# worst case from these limits), so a check's own limit (which kills its
+# process group) fires first.
+RECHECK_SECONDS = 600
+
+
 class TimedOut(Exception):
-    """A git or gh call passed its limit (already logged)."""
+    """A git or gh call passed its limit (already logged).
+
+    Its message is the logged description: what, the limit and the time
+    taken, which recheck prints for release.sh's persistent record.
+    """
 
 
 def log(message):
@@ -264,31 +322,80 @@ def ignorable(product, path):
     return docs_safe(path) or other_product_only(product, path)
 
 
-def limited(what, limit, command):
-    """Run a command with a time limit; log and raise TimedOut past it.
+def limited(what, limit, command, cwd=None, stream=False):
+    """Run a command (in cwd) with a time limit; log and raise TimedOut past it.
 
     The command runs in its own process group, and a timeout kills the whole
     group: a helper that git starts (ssh, a remote helper) would otherwise
-    keep the output pipes open and the wait would hang.
+    keep the output pipes open and the wait would hang. With stream, its
+    output goes straight to this process's stderr as it runs (a long check
+    shows progress, and a hung one leaves its partial output), and the
+    result carries none.
     """
+    global RUNNING, STARTING
     start = time.monotonic()
-    process = subprocess.Popen(
-        command,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        stdin=subprocess.DEVNULL,
-        text=True,
-        start_new_session=True,
-    )
+    output = sys.stderr.fileno() if stream else subprocess.PIPE
+    # Popen forks before it returns: a signal in between must not let the
+    # new session's command outlive this process, so stop() defers to here.
+    STARTING = True
+    try:
+        process = subprocess.Popen(
+            command,
+            stdout=output,
+            stderr=output,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            start_new_session=True,
+            cwd=cwd,
+        )
+    except BaseException:
+        STARTING = False
+        if PENDING is not None:
+            sys.exit(128 + PENDING)
+        raise
+    RUNNING = process
+    STARTING = False
+    if PENDING is not None:
+        stop(PENDING, None)
     try:
         stdout, stderr = process.communicate(timeout=limit)
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         process.communicate()
         elapsed = time.monotonic() - start
-        log(f"timed out: {what} (limit {limit} s, elapsed {elapsed:.0f} s)")
-        raise TimedOut(what) from None
+        message = f"{what} (limit {limit} s, elapsed {elapsed:.0f} s)"
+        log(f"timed out: {message}")
+        raise TimedOut(message) from None
+    finally:
+        RUNNING = None
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def stop(signum, _frame):
+    """Kill the running command's process group, then exit (SIGTERM, SIGINT).
+
+    limited() starts each command in its own session, so neither a
+    terminal's Ctrl-C nor the TERM release.sh's ops_limited sends this
+    process reaches it; without this, a re-check's ruff or pytest would
+    keep running after release.sh had removed its worktree and exited.
+    While limited() is starting a command, the signal waits for it there.
+    The message goes straight to the file descriptor: print() is not
+    reentrant, and the signal may arrive inside another log().
+    """
+    global PENDING
+    if STARTING:
+        PENDING = signum
+        return
+    if RUNNING is not None:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(RUNNING.pid, signal.SIGKILL)
+        message = (
+            f"release_evidence: stopped by signal {signum}; "
+            "killed the running command\n"
+        )
+        with contextlib.suppress(OSError):
+            os.write(sys.stderr.fileno(), message.encode())
+    sys.exit(128 + signum)
 
 
 def differing_paths(checkout, remote, base, target):
@@ -735,8 +842,152 @@ def release_order(checkout, remote, commit):
     )
 
 
+def changed_products(product, paths):
+    """The other products whose own paths (other_product_only) are among paths."""
+    return sorted(
+        {
+            classifier.product_of(path)
+            for path in paths
+            if other_product_only(product, path)
+        }
+    )
+
+
+def recheck_commands(product, others, python):
+    """The re-check's commands, as (what, argv, owner).
+
+    RECHECK's come first, with owner None: their failure refuses the
+    release. Each other product's FAST_TESTS follow, owned by it: their
+    failure only warns (#2208), as a red Sync job never costs Stewardship
+    its evidence.
+    """
+    missing = [other for other in others if other not in FAST_TESTS]
+    if missing:
+        raise RuntimeError(
+            f"no fast tests are defined for {', '.join(missing)} (FAST_TESTS), so "
+            "its changes cannot be re-checked; run a full CI run on the tagged tree"
+        )
+    commands = []
+    for args in RECHECK:
+        if args[0] == "pytest":
+            args = (*args, f"--ds={PRODUCT_SETTINGS[product]}")
+        commands.append((" ".join(args), [python, "-m", *args], None))
+    for other in others:
+        args = ("pytest", *FAST_TESTS[other], f"--ds={PRODUCT_SETTINGS[other]}")
+        commands.append((" ".join(args), [python, "-m", *args], other))
+    return commands
+
+
+def require_pinned_ruff(checkout, commit, python, run):
+    """Refuse unless python's ruff is the version the checked tree pins.
+
+    CI's validate installs requirements/stewardship.txt, so another ruff
+    could judge the same tree differently. Checked only when the re-check
+    will run ruff; run is recheck's limited() wrapper.
+    """
+    path = Path(checkout) / "requirements" / "stewardship.txt"
+    try:
+        pinned = re.search(r"^ruff==([0-9][0-9.]*)", path.read_text(), re.MULTILINE)
+    except OSError:
+        pinned = None
+    pinned = pinned.group(1) if pinned else None
+    version = run("ruff --version", GIT_SECONDS, [python, "-m", "ruff", "--version"])
+    installed = re.match(r"ruff ([0-9][0-9.]*)", version.stdout or "")
+    installed = installed.group(1) if installed and not version.returncode else None
+    if pinned is None or installed != pinned:
+        raise RuntimeError(
+            f"{python} has ruff {installed or '(none)'}, but {commit} pins "
+            f"ruff=={pinned or '(no pin in requirements/stewardship.txt)'}; "
+            "reinstall requirements (pip install -r requirements.txt)"
+        )
+
+
+def fast_tests_warning(products):
+    """The release's warning when other products' fast tests failed, or ""."""
+    return "; ".join(
+        f"{other.capitalize()}'s fast tests failed on this tag; the wheel and "
+        f"sdist's parishkit.{other} may be broken"
+        for other in products
+    )
+
+
+def recheck(checkout, remote, evidence, commit, product, python):
+    """Re-check the tagged tree for other products' changed paths (#2208).
+
+    The evidence run passed on evidence's tree, which differs from commit's
+    only in docs-safe paths and other products' own (select). Those paths
+    cannot affect product's jobs, but nothing whole-tree ran on them, so
+    when any differ this runs RECHECK (ruff, the import-boundary test) and
+    each such product's FAST_TESTS in checkout, which must hold commit's
+    tree and nothing else (a dirty tree is refused: the checks would test
+    other content). Returns (what ran, the products whose fast tests
+    failed), both empty when no other product's paths differ. Raises
+    RuntimeError when a RECHECK check fails or any check cannot run; a
+    failure of another product's fast tests only warns, because a red Sync
+    job never costs Stewardship its evidence (#2208).
+
+    It diffs the two commits itself rather than trusting a caller's count:
+    the re-check stays correct on its own, at the cost of fetching the
+    evidence commit again, which select has just shown the remote serves.
+    """
+
+    def run(what, limit, command, **options):
+        """limited(), with a command that cannot start (a missing --python
+        or --checkout) refused by name rather than as a traceback."""
+        try:
+            return limited(what, limit, command, **options)
+        except OSError as error:
+            raise RuntimeError(f"cannot run {what}: {error}") from None
+
+    tree = run(
+        "git rev-parse of the checkout's tree",
+        GIT_SECONDS,
+        ["git", "-C", checkout, "rev-parse", "HEAD^{tree}", f"{commit}^{{tree}}"],
+    )
+    trees = tree.stdout.split()
+    if tree.returncode or len(trees) != 2 or trees[0] != trees[1]:
+        raise RuntimeError(f"the checkout {checkout} does not hold {commit}'s tree")
+    status = run(
+        "git status of the checkout",
+        GIT_SECONDS,
+        ["git", "-C", checkout, "status", "--porcelain"],
+    )
+    if status.returncode or status.stdout.strip():
+        raise RuntimeError(
+            f"the checkout {checkout} has uncommitted or untracked files; "
+            "re-check a clean worktree (git worktree add --detach)"
+        )
+    paths = differing_paths(checkout, remote, evidence, commit)
+    if paths is None:
+        raise RuntimeError(f"cannot compare {evidence} with {commit}")
+    # Only docs-safe and other products' own paths may differ (as select
+    # requires); anything else needs a full run at commit, not a re-check.
+    unchecked = [path for path in paths if not ignorable(product, path)]
+    if unchecked:
+        raise RuntimeError(
+            f"{evidence} is no {product} evidence for {commit}: "
+            f"{', '.join(unchecked[:5])} differ"
+        )
+    others = changed_products(product, paths)
+    if not others:
+        log(f"no other product's paths differ between {evidence} and {commit}")
+        return [], []
+    require_pinned_ruff(checkout, commit, python, run)
+    ran, failed = [], []
+    for what, command, owner in recheck_commands(product, others, python):
+        log(f"re-check of {commit} for {', '.join(others)}'s paths: {what}")
+        result = run(what, RECHECK_SECONDS, command, cwd=checkout, stream=True)
+        ran.append(what)
+        if result.returncode and owner is None:
+            raise RuntimeError(f"re-check failed on {commit}: {what}")
+        if result.returncode:
+            log(f"warning: {fast_tests_warning([owner])}")
+            failed.append(owner)
+    return ran, failed
+
+
 def main(argv=None):
-    """Print the deciding run (select), the docs tests, or the release order."""
+    """Run one subcommand; the module docstring describes each."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     pick = sub.add_parser("select")
@@ -751,6 +1002,13 @@ def main(argv=None):
     sub.add_parser("docs-tests")
     foreign = sub.add_parser("foreign-jobs")
     foreign.add_argument("--product", choices=PRODUCTS, default=DEFAULT_PRODUCT)
+    again = sub.add_parser("recheck")
+    again.add_argument("--evidence", required=True)
+    again.add_argument("--commit", required=True)
+    again.add_argument("--product", choices=PRODUCTS, default=DEFAULT_PRODUCT)
+    again.add_argument("--checkout", default=".")
+    again.add_argument("--remote", default="origin")
+    again.add_argument("--python", default=sys.executable)
     order = sub.add_parser("release-order")
     order.add_argument("--commit", required=True)
     order.add_argument("--checkout", default=".")
@@ -765,6 +1023,29 @@ def main(argv=None):
                 job for job, p in CI_JOBS.items() if p not in (None, args.product)
             )
         )
+        return 0
+    if args.command == "recheck":
+        # Prints, when anything ran, what ran and then the warning (empty
+        # when every check passed); past a limit, "timed out: " and the
+        # logged description, for release.sh's persistent record.
+        try:
+            ran, failed = recheck(
+                args.checkout,
+                args.remote,
+                args.evidence,
+                args.commit,
+                args.product,
+                args.python,
+            )
+        except TimedOut as error:
+            print(f"timed out: {error}")
+            return TIMEOUT_STATUS
+        except RuntimeError as error:
+            log(str(error))
+            return 1
+        if ran:
+            print("; ".join(ran))
+            print(fast_tests_warning(failed))
         return 0
     if args.command == "release-order":
         try:
@@ -822,4 +1103,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # A stopped release_evidence.py never leaves a command it started. Set
+    # here, not in main(), so tests calling main() keep pytest's handlers.
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
     sys.exit(main())

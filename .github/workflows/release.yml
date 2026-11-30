@@ -18,8 +18,11 @@ jobs:
   # Sync's own (#2208), then packages exactly the tagged commit.
   validate-build:
     runs-on: ubuntu-latest
-    # Covers waiting for a just-merged commit's CI run to finish.
-    timeout-minutes: 90
+    # Covers the evidence step (up to 105 minutes), the documentation checks
+    # (30), the re-check (65, #2208) and about 15 for checkout,
+    # installation and the build; each long step has its own limit, so the
+    # step limits fire before the job's.
+    timeout-minutes: 215
     permissions:
       actions: read
       contents: read
@@ -58,6 +61,10 @@ jobs:
 
       - name: Require a successful full CI run of the release tree
         id: evidence
+        # 80 polls a minute apart, each with its own bounded gh and git
+        # calls (about 85 to 100 minutes at worst), so a stuck wait ends as
+        # this named step rather than at the job's limit.
+        timeout-minutes: 105
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ steps.tag.outputs.commit }}
@@ -128,12 +135,46 @@ jobs:
       - name: Check the documentation the evidence run did not see
         id: docs
         if: ${{ steps.evidence.outputs.docs != '0' }}
+        # Markdown lint and the documentation tests take minutes.
+        timeout-minutes: 30
         run: |
           # release_evidence.py lists the tests, so release.sh runs the same.
           docs_tests="$(python tools/stewardship-ops/release_evidence.py docs-tests | tr '\n' ' ')"
           python -m pymarkdown --config .pymarkdown.json scan $(git ls-files '*.md')
           python -m pytest ${docs_tests} --ds=parishkit.stewardship.settings.test -p no:cacheprovider -q
           echo "checks=pymarkdown on every tracked Markdown file and pytest ${docs_tests}" >> "$GITHUB_OUTPUT"
+
+      # Another product's own paths (#2208) cannot affect this product's
+      # jobs, so the evidence run may predate them, but the whole-tree
+      # checks (ruff, the import-boundary test) and that product's own fast
+      # tests never ran on them. release_evidence.py recheck runs those on
+      # the tagged tree whenever such paths differ, and names what it ran.
+      - name: Re-check the tagged tree for another product's changes
+        id: recheck
+        if: ${{ steps.evidence.outputs.docs != '0' }}
+        # Above recheck's own limits (four checks at RECHECK_SECONDS, 40
+        # minutes, plus ten git calls at GIT_SECONDS and a retry pause,
+        # about 20; test_release_evidence.py computes it), so an inner
+        # limit names a hung call first and a slow re-check never ends the
+        # job unnamed.
+        timeout-minutes: 65
+        env:
+          EVIDENCE_COMMIT: ${{ steps.evidence.outputs.commit }}
+          RELEASE_COMMIT: ${{ steps.tag.outputs.commit }}
+        run: |
+          # An assignment keeps the subcommand's failure status, so a failed
+          # ruff or import-boundary check fails this step. It prints what ran
+          # and then a warning, empty unless another product's fast tests
+          # failed: that only warns (#2208), as a red Sync job never costs
+          # Stewardship its evidence.
+          out="$(python tools/stewardship-ops/release_evidence.py recheck \
+            --evidence "${EVIDENCE_COMMIT}" --commit "${RELEASE_COMMIT}")"
+          { IFS= read -r checks || true; IFS= read -r warning || true; } <<<"${out}"
+          echo "checks=${checks}" >> "$GITHUB_OUTPUT"
+          echo "warning=${warning}" >> "$GITHUB_OUTPUT"
+          if test -n "${warning}"; then
+            echo "::warning::${warning}"
+          fi
 
       - name: Build artifacts
         run: python -m build --no-isolation
@@ -146,6 +187,8 @@ jobs:
           EVIDENCE_ATTEMPT: ${{ steps.evidence.outputs.attempt }}
           EVIDENCE_OWN: ${{ steps.evidence.outputs.own }}
           DOCS_CHECKS: ${{ steps.docs.outputs.checks }}
+          RECHECKS: ${{ steps.recheck.outputs.checks }}
+          RECHECK_WARNING: ${{ steps.recheck.outputs.warning }}
         run: |
           if test -f RELEASE_NOTES.md; then
             cp RELEASE_NOTES.md release-notes.md
@@ -167,6 +210,12 @@ jobs:
           fi
           if test -n "${DOCS_CHECKS}"; then
             printf 'Documentation checks on the tagged tree: %s.\n' "${DOCS_CHECKS}" >> release-notes.md
+          fi
+          if test -n "${RECHECKS}"; then
+            printf 'Checks on the tagged tree for paths owned by another product: %s.\n' "${RECHECKS}" >> release-notes.md
+          fi
+          if test -n "${RECHECK_WARNING:-}"; then
+            printf 'Warning: %s.\n' "${RECHECK_WARNING}" >> release-notes.md
           fi
           # The image leaves Sync out; the Python distributions do not (#2208).
           printf '\nThe wheel and sdist attached to this release carry every ParishKit product, including the parishkit.sync package; the Stewardship container image ships only Stewardship and shared code.\n' >> release-notes.md
