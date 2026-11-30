@@ -14,6 +14,13 @@ ENTRA = "entra"
 KINDS = (GOOGLE, ENTRA)
 # What the pages call each provider ("Sign in with Google").
 NAMES = {GOOGLE: "Google", ENTRA: "Microsoft"}
+# Where each provider's authorization endpoint lives: the one origin, beyond
+# Sync's own, that the sign-in page's form may submit to (``csp``). Entra's
+# is the same for every tenant; the tenant is in the path.
+AUTHORIZATION_ORIGINS = {
+    GOOGLE: "https://accounts.google.com",
+    ENTRA: "https://login.microsoftonline.com",
+}
 
 
 @dataclass(frozen=True)

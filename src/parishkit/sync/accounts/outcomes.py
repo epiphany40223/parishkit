@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from django.shortcuts import render
 
-from .providers import NAMES
+from .providers import AUTHORIZATION_ORIGINS, NAMES
 
 SESSION_KEY = "sync_sign_in_notice"
 SIGNED_OUT = "signed_out"
@@ -143,4 +143,10 @@ def page(request, reason: str | None = None, *, next_url: str, provider):
             button=found.button or context["button"],
         )
         status = found.status
-    return render(request, "sync/sign_in.html", context, status=status)
+    response = render(request, "sync/sign_in.html", context, status=status)
+    if provider:
+        # The button's POST redirects to the provider, and Chromium checks
+        # form-action on the whole chain (UI-S-001; ``parishkit.sync.csp``):
+        # this page, and only this page, allows that one origin too.
+        response.csp_form_action = (AUTHORIZATION_ORIGINS[provider.kind],)
+    return response

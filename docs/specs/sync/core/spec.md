@@ -36,7 +36,10 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
   session ended, did not finish, signing in) and their wording are the
   [Sync UI spec's Sign-in](../ui/spec.md#sign-in). Each outcome re-renders
   the one page with one notice and a page title that names it; a refusal
-  shows nothing about the account back.
+  shows nothing about the account back. Only this page's Content-Security-
+  Policy lets a form submit beyond Sync itself, to the configured provider's
+  authorization origin alone, because the sign-in button's POST redirects
+  there ([UI-S-001](../../ui-conventions/spec.md#security-relevant-ui)).
 - Sign-in returns to the page the administrator was going to, if it is a
   page on this site (never another site). Every sign-in asks the provider
   to show its account chooser, so after a refusal "Sign in with a different
