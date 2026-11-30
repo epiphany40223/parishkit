@@ -1,0 +1,189 @@
+{% load static %}{% comment %}
+The Logs and Audit viewer region (logbook.pages; prototype logs.html). Every
+control here is a GET form the in-place helper sends with this region's id
+(UI-R-010): Apply filters, Clear filters, Previous, Next and Rows per page.
+Each form carries the filters the results use (``pairs``), so the pager
+never applies an edit made in the filter form without Apply. The hidden
+data-logs-state element holds the address logs.js writes back
+(history.replaceState) and the numbers Newer records updates.
+{% endcomment %}<div hidden data-logs-state data-query="{{ address }}" data-start="{{ page.start }}" data-end="{{ page.end }}" data-count="{{ page.count }}"></div>
+<form class="panel logs-filters" id="lf-form" method="get" action="{{ page_url }}" novalidate autocomplete="off" data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…" data-inplace-hold-fields aria-labelledby="lf-h">
+  <div class="panel-header"><h2 id="lf-h"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-filter"/></svg> Filters</h2></div>
+  <div class="panel-body">
+    <div class="logs-filter-grid">
+      <div class="field">
+        <label class="label" for="lf-range">Time range</label>
+        <select class="select" id="lf-range" name="range" data-range data-default="{{ defaults.range }}" aria-describedby="lf-range-error"{% if errors.range %} aria-invalid="true"{% endif %}>
+          {% for value, text in ranges %}<option value="{{ value }}"{% if value == form.range %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+        {% include "sync/logs_field_error.html" with id="lf-range" message=errors.range %}
+      </div>
+      {% comment %}From and To stay in place, unavailable with their reason, unless
+      the range is custom (UI-R-014, UI-R-011: hiding them would move the
+      fields after them). The person types local time; logs.js writes it,
+      with the browser's offset for that date, into the hidden field that is
+      sent, and shows a sent value in local time (UI-R-018). A hidden field
+      is disabled, so not sent, unless the range is custom.{% endcomment %}
+      <div class="field">
+        <label class="label" for="lf-from">From</label>
+        <input class="input" id="lf-from" type="datetime-local" data-local-for="lf-from-value" aria-describedby="lf-from-help lf-from-error"{% if errors.from %} aria-invalid="true"{% endif %}>
+        <input type="hidden" id="lf-from-value" name="from" value="{{ form.from }}">
+        <p class="help" id="lf-from-help">For a custom range.</p>
+        {% include "sync/logs_field_error.html" with id="lf-from" message=errors.from %}
+      </div>
+      <div class="field">
+        <label class="label" for="lf-to">To</label>
+        <input class="input" id="lf-to" type="datetime-local" data-local-for="lf-to-value" aria-describedby="lf-to-help lf-to-error"{% if errors.to %} aria-invalid="true"{% endif %}>
+        <input type="hidden" id="lf-to-value" name="to" value="{{ form.to }}">
+        <p class="help" id="lf-to-help">For a custom range.</p>
+        {% include "sync/logs_field_error.html" with id="lf-to" message=errors.to %}
+      </div>
+      {% if kind == "logs" %}
+      <div class="field">
+        <label class="label" for="lf-level">Level</label>
+        <select class="select" id="lf-level" name="level" data-default="{{ defaults.level }}" aria-describedby="lf-level-error"{% if errors.level %} aria-invalid="true"{% endif %}>
+          {% for value, text in levels %}<option value="{{ value }}"{% if value == form.level %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+        {% include "sync/logs_field_error.html" with id="lf-level" message=errors.level %}
+      </div>
+      {% else %}
+      <div class="field">
+        <label class="label" for="lf-actor">Actor</label>
+        <select class="select" id="lf-actor" name="actor" data-default="">
+          {% for value, text in actors %}<option value="{{ value }}"{% if value == form.actor %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="field">
+        <label class="label" for="lf-module">Module</label>
+        <select class="select" id="lf-module" name="module" data-default="">
+          {% for value, text in modules %}<option value="{{ value }}"{% if value == form.module %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+      </div>
+      {% if kind == "logs" %}
+      <div class="field">
+        <label class="label" for="lf-job">Job</label>
+        <select class="select" id="lf-job" name="job" data-default="">
+          <option value=""{% if not form.job %} selected{% endif %}>All jobs</option>
+          {% for title, jobs in jobs %}<optgroup label="{{ title }}">{% for value, text in jobs %}<option value="{{ value }}"{% if value == form.job %} selected{% endif %}>{{ text }}</option>{% endfor %}</optgroup>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label class="label" for="lf-run">Run</label>
+        <input class="input" id="lf-run" name="run" type="text" inputmode="numeric" placeholder="Any run" value="{{ form.run }}" data-run data-default="" aria-describedby="lf-run-error"{% if errors.run %} aria-invalid="true"{% endif %}>
+        {% include "sync/logs_field_error.html" with id="lf-run" message=errors.run %}
+      </div>
+      {% comment %}Step needs a run (prototype): unavailable, with its reason, until
+      one is entered. Steps are typed until #2214 lists a run's steps.{% endcomment %}
+      <div class="field">
+        <label class="label" for="lf-step">Step</label>
+        <input class="input" id="lf-step" name="step" type="text" placeholder="Any step" value="{{ form.step }}" data-step data-default="" aria-describedby="lf-step-help lf-step-error">
+        <p class="help" id="lf-step-help">Enter a run first.</p>
+        {% include "sync/logs_field_error.html" with id="lf-step" message=errors.step %}
+      </div>
+      {% endif %}
+    </div>
+    <div class="field field-wide logs-search-field">
+      <label class="label" for="lf-q">Search</label>
+      <p class="help" id="lf-q-help">Finds records containing every word. Use "quotes" for a phrase, and end a word with * to match its start. OR, AND, NOT and minus signs have no special meaning.</p>
+      <div class="search"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-search"/></svg><input class="input" id="lf-q" name="q" type="search" placeholder="{% if kind == "logs" %}Group, member or message{% else %}Action, item or address{% endif %}" value="{{ form.q }}" data-default="" aria-describedby="lf-q-help lf-q-error"{% if errors.q %} aria-invalid="true"{% endif %}></div>
+      {% include "sync/logs_field_error.html" with id="lf-q" message=errors.q %}
+    </div>
+    {% if size != 50 %}<input type="hidden" name="size" value="{{ size }}">{% endif %}
+    <input type="hidden" name="shown" value="{{ address }}">
+  </div>
+  <div class="panel-footer logs-filter-actions">
+    <div class="actions">
+      <button class="btn btn-primary" id="lf-apply" type="submit" data-inplace-status="lf-status">Apply filters</button>
+      <button class="btn" id="lf-clear" type="submit" form="lf-clear-form" data-inplace-status="lf-status" aria-describedby="lf-clear-reason"{% if at_defaults %} data-at-defaults aria-disabled="true"{% endif %}>Clear filters</button>
+    </div>
+    {% comment %}One reserved line: the announced result, then Clear's reason
+    (not announced; it is Clear's description), as in the prototype.
+    Clear is unavailable while what is shown is the defaults
+    (data-at-defaults) and every field still holds its default
+    (data-default); logs.js re-checks as the fields are edited (UI-R-013).{% endcomment %}
+    <p class="status-line"><span id="lf-status" role="status"></span><span id="lf-clear-reason">{% if at_defaults %}Filters are at their defaults.{% endif %}</span></p>
+    {% comment %}A refused Apply's summary (UI-R-015) sits under Apply and Clear,
+    not above the filters: it comes and goes with the answer, so above
+    them it would move every filter and both buttons (UI-R-011). Here it
+    moves only the results below it.{% endcomment %}
+    {% if summary %}
+    <div class="notice notice-danger error-summary" tabindex="-1">
+      <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+      <div class="notice-body">
+        <p class="notice-title">The filters weren't applied</p>
+        <ul class="logs-summary-list">{% for entry in summary %}<li><a href="#{{ entry.id }}" data-error-for="{{ entry.id }}">{{ entry.text }}</a></li>{% endfor %}</ul>
+        <p>{{ results_note }}</p>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</form>
+{% comment %}Clear filters: the page's defaults, every filter and the rows per
+page included.{% endcomment %}
+<form id="lf-clear-form" method="get" action="{{ page_url }}" hidden data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…"></form>
+{% comment %}The first page of the results' filters, which Newer records offers
+when more are newer than one answer holds (logs.js).{% endcomment %}
+<form id="lf-first-form" method="get" action="{{ page_url }}" hidden data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…">{% for name, value in pairs %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}</form>
+
+<section class="section logs-results" aria-labelledby="lr-h">
+  <div class="section-header">
+    <h2 id="lr-h">Results</h2>
+    {% if kind == "logs" %}
+    {% comment %}Newer records: only on the first page, newest first; elsewhere
+    unavailable with its reason (UI-R-013). Live refresh waits for #2460.{% endcomment %}
+    <button class="btn btn-sm" id="logs-newer" type="button" data-newer-url="{{ newer_url }}" data-newest="{{ newest }}" data-reason-busy="Loading newer records…" aria-describedby="logs-newer-status"{% if not first_page %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-history"/></svg>Show newer records</button>
+    {% endif %}
+  </div>
+  {% comment %}Newer records' line, then a slot beside it, outside the live
+  line, where logs.js offers Show the first page: the line's words change
+  while that page loads, and must not take the button with them.{% endcomment %}
+  {% if kind == "logs" %}<div class="logs-newer-line"><p class="status-line" id="logs-newer-status" role="status">{% if not first_page %}Go to the first page to see newer records.{% endif %}</p></div>{% endif %}
+  <div class="table-wrap" tabindex="0" role="region" aria-label="{% if kind == "logs" %}Log records{% else %}Audit records{% endif %}">
+    <table class="table logs-table">
+      <thead>
+        <tr>
+          <th scope="col" class="logs-toggle-col"><span class="visually-hidden">Fields</span></th>
+          <th scope="col" aria-sort="descending">Time</th>
+          {% if kind == "logs" %}<th scope="col">Level</th><th scope="col">Module</th><th scope="col">Job</th><th scope="col">Message</th>{% else %}<th scope="col">Actor</th><th scope="col">What happened</th><th scope="col">Outcome</th><th scope="col">Module</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}{% include "sync/logs_row.html" %}{% empty %}
+        {% comment %}Empty tables say why (UI-R-031).{% endcomment %}
+        <tr><td class="empty" colspan="6">{% if empty %}{% if kind == "logs" %}<strong>No logs yet</strong>Sync writes logs as it works, and when it runs a job.{% else %}<strong>No audit records yet</strong>Sync records here who signs in and what they change.{% endif %}{% else %}<strong>No records match these filters</strong>{% if at_defaults %}Choose a longer time range{% if kind == "logs" %} or a lower level{% endif %}.{% else %}Change the filters, or <button class="btn btn-sm logs-empty-clear" id="lf-empty-clear" type="submit" form="lf-clear-form" data-inplace-status="lf-status">Clear filters</button>{% endif %}{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="table-footer">
+    <span data-count-line>{{ showing }}</span>
+    <div class="actions">
+      <form class="logs-rows" id="logs-size-form" method="get" action="{{ page_url }}" data-inplace data-inplace-region="logs-viewer" data-inplace-status="logs-page-status" data-inplace-working="Loading records…">
+        {% for name, value in size_pairs %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <label for="logs-size">Rows per page</label>
+        <select class="select input-sm" id="logs-size" name="size">{% for choice in sizes %}<option value="{{ choice }}"{% if choice == size %} selected{% endif %}>{{ choice }}</option>{% endfor %}</select>
+      </form>
+      {% comment %}Previous and Next: keyset cursors (after the first row, before the
+      last), never an offset (logging spec, Pages and the tail).{% endcomment %}
+      <form method="get" action="{{ page_url }}" data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…">
+        {% for name, value in pairs %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        {% if page.has_previous %}<input type="hidden" name="after" value="{{ page.previous_after }}">{% endif %}
+        <button class="btn btn-sm" id="logs-prev" type="submit" data-inplace-status="logs-page-status"{% if not page.has_previous %} aria-disabled="true" aria-describedby="logs-prev-reason"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-chevron-left"/></svg>Previous</button>
+      </form>
+      <form method="get" action="{{ page_url }}" data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…">
+        {% for name, value in pairs %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        {% if page.has_next %}<input type="hidden" name="before" value="{{ page.next_before }}">{% endif %}
+        <button class="btn btn-sm" id="logs-next" type="submit" data-inplace-status="logs-page-status"{% if not page.has_next %} aria-disabled="true" aria-describedby="logs-next-reason"{% endif %}>Next<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-chevron-right"/></svg></button>
+      </form>
+      <span class="visually-hidden" id="logs-prev-reason">This is the first page.</span>
+      <span class="visually-hidden" id="logs-next-reason">This is the last page.</span>
+    </div>
+  </div>
+  <p class="status-line" id="logs-page-status" role="status"></p>
+  <div class="logs-export">
+    <span class="logs-export-label" data-export-count>{{ export_words }}</span>
+    {% for fmt, label, url in exports %}<button class="btn btn-sm" id="logs-export-{{ fmt }}" type="button" data-export-url="{{ url }}" data-reason-busy="Preparing export…" aria-describedby="logs-export-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-download"/></svg>{{ label }}</button>{% endfor %}
+  </div>
+  <p class="status-line" id="logs-export-status" role="status"></p>
+</section>

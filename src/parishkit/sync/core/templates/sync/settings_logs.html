@@ -1,0 +1,21 @@
+{% load static %}{% comment %}
+The Logs section's region (logging spec, Retention): how long logs and
+audit records are kept, and the size cap, typed in megabytes. The model's
+validators are the one rule (core.changes.set_retention, UI-R-015); each
+field says what happens when its limit is reached (UI-R-005).
+{% endcomment %}{% with form=forms.logs %}
+<form method="post" action="{% url 'sync:settings-logs' %}" novalidate data-inplace data-inplace-region="logs-region" data-settings-form{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ form.version }}">
+  {% include "sync/settings_notices.html" with what="the log limits" reload=True %}
+  {% for field in retention_fields %}
+  <div class="field">
+    <label class="label" for="{{ field.id }}">{{ field.label }}</label>
+    <p class="help" id="{{ field.id }}-help">{{ field.help }}</p>
+    <input class="input settings-number" id="{{ field.id }}" name="{{ field.name }}" type="text" inputmode="numeric" value="{{ field.value }}" aria-describedby="{{ field.id }}-help {{ field.id }}-error"{% if field.error %} aria-invalid="true"{% endif %}>
+    <p class="field-error" id="{{ field.id }}-error">{% if field.error %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ field.error }}{% endif %}</p>
+  </div>
+  {% endfor %}
+  {% include "sync/settings_save.html" with id="logs" label="Save log limits" %}
+</form>
+{% endwith %}

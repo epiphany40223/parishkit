@@ -3,6 +3,7 @@
 from django.urls import include, path
 
 from parishkit.sync.accounts import views as accounts
+from parishkit.sync.logbook import pages as logbook_pages
 from parishkit.sync.logbook import views as logbook
 from parishkit.sync.setup import views as setup
 
@@ -30,9 +31,13 @@ urlpatterns = [
     *(
         path(f"{name}/", views.placeholder(name, title), name=name)
         for name, title in views.PAGES
-        if name not in {"dashboard", "credentials", "settings", "modules"}
+        if name
+        not in {"dashboard", "credentials", "settings", "modules", "logs", "audit"}
     ),
-    # The Logs and Audit pages' exports and the log tail (logbook.views).
+    # The Logs and Audit pages (logbook.pages), their exports and the log
+    # tail (logbook.views).
+    path("logs/", logbook_pages.logs_page, name="logs"),
+    path("audit/", logbook_pages.audit_page, name="audit"),
     *(
         path(
             f"{kind}/export.{fmt}",
@@ -75,6 +80,7 @@ urlpatterns = [
     path("settings/", settings_page.settings_page, name="settings"),
     path("settings/provider/", settings_page.provider, name="settings-provider"),
     path("settings/timezone/", settings_page.timezone, name="settings-timezone"),
+    path("settings/logs/", settings_page.logs, name="settings-logs"),
     path(
         "settings/administrators/add/",
         settings_page.add_administrator,

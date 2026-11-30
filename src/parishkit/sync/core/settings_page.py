@@ -1,4 +1,4 @@
-"""The Settings page: sign-in provider, administrators and time zone.
+"""The Settings page: sign-in provider, administrators, time zone and logs.
 
 Each section is a region of the page (Sync UI spec, "The in-place helper")
 that saves in place (UI-R-010): its form posts with ``data-inplace``, and
@@ -23,8 +23,8 @@ The wizard and this page share the change functions (``accounts.changes``
 and ``core.changes``), so validation and audit cannot drift apart; changes
 are audited with the signed-in administrator as the actor. The issues that
 own the other core settings (parish name and logo, the ParishSoft
-connection, notifications and mail, updates, log retention, concurrent
-runs) add their sections; until then the page says they are not available
+connection, notifications and mail, updates, concurrent runs) add their
+sections; until then the page says they are not available
 in this version (UI-R-022).
 """
 
@@ -52,6 +52,7 @@ REGIONS = {
     "provider-region": "sync/settings_provider.html",
     "admins-region": "sync/settings_admins.html",
     "timezone-region": "sync/settings_timezone.html",
+    "logs-region": "sync/settings_logs.html",
 }
 # The element each field's error summary entry links to (UI-R-015).
 FIELD_IDS = {
@@ -61,6 +62,9 @@ FIELD_IDS = {
     "tenant_id": "s-tenant",
     "address": "s-admin-address",
     "timezone": "s-tz",
+    "log_max_age_days": "s-log-age",
+    "log_size_cap_mb": "s-log-cap",
+    "audit_max_age_days": "s-audit-age",
 }
 REFUSED = "Not saved: fix the problem above, then save again."
 # A refusal about no one field (the last administrator, a gone address).
@@ -85,6 +89,11 @@ def timezone_version() -> str:
     return inplace.fingerprint(core_changes.saved_timezone())
 
 
+def logs_version() -> str:
+    """The Logs section's version: log retention's limits as saved."""
+    return inplace.fingerprint(core_changes.saved_retention())
+
+
 class Section(NamedTuple):
     """One section: how to compute its version, and the fields a refusal
     shows as submitted (never the secret, UI-R-017)."""
@@ -97,6 +106,7 @@ SECTIONS = {
     "provider": Section(provider_version, ("kind", "client_id", "tenant_id")),
     "admins": Section(admins_version, ("address",)),
     "timezone": Section(timezone_version, ("timezone",)),
+    "logs": Section(logs_version, tuple(core_changes.RETENTION)),
 }
 
 
@@ -188,7 +198,48 @@ def context(request, acted: str | None = None, **outcome) -> dict:
         ),
         "zone_groups": core_changes.zone_groups(),
         "timezone": zone,
+        "retention_fields": retention_fields(forms["logs"]),
     }
+
+
+# The Logs section's fields: (posted name, label, help). Each help line says
+# what happens when the limit is reached (logging spec, Retention).
+RETENTION_FIELDS = (
+    (
+        "log_max_age_days",
+        "Keep logs for (days)",
+        "Logs older than this are deleted. The default is 90 days.",
+    ),
+    (
+        "log_size_cap_mb",
+        "Size limit (MB)",
+        "When everything Sync stores reaches this size, its oldest logs are "
+        "deleted to make room. At least 100 MB; the default is 1,024 MB (1 GB).",
+    ),
+    (
+        "audit_max_age_days",
+        "Keep audit records for (days)",
+        "Audit records older than this are deleted; nothing else removes them. "
+        "The default is 730 days (two years).",
+    ),
+)
+
+
+def retention_fields(form: dict) -> list[dict]:
+    """The Logs section's fields with their values (as typed after a
+    refusal, else as saved) and errors."""
+    values = form["posted"] or core_changes.saved_retention()
+    return [
+        {
+            "name": name,
+            "id": FIELD_IDS[name],
+            "label": label,
+            "help": help_text,
+            "value": values.get(name, ""),
+            "error": form["errors"].get(name, ""),
+        }
+        for name, label, help_text in RETENTION_FIELDS
+    ]
 
 
 def section(view):
@@ -366,4 +417,17 @@ def timezone(request):
         "timezone",
         lambda who: core_changes.set_timezone(zone, actor=who),
         lambda: f"Saved. Schedules run in {core_changes.zone_label(zone)} time.",
+    )
+
+
+@section
+def logs(request):
+    """Change log retention's limits (logging spec, Retention)."""
+    return act(
+        request,
+        "logs",
+        lambda who: core_changes.set_retention(request.POST, actor=who),
+        lambda: (
+            "Saved. Retention uses these limits from its next pass, within the hour."
+        ),
     )

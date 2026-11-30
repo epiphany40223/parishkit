@@ -210,8 +210,8 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
       - the audit record holds no content;
       - exports carry no secret in any encoding.
   - [x] **3.4** Docs: the logging spec's Search and export (syntax, tail, exports), and the UI spec's back-end list items for #2215 marked as specified.
-- [ ] **4** The Logs and Audit pages (`pr/sync-logging-pages`, Closes #2215)
-  - [ ] **4.1** The Logs page, per the [prototype](../ui/prototypes/logs.html):
+- [x] **4** The Logs and Audit pages (`pr/sync-logging-pages`, Closes #2215)
+  - [x] **4.1** The Logs page, per the [prototype](../ui/prototypes/logs.html):
     - the retention line;
     - the filters (presets, a custom range in the browser's zone, as UI-R-018 requires), held in the page address;
     - Apply filters and Clear filters;
@@ -219,7 +219,7 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
     - the pager, with rows per page;
     - Export CSV and Export JSON Lines, with their preparing, ready and failed states;
     - a "Newer records" control that reads the tail in place (live refresh waits for [#2460](https://github.com/epiphany40223/parishkit/issues/2460)).
-  - [ ] **4.2** The Audit page, using the same viewer: actor, what happened and module, its own filters and export.
-  - [ ] **4.3** Settings: a Logs section with the three retention limits, validated in place (UI-R-010), and audited.
-  - [ ] **4.4** Browser tests: axe at 320 and 1440 px in both schemes; filters surviving a reload; the expand control; the pager; export downloads; a search syntax message. Plus the DejaVu Linux run.
-  - [ ] **4.5** Docs: the UI spec's Logs and Audit section (any changes the build settles), and the spec cross-links.
+  - [x] **4.2** The Audit page, using the same viewer: actor, what happened and module, its own filters and export.
+  - [x] **4.3** Settings: a Logs section with the three retention limits, validated in place (UI-R-010), and audited.
+  - [x] **4.4** Browser tests: axe at 320 and 1440 px in both schemes; filters surviving a reload; the expand control; the pager; export downloads; a search syntax message. Plus the DejaVu Linux run.
+  - [x] **4.5** Docs: the UI spec's Logs and Audit section (any changes the build settles), and the spec cross-links.

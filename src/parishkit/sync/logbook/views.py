@@ -4,8 +4,13 @@
   ``/audit/export.jsonl`` stream the records the filters in the query
   string match (``query.Filters``), newest first.
 * ``/logs/tail.json?after=ID&<filters>`` answers the records after ``ID``,
-  oldest first, at most ``query.TAIL_LIMIT``, for the Logs page's "Newer
-  records".
+  oldest first, at most ``query.TAIL_LIMIT``. The Logs page's "Newer
+  records" reads the same records (``tail_rows``) through the page itself,
+  rendered as table rows (``logbook.pages``).
+* An export asked for with ``check=1`` is a preflight for the Logs and
+  Audit pages: it checks the filters and answers JSON with the filename and
+  the number of records, or the 400 refusal, and writes no audit record;
+  the page then downloads the same address without ``check``.
 
 All are GETs behind Sync's sign-in (``inplace.LoginRequiredMiddleware``:
 a script request without a session gets 401 ``signed_out``, a browser is
@@ -78,15 +83,24 @@ def export(request, kind: str, fmt: str):
 
     The rows are read in chunks of ``query.CHUNK``, one short read each,
     while the response is sent (see ``query.export``). The filename has
-    the parish's date, such as ``sync-logs-2026-11-30.csv``.
+    the parish's date, such as ``sync-logs-2026-11-30.csv``. With
+    ``check=1`` it is the pages' preflight: the filename and the count as
+    JSON (or the refusal as JSON), nothing streamed and nothing audited.
     """
+    checking = request.GET.get("check") == "1"
     filters = query.Filters.from_query(request.GET, kind=kind)
     if filters.errors:
-        return refuse(request, filters.errors)
+        return refuse(request, filters.errors, script=checking)
     try:
         count, chunks = query.export(filters)
     except query.SearchFailed as error:
-        return refuse(request, {"q": str(error)})
+        return refuse(request, {"q": str(error)}, script=checking)
+    day = timezone.localdate(timezone=ZoneInfo(CoreSettings.load().zone))
+    name = exports.filename(kind, fmt, day)
+    if checking:
+        # The preflight: nothing is read beyond the count (``chunks`` is a
+        # generator that has not started), and nothing is audited.
+        return JsonResponse({"filename": name, "records": count})
     mine = me(request)
     audit.record(
         f"{kind}.exported",
@@ -96,22 +110,18 @@ def export(request, kind: str, fmt: str):
     response = StreamingHttpResponse(
         exports.lines(kind, fmt, chunks), content_type=exports.FORMATS[fmt]
     )
-    day = timezone.localdate(timezone=ZoneInfo(CoreSettings.load().zone))
-    response["Content-Disposition"] = (
-        f'attachment; filename="{exports.filename(kind, fmt, day)}"'
-    )
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
     return response
 
 
-@never_cache
-@require_safe
-def tail(request):
-    """The log records after ``after`` that the filters match, as JSON.
+def tail_rows(request):
+    """The log records after ``after`` that the filters in ``request.GET``
+    match, oldest first: ``(rows, last, more)``, or the 400 JSON refusal.
 
-    ``{"records": [...], "last": ID, "more": bool}``: ``records`` oldest
-    first (``query.as_dict``), ``last`` the ``id`` to ask after next time
-    (``after`` itself when nothing is new), and ``more`` whether more than
-    ``query.TAIL_LIMIT`` were waiting.
+    ``rows`` holds at most ``query.TAIL_LIMIT``; ``last`` is the ``id`` to
+    ask after next time (``after`` itself when nothing is new); ``more``
+    says more than ``query.TAIL_LIMIT`` were waiting. Shared by the tail
+    and the Logs page's "Newer records" (``logbook.pages``).
     """
     filters = query.Filters.from_query(request.GET, kind=query.LOGS)
     after = request.GET.get("after", "")
@@ -126,10 +136,27 @@ def tail(request):
     except query.SearchFailed as error:
         return refuse(request, {"q": str(error)}, script=True)
     shown = rows[: query.TAIL_LIMIT]
+    return shown, shown[-1].id if shown else after_id, len(rows) > query.TAIL_LIMIT
+
+
+@never_cache
+@require_safe
+def tail(request):
+    """The log records after ``after`` that the filters match, as JSON.
+
+    ``{"records": [...], "last": ID, "more": bool}``: ``records`` oldest
+    first (``query.as_dict``), ``last`` the ``id`` to ask after next time
+    (``after`` itself when nothing is new), and ``more`` whether more than
+    ``query.TAIL_LIMIT`` were waiting.
+    """
+    found = tail_rows(request)
+    if not isinstance(found, tuple):
+        return found
+    rows, last, more = found
     return JsonResponse(
         {
-            "records": [query.as_dict(query.LOGS, row) for row in shown],
-            "last": shown[-1].id if shown else after_id,
-            "more": len(rows) > query.TAIL_LIMIT,
+            "records": [query.as_dict(query.LOGS, row) for row in rows],
+            "last": last,
+            "more": more,
         }
     )
