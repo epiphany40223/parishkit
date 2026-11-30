@@ -68,7 +68,7 @@ the later issue replaces the implementation without touching callers.
 | Seam | Interface | Now | Owner |
 |---|---|---|---|
 | Audit | `parishkit.sync.audit.record(action, *, actor, target, outcome, details)` | Append-only `AuditRecord` table | [#2215](https://github.com/epiphany40223/parishkit/issues/2215) |
-| Notify | `parishkit.sync.notify.send(level, subject, body)` | Logs at WARNING | [#2218](https://github.com/epiphany40223/parishkit/issues/2218) |
+| Notify | `parishkit.sync.notify.send(level, subject, body)` | Logs at WARNING | [#2468](https://github.com/epiphany40223/parishkit/issues/2468) |
 | Scheduler | `parishkit.sync.scheduler.start()`, called once from gunicorn's `post_worker_init` | No-op | [#2214](https://github.com/epiphany40223/parishkit/issues/2214) |
 | Maintenance | `parishkit.sync.maintenance.active()` | Flag-file check | [#2226](https://github.com/epiphany40223/parishkit/issues/2226) (updater writes/removes the file) |
 | Identity client secret | `parishkit.sync.secrets.put(name, value)` / `get(name)` | `PlaintextSecretStub` table in its own migration; only `parishkit.sync.secrets` may import it (a test enforces this); values never logged, rendered or audited | [#2213](https://github.com/epiphany40223/parishkit/issues/2213) must replace it and drop the table; never ships |

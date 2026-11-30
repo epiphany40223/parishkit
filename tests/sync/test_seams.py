@@ -29,8 +29,8 @@ def test_audit_records_are_append_only():
         record.delete()
 
 
-def test_notify_logs_until_2218(caplog):
-    """Notifications are log records until #2218."""
+def test_notify_logs_until_2468(caplog):
+    """Notifications are log records until #2468 configures a provider."""
     with caplog.at_level(logging.WARNING, logger=notify.__name__):
         notify.send(logging.WARNING, "Subject", "Body")
     assert "Subject: Body" in caplog.text
