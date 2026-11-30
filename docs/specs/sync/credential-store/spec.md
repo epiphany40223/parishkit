@@ -78,13 +78,55 @@ Overview: [Sync spec](../spec.md).
 - The administrator binds each slot to a stored credential. One credential
   can serve several slots (for example one Google service account).
 - Config never contains secrets.
+- The API, in `parishkit.sync.secrets.slots` (agreed with
+  [#2216](https://github.com/epiphany40223/parishkit/issues/2216)):
+  - Manifests declare `credentials = {"name": Slot(kinds, label,
+    required)}`; a slot names the kinds that can fill it.
+  - `status(module, slot)` gives a module page the slot's state, the bound
+    credential's label, its expiry and whether a provider check has passed,
+    never a value. The state is one of:
+    - `not_set`: nothing is bound, or the bound credential is of a kind
+      the slot no longer accepts (after a module update); no credential is
+      named;
+    - `valid`;
+    - `expiring`: it stops working within 7 days unless an administrator
+      acts (for OAuth, the refresh token's expiry when the provider has
+      one, never the access token's, which the core refreshes);
+    - `refresh_failed`: a refresh failed, or that expiry has passed;
+    - `unreadable`: stored, but its master key is lost or replaced, so the
+      fix is to restore the key or replace the credential;
+    - `not_authorized`: an OAuth client the provider has not authorized
+      yet.
+  - `binding_url(module, slot)` is the Credentials page address the module
+    page links to.
+  - `choices`, `bind` and `unbind` serve the Credentials page; binding and
+    unbinding are audited with names only.
+  - `value_for(module, slot)` is for that module's jobs. It refuses with one
+    error naming the module and slot when the module is disabled, the slot
+    is not bound (or bound to a kind it no longer accepts), or the
+    credential cannot be read or is not authorized yet.
+  - An unknown module or slot is a `LookupError`.
 
 ## Kinds
 
-- API keys (ParishSoft).
-- Google service-account JSON plus a delegated subject.
+- API keys (ParishSoft): one token.
+- Google service-account JSON plus a delegated subject (the address it acts
+  as). Pages show the service account's address and the subject, never the
+  private key.
 - OAuth client and tokens (Constant Contact; the identity provider's client).
-- Slack token.
+  The client ID and secret are entered; the tokens and their expiry arrive
+  when the provider authorizes Sync.
+- Slack token (`xoxb-` or `xoxp-`).
+
+Each kind lists the fields the Credentials page asks for and checks their
+shape before anything is stored; a refusal names the field and never
+repeats the value. Replacing an OAuth client's secret keeps its
+authorization; a different client ID must be authorized again. A provider
+check that fails on its own (a network error, a bug) is a refusal asking
+to try again; its error is logged by type only, since it may hold the
+value. Each credential has an internal name, which never
+changes and is bound into its ciphertext, and a label the administrator
+can edit.
 
 ## Refresh
 
