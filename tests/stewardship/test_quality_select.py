@@ -239,6 +239,17 @@ def test_find_map_skips_other_runs_and_limits_attempts(tmp_path):
     assert qs.find_map(ROOT, tmp_path / "again", 14, tools) == (MAP, f"{4:040d}", "4")
 
 
+def test_find_map_reads_stewardships_full_runs_only(tmp_path):
+    """A Stewardship-only full run carries a map; a Sync-only one does not (#2208)."""
+    runs = [run(1, title="CI (sync: all)"), run(2, title="CI (stewardship: all)")]
+    tools = Tools(runs, maps={"1": MAP, "2": MAP})
+    assert qs.find_map(ROOT, tmp_path, 14, tools)[2] == "2"
+    downloads = [
+        call[3] for call in tools.calls if call[:3] == ("gh", "run", "download")
+    ]
+    assert downloads == ["2"]
+
+
 def test_find_map_skips_invalid_maps_and_unfetchable_commits(tmp_path):
     """A stale-scheme map or a commit that cannot be fetched is passed over."""
     tools = Tools([run(1), run(2)], maps={"1": {**MAP, "count": 8}, "2": MAP})

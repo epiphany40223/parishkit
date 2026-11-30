@@ -63,12 +63,13 @@ jobs:
           RELEASE_COMMIT: ${{ steps.tag.outputs.commit }}
         run: |
           # Pushes to main run only a tree-evidence check (issue #158), so a
-          # release needs a dispatched full CI run (named exactly "CI (jobs:
-          # all)"; a jobs=affected dispatch may have skipped job groups,
-          # #626) on a commit whose tree is identical to the tagged commit's
-          # or differs only in docs-safe paths (#662) or Sync's own (#2208): a
-          # nightly train head merged into main in order has main's tree
-          # under another SHA.
+          # release needs a dispatched full Stewardship CI run (titled as
+          # release_evidence.py's FULL_RUN_TITLES lists: "CI (jobs: all)" or
+          # "CI (stewardship: all)"; a jobs=affected dispatch may have
+          # skipped job groups, #626) on a commit whose tree is identical to
+          # the tagged commit's or differs only in docs-safe paths (#662) or
+          # Sync's own (#2208): a nightly train head merged into main in
+          # order has main's tree under another SHA.
           # tools/stewardship-ops/release_evidence.py holds the rule and its
           # closed allowlist and names the deciding run; this step enforces
           # it on every tag push, whoever pushed the tag. Poll while that run

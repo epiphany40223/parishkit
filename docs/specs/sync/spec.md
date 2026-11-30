@@ -192,10 +192,10 @@ appears (for example, if the host updater outgrows a short script).
   cannot affect P's jobs.
   Only a product's own roots can ever be ignored: shared code, tooling,
   deployment, workflows, requirements, wrapper scripts and root files always
-  break the match, and the release then runs a full run at T. Main's own
-  health (the release train and `main-tree-evidence`) still
-  needs every product's jobs green. The details are in the guide's
-  [release evidence](../../guides/stewardship-test-efficiency.md#release-evidence)
+  break the match, and the release then runs a full run at T.
+  `main-tree-evidence` applies the same rule per product, and a release
+  train still needs every product's jobs green. The details are in the
+  guide's [release evidence](../../guides/stewardship-test-efficiency.md#release-evidence)
   rules.
   Stewardship owns this change
   ([#2208](https://github.com/epiphany40223/parishkit/issues/2208)), building

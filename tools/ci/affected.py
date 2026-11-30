@@ -270,11 +270,30 @@ def decide(event, root, jobs="all", git=None):
     return decide_paths(paths, root)
 
 
+# The only ref a product=sync dispatch may run on (see main).
+MAIN_REF = "refs/heads/main"
+
+
+def for_product(decision, product):
+    """Narrow a decision to one product's jobs (a one-product dispatch, #2208).
+
+    ``all`` (or no product, as for a pull request) keeps it whole; a product
+    turns every output of each other product off (``PRODUCT_OUTPUTS``).
+    """
+    if product not in PRODUCTS:
+        return decision
+    off = [
+        out for other in PRODUCTS if other != product for out in PRODUCT_OUTPUTS[other]
+    ]
+    return {**decision, **dict.fromkeys(off, False)}
+
+
 def main(argv=None):
     """Write ``output=true|false`` lines for the GitHub Actions step output.
 
     ``--paths`` classifies the given paths instead of a git diff, and first
-    prints each path's kind, for checking a decision by hand.
+    prints each path's kind, for checking a decision by hand. ``--product``
+    narrows the decision to one product's jobs.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     source = parser.add_mutually_exclusive_group(required=True)
@@ -282,8 +301,24 @@ def main(argv=None):
     source.add_argument("--paths", nargs="+", metavar="PATH")
     # A pull request has no dispatch inputs, so the workflow passes "".
     parser.add_argument("--jobs", choices=("", "all", "affected"), default="all")
+    parser.add_argument("--product", choices=("", "all", *PRODUCTS), default="all")
+    # The dispatched ref: a one-product Sync dispatch is main's backfill only.
+    parser.add_argument("--ref", default="")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
+    if (
+        args.event == "workflow_dispatch"
+        and args.product == "sync"
+        and args.ref != MAIN_REF
+    ):
+        # It would skip every Stewardship job whatever the branch changes,
+        # and its green checks could pass for Stewardship's. Branches use
+        # product=all with jobs=affected instead (#2208).
+        parser.error(
+            f"product=sync dispatches are main-tree-evidence's backfill on "
+            f"{MAIN_REF} only, not {args.ref or 'an unknown ref'}; dispatch a "
+            "branch with product=all (the default) and jobs=affected"
+        )
     root = Path.cwd()
     if args.paths:
         for path in args.paths:
@@ -291,6 +326,7 @@ def main(argv=None):
         decision = decide_paths(args.paths, root)
     else:
         decision = decide(args.event, root, args.jobs)
+    decision = for_product(decision, args.product)
     lines = [f"{output}={str(decision[output]).lower()}" for output in OUTPUTS]
     for line in lines:
         print(line)

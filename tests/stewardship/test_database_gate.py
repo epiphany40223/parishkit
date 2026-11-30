@@ -107,6 +107,8 @@ def test_ci_explicitly_requires_postgresql_verification():
         "EVENT": "${{ github.event_name }}",
         "DRAFT": "${{ github.event.pull_request.draft }}",
         "JOBS": "${{ inputs.jobs }}",
+        "PRODUCT": "${{ inputs.product }}",
+        "REF": "${{ github.ref }}",
     }
     # The behavioral gate test also executes failure/cancelled/skipped results;
     # explanatory output is not part of the protection contract.
@@ -261,6 +263,8 @@ def test_compose_matrix_and_required_gate_cover_all_scenarios():
         "EVENT": "${{ github.event_name }}",
         "DRAFT": "${{ github.event.pull_request.draft }}",
         "JOBS": "${{ inputs.jobs }}",
+        "PRODUCT": "${{ inputs.product }}",
+        "REF": "${{ github.ref }}",
     }
     assert (
         step["run"]

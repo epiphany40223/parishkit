@@ -13,6 +13,8 @@ import yaml
 
 from parishkit.stewardship import quality_paths as paths
 
+from .source_scope import tracked_paths
+
 ROOT = Path(__file__).resolve().parents[2]
 ALL = dict.fromkeys(paths.GROUPS, True)
 NONE = dict.fromkeys(paths.GROUPS, False)
@@ -32,19 +34,30 @@ HEAVY = {
     "stewardship-compose-core": "compose",
     "stewardship-operational": "operational",
 }
-# (EVENT, DRAFT, JOBS) contexts a gate can see. A pull request has no
-# dispatch inputs and a dispatch has no draft flag; the crossed combinations
-# prove that neither can unlock the other.
+# (EVENT, DRAFT, JOBS, PRODUCT) contexts a gate can see. A pull request has
+# no dispatch inputs and a dispatch has no draft flag; the crossed
+# combinations prove that neither can unlock the other. Only a Sync-only
+# dispatch of main skips Stewardship's jobs on purpose (#2208); each context
+# is crossed with REFS.
 CONTEXTS = (
-    ("pull_request", "false", ""),
-    ("pull_request", "true", ""),
-    ("pull_request", "", ""),
-    ("pull_request", "true", "affected"),
-    ("workflow_dispatch", "", "all"),
-    ("workflow_dispatch", "", "affected"),
-    ("workflow_dispatch", "", ""),
-    ("workflow_dispatch", "false", "all"),
+    ("pull_request", "false", "", ""),
+    ("pull_request", "true", "", ""),
+    ("pull_request", "", "", ""),
+    ("pull_request", "true", "affected", ""),
+    ("pull_request", "true", "", "sync"),
+    ("workflow_dispatch", "", "all", "all"),
+    ("workflow_dispatch", "", "affected", "all"),
+    ("workflow_dispatch", "", "", ""),
+    ("workflow_dispatch", "false", "all", "all"),
+    ("workflow_dispatch", "", "all", "stewardship"),
+    ("workflow_dispatch", "", "all", "sync"),
+    ("workflow_dispatch", "", "affected", "sync"),
+    ("workflow_dispatch", "", "all", ""),
 )
+
+
+# The refs a gate can see: main, a branch, a pull request's merge ref, none.
+REFS = ("refs/heads/main", "refs/heads/pr/topic", "refs/pull/1/merge", "")
 
 
 def workflow():
@@ -56,13 +69,23 @@ def gate_passes(env, pairs):
     """The gate contract: each job succeeded or was skipped on purpose.
 
     A skip is intentional only after a successful preflight, in a ready pull
-    request or an explicitly "affected" dispatch, with that job's group
-    classified false. Draft skips, failed preflight, a missing classification,
-    a default dispatch, failures and cancellations must all fail the gate.
+    request, an explicitly "affected" dispatch or a Sync-only dispatch of
+    main, with that job's group classified false. Draft skips, failed
+    preflight, a missing classification, a default or Stewardship dispatch,
+    a Sync-only dispatch of any other ref (even an "affected" one: it skips
+    Stewardship's jobs whatever its paths), failures and cancellations must
+    all fail the gate.
     """
-    allowed = env["VALIDATE_RESULT"] == "success" and (
-        (env["EVENT"] == "pull_request" and env["DRAFT"] == "false")
-        or (env["EVENT"] == "workflow_dispatch" and env["JOBS"] == "affected")
+    allowed = (
+        env["VALIDATE_RESULT"] == "success"
+        and (
+            (env["EVENT"] == "pull_request" and env["DRAFT"] == "false")
+            or (
+                env["EVENT"] == "workflow_dispatch"
+                and (env["JOBS"] == "affected" or env["PRODUCT"] == "sync")
+            )
+        )
+        and not (env["PRODUCT"] == "sync" and env["REF"] != "refs/heads/main")
     )
     return all(
         env[result] == "success"
@@ -84,13 +107,19 @@ def assert_gate_truth_table(step, pairs):
         **dict.fromkeys((run for run, _ in pairs.values()), ("true", "false", "")),
         "VALIDATE_RESULT": ("success", "failure"),
         "CONTEXT": CONTEXTS,
+        "REF": REFS,
     }
-    assert set(step["env"]) == set(domains) - {"CONTEXT"} | {"EVENT", "DRAFT", "JOBS"}
+    assert set(step["env"]) == set(domains) - {"CONTEXT"} | {
+        "EVENT",
+        "DRAFT",
+        "JOBS",
+        "PRODUCT",
+    }
     names = list(domains)
     cases = []
     for values in itertools.product(*(domains[name] for name in names)):
         env = dict(zip(names, values, strict=True))
-        env["EVENT"], env["DRAFT"], env["JOBS"] = env.pop("CONTEXT")
+        env["EVENT"], env["DRAFT"], env["JOBS"], env["PRODUCT"] = env.pop("CONTEXT")
         cases.append(env)
     script = "".join(
         "(set -e; "
@@ -125,7 +154,43 @@ def test_gates_accept_only_success_or_an_intentional_path_skip(name):
         assert step["env"][run] == f"${{{{ needs.validate.outputs.{group} }}}}"
     assert step["env"]["VALIDATE_RESULT"] == "${{ needs.validate.result }}"
     assert step["env"]["JOBS"] == "${{ inputs.jobs }}"
+    assert step["env"]["PRODUCT"] == "${{ inputs.product }}"
+    assert step["env"]["REF"] == "${{ github.ref }}"
     assert_gate_truth_table(step, pairs)
+
+
+@pytest.mark.parametrize("name", GATES)
+@pytest.mark.parametrize(
+    ("product", "message"),
+    [
+        ("sync", "this run is not Stewardship evidence"),
+        ("", "skipped intentionally"),
+    ],
+)
+def test_gates_say_why_a_job_was_skipped(name, product, message):
+    """A Sync-only run's skipped gate says it is no Stewardship evidence."""
+    pairs = GATES[name]
+    step = workflow()["jobs"][name]["steps"][0]
+    env = {
+        "PATH": os.environ["PATH"],
+        "VALIDATE_RESULT": "success",
+        "EVENT": "workflow_dispatch",
+        "DRAFT": "",
+        "JOBS": "affected",
+        "PRODUCT": product,
+        "REF": "refs/heads/main",
+    }
+    for result, (run, _group) in pairs.items():
+        env[result], env[run] = "skipped", "false"
+    completed = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert message in completed.stdout
 
 
 def heavy_condition(group):
@@ -509,14 +574,11 @@ TOP_LEVEL = {
 }
 
 
-# The application image has no git; validate runs this on the host with
-# --require-no-skips, where git is always present.
-@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+# The application image has no git or checkout, where tracked_paths skips;
+# validate runs this on the host with --require-no-skips, where both exist.
 def test_path_groups_are_pinned_for_every_top_level_entry():
     """A new top-level directory fails here until its path group is decided."""
-    listed = paths.run_git(ROOT, "ls-files")
-    if listed is None:
-        pytest.skip("not a git checkout")
+    listed = tracked_paths()
     assert {path.split("/", 1)[0] for path in listed} == TOP_LEVEL
     # Only these top-level entries have any rule that can skip a group.
     patterns = [

@@ -524,6 +524,8 @@ def test_browser_workflow_contract():
         "EVENT": "${{ github.event_name }}",
         "DRAFT": "${{ github.event.pull_request.draft }}",
         "JOBS": "${{ inputs.jobs }}",
+        "PRODUCT": "${{ inputs.product }}",
+        "REF": "${{ github.ref }}",
     }
     assert_gate_truth_table(gate["steps"][0], GATES["stewardship-browser"])
 
@@ -615,7 +617,7 @@ def test_ci_cancels_only_superseded_pr_heads():
         },
         "push": {"branches": ["main"]},
         # Its "jobs" input is pinned in test_quality_paths.py.
-        "workflow_dispatch": {"inputs": {"jobs": ANY}},
+        "workflow_dispatch": {"inputs": {"jobs": ANY, "product": ANY}},
     }
     assert workflow["concurrency"] == {
         "group": (
