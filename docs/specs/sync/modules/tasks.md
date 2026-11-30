@@ -122,10 +122,10 @@ Each is added to the spec in the pull request that implements it.
   - [x] **1.8** Spec: add the decisions above to [spec.md](spec.md) (revisions, record identities, stale checks, registration, startup upgrades) and to the [Sync UI spec's back-end behaviour](../ui/spec.md#back-end-behaviour-the-designs-assume) list.
     _Spec: spec.md_
 
-- [ ] **2a** Generated pages: the Modules list, forms and History (`pr/sync-modules-pages`, Refs #2216)
-  - [ ] **2.1** The Modules list and each module's page: every registered module with its enabled state, and an On/Off switch that saves in place (UI-R-010, UI-R-016), refused during maintenance with its reason (UI-R-013) and, when the module's config upgrade still fails, with that reason. The sidebar's Modules section lists the registered modules. Until 2.4, the module page lists each collection's records as plain links to their pages, with Add.
+- [x] **2a** Generated pages: the Modules list, forms and History (`pr/sync-modules-pages`, Refs #2216)
+  - [x] **2.1** The Modules list and each module's page: every registered module with its enabled state, and an On/Off switch that saves in place (UI-R-010, UI-R-016), refused during maintenance with its reason (UI-R-013) and, when the module's config upgrade still fails, with that reason. The sidebar's Modules section lists the registered modules. Until 2.4, the module page lists each collection's records as plain links to their pages, with Add.
     _Spec: ../core/spec.md#pages, ../ui/spec.md#syncs-layer_
-  - [ ] **2.2** The configuration form (`config-form.html`): text, numbers, On/Off, choices, lists of scalars and nested groups, rendered from the field tree with titles and help, for the module-level settings and for a record (its page, Add, and Duplicate, which copies a record under a new `id` with the fields its module marks `unique` left empty). A union field is a read-only summary, "not editable yet" until 3.1, and a save keeps its stored value. Save is unavailable with "No changes to save" until something changes. It saves in place, as #2445's Settings sections do, carrying the part's revision token:
+  - [x] **2.2** The configuration form (`config-form.html`): text, numbers, On/Off, choices, lists of scalars and nested groups, rendered from the field tree with titles and help, for the module-level settings and for a record (its page, Add, and Duplicate, which copies a record under a new `id` with the fields its module marks `unique` left empty). A union field is a read-only summary, "not editable yet" until 3.1, and a save keeps its stored value. Save is unavailable with "No changes to save" until something changes. It saves in place, as #2445's Settings sections do, carrying the part's revision token:
     - 200 with the region and the status words;
     - 400 with field marks, an error summary and the submitted values (UI-R-015), with errors that clear on edit;
     - 409 out of date, naming who saved last and when;
@@ -133,9 +133,9 @@ Each is added to the spec in the pull request that implements it.
 
     The leave guard uses a dialog for links inside Sync and the browser's own prompt otherwise. Preview this change is unavailable with its reason, from one include that 4.3 replaces.
     _Spec: ../ui/spec.md#configuration-form_
-  - [ ] **2.3** The History tab, for the module and for a record: the revision table (25, 50, 100 or All rows, kept in the address), Compare showing the changed fields only, and Revert in a dialog that stays open while its request is out, explains a refusal on its status line, and warns before discarding unsaved edits. A record's History says that revision numbers are shared by the whole module.
+  - [x] **2.3** The History tab, for the module and for a record: the revision table (25, 50, 100 or All rows, kept in the address), Compare showing the changed fields only, and Revert in a dialog that stays open while its request is out, explains a refusal on its status line, and warns before discarding unsaved edits. A record's History says that revision numbers are shared by the whole module.
     _Spec: ../ui/spec.md#configuration-form_
-  - [ ] **2.5a** Browser and axe tests (`tests/sync/browser/test_modules_browser.py`) for every state of 2.1 to 2.3 against the fake module, including two sessions editing the same settings (out of date).
+  - [x] **2.5a** Browser and axe tests (`tests/sync/browser/test_modules_browser.py`) for every state of 2.1 to 2.3 against the fake module, including two sessions editing the same settings (out of date).
     _Spec: ../ui/spec.md#common-states_
 
 - [ ] **2b** Generated pages: collection tables (`pr/sync-modules-table`, Refs #2216)
