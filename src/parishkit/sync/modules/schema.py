@@ -424,6 +424,8 @@ def collections(tree: Node) -> dict[str, Node]:
 
 DUPLICATE_ID = "Two records have the same id."
 CHANGED_IDS = "The records here are not the same ones as before."
+# The kind of each record identity problem, like a Pydantic error type.
+RECORD_PROBLEM_TYPES = {DUPLICATE_ID: "duplicate_id", CHANGED_IDS: "changed_ids"}
 
 
 def record_ids(document: dict, tree: Node) -> dict[str, list]:
@@ -483,6 +485,16 @@ def plain_errors(error: ValidationError, tree: Node) -> dict[str, str]:
     found: dict[str, str] = {}
     for item in error.errors(include_input=False, include_url=False):
         found.setdefault(locate(item["loc"], tree), message(item))
+    return found
+
+
+def error_types(error: ValidationError, tree: Node) -> dict[str, str]:
+    """Each field path's Pydantic error type (such as ``int_parsing`` or
+    ``less_than_equal``), keyed like ``plain_errors`` (the first wins): a
+    problem's stable identity, which never depends on message wording."""
+    found: dict[str, str] = {}
+    for item in error.errors(include_input=False, include_url=False):
+        found.setdefault(locate(item["loc"], tree), item["type"])
     return found
 
 

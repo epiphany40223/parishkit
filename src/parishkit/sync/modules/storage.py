@@ -1,0 +1,933 @@
+"""Module config: reading, saving, reverting and Undo (modules spec, Storage).
+
+Each module's config is one JSON document, kept as numbered revisions
+(``ConfigRevision``); the newest is the config in force. Every write here:
+
+* applies ITS change (the module-level fields, one record, or a bulk change
+  to named records) to the newest stored document, re-read inside one
+  locked transaction, and never writes back a document read earlier, so
+  two administrators saving different records both keep their changes;
+* is refused as out of date when the part it changes (the module-level
+  fields, or a record) changed since the page showed it, naming who saved
+  that part last and when (UI-R-004);
+* is refused during the updater's maintenance barrier;
+* validates the whole document against the current schema, refusing with
+  plain messages keyed by field path, and refuses a document whose record
+  ids repeat anywhere in it or that validation changed;
+* saves one new revision recording what it touched, and an audit record
+  that never holds document contents;
+* returns that revision, or ``None`` when the change left the document as
+  it was (nothing is saved, so there is nothing to Undo).
+
+A part's "base" is the revision token a page carried for what it showed:
+the number of the newest revision that changed that part (``touched``),
+from ``module_base(name)`` for the module-level fields and
+``record_base(name, id)`` for a record. A change that is later changed
+back still moves the token, so a page that showed the first state is out
+of date (UI-R-004).
+"""
+
+import copy
+import logging
+from collections.abc import Callable, Iterable
+from datetime import datetime
+
+from django.db import DatabaseError, transaction
+from django.db.models import JSONField, Value
+from pydantic import ValidationError
+
+from parishkit.sync import audit, maintenance
+
+from . import registry, schema
+from .manifest import Manifest
+from .models import SYSTEM, ConfigRevision, ModuleState, StateEntry
+
+log = logging.getLogger(__name__)
+
+NOT_FOUND = "This no longer exists; someone may have deleted it."
+NOT_UPGRADED = (
+    "This module's settings haven't been upgraded to this version of Sync, "
+    "so they can't be used or changed."
+)
+
+
+class Refused(Exception):
+    """A change Sync will not make, with a code and plain words for the page."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class OutOfDate(Refused):
+    """The part being changed was saved by someone else after the page loaded.
+
+    ``who`` and ``when`` name that save, so the page can say so.
+    """
+
+    def __init__(self, who: str, when: datetime):
+        super().__init__("out_of_date", "Not saved: this page is out of date.")
+        self.who = who
+        self.when = when
+
+
+class Invalid(Refused):
+    """The document does not pass the schema; ``errors`` maps field paths to
+    plain messages (``schema.plain_errors``), and ``types`` maps the same
+    paths to each problem's kind (Pydantic's error type, or a record
+    identity problem's), which identifies it without its wording."""
+
+    def __init__(self, errors: dict[str, str], types: dict[str, str]):
+        super().__init__(
+            "invalid", "Not saved: fix the problems shown, then save again."
+        )
+        self.errors = errors
+        self.types = types
+
+    @classmethod
+    def record(cls, problem: tuple[str, str]) -> "Invalid":
+        """The refusal for a ``schema.record_problem`` result."""
+        path, text = problem
+        return cls({path: text}, {path: schema.RECORD_PROBLEM_TYPES[text]})
+
+
+class UpgradeFailed(Exception):
+    """A document could not be brought to the current ``config_version``;
+    the message is a plain reason without document contents."""
+
+
+# ---- Reading -----------------------------------------------------------------
+
+
+def current(name: str):
+    """Module ``name``'s newest revision and its config as the typed model.
+
+    A module with no revision yet starts from its model's defaults, saved
+    as revision 1 by the system. Refused when the stored config has not
+    been upgraded to this version (a module never runs on such config), or
+    when it no longer passes the current checks (for example a validator
+    tightened without a new ``config_version``), including the record
+    identity checks (a validator that filters records or rewrites ids):
+    the refusal names the fields by title, never Pydantic's text or the
+    stored values, and the settings page can still save the fixes
+    (``write``). A copy is validated, so the revision is never changed.
+    """
+    manifest = registry.get(name)
+    tree = registry.tree(name)
+    revision = newest(name)
+    check_upgraded(manifest, revision)
+    try:
+        return revision, validated(manifest, tree, copy.deepcopy(revision.document))
+    except Invalid as error:
+        fields = ", ".join(schema.titled(path, tree) for path in error.errors)
+        raise Refused(
+            "invalid_config",
+            f"This module's settings don't pass the current checks ({fields}). "
+            "Fix them on its settings page.",
+        ) from None
+
+
+def newest(name: str) -> ConfigRevision:
+    """The newest revision, creating revision 1 from the defaults if none."""
+    revision = ConfigRevision.objects.filter(module=name).first()
+    if revision is not None:
+        return revision
+    manifest = registry.get(name)
+    with transaction.atomic():
+        revision = ConfigRevision.objects.filter(module=name).first()
+        if revision is None:
+            # Through validate() like every write, so the defaults meet the
+            # same record identity rules (registration already refuses
+            # defaults that do not).
+            document = validate(name, manifest.config_model().model_dump(mode="json"))
+            revision = ConfigRevision.objects.create(
+                module=name,
+                number=1,
+                actor=SYSTEM,
+                config_version=manifest.config_version,
+                document=document,
+                kind="create",
+                summary="Created from the module's defaults",
+                touched=touched({}, document, registry.tree(name)),
+                collections=sorted(schema.collections(registry.tree(name))),
+            )
+            audit.record(
+                "module.config.create",
+                actor=SYSTEM,
+                target=name,
+                details={"revision": 1},
+            )
+    return revision
+
+
+def check_upgraded(manifest: Manifest, revision: ConfigRevision) -> None:
+    """Refuse config stored in another ``config_version`` than the module's."""
+    if revision.config_version != manifest.config_version:
+        raise Refused("not_upgraded", NOT_UPGRADED)
+
+
+def module_part(document: dict, collections: Iterable[str]) -> dict:
+    """The module-level fields of a document: everything but its collections."""
+    names = set(collections)
+    return {key: value for key, value in document.items() if key not in names}
+
+
+# The part name of the module-level fields in ``last_touches`` and the
+# stale checks; every other part is a record id.
+MODULE = "module"
+
+
+def last_touches(name: str) -> dict[str, tuple[int, str, datetime]]:
+    """For each part of module ``name``, the newest revision that changed
+    it, as ``(number, actor, at)``: ``MODULE`` for the module-level fields,
+    else a record id (a deleted record's is the revision that deleted it).
+    One read of the revisions' ``touched``, newest first."""
+    found = {}
+    revisions = ConfigRevision.objects.filter(module=name).values_list(
+        "number", "actor", "at", "touched"
+    )
+    for number, actor, at, changed in revisions:
+        changed = changed or {}
+        parts = list(changed.get("records", []))
+        if changed.get("module"):
+            parts.append(MODULE)
+        for part in parts:
+            found.setdefault(part, (number, actor, at))
+    return found
+
+
+def module_base(name: str) -> int:
+    """The base a page carries for the module-level fields (revision 1 is
+    created first, as reading the config would)."""
+    newest(name)
+    return last_touches(name).get(MODULE, (0,))[0]
+
+
+def record_base(name: str, record_id: str) -> int:
+    """The base a page carries for a record (0 for one that never existed)."""
+    newest(name)
+    return last_touches(name).get(record_id, (0,))[0]
+
+
+def require_base(name: str, part: str, base: int, touches: dict | None = None):
+    """Refuse as out of date when ``part`` was last changed by another
+    revision than ``base``, the one the page showed, naming who made that
+    change and when. ``touches`` is a ``last_touches`` result to reuse."""
+    touches = last_touches(name) if touches is None else touches
+    number, who, when = touches.get(part) or (0, None, None)
+    if number != base:
+        if who is None:
+            who, when = last_change(name)
+        raise OutOfDate(who, when)
+
+
+def find(document: dict, collection: str, record_id: str):
+    """``(index, record)`` of a record in a collection, or ``(None, None)``."""
+    for index, record in enumerate(document.get(collection) or []):
+        if record.get("id") == record_id:
+            return index, record
+    return None, None
+
+
+def touched(
+    old: dict, new: dict, tree: schema.Node, old_collections: Iterable[str] = None
+) -> dict:
+    """What changed between two documents: the module-level fields, and the
+    ids of the records added, removed or changed.
+
+    Each document is read with its OWN collection keys: ``new`` with the
+    current schema's, ``old`` with ``old_collections`` (the collections its
+    revision recorded; the current schema's when omitted), so an upgrade
+    that turned a flag into a collection, or dropped a collection, is read
+    correctly (the dropped collection's records count as removed).
+    """
+    new_keys = list(schema.collections(tree))
+    old_keys = new_keys if old_collections is None else list(old_collections)
+    before, after = records_by_id(old, old_keys), records_by_id(new, new_keys)
+    return {
+        "module": module_part(old, old_keys) != module_part(new, new_keys),
+        "records": sorted(
+            i for i in before.keys() | after.keys() if before.get(i) != after.get(i)
+        ),
+    }
+
+
+def records_by_id(document: dict, collections: Iterable[str]) -> dict:
+    """Each record of the named collections, by id, with its collection."""
+    found = {}
+    for collection in collections:
+        items = document.get(collection)
+        for item in items if isinstance(items, list) else []:
+            if isinstance(item, dict):
+                found[item.get("id")] = (collection, item)
+    return found
+
+
+def last_change(name: str, part: str | None = None) -> tuple[str, datetime]:
+    """Who last changed a part of module ``name``, and when.
+
+    ``part`` is a record id, ``"module"`` for the module-level fields, or
+    ``None`` for any change. Falls back to the newest revision.
+    """
+    revisions = ConfigRevision.objects.filter(module=name).values_list(
+        "actor", "at", "touched"
+    )
+    newest_one = None
+    for actor, at, changed in revisions:
+        newest_one = newest_one or (actor, at)
+        changed = changed or {}
+        if part is None or (
+            changed.get("module")
+            if part == "module"
+            else part in changed.get("records", [])
+        ):
+            return actor, at
+    if newest_one is None:
+        raise registry.UnknownModule(name)
+    return newest_one
+
+
+def record_history(name: str, collection: str, record_id: str) -> list[ConfigRevision]:
+    """The revisions that changed one record, newest first.
+
+    Revision numbers are shared by the whole module, so this list has gaps.
+    """
+    collection_of(name, collection)
+    return [
+        revision
+        for revision in ConfigRevision.objects.filter(module=name)
+        if record_id in (revision.touched or {}).get("records", [])
+    ]
+
+
+def collection_of(name: str, collection: str) -> schema.Node:
+    """The node of one of module ``name``'s collections (a programming error
+    to name another)."""
+    node = schema.collections(registry.tree(name)).get(collection)
+    if node is None:
+        raise ValueError(f"Module {name!r} has no collection {collection!r}")
+    return node
+
+
+# ---- Writing -----------------------------------------------------------------
+
+
+def normalize(manifest: Manifest, tree: schema.Node, document: dict) -> dict:
+    """A document validated against the schema and dumped as the model
+    dumps it; raise ``Invalid`` with plain messages otherwise.
+
+    The FINAL document's records are checked too (never a page's fault:
+    ids are the framework's): refused when an id repeats anywhere in it,
+    or when validation changed the records, as a default that fills an
+    omitted collection or a validator that replaces an id would. Ids must
+    stay stable, and find(), History and Undo name a record by id alone.
+    A copy is validated, never the given document: a "before" validator
+    may change what it is given in place, and a caller that keeps the
+    document after a refusal (``toward_valid`` saves it as written) must
+    get it back unchanged.
+    """
+    return validated(manifest, tree, document).model_dump(mode="json")
+
+
+def validated(manifest: Manifest, tree: schema.Node, document: dict):
+    """The typed model of a document, with ``normalize``'s checks; raise
+    ``Invalid`` otherwise."""
+    before = schema.record_ids(document, tree)
+    try:
+        model = manifest.config_model.model_validate(copy.deepcopy(document))
+    except ValidationError as error:
+        raise Invalid(
+            schema.plain_errors(error, tree), schema.error_types(error, tree)
+        ) from None
+    problem = schema.record_problem(
+        before, schema.record_ids(model.model_dump(mode="json"), tree)
+    )
+    if problem is not None:
+        raise Invalid.record(problem)
+    return model
+
+
+def validate(name: str, document: dict) -> dict:
+    """Validate a document against module ``name``'s schema; return it
+    normalized, or raise ``Invalid`` (``normalize``)."""
+    return normalize(registry.get(name), registry.tree(name), document)
+
+
+def write(
+    name: str,
+    apply: Callable[[dict, ConfigRevision], dict],
+    *,
+    actor: str,
+    kind: str,
+    summary: str | Callable[[list[schema.Change]], str] | None = None,
+    action: str | None = None,
+) -> ConfigRevision | None:
+    """Apply one change to the newest document and save it as a revision.
+
+    ``apply(document, newest)`` gets a copy of the newest document (read
+    inside the locked transaction) and returns the changed one, or raises
+    ``Refused``. Returns the new revision, or ``None`` when the change left
+    the document as it was: nothing is saved, and a caller must not offer
+    Undo (the newest revision may be someone else's). See the module
+    docstring for the rest.
+    """
+    if maintenance.active():
+        raise Refused("maintenance", maintenance.refusal_text())
+    manifest = registry.get(name)
+    tree = registry.tree(name)
+    with transaction.atomic():
+        latest = newest(name)
+        check_upgraded(manifest, latest)
+        current_document, its_collections, stored_errors = renormalized(
+            manifest, tree, latest
+        )
+        changed = apply(copy.deepcopy(current_document), latest)
+        try:
+            document = validate(name, changed)
+        except Invalid as error:
+            document = toward_valid(tree, changed, error, stored_errors)
+        if document == current_document:
+            return None
+        changes = schema.diff(current_document, document, tree)
+        if callable(summary) or summary is None:
+            summary = (summary or summarize)(changes)
+        what = touched(current_document, document, tree, its_collections)
+        revision = ConfigRevision.objects.create(
+            module=name,
+            number=latest.number + 1,
+            actor=actor,
+            config_version=manifest.config_version,
+            document=document,
+            kind=kind,
+            summary=summary[:300],
+            touched=what,
+            collections=sorted(schema.collections(tree)),
+        )
+        audit.record(
+            action or f"module.config.{kind}",
+            actor=actor,
+            target=name,
+            details={"revision": revision.number, "records": what["records"]},
+        )
+    return revision
+
+
+def renormalized(manifest: Manifest, tree: schema.Node, latest: ConfigRevision):
+    """The newest document as the current model normalizes it, and the
+    collection keys to read it with.
+
+    It is already in the current ``config_version``, but an additive model
+    change (a new optional field, or a new collection, with a default)
+    fills new defaults in; comparing and diffing against this keeps a
+    write from marking every record or the module-level fields as changed,
+    or saving a revision that changes nothing. Normalized, it is in the
+    current shape, so it is read with the current schema's collections
+    (``None``). A stored document the current checks refuse is used as
+    stored, with the collections its revision recorded and its problems
+    (``stable_errors``), so the saves that fix it can still be made
+    (``toward_valid``). Normalizing works on a copy: a validator that
+    changes its input in place never alters that fallback.
+    """
+    try:
+        return normalize(manifest, tree, copy.deepcopy(latest.document)), None, None
+    except Invalid as error:
+        stored = copy.deepcopy(latest.document)
+        return stored, latest.collections, stable_errors(error, stored, tree)
+
+
+def stable_errors(error: Invalid, document: dict, tree: schema.Node) -> set:
+    """Each problem's stable identity: its field path, with a record named
+    by its id rather than its position (so the problems before and after a
+    write that adds or deletes records can be compared), and its kind
+    (``Invalid.types``), never its message text. The same path with a
+    different kind is a different problem."""
+    names = schema.collections(tree)
+    found = set()
+    for path, kind in error.types.items():
+        parts = path.split(".")
+        items = document.get(parts[0])
+        if parts[0] in names and len(parts) > 1 and parts[1].isdigit():
+            index = int(parts[1])
+            if isinstance(items, list) and index < len(items):
+                item = items[index]
+                parts[1] = f"#{item.get('id') if isinstance(item, dict) else index}"
+        found.add((tuple(parts), kind))
+    return found
+
+
+def toward_valid(tree, changed: dict, error: Invalid, stored_errors) -> dict:
+    """Accept a write to config that already failed the current checks
+    when it adds no new problem: its problems (``stable_errors``: path and
+    kind) are a subset of the stored document's (equal allowed). Each
+    write changes one part, so config broken in several parts is fixed one
+    part at a time, and a part already fixed (or never broken) can still
+    be edited meanwhile; the write that fixes the last problem is a normal
+    valid save. Otherwise
+    (valid config, or a write that adds a problem) the plain ``Invalid``
+    refusal stands. Accepted config is saved as written, after the
+    id-uniqueness check.
+    """
+    if stored_errors is None:
+        raise error
+    if not stable_errors(error, changed, tree) <= stored_errors:
+        raise error
+    ids = schema.record_ids(changed, tree)
+    if (problem := schema.record_problem(ids, ids)) is not None:
+        raise Invalid.record(problem)
+    return changed
+
+
+def summarize(changes: list[schema.Change]) -> str:
+    """A revision's one-line summary from its changes."""
+    if not changes:
+        return "No changes"
+    first = changes[0]
+    words = {"added": "Added", "removed": "Removed"}.get(first.action, "Changed")
+    text = f"{words} {first.where}"
+    if len(changes) > 1:
+        more = len(changes) - 1
+        text += f", and {more} more change{'s' if more > 1 else ''}"
+    return text
+
+
+def save(name: str, data: dict, *, actor: str, base: int) -> ConfigRevision | None:
+    """Save the module-level fields ``data`` (collections are saved record by
+    record). Refused as out of date when they changed since ``base``."""
+    tree = registry.tree(name)
+    if set(data) & set(schema.collections(tree)):
+        raise ValueError("collections are saved record by record")
+
+    def apply(document, latest):
+        """Replace the module-level fields; keep the records as stored now."""
+        require_base(name, MODULE, base)
+        return {**document, **data}
+
+    return write(name, apply, actor=actor, kind="save")
+
+
+def save_record(
+    name: str, collection: str, record_id: str, data: dict, *, actor: str, base: int
+) -> ConfigRevision | None:
+    """Save one record of a collection, keeping its id. Refused as out of
+    date when that record changed since ``base``, and as gone when it was
+    deleted."""
+    collection_of(name, collection)
+
+    def apply(document, latest):
+        """Replace this record only."""
+        index, record = find(document, collection, record_id)
+        if record is None:
+            raise Refused("not_found", NOT_FOUND)
+        require_base(name, record_id, base)
+        document[collection][index] = {**data, "id": record_id}
+        return document
+
+    return write(name, apply, actor=actor, kind="record")
+
+
+def add_record(name: str, collection: str, data: dict, *, actor: str):
+    """Add a record with a new id (Add, and Duplicate with a copy of another
+    record's fields); return the revision and the new id."""
+    collection_of(name, collection)
+    record_id = schema.new_id()
+
+    def apply(document, latest):
+        """Append the new record."""
+        document.setdefault(collection, []).append({**data, "id": record_id})
+        return document
+
+    return write(name, apply, actor=actor, kind="record"), record_id
+
+
+def checked(document: dict, collection: str, bases: dict[str, int], name: str):
+    """The records a bulk change names, each still there and unchanged since
+    its base; raise ``Refused`` (gone) or ``OutOfDate`` otherwise."""
+    found = {}
+    touches = last_touches(name)
+    for record_id, base in bases.items():
+        index, record = find(document, collection, record_id)
+        if record is None:
+            raise Refused("not_found", NOT_FOUND)
+        require_base(name, record_id, base, touches)
+        found[record_id] = index
+    return found
+
+
+def labels(
+    records: Iterable[dict], node: schema.Node, document: dict, collection: str
+) -> str:
+    """The records' names, joined, for a bulk summary."""
+    positions = {r.get("id"): i for i, r in enumerate(document.get(collection) or [])}
+    return ", ".join(
+        schema.label(r, node, positions.get(r.get("id"), 0)) for r in records
+    )
+
+
+def delete_records(
+    name: str, collection: str, bases: dict[str, int], *, actor: str
+) -> ConfigRevision | None:
+    """Delete records (by id, each with its base) as one revision, which
+    Undo can restore. All or none: one stale or missing record refuses all."""
+    node = collection_of(name, collection)
+
+    def apply(document, latest):
+        """Remove the named records."""
+        checked(document, collection, bases, name)
+        gone = [r for r in document[collection] if r.get("id") in bases]
+        apply.summary = f"Deleted {labels(gone, node, document, collection)}"
+        document[collection] = [
+            r for r in document[collection] if r.get("id") not in bases
+        ]
+        return document
+
+    return write(
+        name, apply, actor=actor, kind="bulk", summary=lambda changes: apply.summary
+    )
+
+
+def set_enabled(
+    name: str, collection: str, bases: dict[str, int], on: bool, *, actor: str
+) -> ConfigRevision | None:
+    """Turn records on or off (Turn on, Turn off) as one revision, which
+    Undo can restore. All or none, like ``delete_records``. ``None`` when
+    every record was already so (or none was named): nothing to Undo."""
+    node = collection_of(name, collection)
+    if not node.item.child("enabled") or node.item.child("enabled").kind != "bool":
+        raise ValueError(f"{collection!r} records have no enabled field")
+
+    def apply(document, latest):
+        """Set ``enabled`` on the named records."""
+        found = checked(document, collection, bases, name)
+        for index in found.values():
+            document[collection][index]["enabled"] = on
+        named = [document[collection][index] for index in found.values()]
+        words = "Turned on" if on else "Turned off"
+        apply.summary = f"{words} {labels(named, node, document, collection)}"
+        return document
+
+    return write(
+        name, apply, actor=actor, kind="bulk", summary=lambda changes: apply.summary
+    )
+
+
+def revision_of(name: str, number: int) -> ConfigRevision:
+    """Revision ``number`` of module ``name``, or a "doesn't exist" refusal."""
+    revision = ConfigRevision.objects.filter(module=name, number=number).first()
+    if revision is None:
+        raise Refused("not_found", f"Revision {number} doesn't exist.")
+    return revision
+
+
+def locate(document: dict, tree: schema.Node, record_id: str):
+    """``(collection, index, record)`` for a record id in any collection."""
+    for collection in schema.collections(tree):
+        index, record = find(document, collection, record_id)
+        if record is not None:
+            return collection, index, record
+    return None, None, None
+
+
+def undo(name: str, number: int, *, actor: str) -> ConfigRevision | None:
+    """Undo bulk revision ``number``: put back the records it changed as they
+    were before it, as a new revision. Refused as out of date when any
+    later revision changed any of them, even one that changed it back."""
+    manifest = registry.get(name)
+    tree = registry.tree(name)
+    target = revision_of(name, number)
+    if target.kind != "bulk":
+        raise Refused("not_undoable", "Only a bulk change can be undone.")
+    previous = revision_of(name, number - 1)
+    if {target.config_version, previous.config_version} != {manifest.config_version}:
+        raise Refused(
+            "not_undoable",
+            "This change was made before a configuration upgrade, so it "
+            "can't be undone. Revert to an earlier revision instead.",
+        )
+
+    def apply(document, latest):
+        """Restore each touched record to its state before the bulk change.
+
+        Records still present are put back first; then the deleted ones are
+        re-added in their old order, so each lands at its old position
+        (``touched`` lists ids sorted by id, not by position).
+        """
+        touches = last_touches(name)
+        present, missing = [], []
+        for record_id in target.touched.get("records", []):
+            # The bulk revision must still be the last to change it.
+            require_base(name, record_id, number, touches)
+            _, _, now = locate(document, tree, record_id)
+            collection, index, before = locate(previous.document, tree, record_id)
+            (missing if now is None else present).append(
+                (record_id, collection, index, before)
+            )
+        missing.sort(key=lambda item: (item[1] or "", item[2] or 0))
+        for record_id, collection, index, before in present + missing:
+            restore(document, tree, record_id, collection, index, before)
+        return document
+
+    return write(
+        name, apply, actor=actor, kind="undo", summary=f"Undid revision {number}"
+    )
+
+
+def restore(document, tree, record_id, collection, index, record) -> None:
+    """Put one record back as ``record`` (``None`` removes it), at its old
+    position when it has to be re-added."""
+    found_in, at, _ = locate(document, tree, record_id)
+    if found_in is not None:
+        if record is None:
+            del document[found_in][at]
+        else:
+            document[found_in][at] = record
+    elif record is not None:
+        items = document.setdefault(collection, [])
+        items.insert(min(index, len(items)), record)
+
+
+def upgrade_document(
+    manifest: Manifest,
+    tree: schema.Node,
+    document: dict,
+    version: int,
+    collections: Iterable[str],
+) -> dict:
+    """Bring a document from ``version`` to the module's ``config_version``,
+    validated and normalized: ``run_upgrades``, then ``normalize``, which
+    raises ``Invalid`` when the result does not pass the current schema,
+    including when validating it changed the records (a default or a
+    validator adding, replacing or removing one). As ``normalize`` checks
+    the final records against the upgraded ones, together the final
+    records are exactly the ones before."""
+    upgraded = run_upgrades(manifest, tree, document, version, collections)
+    return normalize(manifest, tree, upgraded)
+
+
+def old_record_ids(
+    manifest: Manifest, document: dict, version: int, collections: Iterable[str]
+) -> dict[str, list]:
+    """The records an upgrade of a ``version`` document must keep: those
+    of exactly the collections its revision recorded when it was written
+    (``ConfigRevision.collections``), never guessed from a list's shape.
+
+    A recorded collection keeps counting when the current schema no longer
+    has it, or now holds that key as another kind of field, unless the
+    manifest's ``dropped_collections`` acknowledges its removal for a
+    document this old. A list that was never recorded as a collection
+    (such as union variants with their own ``id``) never counts.
+    """
+    keep = [
+        key
+        for key in collections
+        if not version < manifest.dropped_collections.get(key, 0)
+    ]
+    return schema.ids_in(document, keep)
+
+
+def run_upgrades(
+    manifest: Manifest,
+    tree: schema.Node,
+    document: dict,
+    version: int,
+    collections: Iterable[str],
+    scope: str | None = None,
+) -> dict:
+    """Run the upgrade functions from ``version`` to ``config_version`` on a
+    copy of ``document``, without validating the result. ``collections``
+    are the collection keys its revision recorded.
+
+    Raises ``UpgradeFailed`` with a plain reason when one fails or returns
+    something else than a document, when the document is from a newer
+    version, when a collection comes back malformed, or when the upgrade
+    functions did not keep exactly the records before (``old_record_ids``
+    and ``schema.record_problem``): ids must survive upgrades. Nothing
+    from the document or the failing function's exception reaches the
+    reason or the log, which name only the module and the versions.
+
+    ``scope`` (one current collection) limits the malformed and identity
+    checks to that collection, for a record revert, which takes only one
+    record from the result: nothing else in the old document can block
+    it, though the upgrade functions failing still does. A database error
+    inside an upgrade function is not the module's failure: it propagates.
+    """
+    if version > manifest.config_version:
+        raise UpgradeFailed("it was saved by a newer version of Sync")
+    document = copy.deepcopy(document)
+    keys = list(collections) if scope is None else [scope]
+    current = schema.collections(tree)
+    if scope is not None:
+        current = {scope: current[scope]}
+    before = old_record_ids(manifest, document, version, keys)
+    for step in range(version, manifest.config_version):
+        try:
+            document = manifest.upgrades[step](document)
+        except DatabaseError:
+            raise
+        except Exception as error:
+            log.error(
+                "Module %s: the upgrade from configuration version %s failed (%s)",
+                manifest.name,
+                step,
+                type(error).__name__,
+            )
+            raise UpgradeFailed(
+                f"the upgrade from configuration version {step} failed"
+            ) from None
+        if not isinstance(document, dict):
+            raise UpgradeFailed(
+                f"the upgrade from configuration version {step} returned no document"
+            )
+    for collection, node in current.items():
+        items = document.get(collection, [])
+        if not isinstance(items, list) or not all(
+            isinstance(item, dict) and isinstance(item.get("id"), str) for item in items
+        ):
+            raise UpgradeFailed(f"the upgrade left {node.title} malformed")
+    if schema.record_problem(before, schema.ids_in(document, current)):
+        raise UpgradeFailed("the upgrade didn't keep the records' ids")
+    return document
+
+
+def revert(
+    name: str,
+    number: int,
+    *,
+    actor: str,
+    base: int,
+    record: tuple[str, str] | None = None,
+) -> ConfigRevision | None:
+    """Restore revision ``number`` as a new revision.
+
+    The revision is upgraded to the current ``config_version`` first, and
+    the document it would save is validated; one that cannot be is refused
+    with the reason. Without ``record`` the whole document is restored
+    (and validated whole), and ``base`` is the revision number the page
+    showed (any later save makes it out of date). With
+    ``record=(collection, id)`` only that record is restored and every
+    other record stays as it is now, so only the upgrade steps run on the
+    old document: what is validated is the current document with the old
+    record, and nothing else in the old revision can block it. ``base`` is
+    then the record's base (``record_base``, which a deleted record has
+    too).
+    """
+    manifest = registry.get(name)
+    tree = registry.tree(name)
+    target = revision_of(name, number)
+    if record is not None:
+        collection, record_id = record
+        collection_of(name, collection)
+    try:
+        if record is None:
+            old = upgrade_document(
+                manifest,
+                tree,
+                target.document,
+                target.config_version,
+                target.collections,
+            )
+        else:
+            old = run_upgrades(
+                manifest,
+                tree,
+                target.document,
+                target.config_version,
+                target.collections,
+                scope=collection,
+            )
+    except UpgradeFailed as error:
+        raise Refused(
+            "unrevertable", f"Revision {number} can't be restored: {error}."
+        ) from None
+    except Invalid as error:
+        raise failing_checks(number, error, tree) from None
+    if record is not None:
+        old_index, old_record = find(old, collection, record_id)
+        if old_record is None:
+            raise Refused(
+                "unrevertable",
+                f"Revision {number} can't be restored here: this didn't exist then.",
+            )
+
+    def apply(document, latest):
+        """Take the whole old document, or only the one record from it."""
+        if record is None:
+            if latest.number != base:
+                raise OutOfDate(latest.actor, latest.at)
+            result = old
+        else:
+            require_base(name, record_id, base)
+            restore(document, tree, record_id, collection, old_index, old_record)
+            result = document
+        try:
+            return validate(name, result)
+        except Invalid as error:
+            raise failing_checks(number, error, tree) from None
+
+    summary = f"Reverted to revision {number}"
+    if record is not None:
+        node = collection_of(name, collection)
+        summary += f" for {schema.label(old_record, node, old_index)}"
+    return write(name, apply, actor=actor, kind="revert", summary=summary)
+
+
+def failing_checks(number: int, error: Invalid, tree: schema.Node) -> Refused:
+    """The refusal of a revert whose result fails the current checks,
+    naming the first problem by its field's title."""
+    where, words = next(iter(error.errors.items()))
+    return Refused(
+        "unrevertable",
+        f"Revision {number} can't be restored: it doesn't pass the current "
+        f"checks ({schema.titled(where, tree)}: {words})",
+    )
+
+
+# ---- The module itself -----------------------------------------------------
+
+
+def is_enabled(name: str) -> bool:
+    """Whether module ``name`` is on (a module starts off)."""
+    return ModuleState.objects.filter(module=name, enabled=True).exists()
+
+
+def set_module_enabled(name: str, on: bool, *, actor: str) -> None:
+    """Turn a module on or off; audited. Refused during maintenance, and
+    turning on is refused while its config is not upgraded."""
+    if maintenance.active():
+        raise Refused("maintenance", maintenance.refusal_text())
+    manifest = registry.get(name)
+    with transaction.atomic():
+        if on:
+            check_upgraded(manifest, newest(name))
+        state, _ = ModuleState.objects.get_or_create(module=name)
+        if state.enabled == on:
+            return
+        state.enabled = on
+        state.save(update_fields=["enabled"])
+        audit.record(
+            "module.enable" if on else "module.disable", actor=actor, target=name
+        )
+
+
+class StateStore:
+    """Each module's key-value state store: operational state that is not
+    config (for example the date a report was last sent). Values are JSON."""
+
+    def get(self, name: str, key: str, default=None):
+        """The value stored under ``key`` for module ``name``, else ``default``."""
+        registry.get(name)
+        entry = StateEntry.objects.filter(module=name, key=key).first()
+        return default if entry is None else entry.value
+
+    def set(self, name: str, key: str, value) -> None:
+        """Store ``value`` under ``key`` for module ``name``. ``None`` is
+        stored as JSON null (a plain ``None`` would be SQL NULL, which the
+        column refuses), so ``get`` returns it rather than the default."""
+        registry.get(name)
+        stored = Value(None, output_field=JSONField()) if value is None else value
+        StateEntry.objects.update_or_create(
+            module=name, key=key, defaults={"value": stored}
+        )
+
+
+state = StateStore()
