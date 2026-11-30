@@ -1698,6 +1698,8 @@ def test_ci_jobs_lists_every_ci_job_and_its_product():
                 name,
                 need,
             )
+    # Sync evidence means Sync's UI was checked too (#2458).
+    assert evidence.REQUIRED_JOBS["sync"] == ("validate", "sync-tests", "sync-browser")
     for product, required in evidence.REQUIRED_JOBS.items():
         assert required[0] == "validate"
         assert {evidence.job_product(job) for job in required[1:]} == {product}
@@ -1719,7 +1721,7 @@ def test_fake_gh_lists_every_required_job():
 def test_foreign_jobs_names_the_other_products_jobs(capsys):
     """release.sh's watch ignores exactly what product_conclusion forgives."""
     assert evidence.main(["foreign-jobs"]) == 0
-    assert capsys.readouterr().out == "sync-tests\n"
+    assert capsys.readouterr().out == "sync-tests\nsync-browser\n"
     assert evidence.main(["foreign-jobs", "--product", "sync"]) == 0
     assert capsys.readouterr().out.split() == [
         job for job, product in evidence.CI_JOBS.items() if product == "stewardship"

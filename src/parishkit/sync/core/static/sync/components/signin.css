@@ -31,7 +31,15 @@
 .signin-parish { margin: var(--s3) auto var(--s1); font-weight: 600; color: var(--text-muted); font-size: var(--text-md); }
 .signin-lede { margin: 0 auto var(--s5); font-size: var(--text-md); color: var(--text-muted); }
 .signin-card .notice { margin-bottom: var(--s5); text-align: start; }
-.signin-btn { width: 100%; min-height: 2.75rem; font-size: var(--text-base); }
+/* The family layer's .btn never wraps. On the card, the button's label can
+   be long ("Sign in with a different account" after a refusal), and on a
+   320 px screen it would stretch the card past the window. So this one
+   button wraps, centred, and stays at least 44 px tall for touch. */
+.signin-btn {
+  width: 100%; min-height: 2.75rem; font-size: var(--text-base);
+  white-space: normal; text-align: center; line-height: 1.3;
+  padding-block: var(--s2);
+}
 .signin-help { margin: var(--s5) auto 0; font-size: var(--text-sm); color: var(--text-muted); }
 
 /*

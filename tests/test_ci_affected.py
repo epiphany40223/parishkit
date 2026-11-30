@@ -96,7 +96,8 @@ def test_stewardship_output_names_quality_paths_groups():
         ("docs/specs/stewardship/spec.md", "stewardship"),
         ("docs/plans/stewardship/overall.md", "stewardship"),
         ("docs/guides/stewardship-test-efficiency.md", "stewardship"),
-        ("requirements/stewardship-browser.txt", "stewardship"),
+        # Both products' browser jobs install it (#2458).
+        ("requirements/stewardship-browser.txt", "infrastructure"),
         ("scripts/pk-stewardship/pk-stewardship", "stewardship"),
         ("tools/stewardship-ops/release_evidence.py", "stewardship"),
         ("src/parishkit/config.py", "shared"),
@@ -455,13 +456,80 @@ def test_sync_tests_are_their_own_job_outside_validate():
     )
 
 
-def test_a_sync_only_change_runs_only_lint_and_sync_tests():
+# The command that runs Sync's browser and axe tests, and its collection
+# gate: tests/sync/conftest.py collects tests/sync/browser only with it.
+SYNC_BROWSER_GATE = "PARISHKIT_RUN_SYNC_BROWSER_TESTS"
+SYNC_BROWSER_COMMAND = (
+    "python -m pytest tests/sync/browser --ds=parishkit.sync.settings.test "
+    "-p no:cacheprovider --require-no-skips -q"
+)
+
+
+def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
+    """sync-browser runs Sync's browser and axe tests, Chromium only (#2458).
+
+    It follows validate's sync output as sync-tests does, in Stewardship's
+    pinned Playwright image (no second toolchain), and no skip passes. No
+    other job needs it, so a red browser check never skips anything else.
+    """
+    jobs = workflow_jobs()
+    job = jobs["sync-browser"]
+    assert job["needs"] == "validate"
+    assert job["if"] == jobs["sync-tests"]["if"]
+    engine = jobs["stewardship-browser-engine"]
+    for key in ("container", "defaults"):
+        assert job[key] == engine[key], key
+    assert job["env"] == {"HOME": "/root"}
+    steps = {step.get("name"): step for step in job["steps"]}
+    names = list(steps)
+    install = steps["Install browser test dependencies"]["run"]
+    assert "-r requirements/stewardship-browser.txt" in install
+    assert "npm ci --ignore-scripts --prefix tests/sync/browser" in install
+    assert "python -m playwright install chromium" in install
+    node = next(
+        step
+        for step in job["steps"]
+        if step.get("uses", "").startswith("actions/setup-node")
+    )
+    assert (
+        node["with"]["cache-dependency-path"] == "tests/sync/browser/package-lock.json"
+    )
+    run = steps["Sync browser and accessibility tests"]
+    assert run["env"] == {SYNC_BROWSER_GATE: "1"}
+    assert run["run"] == SYNC_BROWSER_COMMAND
+    assert names[-1] == "Sync browser and accessibility tests"
+    # The fonts are checked before the tests they protect.
+    assert names.index("Require the runner's DejaVu fonts") < names.index(
+        "Sync browser and accessibility tests"
+    )
+    assert not any(
+        "sync-browser" in str(other.get("needs", ""))
+        for name, other in jobs.items()
+        if name != "sync-browser"
+    )
+
+
+def test_sync_tests_never_collect_the_browser_tests():
+    """sync-tests runs without the browser gate, so it collects none of them.
+
+    Under --require-no-skips a collected-but-skipped browser test would fail
+    sync-tests; the gate keeps tests/sync/browser out of that run instead.
+    """
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    # Only sync-browser sets the gate: not another job, nor a workflow-level
+    # env that every job (sync-tests among them) would inherit.
+    del workflow["jobs"]["sync-browser"]
+    assert SYNC_BROWSER_GATE not in yaml.safe_dump(workflow)
+
+
+def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     """Every validate step after the lint steps follows Stewardship's output.
 
     Checkout, installation and lint run for everything; each pytest or
     Django step is skipped when its output is false, as are the heavy jobs
     (their groups are all false for a Sync-only change, as
-    test_a_sync_only_change_runs_only_sync shows), which leaves sync-tests.
+    test_a_sync_only_change_runs_only_sync shows), which leaves Sync's own
+    jobs, sync-tests and sync-browser.
     """
     steps = validate_steps()
     gated = {
