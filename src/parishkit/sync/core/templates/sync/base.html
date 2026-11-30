@@ -87,6 +87,10 @@ session it does not have.{% endcomment %}
     </div>
     {% endblock %}
   </aside>
+{% else %}
+  {% block bare_header %}{% comment %}A page without the sidebar may put a
+  minimal header here (the setup wizard's, Sync UI spec "First-run setup
+  wizard").{% endcomment %}{% endblock %}
 {% endif %}
 
   <main class="main" id="main" tabindex="-1">
