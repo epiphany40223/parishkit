@@ -87,6 +87,7 @@ def test_health_reports_the_barrier(client, flag):
         "database": True,
         "maintenance": True,
         "config_upgrades": "ok",
+        "storage": "ok",
     }
 
 

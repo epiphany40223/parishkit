@@ -34,6 +34,7 @@ def test_health_is_public_and_uncached(client):
         "database": True,
         "maintenance": False,
         "config_upgrades": "ok",
+        "storage": "ok",
     }
     assert "no-cache" in response["Cache-Control"]
     assert not response.cookies

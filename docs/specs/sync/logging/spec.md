@@ -113,29 +113,117 @@ stored.
 ## Retention
 
 - Logs are deleted at an **age limit or a size cap, whichever comes first**.
-  Defaults: 90 days and 1 GB; administrators can change both.
+  Defaults: 90 days and 1 GB (the cap cannot be set below 100 MB, and
+  no age limit above 36,500 days, so "keep forever" never overflows a
+  date).
+  **Audit records are kept two years** (730 days) by default, longer than
+  logs (they are small), and only their age removes them. Administrators
+  change all three on the Settings page; they are stored in
+  `CoreSettings` (`log_max_age_days`, `log_size_cap_bytes`,
+  `audit_max_age_days`).
 - The size cap applies to the **whole database file**, not just the log
   table: logs, their full-text index, audit records, config revisions,
   credentials and module state together. Retention trims the oldest logs
   (and their index entries) until the file is under the cap, so the
   database, and the pre-update snapshot of it (see
   [deployment](../deployment/spec.md#disk-budget)), stay within it.
+- **WAL counts too.** The size is `page_count × page_size` plus the
+  write-ahead log file's size on disk. Every connection sets SQLite's
+  `journal_size_limit` (64 MB), so a reset WAL is truncated to that, and a
+  pass ends with a checkpoint. Long reads cannot pin the WAL: log search
+  pages and exports read in short transactions (one page or chunk at a
+  time), so a checkpoint can always complete.
+- **Checkpoints never hold writers up.** A `wal_checkpoint(PASSIVE)` copies
+  the WAL into the database without waiting. Only once it has copied all
+  of it does a `wal_checkpoint(TRUNCATE)` empty the file, and that one
+  (which holds the write lock while it waits for readers) waits at most
+  100 ms for a reader, its lock wait lowered for that statement alone. A
+  reader still busy then just leaves the WAL to be reused from its start.
+- **A pass** (`parishkit.sync.logbook.retention.run_pass`):
+  1. converts a database that is not yet `auto_vacuum=INCREMENTAL` with a
+     one-time `VACUUM`, and logs it (the modes before and after, and the
+     time it took). `parishkit-sync migrate` creates new databases
+     INCREMENTAL already. It then returns any free pages left over (from
+     a pass that stopped part-way, say);
+  2. deletes logs past their age, then audit records past theirs (through
+     the audit gate, see [Audit](#audit)). These batches take the oldest
+     rows in (`at`, `id`) order, which SQLite reads from the `at` index
+     alone, so a batch never scans the table under the write lock;
+  3. when the database is at 90% of the cap or more, deletes the oldest
+     logs until it is under 80% of the cap. Starting at 90% and stopping
+     at 80% is the hysteresis: the next trim waits until about a tenth of
+     the cap has filled again. Only the main file counts here, after a
+     checkpoint: deleting logs cannot shrink the WAL. While a reader's
+     snapshot keeps the WAL from being copied in, the trim waits for the
+     next pass, since its deletes would only grow the WAL. When everything
+     but the logs already takes 80% of the cap, deleting logs could not
+     get there, so none are deleted for size (only their age removes
+     them), and the `non_log` alert says why;
+  4. checkpoints the WAL and records its findings (see
+     [Alerts](#alerts)).
+- **Small steps.** Deletion runs in batches of 500 rows, each in its own
+  short `IMMEDIATE` transaction that also does a bounded FTS5 merge (an
+  FTS5 delete only adds a marker, so without merging the index would grow
+  as rows go). `PRAGMA incremental_vacuum` returns each batch's freed pages,
+  so the file actually shrinks, at most 2,000 pages per statement. After
+  every batch and every vacuum statement the pass checks its limit, renews
+  its lease and pauses briefly, which lets the log writer and the web
+  process in. A pass stops after 5 minutes and logs what it was doing, the
+  limit and the time elapsed; the next pass carries on.
+- **When.** `retention.start()`, from gunicorn's `post_worker_init` (never
+  in the gunicorn master), runs passes on a daemon thread: one at start,
+  then hourly. The log writer thread checks the database plus WAL at most
+  once a minute and, at 90% of the cap or with a WAL past 64 MB, wakes the
+  retention thread for an early pass; the writer never runs a pass itself.
+  A pass that finished but left the database at 90% of the cap or the WAL
+  past 64 MB (other data fills the cap, or a reader kept the WAL from
+  emptying) quiets the early trigger for 15 minutes, since a pass a minute
+  later could do no better; hourly passes go on.
+  [#2214](https://github.com/epiphany40223/parishkit/issues/2214) may move
+  passes onto the scheduler; `run_pass` stays the entry point.
+- **One pass at a time.** `post_worker_init` runs in every worker, so a pass
+  first takes a database lease (`parishkit.sync.logbook.lease`): one row per
+  job, holding the holder (host, process and a random part) and an expiry,
+  taken in a short `IMMEDIATE` transaction. The lease lasts 10 minutes
+  (twice the pass limit), is renewed after every batch and is released at
+  the end, so a crashed holder blocks passes for at most 10 minutes. The
+  early trigger's pass takes the same lease. Credential re-encryption
+  (`reencrypt.start()`, see the
+  [credential store](../credential-store/spec.md)) takes a lease of its own
+  the same way. Its run takes seconds, so its lease is not renewed. A
+  worker killed mid-run never releases it, and re-encryption only runs at
+  a start, so a start that finds the lease held does not give up: it logs
+  that the holder may be a run that died, waits until the lease expires
+  (plus 5 seconds), and tries again, while records are left on older
+  keys, up to 3 tries; then it logs that it gave up, and the next start
+  carries on.
 - Everything else is small (config documents and credentials are
   kilobytes). If non-log content alone grows past a quarter of the cap, an
-  alert says so instead of letting log retention shrink to nothing.
-- Deletion runs in small batches with incremental vacuum, so the database
-  file actually shrinks.
-- **WAL counts too.** The cap covers the main file **plus** its write-ahead
-  log. The portal sets SQLite's `journal_size_limit` and runs a
-  `wal_checkpoint(TRUNCATE)` after each retention pass and whenever the WAL
-  passes a threshold. Long reads cannot pin the WAL: log search pages and
-  exports read in short transactions (one page or chunk at a time), so a
-  checkpoint can always complete. If the combined size still nears the cap,
-  retention runs early and an alert fires.
-- Audit records are kept longer than logs (they are small).
+  alert says so instead of letting log retention shrink to nothing. If
+  non-log content cannot be measured (SQLite's `dbstat` is missing), no
+  logs are deleted for size, and a warning says why; their age still
+  removes them.
 - Logs can contain parishioner names and email addresses. Modules log counts
   and identifiers in routine records and names only where a person needs
   them (for example, the members added to a group).
+
+### Alerts
+
+Each pass records what it found in the one `LogHealth` row:
+
+- non-log content (everything but the log table, its indexes and its
+  full-text index) above a quarter of the cap;
+- the database still over the cap after a pass that finished (a pass that
+  stopped at its limit leaves this finding as it was);
+- low disk (see [Low disk](#low-disk)).
+
+`parishkit.sync.logbook.alerts()` returns the standing findings, each with a
+stable code (`non_log`, `over_cap`, `low_disk`) and a plain-language
+sentence, for the Dashboard. A finding is sent through
+`parishkit.sync.notify.send` once, when it starts; it clears when a pass no
+longer finds it, and is sent again if it comes back. `/health` answers
+`"storage": "warning"` while any finding stands (and `"ok"` otherwise),
+never says which, and still answers 200.
 
 ## Console output
 
@@ -147,8 +235,10 @@ console to journald, which bounds it (see
 
 ## Low disk
 
-The portal checks free space regularly. Below a threshold it raises a
-dashboard alert and a notification.
+Every retention pass (hourly, and early ones) checks the free space on the
+disk that holds the data directory. Below 10% of the disk or 1 GB,
+whichever is larger, it raises the `low_disk` [alert](#alerts): a
+dashboard alert and one notification.
 
 ## Shared code
 

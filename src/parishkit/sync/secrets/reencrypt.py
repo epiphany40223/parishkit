@@ -12,6 +12,7 @@ re-encryption has come and whether a run is going on now.
 
 import logging
 import threading
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -19,12 +20,25 @@ from datetime import datetime
 from django.db import connections, transaction
 
 from parishkit.sync import audit
+from parishkit.sync.logbook import lease
 
 from . import KeyringError, current_keyring, sealed_of
 from .crypto import CredentialUnavailable
 
 LOGGER = logging.getLogger(__name__)
 ACTOR = "re-encryption"
+LEASE = "reencrypt"
+# Credentials are few and small, so a run takes seconds and never renews
+# its lease; the lease only keeps a crashed run's successor waiting this
+# long (it then takes over, ``_run_in_thread``).
+LEASE_SECONDS = 600.0
+# How many times a start tries for the lease, waiting for it to expire
+# between tries, before it leaves the rest to the next start.
+ATTEMPTS = 3
+# How long past the lease's expiry a waiting start tries again.
+RETRY_GRACE_SECONDS = 5.0
+# Patched by tests, so waiting for a lease takes no real time.
+_sleep = time.sleep
 # The count key for records whose key ID is not text.
 MALFORMED = "(malformed)"
 
@@ -281,10 +295,72 @@ def _finish(newest: str, tally: dict[str, int], outcome: str = "") -> None:
     )
 
 
-def _run_in_thread() -> None:
-    """Run once in the background thread, logging (not raising) a failure."""
+def _left() -> bool:
+    """Whether any record is on a key other than the newest (an unusable
+    keyring counts as yes: ``run`` then says what is wrong)."""
+    from .models import Credential
+
     try:
-        run()
+        ring = current_keyring()
+    except KeyringError:
+        return True
+    return ring is not None and (
+        Credential.objects.exclude(key_id=ring.newest.id).exists()
+    )
+
+
+def _wait_for_lease() -> None:
+    """Wait until the ``reencrypt`` lease expires, and a little more.
+
+    The holder may be a run going on in another process, or one that died
+    (a worker killed mid-run never releases its lease), so the log says
+    both; once it expires, this start takes it over.
+    """
+    expires = lease.expiry(LEASE)
+    seconds = max(0.0, (expires or 0.0) - time.time()) + RETRY_GRACE_SECONDS
+    LOGGER.info(
+        "Re-encryption's lease is held by another process, which may be a run "
+        "that died; it tries again in %.0f seconds.",
+        seconds,
+        extra={"fields": {"seconds": seconds}},
+    )
+    _sleep(seconds)
+
+
+def _run_in_thread() -> None:
+    """Run once in the background thread, logging (not raising) a failure.
+
+    Only under the ``reencrypt`` lease (``logbook.lease``): every gunicorn
+    worker calls ``start``, and two runs at once would audit two starts
+    and finishes. A start that finds the lease held waits for it to expire
+    and tries again, while records are left on older keys, up to
+    ``ATTEMPTS`` tries (then it logs that it gave up, and the next start
+    carries on): a run that died holding the lease leaves no one else to
+    finish it. Each record's move stands alone (``run``), so a run that
+    outlives the lease is still safe, only noisier.
+    """
+    holder = lease.holder()
+    started = time.monotonic()
+    try:
+        for attempt in range(ATTEMPTS):
+            if attempt:
+                if not _left():
+                    return
+                _wait_for_lease()
+            if lease.acquire(LEASE, holder, LEASE_SECONDS):
+                try:
+                    run()
+                finally:
+                    lease.release(LEASE, holder)
+                return
+        elapsed = time.monotonic() - started
+        LOGGER.warning(
+            "Re-encryption gave up waiting for its lease after %d tries over "
+            "%.0f seconds; another process kept it. The next start carries on.",
+            ATTEMPTS,
+            elapsed,
+            extra={"fields": {"attempts": ATTEMPTS, "seconds": elapsed}},
+        )
     except Exception:
         LOGGER.exception("Re-encryption failed; it will try again at the next start.")
     finally:

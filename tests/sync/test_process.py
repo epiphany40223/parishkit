@@ -169,8 +169,14 @@ def test_gunicorn_ignores_forwarded_scheme_from_loopback(boot, monkeypatch):
 
 def test_worker_init_starts_the_scheduler(boot, monkeypatch):
     """The post_worker_init hook is the scheduler seam's single call site."""
+    from parishkit.sync.logbook import retention
+    from parishkit.sync.secrets import reencrypt
+
     calls = []
     monkeypatch.setattr(scheduler, "start", lambda: calls.append(True))
+    # Their own tests cover them; here they would start real threads.
+    monkeypatch.setattr(reencrypt, "start", lambda: None)
+    monkeypatch.setattr(retention, "start", lambda: None)
     server.SyncApplication().cfg.post_worker_init(object())
     assert calls == [True]
 

@@ -39,6 +39,7 @@ import queue
 import sqlite3
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -65,6 +66,9 @@ BATCH = 500
 FLUSH_SECONDS = 10.0
 EXIT_FLUSH_SECONDS = 5.0
 WARNING = 30
+# How often, at most, the writer thread checks whether the database nears
+# its size cap (``_watch_size``).
+SIZE_CHECK_SECONDS = 60.0
 
 
 def insert_sql(mark: str) -> str:
@@ -153,6 +157,7 @@ class LogWriter:
         self.queue: queue.Queue = queue.Queue(maxsize)
         self.dropped = 0
         self._dropped_lock = threading.Lock()
+        self._next_size_check = 0.0
         self.thread: threading.Thread | None = None
         if database is not None:
             self.thread = threading.Thread(
@@ -206,6 +211,36 @@ class LogWriter:
             for item in items:
                 if isinstance(item, threading.Event):
                     item.set()
+            self._watch_size()
+
+    def _watch_size(self) -> None:
+        """Retention's early trigger: at most every ``SIZE_CHECK_SECONDS``,
+        wake the retention thread if the database nears its size cap.
+
+        Only the check runs here (a couple of pragmas and a ``stat``, see
+        ``retention.early_pass_due``), never a pass: that is the retention
+        thread's. A failed check is reported on stderr, like a failed write.
+        """
+        now = time.monotonic()
+        if now < self._next_size_check:
+            return
+        self._next_size_check = now + SIZE_CHECK_SECONDS
+        from . import retention
+
+        try:
+            connection = sqlite3.connect(self.database, uri=True, timeout=self.timeout)
+            try:
+                due = retention.early_pass_due(connection)
+            finally:
+                connection.close()
+        except Exception as error:
+            print(
+                f"parishkit-sync: could not check the database size: {error}",
+                file=sys.stderr,
+            )
+            return
+        if due:
+            retention.wake()
 
     def _write(self, rows: list[tuple], *, django: bool = False) -> None:
         """Insert ``rows`` (plus the dropped count, if any) in one transaction.
