@@ -1385,6 +1385,9 @@
     }
   }
 
+  // How many reads of the state this page has sent (revalidate).
+  var stateReads = 0;
+
   /** Reads the state again later, while the page still shows the barrier. */
   function scheduleWatch() {
     stopWatch();
@@ -1439,11 +1442,20 @@
     if (!url) {
       return;
     }
+    // Reads can cross: one the watch sent while the barrier was up may
+    // answer after a newer one (the page shown again, the tab focused) that
+    // found it lifted. Only the newest read's answer applies; an older
+    // one's is dropped, or it would lock the page again until the watch's
+    // next read.
+    var read = ++stateReads;
     var headers = {};
     headers[READ_HEADER] = "passive";
     fetch(url, { headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store" })
       .then(function (response) {
         return jsonOf(response).then(function (data) {
+          if (read !== stateReads) {
+            return;
+          }
           if (response.status === 401 && data && data.error === "signed_out") {
             sessionEnded();
             return;
@@ -1468,8 +1480,9 @@
       .then(function () {
         // Whatever happened, the barrier still showing means the watch
         // goes on (with its backoff) until a 200 lifts it or a 401 ends
-        // the session; only those two outcomes stop it.
-        if (!ended && document.body.getAttribute("data-maintenance")) {
+        // the session; only those two outcomes stop it. A newer read
+        // decides that instead.
+        if (read === stateReads && !ended && document.body.getAttribute("data-maintenance")) {
           scheduleWatch();
         }
       });

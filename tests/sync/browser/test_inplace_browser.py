@@ -323,6 +323,44 @@ def flag(settings, tmp_path):
     settings.SYNC_MAINTENANCE_FILE.write_text("Updating to 1.4.0\n")
 
 
+def test_a_stale_read_of_the_barrier_never_undoes_a_newer_one(
+    page, app, settings, tmp_path
+):
+    """Reads of the update barrier can cross: one sent while it was up
+    answers after a newer one that found it lifted. Only the newest read
+    decides, so the page stays unlocked (UI-R-013)."""
+    flag(settings, tmp_path)
+    visit(page, app.url("/fixture/"))
+    save = page.locator("#save")
+    expect(save).to_have_attribute("aria-disabled", "true")
+    held = []
+
+    def hold_first(route):
+        """Answer the first read now (barrier up) but deliver it later."""
+        if held:
+            route.continue_()
+        else:
+            held.append((route, route.fetch()))
+
+    page.route("**/session/state", hold_first)
+    shown = (
+        "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
+    )
+    page.evaluate(shown)
+    deadline = time.monotonic() + 5
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert held, "the first read never went out"
+    settings.SYNC_MAINTENANCE_FILE.unlink()
+    page.evaluate(shown)
+    expect(save).not_to_have_attribute("aria-disabled", "true")
+    route, stale = held[0]
+    route.fulfill(response=stale)
+    page.wait_for_timeout(500)
+    expect(save).not_to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#save-status")).to_have_text("")
+
+
 def test_a_prior_unavailable_state_survives_the_maintenance_lock(
     page, app, settings, tmp_path
 ):
