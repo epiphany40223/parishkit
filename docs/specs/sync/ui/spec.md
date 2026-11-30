@@ -465,9 +465,10 @@ Administrator's agreement.
   - how long the audit is kept.
 - **Configuration
   ([#2216](https://github.com/epiphany40223/parishkit/issues/2216)):**
-  - each bulk action saved as one revision, with Undo;
+  - each bulk action saved as one revision, with Undo (in the
+    [modules spec's Revisions](../modules/spec.md#revisions));
   - stale-revision checks on Save, Revert and Delete that report who saved
-    and when;
+    and when (also there);
   - Preview results that list people and why each changes;
   - saving a rule that still has a missing reference.
 - **References

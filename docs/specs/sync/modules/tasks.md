@@ -68,8 +68,8 @@ Each is added to the spec in the pull request that implements it.
 
 ## Tasks
 
-- [ ] **1** Manifest, registry, storage, revisions and upgrades: the back end (`pr/sync-modules-core`, Refs #2216)
-  - [ ] **1.1** `modules/manifest.py`: a frozen `Manifest` holding:
+- [x] **1** Manifest, registry, storage, revisions and upgrades: the back end (`pr/sync-modules-core`, Refs #2216)
+  - [x] **1.1** `modules/manifest.py`: a frozen `Manifest` holding:
     - `name` (a slug), `title`, `version` and `description`;
     - `config_model` (a Pydantic model);
     - `config_version` (at least 1) and `upgrades`, one function per older version, each taking a document and returning the next version's;
@@ -78,9 +78,9 @@ Each is added to the spec in the pull request that implements it.
 
     Registration refuses, with a message naming the module: a missing or extra upgrade step; duplicate job names; a config model whose defaults don't validate; a collection whose record model has no `id`.
     _Spec: spec.md#manifest_
-  - [ ] **1.2** `modules/registry.py`: loads `SYNC_MODULES` once. `get(name)` raises `UnknownModule`. A Django system check reports a bad manifest at startup.
+  - [x] **1.2** `modules/registry.py`: loads `SYNC_MODULES` once. `get(name)` raises `UnknownModule`. A Django system check reports a bad manifest at startup.
     _Spec: spec.md#manifest_
-  - [ ] **1.3** `modules/schema.py`: reads a config model into a field tree that the renderer and diffs share, with these kinds:
+  - [x] **1.3** `modules/schema.py`: reads a config model into a field tree that the renderer and diffs share, with these kinds:
     - text, integer and decimal;
     - On/Off (bool) and a choice (`Literal` or `Enum`);
     - a list of scalars;
@@ -91,14 +91,14 @@ Each is added to the spec in the pull request that implements it.
 
     Each field has a title, help text and a widget hint (`json_schema_extra={"widget": …}`). An unsupported annotation fails registration, naming the field: a gap in the renderer is fixed there, never worked around. Pydantic's errors become plain-language messages keyed by field path ("Enter a whole number", "Choose one of …"), never Pydantic's own wording.
     _Spec: spec.md#config-schema_
-  - [ ] **1.4** `modules/models.py`, in its own migration:
+  - [x] **1.4** `modules/models.py`, in its own migration:
     - `ModuleState` (module, enabled, upgrade failure);
     - `ConfigRevision` (module, number, who, when, `config_version`, the full document, the kind (save, revert, bulk, Undo or upgrade) and a one-line summary), with (module, number) unique;
     - `StateEntry` (module, key, JSON value), the key-value state store.
 
     A module without a revision starts from its model's defaults, saved as revision 1 by the system on first read.
     _Spec: spec.md#storage_
-  - [ ] **1.5** `modules/storage.py`, with every write in one transaction:
+  - [x] **1.5** `modules/storage.py`, with every write in one transaction:
     - `current(name)`, returning the revision and the typed config;
     - `save(name, document, *, actor, base)` for the module-level fields;
     - for records: `save_record` and `add_record` (a new `id`; a duplicate copies a record under a new `id`), `delete_records`, and `set_enabled(ids, on)`, each bulk change being one revision;
@@ -114,11 +114,11 @@ Each is added to the spec in the pull request that implements it.
 
     Saves, reverts and Undo are audited (`audit.record`, with no document contents), and enabling or disabling the module is audited too.
     _Spec: spec.md#saving-preview-and-revisions_
-  - [ ] **1.6** `modules/upgrades.py`: `upgrade_all()` runs each module's upgrades in memory from its stored `config_version`, validates the result, and saves it as one system revision, or saves nothing. Failures follow the startup-upgrade decision above. `serve` calls it, and `/health` reports `config_upgrades: ok | failed` (HTTP 503 while one failed during maintenance).
+  - [x] **1.6** `modules/upgrades.py`: `upgrade_all()` runs each module's upgrades in memory from its stored `config_version`, validates the result, and saves it as one system revision, or saves nothing. Failures follow the startup-upgrade decision above. `serve` calls it, and `/health` reports `config_upgrades: ok | failed` (HTTP 503 while one failed during maintenance).
     _Spec: spec.md#config-upgrades, ../deployment/spec.md#updater_
-  - [ ] **1.7** The fake module (`tests/sync/fake_module/`): `config_version` 3, with upgrades from 1 and 2, and every field kind from 1.3, including a collection of records with `enabled` and a union. Tests cover registration refusals, every storage path, the stale and maintenance refusals, upgrades (success, failure inside and outside an update, never a partial upgrade), revert from an old `config_version`, an unrevertable revision, diffs, and audit records without document contents.
+  - [x] **1.7** The fake module (`tests/sync/fake_module/`): `config_version` 3, with upgrades from 1 and 2, and every field kind from 1.3, including a collection of records with `enabled` and a union. Tests cover registration refusals, every storage path, the stale and maintenance refusals, upgrades (success, failure inside and outside an update, never a partial upgrade), revert from an old `config_version`, an unrevertable revision, diffs, and audit records without document contents.
     _Spec: spec.md_
-  - [ ] **1.8** Spec: add the decisions above to [spec.md](spec.md) (revisions, record identities, stale checks, registration, startup upgrades) and to the [Sync UI spec's back-end behaviour](../ui/spec.md#back-end-behaviour-the-designs-assume) list.
+  - [x] **1.8** Spec: add the decisions above to [spec.md](spec.md) (revisions, record identities, stale checks, registration, startup upgrades) and to the [Sync UI spec's back-end behaviour](../ui/spec.md#back-end-behaviour-the-designs-assume) list.
     _Spec: spec.md_
 
 - [ ] **2** Generated pages: forms, History and collection tables (`pr/sync-modules-pages`, Refs #2216)

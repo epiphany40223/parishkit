@@ -22,6 +22,20 @@ Each module declares:
 Modules can be enabled, disabled and scheduled per job. A disabled module
 keeps its config.
 
+- The `SYNC_MODULES` setting lists the installed modules' manifests. Each
+  module's own issue adds its line.
+- A manifest the core cannot run or render stops the portal at startup,
+  naming the module and the problem: `parishkit-sync serve` refuses to
+  start, and the system check `sync_modules.E001` reports it.
+  Examples are a missing upgrade function or a field the renderer cannot
+  show. A gap in the renderer is fixed there, never worked around. A
+  module whose own code crashes while it is imported or checked is
+  reported the same way, naming only the exception's type.
+- A module starts off. An administrator turns it on once its settings and
+  credentials are ready.
+- Per-job schedules and per-job enabling belong to the scheduler
+  ([jobs](../jobs/spec.md#scheduling)).
+
 ## Config schema
 
 - Config is a Pydantic model. Field titles, help text and widget hints live
@@ -29,7 +43,31 @@ keeps its config.
 - Supported shapes include scalars, lists, nested models, **discriminated
   unions** (a `type` field selects the variant, as with Google Groups
   selectors) and [reference types](#references).
-- Validation errors are shown next to the fields, in plain language.
+- Validation errors are shown next to the fields, in plain language: Sync's
+  own words, keyed by field path, never the validator's wording or what was
+  typed. A module's own validator supplies its own plain message.
+- Every model refuses unknown keys, so a misspelled field in an upgrade or
+  a form is an error, not lost data.
+- Every field's default must pass its own checks, including the model's
+  field validators, in every model the schema reaches, records and union
+  variants included. Registration refuses a module otherwise, and defaults
+  are validated whenever they are filled in (a model can't turn that off).
+- A **collection** is a top-level list of records (for example rules),
+  never `None`. Its default must be empty, and so must the defaults a
+  model's validators build: records are added, never defaulted. A union's
+  variants can't be records.
+  - Each record has an `id` that the framework assigns and that never
+    changes. Saves, reverts and config upgrades carry it through, and a
+    duplicate gets a new one.
+  - An `id` is unique across the whole document, not only within its
+    collection: History and Undo name a record by its `id` alone. Every
+    stored document is checked after validation, the defaults included
+    (registration refuses defaults that repeat one). A default or a
+    validator that adds, replaces or removes a record is refused.
+  - Only collections hold records. Another top-level list, such as a list
+    of union variants with their own `id` field, never counts as one.
+  - A record may have an `enabled` field, which the collection table's Turn
+    on and Turn off act on, and a `label` naming it in History and diffs.
 
 ## Generated UI
 
@@ -64,11 +102,46 @@ renderer instead.
   against the current schema, and saves it as a new revision; a revision
   that cannot be upgraded or validated is refused with the reason.
 - Config changes are written to the audit trail (see
-  [logging](../logging/spec.md#audit)).
+  [logging](../logging/spec.md#audit)), with revision numbers and record
+  ids but never the document's contents.
+
+### Revisions
+
+- **Revision numbers are shared by the whole module.** A module's History
+  lists every revision. A record's History lists only the revisions that
+  changed that record, so its numbers have gaps.
+- **Each change is applied to the current config.** A save changes only
+  its own part: the module-level fields, one record, or the records a bulk
+  action names. That part is applied to the newest stored document, so two
+  administrators saving different records both keep their changes.
+- **Stale checks are per part.** A save, revert or delete is refused as out
+  of date only when the part it changes was saved after the page showed
+  it. The refusal names who saved that part last, and when
+  ([UI-R-004](../../ui-conventions/spec.md#controls-and-saving)).
+  - The page carries a token for each part: the number of the last
+    revision that changed it. A change that was later changed back still
+    counts, so a page that showed the old state is out of date.
+- **Bulk actions** (Turn on, Turn off, Delete) save as one revision, all or
+  none. **Undo** puts back the records a bulk action changed, as a new
+  revision. It is refused when a later revision changed any of them, even
+  back to the same value.
+- A change that leaves the config as it was saves no revision, so it
+  offers no Undo.
+- **Reverting a record** from its own page restores only that record, as a
+  new revision. Every other record stays as it is. Only that record's
+  collection is checked in the old revision, so nothing else in it can
+  block the revert, though an upgrade function that fails still does.
+  Reverting from the module's History restores the whole document.
+- A model change that keeps the `config_version` (a new field with a
+  default) is not a change to the config. A save compares against the
+  newest document as the current model reads it, so it touches only its
+  own part.
 
 ## Storage
 
 - Each module's config is one JSON document in SQLite, with its revisions.
+  A module without a stored revision starts from its model's defaults,
+  saved as revision 1 by the system.
 - A small **key-value state store** per module holds operational state that
   is not config (for example the date the last unsubscribed report was
   sent).
@@ -80,15 +153,61 @@ run at startup, and the upgraded document is saved as a new revision
 attributed to the system. A module never runs with partially upgraded
 config.
 
-- **During an update** (the normal case), any module's upgrade failure fails
-  the new version's health check, so the updater restores the pre-update
-  snapshot and restarts the previous version (see
+- The upgrades run in `parishkit-sync serve`, before the portal answers
+  requests. A document is upgraded in memory and validated, then saved as
+  one revision. If any step fails, nothing is saved.
+- An upgrade must keep every record exactly once, with its `id`. One that
+  drops, repeats, changes or adds a record fails, and so does one that
+  leaves a collection malformed. This is checked on the final, validated
+  document, so a default or validator that changes the records fails it
+  too. An upgrade therefore cannot rename a collection.
+- Each revision records which of its keys were collections, so an upgrade
+  or revert never guesses from a list's shape. A recorded collection that a
+  later version removes, or turns into another kind of field, still counts
+  unless the manifest's `dropped_collections` names it with the
+  `config_version` that removed it. A list never recorded as a collection
+  never counts. What a revision changed is read the same way, each
+  document with its own collections, so a dropped collection's records
+  appear in their History.
+- Config saved by a newer `config_version` (a downgrade) fails too.
+- Config that is not yet upgraded is neither used nor editable. Stored
+  config that no longer passes the current checks, record identity
+  included, is refused plainly when read, naming the fields. Its settings
+  page can still save the fixes one part at a time: on such config a write
+  is accepted when it adds no new problem. A problem is its field (a
+  record named by its id) and its kind of error, never its wording, so
+  the same field failing in a new way counts as new.
+- A database the upgrades cannot use stops `serve` with a plain message,
+  even when no module is installed. A file that cannot be opened points at
+  the data volume and the configured path, never at `migrate`, which would
+  create an empty database in place of a lost one. A database without the
+  module tables says to run `migrate`. A database error during the upgrades
+  (locked, full, read-only, or a missing column), even inside an upgrade
+  function, also stops `serve`, and is never treated as a module's failure.
+- `/health` reports `config_upgrades` (`ok` or `failed`), counting only
+  installed modules.
+
+- **During an update** (the normal case), an enabled module's upgrade
+  failure fails the new version's health check (HTTP 503), so the updater
+  restores the pre-update snapshot and restarts the previous version (see
   [Updater](../deployment/spec.md#updater)). An alert names the module and
   the error. An update never succeeds by silently disabling a production
-  sync.
+  sync. A module that is already off records the failure and stays off,
+  but does not fail the health check, since nothing is disabled.
 - **Outside an update** (for example a manual restart of the same version
   that finds an un-upgraded document), the failing module is disabled and an
   alert is raised.
+- **Turning a module on** when it has a recorded upgrade failure re-runs its
+  upgrade first. If the upgrade now works, it is saved as a system revision,
+  the failure is cleared and the module turns on. If it still fails,
+  turning on is refused with that failure's reason, and the module stays
+  off.
+- Either way the failure is audited and sent through the core's
+  notification seam, which logs it until
+  [#2468](https://github.com/epiphany40223/parishkit/issues/2468) adds the
+  notification settings. The alert names the module and a plain reason,
+  never the config's contents: a field is named only by its schema title,
+  and a key the schema does not define is "an unexpected field".
 
 ## References
 
@@ -168,7 +287,8 @@ an administrator UI feature.
 1. Imports credential files into the credential store.
 2. Imports the repeated blocks (`common`, `logging`, `slack`, `parishsoft`,
    `google`, `email`) into core settings.
-3. Imports each tool's domain config into its module.
+3. Imports each tool's domain config into its module, giving each imported
+   record a new `id` (see [Config schema](#config-schema)).
 4. Resolves every name to a durable ID against live ParishSoft, Google and
    Constant Contact.
 5. Reports unresolved names and imports them as flagged broken references;
