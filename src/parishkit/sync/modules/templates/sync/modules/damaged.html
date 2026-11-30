@@ -1,0 +1,21 @@
+{% load static %}{% comment %}
+The notice for damaged config (modules spec, "Damaged config"): its shape
+is broken (storage.Damaged), so the pages show it with no inputs
+(readonly.html), Add, Duplicate and turning the module on are unavailable
+with the reason (UI-R-013), and only a repair can be saved. It
+says where the damage is (never a stored value) and the repair: a whole
+Revert to the newest revision that passes today's checks, from the History
+tab; Reset to defaults, offered only when the defaults pass them, behind a
+confirmation naming what it replaces (reset.html, on the module's page);
+else, the server-side restore from a backup.
+{% endcomment %}<div class="notice notice-danger cf-problem cf-damaged">
+  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+  <div class="notice-body">
+    <p class="notice-title">This module's stored settings are damaged</p>
+    <p>{{ repair.problem|capfirst }}. They can't be changed here, and the module can't be turned on or run, until they are repaired.</p>
+    {% if repair.revision %}<p>To repair them, revert {{ module.title }} to revision {{ repair.revision }}, the newest revision that passes today's checks, from the History tab of <a href="{{ module.url }}?tab=history">its page</a>{% if repair.reset %}, or reset them to the module's defaults{% endif %}.</p>
+    {% elif repair.reset %}<p>No earlier revision passes today's checks. To repair them, reset them to the module's defaults{% if kind != "module" %} on <a href="{{ module.url }}">the module's page</a>{% endif %}.</p>
+    {% else %}<p>No earlier revision passes today's checks, and neither do the module's defaults, so they can't be repaired here. Restore Sync's database from a backup on the server; Sync's backup and restore guide gives the command.</p>{% endif %}
+  </div>
+  {% if repair.reset and kind == "module" %}<button class="btn btn-danger notice-action" type="button" id="reset-open" data-reset-open data-cf-action>Reset to defaults…</button>{% endif %}
+</div>

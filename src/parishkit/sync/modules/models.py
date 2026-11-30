@@ -1,10 +1,88 @@
 """Module config, its revisions, and each module's state (modules spec, Storage)."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from django.db import models
 from django.utils import timezone
 
 # Who a system-made revision (the first one, a config upgrade) is by.
 SYSTEM = "system"
+
+# Set while storage.new_revision saves a revision: the only time one may be
+# created (ConfigRevision.save).
+_PERSISTING: ContextVar[bool] = ContextVar("sync_revision_persisting", default=False)
+# Set by tests that plant stored config as it might be found (an old
+# version, damaged, changed in place): direct_writes_for_tests.
+_TEST_WRITES: ContextVar[bool] = ContextVar("sync_revision_test_writes", default=False)
+
+
+class RevisionWriteRefused(RuntimeError):
+    """A revision written other than through ``storage.new_revision``."""
+
+
+@contextmanager
+def persisting():
+    """Let the enclosed code create a revision: storage.new_revision only,
+    which checks the document's shape first."""
+    token = _PERSISTING.set(True)
+    try:
+        yield
+    finally:
+        _PERSISTING.reset(token)
+
+
+@contextmanager
+def direct_writes_for_tests():
+    """TESTS ONLY: let the enclosed code create, change or update revisions
+    directly, to plant stored config that Sync itself would never save
+    (an old version, damaged, changed in place). tests/sync/revisions.py
+    wraps it; the trip-wire test checks nothing in src uses it."""
+    token = _TEST_WRITES.set(True)
+    try:
+        yield
+    finally:
+        _TEST_WRITES.reset(token)
+
+
+def refused(what: str) -> RevisionWriteRefused:
+    """The error for a revision written another way than new_revision."""
+    return RevisionWriteRefused(
+        f"Config revisions are append-only and saved only through "
+        f"storage.new_revision: {what} is refused."
+    )
+
+
+class RevisionQuerySet(models.QuerySet):
+    """Revisions' queries: reads only. Every bulk or in-place write (which
+    would skip ConfigRevision.save's checks) raises; ``create`` goes
+    through save, so it works only inside new_revision."""
+
+    def update(self, **kwargs):
+        """Refused (revisions are never changed), but for tests."""
+        if not _TEST_WRITES.get():
+            raise refused("update()")
+        return super().update(**kwargs)
+
+    def delete(self):
+        """Refused: revisions are never deleted."""
+        raise refused("delete()")
+
+    def bulk_create(self, *args, **kwargs):
+        """Refused: it skips save()."""
+        raise refused("bulk_create()")
+
+    def bulk_update(self, *args, **kwargs):
+        """Refused: it skips save(), and revisions are never changed."""
+        raise refused("bulk_update()")
+
+    def get_or_create(self, *args, **kwargs):
+        """Refused: a revision is made by new_revision alone."""
+        raise refused("get_or_create()")
+
+    def update_or_create(self, *args, **kwargs):
+        """Refused: a revision is made by new_revision alone."""
+        raise refused("update_or_create()")
 
 
 class ModuleState(models.Model):
@@ -43,6 +121,7 @@ class ConfigRevision(models.Model):
         ("undo", "Undo"),
         ("revert", "Revert"),
         ("upgrade", "Configuration upgrade"),
+        ("reset", "Reset to defaults"),
     ]
 
     module = models.CharField(max_length=50)
@@ -64,6 +143,24 @@ class ConfigRevision(models.Model):
             )
         ]
         ordering = ["module", "-number"]
+
+    objects = RevisionQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        """Save a NEW revision, inside storage.new_revision only (which
+        checks its shape first): revisions are append-only, so saving one
+        already stored is refused, as is any save elsewhere."""
+        if _TEST_WRITES.get():
+            return super().save(*args, **kwargs)
+        if not _PERSISTING.get():
+            raise refused("saving a revision outside storage.new_revision")
+        if not self._state.adding or self.pk is not None:
+            raise refused("changing a stored revision")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        """Refused: revisions are never deleted."""
+        raise refused("delete()")
 
     def __str__(self):
         return f"{self.module} revision {self.number}"

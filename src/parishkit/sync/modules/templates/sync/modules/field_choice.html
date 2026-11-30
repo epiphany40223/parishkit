@@ -1,0 +1,10 @@
+{% comment %}A choice (a Literal or an Enum): a native select. A field that
+may be empty starts with Not set.{% endcomment %}<div class="field">
+  <label class="label" for="{{ field.id }}">{% include "sync/modules/field_label.html" %}</label>
+  {% if field.node.help %}<p class="help" id="{{ field.id }}-help">{{ field.node.help }}</p>{% endif %}
+  <select class="select" id="{{ field.id }}" name="{{ field.name }}" aria-describedby="{{ field.described_by }}"{% if field.error %} aria-invalid="true"{% endif %}>
+    {% if field.node.nullable %}<option value=""{% if field.value == "" %} selected{% endif %}>Not set</option>{% endif %}
+    {% for value, label in field.choices %}<option value="{{ value }}"{% if value == field.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  {% include "sync/modules/field_error.html" %}
+</div>

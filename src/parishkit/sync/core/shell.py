@@ -2,8 +2,9 @@
 
 The sidebar lists the pages in the spec's groups: Dashboard, Modules,
 Activity and Administration (UI-R-002: the same groups and entries on every
-page, each page under one entry). Only pages that exist are listed; the
-module pages (#2216) join the Modules group when they are built.
+page, each page under one entry). The Modules group lists the Modules page,
+then each installed module's page (#2216), whose record pages live under
+that module's entry.
 """
 
 from dataclasses import dataclass
@@ -15,11 +16,24 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 @dataclass(frozen=True)
 class Entry:
-    """One navigation item: its URL name, its label and its sprite icon."""
+    """One navigation item: its URL name, its label and its sprite icon,
+    and the URL's arguments (a module page's module name)."""
 
     name: str
     title: str
     icon: str
+    args: tuple = ()
+
+    @property
+    def key(self) -> str:
+        """What a page sets as ``current`` to be marked as this entry:
+        the URL name, with a module page's module ("module:<name>")."""
+        return ":".join((self.name, *self.args))
+
+    @property
+    def url(self) -> str:
+        """The entry's address."""
+        return reverse(f"sync:{self.name}", args=self.args)
 
 
 @dataclass(frozen=True)
@@ -53,6 +67,30 @@ NAV = (
 
 # (URL name, page title) for each page, in menu order.
 PAGES = tuple((entry.name, entry.title) for group in NAV for entry in group.entries)
+
+
+def nav_groups() -> tuple[Group, ...]:
+    """The sidebar: ``NAV``, with each installed module's page added to the
+    Modules group in ``SYNC_MODULES`` order.
+
+    A module list that fails to load (which the ``sync_modules.E001`` check
+    stops at startup) leaves the group as it is, so an error page never
+    fails a second time.
+    """
+    from parishkit.sync.modules import registry
+    from parishkit.sync.modules.manifest import ManifestError
+
+    try:
+        modules = registry.all()
+    except ManifestError:
+        modules = []
+    entries = tuple(Entry("module", m.title, "modules", (m.name,)) for m in modules)
+    return tuple(
+        Group(group.heading, group.entries + entries)
+        if group.heading == "Modules"
+        else group
+        for group in NAV
+    )
 
 
 def signed_in(request) -> bool:
@@ -105,7 +143,7 @@ def context(request) -> dict:
     authenticated = signed_in(request)
     return {
         "signed_in": authenticated,
-        "nav_groups": NAV if authenticated else None,
+        "nav_groups": nav_groups() if authenticated else None,
         "sign_in_url": reverse("sync:sign-in"),
         "escrow_keys": escrow.pending,
     }

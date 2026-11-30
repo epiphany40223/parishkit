@@ -363,10 +363,14 @@
 
   // Why a control or form is unavailable (UI-R-013), as tokens in its
   // data-unavailable attribute, highest priority first: "busy" (its request
-  // is out), "maintenance" (an update installs) and "prerequisite" (the
-  // server rendered it unavailable with a reason of its own). Each is added
-  // and removed on its own; recompute() derives what the page shows.
-  var REASONS = ["busy", "maintenance", "prerequisite"];
+  // is out), "maintenance" (an update installs), "held" (another request
+  // on the page is out whose answer this one's would undo), "reload" (the
+  // page shows what is no longer stored, until it is reloaded) and
+  // "prerequisite" (the server rendered it unavailable with a reason of
+  // its own). The last three take their words from the control's
+  // data-reason-<reason>. Each is added and removed on its own;
+  // recompute() derives what the page shows.
+  var REASONS = ["busy", "maintenance", "held", "reload", "prerequisite"];
 
   // The maintenance watch: while the page shows an update installing, the
   // state is re-read passively every 10 s, backing off to 30 s, until it
@@ -509,7 +513,7 @@
     if (reason === "busy") {
       return el.getAttribute("data-reason-busy") || "Saving…";
     }
-    return el.getAttribute("data-reason-prerequisite") || "";
+    return el.getAttribute("data-reason-" + reason) || "";
   }
 
   /**
@@ -528,9 +532,9 @@
   /**
    * Derives what the page shows from an element's reasons: aria-disabled
    * while any reason holds, and the highest-priority reason's words on its
-   * status line (busy over maintenance over prerequisite). With no reason
-   * left, the control is available and a reason line it showed is cleared.
-   * A form only carries its tokens.
+   * status line (in REASONS order). With no reason left, the control is
+   * available and a reason line it showed is cleared. A form only carries
+   * its tokens.
    */
   function recompute(el) {
     if (el.tagName === "FORM") {
@@ -949,13 +953,19 @@
 
   // The inputs that take typing, so read-only rather than inert while held.
   var TYPED = /^(text|email|password|search|url|tel|number)$/;
+  // How many holds (holdFields) keep each element's property set, by
+  // element: {property: count}. Requests out together (a module's switch
+  // and a page of its History) may hold the same field; only the last
+  // release clears it.
+  var holdCounts = new WeakMap();
 
   /**
    * Holds the fields inside ``container`` while a request is out (UI-R-010):
    * the answer replaces them, so an edit made meanwhile would be neither
    * sent nor kept. The one copy for every page: the Credentials page's
-   * dialogs (submitInPlace) and Settings' sections (settings.js, through
-   * window.ParishKitSync.hold).
+   * dialogs (submitInPlace), and through window.ParishKitSync.hold
+   * Settings' sections (settings.js) and the module pages
+   * (config-form.js).
    *
    * Text fields become read-only, so focus stays and a screen reader says
    * why typing does nothing. Other fields (choices, lists) become inert
@@ -968,16 +978,33 @@
    * Copy, Show and row actions); ``options.skipDialogs`` leaves anything
    * inside a <dialog> in the container alone (a row's dialog has its own
    * request). Returns what was changed, for release().
+   *
+   * Holds are counted per element and property (holdCounts): requests out
+   * together may hold the same field, and the first answered must not let
+   * it go while the other is still out. The first hold sets the property
+   * and the last release clears it. A property already set before any
+   * hold through here (the page's own read-only field, an inert dialog
+   * opener) is someone else's: never counted, never cleared.
    */
   function holdFields(container, submitter, options) {
     options = options || {};
     var held = [];
-    /** Sets ``property`` on ``el`` unless it is set already, remembering it. */
+    /** Holds ``property`` on ``el`` (counted), remembering it for release. */
     function hold(el, property) {
-      if (!el[property]) {
-        el[property] = true;
-        held.push([el, property]);
+      var counts = holdCounts.get(el);
+      if (!counts) {
+        counts = {};
+        holdCounts.set(el, counts);
       }
+      if (!counts[property]) {
+        if (el[property]) {
+          return; // set by something else: not a hold's to clear
+        }
+        el[property] = true;
+        counts[property] = 0;
+      }
+      counts[property] += 1;
+      held.push([el, property]);
     }
     var selector = options.buttons ? "input, select, textarea, button" : "input, select, textarea";
     container.querySelectorAll(selector).forEach(function (el) {
@@ -996,10 +1023,27 @@
     return held;
   }
 
-  /** Undoes holdFields, whatever the outcome (a swapped-out field is gone anyway). */
+  /**
+   * Undoes holdFields, whatever the outcome (a swapped-out field is gone
+   * anyway): each of its holds ends, and a property is cleared when no
+   * other hold still keeps it. Releasing the same holds again, or a hold
+   * the helper never counted, does nothing (a count never goes below 0).
+   */
   function release(held) {
+    if (held.pkReleased) {
+      return;
+    }
+    held.pkReleased = true;
     held.forEach(function (pair) {
-      pair[0][pair[1]] = false;
+      var counts = holdCounts.get(pair[0]);
+      if (!counts || !counts[pair[1]]) {
+        return; // no matching hold
+      }
+      counts[pair[1]] -= 1;
+      if (!counts[pair[1]]) {
+        delete counts[pair[1]];
+        pair[0][pair[1]] = false;
+      }
     });
   }
 
@@ -1385,6 +1429,9 @@
     }
   }
 
+  // How many reads of the state this page has sent (revalidate).
+  var stateReads = 0;
+
   /** Reads the state again later, while the page still shows the barrier. */
   function scheduleWatch() {
     stopWatch();
@@ -1439,11 +1486,20 @@
     if (!url) {
       return;
     }
+    // Reads can cross: one the watch sent while the barrier was up may
+    // answer after a newer one (the page shown again, the tab focused) that
+    // found it lifted. Only the newest read's answer applies; an older
+    // one's is dropped, or it would lock the page again until the watch's
+    // next read.
+    var read = ++stateReads;
     var headers = {};
     headers[READ_HEADER] = "passive";
     fetch(url, { headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store" })
       .then(function (response) {
         return jsonOf(response).then(function (data) {
+          if (read !== stateReads) {
+            return;
+          }
           if (response.status === 401 && data && data.error === "signed_out") {
             sessionEnded();
             return;
@@ -1468,8 +1524,9 @@
       .then(function () {
         // Whatever happened, the barrier still showing means the watch
         // goes on (with its backoff) until a 200 lifts it or a 401 ends
-        // the session; only those two outcomes stop it.
-        if (!ended && document.body.getAttribute("data-maintenance")) {
+        // the session; only those two outcomes stop it. A newer read
+        // decides that instead.
+        if (read === stateReads && !ended && document.body.getAttribute("data-maintenance")) {
           scheduleWatch();
         }
       });

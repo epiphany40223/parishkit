@@ -48,6 +48,10 @@ keeps its config.
   typed. A module's own validator supplies its own plain message.
 - Every model refuses unknown keys, so a misspelled field in an upgrade or
   a form is an error, not lost data.
+- Config numbers are finite. NaN and the infinities have no JSON form, so
+  `ConfigModel` refuses them (`allow_inf_nan=False`) whenever a document is
+  validated, and registration refuses a model or field that turns that
+  off.
 - Every field's default must pass its own checks, including the model's
   field validators, in every model the schema reaches, records and union
   variants included. Registration refuses a module otherwise, and defaults
@@ -68,6 +72,10 @@ keeps its config.
     of union variants with their own `id` field, never counts as one.
   - A record may have an `enabled` field, which the collection table's Turn
     on and Turn off act on, and a `label` naming it in History and diffs.
+  - A record field marked `json_schema_extra={"unique": True}` identifies
+    the record to people (such as a group address). Duplicate gives it
+    its default (empty when it has none) instead of copying it, including
+    a field the form can't edit yet.
 
 ## Generated UI
 
@@ -75,7 +83,14 @@ The core renders all config UI from the schema; modules write no UI code.
 Its components and their states are in the
 [Sync UI spec](../ui/spec.md#pages-and-components).
 
-- Forms for scalar and nested fields.
+- Forms for scalar and nested fields: text, numbers, On/Off, choices,
+  lists of scalars (one item per line) and nested groups. A field the
+  renderer can't edit yet is shown as a read-only summary, and a save keeps
+  its stored value.
+- A module's page holds its module-level settings and History; each record
+  has its own page, with its own History (the revisions that changed it),
+  and Add and Duplicate pages. Revert from a record's History restores only
+  that record.
 - **Collection tables** for lists of records, which dominate real configs
   (for example 102 Google Group rules or 76 roster spreadsheets): search,
   sort, add, edit, duplicate, delete, and bulk enable and disable.
@@ -137,11 +152,61 @@ renderer instead.
   newest document as the current model reads it, so it touches only its
   own part.
 
+### Damaged config
+
+Stored config can fail the current checks in two ways, which Sync treats
+differently.
+
+- **A wrong value in the right shape** (text in a number field, a choice
+  that is no longer offered) is fixed on the settings pages, one part at a
+  time. A write to such config is accepted when it adds no new problem
+  (see [Config upgrades](#config-upgrades)).
+- **A broken shape** is damage: a whole document that isn't an object
+  (any other JSON value, `null` included), a group that isn't an object,
+  a list that isn't a list, a collection that isn't a list of records each
+  with an `id` unique in the document, or a union whose type isn't a
+  single value. The check takes any JSON value and never fails. No form
+  can repair damage, since the form can't show such a value.
+  - The module's pages show the config as text, with no inputs at all,
+    under a notice naming where the damage is (by field titles and record
+    positions, never a stored value). Add, Duplicate, delete and bulk
+    actions are unavailable with that reason
+    ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
+  - The repair is a whole-document **Revert** to a revision that passes
+    the current checks; the notice names the newest one. Failing that,
+    **Reset to defaults** replaces every setting and record with the
+    module's defaults, as one audited revision of kind `reset`, behind a
+    confirmation that says what is lost: the records stored now, counted
+    without the items that aren't records, or that they can't be counted.
+    Reset is offered, and accepted, only for damaged config whose defaults
+    pass the current checks. When neither repair is possible, the notice
+    says to restore Sync's database from a backup on the server.
+  - Turning the module **on** is refused while it is damaged ("This
+    module's stored settings are damaged. Revert or reset them before
+    turning it on."), and the switch shows On unavailable with that reason
+    beforehand. Turning it **off** is always allowed. Once a Revert or
+    Reset repairs the config, it can be turned on.
+  - Each action a page offers (Revert, Reset, turning on) has one check
+    in storage, which both shows it available or unavailable with the
+    reason and refuses it, so the page and the server never disagree.
+  - Every write is refused through one guard in storage, which a test
+    checks every writing function goes through. A Revert or Reset is let
+    through only when its result passes the current checks in full, and no
+    write may leave a broken shape behind.
+  - Reading the config for a run refuses damaged config with the same
+    plain reason, so a run records a failure rather than running on it.
+  - History and Compare still show damaged revisions. A part not in its
+    field's shape reads "can't be shown (stored as …)".
+
 ## Storage
 
 - Each module's config is one JSON document in SQLite, with its revisions.
   A module without a stored revision starts from its model's defaults,
   saved as revision 1 by the system.
+- Revisions are append-only: a stored revision is never changed or
+  deleted. Every revision (a save, revision 1, an upgrade) is saved through
+  one path, which checks the final document's shape right before saving
+  it; the revision table refuses any other write.
 - A small **key-value state store** per module holds operational state that
   is not config (for example the date the last unsubscribed report was
   sent).
@@ -158,9 +223,11 @@ config.
   one revision. If any step fails, nothing is saved.
 - An upgrade must keep every record exactly once, with its `id`. One that
   drops, repeats, changes or adds a record fails, and so does one that
-  leaves a collection malformed. This is checked on the final, validated
-  document, so a default or validator that changes the records fails it
-  too. An upgrade therefore cannot rename a collection.
+  leaves a collection malformed or any other part
+  [damaged](#damaged-config). This is checked on the final, validated
+  document, so a default, validator or serializer that changes the
+  records or breaks the shape fails it too. An upgrade therefore cannot
+  rename a collection.
 - Each revision records which of its keys were collections, so an upgrade
   or revert never guesses from a list's shape. A recorded collection that a
   later version removes, or turns into another kind of field, still counts
@@ -170,7 +237,9 @@ config.
   document with its own collections, so a dropped collection's records
   appear in their History.
 - Config saved by a newer `config_version` (a downgrade) fails too.
-- Config that is not yet upgraded is neither used nor editable. Stored
+- Config that is not yet upgraded is neither used nor editable: Save,
+  Add, Duplicate and History's Revert are unavailable with that reason
+  where they are offered. Stored
   config that no longer passes the current checks, record identity
   included, is refused plainly when read, naming the fields. Its settings
   page can still save the fixes one part at a time: on such config a write
@@ -199,7 +268,13 @@ config.
   alert is raised.
 - **Turning a module on** when it has a recorded upgrade failure re-runs its
   upgrade first. If the upgrade now works, it is saved as a system revision,
-  the failure is cleared and the module turns on. If it still fails,
+  the failure is cleared and the module turns on. The switch then says
+  so, with a Reload link to the page as it is (its tab and History view
+  kept), since the page around it shows the settings from before the
+  upgrade. Until it is reloaded, that page's Save, Revert, Reset, Add and
+  Duplicate are unavailable with that reason, and edits typed there stay;
+  a save from it of a part the upgrade changed is refused as out of date
+  anyway. If it still fails,
   turning on is refused with that failure's reason, and the module stays
   off.
 - Either way the failure is audited and sent through the core's

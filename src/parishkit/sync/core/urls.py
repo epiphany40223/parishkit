@@ -1,6 +1,6 @@
 """Routes for the Sync core pages."""
 
-from django.urls import path
+from django.urls import include, path
 
 from parishkit.sync.accounts import views as accounts
 from parishkit.sync.setup import views as setup
@@ -29,7 +29,7 @@ urlpatterns = [
     *(
         path(f"{name}/", views.placeholder(name, title), name=name)
         for name, title in views.PAGES
-        if name not in {"dashboard", "credentials", "settings"}
+        if name not in {"dashboard", "credentials", "settings", "modules"}
     ),
     path("credentials/", credentials_page.credentials_page, name="credentials"),
     path("credentials/bind/", credentials_page.bind, name="credentials-bind"),
@@ -57,6 +57,8 @@ urlpatterns = [
         credential_actions.reveal,
         name="credential-reveal",
     ),
+    # The Modules page and the generated module pages (#2216).
+    path("modules/", include("parishkit.sync.modules.urls")),
     path("settings/", settings_page.settings_page, name="settings"),
     path("settings/provider/", settings_page.provider, name="settings-provider"),
     path("settings/timezone/", settings_page.timezone, name="settings-timezone"),

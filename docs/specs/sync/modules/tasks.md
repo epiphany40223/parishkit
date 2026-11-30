@@ -7,8 +7,9 @@ follow the [Sync UI spec](../ui/spec.md) (collection table, configuration
 form, common states) and the
 [ParishKit UI conventions](../../ui-conventions/spec.md).
 
-The work lands as four pull requests, one per phase. Each says
-`Refs #2216` except the last, which closes the issue.
+The work lands as five pull requests: one per phase, with phase 2 split in
+two (2a and 2b). Each says `Refs #2216` except the last, which closes the
+issue.
 
 Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 `[-]` skipped.
@@ -28,7 +29,7 @@ New code lives in `src/parishkit/sync/modules/`, a Django app labelled
 | `modules/models.py` | `ModuleState`, `ConfigRevision` and `StateEntry` |
 | `modules/storage.py` | Current config, save, record and bulk changes, revert, Undo, and the state store |
 | `modules/upgrades.py` | Startup config upgrades and their failure handling |
-| `modules/views.py`, `templates/sync/modules/`, `static/sync/components/` | The generated pages (from phase 2) |
+| `modules/urls.py`, `modules/views.py`, `modules/forms.py`, `modules/templates/sync/modules/`, `core/static/sync/components/config-form.*` | The generated pages (from phase 2) |
 
 ## Decisions this plan makes
 
@@ -121,31 +122,35 @@ Each is added to the spec in the pull request that implements it.
   - [x] **1.8** Spec: add the decisions above to [spec.md](spec.md) (revisions, record identities, stale checks, registration, startup upgrades) and to the [Sync UI spec's back-end behaviour](../ui/spec.md#back-end-behaviour-the-designs-assume) list.
     _Spec: spec.md_
 
-- [ ] **2** Generated pages: forms, History and collection tables (`pr/sync-modules-pages`, Refs #2216)
-  - [ ] **2.1** The Modules list and each module's page: every registered module with its enabled state, and an On/Off switch that saves in place (UI-R-010), refused during maintenance with its reason (UI-R-013). The sidebar's Modules section lists the registered modules.
+- [x] **2a** Generated pages: the Modules list, forms and History (`pr/sync-modules-pages`, Refs #2216)
+  - [x] **2.1** The Modules list and each module's page: every registered module with its enabled state, and an On/Off switch that saves in place (UI-R-010, UI-R-016), refused during maintenance with its reason (UI-R-013) and, when the module's config upgrade still fails, with that reason. The sidebar's Modules section lists the registered modules. Until 2.4, the module page lists each collection's records as plain links to their pages, with Add.
     _Spec: ../core/spec.md#pages, ../ui/spec.md#syncs-layer_
-  - [ ] **2.2** The configuration form (`config-form.html`): scalars, On/Off, choices, lists of scalars and nested groups, rendered from the field tree with titles and help. Save is unavailable with "No changes to save" until something changes. It saves in place, as #2445's Settings sections do:
+  - [x] **2.2** The configuration form (`config-form.html`): text, numbers, On/Off, choices, lists of scalars and nested groups, rendered from the field tree with titles and help, for the module-level settings and for a record (its page, Add, and Duplicate, which copies a record under a new `id` with the fields its module marks `unique` left empty). A union field is a read-only summary, "not editable yet" until 3.1, and a save keeps its stored value. Save is unavailable with "No changes to save" until something changes. It saves in place, as #2445's Settings sections do, carrying the part's revision token:
     - 200 with the region and the status words;
     - 400 with field marks, an error summary and the submitted values (UI-R-015), with errors that clear on edit;
     - 409 out of date, naming who saved last and when;
     - 503 during maintenance.
 
-    The leave guard uses a dialog for links inside Sync and the browser's own prompt otherwise. Preview this change is a typed hook (4.3).
+    The leave guard uses a dialog for links inside Sync and the browser's own prompt otherwise. Preview this change is unavailable with its reason, from one include that 4.3 replaces.
     _Spec: ../ui/spec.md#configuration-form_
-  - [ ] **2.3** The History tab, for the module and for a record: the revision table (25, 50, 100 or All rows), Compare showing the changed fields only, and Revert in a dialog that stays open while its request is out, explains a refusal on its status line, and warns before discarding unsaved edits.
-    _Spec: ../ui/spec.md#configuration-form_
-  - [ ] **2.4** The collection table (`table.html`, UI-R-030 to UI-R-032):
+  - [x] **2.3** The History tab, for the module and for a record: the revision table (25, 50, 100 or All rows, kept in the address), Compare showing the changed fields only, and Revert in a dialog that stays open while its request is out, explains a refusal on its status line, and warns before discarding unsaved edits. A record's History says that revision numbers are shared by the whole module. [Damaged config](spec.md#damaged-config) is shown as text with no inputs, under a notice naming the damage and its repair (Revert, or Reset to defaults behind a confirmation); every write but those is refused through one storage guard, and turning the module on waits for the repair. Revert, Reset and On each take their availability from the same storage check that refuses them.
+    _Spec: ../ui/spec.md#configuration-form, spec.md#damaged-config_
+  - [x] **2.5a** Browser and axe tests (`tests/sync/browser/test_modules_browser.py`) for every state of 2.1 to 2.3 against the fake module, including two sessions editing the same settings (out of date).
+    _Spec: ../ui/spec.md#common-states_
+
+- [ ] **2b** Generated pages: collection tables (`pr/sync-modules-table`, Refs #2216)
+  - [ ] **2.4** The collection table (`table.html`, UI-R-030 to UI-R-032), replacing 2.1's plain record list:
     - search;
     - the Show filter (All, Off), kept in the address (`?status=off`);
     - sortable headings and paging (25, 50, 100 or All);
     - selection of the current page only, with 24 px targets, where a row that leaves the view is unticked;
     - the bulk bar (Turn on, Turn off, Delete) under one write lock, each one revision with Undo, its reserved line holding the reason or the result;
-    - row Edit, Duplicate (a new record page copied from the row, with the fields its module marks as unique left empty) and Delete (in a confirm dialog);
+    - row Edit, Duplicate (2.2's record page, copied from the row) and Delete (in a confirm dialog);
     - Add.
 
     The Broken filter and notice wait for references (4.1).
     _Spec: ../ui/spec.md#collection-table_
-  - [ ] **2.5** Browser and axe tests (`tests/sync/browser/test_modules_browser.py`) for every state of 2.1 to 2.4 against the fake module, including two sessions editing one record (out of date) and different records (both saved).
+  - [ ] **2.5b** Browser and axe tests for every state of 2.4, including two sessions editing one record (out of date) and different records (both saved).
     _Spec: ../ui/spec.md#common-states_
 
 - [ ] **3** Discriminated unions: variant pickers (`pr/sync-modules-unions`, Refs #2216)
@@ -157,9 +162,9 @@ Each is added to the spec in the pull request that implements it.
 - [ ] **4** Typed hooks for later issues (`pr/sync-modules-hooks`, Closes #2216)
   - [ ] **4.1** References ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)): a `Reference` annotation (kind and multiplicity) that stores durable IDs only. Until #2217 adds the live pickers and current names, the widget shows the stored IDs, and its Change button is unavailable with the reason. Saving with a missing reference is allowed (the UI spec's back-end list). The Broken filter and notice take a `broken(record)` hook that returns nothing until #2217 supplies it.
     _Spec: spec.md#references_
-  - [ ] **4.2** Credential slots ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)): `Manifest.credentials` maps slot names to `parishkit.sync.secrets.slots.Slot`. The module page's Credentials section shows `slots.status()` and links to `slots.binding_url()`. Config never holds a secret or a binding.
+  - [ ] **4.2** Credential slots ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)): `Manifest.credentials` maps slot names to `parishkit.sync.secrets.slots.Slot`. The module page's Credentials section shows `slots.status()` and links to `slots.binding_url()`. Config never holds a secret or a binding. When the typed `credentials: Mapping[str, Slot]` field lands (validated at registration), switch `parishkit.sync.secrets.slots.declared()` from `getattr(manifest, "credentials", {})` to `manifest.credentials`, remove the test-only Manifest subclass in `tests/sync/fake_module/slots.py` used by #2213's slot and page tests and that `getattr` fallback, coordinate the edit with #2213's owner, and add a test that a manifest declaring a slot round-trips through `declared()`. The module name `core` is reserved ([#2213](https://github.com/epiphany40223/parishkit/issues/2213): the core owns the `core/parishsoft` slot), so a manifest named `core` is refused at registration.
     _Spec: ../credential-store/spec.md#slots-and-binding_
-  - [ ] **4.3** Jobs, datasets and Preview ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)): the registry checks that every consumed dataset has a producer. Preview this change and Run now stay unavailable with their reason until #2214, and the Schedule tab says the same. A typed `preview_document(name, document)` seam is what #2214 implements.
+  - [ ] **4.3** Jobs, datasets and Preview ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)): the registry checks that every consumed dataset has a producer. Preview this change and Run now stay unavailable with their reason until #2214, and the Schedule tab says the same. A typed `preview_document(name, document)` seam is what #2214 implements. A run reads its config through `storage.current()`, which refuses [damaged config](spec.md#damaged-config) with a plain reason (`storage.Damaged`); #2214's runner records that as a failed run with that reason.
     _Spec: ../jobs/spec.md#preview-runs_
   - [ ] **4.4** Close out: every hook has a test pinning its placeholder, so the issue that owns it replaces one call site.
     _Spec: spec.md_

@@ -1,0 +1,32 @@
+{% load static %}{% comment %}
+The generated configuration form (Sync UI spec, "Configuration form"),
+from the module's schema (modules/forms.py). It saves in place (UI-R-010)
+into cf-region, carrying the revision token of what it shows (base): the
+module-level settings' token, or the record's. A new record has none, and
+Duplicate names its source (from) and the revision token of the copy it
+shows (from_base), so the fields this form can't edit yet are copied from
+it, and Add is refused if the source has changed since.
+
+Save is unavailable with "No changes to save" until something changes
+(config-form.js lifts and restores it); a refused form shows what was
+submitted, so it has changes already. An out-of-date form keeps Save
+unavailable until the page is reloaded (UI-R-004), and config that isn't
+upgraded can't be saved at all, nor a record duplicated (UI-R-013: Save and
+Duplicate unavailable with the reason on the status line, ``unavailable``,
+the same as form.locked). Actions are marked data-cf-action
+(with the id of the line that says why they are unavailable): config-form.js
+makes them all unavailable once the page shows settings no longer stored.
+{% endcomment %}<form class="cf-form" id="cf-form" method="post" action="{{ form.action }}" novalidate data-inplace data-inplace-region="cf-region" data-cf-form{% if form.refused %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}{% if form.locked %} data-locked{% endif %}{% if form.new %} data-new{% endif %}>
+  {% csrf_token %}
+  {% if form.base is not None %}<input type="hidden" name="base" value="{{ form.base }}">{% endif %}
+  {% if form.source %}<input type="hidden" name="from" value="{{ form.source }}"><input type="hidden" name="from_base" value="{{ form.source_base|default_if_none:'' }}">{% endif %}
+  {% include "sync/modules/notices.html" %}
+  {% for field in form.fields %}{% include field.template %}{% endfor %}
+  <div class="cf-actions">
+    <button class="btn btn-primary cf-save" id="cf-save" type="submit" aria-describedby="cf-status" data-cf-action="cf-status"{% if form.stale %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="Reload the page to save again."{% elif form.locked %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{{ form.locked }}"{% elif form.new %}{% elif not form.refused %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="No changes to save."{% else %} data-reason-prerequisite="No changes to save."{% endif %}>{% if form.new %}Add {{ collection.item|lower }}{% else %}Save{% endif %}</button>
+    {% include "sync/modules/preview.html" %}
+    {% if kind == "record" %}{% if unavailable %}<button class="btn" type="button" id="cf-duplicate" aria-disabled="true" aria-describedby="cf-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Duplicate</button>{% else %}<a class="btn" href="{{ duplicate }}" data-cf-action="cf-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Duplicate</a>{% endif %}{% endif %}
+    {% if kind != "module" %}<a class="btn btn-quiet cf-return" href="{{ module.url }}">Return to {{ module.title }}</a>{% endif %}
+  </div>
+  <p class="status-line cf-status" id="cf-status" role="status">{% if form.stale %}Reload the page to save again.{% elif form.locked %}{{ form.locked }}{% elif not form.refused and not form.new %}No changes to save.{% endif %}</p>
+</form>

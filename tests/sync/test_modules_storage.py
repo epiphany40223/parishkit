@@ -7,6 +7,8 @@ from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.modules import registry, schema, storage
 from parishkit.sync.modules.models import ConfigRevision, StateEntry
 
+from .revisions import plant_revision
+
 NAME = "fake-module"
 COLLECTIONS = ["rules"]  # what the fake module stores as collections
 A = "a@example.org"
@@ -286,7 +288,7 @@ def test_a_record_that_did_not_exist_then_cannot_be_reverted():
 
 def stored(number, version, document, kind="save"):
     """Store a revision directly, as an older version of Sync would have."""
-    return ConfigRevision.objects.create(
+    return plant_revision(
         module=NAME,
         number=number,
         actor=A,
@@ -334,6 +336,8 @@ def test_reverting_to_an_older_config_version_upgrades_it_first():
         "group": "lectors",
         "enabled": True,
         "priority": 5,
+        "handling": {"when_leaving": "keep", "tone": "warm"},
+        "link": None,
         "sources": [],
     }
     assert reverted.config_version == 3
@@ -364,10 +368,31 @@ def test_a_revision_whose_upgrade_fails_is_refused_with_the_reason(
 
     monkeypatch.setitem(fake_module.upgrades, 1, broken)
     stored(1, 1, version_1())
+    stored(2, 3, fake_module.config_model().model_dump(mode="json"))
     with pytest.raises(
         storage.Refused, match="upgrade from configuration version 1 failed"
     ):
-        storage.revert(NAME, 1, actor=A, base=1)
+        storage.revert(NAME, 1, actor=A, base=2)
+
+
+@pytest.mark.parametrize("upgrade_fails", [False, True])
+def test_no_revert_while_the_newest_config_is_not_upgraded(
+    monkeypatch, fake_module, upgrade_fails
+):
+    """Every revert waits for the upgrade, whatever the revision reverted
+    to (storage.can_revert, the reason the History page shows): refused
+    plainly, nothing saved."""
+    if upgrade_fails:
+        monkeypatch.setitem(fake_module.upgrades, 1, lambda document: {}["x"])
+    stored(1, 1, version_1())
+    stored(2, 1, version_1(retries=4))
+    with pytest.raises(storage.Refused) as refused:
+        storage.revert(NAME, 1, actor=A, base=2)
+    assert (refused.value.code, refused.value.message) == (
+        "not_upgraded",
+        storage.NOT_UPGRADED,
+    )
+    assert ConfigRevision.objects.filter(module=NAME).count() == 2
 
 
 def test_changes_are_refused_during_maintenance(maintenance_flag):
@@ -415,8 +440,10 @@ def test_a_records_history_lists_only_the_revisions_that_changed_it():
     one = add("lectors")  # revision 2
     add("ushers")  # revision 3
     edit(one, priority=4)  # revision 4
-    numbers = [r.number for r in storage.record_history(NAME, "rules", one)]
-    assert numbers == [4, 2]
+    revisions = storage.record_history(NAME, "rules", one)
+    assert [r.number for r in revisions] == [4, 2]
+    # Each revision holds the whole config: the list never loads them.
+    assert all(r.get_deferred_fields() == {"document"} for r in revisions)
 
 
 def test_the_audit_never_holds_document_contents():

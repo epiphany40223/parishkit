@@ -4,16 +4,16 @@ document is read with its own recorded collection keys."""
 import pytest
 
 from parishkit.sync.modules import registry, upgrades
-from parishkit.sync.modules.models import ConfigRevision
 
 from .fake_module.shapes import DROPPED, DROPPED_PATH, FLAG_PATH, FLAG_TO_COLLECTION
+from .revisions import plant_revision
 
 pytestmark = pytest.mark.django_db
 
 
 def stored(manifest, document, collections):
     """A version 1 revision, recording its own collection keys."""
-    return ConfigRevision.objects.create(
+    return plant_revision(
         module=manifest.name,
         number=1,
         actor="a@example.org",

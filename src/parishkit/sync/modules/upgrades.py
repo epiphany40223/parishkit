@@ -117,12 +117,14 @@ def upgrade(manifest) -> ConfigRevision | None:
             raise storage.UpgradeFailed(
                 f"the upgraded settings don't pass the current checks ({fields})"
             ) from None
-        revision = ConfigRevision.objects.create(
-            module=manifest.name,
+        revision = storage.new_revision(
+            manifest,
+            document,
+            lambda problem: storage.UpgradeFailed(
+                f"the upgrade left the settings damaged ({problem})"
+            ),
             number=latest.number + 1,
             actor=SYSTEM,
-            config_version=manifest.config_version,
-            document=document,
             kind="upgrade",
             summary=f"Upgraded from configuration version {latest.config_version}",
             touched=storage.touched(

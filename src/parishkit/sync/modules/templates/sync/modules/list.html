@@ -1,0 +1,38 @@
+{% extends "sync/base.html" %}
+{% load static %}
+{% comment %}
+The Modules page (core spec "Pages"; Sync UI spec, "Sync's layer"): every
+installed module, linking to its page, with its On/Off switch. The switch is
+itself the choice, so it saves on change (UI-R-016) in place (UI-R-010):
+each is a region of its own (switch.html), and config-form.js submits it on
+change. While an update installs, sync.js makes it unavailable with the
+reason (UI-R-013). No inline script or style (UI-S-001).
+{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'sync/components/config-form.css' %}">
+<script src="{% static 'sync/components/config-form.js' %}" defer></script>{% endblock %}
+{% block data_line %}<p class="data-line">Each module keeps one kind of data in step with ParishSoft. Turn a module on once its settings are ready.</p>{% endblock %}
+{% block content %}
+<div class="cf-main">
+{% if modules %}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Modules">
+  <table class="table cf-modules">
+    <thead><tr><th scope="col">Module</th><th scope="col">On or off</th></tr></thead>
+    <tbody>
+      {% for module in modules %}
+      <tr>
+        <th scope="row"><a href="{{ module.url }}">{{ module.title }}</a>{% if module.description %}<span class="cell-sub">{{ module.description }}</span>{% endif %}</th>
+        <td><div id="switch-{{ module.name }}" data-cf-region>{% include "sync/modules/switch.html" %}</div></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+{% comment %}UI-R-031: an empty table says why.{% endcomment %}
+<div class="cf-empty">
+  <p><strong>No modules are installed</strong></p>
+  <p class="muted">Modules come with Sync itself; an update can add more.</p>
+</div>
+{% endif %}
+</div>
+{% endblock %}

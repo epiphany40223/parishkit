@@ -1,0 +1,27 @@
+{% extends "sync/base.html" %}
+{% load static %}
+{% comment %}
+A generated module page (Sync UI spec, "Configuration form"): the module's
+own settings, a record's, or a new record's. The page is one region,
+cf-region (region.html), which a save, Add or revert answers with, so the
+form, History and revision tokens stay in step (UI-R-010); its root carries
+the address and title the page now shows, which config-form.js puts in the
+bar after a swap. The leave dialog stays outside the region: it is the same
+before and after a swap. components/config-form.js adds the tabs, Save's
+availability, marks that clear on edit, the Revert dialog and the leave
+guard. No inline script or style (UI-S-001).
+{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'sync/components/config-form.css' %}">
+<script src="{% static 'sync/components/config-form.js' %}" defer></script>{% endblock %}
+{% block page %}
+<div class="cf-main">
+  <div id="cf-region" data-cf-region>{% include "sync/modules/region.html" %}</div>
+  {% comment %}Leaving with unsaved changes by a link inside Sync asks here;
+  reloading or closing the tab gets the browser's own prompt.{% endcomment %}
+  <dialog class="dialog" id="leave-dialog" aria-labelledby="leave-title" aria-describedby="leave-body" data-leave-dialog>
+    <div class="dialog-header"><h2 id="leave-title">Discard your changes?</h2></div>
+    <div class="dialog-body"><p id="leave-body">Your edits on this page are not saved, and leaving discards them.</p></div>
+    <div class="dialog-footer"><button class="btn" type="button" data-leave-stay>Stay on this page</button><button class="btn btn-danger" type="button" data-leave-go>Discard changes</button></div>
+  </dialog>
+</div>
+{% endblock %}

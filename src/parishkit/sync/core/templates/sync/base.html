@@ -55,7 +55,7 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
         {% if group.heading %}<h2 class="nav-heading">{{ group.heading }}</h2>{% endif %}
         <ul>
           {% for entry in group.entries %}
-          <li><a href="{% url 'sync:'|add:entry.name %}"{% if entry.name == current %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ entry.icon }}"/></svg>{{ entry.title }}</a></li>
+          <li><a href="{{ entry.url }}"{% if entry.key == current %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ entry.icon }}"/></svg>{{ entry.title }}</a></li>
           {% endfor %}
         </ul>
       </div>

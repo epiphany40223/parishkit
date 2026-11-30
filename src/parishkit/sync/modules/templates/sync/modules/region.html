@@ -1,0 +1,63 @@
+{% load static %}{% comment %}
+The content of cf-region. kind is "module" (the module-level settings, the
+interim record lists and History), "record" (one record and its History) or
+"new" (Add and Duplicate, which have no History yet). The tabs are ARIA tabs
+that config-form.js switches without a request; the address keeps the
+chosen one (?tab=history).
+{% endcomment %}<div class="cf-page" data-url="{{ url }}" data-title="{{ title }}">
+  <nav class="breadcrumb" aria-label="Breadcrumb"><ol>
+    <li><a href="{% url 'sync:modules' %}">Modules</a></li>
+    {% if kind == "module" %}<li aria-current="page">{{ module.title }}</li>{% else %}<li><a href="{{ module.url }}">{{ module.title }}</a></li><li aria-current="page">{{ title }}</li>{% endif %}
+  </ol></nav>
+  <div class="page-header">
+    <div>
+      <h1>{{ title }}</h1>
+      {% if kind == "module" %}<p class="data-line">{{ module.description }}</p>
+      {% elif kind == "record" %}<p class="data-line">{{ collection.item }} of {{ module.title }}</p>
+      {% else %}<p class="data-line">A new {{ collection.item|lower }} of {{ module.title }}. Nothing is added until you select Add.</p>{% endif %}
+    </div>
+    {% if kind == "module" %}<div id="switch-{{ module.name }}" data-cf-region>{% include "sync/modules/switch.html" %}</div>{% endif %}
+  </div>
+  {% if repair %}{% include "sync/modules/damaged.html" %}{% endif %}
+  {% if kind == "new" %}
+  {% if readonly is not None %}{% include "sync/modules/readonly.html" %}{% else %}{% include "sync/modules/form.html" %}{% endif %}
+  {% else %}
+  <div class="tabs" role="tablist" aria-label="Views of {{ subject }}" data-tabs>
+    <button type="button" role="tab" id="tab-settings" aria-selected="{% if tab == 'history' %}false{% else %}true{% endif %}" aria-controls="panel-settings"{% if tab == "history" %} tabindex="-1"{% endif %}>{% if kind == "module" %}Settings{% else %}{{ collection.item }}{% endif %}</button>
+    <button type="button" role="tab" id="tab-history" aria-selected="{% if tab == 'history' %}true{% else %}false{% endif %}" aria-controls="panel-history"{% if tab != "history" %} tabindex="-1"{% endif %}>History</button>
+  </div>
+  <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings"{% if tab == "history" %} hidden{% endif %}>
+    {% if readonly is not None %}{% include "sync/modules/readonly.html" %}{% else %}{% include "sync/modules/form.html" %}{% endif %}
+    {% if kind == "module" %}
+    {% comment %}Interim: a plain list of each collection's records, until
+    #2216's collection table (task 2.4) replaces it.{% endcomment %}
+    {% for collection in collections %}
+    <section class="cf-records" aria-labelledby="records-{{ collection.name }}">
+      <h2 id="records-{{ collection.name }}">{{ collection.title }}</h2>
+      {% if collection.unlisted %}
+      <p class="muted">{{ collection.unlisted }}</p>
+      {% elif collection.records %}
+      <ul class="cf-record-list">{% for record in collection.records %}<li><a href="{{ record.url }}">{{ record.label }}</a></li>{% endfor %}</ul>
+      {% else %}
+      <p class="muted">None yet. Select Add {{ collection.item|lower }} to add the first.</p>
+      {% endif %}
+      {% if collection.unavailable %}<button class="btn btn-sm" type="button" id="add-{{ collection.name }}" aria-disabled="true" aria-describedby="add-{{ collection.name }}-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ collection.item|lower }}</button>
+      <p class="status-line" id="add-{{ collection.name }}-reason">{{ collection.unavailable }}</p>
+      {% else %}<a class="btn btn-sm" href="{{ collection.add }}" data-cf-action><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ collection.item|lower }}</a>{% endif %}
+    </section>
+    {% endfor %}
+    {% endif %}
+  </div>
+  <div role="tabpanel" id="panel-history" aria-labelledby="tab-history"{% if tab != "history" %} hidden{% endif %}>
+    <div class="section-header"><h2>Revision history</h2></div>
+    {% if kind == "record" %}<p class="help cf-section-help">Revision numbers are shared by the whole module, so this {{ collection.item|lower }}'s list has gaps.</p>{% endif %}
+    {% comment %}Outside history-region, so it is the same live region
+    before and after paging or Compare; a revert's outcome is moved here
+    (config-form.js).{% endcomment %}
+    <p class="status-line cf-status" id="cf-history-status" role="status"></p>
+    <div id="history-region" data-cf-region>{% include "sync/modules/history.html" %}</div>
+  </div>
+  {% include "sync/modules/revert.html" %}
+  {% if repair.reset and kind == "module" %}{% include "sync/modules/reset.html" %}{% endif %}
+  {% endif %}
+</div>
