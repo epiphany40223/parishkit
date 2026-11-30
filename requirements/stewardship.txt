@@ -2,6 +2,8 @@
 #    uv pip compile pyproject.toml --all-extras --universal --python-version 3.12 --output-file requirements/stewardship.txt
 amqp==5.3.1
     # via kombu
+annotated-types==0.8.0
+    # via pydantic
 application-file-scanner==0.6.4
     # via pymarkdownlnt
 application-properties==0.9.3
@@ -155,6 +157,10 @@ pycountry==26.2.16
     # via parishkit (pyproject.toml)
 pycparser==3.0 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
     # via cffi
+pydantic==2.14.4
+    # via parishkit (pyproject.toml)
+pydantic-core==2.50.5
+    # via pydantic
 pygments==2.21.0
     # via pytest
 pyjson5==2.0.1
@@ -219,7 +225,12 @@ typing-extensions==4.16.0
     #   opentelemetry-api
     #   psycopg
     #   psycopg-pool
+    #   pydantic
+    #   pydantic-core
     #   pymarkdownlnt
+    #   typing-inspection
+typing-inspection==0.4.5
+    # via pydantic
 tzdata==2026.3
     # via
     #   parishkit (pyproject.toml)

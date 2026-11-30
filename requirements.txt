@@ -4,4 +4,4 @@
 # Install requirements/stewardship-build.txt first, then install this file with
 # --no-build-isolation. See docs/development/stewardship.md#checkout-installation.
 -c requirements/stewardship.txt
--e .[dev,google,slack,stewardship]
+-e .[dev,google,slack,stewardship,sync]
