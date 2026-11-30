@@ -58,7 +58,9 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
   recorded on the allowlist entry. After that it is authoritative: the same
   address arriving with a different subject (a re-created account, or an
   address reassigned to someone else) is refused and audited. An
-  administrator resets the binding by removing and re-adding the entry.
+  administrator resets the binding with Unlink account on the
+  [Settings](#settings) page; the next account that signs in with the
+  address is bound.
 - Sessions, cookies and CSRF tokens use Sync-specific names so they cannot
   collide with another ParishKit portal on the same host.
 - **Session lifetime:** the same as Stewardship's Admin portal, 60 minutes
@@ -121,6 +123,38 @@ Core settings are configured once and shared by every module:
 
 These replace the blocks every legacy YAML file repeated (`common`,
 `logging`, `slack`, `parishsoft`, `google`, `email`).
+
+The **Settings page** has a section for each, under Administration in
+the menu. Its UI follows the [Sync UI spec](../ui/spec.md) (the in-place
+helper, the configuration form and the collection table):
+
+- **Saving.** Each section saves in place
+  ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)), and
+  its Save is unavailable with "No changes to save" until something
+  changes. The setup wizard and the page share one set of change
+  functions, so they validate and audit alike; each change is audited
+  with the administrator as the actor.
+- **Out of date.** Each form carries its section's version. A save based
+  on an older version is refused, never merged
+  ([UI-R-004](../../ui-conventions/spec.md#pages-and-navigation)). The
+  provider and the time zone keep the edits until a reload; the
+  administrators section shows the current list, keeping a typed address.
+  A first sign-in binding an account does not change the list's version.
+- **Sign-in provider.** As in the wizard: the secret is shown only as set
+  or not set, with a field that replaces it. A new provider, client ID or
+  tenant signs every administrator out (bindings reset), and the page says
+  so before saving; a new secret alone does not.
+- **Administrators.** A table with Remove and Unlink account, each asking
+  first in a dialog. The last administrator cannot be removed: its Remove
+  stays in place, unavailable, with the reason. Removing or unlinking your
+  own address signs you out.
+- **During an update** every save is refused (it is configuration, not an
+  exemption), and the page's controls are unavailable with the reason
+  until the update ends.
+- **Not yet built.** The settings later issues own (the parish name and
+  logo, the ParishSoft connection, notifications and mail, updates, log
+  retention, concurrent runs) are listed as not available in this version
+  until each adds its section.
 
 ## Pages
 
