@@ -3,9 +3,12 @@
 Every caller stores and reads secrets through ``put()`` and ``get()``
 (today, only the identity provider's OAuth client secret), and the setup
 wizard's escrow step reads ``escrow_keys()``: facts about each master key,
-never the key. Values are sealed with AES-256-GCM under the newest key in
-the keyring directory (``crypto`` and ``keyring``), bound to their
-credential's immutable name.
+never the key. ``confirm_escrow()`` records that an administrator saved
+keys outside Sync, and ``unescrowed()`` lists the keys nobody has
+confirmed yet, which every signed-in page asks about until someone does.
+Values are sealed with AES-256-GCM under the newest key in the keyring
+directory (``crypto`` and ``keyring``), bound to their credential's
+immutable name.
 
 Rules: values are never logged, never rendered back into a page (only
 whether one is set) and never included in audit details. Only this package
@@ -28,6 +31,7 @@ from .keyring import load as load_keyring
 
 __all__ = [
     "any_stored",
+    "confirm_escrow",
     "CredentialUnavailable",
     "EscrowKey",
     "KeyringError",
@@ -35,6 +39,7 @@ __all__ = [
     "NoMasterKey",
     "escrow_problem",
     "escrow_keys",
+    "forget_escrow",
     "fingerprint_of",
     "get",
     "host_path",
@@ -42,6 +47,7 @@ __all__ = [
     "readable",
     "put",
     "store_problem",
+    "unescrowed",
 ]
 
 # What an operator runs on the host to make the first key.
@@ -278,3 +284,76 @@ def escrow_problem() -> str | None:
     except KeyringError as exc:
         return str(exc)
     return None
+
+
+def unescrowed() -> list[EscrowKey]:
+    """Return the keyring's keys that no administrator has confirmed saving.
+
+    A key counts as escrowed only when a confirmation holds its key ID and
+    its current fingerprint, so a key file replaced under the same ID asks
+    again. Returns ``[]`` when there is no key or the keyring is unusable:
+    the escrow step and the Credentials page report those, and a page
+    must not fail because of them.
+    """
+    from .models import EscrowConfirmation
+
+    try:
+        keys = escrow_keys()
+    except KeyringError:
+        return []
+    if not keys:
+        return []
+    confirmed = set(
+        EscrowConfirmation.objects.filter(
+            key_id__in=[key.key_id for key in keys]
+        ).values_list("key_id", "fingerprint")
+    )
+    return [key for key in keys if (key.key_id, key.fingerprint) not in confirmed]
+
+
+def forget_escrow(key_id: str) -> None:
+    """Drop the escrow confirmation of a deleted key (``delete-key``)."""
+    from .models import EscrowConfirmation
+
+    EscrowConfirmation.objects.filter(key_id=key_id).delete()
+
+
+def confirm_escrow(keys: list[EscrowKey], *, actor: str) -> None:
+    """Record that ``keys`` are saved outside Sync (a password manager).
+
+    One confirmation per key ID, replacing an older one for the same ID,
+    and one audit record ``keyring.escrow_confirmed`` whose details name
+    the keys by ID and fingerprint only, never the key. Callers pass the
+    keys the person was shown (the escrow step's, the notice's, or the
+    key ``rotate-key`` just published), never "whatever is there now".
+    """
+    from django.db import transaction
+    from django.utils import timezone
+
+    from parishkit.sync import audit
+
+    from .models import EscrowConfirmation
+
+    if not keys:
+        return
+    now = timezone.now()
+    with transaction.atomic():
+        for key in keys:
+            EscrowConfirmation.objects.update_or_create(
+                key_id=key.key_id,
+                defaults={
+                    "fingerprint": key.fingerprint,
+                    "confirmed_by": actor,
+                    "confirmed_at": now,
+                },
+            )
+        audit.record(
+            "keyring.escrow_confirmed",
+            actor=actor,
+            details={
+                "keys": [
+                    {"key_id": key.key_id, "fingerprint": key.fingerprint}
+                    for key in keys
+                ]
+            },
+        )

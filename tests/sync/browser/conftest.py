@@ -215,9 +215,9 @@ def app(request, live_server, settings, django_user_model, fixture_urls):
     ``setup_unfinished``: before setup every page says so.
     """
     if not request.node.get_closest_marker("setup_unfinished"):
-        from parishkit.sync.core.models import CoreSettings
+        from ..conftest import finish_setup
 
-        CoreSettings.load().finish_setup()
+        finish_setup(request)
     # The browser talks plain HTTP to the live server, so the cookies must
     # not be Secure here; production keeps them Secure behind Caddy.
     settings.SESSION_COOKIE_SECURE = False

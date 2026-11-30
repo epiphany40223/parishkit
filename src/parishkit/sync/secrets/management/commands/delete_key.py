@@ -72,6 +72,8 @@ class Command(HostKeyCommand):
             def apply():
                 """Re-check under the write lock, then delete the file."""
                 self.deletable(key_id)
+                # In the same transaction: rolled back if the delete fails.
+                store.forget_escrow(key_id)
                 keyring.delete(directory, key_id)
 
             # Records moved off this key must be on disk before it goes.

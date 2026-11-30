@@ -94,10 +94,18 @@ def context(request) -> dict:
     the helper's "Sign in again" link points. The account's ``theme``
     (UI-V-002) and the parish name arrive with sign-in and Settings and are
     simply absent until then.
+
+    ``escrow_keys`` lists the master keys nobody has confirmed saving, for
+    the escrow notice on signed-in pages (``core.escrow``). It is a function
+    the template calls only where it draws the notice, so signed-out pages,
+    setup pages and region answers never read the keyring for it.
     """
+    from . import escrow
+
     authenticated = signed_in(request)
     return {
         "signed_in": authenticated,
         "nav_groups": NAV if authenticated else None,
         "sign_in_url": reverse("sync:sign-in"),
+        "escrow_keys": escrow.pending,
     }

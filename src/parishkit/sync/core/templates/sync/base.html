@@ -105,6 +105,14 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
         </div>
       </div>
       {% endif %}
+      {% comment %}The escrow notice (#2213; Sync UI spec, "Sync's layer"): on
+      every signed-in page except setup, until an administrator confirms that
+      each master key is saved outside Sync. escrow_keys is resolved once here
+      (it reads the keyring); the notice is a region the in-place helper swaps
+      (core/escrow.py), which keeps its height once confirmed (UI-R-011).{% endcomment %}
+      {% if signed_in and not setup %}{% with escrow_keys=escrow_keys %}{% if escrow_keys or escrow_outcome %}
+      <div class="escrow-region" id="escrow-region" data-inplace-hold>{% include "sync/escrow_notice.html" %}</div>
+      {% endif %}{% endwith %}{% endif %}
       {% block page %}
       <div class="page-header">
         <div>

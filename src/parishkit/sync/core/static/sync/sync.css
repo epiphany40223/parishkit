@@ -243,3 +243,16 @@
 /* The maintenance barrier's notice heads every page while an update
    installs (maintenance.py); the page content follows below it. */
 .maintenance-notice { margin-bottom: var(--s6); }
+
+/* The escrow notice heads every signed-in page while a master key has no
+   recorded escrow (core/escrow.py); the page content follows below it. Its
+   key facts and form sit inside the notice's body. Once confirmed, the
+   region keeps its height (sync.js, data-inplace-hold), so nothing moves. */
+.escrow-region { margin-bottom: var(--s6); }
+.escrow-notice .notice-body > p + p { margin-top: var(--s2); }
+.escrow-key { margin-top: var(--s4); }
+.escrow-key .facts dd { overflow-wrap: anywhere; }
+.escrow-key .small { margin-top: var(--s2); overflow-wrap: anywhere; }
+.escrow-form { margin-top: var(--s4); }
+.escrow-form .error-summary { margin-bottom: var(--s3); }
+.escrow-form .field { margin-bottom: var(--s2); }

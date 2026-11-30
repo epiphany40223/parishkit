@@ -632,7 +632,7 @@ def test_the_keyring_defaults_outside_the_data_volume(tmp_path):
 # --- the stub's migration ------------------------------------------------------
 
 
-LATEST = "0004_credential_slots"
+LATEST = "0005_escrow_confirmations"
 
 
 def migrate_to(target):

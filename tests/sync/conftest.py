@@ -41,6 +41,38 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "setup_unfinished: start before first-run setup has finished"
     )
+    config.addinivalue_line(
+        "markers",
+        "escrow_unconfirmed: start with the master key's escrow not confirmed",
+    )
+
+
+def finish_setup(request) -> None:
+    """Finish first-run setup as an administrator would, escrow included.
+
+    A finished setup confirmed the master key's escrow, so pages show no
+    escrow notice unless the test is marked ``escrow_unconfirmed``.
+    """
+    from parishkit.sync import secrets
+    from parishkit.sync.core.models import CoreSettings
+
+    CoreSettings.load().finish_setup()
+    if not request.node.get_closest_marker("escrow_unconfirmed"):
+        # The keyring fixture may not have run yet: it holds the key. The
+        # rows are written directly, without confirm_escrow's audit record,
+        # so tests that count audit records see only their own.
+        from django.utils import timezone
+
+        from parishkit.sync.secrets.models import EscrowConfirmation
+
+        request.getfixturevalue("sync_keyring")
+        for key in secrets.escrow_keys():
+            EscrowConfirmation.objects.create(
+                key_id=key.key_id,
+                fingerprint=key.fingerprint,
+                confirmed_by="tests",
+                confirmed_at=timezone.now(),
+            )
 
 
 @pytest.fixture(autouse=True)
@@ -75,9 +107,7 @@ def _setup_finished(request):
     if request.node.get_closest_marker("setup_unfinished"):
         return
     request.getfixturevalue("db")
-    from parishkit.sync.core.models import CoreSettings
-
-    CoreSettings.load().finish_setup()
+    finish_setup(request)
 
 
 @pytest.fixture

@@ -73,3 +73,22 @@ class SlotBinding(models.Model):
     def __str__(self):
         """The slot and its credential's name (never a value)."""
         return f"{self.module}.{self.slot} -> {self.credential.name}"
+
+
+class EscrowConfirmation(models.Model):
+    """An administrator's word that one master key is saved outside Sync.
+
+    One row per key ID. ``fingerprint`` is the key's fingerprint when it
+    was confirmed: a key file replaced under the same ID no longer matches,
+    so it counts as not escrowed until it is confirmed again. Holds facts
+    about the key, never the key.
+    """
+
+    key_id = models.CharField(max_length=40, unique=True)
+    fingerprint = models.CharField(max_length=40)
+    confirmed_by = models.CharField(max_length=254, blank=True)
+    confirmed_at = models.DateTimeField()
+
+    def __str__(self):
+        """The key ID and fingerprint (never the key)."""
+        return f"{self.key_id} ({self.fingerprint})"

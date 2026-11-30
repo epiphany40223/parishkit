@@ -73,6 +73,25 @@ family layer then, but not Sync's sidebar shell.
   update's reason, and controls that change data are unavailable with
   that reason ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
 
+  While a master key has no recorded escrow
+  ([credentials](../credential-store/spec.md#master-key)), every signed-in
+  page except setup shows a warning notice above its content, which
+  cannot be dismissed.
+  - For each such key it shows the file path on the host, the key ID, the
+    fingerprint and the host command that prints the key, never the key.
+  - One tickbox, "I saved this key in our password manager" ("these keys"
+    for several), makes "Confirm key saved" available
+    ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
+  - Confirming records escrow for exactly the keys shown, in place. The
+    notice gives way to a short "Confirmed" notice that takes focus, and
+    its region keeps its height until the next page load, so nothing below
+    moves ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+  - A key added or replaced after the page loaded makes the confirmation
+    out of date
+    ([UI-R-004](../../ui-conventions/spec.md#pages-and-navigation)):
+    nothing is recorded, and the notice shows the keys as they are now.
+  - Confirming is a change, so it waits while an update installs.
+
   Below 60rem the sidebar becomes a drawer behind a menu button in a top
   bar; the top bar shows the parish name, cut short with "…" when long.
   - The drawer opens below the top bar, so the menu button stays visible,
@@ -232,7 +251,7 @@ no sidebar. Its five steps are:
 3. Save the master key. The page shows the key's file path, ID and
    fingerprint and the host command that prints it, never the key itself.
    The step cannot finish until "I saved the key in our password manager"
-   is ticked.
+   is ticked, which records escrow for each key shown.
 4. Time zone and ParishSoft, with Check connection.
 5. Review and finish.
 
@@ -265,9 +284,10 @@ opened is refused as out of date, with the person's entries kept
 code form sends the code once, however often it is pressed, since the code
 is single-use.
 
-Until the credential store
-([#2213](https://github.com/epiphany40223/parishkit/issues/2213)) creates a
-master key, step 3 says there is no key to save yet and lets setup go on.
+Escrow is mandatory
+([#2213](https://github.com/epiphany40223/parishkit/issues/2213)): with no
+master key, step 3 says so, names the host command that creates one
+(`parishkit-sync create-key`), and setup cannot go on until it has run.
 Until the ParishSoft module
 ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) brings the
 API key and Check connection, step 4 has the time zone only and says the

@@ -118,10 +118,13 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
 
         {% elif step == "escrow" %}
         <p class="wizard-intro">Sync encrypts every password and token it stores with a master key. The key is a file on this server, kept apart from Sync's database.</p>
+        {% comment %}Escrow is mandatory (#2213): with no key, or an unusable
+        keyring, the step names the problem (for no key, the host command
+        that creates one) and Continue waits.{% endcomment %}
         {% if keyring_problem %}
         <div class="notice notice-danger" id="w-keyring" tabindex="-1">
           <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
-          <div class="notice-body"><p class="notice-title">Sync cannot use its master keys</p><p>{{ keyring_problem }}</p><p>Fix this on the server, then reload this page.</p></div>
+          <div class="notice-body"><p class="notice-title">{% if no_key %}There is no master key yet{% else %}Sync cannot use its master keys{% endif %}</p><p>{{ keyring_problem }}</p><p>Fix this on the server, then reload this page.</p></div>
         </div>
         {% elif keys %}
         {% comment %}The key itself is never on this page (Sync UI spec): its
@@ -143,13 +146,8 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
         </div>
         {% endfor %}
         <div class="field">
-          <label class="check"><input type="checkbox" id="w-key-saved" name="key_saved" value="yes"{% if key_saved %} checked{% endif %} aria-describedby="w-key-saved-error"{% if errors.key_saved %} aria-invalid="true"{% endif %} data-key-saved>{{ key_saved_label }}</label>
+          <label class="check"><input type="checkbox" id="w-key-saved" name="key_saved" value="yes" autocomplete="off"{% if key_saved %} checked{% endif %} aria-describedby="w-key-saved-error"{% if errors.key_saved %} aria-invalid="true"{% endif %} data-key-saved>{{ key_saved_label }}</label>
           <p class="field-error" id="w-key-saved-error">{% if errors.key_saved %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.key_saved }}{% endif %}</p>
-        </div>
-        {% else %}
-        <div class="notice notice-info">
-          <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-info"/></svg>
-          <div class="notice-body"><p class="notice-title">No master key to save yet</p><p>This version of Sync doesn't store passwords or tokens yet, so it has no master key. Continue to the next step.</p></div>
         </div>
         {% endif %}
 
@@ -192,7 +190,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
           </div>
           <div class="wizard-review-group">
             <dt>Master key</dt>
-            <dd>{% if keyring_problem %}<p class="field-error" id="w-keyring" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>Sync cannot use its master keys: {{ keyring_problem }}</p>{% else %}{% for key in keys %}<p>Key <code>{{ key.key_id }}</code>, copy saved in the password manager</p>{% empty %}<p>No master key yet</p>{% endfor %}{% endif %}</dd>
+            <dd>{% if keyring_problem %}<p class="field-error" id="w-keyring" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{% if not no_key %}Sync cannot use its master keys: {% endif %}{{ keyring_problem }}</p>{% else %}{% for key in keys %}<p>Key <code>{{ key.key_id }}</code>, copy saved in the password manager</p>{% endfor %}{% endif %}</dd>
             <dd class="wizard-review-change"><a class="small" href="{{ change.escrow }}" data-step-link="Save the master key">Change<span class="visually-hidden"> master key</span></a></dd>
           </div>
           <div class="wizard-review-group">

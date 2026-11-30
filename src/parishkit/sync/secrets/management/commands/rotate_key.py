@@ -3,10 +3,11 @@
 The new key is written under a pending name that Sync ignores, its facts
 and the command that shows it are printed, and only once the administrator
 types its key ID (confirming it is in the password manager) is it put in
-place. From then on new writes use it; restarting Sync re-encrypts the
-stored credentials to it in the background. Older keys stay, retired, for
-backups (``delete-key`` removes one deliberately). Without the
-confirmation the pending key is removed and nothing changes.
+place and recorded as escrowed. From then on new writes use it;
+restarting Sync re-encrypts the stored credentials to it in the
+background. Older keys stay, retired, for backups (``delete-key`` removes
+one deliberately). Without the confirmation the pending key is removed
+and nothing changes.
 """
 
 import shlex
@@ -17,7 +18,7 @@ from django.core.management.base import CommandError
 from parishkit.sync import secrets as store
 from parishkit.sync.secrets import keyring
 
-from ._host import HostKeyCommand
+from ._host import ACTOR, HostKeyCommand
 
 
 def not_newer(key_id: str, newest: str) -> CommandError:
@@ -73,10 +74,23 @@ class Command(HostKeyCommand):
                     )
 
                 def apply():
-                    """Publish, unless a newer key arrived while we waited."""
+                    """Publish, unless a newer key arrived while we waited.
+
+                    The typed key ID is the escrow confirmation, so the new
+                    key is recorded as escrowed (the pages' escrow notice
+                    never asks about it). The record is written before the
+                    publish, in ``commit``'s transaction: a refused publish
+                    rolls it back with the audit record, and a key that is
+                    published but not flushed to disk (``NotFlushed``,
+                    which ``commit`` lets commit) is still recorded.
+                    """
                     ring = store.current_keyring()
                     if ring is not None and key.id <= ring.newest.id:
                         raise not_newer(key.id, ring.newest.id)
+                    facts = store.EscrowKey(
+                        key.id, store.host_path(f"{key.id}.key"), key.fingerprint
+                    )
+                    store.confirm_escrow([facts], actor=ACTOR)
                     keyring.publish(directory, key.id)
 
                 details = {

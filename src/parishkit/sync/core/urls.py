@@ -5,7 +5,7 @@ from django.urls import path
 from parishkit.sync.accounts import views as accounts
 from parishkit.sync.setup import views as setup
 
-from . import settings_page, views
+from . import escrow, settings_page, views
 
 app_name = "sync"
 
@@ -18,6 +18,8 @@ urlpatterns = [
     # Answers for the in-place helper (sync.js), never pages.
     path("session/csrf-token", views.csrf_token, name="csrf-token"),
     path("session/state", views.state, name="state"),
+    # The escrow notice's Confirm (core.escrow), shown on every page.
+    path("escrow/confirm/", escrow.confirm, name="escrow-confirm"),
     path("setup/", setup.enter, name="setup"),
     path("setup/left/", setup.left, name="setup-left"),
     # The setup pages' passive state read (sync.js), never a page.

@@ -561,17 +561,28 @@
    * Shows an action's answer: the region's content is replaced by the
    * server's rendering, new controls get the page's current unavailability
    * (an update installing), then focus goes to the refused form's error
-   * summary if there is one (UI-R-015), else back to the acting control by
-   * its id (UI-R-010), without scrolling.
+   * summary if there is one (UI-R-015), else to an outcome the answer
+   * marks data-inplace-focus (when the acting control is gone, such as a
+   * notice that has nothing left to ask), else back to the acting control
+   * by its id (UI-R-010), without scrolling.
+   *
+   * A region marked data-inplace-hold never shrinks: it keeps the height
+   * it had, so an answer shorter than what it replaces (the escrow notice
+   * once confirmed) moves nothing below it under the pointer (UI-R-011).
+   * The height is set through the CSSOM, which the CSP allows (UI-S-001
+   * forbids only style attributes in markup).
    */
   function swap(region, html, focusId) {
+    if (region.hasAttribute("data-inplace-hold")) {
+      region.style.minHeight = region.getBoundingClientRect().height + "px";
+    }
     region.innerHTML = html;
     initUnavailability(region);
     if (document.body.getAttribute("data-maintenance")) {
       lockWithin(region);
     }
     var summary = region.querySelector(".error-summary");
-    var target = summary || (focusId ? document.getElementById(focusId) : null);
+    var target = summary || region.querySelector("[data-inplace-focus]") || (focusId ? document.getElementById(focusId) : null);
     if (target) {
       if (summary && !summary.hasAttribute("tabindex")) {
         summary.setAttribute("tabindex", "-1");
@@ -909,6 +920,40 @@
     });
   }
 
+  /**
+   * A tickbox marked data-gates="<id>" is a prerequisite of the control
+   * with that id (UI-R-013): the control is unavailable, with the reason
+   * the server rendered (data-reason-prerequisite), while the box is
+   * unticked. The listener is delegated, so a region swapped in later is
+   * covered too; the boxes are read again when the page is shown from the
+   * back/forward cache, or after the browser restored a ticked box.
+   */
+  function initGates() {
+    /** Matches one box's control to the box. */
+    function gate(box) {
+      var control = document.getElementById(box.getAttribute("data-gates"));
+      if (!control) {
+        return;
+      }
+      if (box.checked) {
+        removeReason(control, "prerequisite");
+      } else {
+        addReason(control, "prerequisite");
+      }
+    }
+    /** Matches every box on the page. */
+    function gateAll() {
+      document.querySelectorAll("input[type=checkbox][data-gates]").forEach(gate);
+    }
+    document.addEventListener("change", function (event) {
+      if (event.target.matches && event.target.matches("input[type=checkbox][data-gates]")) {
+        gate(event.target);
+      }
+    });
+    window.addEventListener("pageshow", gateAll);
+    gateAll();
+  }
+
   /* ---- Maintenance (UI-R-013) ------------------------------------------ */
 
   /**
@@ -1136,4 +1181,5 @@
   initFreshTokenForms();
   initInplaceForms();
   initMaintenance();
+  initGates();
 })();

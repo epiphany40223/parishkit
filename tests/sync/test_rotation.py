@@ -102,6 +102,47 @@ def test_rotate_adds_a_key_once_its_id_is_typed(sync_keyring, later, sent):
     assert not leaks(everything, sync_keyring)
 
 
+def test_the_typed_id_records_the_new_key_as_escrowed(sync_keyring, later):
+    """#2213 slice 4: typing the key ID is the escrow confirmation, so the
+    new key is recorded (actor ``host``, IDs and fingerprints only) and no
+    page asks about it; the older key keeps the confirmation it had at
+    setup."""
+    run("rotate_key", typed=NEW_ID)
+    new = next(key for key in store.escrow_keys() if key.key_id == NEW_ID)
+    assert store.unescrowed() == []
+    (record,) = records("keyring.escrow_confirmed")
+    assert (record.actor, record.outcome) == ("host", "ok")
+    assert record.details == {
+        "keys": [{"key_id": NEW_ID, "fingerprint": new.fingerprint}]
+    }
+    assert not leaks(json.dumps(record.details), sync_keyring)
+
+
+def test_a_refused_publish_records_no_escrow(sync_keyring, monkeypatch):
+    """The escrow record shares the publish's transaction: a key refused at
+    publish time (not the newest) leaves no confirmation behind."""
+    monkeypatch.setattr(keyring, "new_key_id", lambda now=None: "sync-20000101T000000Z")
+    before = store.unescrowed()
+    with pytest.raises(CommandError, match="clock"):
+        run("rotate_key", typed="sync-20000101T000000Z")
+    assert store.unescrowed() == before
+    assert records("keyring.escrow_confirmed") == []
+
+
+def test_a_publish_that_fails_rolls_the_escrow_back(sync_keyring, later, monkeypatch):
+    """A publish that fails outright (the keyring cannot be written) rolls
+    back the escrow record with the audit record: nothing was put in place."""
+
+    def broken(directory, key_id):
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(keyring, "publish", broken)
+    with pytest.raises(CommandError):
+        run("rotate_key", typed=NEW_ID)
+    assert records("keyring.escrow_confirmed") == []
+    assert [r.outcome for r in records("keyring.rotated")] == ["refused"]
+
+
 @pytest.mark.parametrize("typed", ["", "yes", "sync-20990101T000001Z"])
 def test_rotate_without_the_typed_id_changes_nothing(sync_keyring, later, sent, typed):
     """Enter, or anything but the ID, removes the pending key; refusal is
@@ -110,6 +151,7 @@ def test_rotate_without_the_typed_id_changes_nothing(sync_keyring, later, sent, 
     with pytest.raises(CommandError, match="Not confirmed"):
         run("rotate_key", typed=typed)
     assert files(sync_keyring) == before
+    assert records("keyring.escrow_confirmed") == []
     (record,) = records("keyring.rotated")
     assert record.outcome == "refused" and record.actor == "host"
     assert "Not confirmed" in record.details["error"]
@@ -191,8 +233,13 @@ def rotated(sync_keyring, later):
 
 
 def test_delete_removes_a_retired_unused_key(sync_keyring, rotated, sent):
-    """It warns about backups, wants the ID typed, deletes, and audits."""
+    """It warns about backups, wants the ID typed, deletes, audits, and
+    forgets the key's escrow confirmation."""
+    from parishkit.sync.secrets.models import EscrowConfirmation
+
+    assert EscrowConfirmation.objects.filter(key_id=rotated).exists()
     output = run("delete_key", rotated, typed=rotated)
+    assert not EscrowConfirmation.objects.filter(key_id=rotated).exists()
     assert "backup" in output and "rollback snapshot" in output
     assert files(sync_keyring) == [f"{NEW_ID}.key"]
     (record,) = records("keyring.key_deleted")
