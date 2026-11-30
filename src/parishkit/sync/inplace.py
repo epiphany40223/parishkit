@@ -14,6 +14,9 @@ need to take part:
   sign-in adds consults it);
 * ``refuse(...)``: a JSON refusal only script requests receive (UI-R-003,
   "only script requests get JSON answers");
+* ``fingerprint(value)``: the version a form carries of what it showed as
+  saved, so a save based on an older one is refused as out of date
+  (UI-R-004); the setup wizard's steps use it too;
 * ``LoginRequiredMiddleware``: Django's, except that a script request
   without a session gets HTTP 401 ``{"error": "signed_out"}`` instead of a
   redirect, so the page can say so in place.
@@ -21,6 +24,8 @@ need to take part:
 The headers are the contract listed at the top of ``sync.js``.
 """
 
+import hashlib
+import json
 from urllib.parse import quote
 
 from django.contrib.auth import middleware as auth_middleware
@@ -127,3 +132,16 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
         if is_script_request(request):
             return refuse(request, 401, "signed_out", SIGNED_OUT)
         return super().handle_no_permission(request, view_func)
+
+
+def fingerprint(value) -> str:
+    """A short, stable fingerprint of ``value`` (JSON-serializable; other
+    values, such as times, by their text).
+
+    A form carries the fingerprint of what it showed as saved; the view
+    compares it with the current one before saving (UI-R-004). Build it
+    from saved values and change times only, never a secret: it is
+    rendered in the page.
+    """
+    text = json.dumps(value, default=str, sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]

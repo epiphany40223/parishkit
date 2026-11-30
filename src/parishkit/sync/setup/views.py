@@ -37,8 +37,6 @@ Wrong codes are logged, not audited: anyone can send them, and the audit
 trail is append-only.
 """
 
-import hashlib
-import json
 import logging
 
 from django.contrib.auth.decorators import login_not_required
@@ -49,7 +47,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
-from parishkit.sync import audit, maintenance, secrets
+from parishkit.sync import audit, inplace, maintenance, secrets
 from parishkit.sync.accounts import changes
 from parishkit.sync.accounts.identity import normalize_address
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
@@ -351,22 +349,7 @@ def revision(name: str, steps) -> str:
         values = [SAVED[other]() for other in steps if other != "finish"]
     else:
         values = SAVED[name]()
-    blob = json.dumps(values, default=str).encode()
-    return hashlib.sha256(blob).hexdigest()[:16]
-
-
-def saved_provider() -> list:
-    """The provider as saved. ``configure`` runs on every save, so the
-    change time also moves when only the client secret is replaced."""
-    provider = IdentityProvider.current()
-    if provider is None:
-        return []
-    return [provider.kind, provider.client_id, provider.tenant_id, provider.updated_at]
-
-
-def saved_allowlist() -> list:
-    """The allowlist the administrator step shows and replaces in."""
-    return list(AllowlistEntry.objects.order_by("pk").values_list("pk", "address"))
+    return inplace.fingerprint(values)
 
 
 def saved_keys() -> list:
@@ -374,16 +357,12 @@ def saved_keys() -> list:
     return [[key.key_id, key.fingerprint] for key in secrets.escrow_keys()]
 
 
-def saved_timezone() -> str:
-    """The parish time zone as saved (empty if never saved)."""
-    return CoreSettings.load().timezone
-
-
 SAVED = {
-    "provider": saved_provider,
-    "administrator": saved_allowlist,
+    # Settings builds its sections' versions from the same functions.
+    "provider": changes.saved_provider,
+    "administrator": changes.saved_allowlist,
     "escrow": saved_keys,
-    "timezone": saved_timezone,
+    "timezone": core_changes.saved_timezone,
 }
 
 

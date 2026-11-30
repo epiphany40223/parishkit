@@ -1,0 +1,23 @@
+{% load static %}{% comment %}
+The parish time zone section's region: the same zones the setup wizard
+offers, and the server accepts exactly these (core.changes, UI-R-015).
+{% endcomment %}{% with form=forms.timezone %}
+<form method="post" action="{% url 'sync:settings-timezone' %}" novalidate data-inplace data-inplace-region="timezone-region" data-settings-form{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ form.version }}">
+  {% include "sync/settings_notices.html" with what="the parish time zone" reload=True %}
+  <div class="field">
+    <label class="label" for="s-tz">Time zone</label>
+    <p class="help" id="s-tz-help">Schedules such as "every day at 2:00 AM" run in this time zone. Each person still sees times in their own browser's time zone.</p>
+    <select class="select" id="s-tz" name="timezone" aria-describedby="s-tz-help s-tz-error"{% if form.errors.timezone %} aria-invalid="true"{% endif %}>
+      {% for label, zones in zone_groups %}
+      <optgroup label="{{ label }}">
+        {% for value, text in zones %}<option value="{{ value }}"{% if value == timezone %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </optgroup>
+      {% endfor %}
+    </select>
+    <p class="field-error" id="s-tz-error">{% if form.errors.timezone %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ form.errors.timezone }}{% endif %}</p>
+  </div>
+  {% include "sync/settings_save.html" with id="timezone" label="Save time zone" %}
+</form>
+{% endwith %}

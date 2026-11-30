@@ -6,6 +6,9 @@ plain-language messages keyed by the field they belong to (an empty dict
 when it saved), so either page can mark each field and list the errors in
 its summary (UI-R-015). A save commits together with its audit record.
 Secrets are never audited, only whether one changed.
+
+``saved_provider`` and ``saved_allowlist`` are what each page shows as
+saved, from which both build the version their forms carry (UI-R-004).
 """
 
 from django.db import transaction
@@ -15,6 +18,25 @@ from parishkit.sync import audit, secrets
 from .identity import normalize_address
 from .models import AllowlistEntry, IdentityProvider
 from .providers import ENTRA, KINDS, valid_tenant_id
+
+
+def saved_provider() -> list:
+    """The provider as saved, never its secret. ``configure`` runs on every
+    save, so the change time also moves when only the secret is replaced."""
+    provider = IdentityProvider.current()
+    if provider is None:
+        return []
+    return [provider.kind, provider.client_id, provider.tenant_id, provider.updated_at]
+
+
+def saved_allowlist() -> list:
+    """The addresses on the allowlist, as (pk, address).
+
+    A binding made by someone's first sign-in is not part of it: it is not
+    a change anyone made on a page, and acting on an entry whose account
+    has since been linked does no harm.
+    """
+    return list(AllowlistEntry.objects.order_by("pk").values_list("pk", "address"))
 
 
 def set_provider(data, *, actor: str) -> dict:

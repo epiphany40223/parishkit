@@ -1,0 +1,63 @@
+/*
+ * The Settings page (core spec "Settings"): sections of configuration
+ * forms (prototype config-form.html) and the administrators table
+ * (prototype table.html), built from the family components in
+ * parishkit.css. Token colours only; every class is prefixed "settings-".
+ */
+
+/* hidden beats each class's display (UI-R-014's hidden fields). */
+.settings [hidden] { display: none !important; }
+
+/* Sections read as one column at the configuration form's width. */
+.settings { max-width: 46rem; }
+.settings-section + .settings-section { margin-top: var(--s10); padding-top: var(--s6); border-top: 1px solid var(--border); }
+.settings-section > h2 { margin-bottom: var(--s2); font-size: var(--text-lg); }
+.settings-intro { margin-bottom: var(--s4); }
+
+/* The two-way provider choice: a full-size segmented control. */
+.settings-kind .segmented label { min-height: var(--control-h-sm); padding: 0 var(--s4); font-size: var(--text-md); }
+
+/* A field with its button beside it (Copy, Show): the field takes the rest. */
+.settings-inline { display: flex; gap: var(--s2); }
+.settings-inline .input { flex: 1; min-width: 0; }
+.settings-inline .btn { flex: none; min-width: 5.5rem; }
+
+.settings-warning { margin-bottom: var(--s4); }
+
+/* Save, above its reserved status line, under a rule (as config-form). */
+.settings-actions { margin-top: var(--s3); padding-top: var(--s4); border-top: 1px solid var(--border); }
+/* Wide enough for the spinner too, so saving moves nothing beside it. */
+.settings-save { min-width: 6rem; }
+.settings-actions .status-line, .settings-dialog-status { align-items: flex-start; }
+.settings-actions .status-line .icon, .settings-actions .status-line .spinner { margin-top: .15rem; }
+
+/* The administrators table: an address may be long, the rest stays short. */
+.settings-admins tbody th { font-weight: 500; text-align: start; overflow-wrap: anywhere; min-width: 10rem; }
+.settings-row-actions { display: inline-flex; gap: var(--s1); }
+.settings-row-actions form { display: contents; }
+.settings-add { margin-top: var(--s5); }
+.settings-add .settings-actions { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* A dialog's reserved line, tall enough for a refusal on two lines (four
+   on a phone), so neither the working words nor a refusal moves the
+   buttons below it (UI-R-011). */
+.settings-dialog .dialog-header h2 { font-size: var(--text-lg); overflow-wrap: anywhere; }
+.settings-dialog-status { min-height: 3em; margin: var(--s3) 0 0; }
+@media (width < 40rem) { .settings-dialog-status { min-height: 6em; } }
+
+.settings-later { margin: var(--s2) 0 0; padding-inline-start: 1.1rem; }
+
+/* The error summary's list sits close under its title. */
+.settings .error-summary ul { margin: var(--s1) 0 0; padding-inline-start: 1.1rem; }
+/* Each entry's link is a 24 px target, even stacked under another (UI-A-004). */
+.settings .error-summary li a { display: inline-block; min-height: 1.5rem; padding-block: .125rem; }
+/* An edited field's entry goes away but keeps its space, so the fields
+   below don't move under the pointer (UI-R-011). */
+.settings .error-summary li.is-cleared { visibility: hidden; }
+
+@media (width < 40rem) {
+  /* A notice's action drops under its text instead of squeezing it. */
+  .settings .notice { flex-wrap: wrap; }
+  .settings .notice-action { margin-inline-start: calc(1rem + var(--s3)); white-space: normal; }
+  .settings-inline .btn { min-width: 0; }
+}

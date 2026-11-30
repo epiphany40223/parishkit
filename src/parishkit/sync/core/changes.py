@@ -65,6 +65,11 @@ def zone_label(name: str) -> str:
     return name
 
 
+def saved_timezone() -> str:
+    """The parish time zone as saved (empty if never saved)."""
+    return CoreSettings.load().timezone
+
+
 def set_timezone(name: str, *, actor: str) -> dict:
     """Save the parish time zone, one of ``zone_groups``' zones.
 
