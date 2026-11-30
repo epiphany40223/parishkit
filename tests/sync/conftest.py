@@ -159,3 +159,23 @@ def network(monkeypatch, idp):
         lambda self, *a, **k: dict(Network.response),
     )
     return Network
+
+
+@pytest.fixture
+def fake_module(settings):
+    """Install the made-up module (``sync.fake_module``) and return its
+    manifest. Changing ``SYNC_MODULES`` makes the registry load again."""
+    from parishkit.sync.modules import registry
+
+    from .fake_module import MANIFEST, MANIFEST_PATH
+
+    settings.SYNC_MODULES = [MANIFEST_PATH]
+    assert registry.get(MANIFEST.name) is MANIFEST
+    return MANIFEST
+
+
+@pytest.fixture
+def maintenance_flag(settings, tmp_path):
+    """The barrier's flag file (absent until a test creates it)."""
+    settings.SYNC_MAINTENANCE_FILE = tmp_path / "maintenance"
+    return settings.SYNC_MAINTENANCE_FILE
