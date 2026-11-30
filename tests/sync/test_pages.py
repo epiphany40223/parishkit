@@ -29,7 +29,12 @@ def test_health_is_public_and_uncached(client):
     """Health needs no session, writes nothing and is never cached."""
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "database": True, "maintenance": False}
+    assert response.json() == {
+        "status": "ok",
+        "database": True,
+        "maintenance": False,
+        "config_upgrades": "ok",
+    }
     assert "no-cache" in response["Cache-Control"]
     assert not response.cookies
 

@@ -891,11 +891,22 @@ def is_enabled(name: str) -> bool:
 
 
 def set_module_enabled(name: str, on: bool, *, actor: str) -> None:
-    """Turn a module on or off; audited. Refused during maintenance, and
-    turning on is refused while its config is not upgraded."""
+    """Turn a module on or off; audited. Refused during maintenance.
+
+    Turning on a module with a recorded upgrade failure first retries its
+    upgrade (``retry_upgrade``), and is refused, naming the failure, when
+    it still fails; turning on is also refused while the config is not
+    upgraded.
+    """
     if maintenance.active():
         raise Refused("maintenance", maintenance.refusal_text())
     manifest = registry.get(name)
+    if on and (reason := retry_upgrade(manifest, actor)) is not None:
+        raise Refused(
+            "upgrade_failed",
+            "This module can't be turned on: its configuration upgrade still "
+            f"fails ({reason}).",
+        )
     with transaction.atomic():
         if on:
             check_upgraded(manifest, newest(name))
@@ -907,6 +918,34 @@ def set_module_enabled(name: str, on: bool, *, actor: str) -> None:
         audit.record(
             "module.enable" if on else "module.disable", actor=actor, target=name
         )
+
+
+def retry_upgrade(manifest: Manifest, actor: str) -> str | None:
+    """Retry the upgrade of a module with a recorded failure; return why it
+    still fails, or None (also when no failure is recorded).
+
+    On success the upgrade is saved as a system revision and the failure
+    is cleared; on failure the new reason is recorded and audited (the
+    administrator trying is told directly, so nothing is sent).
+    """
+    from . import upgrades  # upgrades imports this module
+
+    state = ModuleState.objects.filter(module=manifest.name).first()
+    if state is None or not state.upgrade_error:
+        return None
+    reason = upgrades.attempt(manifest)
+    if reason is None:
+        upgrades.clear(manifest.name)
+        return None
+    ModuleState.objects.filter(module=manifest.name).update(upgrade_error=reason)
+    audit.record(
+        "module.config.upgrade",
+        actor=actor,
+        target=manifest.name,
+        outcome="failed",
+        details={"reason": reason, "retried": True},
+    )
+    return reason
 
 
 class StateStore:

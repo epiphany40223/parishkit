@@ -17,6 +17,7 @@ from django.views.decorators.http import require_safe
 
 from parishkit.sync import inplace, maintenance
 from parishkit.sync.core.shell import PAGES, previous_page
+from parishkit.sync.modules import upgrades
 from parishkit.sync.setup.middleware import setup_exempt
 
 __all__ = ["PAGES", "health", "placeholder"]
@@ -36,21 +37,26 @@ def health(request):
     opened ``mode=rw``) and an empty one has no such table, so a lost or
     unmounted data volume fails the check rather than passing on a fresh
     file. It also reports the maintenance barrier, which an update leaves up
-    until this check passes.
+    until this check passes, and fails when a module's config upgrade
+    failed during the update, so the updater rolls back (modules spec,
+    Config upgrades).
     """
     try:
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1 FROM django_migrations LIMIT 1")
         database = True
+        upgraded = not upgrades.failed_during_update()
     except DatabaseError:
-        database = False
+        database = upgraded = False
+    healthy = database and upgraded
     return JsonResponse(
         {
-            "status": "ok" if database else "unavailable",
+            "status": "ok" if healthy else "unavailable",
             "database": database,
             "maintenance": maintenance.active(),
+            "config_upgrades": "ok" if upgraded else "failed",
         },
-        status=200 if database else 503,
+        status=200 if healthy else 503,
     )
 
 

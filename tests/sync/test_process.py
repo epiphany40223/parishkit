@@ -265,8 +265,10 @@ def test_serve_refuses_to_start_without_the_static_manifest(
     assert "collectstatic" in err
 
 
+@pytest.mark.django_db
 def test_serve_starts_once_static_files_are_collected(tmp_path, monkeypatch):
-    """After collectstatic the manifest lists sync/sync.css and serve runs."""
+    """After collectstatic the manifest lists sync/sync.css and serve runs
+    (on a migrated database, which serve checks for)."""
     from django.core.management import call_command
 
     from parishkit.sync import server
