@@ -1,0 +1,12 @@
+{% extends "sync/base.html" %}
+{% comment %}An export asked for with filters that cannot be used (a hand-edited
+address, or search text with an unclosed quote), for a request the browser
+made itself; the in-place helper gets JSON instead (UI-R-003).{% endcomment %}
+{% block page %}
+<div class="state-page">
+  <h1 class="state-title">The filters weren't applied</h1>
+  <ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+  <p>Nothing was exported. Change the filters, then try again.</p>
+  <div class="actions"><a class="btn btn-primary" href="{{ back }}">Return to the previous page</a></div>
+</div>
+{% endblock %}

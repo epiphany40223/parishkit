@@ -197,10 +197,10 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
     - The `/health` warning, which never says which finding.
     - Tests for each finding, its start and its clearing, and the notify call made once.
   - [x] **2.5** Docs: the logging spec's Retention and Low disk with the numbers above, including the audit default of two years, and the deployment spec's disk budget link.
-- [ ] **3** Search, tail and export (`pr/sync-logging-search`, Refs #2215)
-  - [ ] **3.1** `logbook.query`: one filter object for logs and audit. Its parts are the time range, level and above, module, job, run, step, actor (audit only) and search text, read from and written to a query string, so filters live in the page address. Search pages use keyset pagination by `id` with a count; the tail returns records after an `id`. Tests: each filter, pages that stay stable while rows are added, the tail, and a short read transaction per page.
-  - [ ] **3.2** The search syntax above. Tests: words, phrases, prefixes and embedded quotes; an unbalanced quote; nothing searchable; FTS operators typed as text (`AND`, `NEAR(`, `col:`, `^`) found literally. Fuzzing: arbitrary text never raises, and the page answers 200 with results or a message, never a 500.
-  - [ ] **3.3** Streamed exports.
+- [x] **3** Search, tail and export (`pr/sync-logging-search`, Refs #2215)
+  - [x] **3.1** `logbook.query`: one filter object for logs and audit. Its parts are the time range, level and above, module, job, run, step, actor (audit only) and search text, read from and written to a query string, so filters live in the page address. Search pages use keyset pagination by `id` with a count; the tail returns records after an `id`. Tests: each filter, pages that stay stable while rows are added, the tail, and a short read transaction per page.
+  - [x] **3.2** The search syntax above. Tests: words, phrases, prefixes and embedded quotes; an unbalanced quote; nothing searchable; FTS operators typed as text (`AND`, `NEAR(`, `col:`, `^`) found literally. Fuzzing: arbitrary text never raises, and the page answers 200 with results or a message, never a 500.
+  - [x] **3.3** Streamed exports.
     - JSON Lines and CSV, chunked, with the formula protection.
     - Audited without content; `no-store`; the filename.
     - Tests:
@@ -209,7 +209,7 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
       - each formula prefix is protected;
       - the audit record holds no content;
       - exports carry no secret in any encoding.
-  - [ ] **3.4** Docs: the logging spec's Search and export (syntax, tail, exports), and the UI spec's back-end list items for #2215 marked as specified.
+  - [x] **3.4** Docs: the logging spec's Search and export (syntax, tail, exports), and the UI spec's back-end list items for #2215 marked as specified.
 - [ ] **4** The Logs and Audit pages (`pr/sync-logging-pages`, Closes #2215)
   - [ ] **4.1** The Logs page, per the [prototype](../ui/prototypes/logs.html):
     - the retention line;

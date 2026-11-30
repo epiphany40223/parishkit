@@ -3,6 +3,7 @@
 from django.urls import include, path
 
 from parishkit.sync.accounts import views as accounts
+from parishkit.sync.logbook import views as logbook
 from parishkit.sync.setup import views as setup
 
 from . import credential_actions, credentials_page, escrow, settings_page, views
@@ -31,6 +32,18 @@ urlpatterns = [
         for name, title in views.PAGES
         if name not in {"dashboard", "credentials", "settings", "modules"}
     ),
+    # The Logs and Audit pages' exports and the log tail (logbook.views).
+    *(
+        path(
+            f"{kind}/export.{fmt}",
+            logbook.export,
+            {"kind": kind, "fmt": fmt},
+            name=f"{kind}-export-{fmt}",
+        )
+        for kind in ("logs", "audit")
+        for fmt in ("csv", "jsonl")
+    ),
+    path("logs/tail.json", logbook.tail, name="logs-tail"),
     path("credentials/", credentials_page.credentials_page, name="credentials"),
     path("credentials/bind/", credentials_page.bind, name="credentials-bind"),
     path("credentials/add/", credential_actions.add_choose, name="credential-kinds"),
