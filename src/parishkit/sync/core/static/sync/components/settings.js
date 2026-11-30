@@ -37,8 +37,6 @@
 
   var sync = null;
   var BUSY = /(^|\s)busy(\s|$)/;
-  // The inputs that take typing, so read-only rather than inert while held.
-  var TEXT = /^(text|email|password|search|url|tel|number)$/;
 
   /** Wires the page, when it is the Settings page and sync.js is there. */
   function init() {
@@ -388,8 +386,9 @@
    * at a time). The answer replaces the whole section, so an edit made
    * meanwhile would be lost without a word. Text fields become read-only
    * (focus stays where it is, and a screen reader says why typing does
-   * nothing); the section's other controls (choices, Copy, Show, the row
-   * actions) are inert. The submitter keeps its spinner and working words
+   * nothing); the section's other controls (choices with their labels,
+   * Copy, Show, the row actions) are inert; sync.js's hold does this for
+   * every page. The submitter keeps its spinner and working words
    * (UI-R-023). When the request ends without a swap (a refusal sync.js
    * shows on the line, such as an update starting), exactly what was
    * changed here is undone; a swapped-in section starts fresh.
@@ -399,24 +398,13 @@
     if (!region) {
       return;
     }
-    var held = [];
-    region.querySelectorAll("input, select, textarea, button").forEach(function (el) {
-      if (el === submitter || el.type === "hidden" || el.closest("dialog")) {
-        return;
-      }
-      var property = el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TEXT.test(el.type)) ?
-        "readOnly" : "inert";
-      if (!el[property]) {
-        el[property] = true;
-        held.push([el, property]);
-      }
-    });
+    // sync.js's one hold for every page: it also makes a held choice's
+    // label inert, since a click there would still change the choice.
+    var held = sync.hold(region, submitter, { buttons: true, skipDialogs: true });
     var observer = new MutationObserver(function () {
       if (!sending(form)) {
         observer.disconnect();
-        held.forEach(function (pair) {
-          pair[0][pair[1]] = false;
-        });
+        sync.release(held);
       }
     });
     observer.observe(form, { attributes: true, attributeFilter: ["data-unavailable"] });

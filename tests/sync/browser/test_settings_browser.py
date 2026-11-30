@@ -8,7 +8,8 @@ UI-R-013, UI-R-014, UI-R-015, UI-R-032, UI-A-002.
 import pytest
 from playwright.sync_api import expect
 
-from parishkit.sync.accounts.models import AllowlistEntry
+from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
+from parishkit.sync.accounts.providers import GOOGLE
 from parishkit.sync.core.models import CoreSettings
 
 from .conftest import ENGINES, axe_violations, visit
@@ -328,6 +329,29 @@ def test_a_section_is_read_only_while_its_save_is_out(settings_page, app):
     expect(field).to_be_editable()
     expect(field).to_have_value("")
     expect(page.locator(f"#remove-{entry.pk}")).to_have_js_property("inert", False)
+
+
+def test_a_held_choice_cannot_change_through_its_label(settings_page, app):
+    """UI-R-010: while a save is out, a choice is held with its label too
+    (a click on an inert radio's label would still check it), so the
+    choice sent is the one saved, and the one shown afterwards."""
+    page = settings_page
+    visit(page, app.url("/settings/"))
+    held = hold_posts(page, "/settings/provider/")
+    page.locator("#s-client-id").fill("changed-client-id")
+    page.locator("#s-secret").fill("changed-client-secret")
+    page.locator("#provider-save").click()
+    expect(page.locator("#s-kind-google")).to_have_js_property("inert", True)
+    page.get_by_text("Microsoft Entra", exact=True).click(force=True)
+    expect(page.locator("#s-kind-google")).to_be_checked()
+    expect(page.locator("#s-kind-entra")).not_to_be_checked()
+    assert len(held) == 1
+    assert f'name="kind"\r\n\r\n{GOOGLE}\r\n' in held[0].request.post_data
+    held[0].continue_()
+    expect(page.locator("#provider-status")).to_contain_text("Saved.")
+    expect(page.locator("#s-kind-google")).to_be_checked()
+    provider = IdentityProvider.current()
+    assert (provider.kind, provider.client_id) == (GOOGLE, "changed-client-id")
 
 
 def test_a_section_refused_without_a_swap_is_editable_again(

@@ -918,17 +918,26 @@
   var TYPED = /^(text|email|password|search|url|tel|number)$/;
 
   /**
-   * Holds a dialog form's fields while its request is out (UI-R-010): the
-   * answer may replace the dialog (an out-of-date refusal brings it back
-   * with the choice that was SENT), so a choice changed meanwhile would be
-   * neither sent nor kept. Text fields become read-only, other fields
-   * (choices, lists) inert with their labels (a click on an inert choice's
-   * label would still check it); both still go with the form, unlike
-   * disabled ones, so a request re-sent after a token refresh carries the
-   * same values. The submitter and hidden inputs are left alone. Returns
-   * what was changed, for release().
+   * Holds the fields inside ``container`` while a request is out (UI-R-010):
+   * the answer replaces them, so an edit made meanwhile would be neither
+   * sent nor kept. The one copy for every page: the Credentials page's
+   * dialogs (submitInPlace) and Settings' sections (settings.js, through
+   * window.ParishKitSync.hold).
+   *
+   * Text fields become read-only, so focus stays and a screen reader says
+   * why typing does nothing. Other fields (choices, lists) become inert
+   * WITH their labels: a click on an inert choice's label would still
+   * check it. Both still go with the form, unlike disabled ones, so a
+   * request re-sent after a token refresh carries the same values. The
+   * submitter and hidden inputs are left alone.
+   *
+   * ``options.buttons`` also holds the container's buttons (a section's
+   * Copy, Show and row actions); ``options.skipDialogs`` leaves anything
+   * inside a <dialog> in the container alone (a row's dialog has its own
+   * request). Returns what was changed, for release().
    */
-  function holdFields(form, submitter) {
+  function holdFields(container, submitter, options) {
+    options = options || {};
     var held = [];
     /** Sets ``property`` on ``el`` unless it is set already, remembering it. */
     function hold(el, property) {
@@ -937,8 +946,9 @@
         held.push([el, property]);
       }
     }
-    form.querySelectorAll("input, select, textarea").forEach(function (el) {
-      if (el === submitter || el.type === "hidden") {
+    var selector = options.buttons ? "input, select, textarea, button" : "input, select, textarea";
+    container.querySelectorAll(selector).forEach(function (el) {
+      if (el === submitter || el.type === "hidden" || (options.skipDialogs && el.closest("dialog"))) {
         return;
       }
       if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TYPED.test(el.type))) {
@@ -1456,7 +1466,10 @@
   // a reason it adds or removes (UI-R-013) and the words it writes on a
   // status line show exactly as this file's own. Scripts load deferred in
   // document order, so a page script that follows sync.js finds it.
-  window.ParishKitSync = { addReason: addReason, removeReason: removeReason, say: say };
+  window.ParishKitSync = {
+    addReason: addReason, removeReason: removeReason, say: say,
+    hold: holdFields, release: release
+  };
 
   initNavDrawer();
   initAppearance();
