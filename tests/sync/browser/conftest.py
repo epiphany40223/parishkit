@@ -225,6 +225,59 @@ class App:
         return client
 
 
+@pytest.fixture(scope="session")
+def django_db_modify_db_settings(tmp_path_factory):
+    """Give the browser tests a database FILE, not the unit tests' memory.
+
+    Django's live server lets every request thread share an in-memory
+    database's one connection, so two requests at once broke each other's
+    transactions ("no such savepoint", a 500 now and then). With a file,
+    each request thread opens its own connection with production's
+    settings (WAL, IMMEDIATE transactions, the busy timeout), and the
+    server handles requests concurrently as gunicorn's threads do.
+    """
+    from django.conf import settings
+
+    path = tmp_path_factory.mktemp("sync-browser-db") / "sync.sqlite3"
+    # Only the name: Django has already filled in the other TEST keys.
+    settings.DATABASES["default"].setdefault("TEST", {})["NAME"] = str(path)
+
+
+@pytest.fixture(scope="session")
+def live_server(request, django_db_setup):
+    """pytest-django's live server, started once the database file exists.
+
+    pytest makes session fixtures first, so its own ``live_server`` starts
+    while the connection still names the in-memory database, and then
+    shares one connection among the request threads after all. Asking for
+    ``django_db_setup`` first means the server sees the file, and each of
+    its request threads opens a connection of its own.
+    """
+    from pytest_django.live_server_helper import LiveServer
+
+    address = (
+        request.config.getvalue("liveserver")
+        or os.getenv("DJANGO_LIVE_TEST_SERVER_ADDRESS")
+        or "localhost"
+    )
+    server = LiveServer(address)
+    try:
+        assert not server.thread.connections_override
+        yield server
+    finally:
+        server.stop()
+
+
+@pytest.fixture(autouse=True)
+def _log_writer_without_thread(_fresh_log_writer):
+    """Keep each test's log writer thread-less, as it is with the unit
+    tests' in-memory database: on a file it would start a thread whose
+    writes could land after a test's flush and leak into the next test."""
+    from parishkit.sync.logbook import writer
+
+    writer.without_thread()
+
+
 @pytest.fixture
 def app(request, live_server, settings, django_user_model, fixture_urls):
     """The live app with the test URLconf, reachable over plain HTTP.

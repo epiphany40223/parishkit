@@ -33,6 +33,24 @@ def pytest_ignore_collect(collection_path, config):
     return True if path == BROWSER_TESTS or path.is_relative_to(BROWSER_TESTS) else None
 
 
+def pytest_collection_modifyitems(config, items):
+    """Refuse a run that mixes the browser tests with any other tests.
+
+    The browser tests use a database file (``tests/sync/browser/conftest.py``,
+    so each live-server request thread has its own connection); every other
+    test uses an in-memory one. pytest sets the database up once for the
+    whole run, from whichever test needs it first, so in a mixed run one
+    kind would run on the other's database (and its log writer). Run
+    ``tests/sync/browser`` in a pytest process of its own, as CI does.
+    """
+    browser = [i for i in items if Path(i.path).is_relative_to(BROWSER_TESTS)]
+    if browser and len(browser) != len(items):
+        raise pytest.UsageError(
+            "Run tests/sync/browser in a pytest process of its own: the browser "
+            "tests use a database file and the other tests an in-memory one."
+        )
+
+
 BACKEND = "parishkit.sync.accounts.backends.AllowlistBackend"
 
 
