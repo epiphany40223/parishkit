@@ -1,0 +1,761 @@
+"""A module's config model, read as a tree of fields (modules spec, Config schema).
+
+A module declares its configuration as a Pydantic model; the core renders
+every page from it (modules write no UI code), shows validation errors next
+to the fields in plain language, and lists what changed between revisions.
+This module is the one place that reads a model:
+
+* ``read(model)`` turns it into ``Node`` objects of a small set of kinds
+  (``KINDS``), refusing an annotation the renderer cannot show, so a gap is
+  found when the module registers, not when a page is drawn;
+* ``plain_errors(error, tree)`` turns a ``ValidationError`` into messages
+  keyed by field path, in Sync's words, never Pydantic's or the input's;
+* ``diff(old, new, tree)`` lists the changed fields by titled path.
+
+Models derive from ``ConfigModel`` (unknown keys are refused, so a typo in a
+form or an upgrade never vanishes silently). The records of a collection
+(a top-level list of models, such as rules) derive from ``Record``, whose
+``id`` the framework assigns and keeps for the record's whole life.
+"""
+
+import copy
+import enum
+import re
+import types
+import typing
+import uuid
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic.fields import FieldInfo
+
+# What a field can be. "reference" is reserved for #2217's durable entity
+# references; ``reference_kind`` recognizes none until then.
+KINDS = (
+    "text",
+    "integer",
+    "decimal",
+    "bool",
+    "choice",
+    "list",
+    "group",
+    "collection",
+    "union",
+    "reference",
+)
+SCALARS = ("text", "integer", "decimal", "bool", "choice", "reference")
+# The separator of a titled path ("Rules › Lectors › Sources › Source 1").
+SEPARATOR = " › "
+
+
+class ConfigModel(BaseModel):
+    """The base of every model in a module's configuration.
+
+    Unknown keys are refused rather than dropped, so a misspelled field in
+    an upgrade function or a form is an error, not lost data. Defaults are
+    validated when Pydantic fills them in (``validate_default``), with the
+    field's constraints and the model's own field validators, so a record
+    added without a field never stores a value the next read refuses.
+    """
+
+    model_config = ConfigDict(extra="forbid", validate_default=True)
+
+
+def new_id() -> str:
+    """A new record id: random, never derived from what the record holds."""
+    return uuid.uuid4().hex
+
+
+class Record(ConfigModel):
+    """One record of a collection (for example one Google Groups rule).
+
+    ``id`` is assigned by the framework when the record is added and never
+    changes: saves, reverts and config upgrades carry it through, and a
+    duplicate gets a new one. It is never shown or edited. A record model
+    may add ``enabled: bool``, which the collection table's Turn on and
+    Turn off act on, and a ``label`` (field or property) naming the record
+    in History and diffs.
+    """
+
+    id: str = Field(default_factory=new_id, json_schema_extra={"hidden": True})
+
+
+class SchemaError(ValueError):
+    """A config model uses something the generated pages cannot show."""
+
+
+@dataclass
+class Node:
+    """One field of a config model.
+
+    ``path`` is the field's place in the document (names only; list
+    positions are added when a document is walked). ``choices`` holds a
+    choice's allowed values; ``item`` a list's or collection's item node;
+    ``children`` a group's fields; ``variants`` a union's groups, keyed by
+    their ``type`` value. ``nullable`` means the field may be left empty.
+    """
+
+    name: str
+    path: tuple[str, ...]
+    kind: str
+    title: str
+    help: str = ""
+    widget: str = ""
+    required: bool = False
+    nullable: bool = False
+    default: Any = None
+    choices: tuple = ()
+    item: "Node | None" = None
+    children: tuple["Node", ...] = ()
+    variants: dict[str, "Node"] = field(default_factory=dict)
+    model: type[BaseModel] | None = None
+
+    def child(self, name: str) -> "Node | None":
+        """The group child called ``name``, if there is one."""
+        return next((node for node in self.children if node.name == name), None)
+
+
+def reference_kind(annotation) -> str | None:
+    """The reference type an annotation names, or ``None``.
+
+    The hook for #2217's durable references (``PSMinistryRef`` and the
+    rest): until they exist no annotation is a reference.
+    """
+    return None
+
+
+def humanize(name: str) -> str:
+    """A field name as a title: ``group_address`` becomes "Group address"."""
+    words = name.replace("_", " ").strip()
+    return words[:1].upper() + words[1:]
+
+
+def model_title(model: type[BaseModel]) -> str:
+    """A model's own title: its ``title`` config, else its class name in words."""
+    title = model.model_config.get("title")
+    if title:
+        return title
+    return humanize(re.sub(r"(?<!^)(?=[A-Z])", " ", model.__name__).lower())
+
+
+def read(model: type[BaseModel]) -> Node:
+    """Read a config model into its tree; raise ``SchemaError`` on a gap.
+
+    The root is a group. Collections may only be top-level fields, because
+    a record is saved, reverted and found by its id within one list.
+    """
+    return group(model, "", (), top=True)
+
+
+def group(model, name: str, path: tuple, *, top=False, title=None) -> Node:
+    """Read one model (the root, a nested group, a record or a union
+    variant)."""
+    check_model(model, path)
+    children = tuple(
+        node(model, field_name, info, path + (field_name,), top=top)
+        for field_name, info in model.model_fields.items()
+        if not hidden(info)
+    )
+    # After the children, so a nested model's own bad default is named at
+    # its own field.
+    check_defaults(model, path)
+    return Node(
+        name=name,
+        path=path,
+        kind="group",
+        title=title or model_title(model),
+        children=children,
+        model=model,
+    )
+
+
+def check_model(model, path: tuple) -> None:
+    """Refuse a model that would drop unknown keys."""
+    if not (isinstance(model, type) and issubclass(model, BaseModel)):
+        raise SchemaError(f"{where(path)}: not a Pydantic model")
+    if model.model_config.get("extra") != "forbid":
+        raise SchemaError(
+            f"{where(path)}: {model.__name__} must derive from ConfigModel "
+            "(unknown keys must be refused)"
+        )
+
+
+def hidden(info: FieldInfo) -> bool:
+    """Whether a field is the framework's own (a record's ``id``)."""
+    extra = info.json_schema_extra
+    return isinstance(extra, dict) and bool(extra.get("hidden"))
+
+
+def where(path: tuple) -> str:
+    """A field path for an error message."""
+    return ".".join(path) or "the config model"
+
+
+def extra_of(info: FieldInfo) -> dict:
+    """A field's ``json_schema_extra`` as a dict (widget hints, item titles)."""
+    extra = info.json_schema_extra
+    return extra if isinstance(extra, dict) else {}
+
+
+def node(model, name: str, info: FieldInfo, path: tuple, *, top: bool) -> Node:
+    """Read one field of ``model``."""
+    extra = extra_of(info)
+    annotation, nullable = unwrap_optional(info.annotation, path)
+    # The shape first: a nested model's own defaults are checked there
+    # (``check_defaults``), before this field's default is built from it.
+    discriminator = info.discriminator
+    built = shape(annotation, path, discriminator, top=top, extra=extra)
+    try:
+        default = (
+            None if info.is_required() else info.get_default(call_default_factory=True)
+        )
+    except ValidationError:
+        raise SchemaError(f"{where(path)}: its default is not a valid value") from None
+    if built["kind"] == "collection" and default:
+        # Records are added (with framework ids), never defaulted: a
+        # default record would appear in every document that lacks the
+        # key, as a record nobody added.
+        raise SchemaError(
+            f"{where(path)}: a collection's default must be empty; records "
+            "are added, never defaulted"
+        )
+    base = dict(
+        name=name,
+        path=path,
+        title=info.title or humanize(name),
+        help=info.description or "",
+        widget=str(extra.get("widget", "")),
+        required=info.is_required(),
+        nullable=nullable,
+        default=default,
+    )
+    if built["kind"] == "collection" and nullable:
+        raise SchemaError(
+            f"{where(path)}: a collection can't be None; default it to an empty list"
+        )
+    built.update(base)
+    return Node(**built)
+
+
+def check_defaults(model: type[BaseModel], path: tuple) -> None:
+    """Refuse a default the model's own rules refuse.
+
+    A record added later, or a union variant chosen later, is filled in
+    from its defaults, so every model the schema reaches (records and
+    variants included, even with no record or variant in the module's
+    defaults) is checked when the module registers. The model validates
+    an empty input: with ``validate_default`` each default goes through
+    the field's constraints and the model's own field validators. Errors
+    for required fields (missing here) are not the defaults' fault and are
+    ignored. The message names the field, never the value.
+
+    So every defaulted field must keep default validation on: a field's
+    ``validate_default=False``, or a model that turns it off in its
+    ``model_config``, would let an unchecked default be stored.
+    """
+    defaulted = {
+        name for name, info in model.model_fields.items() if not info.is_required()
+    }
+    model_wide = model.model_config.get("validate_default", False)
+    for name in sorted(defaulted):
+        own = model.model_fields[name].validate_default
+        if not (model_wide if own is None else own):
+            raise SchemaError(
+                f"{where(path + (name,))}: its default must be validated "
+                "(validate_default can't be turned off)"
+            )
+    try:
+        model.model_validate({})
+    except ValidationError as error:
+        for item in error.errors():
+            if item["loc"] and item["loc"][0] in defaulted:
+                raise SchemaError(
+                    f"{where(path + (item['loc'][0],))}: its default is not a "
+                    "valid value"
+                ) from None
+
+
+def unwrap_optional(annotation, path: tuple):
+    """Split ``X | None`` into ``X`` and nullable; refuse other plain unions
+    that are not discriminated unions of models."""
+    if is_union(annotation):
+        args = typing.get_args(annotation)
+        others = [arg for arg in args if arg is not type(None)]
+        if len(others) < len(args) and len(others) == 1:
+            return others[0], True
+    return annotation, False
+
+
+def is_union(annotation) -> bool:
+    """Whether an annotation is ``A | B`` or ``Union[A, B]``."""
+    return typing.get_origin(annotation) in (typing.Union, types.UnionType)
+
+
+def strip_annotated(annotation):
+    """Return the bare type and the discriminator ``Annotated`` metadata names."""
+    discriminator = None
+    if typing.get_origin(annotation) is typing.Annotated:
+        args = typing.get_args(annotation)
+        annotation = args[0]
+        for meta in args[1:]:
+            if isinstance(meta, FieldInfo) and meta.discriminator:
+                discriminator = meta.discriminator
+    return annotation, discriminator
+
+
+def shape(annotation, path, discriminator=None, *, top=False, extra=None) -> dict:
+    """The kind-specific parts of a node for ``annotation``.
+
+    Scalars, lists (of scalars, groups or union variants), nested groups,
+    top-level collections of ``Record`` models and discriminated unions are
+    supported; anything else raises ``SchemaError`` naming the field.
+    """
+    extra = extra or {}
+    annotation, inner = strip_annotated(annotation)
+    discriminator = discriminator or inner
+    reference = reference_kind(annotation)
+    if reference:
+        return {"kind": "reference"}
+    if annotation is bool:
+        return {"kind": "bool"}
+    if annotation is int:
+        return {"kind": "integer"}
+    if annotation in (float, Decimal):
+        return {"kind": "decimal"}
+    if annotation is str:
+        return {"kind": "text"}
+    if typing.get_origin(annotation) is Literal:
+        return {"kind": "choice", "choices": typing.get_args(annotation)}
+    if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
+        return {"kind": "choice", "choices": tuple(item.value for item in annotation)}
+    if is_union(annotation):
+        return union(annotation, path, discriminator)
+    if typing.get_origin(annotation) is list:
+        (item,) = typing.get_args(annotation) or (None,)
+        return listing(item, path, top=top, extra=extra)
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        if issubclass(annotation, Record):
+            raise SchemaError(f"{where(path)}: a Record belongs in a top-level list")
+        sub = group(annotation, path[-1], path)
+        return {"kind": "group", "children": sub.children, "model": annotation}
+    raise SchemaError(f"{where(path)}: unsupported type {annotation!r}")
+
+
+def listing(item, path, *, top: bool, extra: dict) -> dict:
+    """A list field: a collection when it is a top-level list of records,
+    otherwise a list of scalars, groups or union variants."""
+    if item is None:
+        raise SchemaError(f"{where(path)}: a list must say what it holds")
+    bare, _ = strip_annotated(item)
+    title = extra.get("item_title")
+    if isinstance(bare, type) and issubclass(bare, BaseModel):
+        if top:
+            if not issubclass(bare, Record):
+                raise SchemaError(
+                    f"{where(path)}: a collection's records must derive from "
+                    "Record, which gives each one its id"
+                )
+            sub = group(bare, path[-1], path, title=title)
+            return {"kind": "collection", "item": sub, "model": bare}
+        if issubclass(bare, Record):
+            raise SchemaError(
+                f"{where(path)}: collections of records must be top-level fields"
+            )
+    item_node = Node(
+        name=path[-1], path=path, title=title or "", kind="", required=True
+    )
+    parts = shape(item, path)
+    if parts["kind"] in ("list", "collection"):
+        raise SchemaError(f"{where(path)}: lists of lists are not supported")
+    for key, value in parts.items():
+        setattr(item_node, key, value)
+    if not item_node.title:
+        item_node.title = model_title(item_node.model) if item_node.model else "Item"
+    return {"kind": "list", "item": item_node}
+
+
+def union(annotation, path, discriminator) -> dict:
+    """A discriminated union: models told apart by their ``type`` field."""
+    args = typing.get_args(annotation)
+    if discriminator != "type" or not all(
+        isinstance(arg, type) and issubclass(arg, BaseModel) for arg in args
+    ):
+        raise SchemaError(
+            f'{where(path)}: a union must be of models with Field(discriminator="type")'
+        )
+    variants = {}
+    for model in args:
+        if issubclass(model, Record):
+            # Only a top-level list of one Record model is a collection,
+            # whose records' ids are tracked, saved, reverted and kept.
+            raise SchemaError(
+                f"{where(path)}: a union variant can't be a Record; records "
+                "belong in a top-level list of one Record model"
+            )
+        info = model.model_fields.get("type")
+        values = typing.get_args(info.annotation) if info else ()
+        if (
+            not info
+            or typing.get_origin(info.annotation) is not Literal
+            or len(values) != 1
+        ):
+            raise SchemaError(
+                f"{where(path)}: {model.__name__} needs a type field "
+                "that is a Literal of one value"
+            )
+        variants[values[0]] = group(model, path[-1], path)
+        # The type field is the picker, not a field of the variant's own.
+        variants[values[0]].children = tuple(
+            child for child in variants[values[0]].children if child.name != "type"
+        )
+    return {"kind": "union", "variants": variants}
+
+
+def collections(tree: Node) -> dict[str, Node]:
+    """The root's collection fields, by name."""
+    return {child.name: child for child in tree.children if child.kind == "collection"}
+
+
+# ---- Record identity ---------------------------------------------------------
+
+DUPLICATE_ID = "Two records have the same id."
+CHANGED_IDS = "The records here are not the same ones as before."
+# The kind of each record identity problem, like a Pydantic error type.
+RECORD_PROBLEM_TYPES = {DUPLICATE_ID: "duplicate_id", CHANGED_IDS: "changed_ids"}
+
+
+def record_ids(document: dict, tree: Node) -> dict[str, list]:
+    """The record ids in a document, by the current schema's collections.
+
+    A top-level field that is not a collection (such as a list of union
+    variants that carry their own ``id``) never counts.
+    """
+    return ids_in(document, collections(tree))
+
+
+def ids_in(document: dict, keys: Iterable[str]) -> dict[str, list]:
+    """The record ids under each of ``keys`` (collection names), by key.
+    A missing key has none; an item that is not a record gives ``None``."""
+    return {
+        key: [item.get("id") if isinstance(item, dict) else None for item in value]
+        for key in keys
+        if isinstance(value := document.get(key, []), list)
+    }
+
+
+def record_problem(before: dict, after: dict) -> tuple[str, str] | None:
+    """Why ``after`` does not hold exactly the records of ``before``, or None.
+
+    Both are ``record_ids`` results. Ids are unique across the whole
+    document (touched records, History and Undo name a record by id
+    alone), and each collection must keep exactly its records: none
+    dropped, added, repeated or moved. Returns the collection and a plain
+    message.
+    """
+    seen = set()
+    for key, ids in after.items():
+        for record_id in ids:
+            if record_id in seen:
+                return key, DUPLICATE_ID
+            seen.add(record_id)
+    for key in sorted(before.keys() | after.keys()):
+        if Counter(before.get(key, [])) != Counter(after.get(key, [])):
+            return key, CHANGED_IDS
+    return None
+
+
+# ---- Plain-language errors (UI-R-015) -------------------------------------
+
+REQUIRED = "This field is required."
+FALLBACK = "Enter a valid value."
+
+
+def plain_errors(error: ValidationError, tree: Node) -> dict[str, str]:
+    """Map each error to its field's dotted path and a plain message.
+
+    The path uses field names and list positions (``rules.2.sources.0.name``),
+    without the union tags Pydantic adds, so a form can mark the field. An
+    error about the whole document has the path ``""``. The first message
+    for a field wins. Messages never repeat what was typed.
+    """
+    found: dict[str, str] = {}
+    for item in error.errors(include_input=False, include_url=False):
+        found.setdefault(locate(item["loc"], tree), message(item))
+    return found
+
+
+def error_types(error: ValidationError, tree: Node) -> dict[str, str]:
+    """Each field path's Pydantic error type (such as ``int_parsing`` or
+    ``less_than_equal``), keyed like ``plain_errors`` (the first wins): a
+    problem's stable identity, which never depends on message wording."""
+    found: dict[str, str] = {}
+    for item in error.errors(include_input=False, include_url=False):
+        found.setdefault(locate(item["loc"], tree), item["type"])
+    return found
+
+
+def locate(loc: tuple, tree: Node) -> str:
+    """The dotted path of an error location, with union tags removed."""
+    parts: list[str] = []
+    current: Node | None = tree
+    rest = list(loc)
+    while rest:
+        step = rest.pop(0)
+        parts.append(str(step))
+        if current is None:
+            continue
+        if current.kind in ("group", "collection") and isinstance(step, str):
+            target = current if current.kind == "group" else current.item
+            current = target.child(step) if target else None
+        elif current.kind in ("list", "collection") and isinstance(step, int):
+            current = current.item
+        else:
+            current = None
+        if current is not None and current.kind == "union" and rest:
+            variant = current.variants.get(rest[0])
+            if variant is not None:
+                rest.pop(0)  # the tag Pydantic inserts for the variant
+                current = variant
+    return ".".join(parts)
+
+
+def titled(path: str, tree: Node) -> str:
+    """A dotted error path as people read it: "rules.1.group" becomes
+    "Rules › Rule 2 › Group address" (list positions count from 1).
+
+    Only the schema's own titles are used. A name the schema does not know
+    (an unexpected key, which could be anything a document held) is never
+    repeated: it reads "an unexpected field", and the path ends there.
+    """
+    words: list[str] = []
+    current: Node | None = tree
+    for step in path.split(".") if path else []:
+        if step.isdigit() and current is not None and current.item is not None:
+            words.append(f"{current.item.title} {int(step) + 1}")
+            current = current.item
+            continue
+        child = known_child(current, step)
+        if child is None:
+            words.append(UNEXPECTED)
+            break
+        words.append(child.title)
+        current = child
+    return SEPARATOR.join(words) or "the settings"
+
+
+UNEXPECTED = "an unexpected field"
+
+
+def known_child(node: Node | None, name: str) -> Node | None:
+    """The schema's field ``name`` under ``node`` (a group, a collection's
+    record, or any variant of a union), or ``None``."""
+    if node is None:
+        return None
+    if node.kind == "collection":
+        node = node.item
+    groups = list(node.variants.values()) if node.kind == "union" else [node]
+    for group_node in groups:
+        if group_node.kind == "group" and group_node.child(name) is not None:
+            return group_node.child(name)
+    return None
+
+
+def message(item: dict) -> str:
+    """Sync's words for one Pydantic error."""
+    kind = item["type"]
+    ctx = item.get("ctx") or {}
+    if kind == "missing":
+        return REQUIRED
+    if kind in ("int_parsing", "int_type", "int_from_float"):
+        return "Enter a whole number."
+    if kind in ("float_parsing", "float_type", "decimal_parsing", "decimal_type"):
+        return "Enter a number."
+    if kind in ("bool_parsing", "bool_type"):
+        return "Choose On or Off."
+    if kind in ("literal_error", "enum"):
+        expected = str(ctx.get("expected", "")).replace("'", "").replace(" or ", ", ")
+        return f"Choose one of: {expected}." if expected else FALLBACK
+    if kind == "extra_forbidden":
+        return "This isn't one of these settings."
+    if kind in ("union_tag_invalid", "union_tag_not_found"):
+        return "Choose a type."
+    if kind == "string_too_short":
+        least = ctx.get("min_length", 1)
+        return REQUIRED if least == 1 else f"Enter at least {least} characters."
+    if kind == "string_too_long":
+        return f"Enter at most {ctx.get('max_length')} characters."
+    if kind == "too_short":
+        return f"Add at least {ctx.get('min_length')}."
+    if kind == "too_long":
+        return f"Add at most {ctx.get('max_length')}."
+    bounds = {
+        "greater_than_equal": ("ge", "Enter {} or more."),
+        "less_than_equal": ("le", "Enter {} or less."),
+        "greater_than": ("gt", "Enter more than {}."),
+        "less_than": ("lt", "Enter less than {}."),
+    }
+    if kind in bounds:
+        key, words = bounds[kind]
+        return words.format(ctx.get(key))
+    if kind == "value_error" and ctx.get("error"):
+        # A module's own validator: its message is written for people.
+        return str(ctx["error"])
+    return FALLBACK
+
+
+# ---- Diffs ----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Change:
+    """One difference between two documents.
+
+    ``path`` is the titled path ("Rules", "Lectors", "Sources", "Source 1
+    (Ministry)", "Name"); ``action`` is ``changed``, ``added`` or
+    ``removed``; ``old`` and ``new`` are display text (``None`` for an added
+    or removed item's missing side). ``record`` is the id of the collection
+    record the change is in, if any.
+    """
+
+    path: tuple[str, ...]
+    action: str
+    old: str | None
+    new: str | None
+    record: str | None = None
+
+    @property
+    def where(self) -> str:
+        """The path as one line of text."""
+        return SEPARATOR.join(self.path)
+
+
+def display(value, node: Node) -> str:
+    """A stored value as the pages show it."""
+    if value is None:
+        return ""
+    if node.kind == "bool":
+        return "On" if value else "Off"
+    if node.kind == "list" and isinstance(value, list):
+        return ", ".join(display(item, node.item) for item in value)
+    return str(value)
+
+
+def label(record: dict, node: Node, index: int) -> str:
+    """The name a record goes by: its model's ``label``, else "<Item> N"."""
+    model = node.item.model if node.item else None
+    try:
+        # A copy: a validator may change what it is given in place, and
+        # this record may be the one about to be saved.
+        name = (
+            getattr(model.model_validate(copy.deepcopy(record)), "label", None)
+            if model
+            else None
+        )
+    except ValidationError:
+        name = None
+    return str(name) if name else f"{node.item.title} {index + 1}"
+
+
+def diff(old: dict, new: dict, tree: Node) -> list[Change]:
+    """List what changed from ``old`` to ``new``, both valid documents."""
+    changes: list[Change] = []
+    walk_group(old or {}, new or {}, tree, (), None, changes)
+    return changes
+
+
+def walk_group(old, new, node, path, record, changes) -> None:
+    """Compare one group's fields."""
+    for child in node.children:
+        walk(
+            old.get(child.name),
+            new.get(child.name),
+            child,
+            path + (child.title,),
+            record,
+            changes,
+        )
+
+
+def walk(old, new, node, path, record, changes) -> None:
+    """Compare one field's values and append the differences."""
+    if old == new:
+        return
+    if node.kind == "group":
+        walk_group(old or {}, new or {}, node, path, record, changes)
+    elif node.kind == "collection":
+        walk_collection(old or [], new or [], node, path, changes)
+    elif node.kind == "list" and node.item.kind in ("group", "union"):
+        walk_items(old or [], new or [], node, path, record, changes)
+    elif node.kind == "union":
+        walk_variant(old, new, node, path, record, changes)
+    else:
+        changes.append(
+            Change(path, "changed", display(old, node), display(new, node), record)
+        )
+
+
+def item_title(value, node: Node, index: int) -> str:
+    """ "Source 2 (Ministry)": a list item's position, and its variant's title."""
+    title = f"{node.item.title} {index + 1}"
+    if node.item.kind == "union" and isinstance(value, dict):
+        variant = node.item.variants.get(value.get("type"))
+        if variant is not None:
+            title += f" ({variant.title})"
+    return title
+
+
+def walk_items(old, new, node, path, record, changes) -> None:
+    """Compare a list of groups or union variants position by position."""
+    for index in range(max(len(old), len(new))):
+        before = old[index] if index < len(old) else None
+        after = new[index] if index < len(new) else None
+        title = item_title(after if after is not None else before, node, index)
+        if before is None:
+            changes.append(Change(path + (title,), "added", None, title, record))
+        elif after is None:
+            changes.append(Change(path + (title,), "removed", title, None, record))
+        else:
+            walk(before, after, node.item, path + (title,), record, changes)
+
+
+def walk_variant(old, new, node, path, record, changes) -> None:
+    """Compare a union value: a new type is one change; else its fields."""
+    old_type = (old or {}).get("type")
+    new_type = (new or {}).get("type")
+    if old_type != new_type:
+        names = [
+            node.variants[t].title if t in node.variants else ""
+            for t in (old_type, new_type)
+        ]
+        changes.append(Change(path + ("Type",), "changed", names[0], names[1], record))
+        return
+    variant = node.variants.get(new_type)
+    if variant is not None:
+        walk_group(old, new, variant, path, record, changes)
+
+
+def walk_collection(old, new, node, path, changes) -> None:
+    """Compare a collection by record id: added, removed and changed records."""
+    before = {item["id"]: (index, item) for index, item in enumerate(old)}
+    after = {item["id"]: (index, item) for index, item in enumerate(new)}
+    for record_id, (index, item) in after.items():
+        name = label(item, node, index)
+        if record_id not in before:
+            changes.append(Change(path + (name,), "added", None, name, record_id))
+        elif before[record_id][1] != item:
+            walk_group(
+                before[record_id][1],
+                item,
+                node.item,
+                path + (name,),
+                record_id,
+                changes,
+            )
+    for record_id, (index, item) in before.items():
+        if record_id not in after:
+            name = label(item, node, index)
+            changes.append(Change(path + (name,), "removed", name, None, record_id))

@@ -82,7 +82,12 @@ def test_health_reports_the_barrier(client, flag):
     flag.touch()
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "database": True, "maintenance": True}
+    assert response.json() == {
+        "status": "ok",
+        "database": True,
+        "maintenance": True,
+        "config_upgrades": "ok",
+    }
 
 
 @pytest.mark.django_db

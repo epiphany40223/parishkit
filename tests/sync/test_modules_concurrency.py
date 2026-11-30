@@ -1,0 +1,121 @@
+"""Two administrators turning on the same failed module at once (#2216).
+
+Runs on a real SQLite database file, with one connection per thread, so
+the upgrade's write transaction (``transaction_mode=IMMEDIATE``) really
+serializes the two retries. Not marked ``django_db``: the in-memory test
+database is not used at all.
+"""
+
+import contextlib
+import threading
+
+import pytest
+from django.core.management import call_command
+from django.db import connections
+
+from parishkit.sync import runtime
+from parishkit.sync.modules import storage, upgrades
+from parishkit.sync.modules.models import ConfigRevision, ModuleState
+from parishkit.sync.settings.base import sqlite_database
+
+NAME = "fake-module"
+
+# How long the first retry, inside its upgrade, waits for the second to
+# reach the same point. With the read inside the write transaction the
+# second never can (it waits for the lock), so this always runs out.
+MEETING_TIMEOUT = 1.0
+
+
+@pytest.fixture
+def file_database(tmp_path, django_db_blocker):
+    """Point every thread's default connection at a migrated database file
+    under ``tmp_path``; restore the test database's afterwards."""
+    path = tmp_path / "sync.sqlite3"
+    runtime.initialize_database(path)
+    original_settings = connections.settings["default"]
+    original_connection = connections["default"]
+    connections.settings["default"] = connections.configure_settings(
+        sqlite_database(path)
+    )["default"]
+    with django_db_blocker.unblock():
+        connections["default"] = connections.create_connection("default")
+        try:
+            call_command("migrate", verbosity=0)
+            yield path
+        finally:
+            connections["default"].close()
+            connections.settings["default"] = original_settings
+            connections["default"] = original_connection
+
+
+def failed_then_fixed(fake_module):
+    """Record a failed upgrade, then fix the stored config so a retry works."""
+    old = {
+        "name": "Old Parish",
+        "retries": "lots",
+        "threshold": "0.5",
+        "notify": True,
+        "report_to": None,
+        "keywords": [],
+        "options": {"when_leaving": "remove", "tone": "plain"},
+        "rules": [{"id": "r1", "group": "lectors", "enabled": True, "sources": []}],
+    }
+    ConfigRevision.objects.create(
+        module=NAME,
+        number=1,
+        actor="a@example.org",
+        config_version=1,
+        document=old,
+        kind="save",
+        touched={"module": True, "records": ["r1"]},
+        collections=["rules"],
+    )
+    assert upgrades.upgrade_all() == [NAME]
+    ConfigRevision.objects.filter(module=NAME).update(document={**old, "retries": 3})
+
+
+def test_two_retries_at_once_write_one_upgrade(fake_module, file_database, monkeypatch):
+    """Both threads find the failure recorded and retry the upgrade. The
+    first holds the write lock from its read to its new revision, so the
+    second reads the upgraded config and only turns the module on: one
+    upgrade revision, no IntegrityError. (Reading before taking the lock
+    let both upgrade revision 1 and both insert revision 2.)"""
+    failed_then_fixed(fake_module)
+    meeting = threading.Barrier(2, timeout=MEETING_TIMEOUT)
+    real = storage.upgrade_document
+
+    def meet_then_upgrade(*args):
+        """Wait for the other retry to reach its upgrade too, if it can."""
+        # Broken by the timeout: the other retry is waiting for the lock.
+        with contextlib.suppress(threading.BrokenBarrierError):
+            meeting.wait()
+        return real(*args)
+
+    monkeypatch.setattr(storage, "upgrade_document", meet_then_upgrade)
+    errors = []
+
+    def turn_on(actor):
+        """One administrator's request, on its own connection."""
+        try:
+            storage.set_module_enabled(NAME, True, actor=actor)
+        except Exception as error:  # reported by the assertion below
+            errors.append(error)
+        finally:
+            connections.close_all()
+
+    threads = [
+        threading.Thread(target=turn_on, args=(actor,))
+        for actor in ("a@example.org", "b@example.org")
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert not any(thread.is_alive() for thread in threads)
+    assert errors == []
+    kinds = list(
+        ConfigRevision.objects.filter(module=NAME).values_list("kind", flat=True)
+    )
+    assert kinds == ["upgrade", "save"]
+    state = ModuleState.objects.get(module=NAME)
+    assert state.enabled and state.upgrade_error == ""

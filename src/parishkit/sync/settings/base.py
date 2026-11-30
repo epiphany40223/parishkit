@@ -68,7 +68,12 @@ INSTALLED_APPS = [
     # The encrypted credential store (see its docs).
     "parishkit.sync.secrets",
     "parishkit.sync.setup",
+    "parishkit.sync.modules",
 ]
+
+# The installed modules: dotted paths of their Manifest objects (modules
+# spec, Manifest). Each module's own issue adds its line.
+SYNC_MODULES: list[str] = []
 
 MIDDLEWARE = [
     # First: everything after it reads the scheme, host and client address.

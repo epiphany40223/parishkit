@@ -80,7 +80,8 @@ def serve() -> int:
 
     First the static files manifest is checked (``core.checks``): without
     it every page would fail while the health check passed, so starting is
-    refused with a clear message instead. gunicorn is imported only here,
+    refused with a clear message instead. Then the modules are checked and
+    their config upgraded (``prepare_modules``). gunicorn is imported only here,
     so ``--version`` and management commands do not need it.
     """
     import django
@@ -92,6 +93,9 @@ def serve() -> int:
     if problems:
         for problem in problems:
             print(f"parishkit-sync: {problem} {HINT}", file=sys.stderr)
+        return 2
+    if (refusal := prepare_modules()) is not None:
+        print(f"parishkit-sync: {refusal}", file=sys.stderr)
         return 2
     from parishkit.sync.server import SyncApplication
 
@@ -131,6 +135,85 @@ def create_key(bootstrap: runtime.Bootstrap, args: Sequence[str]) -> int:
             file=sys.stderr,
         )
     return 0
+
+
+UNOPENED = (
+    "the database could not be opened. On an existing installation, check "
+    "that its data volume is mounted and that the configured database path "
+    "is right; do not run migrate, which would create a new, empty "
+    "database. Only a new installation runs parishkit-sync migrate to "
+    "create it."
+)
+UNMIGRATED = (
+    "module config upgrades could not use the database. Run "
+    "parishkit-sync migrate, then start again."
+)
+UNUSABLE = (
+    "module config upgrades could not use the database: it may be locked, "
+    "full or read-only, or need parishkit-sync migrate. Fix that, then "
+    "start again."
+)
+
+
+def prepare_modules() -> str | None:
+    """Check the installed modules and upgrade their config before serving.
+
+    Returns why serving must not start, or ``None``:
+
+    * a manifest the core cannot run (the ``sync_modules.E001`` check's
+      problem, which ``serve`` would otherwise never run);
+    * a database that cannot be opened (``UNOPENED``): on an existing
+      installation that is a lost or unmounted data volume or a wrong
+      path, so the words never steer toward ``migrate``, which would
+      create a fresh, empty database in its place;
+    * a database that opens but lacks the module framework's tables
+      (``UNMIGRATED``): ``migrate`` has not run. The tables are looked for
+      even when no module is installed (then the upgrades touch nothing);
+    * a database error during the upgrades (``UNUSABLE``): locked, full,
+      read-only, or missing a column. It is never blamed on a module
+      (``upgrades.attempt``), so no module is turned off for it.
+
+    A module whose own upgrade fails does not stop the portal: it is
+    recorded for the health check and the administrators (modules spec,
+    Config upgrades). Database connections are closed afterwards, so
+    gunicorn's worker never inherits one across its fork.
+    """
+    from django.db import DatabaseError, connections
+
+    from parishkit.sync.modules import registry
+    from parishkit.sync.modules.manifest import ManifestError
+    from parishkit.sync.modules.upgrades import upgrade_all
+
+    try:
+        registry.load()
+        try:
+            ready = module_tables_exist()
+        except DatabaseError:
+            return UNOPENED
+        if not ready:
+            return UNMIGRATED
+        upgrade_all()
+    except ManifestError as error:
+        return f"{error}. Fix the module or remove it from SYNC_MODULES."
+    except DatabaseError:
+        return UNUSABLE
+    finally:
+        connections.close_all()
+    return None
+
+
+def module_tables_exist() -> bool:
+    """Whether the database has the module framework's tables (``migrate``
+    has run). Raises ``DatabaseError`` when it cannot be opened at all, as
+    a missing file cannot (it is opened ``mode=rw``)."""
+    from django.apps import apps
+    from django.db import connection
+
+    needed = {
+        model._meta.db_table
+        for model in apps.get_app_config("sync_modules").get_models()
+    }
+    return needed <= set(connection.introspection.table_names())
 
 
 def main(argv: Sequence[str] | None = None) -> int:
