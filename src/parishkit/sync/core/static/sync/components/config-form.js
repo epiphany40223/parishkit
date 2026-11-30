@@ -807,7 +807,7 @@
     var dialog = document.querySelector("[data-revert-dialog]");
     var number = button.getAttribute("data-revert");
     var subject = dialog.getAttribute("data-subject");
-    var next = dialog.getAttribute("data-next");
+    var next = dialog.querySelector("[data-revert-next]").getAttribute("data-revert-next");
     var discards = dirty();
     dialog.querySelector("[data-revert-number]").value = number;
     dialog.querySelector("[data-revert-title]").textContent = "Revert " + subject + " to revision " + number + "?";

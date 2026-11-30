@@ -180,12 +180,13 @@ def test_saving_a_deleted_record_says_it_is_gone():
 
 
 def test_bulk_turn_on_is_one_revision_and_undo_restores_it():
-    """Turn on names its records; Undo puts back what each was."""
+    """Turn on names the records it changed (one of the two named was on
+    already), as touched does; Undo puts back what each was."""
     one, two = add("lectors"), add("ushers", enabled=True)
     bulk = storage.set_enabled(
         NAME, "rules", {one: base(one), two: base(two)}, True, actor=A
     )
-    assert bulk.kind == "bulk" and bulk.summary == "Turned on lectors, ushers"
+    assert bulk.kind == "bulk" and bulk.summary == "Turned on lectors"
     assert bulk.touched == {"module": False, "records": [one]}
     assert record(one)["enabled"] is True
     undone = storage.undo(NAME, bulk.number, actor=B)

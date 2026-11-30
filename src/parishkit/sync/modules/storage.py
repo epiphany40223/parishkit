@@ -366,9 +366,13 @@ def touched(
     old_keys = new_keys if old_collections is None else list(old_collections)
     before, after = records_by_id(old, old_keys), records_by_id(new, new_keys)
     return {
-        "module": module_part(old, old_keys) != module_part(new, new_keys),
+        "module": not schema.same(
+            module_part(old, old_keys), module_part(new, new_keys)
+        ),
         "records": sorted(
-            i for i in before.keys() | after.keys() if before.get(i) != after.get(i)
+            i
+            for i in before.keys() | after.keys()
+            if not schema.same(before.get(i), after.get(i))
         ),
     }
 
@@ -533,7 +537,7 @@ def write(
             if damage is not None:
                 raise  # a repair must pass today's checks, not part-fix
             document = toward_valid(tree, changed, error, stored_errors)
-        if document == current_document:
+        if schema.same(document, current_document):
             return None
         changes = schema.diff(current_document, document, tree)
         if callable(summary) or summary is None:
@@ -762,6 +766,17 @@ def delete_records(
     )
 
 
+def enabled_is(record: dict, on: bool) -> bool:
+    """Whether a record's ``enabled`` is stored as exactly ``on`` (true or
+    false, as ``schema.display`` shows On or Off). Anything else (0, 1,
+    "maybe", nothing) is neither, and Turn on and Turn off both change it;
+    ``write`` finds that a change (``schema.same``: 0 is not false).
+    ``set_enabled`` changes exactly the records this says aren't so, and
+    the collection table offers each action by the same test."""
+    value = record.get("enabled") if isinstance(record, dict) else None
+    return isinstance(value, bool) and value is on
+
+
 @writer
 def set_enabled(
     name: str, collection: str, bases: dict[str, int], on: bool, *, actor: str
@@ -774,13 +789,15 @@ def set_enabled(
         raise ValueError(f"{collection!r} records have no enabled field")
 
     def apply(document, latest):
-        """Set ``enabled`` on the named records."""
+        """Set ``enabled`` on the named records that aren't so already; the
+        summary names only those, as ``touched`` and the outcome count."""
         found = checked(document, collection, bases, name)
-        for index in found.values():
-            document[collection][index]["enabled"] = on
         named = [document[collection][index] for index in found.values()]
+        changed = [record for record in named if not enabled_is(record, on)]
+        for record in changed:
+            record["enabled"] = on
         words = "Turned on" if on else "Turned off"
-        apply.summary = f"{words} {labels(named, node, document, collection)}"
+        apply.summary = f"{words} {labels(changed, node, document, collection)}"
         return document
 
     return write(

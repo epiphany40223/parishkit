@@ -923,6 +923,20 @@ def label(record: dict, node: Node, index: int) -> str:
     return str(name) if name else f"{node.item.title} {index + 1}"
 
 
+def same(a, b) -> bool:
+    """Whether two stored values are the same, kinds included: Python's
+    equality calls 0 and false (and 1 and true) equal, but a stored 0
+    where a flag belongs is not the flag, and replacing it is a change.
+    Numbers otherwise compare by value (1 and 1.0 are the same)."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[key], b[key]) for key in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(map(same, a, b))
+    return a == b
+
+
 def diff(old: dict, new: dict, tree: Node) -> list[Change]:
     """List what changed from ``old`` to ``new``.
 
@@ -933,7 +947,7 @@ def diff(old: dict, new: dict, tree: Node) -> list[Change]:
     document that isn't an object (any JSON value, ``null`` included).
     """
     changes: list[Change] = []
-    if old != new and not (isinstance(old, dict) and isinstance(new, dict)):
+    if not same(old, new) and not (isinstance(old, dict) and isinstance(new, dict)):
         sides = (
             "Set" if isinstance(side, dict) else unreadable(side) for side in (old, new)
         )
@@ -957,7 +971,7 @@ def walk_group(old, new, node, path, record, changes) -> None:
 
 def walk(old, new, node, path, record, changes) -> None:
     """Compare one field's values and append the differences."""
-    if old == new:
+    if same(old, new):
         return
     if not (fits(old, node) and fits(new, node)):
         where = path or ("The settings",)
@@ -1021,14 +1035,16 @@ def walk_variant(old, new, node, path, record, changes) -> None:
 
 def walk_collection(old, new, node, path, changes) -> None:
     """Compare a collection by record id: added, removed and changed
-    records (``fits`` made each a list of objects with a text id)."""
+    records (``fits`` made each a list of objects with a text id). A
+    record changed only in kind (a stored 0 where a flag belongs, now
+    false) is changed (``same``)."""
     before = {item["id"]: (index, item) for index, item in enumerate(old)}
     after = {item["id"]: (index, item) for index, item in enumerate(new)}
     for record_id, (index, item) in after.items():
         name = label(item, node, index)
         if record_id not in before:
             changes.append(Change(path + (name,), "added", None, name, record_id))
-        elif before[record_id][1] != item:
+        elif not same(before[record_id][1], item):
             walk_group(
                 before[record_id][1],
                 item,

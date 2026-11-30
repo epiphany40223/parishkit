@@ -10,7 +10,7 @@ nothing to compare with, and no revision can be restored while the config
 isn't upgraded (history.unrevertable, the reason storage refuses a revert
 with), each said beside the table (UI-R-013).
 {% endcomment %}<div class="cf-history" data-url="{{ history.url }}">
-<form id="history-nav" method="get" action="{{ history.path }}" data-inplace data-inplace-region="history-region" data-inplace-status="cf-history-status" data-inplace-working="Loading…" data-history-nav>
+<form id="history-nav" method="get" action="{{ history.path }}" data-inplace data-inplace-region="history-region" data-inplace-status="cf-history-status" data-inplace-working="Loading…" data-owns="tab rows page compare" data-history-nav>
   <input type="hidden" name="tab" value="history">
   <input type="hidden" name="page" value="{{ history.page }}" data-history-page>
   {% if history.compare %}<input type="hidden" name="compare" value="{{ history.compare.to }}">{% endif %}
