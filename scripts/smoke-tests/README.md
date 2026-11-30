@@ -89,6 +89,28 @@ scripts/smoke-tests/google-api.py \
   --send
 ```
 
+## Microsoft 365 email (sends one message)
+
+`ms365-email.py` sends one short message through Microsoft Graph `sendMail`,
+only to the address you give with `--to`. It needs an app registration in the
+parish's Microsoft Entra tenant with the **Mail.Send** *application*
+permission (admin-consented), ideally limited to the sending mailbox with an
+Exchange application access policy, and a client secret saved in a file
+outside git:
+
+```sh
+scripts/smoke-tests/ms365-email.py \
+  --tenant-id 00000000-0000-0000-0000-000000000000 \
+  --client-id 00000000-0000-0000-0000-000000000000 \
+  --client-secret-file /opt/parishkit/credentials/ms365-client-secret.txt \
+  --sender office@example.org --to you@example.org --send
+```
+
+Without `--send` it only shows what it would do. It never prints the secret,
+and shows the tenant and client IDs shortened. A failure prints Microsoft's
+error code and, for permission or mailbox problems, what to fix. Uses only
+`requests`, so no optional dependency group is needed.
+
 ## Constant Contact (read-only)
 
 ```sh
