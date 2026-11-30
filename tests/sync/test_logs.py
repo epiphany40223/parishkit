@@ -27,7 +27,13 @@ from parishkit.sync.settings.base import sqlite_database
 from .leaks import index_terms, leaked, stored_texts
 
 LOGGER = logging.getLogger("parishkit.sync.tests")
-AUDIT_MIGRATION = ("sync_audit", "0002_module_fts_gate")
+# The tables a log writer touches: its own, the audit trail, and the core
+# settings that hold the size cap its early trigger reads.
+FILE_MIGRATIONS = [
+    ("sync_logs", "0002_lease_loghealth"),
+    ("sync_audit", "0002_module_fts_gate"),
+    ("sync_core", "0002_retention_limits"),
+]
 
 
 def stored() -> list[LogRecord]:
@@ -417,16 +423,15 @@ def test_no_secret_reaches_a_row_or_the_index():
 @pytest.fixture
 def database_file(tmp_path, django_db_blocker):
     """A database file made as ``parishkit-sync migrate`` makes one (WAL),
-    with the log and audit tables, open to Django as ``logfile``."""
+    with the log, audit and core tables, open to Django as ``logfile``."""
     path = tmp_path / "sync.sqlite3"
     runtime.initialize_database(path)
     connections["logfile"] = file_wrapper(path, "logfile")
     try:
         with django_db_blocker.unblock():
-            # Only the log and audit tables: other apps' data migrations
-            # read the default database.
-            executor = MigrationExecutor(connections["logfile"])
-            executor.migrate([("sync_logs", "0001_initial"), AUDIT_MIGRATION])
+            # Only the log, audit and core tables: other apps' data
+            # migrations read the default database.
+            MigrationExecutor(connections["logfile"]).migrate(FILE_MIGRATIONS)
             yield path
     finally:
         connections["logfile"].close()

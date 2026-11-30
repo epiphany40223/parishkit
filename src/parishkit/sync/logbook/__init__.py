@@ -8,9 +8,14 @@ WARNING and above plus ``extra={"console": True}`` (``ConsoleFilter``).
 inside it; ``extra={"fields": {...}}`` adds a record's JSON fields, with
 secret-named values redacted. ``flush()`` waits for the queue to be
 written. Audit records never come this way: see ``parishkit.sync.audit``.
+
+Retention (``logbook.retention``) keeps the log, the audit trail and the
+database file within their limits; ``alerts()`` gives its standing
+findings for the Dashboard (``logbook.health``).
 """
 
 from .handler import ConsoleFilter, SyncLogHandler, context, redact
+from .health import alerts
 from .writer import flush
 
-__all__ = ["ConsoleFilter", "SyncLogHandler", "context", "flush", "redact"]
+__all__ = ["ConsoleFilter", "SyncLogHandler", "alerts", "context", "flush", "redact"]

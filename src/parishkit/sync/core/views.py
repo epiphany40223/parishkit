@@ -17,6 +17,7 @@ from django.views.decorators.http import require_safe
 
 from parishkit.sync import inplace, maintenance
 from parishkit.sync.core.shell import PAGES, previous_page
+from parishkit.sync.logbook import health as log_health
 from parishkit.sync.modules import upgrades
 from parishkit.sync.setup.middleware import setup_exempt
 
@@ -39,15 +40,18 @@ def health(request):
     file. It also reports the maintenance barrier, which an update leaves up
     until this check passes, and fails when a module's config upgrade
     failed during the update, so the updater rolls back (modules spec,
-    Config upgrades).
+    Config upgrades). ``storage`` is ``warning`` while log retention has a
+    standing alert (low disk, the size cap), without saying which; it does
+    not fail the check.
     """
     try:
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1 FROM django_migrations LIMIT 1")
         database = True
         upgraded = not upgrades.failed_during_update()
+        storage = log_health.warning()
     except DatabaseError:
-        database = upgraded = False
+        database = upgraded = storage = False
     healthy = database and upgraded
     return JsonResponse(
         {
@@ -55,6 +59,7 @@ def health(request):
             "database": database,
             "maintenance": maintenance.active(),
             "config_upgrades": "ok" if upgraded else "failed",
+            "storage": "warning" if storage else "ok",
         },
         status=200 if healthy else 503,
     )

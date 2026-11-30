@@ -84,7 +84,21 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
     database plus WAL pass 90% of the cap (checked at most once a minute).
   - A pass never holds a transaction for long: it deletes in batches of
     500 rows, one transaction per batch, with a short pause between
-    batches.
+    batches. Age batches go in (`at`, `id`) order, so they read the `at`
+    index, never the whole table. `incremental_vacuum` returns at most
+    2,000 pages per statement, with the limit check, lease renewal and
+    pause between statements too.
+  - Deleting logs for size stops short when the other data alone takes
+    the trim's target (80% of the cap): the `non_log` alert says so
+    instead of the log shrinking to nothing.
+  - Checkpoints are `PASSIVE`; a `TRUNCATE` follows only once the WAL is
+    all copied in, with a 100 ms lock wait for that statement alone, so a
+    checkpoint never holds writers up while it waits for a reader.
+  - A pass that finished but left the early trigger's condition standing
+    quiets early passes for 15 minutes; hourly passes go on.
+  - A re-encryption start that finds the lease held waits for it to
+    expire and tries again (3 tries), since a run killed mid-way never
+    releases it.
   - Each pass has a 5-minute wall-clock limit. A pass that stops at the
     limit logs what it was doing, the limit and the time elapsed.
   - Moving this onto the scheduler is
@@ -96,7 +110,7 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   pages freed by each batch. A database that predates this is converted
   once at start by a `VACUUM` (Sync is not deployed yet, so every database
   is small). The connection sets `journal_size_limit` (64 MB).
-  `wal_checkpoint(TRUNCATE)` runs after each pass, and whenever the WAL
+  A checkpoint (see above) runs after each pass, and whenever the WAL
   passes 64 MB.
 - **Retention limits** are stored in `CoreSettings` and changed on the
   Settings page:
@@ -105,7 +119,7 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   - audit records: 730 days (two years, as the prototype says).
 - **Alerts:** retention keeps its findings in one `LogHealth` row: non-log
   content above a quarter of the cap; the cap still exceeded after a full
-  pass; free disk below 10% or 1 GB, whichever is larger. `logbook.alerts()`
+  pass; free disk below 10% of the disk, but at least 1 GB and at most 5 GB. `logbook.alerts()`
   returns them for the Dashboard to show. Each finding is sent once, when
   it starts, through `parishkit.sync.notify.send`. `/health` reports a
   warning while any finding stands, and never says what it is.
@@ -152,13 +166,13 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
     - the console filter;
     - no secret in a row or the FTS index, in any encoding.
   - [x] **1.4** Docs: the logging spec (tables, gate, the queued handler for logs against the synchronous audit, context, console, redaction), the core tasks' seams table (`audit.record`'s `module`; the logging seam), and this file.
-- [ ] **2** Retention, sizes and alerts (`pr/sync-logging-retention`, Refs #2215)
-  - [ ] **2.1** Settings fields and pragmas.
+- [x] **2** Retention, sizes and alerts (`pr/sync-logging-retention`, Refs #2215)
+  - [x] **2.1** Settings fields and pragmas.
     - `CoreSettings` fields for the three limits, with the defaults and the floor.
     - The connection pragmas: `journal_size_limit`, and `auto_vacuum=INCREMENTAL` for new databases.
     - The one-time `VACUUM` conversion at start. It runs only when `auto_vacuum` isn't already INCREMENTAL, and it logs.
     - Tests: a new database is incremental; an old one is converted once, with a log record.
-  - [ ] **2.2** `logbook.retention`: a pass in batches.
+  - [x] **2.2** `logbook.retention`: a pass in batches.
     - Logs past their age, then audit records past theirs (through the gate).
     - Then the oldest logs until the database plus WAL is under the cap, with `incremental_vacuum` after each batch and `wal_checkpoint(TRUNCATE)` at the end.
     - The 5-minute limit, with the abort logged (what, the limit, the time elapsed).
@@ -168,7 +182,7 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
       - audit records outlive logs;
       - a pass that hits its limit logs the abort and resumes next time;
       - no batch holds the write lock longer than a set bound, so a concurrent writer is not starved.
-  - [ ] **2.3** Starting and triggering passes, under the lease.
+  - [x] **2.3** Starting and triggering passes, under the lease.
     - `retention.start()` from `post_worker_init`: a pass at start, then hourly.
     - An early pass when the writer sees 90% of the cap.
     - Each pass takes the lease and renews it while running.
@@ -177,12 +191,12 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
       - two concurrent runners make only one pass;
       - an expired lease is taken over;
       - the early trigger.
-  - [ ] **2.4** Alerts.
+  - [x] **2.4** Alerts.
     - `LogHealth`, filled by a pass: non-log content above a quarter of the cap; still over the cap after a pass; low disk.
     - `logbook.alerts()`, and the notify call made once per finding.
     - The `/health` warning, which never says which finding.
     - Tests for each finding, its start and its clearing, and the notify call made once.
-  - [ ] **2.5** Docs: the logging spec's Retention and Low disk with the numbers above, including the audit default of two years, and the deployment spec's disk budget link.
+  - [x] **2.5** Docs: the logging spec's Retention and Low disk with the numbers above, including the audit default of two years, and the deployment spec's disk budget link.
 - [ ] **3** Search, tail and export (`pr/sync-logging-search`, Refs #2215)
   - [ ] **3.1** `logbook.query`: one filter object for logs and audit. Its parts are the time range, level and above, module, job, run, step, actor (audit only) and search text, read from and written to a query string, so filters live in the page address. Search pages use keyset pagination by `id` with a count; the tail returns records after an `id`. Tests: each filter, pages that stay stable while rows are added, the tail, and a short read transaction per page.
   - [ ] **3.2** The search syntax above. Tests: words, phrases, prefixes and embedded quotes; an unbalanced quote; nothing searchable; FTS operators typed as text (`AND`, `NEAR(`, `col:`, `^`) found literally. Fuzzing: arbitrary text never raises, and the page answers 200 with results or a message, never a 500.

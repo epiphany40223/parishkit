@@ -400,7 +400,16 @@ def test_a_value_saved_during_reencryption_is_kept(sync_keyring, later, monkeypa
     assert store.get("a.one") == "saved meanwhile"
 
 
-def test_reencryption_starts_in_the_background(monkeypatch):
+@pytest.fixture
+def leased(monkeypatch):
+    """The background tests' lease is always free and never touches the
+    database (the thread's connection would share the tests' in-memory
+    database with the next test). ``test_logs_retention`` tests the lease."""
+    monkeypatch.setattr(reencrypt.lease, "acquire", lambda *args, **kwargs: True)
+    monkeypatch.setattr(reencrypt.lease, "release", lambda *args, **kwargs: None)
+
+
+def test_reencryption_starts_in_the_background(monkeypatch, leased):
     """``start`` runs ``run`` on a daemon thread and logs a failure."""
     calls = []
     monkeypatch.setattr(reencrypt, "run", lambda: calls.append("ran"))
@@ -410,7 +419,7 @@ def test_reencryption_starts_in_the_background(monkeypatch):
     assert calls == ["ran"] and thread.daemon
 
 
-def test_a_failing_background_run_is_logged(monkeypatch, caplog):
+def test_a_failing_background_run_is_logged(monkeypatch, caplog, leased):
     """An unexpected error is logged, not raised, and says it retries later."""
 
     def broken():
@@ -423,14 +432,17 @@ def test_a_failing_background_run_is_logged(monkeypatch, caplog):
 
 
 def test_the_worker_starts_reencryption(monkeypatch):
-    """gunicorn's worker start runs the scheduler and the re-encryption."""
+    """gunicorn's worker start runs the scheduler, the re-encryption and
+    log retention."""
     from parishkit.sync import gunicorn_conf, scheduler
+    from parishkit.sync.logbook import retention
 
     calls = []
     monkeypatch.setattr(scheduler, "start", lambda: calls.append("scheduler"))
     monkeypatch.setattr(reencrypt, "start", lambda: calls.append("reencrypt"))
+    monkeypatch.setattr(retention, "start", lambda: calls.append("retention"))
     gunicorn_conf.post_worker_init(None)
-    assert calls == ["scheduler", "reencrypt"]
+    assert calls == ["scheduler", "reencrypt", "retention"]
 
 
 def test_the_cli_spells_the_commands_with_hyphens():

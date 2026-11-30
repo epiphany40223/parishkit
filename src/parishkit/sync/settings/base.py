@@ -7,6 +7,9 @@
 from pathlib import Path
 from urllib.parse import quote
 
+# The write-ahead log's file is truncated to this after a checkpoint.
+JOURNAL_SIZE_LIMIT = 64 * 1024 * 1024
+
 
 def sqlite_database(path: str | Path) -> dict:
     """Return the ``DATABASES`` entry for Sync's SQLite database at ``path``.
@@ -25,10 +28,17 @@ def sqlite_database(path: str | Path) -> dict:
     * ``transaction_mode=IMMEDIATE``: a write transaction takes the write
       lock when it begins, instead of failing with "database is locked"
       when a read transaction later tries to upgrade.
+    * ``journal_size_limit``: after a checkpoint resets the write-ahead
+      log, SQLite truncates its file to 64 MB, so one burst of writes does
+      not leave a large WAL on disk (it counts toward the log size cap; see
+      the logging spec's Retention).
     * ``timeout``: how long a writer waits for the lock, in seconds.
 
     ``auto_vacuum`` is deliberately absent: setting it takes the write lock
-    on every connection, so it is set once, when the file is created.
+    on every connection (so every page load would wait for any writer). It
+    is set once, when the file is created (``runtime.initialize_database``),
+    and an older file is converted once by log retention
+    (``logbook.retention.convert``).
     """
     return {
         "default": {
@@ -36,7 +46,10 @@ def sqlite_database(path: str | Path) -> dict:
             # Django opens SQLite names as URIs.
             "NAME": f"file:{quote(str(path))}?mode=rw",
             "OPTIONS": {
-                "init_command": "PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;",
+                "init_command": (
+                    "PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;"
+                    f"PRAGMA journal_size_limit={JOURNAL_SIZE_LIMIT};"
+                ),
                 "transaction_mode": "IMMEDIATE",
                 "timeout": 20,
             },

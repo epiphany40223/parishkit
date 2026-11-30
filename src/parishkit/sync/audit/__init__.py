@@ -112,17 +112,19 @@ def last_at(action: str, *, target: str = "") -> datetime | None:
 
 
 @contextmanager
-def retention_gate() -> Iterator[None]:
+def retention_gate(using: str = "default") -> Iterator[None]:
     """Open the audit table's append-only gate for the body; for retention only.
 
     The triggers refuse every update or delete of an audit record while the
     gate is shut. Retention opens it inside its own ``transaction.atomic()``
-    (an ``IMMEDIATE`` transaction, so it holds the write lock) and it is
-    shut again before that transaction commits, so no other connection
-    ever sees it open. Refused outside an atomic block, where the open gate
-    would be committed at once.
+    (an ``IMMEDIATE`` transaction, so it holds the write lock) on the
+    database ``using`` names, and it is shut again before that transaction
+    commits, so no other connection ever sees it open. Refused outside an
+    atomic block, where the open gate would be committed at once.
     """
-    from django.db import connection
+    from django.db import connections
+
+    connection = connections[using]
 
     if not connection.in_atomic_block:
         raise RuntimeError("The audit gate opens only inside transaction.atomic().")
