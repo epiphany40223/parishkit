@@ -71,12 +71,6 @@
 .cf-empty { padding: var(--s6) var(--s4); border: 1px dashed var(--border-control); border-radius: var(--radius-lg); text-align: center; }
 .cf-empty p { margin: 0; }
 
-/* The interim record lists (replaced by the collection table, #2216 2.4). */
-.cf-records { max-width: 46rem; margin-top: var(--s8); padding-top: var(--s5); border-top: 1px solid var(--border); }
-.cf-records h2 { margin-bottom: var(--s2); font-size: var(--text-lg); }
-.cf-record-list { margin: 0 0 var(--s3); padding-inline-start: 1.1rem; }
-.cf-record-list li + li { margin-top: var(--s1); }
-
 /* ---- History ----------------------------------------------------------- */
 
 /* Numbers right-aligned: the shared .num loses to ".table td { text-align:

@@ -1267,6 +1267,9 @@ def test_damaged_config_cant_be_turned_on_but_can_be_turned_off(signed_in, damag
         body = signed_in.get(url).content.decode()
         radio = on_radio(body)
         assert 'aria-disabled="true"' in radio and "data-cf-unavailable" in radio
+        # A reason sync.js keeps (UI-R-013), so a change's wait lifting
+        # never makes On available.
+        assert 'data-unavailable="prerequisite"' in radio
         assert storage.DAMAGED_ON.replace("'", "&#x27;") in body
     assert storage.can_enable(NAME).message == storage.DAMAGED_ON
     off = signed_in.post(

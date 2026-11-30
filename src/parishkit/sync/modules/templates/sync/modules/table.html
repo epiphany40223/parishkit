@@ -10,9 +10,14 @@ nothing on it can be selected yet (data-ct-idle).
   revision token join it by their form attribute (UI-R-004). Like every
   request from the page it carries the page's address, so the answer
   shows the same view.
+* The view's sort and page, as hidden controls of the reads' form: a sort
+  heading or a pager button puts its value there and the form is read
+  with no submitter (module-requests.js), so a read's state is always in
+  its controls. Without script the button's own value, after them, wins.
 * The table (UI-R-030 to UI-R-032): selection of this page only, with
   24 px targets (UI-A-004); the record's name as the row header; sortable
-  headings (aria-sort), which are submitters of the reads' form; Edit,
+  headings (aria-sort), which are submit buttons of the reads' form (a new
+  sort starts on the first page: data-inplace-resets); Edit,
   Duplicate and Delete in the last column, named for the row. An empty
   table keeps its headings and says why, offering to clear a search or
   filter (UI-R-031).
@@ -30,20 +35,20 @@ A Delete or Undo answer marks the table frame data-inplace-focus, its
 outcome going on the bar's line: the control that acted is gone with it.
 {% endcomment %}<div class="ct-view" data-url="{{ url }}" data-ct-lock="{{ table.lock }}" data-ct-status="{{ table.view.status }}" data-ct-q="{{ table.view.q }}" data-ct-idle="{{ table.idle }}">
 {% if table.writable %}<form class="ct-bulk-form" id="ct-bulk-{{ table.key }}" method="post" action="{{ table.bulk }}" data-inplace data-inplace-region="{{ table.region }}" data-inplace-status="ct-status-{{ table.key }}" data-touches="history-region switch-{{ module.name }}" data-ct-write>{% csrf_token %}<input type="hidden" name="action" value="" data-ct-action></form>{% endif %}
-{% if table.sort %}<input type="hidden" name="{{ table.prefix }}sort" value="{{ table.sort }}" form="ct-nav-{{ table.key }}">{% endif %}
+<input type="hidden" name="{{ table.prefix }}sort" value="{{ table.sort }}" form="ct-nav-{{ table.key }}"><input type="hidden" name="{{ table.prefix }}p" value="{% if table.page > 1 %}{{ table.page }}{% endif %}" form="ct-nav-{{ table.key }}">
 <div class="table-wrap ct-frame" id="ct-frame-{{ table.key }}" role="region" aria-label="{{ table.title }} of {{ table.subject }}" tabindex="0"{% if table.focus %} data-inplace-focus data-inplace-status="ct-status-{{ table.key }}"{% endif %}>
   <table class="table ct-table">
     <thead>
       <tr>
         {% if table.writable %}<th class="ct-select" scope="col">{% if table.rows %}<label class="ct-hit"><input type="checkbox" id="ct-page-{{ table.key }}" aria-label="Select every {{ table.noun }} on this page" data-ct-page></label>{% else %}<span class="visually-hidden">Select</span>{% endif %}</th>{% endif %}
-        {% for heading in table.headings %}<th scope="col" class="{% if forloop.first %}ct-name{% endif %}{% if heading.numeric %} num{% endif %}"{% if heading.aria %} aria-sort="{{ heading.aria }}"{% endif %}><button class="sort" type="submit" form="ct-nav-{{ table.key }}" name="{{ table.prefix }}sort" value="{{ heading.next }}" id="ct-sort-{{ table.key }}-{{ heading.key }}" data-inplace-status="ct-nav-status-{{ table.key }}">{{ heading.title }}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ heading.icon }}"/></svg></button></th>{% endfor %}
+        {% for heading in table.headings %}<th scope="col" class="{% if forloop.first %}ct-name{% endif %}{% if heading.numeric %} num{% endif %}"{% if heading.aria %} aria-sort="{{ heading.aria }}"{% endif %}><button class="sort" type="submit" form="ct-nav-{{ table.key }}" name="{{ table.prefix }}sort" value="{{ heading.next }}" id="ct-sort-{{ table.key }}-{{ heading.key }}" data-inplace-resets="{{ table.prefix }}p" data-inplace-status="ct-nav-status-{{ table.key }}">{{ heading.title }}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ heading.icon }}"/></svg></button></th>{% endfor %}
         {% if table.writable %}<th class="ct-actions" scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}
       </tr>
     </thead>
     <tbody>
       {% for row in table.rows %}
       <tr data-ct-row="{{ row.id }}" data-ct-label="{{ row.label }}"{% if row.state %} data-ct-state="{{ row.state }}"{% endif %}>
-        {% if table.writable %}<td class="ct-select"><label class="ct-hit"><input class="ct-check" type="checkbox" name="ids" value="{{ row.id }}" form="ct-bulk-{{ table.key }}" aria-label="Select {{ row.label }}"></label><input type="hidden" name="base-{{ row.id }}" value="{{ row.base }}" form="ct-bulk-{{ table.key }}" data-ct-base></td>{% endif %}
+        {% if table.writable %}<td class="ct-select"><label class="ct-hit"><input class="ct-check" type="checkbox" id="ct-check-{{ table.key }}-{{ row.id }}" name="ids" value="{{ row.id }}" form="ct-bulk-{{ table.key }}" aria-label="Select {{ row.label }}"></label><input type="hidden" name="base-{{ row.id }}" value="{{ row.base }}" form="ct-bulk-{{ table.key }}" data-ct-base></td>{% endif %}
         <th class="ct-name" scope="row"><a href="{{ row.url }}">{{ row.label }}</a></th>
         {% for cell in row.cells %}<td class="{% if cell.numeric %}num{% else %}ct-text{% endif %}">{{ cell.text }}</td>{% endfor %}
         <td class="ct-changed">{% if row.at %}<time datetime="{{ row.at|date:'c' }}" data-local>{{ row.at|date:"M j, g:i A" }}</time><span class="cell-sub">{{ row.who }}</span>{% else %}<span class="muted">Not recorded</span>{% endif %}</td>

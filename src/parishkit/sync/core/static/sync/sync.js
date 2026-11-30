@@ -370,7 +370,9 @@
   // its own). The last three take their words from the control's
   // data-reason-<reason>. Each is added and removed on its own;
   // recompute() derives what the page shows.
-  var REASONS = ["busy", "maintenance", "held", "reload", "prerequisite"];
+  // "wait": another change on the page is out (a module page's request
+  // queue, module-requests.js).
+  var REASONS = ["busy", "maintenance", "held", "wait", "reload", "prerequisite"];
 
   // The maintenance watch: while the page shows an update installing, the
   // state is re-read passively every 10 s, backing off to 30 s, until it
@@ -1908,7 +1910,7 @@
   // logs.js also reads through read() and localizes the rows it adds
   // (enhance).
   window.ParishKitSync = {
-    addReason: addReason, removeReason: removeReason, say: say,
+    addReason: addReason, removeReason: removeReason, hasReason: hasReason, say: say,
     hold: holdFields, release: release, refocus: refocus, read: read,
     enhance: enhance
   };

@@ -7,12 +7,20 @@ cf-region (region.html), which a save, Add or revert answers with, so the
 form, History and revision tokens stay in step (UI-R-010); its root carries
 the address and title the page now shows, which config-form.js puts in the
 bar after a swap. The leave dialog stays outside the region: it is the same
-before and after a swap. components/config-form.js adds the tabs, Save's
+before and after a swap. components/module-requests.js queues every request
+the page's regions send, so none overlaps another whose answer touches the
+same part of the page, and gives a module page's requests its address;
+components/config-form.js adds the tabs, Save's
 availability, marks that clear on edit, the Revert dialog and the leave
-guard. No inline script or style (UI-S-001).
+guard; components/collection-table.js the collection tables' selection,
+bulk bar, Delete dialog and reads (collection.html). No inline script or
+style (UI-S-001).
 {% endcomment %}
 {% block head %}<link rel="stylesheet" href="{% static 'sync/components/config-form.css' %}">
-<script src="{% static 'sync/components/config-form.js' %}" defer></script>{% endblock %}
+<link rel="stylesheet" href="{% static 'sync/components/collection-table.css' %}">
+<script src="{% static 'sync/components/module-requests.js' %}" defer></script>
+<script src="{% static 'sync/components/config-form.js' %}" defer></script>
+<script src="{% static 'sync/components/collection-table.js' %}" defer></script>{% endblock %}
 {% block page %}
 <div class="cf-main">
   <div id="cf-region" data-cf-region>{% include "sync/modules/region.html" %}</div>

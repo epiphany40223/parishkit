@@ -1,0 +1,119 @@
+/*
+ * The collection tables on a module's page (#2216 task 2.4; Sync UI spec,
+ * "Collection table"; prototype table.css): the toolbar, the bulk bar and
+ * its reserved line, the table, the pager and the Delete dialog. Builds on
+ * .toolbar, .table, .table-wrap and .table-footer in parishkit.css; token
+ * colours only; every class is prefixed "ct-".
+ */
+
+.ct { max-width: 72rem; margin-top: var(--s8); padding-top: var(--s5); border-top: 1px solid var(--border); }
+.ct-title { margin: 0 0 var(--s3); font-size: var(--text-lg); }
+.ct-nav { display: contents; }
+.ct-nav-status { margin: 0 0 var(--s2); }
+.ct-toolbar { margin-bottom: var(--s1); }
+
+/* The bulk bar: always drawn, so ticking a row never moves anything. The
+   count keeps a reserved width, so its changing words push nothing. */
+.ct-bulk {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2);
+  padding: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-subtle);
+}
+/* Wide enough for "100 selected, all on this page" (UI-R-011). */
+.ct-count { min-width: 30ch; padding-inline: var(--s2); font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* One reserved line (UI-R-011): the reason the actions are unavailable,
+   then the last change's outcome and its Undo. Rows for the two wrapped
+   are reserved below by width, so messages coming and going never move
+   the table. The outcome's live region stays rendered while empty, or
+   its first words may go unannounced. */
+.ct-line {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--s3);
+  min-height: 1.5rem; margin: var(--s1) 0 var(--s2);
+  font-size: var(--text-sm); color: var(--text-muted);
+}
+.ct-reason { padding-block: .1rem; }
+.ct-reason:empty { display: none; }
+.ct-outcome { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); flex: 1 1 auto; }
+.ct-outcome .ct-status { margin: 0; min-height: 0; }
+.ct-outcome .ct-status .icon, .ct-outcome .ct-status .spinner { flex: none; }
+.ct-undo .btn { min-height: 1.5rem; }
+.ct-undo form { display: inline; }
+
+/* Visually hidden text in cells is absolutely positioned; a positioned
+   frame keeps it inside, or it widens the page on narrow screens. */
+.ct-frame { position: relative; }
+
+.ct-table td, .ct-table th { padding-inline: var(--s3); }
+.ct-table td, .ct-table tbody th { padding-block: .45rem; }
+.ct-table tbody th { font-weight: 400; text-align: start; }
+.ct-table td.num, .ct-table th.num { text-align: end; white-space: nowrap; }
+.ct-table .ct-select { position: relative; width: 2.75rem; min-width: 2.75rem; padding-inline-end: 0; }
+/* UI-A-004: the 16 px tickbox's label fills its whole cell (2.75rem wide,
+   as tall as the row), so its target is at least 24 x 24 px at every
+   width. Out of flow, it can't make a row taller; a strut the tickbox's
+   size keeps the cell as tall as it was with the tickbox in flow. */
+.ct-table .ct-hit { position: absolute; inset: 0; padding: inherit; cursor: pointer; }
+.ct-table .ct-select:has(> .ct-hit)::before { content: ""; display: inline-block; width: 1rem; height: 1rem; margin-top: .2rem; }
+.ct-table .ct-select input { width: 1rem; height: 1rem; margin: .2rem 0 0; accent-color: var(--accent); }
+.ct-name a { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+.ct-name a:hover { color: var(--accent-text); }
+.ct-text { min-width: 8rem; max-width: 24rem; overflow-wrap: anywhere; }
+.ct-changed, .ct-state { white-space: nowrap; }
+.ct-table .cell-sub { display: block; font-size: var(--text-sm); color: var(--text-muted); }
+.ct-table tbody tr:hover > th { background: var(--surface-hover); }
+/* A ticked row takes the selection tint. */
+.ct-table tbody tr:has(.ct-check:checked) > * { background: var(--accent-soft); }
+
+/* The empty row: why, then the next step (UI-R-031). It stays in the
+   visible part of a table wider than its frame. */
+.ct-empty-inner {
+  position: sticky; inset-inline-start: var(--s3);
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2);
+  width: min(100%, calc(100vw - 2 * var(--s4) - 2px - 2 * var(--s3)));
+  padding-block: var(--s4);
+}
+.ct-empty-text { color: var(--text-muted); }
+
+.ct .table-footer .select { width: auto; }
+.ct .table-footer .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+
+/* The Delete dialog: a short list when several go at once. Its reserved
+   line takes the longest refusal (two lines wide, four on a phone). */
+.ct-dialog h2 { font-size: var(--text-lg); }
+.ct-dialog-list { max-height: 10rem; margin: var(--s2) 0 0; padding-inline-start: var(--s5); overflow-y: auto; overflow-wrap: anywhere; }
+
+/* Narrow screens keep the real table, scrolling inside its frame; the
+   selection and name columns stay pinned so every row says what it is
+   (Sync UI spec, "Collection table"; UI-R-030). */
+@media (width < 40rem) {
+  .ct-table .ct-select, .ct-table .ct-name { position: sticky; z-index: 1; background: var(--surface); }
+  .ct-table .ct-select { inset-inline-start: 0; }
+  .ct-table .ct-name { inset-inline-start: 2.75rem; min-width: 8.5rem; max-width: 9.5rem; box-shadow: 1px 0 0 var(--border); }
+  .ct-table thead .ct-select, .ct-table thead .ct-name { z-index: 2; background: var(--surface-subtle); }
+  .ct-table tbody tr:hover > .ct-select, .ct-table tbody tr:hover > .ct-name { background: var(--surface-hover); }
+  .ct-table tbody tr:has(.ct-check:checked) > .ct-select,
+  .ct-table tbody tr:has(.ct-check:checked) > .ct-name { background: var(--accent-soft); }
+  .ct-toolbar .search { flex-basis: 100%; max-width: none; }
+  /* Narrow, the buttons wrap: the count takes its own full-width row,
+     one line high, so a longer count ("3 selected, all on this page")
+     never wraps or moves the buttons (UI-R-011). */
+  .ct-count { flex-basis: 100%; min-width: 0; white-space: nowrap; }
+}
+
+/* The reason and the outcome with Undo share one line only where the
+   column is wide; narrower they wrap, so their rows are reserved by the
+   column's width (container queries: the sidebar takes width from 960px
+   up). Measured with Linux's wider fonts. */
+.cf-main:has(.ct-line) { container-type: inline-size; }
+@container (width < 60rem) {
+  .ct-line { min-height: 3rem; }
+}
+@container (width < 34rem) {
+  .ct-line { min-height: 5.75rem; }
+}
+@container (width < 22rem) {
+  .ct-line { min-height: 7.25rem; }
+}

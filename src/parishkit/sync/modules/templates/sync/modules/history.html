@@ -4,16 +4,19 @@ revision table, its pager (25, 50, 100 or All rows, kept in the address:
 config-form.js puts data-url in the bar) and, after Compare, the fields
 that changed in that revision. Paging and Compare are reads: the GET form
 history-nav answers with this region in place, and its controls report on
-the History status line (cf-history-status). Revert opens the dialog
-(revert.html); the current revision can't be restored, and the first has
-nothing to compare with, and no revision can be restored while the config
-isn't upgraded (history.unrevertable, the reason storage refuses a revert
-with), each said beside the table (UI-R-013).
+the History status line (cf-history-status). The page and the revision
+compared are its hidden controls: Next, Previous and Compare put their
+value there and the form is read with no submitter (module-requests.js).
+Revert opens the dialog (revert.html); the current revision can't be
+restored, and the first has nothing to compare with, and no revision can
+be restored while the config isn't upgraded (history.unrevertable, the
+reason storage refuses a revert with), each said beside the table
+(UI-R-013).
 {% endcomment %}<div class="cf-history" data-url="{{ history.url }}">
 <form id="history-nav" method="get" action="{{ history.path }}" data-inplace data-inplace-region="history-region" data-inplace-status="cf-history-status" data-inplace-working="Loading…" data-owns="tab rows page compare" data-history-nav>
   <input type="hidden" name="tab" value="history">
   <input type="hidden" name="page" value="{{ history.page }}" data-history-page>
-  {% if history.compare %}<input type="hidden" name="compare" value="{{ history.compare.to }}">{% endif %}
+  <input type="hidden" name="compare" value="{% if history.compare %}{{ history.compare.to }}{% endif %}">
 </form>
 {% if history.rows %}
 <div class="table-wrap" id="history-table" tabindex="0" role="region" aria-label="Revisions of {{ subject }}">

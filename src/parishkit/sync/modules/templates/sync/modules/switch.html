@@ -6,7 +6,11 @@ refusal (still failing, or an update installing) is said on the same line
 while config-form.js puts the switch back. A recorded upgrade failure is
 shown under the switch until it is fixed. On is unavailable, with the
 reason, when storage would refuse it (on_unavailable: config not upgraded, or
-damaged; UI-R-013); Off always works. The answer is only ever this region:
+damaged; UI-R-013): its prerequisite reason (sync.js), whose words are the
+paragraph under the switch, so they are never repeated on the switch's line;
+Off always works. Both choices name that line (data-inplace-status): an
+update installing or another change out is said there (config-form.js,
+module-requests.js). The answer is only ever this region:
 when turning on saved the retried upgrade as a new revision, ``reload`` (the
 same words as the status line's) offers a Reload link to the page as it now
 is, tab and History view kept (an empty href is the page's own address,
@@ -17,8 +21,8 @@ actions unavailable with those words until then.
   <fieldset aria-describedby="switch-status-{{ module.name }}{% if module.upgrade_error %} switch-error-{{ module.name }}{% endif %}{% if module.on_unavailable %} switch-on-reason-{{ module.name }}{% endif %}">
     <legend class="visually-hidden">{{ module.title }}</legend>
     <div class="segmented">
-      <label><input type="radio" id="switch-{{ module.name }}-on" name="on" value="on"{% if module.enabled %} checked{% endif %}{% if module.on_unavailable %} aria-disabled="true" data-cf-unavailable="switch-on-reason-{{ module.name }}"{% endif %}>On</label>
-      <label><input type="radio" id="switch-{{ module.name }}-off" name="on" value="off"{% if not module.enabled %} checked{% endif %}>Off</label>
+      <label><input type="radio" id="switch-{{ module.name }}-on" name="on" value="on"{% if module.enabled %} checked{% endif %}{% if module.on_unavailable %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="" data-shown-reason="prerequisite" data-cf-unavailable="switch-on-reason-{{ module.name }}"{% endif %} data-inplace-status="switch-status-{{ module.name }}">On</label>
+      <label><input type="radio" id="switch-{{ module.name }}-off" name="on" value="off"{% if not module.enabled %} checked{% endif %} data-inplace-status="switch-status-{{ module.name }}">Off</label>
     </div>
   </fieldset>
   {% if module.on_unavailable %}<p class="cf-switch-problem" id="switch-on-reason-{{ module.name }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>{{ module.on_unavailable }}</p>{% endif %}
