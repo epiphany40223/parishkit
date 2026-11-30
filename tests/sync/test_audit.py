@@ -209,3 +209,133 @@ def test_the_migrations_reverse_and_index_older_records():
     call_command("migrate", verbosity=0)
     assert len(matches(f"{TABLE}_fts", "wombat")) == 1
     assert "append-only" in refused(lambda: sql(f"DELETE FROM {TABLE}"))
+
+
+# Exact-name redaction of audit details: the safety net under the callers'
+# promise, since nobody can edit an audit record afterwards.
+
+
+def last_details() -> dict:
+    """The newest audit record's details."""
+    return AuditRecord.objects.order_by("-id").values_list("details", flat=True)[0]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", sorted(audit.SECRET_DETAIL_KEYS))
+def test_a_secret_detail_is_redacted_with_a_warning(name, caplog):
+    """Each exact secret name is stored redacted, in any case and at any
+    depth, and a warning names the action and key but never the value."""
+    canary = f"canary-{name}-value"
+    details = {
+        name: canary,
+        name.upper(): canary,
+        "nested": {name: canary, "list": [{name: canary}]},
+    }
+    with caplog.at_level("WARNING", logger="parishkit.sync.audit"):
+        audit.record("test.secret", actor="me", details=details)
+    stored = last_details()
+    assert stored == {
+        name: audit.REDACTED,
+        name.upper(): audit.REDACTED,
+        "nested": {name: audit.REDACTED, "list": [{name: audit.REDACTED}]},
+    }
+    assert canary not in str(sql(f"SELECT * FROM {TABLE}"))
+    messages = [
+        r.getMessage() for r in caplog.records if r.name == "parishkit.sync.audit"
+    ]
+    assert len(messages) == 1
+    assert "test.secret" in messages[0] and name in messages[0]
+    assert canary not in messages[0]
+
+
+@pytest.mark.django_db
+def test_other_details_keep_their_values(caplog):
+    """Names that only resemble secrets are not redacted: exact names only."""
+    details = {
+        "credential": "parishsoft-main",
+        "key_id": "sync-20261130T120000Z",
+        "fingerprint": "SHA256:abcd…wxyz",
+        "module": "google_groups",
+        "label": "ParishSoft",
+        "keys": ["sync-20261130T120000Z"],
+        "tokens_used": 3,
+    }
+    with caplog.at_level("WARNING", logger="parishkit.sync.audit"):
+        audit.record("test.plain", details=details)
+    assert last_details() == details
+    assert not [r for r in caplog.records if r.name == "parishkit.sync.audit"]
+
+
+def literal_detail_keys(tree) -> list[tuple[int, str]]:
+    """Every string key of a dict literal passed as ``details=`` to
+    ``audit.record(...)``, or assigned to a name called ``details``, at any
+    depth, with its line number."""
+    import ast
+
+    def keys(node) -> list[tuple[int, str]]:
+        found = []
+        for child in ast.walk(node):
+            if isinstance(child, ast.Dict):
+                found += [
+                    (key.lineno, key.value)
+                    for key in child.keys
+                    if isinstance(key, ast.Constant) and isinstance(key.value, str)
+                ]
+        return found
+
+    found = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "record"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "audit"
+        ):
+            for keyword in node.keywords:
+                if keyword.arg == "details":
+                    found += keys(keyword.value)
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "details"
+            for target in node.targets
+        ):
+            found += keys(node.value)
+    return found
+
+
+def test_no_call_site_passes_a_secret_detail_name():
+    """A new ``audit.record`` call with a literal secret detail key fails
+    here, before the redaction ever has to catch it."""
+    import ast
+    from pathlib import Path
+
+    import parishkit.sync
+
+    root = Path(parishkit.sync.__file__).parent
+    offenders, seen = [], 0
+    for path in sorted(root.rglob("*.py")):
+        found = literal_detail_keys(ast.parse(path.read_text(), str(path)))
+        seen += len(found)
+        offenders += [
+            f"{path.relative_to(root)}:{line}: {key}"
+            for line, key in found
+            if key.lower() in audit.SECRET_DETAIL_KEYS
+        ]
+    assert seen > 20, "the scan found too few detail keys to be looking right"
+    assert offenders == []
+
+
+def test_the_call_site_scan_catches_a_secret_name():
+    """The scan behind the call-site test sees nested and assigned keys."""
+    import ast
+
+    tree = ast.parse(
+        "audit.record('x', details={'ok': 1, 'nested': {'Token': 2}})\n"
+        "details = {'client_secret': 3}\n"
+    )
+    assert sorted(key for _, key in literal_detail_keys(tree)) == [
+        "Token",
+        "client_secret",
+        "nested",
+        "ok",
+    ]

@@ -83,6 +83,16 @@ stored.
 - **Synchronous, unlike the log.** An audit record is written in the
   caller's transaction, never queued, so it commits or rolls back with the
   change it records. A crash can lose a log record, never an audit record.
+- **No secrets, with a narrow safety net.** Callers never pass secrets in
+  details. Because nobody can edit an audit record afterwards, a detail
+  under an exact secret name (`password`, `secret`, `client_secret`,
+  `token`, `access_token`, `refresh_token`, `api_key`, `apikey`,
+  `private_key`, `key_material`, `value`; any case, any depth) is stored as
+  `[redacted]`, and a warning names the action and the key, never the
+  value, so the caller gets fixed. Only exact names, unlike the log's
+  word matching, so details such as `credential`, `key_id` and
+  `fingerprint` keep their values. A test checks every `audit.record` call
+  site's literal detail keys against the list.
 - An FTS5 external-content index covers action, target and details, kept in
   step by triggers like the log's.
 - Append-only: the application never updates or deletes audit records except
