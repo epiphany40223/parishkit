@@ -133,14 +133,15 @@ human merge-approval stops, including historical checkpoint wording below.
    execute the complete suite locally or on every intermediate push. Keep the
    PR draft until the review loop passes, then dispatch the complete
    exact-head CI suite (a manual dispatch runs the full suite by default);
-   marking the PR ready starts no run. Draft skipped
-   suites are not merge evidence: required aggregate checks remain blocking
-   until every full-suite job passes.
-   Return to draft before a multi-commit correction effort; ready-PR pushes
-   still run the complete suite. Watch CI for the current head,
-   fix failures, rerun affected checks, and push corrections until required CI
-   passes. Material CI fixes return to independent review without resetting the
-   already completed round count. Record phase/task scope, reviewed SHA, round
+   marking the PR ready also starts the pull request's own run of the jobs
+   its changes can affect (#2451), which are the checks the merge ruleset
+   reads. Draft skipped suites are not merge evidence: the required checks
+   pass when every job the PR run selected passes; merge evidence remains
+   the full exact-head dispatch. Return to draft before a multi-commit
+   correction effort; ready-PR pushes run the affected jobs again. Watch CI
+   for the current head, fix failures, rerun affected checks, and push
+   corrections until required CI passes. Material CI fixes return to
+   independent review without resetting the already completed round count. Record phase/task scope, reviewed SHA, round
    evidence, findings/dispositions, validation, and any permitted Low deferrals
    in the PR handoff and owning task evidence.
 

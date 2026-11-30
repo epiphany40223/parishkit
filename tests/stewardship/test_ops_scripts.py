@@ -1524,7 +1524,15 @@ def test_a_finished_call_leaves_no_watcher(tmp_path):
 # head (FAKE_HEAD_N); `pr merge` really merges the pinned head into the bare
 # remote's main through a scratch clone, after first landing an unrelated
 # commit there when N is FAKE_INTRUDE, and fails for every N in
-# FAKE_MERGE_FAIL; each branch has one unfinished run, 90N.
+# FAKE_MERGE_FAIL; each branch has one unfinished draft run, 90N, on its
+# head. Once `pr ready` marked N ready, its listings also show the ready
+# run 95N (#2451), from the listing after the first FAKE_LATE_READY_RUN
+# ones, and never when FAKE_NO_READY_RUN is set; FAKE_SCAN_RUN adds another
+# workflow's pull_request run 97N on the head, FAKE_DISPATCH_RUN an
+# unfinished dispatched CI run 98N (merge evidence), FAKE_OTHER_HEAD_RUN a
+# pull_request run 99N on another head, and FAKE_LIST_FAIL_ONCE
+# fails each branch's first listing after the merge. FAKE_FORK and
+# FAKE_MAIN_HEAD name a pull request from a fork, or whose head is main.
 FAKE_MERGE_GH = r"""
 echo "gh $*" >>"$FAKE_DIR/gh.calls"
 pr=$3
@@ -1536,7 +1544,32 @@ case "$*" in
         printf '"event":"workflow_dispatch","attempt":%s}]\n' "${FAKE_ATTEMPT:-1}" ;;
     "run list"*--branch*)
         branch=$(printf '%s\n' "$@" | grep -A1 -x -- --branch | tail -n 1)
-        echo "90${branch#pr-}" ;;
+        n=${branch#pr-}
+        head=$(eval "echo \"\$FAKE_HEAD_$n\"")
+        # Never the snapshot a draft's ready conversion needs first.
+        if { [ -e "$FAKE_DIR/ready.$n" ] || [[ " ${FAKE_DRAFT-} " != *" $n "* ]]; } &&
+            [ -n "${FAKE_LIST_FAIL_ONCE-}" ] && [ ! -e "$FAKE_DIR/listfail.$n" ]; then
+            touch "$FAKE_DIR/listfail.$n"
+            echo "HTTP 502" >&2; exit 1
+        fi
+        echo "90$n in_progress pull_request $head CI"
+        if [ -e "$FAKE_DIR/ready.$n" ]; then
+            listed=$(($(cat "$FAKE_DIR/listed.$n" 2>/dev/null || echo 0) + 1))
+            echo "$listed" >"$FAKE_DIR/listed.$n"
+            if [ -n "${FAKE_SCAN_RUN-}" ]; then
+                echo "97$n in_progress pull_request $head Code scanning"
+            fi
+            if [ -n "${FAKE_DISPATCH_RUN-}" ]; then
+                echo "98$n in_progress workflow_dispatch $head CI"
+            fi
+            if [ -n "${FAKE_OTHER_HEAD_RUN-}" ]; then
+                echo "99$n in_progress pull_request ${head//?/0} CI"
+            fi
+            if [ -z "${FAKE_NO_READY_RUN-}" ] &&
+                [ "$listed" -gt "${FAKE_LATE_READY_RUN:-0}" ]; then
+                echo "95$n in_progress pull_request $head CI"
+            fi
+        fi ;;
     "run cancel"*) ;;
     "pr view"*baseRefName*)
         if [[ " ${FAKE_STACKED-} " == *" $pr "* ]] &&
@@ -1546,6 +1579,11 @@ case "$*" in
             echo main
         fi ;;
     "pr edit"*) touch "$FAKE_DIR/edited.$pr" ;;
+    "pr view"*headRefName,isCrossRepository*)
+        head=pr-$pr fork=false
+        if [ "${FAKE_MAIN_HEAD-}" = "$pr" ]; then head=main; fi
+        if [ "${FAKE_FORK-}" = "$pr" ]; then fork=true; fi
+        echo "$head $fork" ;;
     "pr view"*isDraft*)
         if [[ " ${FAKE_DRAFT-} " == *" $pr "* ]] && [ ! -e "$FAKE_DIR/ready.$pr" ]; then
             echo true
@@ -1554,7 +1592,6 @@ case "$*" in
         fi ;;
     "pr ready"*) touch "$FAKE_DIR/ready.$pr" ;;
     "pr view"*headRefOid*) eval "echo \"\$FAKE_HEAD_$pr\"" ;;
-    "pr view"*headRefName*) echo "pr-$pr" ;;
     "pr view"*mergeStateStatus*)
         echo '{"mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED"}' ;;
     "pr merge"*)
@@ -1637,6 +1674,7 @@ def run_merge_train(tmp_path, work, *args, **env):
             STEWARDSHIP_MERGE_TRIES="2",
             # No real pause between merge attempts.
             STEWARDSHIP_POLL_SECONDS="0",
+            STEWARDSHIP_READY_RUN_TRIES="2",
             **GIT_ENV,
             **env,
         ),
@@ -1690,11 +1728,112 @@ def test_merge_train_merges_in_order_and_proves_the_tree(tmp_path):
     assert "gh pr ready 2 --repo epiphany40223/parishkit" in calls
     assert not [c for c in calls if c.startswith(("gh pr edit 1", "gh pr ready 1"))]
     cancels = [c for c in calls if c.startswith("gh run cancel")]
+    # #2's ready conversion started run 952, which is cancelled too (#2451).
     assert cancels == [
-        "gh run cancel 901 --repo epiphany40223/parishkit",
-        "gh run cancel 902 --repo epiphany40223/parishkit",
+        f"gh run cancel {run} --repo epiphany40223/parishkit" for run in (901, 902, 952)
     ]
     assert not [c for c in calls if "--branch main" in c]
+
+
+@pytest.mark.parametrize(
+    ("extra", "cancelled", "gave_up"),
+    [
+        # GitHub creates the ready run only after the first listing.
+        ({"FAKE_LATE_READY_RUN": "1"}, [902, 952], False),
+        # It never appears: the bounded wait gives up, logged, and moves on.
+        ({"FAKE_NO_READY_RUN": "1"}, [902], True),
+        # Another workflow's new pull_request run is neither cancelled nor
+        # the ready run, so the wait goes on.
+        ({"FAKE_NO_READY_RUN": "1", "FAKE_SCAN_RUN": "1"}, [902], True),
+        # A dispatched CI run on the branch (merge evidence) is never
+        # cancelled.
+        ({"FAKE_DISPATCH_RUN": "1"}, [902, 952], False),
+        # Nor is a pull_request run on another head (a fork's same-named
+        # branch).
+        ({"FAKE_OTHER_HEAD_RUN": "1"}, [902, 952], False),
+        # A failed listing after the merge is logged and retried.
+        ({"FAKE_LIST_FAIL_ONCE": "1"}, [902, 952], False),
+        # So is one for a pull request that was already ready.
+        ({"FAKE_LIST_FAIL_ONCE": "1", "FAKE_DRAFT": ""}, [902], False),
+    ],
+)
+def test_merge_train_waits_for_the_ready_run_to_cancel(
+    tmp_path, extra, cancelled, gave_up
+):
+    """A ready conversion's run is cancelled even when GitHub creates it late.
+
+    The draft's own run on the same head does not count as the ready run, so
+    the train keeps listing, within its attempt limit, until a new one shows.
+    Each run is cancelled once, however many listings still show it.
+    """
+    work, remote, heads, train = train_repo(tmp_path)
+    result, calls = run_merge_train(
+        tmp_path,
+        work,
+        "origin/train",
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train, **{"FAKE_DRAFT": "2", **extra}),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "TREE-EQUAL" in result.stdout
+    cancels = [c for c in calls if c.startswith("gh run cancel 9") and "901" not in c]
+    assert cancels == [
+        f"gh run cancel {run} --repo epiphany40223/parishkit" for run in cancelled
+    ]
+    message = "gave up waiting for #2's ready run to cancel: limit 2 listings"
+    assert (message in result.stderr) is gave_up
+    failed = "could not list #2's runs to cancel (listing 1 of 2)"
+    assert (failed in result.stderr) is ("FAKE_LIST_FAIL_ONCE" in extra)
+    # A pull request the train did not mark ready is listed once, or twice
+    # when that first listing failed.
+    listings = [c for c in calls if c.startswith("gh run list") and "pr-1" in c]
+    assert len(listings) == (2 if "FAKE_LIST_FAIL_ONCE" in extra else 1)
+
+
+@pytest.mark.parametrize(
+    ("extra", "needle"),
+    [
+        ({"FAKE_FORK": "2"}, "#2 comes from a fork"),
+        ({"FAKE_MAIN_HEAD": "2"}, "#2's head branch is 'main'"),
+    ],
+)
+def test_merge_train_refuses_a_fork_or_main_head_before_merging(
+    tmp_path, extra, needle
+):
+    """A branch that is not the pull request's own is refused up front.
+
+    Step 5 lists runs by branch name, so it could cancel main's push run or
+    another branch's runs; the refusal comes before #1 merges.
+    """
+    work, remote, heads, train = train_repo(tmp_path)
+    result, calls = run_merge_train(
+        tmp_path,
+        work,
+        "origin/train",
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train, **extra),
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert needle in result.stderr
+    assert not [
+        c
+        for c in calls
+        if c.startswith(("gh pr merge", "gh pr ready", "gh run cancel"))
+        or "--branch" in c
+    ]
+
+
+def test_merge_train_names_the_ci_workflow_it_waits_for():
+    """merge-train.sh recognizes the ready run by ci.yml's workflow name.
+
+    Renaming the workflow without the script would make every readied pull
+    request wait out the whole bound and never cancel its run (#2451).
+    """
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert workflow.startswith("name: CI\n")
+    assert '[ "$run_workflow" = CI ]' in (OPS / "merge-train.sh").read_text()
 
 
 def test_merge_train_names_a_re_run_evidence_run(tmp_path):

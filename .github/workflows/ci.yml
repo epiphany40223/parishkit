@@ -1,8 +1,12 @@
 name: CI
 
-# Drafts get fast feedback. A full run comes from opened, synchronize or
-# reopened on a non-draft PR, or from a manual dispatch; marking a draft ready
-# starts no run (#624: delivery marks a PR ready seconds before it is merged).
+# Drafts get fast feedback. A non-draft PR (opened, synchronize, reopened or
+# ready_for_review) runs the jobs its changes can affect; a manual dispatch
+# runs the full suite by default. Marking a draft ready starts a run (#2451):
+# the merge ruleset reads only a pull request's own checks, and its last
+# draft run left the gates red. That run is an ordinary ready-PR run (event
+# pull_request, draft false), and it supersedes the PR's draft run through
+# the concurrency group below.
 # A push to main runs only main-tree-evidence (#158): main may rest only on a
 # tree that a successful full run already tested, normally a release train's
 # run, so the push is checked rather than retested, and a full run is
@@ -27,7 +31,7 @@ run-name: "${{ github.event_name == 'workflow_dispatch' && format('CI (jobs: {0}
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, converted_to_draft]
+    types: [opened, synchronize, reopened, converted_to_draft, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:

@@ -22,21 +22,29 @@ A manually dispatched run on the reviewed candidate head supplies full
 PostgreSQL, browser and container validation, after the fast checks succeed:
 a manual dispatch runs the full suite by default. Dispatch must target the PR
 branch (`gh workflow run ci.yml --ref <branch>`).
-Ready-PR pushes still run the full suite; main pushes run only `validate`.
-Marking a draft ready starts no run
-([issue #624](https://github.com/epiphany40223/parishkit/issues/624)):
-delivery marks a PR ready seconds before it is merged, so that run would only
-hold runners. A dispatched run writes its checks on the head SHA, but they may
-not appear in the pull request's check list, and a fork's branch cannot be
-dispatched. When a non-admin protected merge or a fork pull request needs full
-checks attached to the pull request, push again or close and reopen the ready
-pull request. For multi-commit corrections, return to draft first; the merge
-evidence must be a full run of the current head, not evidence from an earlier
-commit. Full suite coverage, all scenario matrices, DCO, three dual-source
-review rounds and normal protected merge remain mandatory.
+Ready-PR pushes run the jobs their changes can affect
+([issue #626](https://github.com/epiphany40223/parishkit/issues/626), per
+product since #2207); main pushes run only `main-tree-evidence`. Marking a
+draft ready starts such a run too
+([issue #2451](https://github.com/epiphany40223/parishkit/issues/2451)): the
+merge ruleset reads only the pull request's own checks, and the last draft
+run left its gates red. `merge-train.sh`, which marks a draft ready seconds
+before it merges, waits briefly for that run and cancels it after the merge
+([issue #624](https://github.com/epiphany40223/parishkit/issues/624)); after
+any other ready-then-merge, cancel the PR's run by hand. A
+dispatched run writes its checks on the head SHA, but they may not appear in
+the pull request's check list, and a fork's branch cannot be dispatched. When
+a non-admin protected merge or a fork pull request needs the required checks
+attached to the pull request, push again, convert it to draft and mark it
+ready again, or close and reopen it. For multi-commit corrections, return to
+draft first; the merge evidence must be a full run of the current head, not
+evidence from an earlier commit. Full suite coverage, all scenario matrices,
+DCO, three dual-source review rounds and normal protected merge remain
+mandatory.
 
-The `converted_to_draft` event is explicit, and `ready_for_review` is
-deliberately absent. Superseded PR runs cancel; main runs remain independent.
+The `converted_to_draft` and `ready_for_review` events are explicit.
+Superseded PR runs cancel, including a draft run that a ready conversion
+supersedes; main runs remain independent.
 Required aggregate checks always run and fail when their prerequisites were
 skipped, cancelled or failed. Thus draft full-suite gates intentionally remain
 red with a readiness explanation; fast feedback is the `validate` result. This
