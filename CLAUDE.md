@@ -10,11 +10,23 @@ ParishKit contains reusable Python automation for Catholic parishes.
   specifications under `docs/specs/` (each spec file named `spec.md`). Keep
   them cross-linked and avoid duplicating prose across specs; link to another
   spec rather than copying text so the copies cannot drift.
-- Stewardship's general, portal-wide UX conventions live in
-  [docs/specs/stewardship/ui-conventions/spec.md](docs/specs/stewardship/ui-conventions/spec.md).
-  For those general rules it has precedence over other specs; feature-specific
-  UX stays in its feature spec. Put changes to the general conventions there,
-  never in a feature spec, and link to it from feature specs.
+- Read the governing UI conventions spec before any UI work:
+  - ParishKit-wide, for Sync and every new product:
+    [docs/specs/ui-conventions/spec.md](docs/specs/ui-conventions/spec.md).
+    Its rules carry IDs (such as `UI-R-010`); cite them in code comments,
+    tests and reviews. It outranks Sync's and new products' UI specs on
+    general rules; Stewardship follows its own spec until #2420.
+  - Sync's own UI:
+    [docs/specs/sync/ui/spec.md](docs/specs/sync/ui/spec.md), which holds
+    only Sync-specific UI and its recorded exceptions.
+  - Stewardship, until its revamp (#2420):
+    [docs/specs/stewardship/ui-conventions/spec.md](docs/specs/stewardship/ui-conventions/spec.md).
+    For Stewardship's general, portal-wide UX it has precedence over
+    Stewardship feature specs; feature-specific UX stays in its feature
+    spec.
+  - New general rules go in the top-level spec (Stewardship-only general
+    rules in Stewardship's spec), never in a product or feature spec;
+    other specs link to the rule instead of restating it.
 - Keep command behavior in `src/parishkit` modules exposed through console
   entry points; wrapper scripts should only delegate to package code.
 - Do not commit credentials, secrets, local logs, caches, generated reports, or

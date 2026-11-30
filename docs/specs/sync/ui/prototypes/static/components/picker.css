@@ -1,0 +1,81 @@
+/*
+ * Entity picker (#2436): a reference field's selected entries (removable
+ * chips) and the inline panel that filters and ticks the live list.
+ * Builds on .field, .search, .check and .status-line in parishkit.css;
+ * tokens only.
+ */
+
+/* The whole field keeps a readable measure; the panel fills it. */
+.picker.field-wide { max-width: 44rem; }
+
+/* The field's value: a count, then one chip per selected entry. */
+.picker-count { margin: var(--s1) 0 0; font-size: var(--text-sm); font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.picker-chips { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); margin: 0 0 var(--s1); padding: 0; list-style: none; }
+.picker-chips:empty { display: none; }
+.picker-chip {
+  display: inline-flex; align-items: center; gap: var(--s1);
+  max-width: 100%;
+  padding: .125rem .125rem .125rem var(--s3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  font-size: var(--text-sm);
+}
+.picker-chip > span { overflow-wrap: anywhere; }
+/* A 24 px target, the WCAG 2.2 minimum, inside the chip. */
+.picker-chip-remove {
+  display: inline-grid; place-items: center; flex: none;
+  width: 1.5rem; height: 1.5rem;
+  padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--text-muted);
+  cursor: pointer;
+}
+.picker-chip-remove:hover { background: var(--surface-hover); color: var(--text); }
+.picker-chip-remove .icon { width: .875rem; height: .875rem; }
+/* A stored ID that is gone upstream: kept, flagged, removable. */
+.picker-chip-missing { padding-inline-start: var(--s2); border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+.picker-chip-missing .picker-chip-remove { color: var(--danger); }
+.picker-chip-missing .picker-chip-remove:hover { background: var(--surface); }
+.picker-note { display: flex; gap: var(--s1); align-items: flex-start; margin-bottom: var(--s1); }
+.picker-note .icon { margin-top: .2rem; color: var(--accent-text); }
+
+/* Single selection: the chosen entry's address and name. */
+.picker-single { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); margin: var(--s1) 0; }
+.picker-option-main { font-weight: 500; overflow-wrap: anywhere; }
+.picker-option-sub { font-size: var(--text-sm); color: var(--text-muted); }
+.picker-option .picker-option-sub { display: block; }
+
+/* The panel opens in place under the field's button. */
+.picker-panel { margin-top: var(--s2); border: 1px solid var(--border-control); border-radius: var(--radius-lg); background: var(--surface); }
+.picker-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s3) var(--s3) 0; }
+.picker-filter { flex: 1 1 14rem; }
+/* Reserved lines: the live count, then why a button is unavailable. Each
+   has its own line, held open while empty, so neither can wrap the other
+   onto a new line and move the list as the reason comes and goes. */
+.picker-line { display: grid; align-items: start; gap: 0; margin: var(--s1) 0 var(--s2); padding-inline: var(--s3); }
+.picker-reason { min-height: 1lh; color: var(--text-subtle); }
+/* On a phone the longest reason ("None of the shown ministries is
+   selected.") wraps, so hold two lines there: ticking the first entry
+   clears it without pulling the list up under the pointer. */
+@media (max-width: 27.5rem) {
+  .picker-reason { min-height: 2lh; }
+}
+.picker-fieldset { margin: 0; }
+.picker-list {
+  max-height: 18rem;
+  margin: 0; padding: var(--s1) 0;
+  overflow-y: auto;
+  list-style: none;
+  border-block: 1px solid var(--border);
+}
+.picker-option { margin: 0; padding: .3rem var(--s3); min-height: 2rem; }
+.picker-option:hover { background: var(--surface-hover); }
+.picker-option:has(input:checked) { background: var(--accent-soft); }
+/* Only the picker list: leave parishkit.css's stacked-checkbox spacing alone elsewhere. */
+.picker-list li + li .check { margin-top: 0; }
+.picker-empty { padding: var(--s6) var(--s3); text-align: center; color: var(--text-muted); font-size: var(--text-md); }
+.picker-skeleton { padding: .55rem var(--s3); }
+.picker-skeleton .skeleton { width: 60%; }
+.picker-skeleton:nth-child(even) .skeleton { width: 40%; }
+.picker-notice { margin: 0 var(--s3) var(--s3); }
+.picker-footer { display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s3); }

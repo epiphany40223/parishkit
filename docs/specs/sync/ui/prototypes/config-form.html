@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edit rule · ParishKit Sync prototype</title>
+<script src="static/theme.js"></script>
+<link rel="stylesheet" href="static/sync.css">
+<link rel="stylesheet" href="static/proto.css">
+<link rel="stylesheet" href="static/components/config-form.css">
+<script src="static/sync.js" defer></script>
+<script src="static/components/config-form.js" defer></script>
+</head>
+<body>
+<div class="panel no-js-panel">
+  <h1>Sync needs JavaScript</h1>
+  <p>Turn it on in your browser settings, then reload this page.</p>
+</div>
+<div class="js-required">
+<div class="shell">
+  <header class="topbar">
+    <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="static/icons.svg#i-menu"/></svg>
+      <span class="visually-hidden">Menu</span>
+    </button>
+    <span class="brand-name">St. Example Parish</span>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">SE</span>
+      <span><span class="brand-name">St. Example Parish</span><span class="brand-product">ParishKit Sync</span></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <div class="nav-group">
+        <ul>
+          <li><a href="shell.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-dashboard"/></svg>Dashboard</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Modules</h2>
+        <ul>
+          <li><a href="table.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-groups"/></svg>Google Groups</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-mail"/></svg>Constant Contact</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sheet"/></svg>Ministry rosters</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-calendar"/></svg>Calendar reservations</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>ParishSoft download</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Activity</h2>
+        <ul>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-runs"/></svg>Runs</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-logs"/></svg>Logs</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-audit"/></svg>Audit</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Administration</h2>
+        <ul>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-key"/></svg>Credentials</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
+        </ul>
+      </div>
+    </nav>
+    <form class="appearance" data-appearance method="post">
+      <input type="hidden" name="csrfmiddlewaretoken" value="prototype">
+      <fieldset>
+        <legend>Appearance</legend>
+        <div class="segmented">
+          <label title="Light"><input type="radio" name="appearance" value="light"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+          <label title="Dark"><input type="radio" name="appearance" value="dark"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+          <label title="Match this device"><input type="radio" name="appearance" value="device" checked><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+        </div>
+      </fieldset>
+      <p class="status-line" data-appearance-status role="status"></p>
+    </form>
+    <div class="account">
+      <span class="avatar" aria-hidden="true">PR</span>
+      <span><span class="account-name">Pat Rivera</span><span class="account-email">pat.rivera@stexample.org</span></span>
+      <form class="account-signout" method="post" action="#"><input type="hidden" name="csrfmiddlewaretoken" value="prototype-not-a-real-token"><button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-signout"/></svg>Sign out</button></form>
+    </div>
+  </aside>
+
+  <main class="main cf-main" id="main">
+    <div class="page">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="#">Modules</a></li><li><a href="table.html">Google Groups</a></li><li aria-current="page">lectors@stexample.org</li></ol></nav>
+      <div class="page-header">
+        <div>
+          <h1>lectors@stexample.org</h1>
+          <p class="data-line" data-rule-line>Rule for the Lectors group · Revision 12, saved Nov 24, 3:42 PM by Morgan Lee</p>
+        </div>
+        <span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>On</span>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Rule views" data-tabs>
+        <button type="button" role="tab" id="tab-rule" aria-selected="true" aria-controls="panel-rule">Rule</button>
+        <button type="button" role="tab" id="tab-history" aria-selected="false" aria-controls="panel-history" tabindex="-1">History</button>
+      </div>
+
+      <!-- ============ Rule tab: the generated form ============ -->
+      <div role="tabpanel" id="panel-rule" aria-labelledby="tab-rule">
+        <form class="cf-form" novalidate data-cf-form>
+          <div class="notice notice-danger error-summary" tabindex="-1" data-error-summary hidden>
+            <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
+            <div class="notice-body"><p class="notice-title" data-error-title>Fix this problem to save</p><ul data-error-list></ul></div>
+          </div>
+
+          <!-- GoogleGroupRef: a single reference -->
+          <div class="field">
+            <span class="label" id="cf-group-label">Google Group</span>
+            <p class="help" id="cf-group-help">The group whose members this rule keeps in step with ParishSoft.</p>
+            <div class="cf-ref" role="group" aria-labelledby="cf-group-label" aria-describedby="cf-group-help">
+              <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-groups"/></svg>
+              <span class="cf-ref-text"><span class="cf-ref-name">Lectors</span><span class="cf-ref-sub">lectors@stexample.org</span></span>
+              <button class="btn btn-sm" type="button" data-picker-open>Change<span class="visually-hidden"> Google Group</span></button>
+            </div>
+            <p class="field-error"></p>
+          </div>
+
+          <!-- bool: a two-way choice -->
+          <fieldset class="field">
+            <legend class="label">Enabled</legend>
+            <div class="segmented">
+              <label><input type="radio" name="enabled" value="on" checked>On</label>
+              <label><input type="radio" name="enabled" value="off">Off</label>
+            </div>
+            <p class="help">When off, runs skip this rule and leave the group as it is.</p>
+          </fieldset>
+
+          <!-- list[Source]: a discriminated union, one box per item -->
+          <h2 class="cf-section-title" id="cf-sources-title">Sources</h2>
+          <p class="help cf-section-help">Who belongs in the group. Anyone in any source is a member; leaders become owners.</p>
+          <ol class="cf-sources" aria-labelledby="cf-sources-title" data-sources>
+            <li class="cf-source" data-source>
+              <div class="cf-source-head">
+                <h3 id="src-1-title" data-source-title>Source 1</h3>
+                <button class="btn btn-icon" type="button" aria-label="Remove source 1" title="Remove source 1" data-remove-source><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-trash"/></svg></button>
+              </div>
+              <div class="field">
+                <label class="label" for="src-1-type">Type</label>
+                <select class="select" id="src-1-type" name="src_type" data-source-type>
+                  <option value="ministry" selected>Ministry</option>
+                  <option value="member">Member workgroup</option>
+                  <option value="family">Family workgroup</option>
+                </select>
+              </div>
+              <div data-variant="ministry">
+                <div class="field">
+                  <div class="cf-multi-head"><span class="label" id="src-1-min-label">Ministries</span><span class="cf-count" data-count>4 selected</span></div>
+                  <p class="help" id="src-1-min-help">Members of any of these ministries join the group. Those with a leader role (Chairperson, Staff) become owners.</p>
+                  <ul class="cf-chips" aria-labelledby="src-1-min-label" data-chips>
+                    <li class="cf-chip"><span>Lectors</span><button class="cf-chip-remove" type="button" aria-label="Remove Lectors" title="Remove Lectors"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li>
+                    <li class="cf-chip"><span>Lectors – Spanish Mass</span><button class="cf-chip-remove" type="button" aria-label="Remove Lectors – Spanish Mass" title="Remove Lectors – Spanish Mass"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li>
+                    <li class="cf-chip"><span>Lectors – Youth</span><button class="cf-chip-remove" type="button" aria-label="Remove Lectors – Youth" title="Remove Lectors – Youth"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li>
+                    <li class="cf-chip"><span>Lector Coordinators</span><button class="cf-chip-remove" type="button" aria-label="Remove Lector Coordinators" title="Remove Lector Coordinators"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li>
+                  </ul>
+                  <p class="cf-empty-line" data-chips-empty hidden>No ministries picked yet. Select Edit ministries to pick them.</p>
+                  <div><button class="btn btn-sm" type="button" data-picker-open><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+                  <p class="field-error" id="src-1-error"></p>
+                </div>
+              </div>
+              <div data-variant="member" hidden>
+                <div class="field">
+                  <span class="label" id="src-1-wg-label">Workgroup</span>
+                  <div class="cf-ref" role="group" aria-labelledby="src-1-wg-label">
+                    <span class="cf-ref-empty">No workgroup picked</span>
+                    <button class="btn btn-sm" type="button" data-picker-open>Pick<span class="visually-hidden"> workgroup</span></button>
+                  </div>
+                  <p class="field-error" id="src-1-wg-error"></p>
+                </div>
+                <div class="field"><label class="check"><input type="checkbox" name="src_leaders" data-include-leaders>Include leaders as owners</label></div>
+                <div class="field" data-leaders hidden>
+                  <div class="cf-multi-head"><span class="label" id="src-1-ldr-label">Leader workgroups</span><span class="cf-count" data-count>0 selected</span></div>
+                  <p class="help">Members of these workgroups become owners of the group, even if they are not in the workgroup above.</p>
+                  <ul class="cf-chips" aria-labelledby="src-1-ldr-label" data-chips></ul>
+                  <p class="cf-empty-line" data-chips-empty>No leader workgroups picked yet.</p>
+                  <div><button class="btn btn-sm" type="button" data-picker-open><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit leader workgroups</button></div>
+                </div>
+              </div>
+              <div data-variant="family" hidden>
+                <div class="field">
+                  <span class="label" id="src-1-fwg-label">Family workgroup</span>
+                  <p class="help">Every member of each family in this workgroup joins the group.</p>
+                  <div class="cf-ref" role="group" aria-labelledby="src-1-fwg-label">
+                    <span class="cf-ref-empty">No family workgroup picked</span>
+                    <button class="btn btn-sm" type="button" data-picker-open>Pick<span class="visually-hidden"> family workgroup</span></button>
+                  </div>
+                  <p class="field-error" id="src-1-fwg-error"></p>
+                </div>
+              </div>
+            </li>
+
+            <li class="cf-source" data-source>
+              <div class="cf-source-head">
+                <h3 id="src-2-title" data-source-title>Source 2</h3>
+                <button class="btn btn-icon" type="button" aria-label="Remove source 2" title="Remove source 2" data-remove-source><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-trash"/></svg></button>
+              </div>
+              <div class="field">
+                <label class="label" for="src-2-type">Type</label>
+                <select class="select" id="src-2-type" name="src_type" data-source-type>
+                  <option value="ministry">Ministry</option>
+                  <option value="member" selected>Member workgroup</option>
+                  <option value="family">Family workgroup</option>
+                </select>
+              </div>
+              <div data-variant="ministry" hidden>
+                <div class="field">
+                  <div class="cf-multi-head"><span class="label" id="src-2-min-label">Ministries</span><span class="cf-count" data-count>0 selected</span></div>
+                  <ul class="cf-chips" aria-labelledby="src-2-min-label" data-chips></ul>
+                  <p class="cf-empty-line" data-chips-empty>No ministries picked yet. Select Edit ministries to pick them.</p>
+                  <div><button class="btn btn-sm" type="button" data-picker-open><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+                  <p class="field-error" id="src-2-error"></p>
+                </div>
+              </div>
+              <div data-variant="member">
+                <div class="field">
+                  <span class="label" id="src-2-wg-label">Workgroup</span>
+                  <p class="help" id="src-2-wg-help">Its members join the group.</p>
+                  <div class="cf-ref" role="group" aria-labelledby="src-2-wg-label" aria-describedby="src-2-wg-help">
+                    <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-groups"/></svg>
+                    <span class="cf-ref-text"><span class="cf-ref-name">Lector Trainees</span><span class="cf-ref-sub">Member workgroup · 9 members</span></span>
+                    <button class="btn btn-sm" type="button" data-picker-open>Change<span class="visually-hidden"> workgroup</span></button>
+                  </div>
+                  <p class="field-error" id="src-2-wg-error"></p>
+                </div>
+                <div class="field">
+                  <label class="check"><input type="checkbox" name="src_leaders" checked data-include-leaders>Include leaders as owners</label>
+                </div>
+                <div class="field" data-leaders>
+                  <div class="cf-multi-head"><span class="label" id="src-2-ldr-label">Leader workgroups</span><span class="cf-count" data-count>1 selected</span></div>
+                  <p class="help">Members of these workgroups become owners of the group, even if they are not in Lector Trainees.</p>
+                  <ul class="cf-chips" aria-labelledby="src-2-ldr-label" data-chips>
+                    <li class="cf-chip"><span>Lector Trainees Ldr</span><button class="cf-chip-remove" type="button" aria-label="Remove Lector Trainees Ldr" title="Remove Lector Trainees Ldr"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li>
+                  </ul>
+                  <p class="cf-empty-line" data-chips-empty hidden>No leader workgroups picked yet.</p>
+                  <div><button class="btn btn-sm" type="button" data-picker-open><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit leader workgroups</button></div>
+                </div>
+              </div>
+              <div data-variant="family" hidden>
+                <div class="field">
+                  <span class="label" id="src-2-fwg-label">Family workgroup</span>
+                  <div class="cf-ref" role="group" aria-labelledby="src-2-fwg-label">
+                    <span class="cf-ref-empty">No family workgroup picked</span>
+                    <button class="btn btn-sm" type="button" data-picker-open>Pick<span class="visually-hidden"> family workgroup</span></button>
+                  </div>
+                  <p class="field-error" id="src-2-fwg-error"></p>
+                </div>
+              </div>
+            </li>
+          </ol>
+          <div class="cf-sources-empty" data-sources-empty hidden><strong>No sources yet</strong>Select Add source to choose who belongs in this group.</div>
+          <button class="btn btn-sm" type="button" data-add-source><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add source</button>
+          <p class="status-line" role="status" data-sources-status></p>
+
+          <!-- A nested model: Options -->
+          <fieldset class="cf-group">
+            <legend>Options</legend>
+            <fieldset class="field">
+              <legend class="label">When a member leaves the ministry</legend>
+              <label class="check"><input type="radio" name="on_leave" value="remove" checked>Remove from group</label>
+              <label class="check"><input type="radio" name="on_leave" value="keep">Keep in group</label>
+              <p class="help">Keep in group also leaves alone anyone added to the group by hand.</p>
+            </fieldset>
+            <div class="field">
+              <label class="label" for="cf-notify">Send change reports to <span class="optional">(optional)</span></label>
+              <p class="help" id="cf-notify-help">Email addresses, separated by commas. They get a summary after each run that changes the group.</p>
+              <input class="input" id="cf-notify" name="notify" type="text" inputmode="email" value="office@stexample.org" aria-describedby="cf-notify-help cf-notify-error">
+              <p class="field-error" id="cf-notify-error"></p>
+            </div>
+          </fieldset>
+
+          <div class="cf-actions">
+            <button class="btn btn-primary cf-save" type="submit" aria-disabled="true" aria-describedby="cf-status" data-save>Save</button>
+            <button class="btn" type="button" data-preview><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg>Preview this change</button>
+            <a class="btn btn-quiet cf-return" href="table.html">Return to Google Groups</a>
+          </div>
+          <p class="status-line cf-status" id="cf-status" role="status" data-status>No changes to save.</p>
+        </form>
+
+        <!-- Preview: shown in place once Preview this change is pressed -->
+        <section class="panel cf-preview" aria-labelledby="cf-preview-title" data-preview-panel hidden>
+          <div class="panel-header">
+            <h2 id="cf-preview-title">Preview</h2>
+            <span data-preview-badge></span>
+          </div>
+          <div class="panel-body">
+            <p class="status-line" role="status" data-preview-status></p>
+            <div data-preview-wait>
+              <span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span>
+            </div>
+            <div data-preview-result hidden>
+              <p class="cf-preview-headline">Adds 14 members, removes 2, 41 unchanged</p>
+              <p class="muted">The group would then have 55 members, 3 of them owners.</p>
+              <details>
+                <summary><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-down"/></svg>Show the 16 people who would change</summary>
+                <div class="table-wrap" tabindex="0" role="region" aria-label="People this change would add or remove">
+                  <table class="table">
+                    <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Change</th><th scope="col">Role</th><th scope="col">Because of</th></tr></thead>
+                    <tbody>
+                      <tr><td class="primary-cell">Alex Moreno</td><td>alex.moreno@example.com</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lector Trainees</td></tr>
+                      <tr><td class="primary-cell">Avery Patel</td><td>avery.patel@example.com</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lectors – Youth</td></tr>
+                      <tr><td class="primary-cell">Cameron Shah</td><td>cameron.shah@example.net</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lectors – Youth</td></tr>
+                      <tr><td class="primary-cell">Casey Nguyen</td><td>casey.nguyen@example.net</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lectors – Youth</td></tr>
+                      <tr><td class="primary-cell">Dana Whitfield</td><td>dana.whitfield@example.com</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Owner</td><td>Lector Trainees Ldr</td></tr>
+                      <tr><td class="primary-cell">Drew Hamilton</td><td>drew.hamilton@example.org</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lector Trainees</td></tr>
+                      <tr><td class="primary-cell">Jamie Brooks</td><td>jamie.brooks@example.com</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lector Trainees</td></tr>
+                      <tr><td class="primary-cell">Jesse Ward</td><td>jesse.ward@example.net</td><td><span class="cf-change is-remove"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-minus"/></svg>Remove</span></td><td>Member</td><td>Left Lectors</td></tr>
+                      <tr><td class="primary-cell">Jordan Ellis</td><td>jordan.ellis@example.com</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lectors – Youth</td></tr>
+                      <tr><td class="primary-cell">Morgan Lee</td><td>morgan.lee@example.org</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lector Trainees</td></tr>
+                      <tr><td class="primary-cell">Pat Rivera</td><td>pat.rivera@example.org</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lectors – Youth</td></tr>
+                      <tr><td class="primary-cell">Quinn Delgado</td><td>quinn.delgado@example.com</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lectors – Youth</td></tr>
+                      <tr><td class="primary-cell">Riley Thompson</td><td>riley.thompson@example.net</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lector Trainees</td></tr>
+                      <tr><td class="primary-cell">Robin Castillo</td><td>robin.castillo@example.com</td><td><span class="cf-change is-remove"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-minus"/></svg>Remove</span></td><td>Member</td><td>Left Lectors – Spanish Mass</td></tr>
+                      <tr><td class="primary-cell">Sam Okafor</td><td>sam.okafor@example.org</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lectors – Youth</td></tr>
+                      <tr><td class="primary-cell">Taylor Kim</td><td>taylor.kim@example.com</td><td><span class="cf-change is-add"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add</span></td><td>Member</td><td>Lector Trainees</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+              <p class="cf-preview-note" data-preview-note>Preview used your unsaved edits. Nothing in Google was changed.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ============ History tab ============ -->
+      <div role="tabpanel" id="panel-history" aria-labelledby="tab-history" hidden>
+        <div class="section-header">
+          <h2>Revision history</h2>
+        </div>
+        <p class="status-line cf-status" id="cf-history-status" role="status" data-history-status></p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Revisions of lectors@stexample.org">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col" class="num" aria-sort="descending"><button class="sort" type="button">Revision<svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sort-down"/></svg></button></th>
+                <th scope="col">Saved</th>
+                <th scope="col">By</th>
+                <th scope="col" class="num">Config version</th>
+                <th scope="col" class="cf-rev-summary">Summary</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody data-revisions>
+              <tr data-rev="12"><td class="num">12</td><td class="nowrap">Nov 24, 3:42 PM</td><td>Morgan Lee</td><td class="num">3</td><td><span class="badge badge-info" data-current-badge>Current</span> Added ministry Lectors – Youth; removed Lectors – Weekday; members who leave are now removed</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 12 with revision 11" title="Compare revision 12 with revision 11" data-compare="12"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-disabled="true" aria-label="Revert to revision 12" title="Revert to revision 12" aria-describedby="rev-current-reason" data-current-revert><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="11"><td class="num">11</td><td class="nowrap">Nov 10, 9:15 AM</td><td>Pat Rivera</td><td class="num">3</td><td>Added source: member workgroup Lector Trainees</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 11 with revision 10" title="Compare revision 11 with revision 10" data-compare="11"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 11" title="Revert to revision 11" data-revert="11"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="10"><td class="num">10</td><td class="nowrap">Oct 28, 2:03 PM</td><td>ParishKit Sync <span class="cell-sub">Configuration upgrade</span></td><td class="num">3</td><td>Upgraded from configuration version 2</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 10 with revision 9" title="Compare revision 10 with revision 9" data-compare="10"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 10" title="Revert to revision 10" data-revert="10"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="9"><td class="num">9</td><td class="nowrap">Oct 2, 11:20 AM</td><td>Sam Okafor</td><td class="num">2</td><td>Turned the rule on</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 9 with revision 8" title="Compare revision 9 with revision 8" data-compare="9"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 9" title="Revert to revision 9" data-revert="9"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="8"><td class="num">8</td><td class="nowrap">Oct 2, 11:02 AM</td><td>Sam Okafor</td><td class="num">2</td><td>Turned the rule off</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 8 with revision 7" title="Compare revision 8 with revision 7" data-compare="8"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 8" title="Revert to revision 8" data-revert="8"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="7"><td class="num">7</td><td class="nowrap">Sep 14, 4:48 PM</td><td>Pat Rivera</td><td class="num">2</td><td>Removed ministry 4471, no longer in ParishSoft</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 7 with revision 6" title="Compare revision 7 with revision 6" data-compare="7"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 7" title="Revert to revision 7" data-revert="7"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="6"><td class="num">6</td><td class="nowrap">Aug 30, 10:11 AM</td><td>Morgan Lee</td><td class="num">2</td><td>Added ministry Lector Coordinators</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 6 with revision 5" title="Compare revision 6 with revision 5" data-compare="6"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 6" title="Revert to revision 6" data-revert="6"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="5"><td class="num">5</td><td class="nowrap">Aug 3, 1:37 PM</td><td>ParishKit Sync <span class="cell-sub">Configuration upgrade</span></td><td class="num">2</td><td>Upgraded from configuration version 1</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 5 with revision 4" title="Compare revision 5 with revision 4" data-compare="5"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 5" title="Revert to revision 5" data-revert="5"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="4"><td class="num">4</td><td class="nowrap">Jul 19, 8:55 AM</td><td>Pat Rivera</td><td class="num">1</td><td>Added report address office@stexample</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 4 with revision 3" title="Compare revision 4 with revision 3" data-compare="4"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 4" title="Revert to revision 4" data-revert="4" data-refuse><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="3"><td class="num">3</td><td class="nowrap">Jul 19, 8:40 AM</td><td>Pat Rivera</td><td class="num">1</td><td>Turned the rule on</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 3 with revision 2" title="Compare revision 3 with revision 2" data-compare="3"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 3" title="Revert to revision 3" data-revert="3"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="2"><td class="num">2</td><td class="nowrap">Jul 18, 4:12 PM</td><td>Morgan Lee</td><td class="num">1</td><td>Added ministries Lectors – Spanish Mass, Lectors – Weekday</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 2 with revision 1" title="Compare revision 2 with revision 1" data-compare="2"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 2" title="Revert to revision 2" data-revert="2"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+              <tr data-rev="1"><td class="num">1</td><td class="nowrap">Jul 18, 3:58 PM</td><td>Morgan Lee</td><td class="num">1</td><td>Created the rule</td><td class="actions-cell"><button class="btn btn-icon" type="button" aria-label="Compare revision 1" title="Compare revision 1" aria-disabled="true" aria-describedby="rev-first-reason"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-diff"/></svg></button><button class="btn btn-icon" type="button" aria-label="Revert to revision 1" title="Revert to revision 1" data-revert="1"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-revert"/></svg></button></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <!-- UI-R-013: the visible reasons the unavailable row actions point at -->
+        <p class="small muted"><span id="rev-current-reason" data-rev-current-reason>Revision 12 is the current one, so it can't be restored.</span> <span id="rev-first-reason">Revision 1 has nothing earlier to compare with.</span></p>
+        <div class="table-footer">
+          <span id="rev-page-reason" data-rev-page-reason>Showing 1–12 of 12: all revisions are on this page.</span>
+          <span class="actions">
+            <label for="rev-per-page">Rows per page</label>
+            <select class="select input-sm" id="rev-per-page"><option selected>25</option><option>50</option><option>100</option><option>All</option></select>
+            <button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="rev-page-reason">Previous</button>
+            <button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="rev-page-reason">Next</button>
+          </span>
+        </div>
+
+        <section class="panel section" aria-labelledby="diff-title" data-diff-panel>
+          <div class="panel-header">
+            <h3 id="diff-title" tabindex="-1" data-diff-title>Changes from revision 11 to revision 12</h3>
+            <div class="cf-compare">
+              <label for="diff-from">Compare</label>
+              <select class="select input-sm" id="diff-from" data-diff-from></select>
+              <label for="diff-to">with</label>
+              <select class="select input-sm" id="diff-to" data-diff-to></select>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="cf-diff-field">
+              <h3>Sources › Source 1 (Ministry) › Ministries</h3>
+              <ul class="cf-diff">
+                <li class="is-removed"><span class="cf-diff-tag"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-minus"/></svg>Removed</span><span class="cf-diff-value">Lectors – Weekday</span></li>
+                <li class="is-added"><span class="cf-diff-tag"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Added</span><span class="cf-diff-value">Lectors – Youth</span></li>
+              </ul>
+            </div>
+            <div class="cf-diff-field">
+              <h3>Options › When a member leaves the ministry</h3>
+              <ul class="cf-diff">
+                <li class="is-removed"><span class="cf-diff-tag"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-minus"/></svg>Removed</span><span class="cf-diff-value">Keep in group</span></li>
+                <li class="is-added"><span class="cf-diff-tag"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Added</span><span class="cf-diff-value">Remove from group</span></li>
+              </ul>
+            </div>
+          </div>
+          <div class="panel-footer"><span>2 fields changed. Fields that did not change are not shown.</span></div>
+        </section>
+      </div>
+
+      <!-- Dialogs -->
+      <dialog class="dialog" aria-labelledby="leave-title" data-leave-dialog>
+        <div class="dialog-header"><h2 id="leave-title">Discard your changes to lectors@stexample.org?</h2></div>
+        <div class="dialog-body"><p>Your edits to this rule are not saved, and leaving discards them.</p></div>
+        <div class="dialog-footer"><button class="btn" type="button" data-leave-stay>Stay</button><button class="btn btn-danger" type="button" data-leave-go>Discard changes</button></div>
+      </dialog>
+      <dialog class="dialog" aria-labelledby="revert-title" aria-describedby="revert-body" data-revert-dialog>
+        <div class="dialog-header"><h2 id="revert-title" data-revert-title>Revert lectors@stexample.org to revision 11?</h2></div>
+        <div class="dialog-body"><p id="revert-body" data-revert-body>Sync saves revision 11's settings as a new revision 13. The next run uses them.</p><p class="status-line cf-status cf-dialog-status" id="cf-revert-status" role="status" data-revert-status></p></div>
+        <div class="dialog-footer"><button class="btn" type="button" data-revert-cancel>Cancel</button><button class="btn btn-primary" type="button" data-revert-go>Revert to revision 11</button></div>
+      </dialog>
+
+      <!-- An added source. numberIds in config-form.js renames "src-N-" in ids and references to the new source's number. -->
+      <template data-source-template>
+        <li class="cf-source" data-source>
+          <div class="cf-source-head">
+            <h3 id="src-N-title" data-source-title>Source</h3>
+            <button class="btn btn-icon" type="button" aria-label="Remove source" title="Remove source" data-remove-source><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-trash"/></svg></button>
+          </div>
+          <div class="field">
+            <label class="label" for="src-N-type">Type</label>
+            <select class="select" id="src-N-type" name="src_type" data-source-type>
+              <option value="ministry" selected>Ministry</option>
+              <option value="member">Member workgroup</option>
+              <option value="family">Family workgroup</option>
+            </select>
+          </div>
+          <div data-variant="ministry">
+            <div class="field">
+              <div class="cf-multi-head"><span class="label" id="src-N-min-label">Ministries</span><span class="cf-count" data-count>0 selected</span></div>
+              <ul class="cf-chips" aria-labelledby="src-N-min-label" data-chips></ul>
+              <p class="cf-empty-line" data-chips-empty>No ministries picked yet. Select Edit ministries to pick them.</p>
+              <div><button class="btn btn-sm" type="button" data-picker-open><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+              <p class="field-error" id="src-N-error"></p>
+            </div>
+          </div>
+          <div data-variant="member" hidden>
+            <div class="field">
+              <span class="label" id="src-N-wg-label">Workgroup</span>
+              <div class="cf-ref" role="group" aria-labelledby="src-N-wg-label"><span class="cf-ref-empty">No workgroup picked</span><button class="btn btn-sm" type="button" data-picker-open>Pick<span class="visually-hidden"> workgroup</span></button></div>
+              <p class="field-error" id="src-N-wg-error"></p>
+            </div>
+            <div class="field"><label class="check"><input type="checkbox" name="src_leaders" data-include-leaders>Include leaders as owners</label></div>
+            <div class="field" data-leaders hidden>
+              <div class="cf-multi-head"><span class="label" id="src-N-ldr-label">Leader workgroups</span><span class="cf-count" data-count>0 selected</span></div>
+              <p class="help">Members of these workgroups become owners of the group, even if they are not in the workgroup above.</p>
+              <ul class="cf-chips" aria-labelledby="src-N-ldr-label" data-chips></ul>
+              <p class="cf-empty-line" data-chips-empty>No leader workgroups picked yet.</p>
+              <div><button class="btn btn-sm" type="button" data-picker-open><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit leader workgroups</button></div>
+            </div>
+          </div>
+          <div data-variant="family" hidden>
+            <div class="field">
+              <span class="label" id="src-N-fwg-label">Family workgroup</span>
+              <div class="cf-ref" role="group" aria-labelledby="src-N-fwg-label"><span class="cf-ref-empty">No family workgroup picked</span><button class="btn btn-sm" type="button" data-picker-open>Pick<span class="visually-hidden"> family workgroup</span></button></div>
+              <p class="field-error" id="src-N-fwg-error"></p>
+            </div>
+          </div>
+        </li>
+      </template>
+
+      <!-- ============ States ============ -->
+      <section class="section cf-states" aria-labelledby="states">
+        <h2 id="states">States</h2>
+        <p class="proto-note">The form above works: change any field to make Save available, remove a ministry, switch a source's Type, add or remove a source, press Preview this change, and open History to compare or revert (revision 4 shows a refused revert). Pick on an empty workgroup fills in a sample one; Change and Edit open the picker, prototyped separately. Each state below is drawn on its own.</p>
+
+        <p class="proto-label">Refused: field errors with an error summary</p>
+        <div class="notice notice-danger error-summary">
+          <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
+          <div class="notice-body"><p class="notice-title">Fix 2 problems to save</p>
+            <ul><li><a href="#x-src1">Source 1: pick at least one ministry, or remove this source</a></li><li><a href="#x-notify">Send change reports to: office@stexample isn't a full email address</a></li></ul></div>
+        </div>
+        <div class="cf-source">
+          <div class="cf-source-head"><h3 id="x-src1">Source 1</h3><button class="btn btn-icon" type="button" aria-label="Remove source 1" title="Remove source 1"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-trash"/></svg></button></div>
+          <div class="field">
+            <div class="cf-multi-head"><span class="label">Ministries</span><span class="cf-count">0 selected</span></div>
+            <p class="cf-empty-line">No ministries picked yet. Select Edit ministries to pick them.</p>
+            <div><button class="btn btn-sm" type="button" aria-describedby="x-src1-err"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+            <p class="field-error" id="x-src1-err"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Pick at least one ministry, or remove this source.</p>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="x-notify">Send change reports to <span class="optional">(optional)</span></label>
+          <input class="input" id="x-notify" type="text" inputmode="email" value="office@stexample" aria-invalid="true" aria-describedby="x-notify-err">
+          <p class="field-error" id="x-notify-err"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>office@stexample isn't a full email address. Use one like office@stexample.org.</p>
+        </div>
+
+        <p class="proto-label">Missing reference: a ministry no longer in ParishSoft</p>
+        <div class="notice notice-danger">
+          <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-link-broken"/></svg>
+          <div class="notice-body"><p class="notice-title">This rule can't run</p><p>Source 1 uses a ministry that is no longer in ParishSoft. Runs skip this rule, and leave the group as it is, until you fix it.</p></div>
+          <a class="notice-action" href="#x-missing">Fix source 1</a>
+        </div>
+        <div class="cf-source">
+          <div class="cf-source-head"><h3 id="x-missing">Source 1</h3></div>
+          <div class="field">
+            <div class="cf-multi-head"><span class="label" id="x-missing-label">Ministries</span><span class="cf-count">3 selected, 1 missing</span></div>
+            <ul class="cf-chips" aria-labelledby="x-missing-label">
+              <li class="cf-chip"><span>Lectors</span><button class="cf-chip-remove" type="button" aria-label="Remove Lectors" title="Remove Lectors"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li>
+              <li class="cf-chip is-missing"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-link-broken"/></svg><span><span class="cf-chip-flag">Missing:</span> Lectors – Weekday (ministry 4471)</span><button class="cf-chip-remove" type="button" aria-label="Remove missing ministry Lectors – Weekday" title="Remove missing ministry Lectors – Weekday"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li>
+              <li class="cf-chip"><span>Lectors – Spanish Mass</span><button class="cf-chip-remove" type="button" aria-label="Remove Lectors – Spanish Mass" title="Remove Lectors – Spanish Mass"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-close"/></svg></button></li>
+            </ul>
+            <div><button class="btn btn-sm" type="button" aria-describedby="x-missing-err"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-edit"/></svg>Edit ministries</button></div>
+            <p class="field-error" id="x-missing-err"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-link-broken"/></svg>Lectors – Weekday was deleted or merged in ParishSoft on Nov 20. Remove it, or pick its replacement with Edit ministries.</p>
+          </div>
+        </div>
+
+        <p class="proto-label">Missing reference: the Google Group itself</p>
+        <div class="field">
+          <span class="label" id="x-group-label">Google Group</span>
+          <div class="cf-ref is-invalid" role="group" aria-labelledby="x-group-label" aria-describedby="x-group-err">
+            <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-link-broken"/></svg>
+            <span class="cf-ref-text"><span class="cf-ref-name">Missing: lectors@stexample.org</span><span class="cf-ref-sub">Last seen Nov 22; no longer in Google</span></span>
+            <button class="btn btn-sm" type="button">Change<span class="visually-hidden"> Google Group</span></button>
+          </div>
+          <p class="field-error" id="x-group-err"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>This group was deleted in Google. Pick another group, or turn the rule off.</p>
+        </div>
+
+        <p class="proto-label">Source type switched to Family workgroup</p>
+        <div class="cf-source">
+          <div class="cf-source-head"><h3>Source 3</h3><button class="btn btn-icon" type="button" aria-label="Remove source 3" title="Remove source 3"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-trash"/></svg></button></div>
+          <div class="field">
+            <label class="label" for="x-type">Type</label>
+            <select class="select" id="x-type"><option>Ministry</option><option>Member workgroup</option><option selected>Family workgroup</option></select>
+          </div>
+          <div class="field">
+            <span class="label" id="x-fwg">Family workgroup</span>
+            <p class="help">Every member of each family in this workgroup joins the group.</p>
+            <div class="cf-ref" role="group" aria-labelledby="x-fwg"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-groups"/></svg><span class="cf-ref-text"><span class="cf-ref-name">Lector Families</span><span class="cf-ref-sub">Family workgroup · 23 families</span></span><button class="btn btn-sm" type="button">Change<span class="visually-hidden"> family workgroup</span></button></div>
+          </div>
+        </div>
+
+        <p class="proto-label">No sources</p>
+        <div class="cf-sources-empty"><strong>No sources yet</strong>Select Add source to choose who belongs in this group.</div>
+
+        <p class="proto-label">Unavailable, with reason (nothing changed yet)</p>
+        <div class="cf-actions">
+          <button class="btn btn-primary cf-save" type="button" aria-disabled="true" aria-describedby="x-st0">Save</button>
+          <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg>Preview this change</button>
+          <a class="btn btn-quiet cf-return" href="#">Return to Google Groups</a>
+        </div>
+        <p class="status-line cf-status" id="x-st0">No changes to save.</p>
+
+        <p class="proto-label">Unsaved changes</p>
+        <div class="cf-actions">
+          <button class="btn btn-primary cf-save" type="button" aria-describedby="x-st1">Save</button>
+          <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg>Preview this change</button>
+          <a class="btn btn-quiet cf-return" href="#">Return to Google Groups</a>
+        </div>
+        <p class="status-line cf-status" id="x-st1">You have unsaved changes.</p>
+
+        <p class="proto-label">Saving</p>
+        <div class="cf-actions">
+          <button class="btn btn-primary cf-save" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Save</button>
+          <button class="btn" type="button" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg>Preview this change</button>
+          <a class="btn btn-quiet cf-return" href="#">Return to Google Groups</a>
+        </div>
+        <p class="status-line cf-status" role="status">Saving…</p>
+
+        <p class="proto-label">Saved</p>
+        <div class="cf-actions">
+          <button class="btn btn-primary cf-save" type="button" aria-disabled="true">Save</button>
+          <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg>Preview this change</button>
+          <a class="btn btn-quiet cf-return" href="#">Return to Google Groups</a>
+        </div>
+        <p class="status-line cf-status is-ok" role="status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Saved at 3:42 PM as revision 13. The next run, at 4:00 PM, uses it.</p>
+
+        <p class="proto-label">Save refused by the server</p>
+        <div class="cf-actions">
+          <button class="btn btn-primary cf-save" type="button">Save</button>
+          <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg>Preview this change</button>
+          <a class="btn btn-quiet cf-return" href="#">Return to Google Groups</a>
+        </div>
+        <p class="status-line cf-status is-error" role="status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Couldn't save: Sam Okafor saved this rule at 3:40 PM (revision 13). Your edits are still here; open History to see their change, then save again.</p>
+
+        <p class="proto-label">Leaving with unsaved changes</p>
+        <div class="dialog cf-dialog-demo" role="presentation">
+          <div class="dialog-header"><h3>Discard your changes to lectors@stexample.org?</h3></div>
+          <div class="dialog-body"><p>Your edits to this rule are not saved, and leaving discards them.</p></div>
+          <div class="dialog-footer"><button class="btn" type="button">Stay</button><button class="btn btn-danger" type="button">Discard changes</button></div>
+        </div>
+
+        <p class="proto-label">Preview queued</p>
+        <div class="panel cf-preview">
+          <div class="panel-header"><h3>Preview</h3><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-clock"/></svg>Queued</span></div>
+          <div class="panel-body"><p class="status-line">Waiting for a free run slot: 1 run is ahead of this preview.</p><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div>
+        </div>
+
+        <p class="proto-label">Preview running</p>
+        <div class="panel cf-preview">
+          <div class="panel-header"><h3>Preview</h3><span class="badge badge-info"><span class="spinner" aria-hidden="true"></span>Running</span></div>
+          <div class="panel-body"><p class="status-line">Downloading ParishSoft data, then comparing with the group. This takes about 2 minutes.</p><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div>
+        </div>
+
+        <p class="proto-label">Preview result</p>
+        <div class="panel cf-preview">
+          <div class="panel-header"><h3>Preview</h3><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Finished</span></div>
+          <div class="panel-body">
+            <p class="cf-preview-headline">Adds 14 members, removes 2, 41 unchanged</p>
+              <p class="muted">The group would then have 55 members, 3 of them owners.</p>
+            <details>
+              <summary><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-down"/></svg>Show the 16 people who would change</summary>
+              <p class="small muted">The full list is in the working preview above.</p>
+            </details>
+            <p class="cf-preview-note">Preview used your unsaved edits at 3:42 PM. Nothing in Google was changed.</p>
+          </div>
+        </div>
+
+        <p class="proto-label">Preview out of date</p>
+        <div class="panel cf-preview">
+          <div class="panel-header"><h3>Preview</h3><span class="badge badge-warning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>Out of date</span></div>
+          <div class="panel-body">
+            <p class="cf-preview-headline">Adds 14 members, removes 2, 41 unchanged</p>
+            <p class="status-line cf-preview-stale"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>You changed the rule after this preview ran. Select Preview this change again to see the new result.</p>
+          </div>
+        </div>
+
+        <p class="proto-label">Preview failed</p>
+        <div class="panel cf-preview">
+          <div class="panel-header"><h3>Preview</h3><span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span></div>
+          <div class="panel-body">
+            <p class="cf-preview-headline">The preview couldn't finish</p>
+            <p>Source 1 uses ministry 4471, which is no longer in ParishSoft. Fix the source, then preview again.</p>
+            <p class="cf-preview-note"><a href="#">Open the run log</a></p>
+          </div>
+        </div>
+
+        <p class="proto-label">Revert confirmation</p>
+        <div class="dialog cf-dialog-demo" role="presentation">
+          <div class="dialog-header"><h3>Revert lectors@stexample.org to revision 9?</h3></div>
+          <div class="dialog-body"><p>Sync saves revision 9's settings as a new revision 13, upgraded to configuration version 3. The next run uses them.</p><p class="status-line cf-status cf-dialog-status"></p></div>
+          <div class="dialog-footer"><button class="btn" type="button">Cancel</button><button class="btn btn-primary" type="button">Revert to revision 9</button></div>
+        </div>
+
+        <p class="proto-label">Reverting (the dialog stays open until Sync answers; Escape does nothing)</p>
+        <div class="dialog cf-dialog-demo" role="presentation">
+          <div class="dialog-header"><h3>Revert lectors@stexample.org to revision 9?</h3></div>
+          <div class="dialog-body"><p>Sync saves revision 9's settings as a new revision 13, upgraded to configuration version 3. The next run uses them.</p><p class="status-line cf-status cf-dialog-status">Waiting for Sync. A sent revert can't be taken back.</p></div>
+          <div class="dialog-footer"><button class="btn" type="button" aria-disabled="true">Cancel</button><button class="btn btn-primary" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Revert to revision 9</button></div>
+        </div>
+
+        <p class="proto-label">Revert with unsaved edits on the Rule tab</p>
+        <div class="dialog cf-dialog-demo" role="presentation">
+          <div class="dialog-header"><h3>Revert lectors@stexample.org to revision 9?</h3></div>
+          <div class="dialog-body"><p>Sync saves revision 9's settings as a new revision 13, and your unsaved edits on the Rule tab are discarded.</p><p class="status-line cf-status cf-dialog-status"></p></div>
+          <div class="dialog-footer"><button class="btn" type="button">Cancel</button><button class="btn btn-danger" type="button">Discard edits and revert</button></div>
+        </div>
+
+        <p class="proto-label">Reverted</p>
+        <p class="status-line cf-status is-ok"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Reverted to revision 9. Saved as revision 13; the next run uses it.</p>
+
+        <p class="proto-label">Revert refused (the dialog stays open; the reason is on its reserved status line)</p>
+        <div class="dialog cf-dialog-demo" role="presentation">
+          <div class="dialog-header"><h3>Revert lectors@stexample.org to revision 4?</h3></div>
+          <div class="dialog-body"><p>Sync saves revision 4's settings as a new revision 13. The next run uses them.</p><p class="status-line cf-status cf-dialog-status is-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Not reverted: revision 4's report address office@stexample isn't a full email address. Pick a later revision, or edit the rule instead.</p></div>
+          <div class="dialog-footer"><button class="btn" type="button">Cancel</button><button class="btn btn-primary" type="button">Revert to revision 4</button></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</div>
+</body>
+</html>

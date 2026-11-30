@@ -1,0 +1,518 @@
+# ParishKit Sync — UI
+
+Sync's own UI: its accent and shell, its pages and components, and the
+places it departs from the general rules
+([#2436](https://github.com/epiphany40223/parishkit/issues/2436)).
+Overview: [Sync spec](../spec.md). Pages: [core](../core/spec.md#pages).
+Generated configuration UI: [modules](../modules/spec.md#generated-ui).
+
+General UI rules, the family visual foundation and the product layer
+contract are in the
+[ParishKit UI conventions](../../ui-conventions/spec.md), which govern
+Sync and win over this spec on general rules. This spec cites them by ID
+(such as [UI-R-010](../../ui-conventions/spec.md#controls-and-saving)) and
+never restates them; a departure is recorded under
+[exceptions](#exceptions).
+
+The static prototypes under [prototypes/](prototypes/) are part of this
+spec. They show every component in every state with synthetic data, and
+their `static/` files are the assets the portal adopts
+([#2212](https://github.com/epiphany40223/parishkit/issues/2212),
+[#2216](https://github.com/epiphany40223/parishkit/issues/2216)). To view
+them, serve the folder (for example
+`python -m http.server -d docs/specs/sync/ui/prototypes`) and open
+`index.html`, because the icon sprite does not load from `file://`
+addresses.
+
+## Users and main job
+
+- **The regular operator** is the main user: parish office staff who open
+  Sync weekly or more often to change module configuration. They are at
+  ease with computers but are not developers.
+- **The parish IT administrator** installs Sync, runs first-run setup,
+  sets up credentials and handles failures that need the host.
+- **Editing configuration is the main job**, ahead of watching status.
+  Pages put the edit within one click and show what is broken first.
+
+Both are administrators on the allowlist
+([sign-in](../core/spec.md#sign-in)). Help is written for the regular
+operator, as
+[UI-R-005](../../ui-conventions/spec.md#pages-and-navigation) requires;
+text only IT needs stays on the setup, credentials and settings pages.
+This replaces the earlier "mid-level IT admin" audience for everyday pages
+(Administrator decision, 2026-11-29).
+
+## Sync's layer
+
+[`sync.css`](prototypes/static/sync.css) imports the family layer
+[`parishkit.css`](prototypes/static/parishkit.css) and adds only what the
+[product layer contract](../../ui-conventions/spec.md#the-product-layer-contract)
+allows. Both files move to the portal's static assets with the core
+([#2212](https://github.com/epiphany40223/parishkit/issues/2212)); moving
+the family layer into shared code waits for
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420). The
+Stewardship Family portal (yearly, phones, no JavaScript) would share the
+family layer then, but not Sync's sidebar shell.
+
+- **Accent: blue.** The values are in `sync.css`. The
+  [accent proof](prototypes/proto-accent-demo.html) shows the family layer
+  unchanged under a second, illustrative accent, with both passing AA in
+  light and dark. That second hue is not a Stewardship decision.
+- **Shell.** A 240 px sidebar holds, in order:
+  - the parish logo and name, with "ParishKit Sync" beneath;
+  - navigation grouped as Dashboard, Modules, Activity (Runs, Logs, Audit)
+    and Administration (Credentials, Settings);
+  - the appearance switch;
+  - the signed-in account with Sign out.
+
+  Below 60rem the sidebar becomes a drawer behind a menu button in a top
+  bar; the top bar shows the parish name, cut short with "…" when long.
+  - The drawer opens below the top bar, so the menu button stays visible,
+    and focus moves into it.
+  - While it is open, the page behind it is `inert`.
+  - A dimmed backdrop, Escape or the button closes it and puts focus back
+    on the button. Widening the window past 60rem also closes it.
+  - The closed drawer is out of the tab order
+    ([shell](prototypes/shell.html)).
+- **Navigation states:**
+  - The current page is `aria-current`.
+  - A module with open problems shows an icon and a count in the colour of
+    its worst problem (see [exceptions](#exceptions)).
+  - An unavailable item stays focusable, greyed, with its reason on a
+    second line
+    ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
+- **Appearance** follows the family rules
+  ([UI-V-001 to UI-V-003](../../ui-conventions/spec.md#appearance)). Sync
+  puts the switch at the foot of the sidebar: a three-way radio group with
+  icons and accessible names. The core stores a per-administrator
+  `appearance` value of `device`, `light` or `dark`
+  ([#2212](https://github.com/epiphany40223/parishkit/issues/2212)). Its
+  save endpoint answers a stored choice with 204 and never with a
+  redirect, so a save after the session ended reports that it was not
+  saved.
+
+### Parish logo
+
+The parish's uploaded logo
+([#2437](https://github.com/epiphany40223/parishkit/issues/2437)) appears
+in the sidebar and on sign-in. It is never cropped or stretched.
+
+| Place | Height | Width | Fit |
+|---|---|---|---|
+| Sidebar | 36 px, as the initials fallback, so the name never moves | 36 to 72 px (square to 2:1) | Scaled to fit inside; a portrait logo centred in a square |
+| Sign-in | 64 px | 64 to 192 px (square to 3:1) | The same |
+
+- **Wider logos.** A logo wider than the box allows is scaled down; a 4:1
+  wordmark becomes hard to read
+  ([shell states](prototypes/shell.html#states-h)), so the upload guidance asks
+  for square up to 2:1.
+- **Upload guidance.** SVG, or a PNG with transparency at least 128 px
+  tall.
+- **Dark scheme.** The logo gets a soft light backing, because most logos
+  are dark ink on a transparent background. The padding is the same in both
+  schemes, so nothing moves.
+- **No logo.** The parish's initials in an accent square.
+- **Narrow top bar.** It shows the parish name only.
+
+## The in-place helper
+
+Sync's `sync.js` implements
+[UI-R-010](../../ui-conventions/spec.md#controls-and-saving),
+[UI-R-012](../../ui-conventions/spec.md#controls-and-saving) and
+[UI-S-003](../../ui-conventions/spec.md#security-relevant-ui) with one small
+helper, built with the core
+([#2212](https://github.com/epiphany40223/parishkit/issues/2212)). It has
+no dependencies and no build step
+([UI-S-002](../../ui-conventions/spec.md#security-relevant-ui)).
+
+- **Regions.** A region is an element with a stable `id` that the server
+  can render on its own.
+  - A form or button marked `data-inplace` sends its request with `fetch`.
+  - The server answers with the HTML of the region named by
+    `data-inplace-region`, and the helper swaps that region's content.
+  - Focus returns to the acting control, found by its `id`, and its status
+    line is filled.
+- **Saving.** A saving request is never repeated or cancelled. After five
+  seconds its status line reads "Still saving…".
+- **Self-updating regions.** A region marked `data-poll` re-reads itself:
+  about every 2 s while work runs, backing off to 10 s, and slower when
+  idle. Each read is a GET with `X-ParishKit-Read: passive`.
+- **Ended session.** A read answered with HTTP 401 and
+  `{"error": "signed_out"}` stops every poll on the page.
+  - The page shows the warning "Your session ended. Sign in again to
+    continue." and "This page stopped updating at …".
+  - Its link reads "Sign in again (opens a new tab)".
+  - The warning joins the end of the page content and stays pinned to the
+    bottom of the window, so nothing above it moves and it stays in view.
+  - Unsaved edits stay; a Save attempted meanwhile says it was not saved
+    and stays available.
+  - Passive reads never extend the session; its lifetimes are assumed of
+    the core (see [Back-end behaviour](#back-end-behaviour-the-designs-assume)).
+  - [Prototype](prototypes/states.html#session-h).
+- **CSRF.** Every write carries the form's CSRF token.
+
+## Pages and components
+
+Each prototype shows its component's main state first, then every other
+state under a States heading. The family components they use are listed in
+the [UI conventions](../../ui-conventions/spec.md#family-components).
+
+### Dashboard
+
+[Prototype](prototypes/shell.html). The page, top to bottom:
+
+- **Heading:** a data line (module count, runs in progress, version), then
+  a reserved refresh line.
+- **Alerts:** one notice per problem, most severe first, each linking to
+  where it is fixed. The catalogue covers:
+  - a failed run;
+  - rules that use a reference no longer in ParishSoft;
+  - a job skipped three ticks in a row because its producer was still
+    running ([jobs](../jobs/spec.md#datasets));
+  - a run not confirmed stopped after a restart;
+  - a module turned off after its configuration upgrade failed;
+  - low disk;
+  - an update rolled back;
+  - automatic updates off;
+  - an update installing.
+
+  With no problems, one quiet line replaces the stack.
+- **Modules table:**
+  - **Columns:** module (linking to its configuration), state
+    (On/Off/Broken, with the reason), last run, next run, and Run now.
+  - **Run now** is unavailable, with its reason, while the module runs or
+    when it is off.
+- **Running now:** one row per step, showing its phase, a progress bar
+  with a text value ("31 of 76 sheets"), counts, its start time and Cancel.
+  - Cancel asks first in a dialog with Keep running and Cancel run.
+  - A queued row says why it waits.
+  - A Preview row carries a Preview badge.
+- **Recent runs:** the last five, with a link to All runs.
+
+### Sign-in
+
+[Prototype](prototypes/signin.html).
+
+- **The page:** a centred card on the subtle surface, holding the logo or
+  initials, the parish name, "Sign in to ParishKit Sync", one line of
+  introduction, and one full-width primary button, "Sign in with Google"
+  (or Microsoft).
+- **Before sign-in:** the page follows the device scheme, because there is
+  no account yet.
+- **Outcomes:** each one re-renders the page with one notice, and the page
+  title names it. They are:
+  - refused, with nothing about the account shown back, offering "Sign in
+    with a different account" and keeping the page the person asked for;
+  - the address now belongs to a different account;
+  - signed out, a reminder that the person is still signed in to Google;
+  - the session expired;
+  - sign-in did not finish;
+  - signing in, with the button working.
+
+### First-run setup wizard
+
+[Prototype](prototypes/wizard.html). It follows
+[UI-R-040](../../ui-conventions/spec.md#wizards), in a minimal header with
+no sidebar. Its five steps are:
+
+1. Sign-in provider: client ID and secret, and the redirect address to
+   copy.
+2. First administrator.
+3. Save the master key. The page shows the key's file path, ID and
+   fingerprint and the host command that prints it, never the key itself.
+   The step cannot finish until "I saved the key in our password manager"
+   is ticked.
+4. Time zone and ParishSoft, with Check connection.
+5. Review and finish.
+
+The step list is shown beside the form at 64rem and wider, and collapsed
+below that. Leaving with unsaved changes asks first.
+
+Step completion lives in the session that claimed the one-time setup
+link. A new link (`parishkit-sync recover setup-token`) starts the step
+bar again, but every saved value is kept and pre-filled, so nothing is
+retyped. Until setup finishes, every page except the wizard and the
+health check shows "Setup isn't finished"; a passive read gets HTTP 409
+with `{"error": "setup_unfinished"}`
+([#2212](https://github.com/epiphany40223/parishkit/issues/2212)).
+
+### Collection table
+
+[Prototype](prototypes/table.html), with Google Groups rules as the
+example.
+
+- **The parts:**
+  - a broken-rules notice, with "Show broken rules";
+  - search;
+  - the Show filter (All, Broken, Off) with counts;
+  - Add rule;
+  - an always-drawn bulk bar (Turn on, Turn off, Delete), whose reserved
+    line holds the unavailable reason or the last result;
+  - sortable headings;
+  - row actions (Edit, Duplicate, Delete);
+  - a pager with 25, 50, 100 or All rows.
+- **Bulk actions save at once.** Turn on, Turn off and Delete each save as
+  one revision and offer Undo, so the table never holds unsaved changes.
+  Preview stays on the rule's own page.
+- **Duplicate** opens a new rule page copied from the row, with the target
+  group left empty, because two rules for one group would fight over its
+  members.
+- **Selection** covers the current page only. A row that leaves the view is
+  unticked, so a bulk action never touches a row nobody can see.
+- **Narrow screens** keep the real table: the selection and name columns
+  stay pinned while the rest scroll
+  ([UI-R-030](../../ui-conventions/spec.md#tables)).
+
+### Configuration form
+
+[Prototype](prototypes/config-form.html). It shows one rule rendered from
+its module's schema. The example's fields are illustrative; the
+[Google Groups spec](../google-groups/spec.md) governs the real ones.
+
+- **Widgets:**
+  - a single reference;
+  - an On/Off segmented choice;
+  - a list of variant records (sources), each with a Type select that shows
+    only its variant's fields;
+  - multi-references as chips that open the [entity picker](#entity-picker);
+  - nested option groups.
+- **Actions:** Save, Preview this change, and a link back to the module,
+  above a reserved status line. Save is unavailable with "No changes to
+  save" until something changes.
+- **Preview panel:** it shows the queued, running, finished, out-of-date
+  and failed states. A finished preview reads "Adds 14 members, removes 2,
+  41 unchanged", with an expandable list of people and why each changes.
+- **History tab:** the revision table with Compare and Revert, and a diff
+  of only the fields that changed. Reverting creates a new revision.
+- **Leaving with unsaved changes:** a dialog for links inside Sync, and the
+  browser's own prompt for reloading or closing the tab.
+
+### Entity picker
+
+[Prototype](prototypes/picker.html).
+
+- **Shape:** an inline panel that expands under its field. A dialog would
+  stack over other dialogs, and a separate page would lose unsaved edits.
+- **The panel:**
+  - a filter box;
+  - "Select all shown" and "Clear shown";
+  - a live count;
+  - the scrolling list;
+  - Done, and Cancel, which restores the field's previous value.
+- **While the panel is open,** ticks change only the panel's live count;
+  the chips above update on Done (or when the field's button closes the
+  panel), so nothing above the list moves under the pointer.
+- **Keyboard:** the list is one Tab stop; arrow keys, Home and End move
+  inside it, and Space ticks.
+- **Missing reference:** shown as a red chip, "Ministry 4417 — no longer
+  in ParishSoft" (or its last known name), with Remove. Nothing is dropped
+  silently.
+- **Renamed entries** show the current name, with a note.
+- **Single-select variant:** a native radio group.
+
+### Runs
+
+[Prototype](prototypes/runs.html).
+
+- **Jobs table:** each job's last result and next run, and Run now.
+- **The live run:**
+  - Steps are numbered, each with its state, phase, progress bar, memory,
+    CPU, changes so far and a link to its logs.
+  - A tail of the latest log lines (`role="log"`, not announced line by
+    line) follows new lines. It pauses when scrolled up and counts the
+    lines below.
+  - Cancel run asks first. Steps that finished keep their result, and
+    steps never started say so.
+- **History:** started, trigger, jobs, outcome, duration, changes, peak
+  memory, and a link to the run's logs.
+- **Step states** match the [jobs spec](../jobs/spec.md#model), plus the
+  page-only state "Cancelling…".
+
+### Logs and Audit
+
+[Prototype](prototypes/logs.html).
+
+- **Retention:** a line says how long logs are kept.
+- **Filters:** time range (presets, or a custom range in the browser's
+  zone), level and above, module, job, run, step and search, with Apply
+  filters and Clear filters.
+- **Results:** time, level (an icon and a word), module, job and message.
+  A disclosure expands a row's fields in place.
+- **Below the table:** the pager, then Export CSV and Export JSON Lines.
+- **Audit** uses the same viewer, with actor, what happened and module.
+
+### Credentials
+
+[Prototype](prototypes/credentials.html).
+
+- **Slots table:** each named slot, what uses it, its credential and
+  status (Valid, Expires in 6 days, Refresh failed, Not set).
+- **Stored credentials:** name, kind, who set it and when, last used,
+  fingerprint and key ID, with Reconnect, Replace and Delete. No secret is
+  shown ([UI-R-017](../../ui-conventions/spec.md#controls-and-saving)).
+- **Encryption keys:** the keys in use with counts, a rotation's progress,
+  and a note that rotation runs on the host.
+- **Delete:** refused, with the reason, while an enabled module uses the
+  credential. The dialog names the slots that would be left empty.
+- **Reveal:** offered only on the credential's own page, after a recent
+  sign-in, and audited. It is not offered for OAuth tokens.
+
+### Common states
+
+[Prototype](prototypes/states.html):
+
+- empty, and filtered-empty;
+- loading;
+- a failed load, a failed action and a failed background refresh;
+- unavailable with a reason, including while an update installs;
+- success;
+- whole-page states (not found, no access, a used setup link, out of date,
+  JavaScript needed);
+- a save refused because someone else saved first;
+- a session that ended.
+
+## Exceptions
+
+Sync departs from these general rules, each with the Administrator's
+2026-11-29 approval of this design:
+
+- **Dashboard alerts arrive at the top**, pushing content below them down,
+  against [UI-R-011](../../ui-conventions/spec.md#controls-and-saving).
+  Problems must be seen first ("fail loudly"), and the browser's scroll
+  anchoring keeps what the person is reading in place.
+- **Sidebar problem counts show no visible word**, against
+  [UI-R-022](../../ui-conventions/spec.md#buttons-and-status). A sidebar
+  has no room for one; the count has an icon, a colour and an accessible
+  name ("2 broken rules"), and the module's own page shows the words.
+- **The Logs row disclosure is the first column**, against
+  [UI-R-032](../../ui-conventions/spec.md#tables). It shows the row's
+  detail rather than acting on the row, and readers expect a disclosure at
+  the start.
+
+## Back-end behaviour the designs assume
+
+The prototypes assume behaviour the Sync specs did not describe when they
+were drawn. Each item is tracked on the issue that owns it, which either
+implements it and adds it to its spec, or changes the design with the
+Administrator's agreement.
+
+- **Core
+  ([#2212](https://github.com/epiphany40223/parishkit/issues/2212)):**
+  - the per-administrator `appearance` preference;
+  - after sign-in, returning to the page asked for, with "Sign in with a
+    different account" after a refusal;
+  - per-step setup completion and the "Setup isn't finished" page;
+  - administrator session lifetimes of 60 minutes idle and 12 hours in
+    all, which passive reads never extend;
+  - the maintenance reason: the first line of the update flag file, at
+    most 200 characters, shown after "An update is in progress".
+- **Credentials
+  ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)):**
+  - a recent sign-in (about 5 minutes) before Reveal;
+  - checking a replaced key with its provider before saving;
+  - per-key credential counts;
+  - refusing Delete while an enabled module or the core uses the
+    credential.
+- **Jobs ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)):**
+  - a progress read returning every step's state, phase, counts, memory
+    and CPU;
+  - a queued run's place and the reason it waits;
+  - cancelling a queued run;
+  - the cancel grace period.
+- **Logs and audit
+  ([#2215](https://github.com/epiphany40223/parishkit/issues/2215)):**
+  - a log-tail read of lines after a given ID;
+  - log filters in the page address;
+  - plain-language search syntax errors;
+  - streamed exports;
+  - how long the audit is kept.
+- **Configuration
+  ([#2216](https://github.com/epiphany40223/parishkit/issues/2216)):**
+  - each bulk action saved as one revision, with Undo;
+  - stale-revision checks on Save, Revert and Delete that report who saved
+    and when;
+  - Preview results that list people and why each changes;
+  - saving a rule that still has a missing reference.
+- **References
+  ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)):**
+  missing references keep their last known name and date, and rename notes
+  come from the current-names table.
+- **ParishSoft
+  ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)):**
+  Check connection on the setup step, refusing a save for the wrong parish.
+- **Google Groups
+  ([#2220](https://github.com/epiphany40223/parishkit/issues/2220)):**
+  one rule per Google Group.
+
+## Design tool context
+
+[PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md) are the context files
+of the Impeccable design tool, kept beside this spec. They are thin
+pointers into this spec and the
+[UI conventions](../../ui-conventions/spec.md), so the tool and the specs
+cannot drift; a change is made in the spec and the pointer follows.
+
+## Human runtime verification
+
+Serve the prototypes, then open `http://127.0.0.1:8436/`:
+
+```sh
+python -m http.server -d docs/specs/sync/ui/prototypes 8436
+```
+
+1. On `index.html`, every listed page opens.
+2. On `foundations.html`, choose Dark, then Light, then Match this device in
+   the sidebar's Appearance switch. The page changes at once, with no
+   reload.
+3. On `proto-accent-demo.html`, the blue and violet panels differ only in
+   accent colour.
+4. On `shell.html`, narrow the window below about 960 px and open the menu.
+   Focus moves into the drawer, Escape closes it, and focus returns to the
+   menu button.
+5. On `shell.html`, select Cancel on a running row, then Keep running. The
+   dialog closes and focus is back on Cancel.
+6. On `signin.html`, the parish logo and each sign-in outcome are shown, and
+   the refused one offers "Sign in with a different account".
+7. On `wizard.html`, type in step 2, then select Back and Discard. The typed
+   value is gone when you return.
+8. On `table.html`, search for "lectors", then sort by Members. Select two
+   rows, Turn off, then Undo.
+9. On `table.html`, delete a rule. The dialog names it, and the result line
+   offers Undo.
+10. On `config-form.html`, change a field, then Preview this change. Edit
+    again: the preview says it is out of date.
+11. On `config-form.html`, open History and revert an older revision. A new
+    current revision appears at the top.
+12. On `picker.html`, filter the ministries, tick two with the keyboard
+    (arrow keys and Space), then Cancel. The chips are as before.
+13. On `runs.html`, scroll the log tail up. It pauses and counts new lines;
+    Jump to latest resumes.
+14. On `credentials.html`, Reveal shows the key only after "Sign in again to
+    reveal", and leaving the page hides it.
+15. On `states.html`, the session-ended example keeps the edited field's
+    text and leaves Save available.
+
+**Negative check:** at a 320 px wide viewport, no page scrolls sideways
+(only tables scroll inside their own frame).
+
+## Rejected approaches
+
+- **A themed or parish-styled look.** Three themed directions were
+  explored and set aside for the category standard (see
+  [Direction](../../ui-conventions/spec.md#visual-foundation-the-family-layer)).
+- **The appearance choice in the browser's storage.** It would not follow
+  the person to another computer, and the first paint would flash.
+- **A third-party JavaScript library** (htmx, Alpine and similar). One
+  small helper covers regions and polls, without a dependency or a build
+  step.
+- **Stacked cards for narrow tables.** Changing a table's display strips
+  its meaning for screen readers in WebKit, and phones are secondary.
+- **A dialog or a separate page for the entity picker.** A dialog stacks
+  over other dialogs, and a separate page loses unsaved edits.
+- **Preview on the collection table.** Bulk actions save at once with
+  Undo; Preview belongs to the rule's own page, where edits wait for Save.
+- **A separate dark-mode logo upload.** It is more work for each parish
+  than a light backing in the dark scheme.
+- **Showing the master key in the wizard.** The page names its file and
+  the host command that prints it, so the key never passes through a
+  browser.

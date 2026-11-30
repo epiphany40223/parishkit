@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runs · ParishKit Sync prototype</title>
+<script src="static/theme.js"></script>
+<link rel="stylesheet" href="static/sync.css">
+<link rel="stylesheet" href="static/proto.css">
+<link rel="stylesheet" href="static/components/runs.css">
+<script src="static/sync.js" defer></script>
+<script src="static/components/runs.js" defer></script>
+</head>
+<body>
+<div class="panel no-js-panel">
+  <h1>Sync needs JavaScript</h1>
+  <p>Turn it on in your browser settings, then reload this page.</p>
+</div>
+<div class="js-required">
+<div class="shell">
+  <header class="topbar">
+    <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="static/icons.svg#i-menu"/></svg>
+      <span class="visually-hidden">Menu</span>
+    </button>
+    <span class="brand-name">St. Example Parish</span>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">SE</span>
+      <span><span class="brand-name">St. Example Parish</span><span class="brand-product">ParishKit Sync</span></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <div class="nav-group">
+        <ul>
+          <li><a href="shell.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-dashboard"/></svg>Dashboard</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Modules</h2>
+        <ul>
+          <li><a href="table.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-groups"/></svg>Google Groups</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-mail"/></svg>Constant Contact</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sheet"/></svg>Ministry rosters</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-calendar"/></svg>Calendar reservations</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>ParishSoft download</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Activity</h2>
+        <ul>
+          <li><a href="runs.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-runs"/></svg>Runs</a></li>
+          <li><a href="logs.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-logs"/></svg>Logs</a></li>
+          <li><a href="logs.html#audit"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-audit"/></svg>Audit</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Administration</h2>
+        <ul>
+          <li><a href="credentials.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-key"/></svg>Credentials</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
+        </ul>
+      </div>
+    </nav>
+    <form class="appearance" data-appearance method="post">
+      <input type="hidden" name="csrfmiddlewaretoken" value="prototype">
+      <fieldset>
+        <legend>Appearance</legend>
+        <div class="segmented">
+          <label title="Light"><input type="radio" name="appearance" value="light"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+          <label title="Dark"><input type="radio" name="appearance" value="dark"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+          <label title="Match this device"><input type="radio" name="appearance" value="device" checked><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+        </div>
+      </fieldset>
+      <p class="status-line" data-appearance-status role="status"></p>
+    </form>
+    <div class="account">
+      <span class="avatar" aria-hidden="true">PR</span>
+      <span><span class="account-name">Pat Rivera</span><span class="account-email">pat.rivera@stexample.org</span></span>
+      <form class="account-signout" method="post" action="#"><input type="hidden" name="csrfmiddlewaretoken" value="prototype-not-a-real-token"><button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-signout"/></svg>Sign out</button></form>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="page">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="index.html">Prototypes</a></li><li>Runs</li></ol></nav>
+      <div class="page-header">
+        <div>
+          <h1>Runs</h1>
+          <p class="data-line">Each job's latest result, the run in progress and past runs. This page updates itself.</p>
+        </div>
+      </div>
+
+      <!-- (a) Last result for each job, in dataset order. -->
+      <section class="section" aria-labelledby="jobs-h">
+        <h2 id="jobs-h">Jobs</h2>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Jobs">
+          <table class="table runs-jobs">
+            <thead>
+              <tr><th scope="col">Job</th><th scope="col">Last result</th><th scope="col">Started</th><th scope="col" class="num">Duration</th><th scope="col">Next run</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="primary-cell">ParishSoft download<span class="cell-sub">Every hour</span></td>
+                <td><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span></td>
+                <td class="nowrap">Nov 29, 1:00 PM</td>
+                <td class="num">1 min 17 s</td>
+                <td class="nowrap">Nov 29, 2:00 PM</td>
+                <td class="actions-cell"><button class="btn btn-sm" type="button" data-run-now aria-describedby="jobs-status">Run now<span class="visually-hidden">: ParishSoft download</span></button></td>
+              </tr>
+              <tr>
+                <td class="primary-cell">Google Groups sync<span class="cell-sub">Every hour</span></td>
+                <td><span class="badge badge-info"><span class="spinner" aria-hidden="true"></span>Running</span><span class="cell-sub runs-reason" id="job-groups-reason" data-in-run="1482">In run 1482, below</span></td>
+                <td class="nowrap">Nov 29, 1:01 PM</td>
+                <td class="num" data-job-duration>—</td>
+                <td class="nowrap">Nov 29, 2:00 PM</td>
+                <td class="actions-cell"><button class="btn btn-sm" type="button" data-run-now aria-disabled="true" aria-describedby="job-groups-reason">Run now<span class="visually-hidden">: Google Groups sync</span></button></td>
+              </tr>
+              <tr>
+                <td class="primary-cell">Ministry rosters<span class="cell-sub">Every 4 hours</span></td>
+                <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-clock"/></svg>Queued</span><span class="cell-sub runs-reason" id="job-rosters-reason" data-in-run="1482">In run 1482, below</span></td>
+                <td class="nowrap">Nov 29, 9:00 AM</td>
+                <td class="num">6 min 12 s</td>
+                <td class="nowrap">Nov 29, 5:00 PM</td>
+                <td class="actions-cell"><button class="btn btn-sm" type="button" data-run-now aria-disabled="true" aria-describedby="job-rosters-reason">Run now<span class="visually-hidden">: Ministry rosters</span></button></td>
+              </tr>
+              <tr>
+                <td class="primary-cell">Constant Contact sync<span class="cell-sub">Every 30 minutes</span></td>
+                <td><span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span><span class="cell-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg><span>Sign-in expired. <a href="credentials.html">Reconnect in Credentials</a></span></span></td>
+                <td class="nowrap">Nov 29, 12:30 PM</td>
+                <td class="num">1 min 42 s</td>
+                <td class="nowrap">Nov 29, 1:30 PM</td>
+                <td class="actions-cell"><button class="btn btn-sm" type="button" data-run-now aria-describedby="jobs-status">Run now<span class="visually-hidden">: Constant Contact sync</span></button></td>
+              </tr>
+              <tr>
+                <td class="primary-cell">Constant Contact weekly report<span class="cell-sub">Mondays at 6:00 AM</span></td>
+                <td><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span></td>
+                <td class="nowrap">Nov 23, 6:00 AM</td>
+                <td class="num">2 min 5 s</td>
+                <td class="nowrap">Nov 30, 6:00 AM</td>
+                <td class="actions-cell"><button class="btn btn-sm" type="button" data-run-now aria-describedby="jobs-status">Run now<span class="visually-hidden">: Constant Contact weekly report</span></button></td>
+              </tr>
+              <tr>
+                <td class="primary-cell">Calendar reservations<span class="cell-sub">Every day at 7:00 AM</span></td>
+                <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-off"/></svg>Off</span><span class="cell-sub" id="job-calendar-reason">Turned off; turn it on in Calendar reservations</span></td>
+                <td class="nowrap">Nov 12, 7:00 AM</td>
+                <td class="num">48 s</td>
+                <td class="subtle">None</td>
+                <td class="actions-cell"><button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="job-calendar-reason">Run now<span class="visually-hidden">: Calendar reservations</span></button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="status-line" id="jobs-status" role="status"></p>
+      </section>
+
+      <!-- (c) The live view of the run in progress (also the run's own page). -->
+      <section class="section" aria-labelledby="live-h" data-live-run>
+        <div class="section-header">
+          <div>
+            <h2 id="live-h">Run in progress</h2>
+            <p class="runs-meta">Run 1482 · Schedule · Started Nov 29, 1:00:04 PM · Elapsed <span data-run-elapsed>2 min 41 s</span></p>
+          </div>
+          <div class="actions">
+            <span data-run-state><span class="badge badge-info"><span class="spinner" aria-hidden="true"></span>Running</span></span>
+            <button class="btn" type="button" data-cancel-open aria-describedby="live-status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-stop"/></svg>Cancel run</button>
+          </div>
+        </div>
+        <p class="status-line runs-status" id="live-status" role="status"></p>
+
+        <div class="panel">
+          <ol class="runs-steps">
+            <li class="runs-step">
+              <span class="runs-step-num" aria-hidden="true">1</span>
+              <div class="runs-step-body">
+                <div class="runs-step-head">
+                  <h3>ParishSoft download</h3>
+                  <span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span>
+                  <span class="runs-step-time"><span class="visually-hidden">Took </span>1 min 17 s</span>
+                </div>
+                <p class="runs-phase">Downloaded 2,431 families, 6,812 members and 301 ministries</p>
+                <dl class="runs-metrics">
+                  <div><dt>Peak memory</dt><dd>212 MB</dd></div>
+                  <div><dt>Ended</dt><dd>1:01:21 PM</dd></div>
+                  <div><dd><a href="logs.html?run=1482&amp;step=1">Logs for this step</a></dd></div>
+                </dl>
+              </div>
+            </li>
+            <li class="runs-step" data-step-live>
+              <span class="runs-step-num" aria-hidden="true">2</span>
+              <div class="runs-step-body">
+                <div class="runs-step-head">
+                  <h3>Google Groups sync</h3>
+                  <span data-step-state><span class="badge badge-info"><span class="spinner" aria-hidden="true"></span>Running</span></span>
+                  <span class="runs-step-time"><span class="visually-hidden">Elapsed </span><span data-step-elapsed>1 min 24 s</span></span>
+                </div>
+                <p class="runs-phase" data-step-phase>Comparing 102 groups</p>
+                <div class="runs-progress-row" data-step-progress-row>
+                  <div class="progress" role="progressbar" aria-label="Google Groups sync" aria-valuemin="0" aria-valuemax="102" aria-valuenow="38" aria-valuetext="38 of 102 groups" data-step-progress><span></span></div>
+                  <span class="runs-progress-text" data-step-count>38 of 102 groups</span>
+                </div>
+                <dl class="runs-metrics">
+                  <div><dt>Memory</dt><dd data-step-rss>148 MB</dd></div>
+                  <div><dt>CPU</dt><dd data-step-cpu>34%</dd></div>
+                  <div><dt>So far</dt><dd data-step-counts>14 added, 3 removed</dd></div>
+                  <div><dd><a href="logs.html?run=1482&amp;step=2">Logs for this step</a></dd></div>
+                </dl>
+              </div>
+            </li>
+            <li class="runs-step" data-step-queued>
+              <span class="runs-step-num" aria-hidden="true">3</span>
+              <div class="runs-step-body">
+                <div class="runs-step-head">
+                  <h3>Ministry rosters</h3>
+                  <span data-step-state><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-clock"/></svg>Queued</span></span>
+                </div>
+                <p class="runs-phase" data-step-phase>Waiting for Google Groups sync to finish. This server runs one job at a time.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <div class="panel runs-tail-panel">
+          <div class="panel-header">
+            <h3 id="tail-h">Latest log lines</h3>
+            <div class="actions">
+              <a class="small" href="logs.html?run=1482">Open in Logs</a>
+              <button class="btn btn-sm" type="button" data-tail-jump aria-disabled="true" aria-describedby="tail-status tail-count"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sort-down"/></svg>Jump to latest</button>
+            </div>
+          </div>
+          <div class="runs-tail" tabindex="0" role="log" aria-live="off" aria-labelledby="tail-h" data-tail>
+            <p class="runs-line"><time>1:00:04 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>Run 1482 started by the schedule: Google Groups sync, Ministry rosters</span></p>
+            <p class="runs-line"><time>1:00:04 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>ParishSoft download started (needed by both jobs)</span></p>
+            <p class="runs-line"><time>1:00:31 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>Downloaded 2,431 families (25 pages)</span></p>
+            <p class="runs-line"><time>1:00:58 PM</time><span class="runs-level runs-level-warning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>Warning</span><span>ParishSoft asked us to slow down; retrying page 41 in 4 s (attempt 2 of 5)</span></p>
+            <p class="runs-line"><time>1:01:19 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>Downloaded 6,812 members and 301 ministries</span></p>
+            <p class="runs-line"><time>1:01:21 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>ParishSoft download succeeded in 1 min 17 s (peak memory 212 MB)</span></p>
+            <p class="runs-line"><time>1:01:22 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>Google Groups sync started</span></p>
+            <p class="runs-line"><time>1:01:29 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>Read members of 102 Google Groups</span></p>
+            <p class="runs-line"><time>1:01:40 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>altar-servers@stexample.org: added 2, removed 0</span></p>
+            <p class="runs-line"><time>1:01:52 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>choir@stexample.org: added 4, removed 1</span></p>
+            <p class="runs-line"><time>1:02:03 PM</time><span class="runs-level runs-level-debug"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-dot"/></svg>Debug</span><span>Directory API: 14 calls, 0 retries</span></p>
+            <p class="runs-line"><time>1:02:11 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>eucharistic-ministers@stexample.org: added 3, removed 1</span></p>
+            <p class="runs-line"><time>1:02:20 PM</time><span class="runs-level runs-level-warning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>Warning</span><span>greeters@stexample.org: 2 members have no email address in ParishSoft</span></p>
+            <p class="runs-line"><time>1:02:36 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>lectors@stexample.org: added 5, removed 1</span></p>
+            <p class="runs-line"><time>1:02:45 PM</time><span class="runs-level"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg>Info</span><span>Comparing 102 groups: 38 done</span></p>
+          </div>
+          <div class="panel-footer"><p class="status-line runs-tail-status"><span id="tail-status" role="status" data-tail-status>Following the latest lines.</span><span id="tail-count" aria-live="off" data-tail-count></span></p></div>
+        </div>
+
+        <dialog class="dialog" id="cancel-dialog" aria-labelledby="cancel-title" aria-describedby="cancel-desc">
+          <div class="dialog-header"><h2 id="cancel-title">Cancel this run?</h2></div>
+          <div class="dialog-body"><p id="cancel-desc">Google Groups sync is stopped where it is; changes it already made in Google stay. ParishSoft download, which finished, keeps its result, and Ministry rosters does not start.</p><p class="status-line runs-dialog-status" id="cancel-dialog-status" role="status" data-cancel-status></p></div>
+          <div class="dialog-footer">
+            <button class="btn" type="button" value="keep" data-dialog-close>Keep running</button>
+            <button class="btn btn-danger" type="button" data-cancel-confirm>Cancel run</button>
+          </div>
+        </dialog>
+      </section>
+
+      <!-- (b) Run history. -->
+      <section class="section" aria-labelledby="history-h">
+        <h2 id="history-h">History</h2>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Run history">
+          <table class="table runs-history">
+            <thead>
+              <tr>
+                <th scope="col" aria-sort="descending"><button class="sort" type="button">Started<svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sort-down"/></svg></button></th>
+                <th scope="col">Trigger</th>
+                <th scope="col">Jobs</th>
+                <th scope="col">Outcome</th>
+                <th scope="col" class="num" aria-sort="none"><button class="sort" type="button">Duration<svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sort"/></svg></button></th>
+                <th scope="col">Changes</th>
+                <th scope="col" class="num" aria-sort="none"><button class="sort" type="button">Peak memory<svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sort"/></svg></button></th>
+                <th scope="col"><span class="visually-hidden">Logs</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="nowrap primary-cell"><a href="#live-h">Nov 29, 1:00 PM</a><span class="cell-sub">Run 1482</span></td>
+                <td>Schedule</td>
+                <td>ParishSoft download, Google Groups sync, Ministry rosters</td>
+                <td data-run-outcome="1482"><span class="badge badge-info"><span class="spinner" aria-hidden="true"></span>Running</span></td>
+                <td class="num" data-run-duration="1482">—</td>
+                <td>14 added, 3 removed</td>
+                <td class="num">212 MB</td>
+                <td><a href="logs.html?run=1482">Logs<span class="visually-hidden"> for run 1482</span></a></td>
+              </tr>
+              <tr>
+                <td class="nowrap primary-cell"><a href="#">Nov 29, 12:30 PM</a><span class="cell-sub">Run 1481</span></td>
+                <td>Schedule</td>
+                <td>ParishSoft download, Constant Contact sync</td>
+                <td><span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span></td>
+                <td class="num">1 min 42 s</td>
+                <td>1 error</td>
+                <td class="num">208 MB</td>
+                <td><a href="logs.html?run=1481">Logs<span class="visually-hidden"> for run 1481</span></a></td>
+              </tr>
+              <tr>
+                <td class="nowrap primary-cell"><a href="#">Nov 29, 12:12 PM</a><span class="cell-sub">Run 1480</span></td>
+                <td><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg>Preview</span><span class="cell-sub">Pat Rivera</span></td>
+                <td>ParishSoft download, Google Groups sync</td>
+                <td><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span></td>
+                <td class="num">2 min 58 s</td>
+                <td>Would add 6, remove 1</td>
+                <td class="num">214 MB</td>
+                <td><a href="logs.html?run=1480">Logs<span class="visually-hidden"> for run 1480</span></a></td>
+              </tr>
+              <tr>
+                <td class="nowrap primary-cell"><a href="#">Nov 29, 11:40 AM</a><span class="cell-sub">Run 1479</span></td>
+                <td>Run now<span class="cell-sub">Morgan Lee</span></td>
+                <td>ParishSoft download, Ministry rosters</td>
+                <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-stop"/></svg>Cancelled</span><span class="cell-sub">by Morgan Lee</span></td>
+                <td class="num">3 min 4 s</td>
+                <td>12 sheets updated</td>
+                <td class="num">231 MB</td>
+                <td><a href="logs.html?run=1479">Logs<span class="visually-hidden"> for run 1479</span></a></td>
+              </tr>
+              <tr>
+                <td class="nowrap primary-cell"><a href="#">Nov 29, 9:00 AM</a><span class="cell-sub">Run 1476</span></td>
+                <td>Schedule</td>
+                <td>ParishSoft download, Google Groups sync, Ministry rosters</td>
+                <td><span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-timeout"/></svg>Timed out</span><span class="cell-sub">Ministry rosters, 30 min limit</span></td>
+                <td class="num">32 min 6 s</td>
+                <td>8 added, 61 sheets updated</td>
+                <td class="num">238 MB</td>
+                <td><a href="logs.html?run=1476">Logs<span class="visually-hidden"> for run 1476</span></a></td>
+              </tr>
+              <tr>
+                <td class="nowrap primary-cell"><a href="#">Nov 29, 7:00 AM</a><span class="cell-sub">Run 1474</span></td>
+                <td>Schedule</td>
+                <td>ParishSoft download, Google Groups sync</td>
+                <td><span class="badge badge-warning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-interrupted"/></svg>Interrupted</span><span class="cell-sub">Sync restarted</span></td>
+                <td class="num">48 s</td>
+                <td>None</td>
+                <td class="num">196 MB</td>
+                <td><a href="logs.html?run=1474">Logs<span class="visually-hidden"> for run 1474</span></a></td>
+              </tr>
+              <tr>
+                <td class="nowrap primary-cell"><a href="#">Nov 29, 6:00 AM</a><span class="cell-sub">Run 1473</span></td>
+                <td>Schedule</td>
+                <td>ParishSoft download, Google Groups sync</td>
+                <td><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span></td>
+                <td class="num">2 min 51 s</td>
+                <td>No changes</td>
+                <td class="num">209 MB</td>
+                <td><a href="logs.html?run=1473">Logs<span class="visually-hidden"> for run 1473</span></a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-footer">
+          <span>Showing 1–25 of 1,482</span>
+          <div class="actions">
+            <label class="runs-rows">Rows per page <select class="select input-sm"><option selected>25</option><option>50</option><option>100</option><option>All</option></select></label>
+            <button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="history-prev-reason">Previous</button>
+            <button class="btn btn-sm" type="button">Next</button>
+            <span class="visually-hidden" id="history-prev-reason">This is the first page.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Every other state of the live view and the tables. -->
+      <section class="section" aria-labelledby="states-h">
+        <h2 id="states-h">States</h2>
+        <p class="proto-note">Run in progress, with live progress, log tail and Cancel, is the main view above.</p>
+
+        <p class="proto-label">Queued: waiting for a free slot (one run at a time on a 512 MB server). A run includes the producers its jobs need and runs them itself.</p>
+        <div class="panel">
+          <div class="runs-state-head">
+            <p class="runs-meta">Run 1483 · Run now by Sam Okafor · Requested 1:03:10 PM</p>
+            <span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-clock"/></svg>Queued</span>
+          </div>
+          <div class="runs-state-notice">
+            <p class="runs-phase">Waiting for a free slot: one run at a time, run 1482 is running. First in line.</p>
+          </div>
+          <ol class="runs-steps">
+            <li class="runs-step">
+              <span class="runs-step-num" aria-hidden="true">1</span>
+              <div class="runs-step-body">
+                <div class="runs-step-head"><h3>ParishSoft download</h3><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-clock"/></svg>Queued</span></div>
+                <p class="runs-phase">Runs first; Constant Contact sync needs its data.</p>
+              </div>
+            </li>
+            <li class="runs-step">
+              <span class="runs-step-num" aria-hidden="true">2</span>
+              <div class="runs-step-body">
+                <div class="runs-step-head"><h3>Constant Contact sync</h3><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-clock"/></svg>Queued</span></div>
+                <p class="runs-phase">Starts when the ParishSoft download in this run finishes.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <p class="proto-label">Cancelling, then Cancelled</p>
+        <div class="proto-grid">
+          <div class="panel">
+            <div class="runs-state-head">
+              <p class="runs-meta">Run 1482 · Elapsed 2 min 47 s</p>
+              <button class="btn btn-sm" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Cancel run</button>
+            </div>
+            <ol class="runs-steps">
+              <li class="runs-step">
+                <span class="runs-step-num" aria-hidden="true">2</span>
+                <div class="runs-step-body">
+                  <div class="runs-step-head"><h3>Google Groups sync</h3><span class="badge badge-info"><span class="spinner" aria-hidden="true"></span>Cancelling…</span></div>
+                  <p class="runs-phase">Asked to stop. If it is still running after 30 s, it is stopped by force.</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+          <div class="panel">
+            <div class="runs-state-head">
+              <p class="runs-meta">Run 1482 · Cancelled by Pat Rivera at 1:02:52 PM</p>
+              <span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-stop"/></svg>Cancelled</span>
+            </div>
+            <ol class="runs-steps">
+              <li class="runs-step">
+                <span class="runs-step-num" aria-hidden="true">2</span>
+                <div class="runs-step-body">
+                  <div class="runs-step-head"><h3>Google Groups sync</h3><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-stop"/></svg>Cancelled</span><span class="runs-step-time">1 min 31 s</span></div>
+                  <p class="runs-phase">Stopped at 41 of 102 groups. Changes already made in Google stay.</p>
+                </div>
+              </li>
+              <li class="runs-step">
+                <span class="runs-step-num" aria-hidden="true">3</span>
+                <div class="runs-step-body">
+                  <div class="runs-step-head"><h3>Ministry rosters</h3><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-stop"/></svg>Cancelled</span></div>
+                  <p class="runs-phase">Not started.</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+
+        <p class="proto-label">Succeeded</p>
+        <div class="panel">
+          <div class="runs-state-head">
+            <p class="runs-meta">Run 1473 · Schedule · Nov 29, 6:00 AM · 2 min 51 s</p>
+            <span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span>
+          </div>
+          <ol class="runs-steps">
+            <li class="runs-step">
+              <span class="runs-step-num" aria-hidden="true">1</span>
+              <div class="runs-step-body">
+                <div class="runs-step-head"><h3>ParishSoft download</h3><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span><span class="runs-step-time">1 min 15 s</span></div>
+                <dl class="runs-metrics"><div><dt>Peak memory</dt><dd>209 MB</dd></div></dl>
+              </div>
+            </li>
+            <li class="runs-step">
+              <span class="runs-step-num" aria-hidden="true">2</span>
+              <div class="runs-step-body">
+                <div class="runs-step-head"><h3>Google Groups sync</h3><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span><span class="runs-step-time">1 min 36 s</span></div>
+                <dl class="runs-metrics"><div><dt>Changes</dt><dd>102 groups checked, no changes</dd></div><div><dt>Peak memory</dt><dd>151 MB</dd></div></dl>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <p class="proto-label">Failed (a producer failed, so the jobs that need its data are skipped)</p>
+        <div class="panel">
+          <div class="runs-state-head">
+            <p class="runs-meta">Run 1471 · Schedule · Nov 29, 4:00 AM · 22 s</p>
+            <span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span>
+          </div>
+          <div class="runs-state-notice">
+            <div class="notice notice-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg><div class="notice-body"><p class="notice-title">ParishSoft refused the API key</p><p>ParishSoft answered 401 Unauthorized at 4:00:22 AM. Replace the key in <a href="credentials.html">Credentials</a>; the next run is at 5:00 AM. <a href="logs.html?run=1471&amp;step=1">Logs for this step</a></p></div></div>
+          </div>
+          <ol class="runs-steps">
+            <li class="runs-step">
+              <span class="runs-step-num" aria-hidden="true">1</span>
+              <div class="runs-step-body">
+                <div class="runs-step-head"><h3>ParishSoft download</h3><span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span><span class="runs-step-time">22 s</span></div>
+              </div>
+            </li>
+            <li class="runs-step">
+              <span class="runs-step-num" aria-hidden="true">2</span>
+              <div class="runs-step-body">
+                <div class="runs-step-head"><h3>Google Groups sync</h3><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-skip"/></svg>Skipped</span></div>
+                <p class="runs-phase">Skipped because the ParishSoft download failed. It runs again at 5:00 AM.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <p class="proto-label">Timed out and stalled (with the limit and the elapsed time)</p>
+        <div class="proto-grid">
+          <div class="panel">
+            <ol class="runs-steps">
+              <li class="runs-step">
+                <span class="runs-step-num" aria-hidden="true">3</span>
+                <div class="runs-step-body">
+                  <div class="runs-step-head"><h3>Ministry rosters</h3><span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-timeout"/></svg>Timed out</span><span class="runs-step-time">30 min 0 s</span></div>
+                  <p class="runs-phase">Stopped after 30 min, this job's time limit, while uploading roster 61 of 76. The 60 rosters already uploaded stay. <a href="logs.html?run=1476&amp;step=3">Logs for this step</a></p>
+                </div>
+              </li>
+            </ol>
+          </div>
+          <div class="panel">
+            <ol class="runs-steps">
+              <li class="runs-step">
+                <span class="runs-step-num" aria-hidden="true">2</span>
+                <div class="runs-step-body">
+                  <div class="runs-step-head"><h3>Google Groups sync</h3><span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-pause"/></svg>Stalled</span><span class="runs-step-time">14 min 32 s</span></div>
+                  <p class="runs-phase">Stopped after 10 min with no progress (the stall limit), 14 min 32 s after it started. Last phase: Comparing 102 groups, 57 done. <a href="logs.html?run=1468&amp;step=2">Logs for this step</a></p>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+
+        <p class="proto-label">Interrupted by a restart</p>
+        <div class="panel">
+          <ol class="runs-steps">
+            <li class="runs-step">
+              <span class="runs-step-num" aria-hidden="true">2</span>
+              <div class="runs-step-body">
+                <div class="runs-step-head"><h3>Google Groups sync</h3><span class="badge badge-warning"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-interrupted"/></svg>Interrupted</span><span class="runs-step-time">31 s</span></div>
+                <p class="runs-phase">Sync restarted at 7:00:48 AM while this step was running. Some groups may be partly updated; the next run at 8:00 AM finishes them.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <p class="proto-label">Preview run, waiting in line</p>
+        <div class="panel">
+          <div class="runs-state-head">
+            <p class="runs-meta">Run 1484 · Preview by Pat Rivera · Requested 1:03:40 PM</p>
+            <span class="actions"><span class="badge badge-info"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg>Preview</span><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-clock"/></svg>Queued</span></span>
+          </div>
+          <div class="runs-state-notice">
+            <div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg><div class="notice-body"><p>Previews your unsaved Google Groups changes. Nothing in Google is changed. Second in line: starts after run 1482 and run 1483.</p></div></div>
+          </div>
+        </div>
+
+        <p class="proto-label">Nothing has run yet</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Run history, empty">
+          <table class="table runs-history">
+            <thead><tr><th scope="col">Started</th><th scope="col">Trigger</th><th scope="col">Jobs</th><th scope="col">Outcome</th><th scope="col" class="num">Duration</th><th scope="col">Changes</th><th scope="col" class="num">Peak memory</th><th scope="col"><span class="visually-hidden">Logs</span></th></tr></thead>
+            <tbody><tr><td class="empty" colspan="8"><strong>No runs yet</strong>Jobs run on their schedules. To start one now, select Run now beside a job above.</td></tr></tbody>
+          </table>
+        </div>
+        <p class="proto-note">The Jobs table shows "Never run" in Last result and the first scheduled time in Next run.</p>
+
+        <p class="proto-label">Run now: starting, then queued (the row keeps Run now unavailable, with its reason; the status line reports the latest action)</p>
+        <div>
+          <button class="btn btn-sm" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Run now</button>
+          <p class="status-line" role="status">Starting Constant Contact sync…</p>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Jobs, after Run now">
+          <table class="table runs-jobs">
+            <thead>
+              <tr><th scope="col">Job</th><th scope="col">Last result</th><th scope="col">Started</th><th scope="col" class="num">Duration</th><th scope="col">Next run</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="primary-cell">Constant Contact sync<span class="cell-sub">Every 30 minutes</span></td>
+                <td><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-clock"/></svg>Queued</span><span class="cell-sub" id="demo-queued-reason">Queued as run 1483.</span></td>
+                <td class="nowrap">Nov 29, 12:30 PM</td>
+                <td class="num">1 min 42 s</td>
+                <td class="nowrap">Nov 29, 1:30 PM</td>
+                <td class="actions-cell"><button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="demo-queued-reason">Run now<span class="visually-hidden">: Constant Contact sync</span></button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="status-line">Constant Contact sync is queued as run 1483. It starts when run 1482 finishes.</p>
+
+        <p class="proto-label">Cancel refused (the dialog stays open; the reason is on its reserved status line)</p>
+        <div class="dialog">
+          <div class="dialog-header"><h3>Cancel this run?</h3></div>
+          <div class="dialog-body"><p>Google Groups sync is stopped where it is; changes it already made in Google stay. ParishSoft download, which finished, keeps its result, and Ministry rosters does not start.</p><p class="status-line runs-dialog-status is-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Not cancelled: Sync didn't answer. Try again.</p></div>
+          <div class="dialog-footer">
+            <button class="btn" type="button">Keep running</button>
+            <button class="btn btn-danger" type="button">Cancel run</button>
+          </div>
+        </div>
+        <p class="proto-note">To try it live, open <a href="runs.html?cancel=refused">this page with the first cancel refused</a>.</p>
+      </section>
+    </div>
+  </main>
+</div>
+</div>
+</body>
+</html>

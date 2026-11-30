@@ -34,6 +34,8 @@ keeps its config.
 ## Generated UI
 
 The core renders all config UI from the schema; modules write no UI code.
+Its components and their states are in the
+[Sync UI spec](../ui/spec.md#pages-and-components).
 
 - Forms for scalar and nested fields.
 - **Collection tables** for lists of records, which dominate real configs
@@ -48,10 +50,9 @@ renderer instead.
 ## Saving, Preview and revisions
 
 - **Save applies immediately.** There is no separate Review or Apply step.
-  Save validates the schema and the next run uses the new config. This is a
-  recorded exception to the shared
-  [Review, Apply and Change status](../../stewardship/ui-conventions/spec.md#review-apply-and-change-status)
-  rule (Administrator decision, 2026-10-25).
+  Save validates the schema and the next run uses the new config, as
+  [UI-R-016](../../ui-conventions/spec.md#controls-and-saving) lets a
+  product decide (Administrator decision, 2026-10-25).
 - **Preview this change** runs the module's job as a dry run against the
   unsaved edits and shows the planned changes (for example "adds 14 members
   to the group"). How the edits reach the child, and how Preview queues, is

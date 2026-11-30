@@ -1,0 +1,97 @@
+/*
+ * Runs page (#2436): the live view of a run (its steps, progress and log
+ * tail) and the state panels. Tables, badges, panels and the progress bar
+ * come from parishkit.css; this file only lays out a run's steps.
+ */
+
+/* One line of run facts under a heading: number, trigger, start, elapsed. */
+.runs-meta { margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* The status line under the run header is reserved, so Cancel's result
+   moves nothing. */
+.runs-status { margin: 0 0 var(--s2); }
+
+/* The Cancel dialog's reserved status line, two lines tall so neither
+   message moves the buttons: why Keep running is waiting, or, in the
+   danger colour, why Sync refused the cancel. */
+.runs-dialog-status { min-height: 3em; align-items: flex-start; }
+.runs-dialog-status.is-error { color: var(--danger); }
+.runs-dialog-status.is-error .icon { margin-top: .15rem; }
+
+/* A run's steps: a numbered list inside one panel, divided by rules. */
+.runs-steps { list-style: none; margin: 0; padding: 0; }
+.runs-step {
+  display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: var(--s3);
+  padding: var(--s4);
+  border-top: 1px solid var(--border);
+}
+.runs-step:first-child { border-top: 0; }
+.runs-step-num {
+  display: grid; place-items: center;
+  width: 1.5rem; height: 1.5rem;
+  border: 1px solid var(--border-control); border-radius: 50%;
+  font-size: var(--text-xs); font-weight: 600; color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.runs-step-body { min-width: 0; }
+.runs-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-height: 1.5rem; }
+.runs-step-head h3 { font-size: var(--text-base); }
+.runs-step-time { margin-inline-start: auto; font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.runs-phase { margin: var(--s1) 0 0; font-size: var(--text-md); color: var(--text-muted); }
+
+/* Progress bar with its count beside it; the count wraps under on phones. */
+.runs-progress-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin-top: var(--s2); }
+.runs-progress-row .progress { flex: 1 1 12rem; }
+.runs-progress-text { font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Live figures for a step: memory, CPU, counts so far. */
+.runs-metrics { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: var(--s2) 0 0; font-size: var(--text-sm); }
+.runs-metrics div { display: flex; gap: var(--s1); }
+.runs-metrics dt { color: var(--text-muted); }
+.runs-metrics dd { margin: 0; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* State panels: a header row of facts and the overall state. */
+.runs-state-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--s2) var(--s3);
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--border);
+}
+.runs-state-head .runs-meta { margin: 0; }
+.runs-state-notice { padding: var(--s4) var(--s4) 0; }
+.runs-state-notice:last-child { padding-bottom: var(--s4); }
+
+/* Live log tail: a fixed-height monospace window that follows new lines
+   unless the reader has scrolled up. */
+.runs-tail-panel { margin-top: var(--s4); }
+.runs-tail {
+  height: 20rem; overflow-y: auto;
+  padding: var(--s2) 0;
+  background: var(--surface-subtle);
+  font-family: var(--font-mono); font-size: var(--text-sm);
+}
+.runs-line {
+  display: grid; grid-template-columns: 6.5rem 5.5rem minmax(0, 1fr); gap: var(--s3);
+  max-width: none; margin: 0;
+  padding: .1rem var(--s4);
+  line-height: 1.5;
+}
+.runs-line time { color: var(--text-muted); white-space: nowrap; }
+.runs-line > span:last-child { overflow-wrap: anywhere; }
+.runs-tail-status { margin: 0; }
+
+/* Log level: icon and word, coloured only for warnings and errors. */
+.runs-level { display: inline-flex; align-items: center; gap: var(--s1); color: var(--text-muted); white-space: nowrap; }
+.runs-level-warning { color: var(--warning); }
+.runs-level-error { color: var(--danger); }
+.runs-level-debug { color: var(--text-subtle); }
+
+.runs-rows { display: inline-flex; align-items: center; gap: var(--s2); }
+.runs-rows .select { width: auto; }
+
+/* Phones: a log line puts time and level on one row, the message under. */
+@media (width < 40rem) {
+  .runs-line { grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--s3); padding-block: .25rem; }
+  .runs-line > span:last-child { grid-column: 1 / -1; }
+  .runs-tail { height: 24rem; }
+}

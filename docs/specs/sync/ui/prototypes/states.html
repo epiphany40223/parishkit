@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Common states · ParishKit Sync prototype</title>
+<script src="static/theme.js"></script>
+<link rel="stylesheet" href="static/sync.css">
+<link rel="stylesheet" href="static/proto.css">
+<link rel="stylesheet" href="static/components/shell.css">
+<link rel="stylesheet" href="static/components/states.css">
+<script src="static/sync.js" defer></script>
+<script src="static/components/shell.js" defer></script>
+</head>
+<body>
+<div class="panel no-js-panel">
+  <h1>Sync needs JavaScript</h1>
+  <p>Turn it on in your browser settings, then reload this page.</p>
+</div>
+<div class="js-required">
+<div class="shell">
+  <header class="topbar">
+    <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="static/icons.svg#i-menu"/></svg>
+      <span class="visually-hidden">Menu</span>
+    </button>
+    <span class="brand-name">St. Example Parish</span>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="shell.html">
+      <img class="brand-logo" src="static/demo-logo.svg" alt="">
+      <span><span class="brand-name">St. Example Parish</span><span class="brand-product">ParishKit Sync</span></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <div class="nav-group">
+        <ul>
+          <li><a href="shell.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-dashboard"/></svg>Dashboard</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Modules</h2>
+        <ul>
+          <li><a href="table.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-groups"/></svg>Google Groups<span class="nav-count nav-count-warning" title="2 broken rules"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>2<span class="visually-hidden"> broken rules</span></span></a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-mail"/></svg>Constant Contact<span class="nav-count nav-count-danger" title="1 problem: sign-in expired"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>1<span class="visually-hidden"> problem: sign-in expired</span></span></a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sheet"/></svg>Ministry rosters</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-calendar"/></svg>Calendar reservations</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>ParishSoft download</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Activity</h2>
+        <ul>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-runs"/></svg>Runs</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-logs"/></svg>Logs</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-audit"/></svg>Audit</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Administration</h2>
+        <ul>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-key"/></svg>Credentials</a></li>
+          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
+        </ul>
+      </div>
+    </nav>
+    <form class="appearance" data-appearance method="post">
+      <input type="hidden" name="csrfmiddlewaretoken" value="prototype">
+      <fieldset>
+        <legend>Appearance</legend>
+        <div class="segmented">
+          <label title="Light"><input type="radio" name="appearance" value="light"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+          <label title="Dark"><input type="radio" name="appearance" value="dark"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+          <label title="Match this device"><input type="radio" name="appearance" value="device" checked><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+        </div>
+      </fieldset>
+      <p class="status-line" data-appearance-status role="status"></p>
+    </form>
+    <div class="account">
+      <span class="avatar" aria-hidden="true">PR</span>
+      <span><span class="account-name">Pat Rivera</span><span class="account-email">pat.rivera@stexample.org</span></span>
+      <form class="account-signout" method="post" action="#"><input type="hidden" name="csrfmiddlewaretoken" value="prototype-not-a-real-token"><button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-signout"/></svg>Sign out</button></form>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="page">
+      <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="index.html">Prototypes</a></li><li>Common states</li></ol></nav>
+      <div class="page-header">
+        <div>
+          <h1>Common states</h1>
+          <p class="data-line">Empty, loading, error, unavailable, success and whole-page states every Sync page reuses</p>
+        </div>
+      </div>
+
+      <!-- ============================== Empty ============================== -->
+      <section class="section" aria-labelledby="empty-h">
+        <h2 id="empty-h">Empty</h2>
+        <p class="proto-note">Headings stay. The message says why the list is empty and the next step, naming the visible label. Filtered-empty names the search and view and how to get back to everything.</p>
+
+        <p class="proto-label">Truly empty (table)</p>
+        <div class="toolbar">
+          <div class="search"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input input-sm" type="search" aria-label="Search rules" placeholder="Group or ministry name"></div>
+          <span class="spacer"></span>
+          <button class="btn btn-sm btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-plus"/></svg>Add rule</button>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Google Group rules, none yet">
+          <table class="table states-rules">
+            <thead><tr><th scope="col">Group</th><th scope="col">Sources</th><th scope="col" class="num">Members</th><th scope="col">Last change</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody><tr><td class="empty" colspan="6"><div class="empty-body">
+              <svg class="icon empty-icon" aria-hidden="true"><use href="static/icons.svg#i-groups"/></svg>
+              <strong>No Google Group rules yet</strong>
+              Each rule keeps one Google Group in step with ParishSoft ministries. Select Add rule to create one.
+            </div></td></tr></tbody>
+          </table>
+        </div>
+
+        <p class="proto-label">Filtered-empty (table)</p>
+        <div class="toolbar">
+          <div class="search"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input input-sm" type="search" aria-label="Search rules" value="funeral"></div>
+          <div class="segmented" role="radiogroup" aria-label="Show">
+            <label><input type="radio" name="show-f">All rules <span class="count">102</span></label>
+            <label><input type="radio" name="show-f" checked>Broken <span class="count">2</span></label>
+            <label><input type="radio" name="show-f">Off <span class="count">5</span></label>
+          </div>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Google Group rules, none match">
+          <table class="table states-rules">
+            <thead><tr><th scope="col">Group</th><th scope="col">Sources</th><th scope="col" class="num">Members</th><th scope="col">Last change</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody><tr><td class="empty" colspan="6"><div class="empty-body">
+              <svg class="icon empty-icon" aria-hidden="true"><use href="static/icons.svg#i-filter"/></svg>
+              <strong>No broken rules match “funeral”</strong>
+              102 rules in all. Select Show all rules to clear the search and show every rule.
+              <div><button class="btn btn-sm" type="button">Show all rules</button></div>
+            </div></td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="proto-grid">
+          <div>
+            <p class="proto-label">Truly empty (panel)</p>
+            <div class="panel">
+              <div class="panel-header"><h3>Recent runs</h3></div>
+              <div class="panel-empty">
+                <svg class="icon empty-icon" aria-hidden="true"><use href="static/icons.svg#i-runs"/></svg>
+                <strong>No runs yet</strong>
+                <p>Runs show here once one starts. Select Run now on a module to start one.</p>
+              </div>
+            </div>
+          </div>
+          <div>
+            <p class="proto-label">Filtered-empty (panel)</p>
+            <div class="panel">
+              <div class="panel-header"><h3>Log</h3><span class="small muted">Errors only · last 24 hours</span></div>
+              <div class="panel-empty">
+                <svg class="icon empty-icon" aria-hidden="true"><use href="static/icons.svg#i-filter"/></svg>
+                <strong>No errors in the last 24 hours</strong>
+                <p>4,812 entries at other levels. Select All levels to see them.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== Loading ============================ -->
+      <section class="section" aria-labelledby="loading-h">
+        <h2 id="loading-h">Loading</h2>
+        <p class="proto-note">Skeletons hold the shape of the content, standing still (no shimmer). Real headings, toolbars and panel titles render at once; only the data is a skeleton. The region is <code>aria-busy="true"</code> and one polite status says "Loading rules…".</p>
+        <p class="proto-label">Skeleton table rows</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Google Group rules" aria-busy="true">
+          <table class="table states-rules">
+            <thead><tr><th scope="col">Group</th><th scope="col">Sources</th><th scope="col" class="num">Members</th><th scope="col">Last change</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody>
+              <tr class="skeleton-row"><td><span class="skeleton skeleton-w80"></span></td><td><span class="skeleton skeleton-w60"></span></td><td><span class="skeleton skeleton-w40"></span></td><td><span class="skeleton skeleton-w60"></span></td><td><span class="skeleton skeleton-pill"></span></td><td></td></tr>
+              <tr class="skeleton-row"><td><span class="skeleton skeleton-w60"></span></td><td><span class="skeleton skeleton-w80"></span></td><td><span class="skeleton skeleton-w40"></span></td><td><span class="skeleton skeleton-w60"></span></td><td><span class="skeleton skeleton-pill"></span></td><td></td></tr>
+              <tr class="skeleton-row"><td><span class="skeleton skeleton-w80"></span></td><td><span class="skeleton skeleton-w40"></span></td><td><span class="skeleton skeleton-w40"></span></td><td><span class="skeleton skeleton-w60"></span></td><td><span class="skeleton skeleton-pill"></span></td><td></td></tr>
+              <tr class="skeleton-row"><td><span class="skeleton skeleton-w60"></span></td><td><span class="skeleton skeleton-w60"></span></td><td><span class="skeleton skeleton-w40"></span></td><td><span class="skeleton skeleton-w60"></span></td><td><span class="skeleton skeleton-pill"></span></td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="visually-hidden" role="status">Loading rules…</p>
+
+        <div class="proto-grid">
+          <div>
+            <p class="proto-label">Skeleton panel</p>
+            <div class="panel" aria-busy="true">
+              <div class="panel-header"><h3>Recent runs</h3></div>
+              <div class="panel-body">
+                <span class="skeleton skeleton-w80"></span>
+                <span class="skeleton skeleton-w60"></span>
+                <span class="skeleton skeleton-w80"></span>
+                <span class="skeleton skeleton-w40"></span>
+              </div>
+            </div>
+          </div>
+          <div>
+            <p class="proto-label">A control that is working</p>
+            <div class="inline-status">
+              <button class="btn" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Run now</button>
+              <p class="status-line" role="status">Starting the run…</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== Error ============================== -->
+      <section class="section" aria-labelledby="error-h">
+        <h2 id="error-h">Errors</h2>
+        <p class="proto-note">Pages update themselves, so a load error only shows for a page's first load or for an action someone took. The words say what happened, that nothing was lost, and what to do.</p>
+
+        <p class="proto-label">First load failed (table)</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Google Group rules, not loaded">
+          <table class="table states-rules">
+            <thead><tr><th scope="col">Group</th><th scope="col">Sources</th><th scope="col" class="num">Members</th><th scope="col">Last change</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody><tr><td class="empty" colspan="6"><div class="empty-body">
+              <svg class="icon empty-icon empty-icon-danger" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
+              <strong>Couldn't load the rules</strong>
+              The server didn't answer. Nothing was changed.
+              <div><button class="btn btn-sm" type="button" aria-describedby="retry-status">Try again</button></div>
+              <p class="status-line" id="retry-status" role="status"></p>
+            </div></td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="proto-grid">
+          <div>
+            <p class="proto-label">First load failed (panel), trying again</p>
+            <div class="panel">
+              <div class="panel-header"><h3>Recent runs</h3></div>
+              <div class="panel-empty">
+                <svg class="icon empty-icon empty-icon-danger" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
+                <strong>Couldn't load recent runs</strong>
+                <p>The server didn't answer. Nothing was changed.</p>
+                <button class="btn btn-sm" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Try again</button>
+                <p class="status-line" role="status">Loading…</p>
+              </div>
+            </div>
+          </div>
+          <div>
+            <p class="proto-label">An action failed</p>
+            <div class="inline-status">
+              <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-play"/></svg>Run now</button>
+              <p class="status-line status-error" role="status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Couldn't start the run. The server didn't answer; try again in a moment.</p>
+            </div>
+            <p class="proto-label">An action refused: the item is gone</p>
+            <div class="inline-status">
+              <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-copy"/></svg>Duplicate</button>
+              <p class="status-line status-error" role="status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>This rule no longer exists; someone deleted it.</p>
+            </div>
+            <p class="proto-label">Live updates failing (3 failed checks in a row)</p>
+            <div class="table-footer"><span>Showing 1–25 of 102 rules</span></div>
+            <p class="status-line status-warn" role="status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>Couldn't check for updates — retrying.</p>
+            <p class="proto-label">Live updates refused (access removed)</p>
+            <p class="status-line status-error" role="status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Couldn't check for updates. Reload the page or sign in again.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== Session ended ====================== -->
+      <section class="section" aria-labelledby="session-h">
+        <h2 id="session-h">Session ended</h2>
+        <p class="proto-note">A background check learns the sign-in expired (60 minutes idle or 12 hours in all; checks never renew it). Checks stop; the page is not navigated away and unsaved edits stay. The notice is added after the page's content and stays pinned to the bottom of the window, so nothing above it moves (UI-R-011) and it is always in view.</p>
+                <form class="section states-form" action="#" method="post" data-inplace>
+          <input type="hidden" name="csrfmiddlewaretoken" value="prototype-not-a-real-token">
+          <h3>Edit rule</h3>
+          <p class="help">ushers@stexample.org · <span class="badge badge-info">Edited</span></p>
+          <div class="field">
+            <label class="label" for="se-group">Google Group address</label>
+            <input class="input" id="se-group" type="text" inputmode="email" value="ushers-all@stexample.org" aria-describedby="se-group-error">
+            <p class="field-error" id="se-group-error"></p>
+          </div>
+          <div class="field">
+            <label class="label" for="se-notes">Notes <span class="optional">(optional)</span></label>
+            <textarea class="textarea" id="se-notes">Adds the 5:00 PM ushers from December.</textarea>
+            <p class="field-error"></p>
+          </div>
+          <div class="inline-status">
+            <button class="btn btn-primary" type="button" aria-describedby="se-save-status">Save</button>
+            <p class="status-line status-error" id="se-save-status" role="status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Not saved: your session ended. Sign in again in the new tab, then select Save.</p>
+          </div>
+        </form>
+        <div class="notice notice-warning session-notice" role="status">
+          <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-lock"/></svg>
+          <div class="notice-body"><p class="notice-title">Your session ended. Sign in again to continue.</p><p>This page stopped updating at 3:42 PM. Your unsaved changes are still here; save them after you sign in.</p></div>
+          <a class="notice-action" href="signin.html" target="_blank" rel="noopener">Sign in again (opens a new tab)<svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-external"/></svg></a>
+        </div>
+      </section>
+
+      <!-- ============================== Unavailable ======================== -->
+      <section class="section" aria-labelledby="unavail-h">
+        <h2 id="unavail-h">Unavailable, with reason</h2>
+        <p class="proto-note">Unavailable controls stay in place, greyed, with a short visible reason on a reserved line that is also their accessible description.</p>
+        <div class="proto-grid">
+          <div>
+            <p class="proto-label">Button</p>
+            <button class="btn btn-primary" type="button" aria-disabled="true" aria-describedby="ua-save-reason">Save</button>
+            <p class="status-line" id="ua-save-reason">Change a rule to save it.</p>
+            <p class="proto-label">Button during an update</p>
+            <button class="btn btn-primary" type="button" aria-disabled="true" aria-describedby="ua-maint-reason">Save</button>
+            <p class="status-line" id="ua-maint-reason"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-lock"/></svg>Changes are paused while Sync installs update 1.4.0.</p>
+          </div>
+          <div>
+            <p class="proto-label">Field</p>
+            <div class="field">
+              <label class="label" for="ua-org">ParishSoft organization</label>
+              <input class="input" id="ua-org" type="text" value="St. Example Parish (1234)" readonly aria-disabled="true" aria-describedby="ua-org-reason">
+              <p class="help" id="ua-org-reason">Set in Settings; every module shares it.</p>
+            </div>
+          </div>
+          <div>
+            <p class="proto-label">Navigation item</p>
+            <div class="shell-demo-sidebar">
+              <nav class="nav" aria-label="Example navigation">
+                <ul>
+                  <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-groups"/></svg>Google Groups</a></li>
+                  <li><a role="link" tabindex="0" aria-disabled="true" aria-describedby="ua-nav-reason" title="Add a Constant Contact sign-in in Credentials to set this up."><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-mail"/></svg><span><span class="nav-label">Constant Contact</span><span class="nav-reason" id="ua-nav-reason">Add its sign-in in Credentials first</span></span></a></li>
+                  <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-sheet"/></svg>Ministry rosters</a></li>
+                </ul>
+              </nav>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== Success ============================ -->
+      <section class="section" aria-labelledby="success-h">
+        <h2 id="success-h">Success</h2>
+        <p class="proto-note">A routine result is one line beside the control; a result that changes what the page means (a fixed problem) is a notice where the problem's notice was.</p>
+        <p class="proto-label">Status line beside the control</p>
+        <div class="inline-status">
+          <button class="btn btn-primary" type="button">Save</button>
+          <p class="status-line status-ok" role="status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Saved at 3:42 PM.</p>
+        </div>
+        <p class="proto-label">Success notice</p>
+        <div class="notice notice-success">
+          <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>
+          <div class="notice-body"><p class="notice-title">Constant Contact is reconnected</p><p>The next run is at 5:00 PM, or select Run now on the Dashboard.</p></div>
+        </div>
+      </section>
+
+      <!-- ============================== Whole page ========================= -->
+      <section class="section" aria-labelledby="pages-h">
+        <h2 id="pages-h">Whole-page states</h2>
+        <p class="proto-note">These replace the content column; the sidebar stays for a signed-in administrator. Each shows only fixed text, never anything from the address.</p>
+
+        <div class="proto-grid">
+          <div>
+            <p class="proto-label">Page not found</p>
+            <div class="states-frame">
+              <div class="state-page">
+                <h3 class="state-title">Page not found</h3>
+                <p>There's no page at this address. Check the link, or start from the Dashboard.</p>
+                <div class="actions"><a class="btn btn-primary" href="shell.html">Go to the Dashboard</a></div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <p class="proto-label">Item not found (the page names what is missing)</p>
+            <div class="states-frame">
+              <div class="state-page">
+                <h3 class="state-title">Rule not found</h3>
+                <p>This Google Group rule was deleted, or the link is wrong. Audit shows who deleted what, and when.</p>
+                <div class="actions"><a class="btn btn-primary" href="#">Go to Google Groups</a><a class="btn" href="#">Open Audit</a></div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <p class="proto-label">Access unavailable (address removed from the list)</p>
+            <div class="states-frame">
+              <div class="state-page">
+                <h3 class="state-title">You don't have access to Sync</h3>
+                <p>Your address isn't on the administrator list any more. If you need access, ask a Sync administrator to add it again.</p>
+                <form class="actions" method="post" action="#"><input type="hidden" name="csrfmiddlewaretoken" value="prototype-not-a-real-token"><button class="btn" type="submit"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-signout"/></svg>Sign out</button></form>
+              </div>
+            </div>
+          </div>
+          <div>
+            <p class="proto-label">Access unavailable (setup link already used)</p>
+            <div class="states-frame">
+              <div class="state-page">
+                <h3 class="state-title">This setup link no longer works</h3>
+                <p>Setup is finished, so its one-time link was turned off. Sign in instead. If nobody can sign in, your IT administrator can make a new setup link on the server.</p>
+                <div class="actions"><a class="btn btn-primary" href="signin.html">Go to sign-in</a></div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <p class="proto-label">This page is out of date (full page, answering a refused form)</p>
+            <div class="states-frame">
+              <div class="state-page">
+                <h3 class="state-title">This page is out of date</h3>
+                <p>Nothing was done: this page sent something the server did not expect, which usually means the page changed after you opened it. Open the page again, then try again.</p>
+                <div class="actions"><a class="btn btn-primary" href="#">Return to the previous page</a></div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <p class="proto-label">JavaScript required (every page, script off)</p>
+            <div class="states-frame states-frame-subtle">
+              <div class="panel states-nojs">
+                <h3>Sync needs JavaScript</h3>
+                <p>Turn it on in your browser settings, then reload this page.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="proto-label">This page is out of date (in place: Save refused because someone else saved first)</p>
+        <form class="states-form" action="#" method="post" data-inplace>
+          <input type="hidden" name="csrfmiddlewaretoken" value="prototype-not-a-real-token">
+          <div class="notice notice-danger error-summary" role="alert">
+            <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
+            <div class="notice-body"><p class="notice-title">This page is out of date</p><p>Nothing was saved: Morgan Lee saved a change to this rule at 3:40 PM, after you opened it. Your edits are still below. Reload the page, then make your change again.</p></div>
+            <a class="notice-action" href="#" target="_blank" rel="noopener">See their version (opens a new tab)<svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-external"/></svg></a>
+          </div>
+          <div class="field">
+            <label class="label" for="ood-group">Google Group address</label>
+            <input class="input" id="ood-group" type="text" inputmode="email" value="ushers-all@stexample.org">
+            <p class="field-error"></p>
+          </div>
+          <div class="inline-status">
+            <button class="btn btn-primary" type="button" aria-disabled="true" aria-describedby="ood-save-reason">Save</button>
+            <p class="status-line" id="ood-save-reason" role="status">Reload the page to save again.</p>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+</div>
+</div>
+</body>
+</html>

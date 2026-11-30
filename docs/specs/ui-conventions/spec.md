@@ -1,0 +1,436 @@
+# ParishKit UI conventions
+
+The general UI rules and the shared visual foundation of ParishKit's web
+products: the rules every page, form, table and control follows, whichever
+product it belongs to
+([#2442](https://github.com/epiphany40223/parishkit/issues/2442)).
+
+## Scope and precedence
+
+- **Governs:** [ParishKit Sync](../sync/spec.md) and every new ParishKit
+  web product.
+- **Does not govern Stewardship yet.** Stewardship keeps its own
+  [UX conventions](../stewardship/ui-conventions/spec.md) until its revamp
+  ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) brings
+  it into this family. Rules here that came from Stewardship are restated
+  and owned here, not linked, so a Stewardship-only change never moves
+  them.
+- **Outranks product UI specs on general rules.** A product's UI spec, such
+  as the [Sync UI spec](../sync/ui/spec.md), holds only that product's own
+  UI: its accent and identity, its shell, its pages and components, and its
+  recorded [exceptions](#changing-this-spec). When a product spec disagrees
+  with a general rule here, this spec wins and the product spec is
+  corrected, unless the product spec records an exception.
+- **Rule IDs.** Each rule has a stable ID such as `UI-R-001`. IDs are never
+  reused or renumbered; a dropped rule keeps its ID with the word
+  "Retired". Code comments, tests and reviews cite rules by ID.
+
+## Product facts that shape the UI
+
+- **Small parish offices.** The people who use ParishKit's admin products
+  are parish staff and volunteers, not developers. Wording is plain, and
+  each page says what it does and what happens next.
+- **Occasional, task-driven visits.** People come to change one thing or
+  check one result, so the page they land on shows problems first and puts
+  the main task within one click.
+- **Desktop first, phone usable.** Admin work is done at a desk; every page
+  still works at 320 px, without sideways page scrolling.
+- **Public repository, real people's data.** Prototypes, screenshots and
+  tests use synthetic names and addresses only.
+
+Each product records its own users and main job in its UI spec (Sync:
+[users and main job](../sync/ui/spec.md#users-and-main-job)).
+
+## Interaction rules
+
+The Administrator adopted these on 2026-11-29
+([#2442](https://github.com/epiphany40223/parishkit/issues/2442)) from the
+Stewardship conventions, reworded so they hold for any product. A rule
+that changed in the move says so. The rules not carried over are listed in
+[not carried over](#not-carried-over).
+
+### Pages and navigation
+
+- **UI-R-001 JavaScript is required.** Admin pages need JavaScript. Without
+  it, the page shows only a panel saying JavaScript is needed; there are no
+  no-script versions of controls. The server still checks every request as
+  if no script had run.
+- **UI-R-002 Navigation.**
+  - Every page is reachable from the menu or from a parent page.
+  - Every page except home, sign-in and setup has a way back.
+  - A page's heading matches its menu label.
+  - After an action, the person lands where they started.
+  - A message that names a page links to it.
+  - The menu has the same groups and entries on every page.
+  - A page lives under one menu entry only.
+  - There are no links at the top of a page that repeat the menu.
+- **UI-R-003 Friendly failures.** A person never sees raw JSON, a stack
+  trace or a server's default error page. A failed page load shows a page
+  in the product's frame saying what happened and what to do next. A
+  not-found page repeats nothing from the address. Only script requests get
+  JSON answers.
+- **UI-R-004 Out-of-date forms.** A save based on data that has changed
+  since the page loaded is refused, not merged. The page says so in plain
+  words ("This page is out of date"), keeps the person's edits, and offers a
+  way to see the current version.
+- **UI-R-005 Page help.**
+  - The page's data comes first.
+  - Longer explanation sits in a closed "About this page" panel.
+  - A field has at most one short help line, about 25 words.
+  - More help sits behind an "i" toggletip that opens on click or keyboard.
+  - Nothing is ever shown only on hover.
+  - Help is written for the product's main user, named in its UI spec.
+  - Internal identifiers (run numbers, key IDs, error codes) may appear
+    where the person who fixes problems needs them. Changed 2026-11-29: the
+    Stewardship rule bans technical-details panes.
+
+### Controls and saving
+
+- **UI-R-010 Controls act in place.** A control never reloads the page or
+  jumps to its top. Its result appears on a reserved status line beside
+  it, which a polite live region announces, and focus stays on or returns
+  to the control. A control sends one request at a time, and a saving
+  request is never re-sent automatically.
+- **UI-R-011 No layout shift.** Nothing appears, disappears or changes
+  size under the pointer. Space for a message, reason or spinner is
+  reserved in advance, or new content appears after the control rather
+  than above it.
+- **UI-R-012 Pages update themselves.** A page showing work in progress
+  updates in place with no Refresh button.
+  - Reads pause while the tab is hidden, never move focus or scroll, and
+    leave fields being edited alone.
+  - A reload shows the same view.
+  - Reads are passive ([UI-S-003](#security-relevant-ui)).
+- **UI-R-013 Unavailable until ready, with a reason.**
+  - An action whose prerequisites are not met is unavailable, and the
+    reason shows next to it in words.
+  - It stays focusable (`aria-disabled`) with the reason as its
+    description, so keyboard and screen-reader users can find out why.
+  - There is one unavailable look across the product.
+  - Availability is checked again when the page is shown from the
+    browser's back/forward cache.
+- **UI-R-014 Conditional fields.**
+  - A field shows only when it applies, and is required only while shown.
+  - A hidden field's value is not sent.
+  - Where hiding would move the controls around it, the field stays in
+    place, unavailable, with a reason.
+- **UI-R-015 Field errors.**
+  - A refused form marks each field at the field: `aria-invalid`, plus a
+    message on the field's reserved error line, linked as its description.
+  - A summary at the top of the form names each error and links to its
+    field.
+  - Browser and server share one validation rule, and the server always
+    validates.
+  - A field's mark clears when it is edited.
+- **UI-R-016 Explicit save.**
+  - Form edits are saved only when the person selects Save; nothing is
+    autosaved.
+  - A single control that is itself the choice, such as an on/off switch
+    or the appearance choice, may save on change, saying so on its status
+    line.
+  - Whether a save takes effect at once or needs a later step is the
+    product's decision, recorded in its spec. Changed 2026-11-29: the
+    Stewardship Review dialog is not a general rule.
+- **UI-R-017 Secret fields.**
+  - A secret is typed into a masked field with a Show/Hide toggle button.
+  - A saved secret is never sent back to the browser, unless the product
+    spec allows a deliberate, audited reveal
+    ([UI-S-004](#security-relevant-ui)); the field says one is saved and
+    that typing replaces it.
+  - The field masks again when the form is submitted and when the person
+    leaves the page.
+  - A secret field keeps `type="password"` with `autocomplete="off"` and
+    opts out of password managers (`data-1p-ignore`,
+    `data-lpignore="true"`, `data-bwignore`, `data-form-type="other"`),
+    because browsers ignore `autocomplete="off"` on password fields and
+    would offer to save an API key as the site's password.
+  - See also [UI-S-004](#security-relevant-ui).
+- **UI-R-018 Dates and times.**
+  - Times are shown and entered in the browser's time zone, stored in UTC,
+    and never labelled "UTC".
+  - They are entered with the browser's native date and time inputs and
+    read by one server-side parser.
+  - Dates appear in the browser's locale format: compact in table cells,
+    ISO 8601 in CSV files.
+  - Email and other messages sent from the server name the time zone they
+    use.
+  - Changed 2026-11-29: Stewardship uses typed time text boxes and seven
+    parish-chosen date formats.
+
+### Buttons and status
+
+- **UI-R-020 Button emphasis.** A group of controls has at most one primary
+  button. A destructive action uses the danger style. A control that shows a
+  selected state (a segmented choice, a tab) is not a button.
+- **UI-R-021 Button labels.** A label says what the button does, usually as
+  a verb and an object ("Add rule"). It never breaks inside a word and
+  never ends in "…".
+- **UI-R-022 Status is a word, a shape and a colour.** Every state shows
+  all three, never colour alone. A product uses one fixed vocabulary of
+  state words, each with one icon. ("Shape" means a distinct icon, not only
+  a coloured dot.)
+  - States that can appear side by side, such as a run's step states, each
+    have their own icon.
+  - Words that mean the same outcome in different places may share one,
+    such as Succeeded and Valid sharing the success icon.
+  - Work in progress uses the one spinner
+    ([UI-R-023](#buttons-and-status)).
+- **UI-R-023 One working indicator.**
+  - Work in progress shows the family spinner, always with words beside it
+    ("Saving…"), in space reserved for it.
+  - The working control is `aria-busy`.
+  - Loading content shows still skeleton rows under real headings.
+
+### Tables
+
+- **UI-R-030 Table fit.**
+  - A table fits a 1366 px laptop window. Where it cannot, it scrolls
+    sideways inside its own focusable region, never the page.
+  - Rows are short.
+  - Numbers and dates never wrap, and numbers align at the end.
+  - A value cut short shows in full on focus and hover.
+- **UI-R-031 Empty tables say why.**
+  - An empty table keeps its headings.
+  - One row says why it is empty and what to do next.
+  - An empty result from a search or filter says so, names the filter and
+    offers to clear it, so it reads differently from a table with nothing
+    in it.
+- **UI-R-032 Row actions.**
+  - A row's actions are same-sized icon buttons in its last column, each
+    named for the row and with a tooltip.
+  - A destructive action asks first in a native `<dialog>` that names what
+    will happen, never with `window.confirm()`.
+  - Actions a person's role can never use are hidden. Actions unavailable
+    for now follow [UI-R-013](#controls-and-saving).
+
+### Wizards
+
+- **UI-R-040 Wizards.**
+  - **Place:** a step bar and the step's heading say where the person is,
+    which steps are done and what comes next. A step that cannot open yet
+    is unavailable, with its reason.
+  - **Buttons:** one primary button per step, at the right, with Back at
+    the left. Changed 2026-11-29: Stewardship centres the primary action.
+  - **Primary label:** it reads "Continue to …" while the step is
+    unchanged, and "Save and continue" once it has changes.
+  - **Back:** it never saves. With unsaved changes, it asks before
+    discarding them.
+  - **Progress:** step completion is stored, so leaving and returning
+    resumes. Leaving the wizard is an explicit action.
+
+## Accessibility
+
+- **UI-A-001 WCAG 2.2 AA.** Every page meets WCAG 2.2 level AA in both
+  colour schemes: 4.5:1 for text, 3:1 for control borders, focus rings and
+  meaningful graphics.
+- **UI-A-002 Checked pages.** Every page and every state of it passes
+  axe-core's WCAG 2.2 AA rules with no violations, at 1440 px and 320 px,
+  in light and dark.
+- **UI-A-003 Visible labels.** Every control has a visible label; an icon
+  button carries an accessible name, and the name of a control repeated in
+  every row says which row it acts on ("Edit lectors@…").
+- **UI-A-004 Targets.** Every target is at least 24 px square at every
+  width, 320 px included.
+- **UI-A-005 Focus.** Keyboard focus is always visible, as the family
+  layer's focus ring, and never trapped except inside an open dialog.
+- **UI-A-006 Never colour alone.** See
+  [UI-R-022](#buttons-and-status).
+- **UI-A-007 Reduced motion.** Under the reduced-motion preference nothing
+  slides, spins or fades; the working state still shows in words.
+
+## Visual foundation (the family layer)
+
+**Direction.** The family look is the category standard for admin tools,
+played straight: quiet neutrals, one accent per product, the device's own
+type, full-bordered panels and notices, and no parish-themed or novelty
+styling. The quality bar is GitHub's settings pages, Linear, the Stripe
+Dashboard and the Google Workspace Admin console. The Administrator chose
+this on 2026-11-29, over three themed directions in an Impeccable design
+round
+([#2436](https://github.com/epiphany40223/parishkit/issues/2436)).
+
+ParishKit products share one **family layer**, a stylesheet that holds
+everything except a product's accent and shell. Its values live only in
+the file; this spec names the tokens and their roles, so the two cannot
+disagree on a number.
+
+- **Source of values:** `parishkit.css`, kept for now with Sync's assets
+  at [`docs/specs/sync/ui/prototypes/static/parishkit.css`](../sync/ui/prototypes/static/parishkit.css)
+  and moved into shared code under `src/parishkit/` by
+  [#2420](https://github.com/epiphany40223/parishkit/issues/2420).
+- **The family layer is product-neutral.** It declares no hue of its own;
+  every accent comes from the [product layer](#the-product-layer-contract).
+- **Strict CSP.** No inline script, inline style, `style` attribute or
+  event-handler attribute (see [security-relevant UI](#security-relevant-ui)).
+
+### Tokens
+
+| Group | Tokens | Role |
+|---|---|---|
+| Surfaces | `--surface`, `--surface-subtle`, `--surface-sunken`, `--surface-hover` | Work area; sidebar and table headings; unavailable controls and skeletons; row hover |
+| Lines | `--border`, `--border-control` | Dividers; borders of inputs and secondary buttons (3:1) |
+| Text | `--text`, `--text-muted`, `--text-subtle` | Body; secondary text and help; placeholders and unavailable labels |
+| Status | `--success`, `--warning`, `--danger`, each with `-soft` and `-border`; `--danger-hover`, `--danger-on` | Status words, icons, notices and badges; destructive buttons. Information uses the product accent (see [the contract](#the-product-layer-contract)) |
+| Type | `--font`, `--font-mono`, `--text-xs` … `--text-2xl` | The device's interface font; a fixed seven-step size scale |
+| Space | `--s1` … `--s12` | A 4 px grid |
+| Shape | `--radius-sm`, `--radius`, `--radius-lg`, `--shadow-pop`, `--scrim` | Corners of small parts, controls, panels; the one shadow, for floating layers, and the scrim that dims the page behind a dialog or drawer |
+| Size | `--control-h`, `--control-h-sm`, `--content-max` | Control heights; the widest a content column grows |
+| Motion | `--ease` | The one easing curve for state changes |
+
+- Every colour token has a light and a dark value, declared once with
+  `light-dark()`, so the schemes cannot drift.
+- Colours, type sizes, spacing, corner radii and control heights come
+  from tokens only. Layout widths and small one-off offsets (a column's
+  minimum width, a hairline nudge) may be literal values in `rem`.
+- The type is the device's interface font, with no web fonts. Sizes are
+  fixed, not fluid. Numbers in tables use tabular figures.
+- Shadows appear only on floating layers (menus, dialogs). Notices and
+  panels have full borders, never a coloured side bar.
+
+### Appearance
+
+- **UI-V-001 Light, Dark or Match this device.** Every product offers the
+  three, with Match this device as the default.
+- **UI-V-002 The choice follows the account.** It is each person's saved
+  preference, not a browser setting, so it follows them to every computer.
+  The server renders `<html data-theme="light|dark">` from it, with no
+  attribute for Match this device, so the first paint is right and no
+  script runs before it.
+- **UI-V-003 Applies at once, saves in place.** Choosing applies
+  immediately; a failed save puts the previous choice back and says why on
+  the control's reserved status line.
+
+Where the switch sits is the product's choice (Sync: the foot of its
+sidebar).
+
+### Icons
+
+One authored SVG sprite per product family, drawn on a 24 px grid in
+strokes and `currentColor`. An icon sits beside a word or carries an
+accessible name. Unicode glyphs and emoji are never icons.
+
+## The product layer contract
+
+A product stylesheet imports the family layer and adds its own layer.
+
+**A product sets:**
+
+- **Its accent**, as the token set `--accent`, `--accent-hover`,
+  `--accent-text`, `--accent-soft`, `--accent-on`, `--focus` and
+  `--selection`, each with light and dark values. Each must meet the
+  contrast in [UI-A-001](#accessibility) against the family surfaces. They
+  are separate tokens rather than one value with derived shades, because a
+  shade worked out by formula does not reliably pass contrast in both
+  schemes.
+- **Its name and mark**, and how a customer's own logo is shown.
+- **Its shell and layout:** navigation, page frame, and where global
+  controls such as the appearance switch sit.
+- **Its own components**, built from family tokens.
+
+**A product does not set:** the success, warning and danger colours,
+neutrals, the type scale, the spacing grid, corner radii, or the focus
+ring's shape (its colour is the product's `--focus`). A product needing
+one of those changes this spec.
+
+The accent marks only primary actions, the current place in navigation,
+selection and links. It is never decoration. It also serves as the
+**information** status colour (info notices, and the Running and Preview
+badges) and as the fill of progress bars, so neutral activity reads in the
+product's colour while success, warning and danger stay the family's.
+
+## Family components
+
+The family layer provides each of these. Each product uses them as they
+are, and its UI spec links the prototypes that show them in every state.
+
+The reference rendering of each is in the
+[Sync prototypes](../sync/ui/prototypes/index.html). Its first state is on
+[the visual system page](../sync/ui/prototypes/foundations.html), and the
+rest on [common states](../sync/ui/prototypes/states.html).
+
+| Component | Classes | Required states and behaviour |
+|---|---|---|
+| Buttons | `.btn`, `-primary`, `-danger`, `-quiet`, `-sm`, `-icon` | Default, hover, focus, unavailable with a reason ([UI-R-013](#controls-and-saving)), working (`aria-busy`, spinner and words, keeps its look) |
+| Fields | `.field`, `.label`, `.help`, `.field-error`, `.input`, `.select`, `.textarea`, `.check`, `.search` | A visible label, at most one help line, a reserved error line ([UI-R-015](#controls-and-saving)), unavailable with a reason, read-only |
+| Segmented choice | `.segmented` | Native radios; one selected; for two to four short options |
+| Tabs | `.tabs` | ARIA tabs with arrow keys; the current tab in the URL; an unavailable tab greyed out, with its reason |
+| Notices | `.notice-info`, `-success`, `-warning`, `-danger` | An icon, a title, a body and at most one action; a full border; the action wraps below the text on narrow screens |
+| Badges | `.badge-*` | A status word with an icon ([UI-R-022](#buttons-and-status)) |
+| Panels and facts | `.panel`, `.facts` | A header, a body and an optional footer; facts as a definition list |
+| Tables | `.table-wrap`, `.table`, `.sort`, `.table-footer` | Sortable headings with `aria-sort`, a pager, and the empty, filtered-empty and loading states ([UI-R-030](#tables) to [UI-R-032](#tables)) |
+| Dialogs | `.dialog` | A native `<dialog>`, titled with a question; stays open while its request is out, with its own reserved status line for a refusal; focus returns to the opener |
+| Status line | `.status-line` | Reserved space under a control for its result or reason ([UI-R-010](#controls-and-saving)) |
+| Working | `.spinner`, `.skeleton`, `.progress` | One spinner with words; still skeleton rows; a progress bar whose value is set by script, never by a `style` attribute |
+| Error summary | `.error-summary` | Focused when shown; links each error to its field |
+| JavaScript panel | `.js-required`, `.no-js-panel` | [UI-R-001](#pages-and-navigation) |
+
+Two richer components are built for Sync first. They are family patterns,
+and their rules apply to any product that needs one:
+
+- **The collection table**: search, a Show filter, selection with an
+  always-drawn bulk bar, row actions and a pager
+  ([prototype](../sync/ui/prototypes/table.html)).
+- **The entity picker**: a searchable multi-select that expands under its
+  field, with removable chips, and with missing references kept and marked
+  ([prototype](../sync/ui/prototypes/picker.html)).
+
+## Not carried over
+
+The Administrator kept only the rules above for now (2026-11-29). The other
+general rules in the
+[Stewardship conventions](../stewardship/ui-conventions/spec.md#convention-index)
+stay with Stewardship. Each one is added here, reworded and given an ID,
+when a product first needs it, or replaced by a new design decision. That
+covers organization names, number formatting, translation-ready strings,
+disclosures, binary-choice links, Basic and Advanced modes, choices that
+fill a form, unavailable menu pages, access-refused pages, capitalization,
+overview pages, stat tiles, schedules and schedule previews, column and row
+order, Family and Member names, "no longer in ParishSoft" badges, names of
+people who acted, downloads, charts and the site footer.
+
+Decided for when they are added:
+
+- **Downloads** offer the formats each page's readers need, at least CSV,
+  rather than CSV, XLSX and PDF everywhere.
+- **Clear filters** keeps its behaviour, resetting to the defaults and
+  being unavailable while every filter is at its default, without
+  Stewardship's three-step placement script.
+
+Dropped as general rules: the Review dialog (see
+[UI-R-016](#controls-and-saving)) and the ban on technical-details panes
+(see [UI-R-005](#pages-and-navigation)).
+
+## Security-relevant UI
+
+- **UI-S-001 Strict CSP.** Pages carry no inline script, inline style,
+  `style` attribute or event-handler attribute, and the portal sends a
+  Content-Security-Policy with no `'unsafe-inline'` or `'unsafe-eval'`.
+  Script and style load only from the product's own static files; values
+  a script must size (such as a progress bar) are set from data
+  attributes by the script.
+- **UI-S-002 No third-party script.** Pages load no script, font or style
+  from another site, and the products use no front-end build step.
+- **UI-S-003 Passive reads never renew a session.** A background read
+  (polling a self-updating region) is a GET or HEAD carrying
+  `X-ParishKit-Read: passive`; the server answers it without renewing the
+  session. A POST is never passive. When a session has ended, the server
+  answers a passive read with HTTP 401 and `{"error": "signed_out"}`,
+  never a redirect, and the page stops reading and says so in place
+  without losing unsaved edits. The header is defined by each product's
+  core (Sync:
+  [#2212](https://github.com/epiphany40223/parishkit/issues/2212)).
+- **UI-S-004 Secrets are never shown back.** A stored secret is shown as a
+  fact (when it was set, by whom, a short fingerprint), never as its value,
+  unless a product spec allows a deliberate, audited reveal.
+
+## Changing this spec
+
+- **Approval.** A rule is added, changed or retired only with the
+  Administrator's approval, recorded on the rule with its date and issue.
+- **Tests move with rules.** A changed rule updates the tests that enforce
+  it in the same pull request. A test that enforces a rule cites the rule
+  ID in its docstring.
+- **Product exceptions.** A product that departs from a rule records the
+  exception in its own UI spec, with the reason, the decision, and a link
+  to the rule here. This spec does not list them.
+- **New general rules go here,** never in a product or feature spec.

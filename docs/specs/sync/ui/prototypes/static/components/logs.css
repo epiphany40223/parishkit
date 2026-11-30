@@ -1,0 +1,91 @@
+/*
+ * Logs and Audit viewer (#2436): the filter panel, the results table with
+ * rows that expand in place to show their fields, and the export row.
+ * Everything else comes from parishkit.css.
+ */
+
+/* Retention: one quiet line saying where older records went. */
+.logs-retention { display: flex; align-items: flex-start; gap: var(--s2); margin: 0 0 var(--s4); font-size: var(--text-sm); color: var(--text-muted); }
+.logs-retention .icon { margin-top: .15rem; }
+
+/* Filters: a grid of compact fields that reflows down to one column. */
+.logs-filters .panel-header h2 { display: flex; align-items: center; gap: var(--s2); }
+.logs-filter-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0 var(--s4); align-items: start;
+}
+.logs-filter-grid .field { margin-bottom: var(--s2); max-width: none; }
+/* A field shown only for a custom range really goes away when hidden. */
+.logs-filter-grid > [hidden] { display: none; }
+/* Date and time inputs may shrink to their column instead of overflowing. */
+.logs-filter-grid .input { min-width: 0; }
+.logs-search-field { margin-bottom: 0; max-width: 48rem; }
+/* Apply and Clear, with their reserved status line beside them. */
+.logs-filter-actions { justify-content: flex-start; }
+.logs-filter-actions .status-line { margin: 0; }
+
+.logs-summary { margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
+
+/* Results: times keep their seconds on one line; the toggle column is narrow. */
+.logs-table .logs-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.logs-table .logs-toggle-col { width: 1%; padding-inline: var(--s2) 0; padding-block: .3rem; }
+.logs-table td:last-child { min-width: 16rem; }
+
+/* Level: icon and word, coloured only for warnings and errors. */
+.logs-level { display: inline-flex; align-items: center; gap: var(--s1); white-space: nowrap; color: var(--text-muted); }
+.logs-level-warning { color: var(--warning); }
+.logs-level-error { color: var(--danger); }
+
+/* An expanded row: its JSON fields as a readable key/value list. */
+.logs-table tr.logs-detail td { padding: var(--s1) var(--s4) var(--s4) var(--s12); background: var(--surface-subtle); }
+.logs-table tbody tr.logs-detail:hover td { background: var(--surface-subtle); }
+.logs-table tr:has(+ tr.logs-detail:not([hidden])) td { border-bottom-color: transparent; background: var(--surface-subtle); }
+.logs-fields {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s1) var(--s5); margin: 0;
+  font-size: var(--text-sm);
+}
+.logs-fields div { display: contents; }
+.logs-fields dt { font-family: var(--font-mono); color: var(--text-muted); }
+.logs-fields dd { margin: 0; overflow-wrap: anywhere; }
+
+.logs-rows { display: inline-flex; align-items: center; gap: var(--s2); }
+.logs-rows .select { width: auto; }
+
+/* Export: small secondary buttons below the table, result on its own line. */
+.logs-export { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s4); }
+.logs-export-label { margin-inline-end: var(--s1); font-size: var(--text-sm); color: var(--text-muted); }
+.logs-ok { color: var(--success); }
+.logs-status-error { color: var(--danger); }
+
+/* The Audit variant shown on this prototype page. */
+.logs-variant .page-header { margin-bottom: var(--s3); }
+.logs-variant-title { font-size: var(--text-xl); }
+.logs-results { margin-top: var(--s4); }
+
+/* Skeleton widths for loading rows. */
+.logs-sk-time { width: 8rem; }
+.logs-sk-short { width: 4.5rem; }
+
+@media (width < 40rem) {
+  .logs-table tr.logs-detail td { padding-inline-start: var(--s4); }
+  /* The field list stays in view, at the visible width, while the wide
+     table scrolls sideways under it. */
+  .logs-fields {
+    grid-template-columns: minmax(0, 1fr); gap: 0;
+    position: sticky; inset-inline-start: var(--s4);
+    max-width: calc(100vw - 4rem);
+  }
+  .logs-fields dd { margin-bottom: var(--s2); }
+}
+
+/* The list of links inside a refused form's error summary. */
+.logs-summary-list { margin: 0; padding-inline-start: var(--s5); }
+/* A cleared summary or entry keeps its box, hidden, so nothing below it
+   moves (UI-R-011). */
+.logs-filters .error-summary.is-cleared, .logs-filters .error-summary li.is-cleared { visibility: hidden; }
+
+/* Step's help line changes as Run is typed ("Enter a run…" wraps to two
+   lines in a narrow column; "Steps of run N." is one). Reserve two lines
+   so the fields below never move (UI-R-011). */
+.logs-filters [data-step-help] { min-height: calc(2 * 1.5em); }

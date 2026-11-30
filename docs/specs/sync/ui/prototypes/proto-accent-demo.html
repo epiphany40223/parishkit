@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accent swap proof · ParishKit prototype</title>
+<script src="static/theme.js"></script>
+<link rel="stylesheet" href="static/sync.css">
+<link rel="stylesheet" href="static/proto.css">
+</head>
+<body>
+<main class="page" id="main">
+  <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="index.html">Prototypes</a></li><li>Accent swap proof</li></ol></nav>
+  <div class="page-header">
+    <div>
+      <h1>Accent swap proof</h1>
+      <p class="data-line">The ParishKit family layer, unchanged, under two product accents</p>
+    </div>
+  </div>
+  <p>Every component below comes from <code>parishkit.css</code> untouched. Only the accent tokens differ: Sync's blue from <code>sync.css</code>, and a violet declared on a wrapper. Status colours do not change with the product, so "Failed" looks the same everywhere. The violet is illustrative only; it is not a Stewardship colour decision.</p>
+
+  <section class="section" aria-labelledby="swap">
+    <h2 id="swap">Side by side</h2>
+    <div class="demo-grid">
+      <div class="scheme scheme-light">
+        <h3>Sync blue, light</h3>
+        <nav class="demo-nav" aria-label="Sync blue, light sample navigation"><a href="#">Dashboard</a><a href="#" aria-current="page">Google Groups</a><a href="#">Runs</a></nav>
+        <div class="proto-row">
+          <button class="btn btn-primary" type="button">Save</button>
+          <button class="btn" type="button">Preview this change</button>
+          <button class="btn btn-quiet" type="button">Cancel</button>
+          <button class="btn focus-demo" type="button">Focused</button>
+        </div>
+        <p class="small">Each rule copies ministry members into one group. <a href="#">How rules work</a></p>
+        <div class="segmented" role="radiogroup" aria-label="Sync blue, light sample filter">
+          <label><input type="radio" name="s-scheme-light" checked>All <span class="count">102</span></label>
+          <label><input type="radio" name="s-scheme-light">Broken <span class="count">2</span></label>
+        </div>
+        <div class="tabs"><a href="#" aria-current="page">Rules</a><a href="#">Schedule</a><a href="#">History</a></div>
+        <div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg><div class="notice-body"><p>Preview runs the job against your unsaved changes.</p></div></div>
+        <div class="proto-row">
+          <span class="badge badge-info"><span class="spinner" aria-hidden="true"></span>Running</span>
+          <span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span>
+          <span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span>
+        </div>
+      </div>
+      <div class="scheme scheme-dark">
+        <h3>Sync blue, dark</h3>
+        <nav class="demo-nav" aria-label="Sync blue, dark sample navigation"><a href="#">Dashboard</a><a href="#" aria-current="page">Google Groups</a><a href="#">Runs</a></nav>
+        <div class="proto-row">
+          <button class="btn btn-primary" type="button">Save</button>
+          <button class="btn" type="button">Preview this change</button>
+          <button class="btn btn-quiet" type="button">Cancel</button>
+          <button class="btn focus-demo" type="button">Focused</button>
+        </div>
+        <p class="small">Each rule copies ministry members into one group. <a href="#">How rules work</a></p>
+        <div class="segmented" role="radiogroup" aria-label="Sync blue, dark sample filter">
+          <label><input type="radio" name="s-scheme-dark" checked>All <span class="count">102</span></label>
+          <label><input type="radio" name="s-scheme-dark">Broken <span class="count">2</span></label>
+        </div>
+        <div class="tabs"><a href="#" aria-current="page">Rules</a><a href="#">Schedule</a><a href="#">History</a></div>
+        <div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg><div class="notice-body"><p>Preview runs the job against your unsaved changes.</p></div></div>
+        <div class="proto-row">
+          <span class="badge badge-info"><span class="spinner" aria-hidden="true"></span>Running</span>
+          <span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span>
+          <span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span>
+        </div>
+      </div>
+      <div class="scheme scheme-light accent-alt">
+        <h3>Demo violet, light</h3>
+        <nav class="demo-nav" aria-label="Demo violet, light sample navigation"><a href="#">Dashboard</a><a href="#" aria-current="page">Google Groups</a><a href="#">Runs</a></nav>
+        <div class="proto-row">
+          <button class="btn btn-primary" type="button">Save</button>
+          <button class="btn" type="button">Preview this change</button>
+          <button class="btn btn-quiet" type="button">Cancel</button>
+          <button class="btn focus-demo" type="button">Focused</button>
+        </div>
+        <p class="small">Each rule copies ministry members into one group. <a href="#">How rules work</a></p>
+        <div class="segmented" role="radiogroup" aria-label="Demo violet, light sample filter">
+          <label><input type="radio" name="s-scheme-light-accent-alt" checked>All <span class="count">102</span></label>
+          <label><input type="radio" name="s-scheme-light-accent-alt">Broken <span class="count">2</span></label>
+        </div>
+        <div class="tabs"><a href="#" aria-current="page">Rules</a><a href="#">Schedule</a><a href="#">History</a></div>
+        <div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg><div class="notice-body"><p>Preview runs the job against your unsaved changes.</p></div></div>
+        <div class="proto-row">
+          <span class="badge badge-info"><span class="spinner" aria-hidden="true"></span>Running</span>
+          <span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span>
+          <span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span>
+        </div>
+      </div>
+      <div class="scheme scheme-dark accent-alt">
+        <h3>Demo violet, dark</h3>
+        <nav class="demo-nav" aria-label="Demo violet, dark sample navigation"><a href="#">Dashboard</a><a href="#" aria-current="page">Google Groups</a><a href="#">Runs</a></nav>
+        <div class="proto-row">
+          <button class="btn btn-primary" type="button">Save</button>
+          <button class="btn" type="button">Preview this change</button>
+          <button class="btn btn-quiet" type="button">Cancel</button>
+          <button class="btn focus-demo" type="button">Focused</button>
+        </div>
+        <p class="small">Each rule copies ministry members into one group. <a href="#">How rules work</a></p>
+        <div class="segmented" role="radiogroup" aria-label="Demo violet, dark sample filter">
+          <label><input type="radio" name="s-scheme-dark-accent-alt" checked>All <span class="count">102</span></label>
+          <label><input type="radio" name="s-scheme-dark-accent-alt">Broken <span class="count">2</span></label>
+        </div>
+        <div class="tabs"><a href="#" aria-current="page">Rules</a><a href="#">Schedule</a><a href="#">History</a></div>
+        <div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg><div class="notice-body"><p>Preview runs the job against your unsaved changes.</p></div></div>
+        <div class="proto-row">
+          <span class="badge badge-info"><span class="spinner" aria-hidden="true"></span>Running</span>
+          <span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span>
+          <span class="badge badge-danger"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Failed</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="contrast">
+    <h2 id="contrast">Contrast (WCAG 2.2 AA)</h2>
+    <p class="proto-note">Text needs 4.5:1; the focus ring and the primary button's shape need 3:1 against the page.</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Accent contrast ratios">
+      <table class="table contrast-table">
+        <thead><tr><th scope="col">Accent</th><th scope="col">Scheme</th><th scope="col" class="num">Button text on accent</th><th scope="col" class="num">Link text on page</th><th scope="col" class="num">Current item text on soft</th><th scope="col" class="num">Accent and focus on page</th></tr></thead>
+        <tbody>
+<tr><th scope="row">Sync blue</th><td>Light</td><td class="num">5.2:1</td><td class="num">6.7:1</td><td class="num">6.0:1</td><td class="num">5.2:1</td></tr>
+<tr><th scope="row">Sync blue</th><td>Dark</td><td class="num">6.8:1</td><td class="num">8.4:1</td><td class="num">6.8:1</td><td class="num">6.5:1</td></tr>
+<tr><th scope="row">Demo violet</th><td>Light</td><td class="num">5.7:1</td><td class="num">7.1:1</td><td class="num">6.3:1</td><td class="num">5.7:1</td></tr>
+<tr><th scope="row">Demo violet</th><td>Dark</td><td class="num">7.7:1</td><td class="num">9.8:1</td><td class="num">8.2:1</td><td class="num">7.4:1</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>
