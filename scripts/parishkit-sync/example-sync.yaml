@@ -1,0 +1,10 @@
+# ParishKit Sync bootstrap file: paths and network trust only. Everything an
+# administrator configures lives in the portal's database. Every key is
+# optional; paths default to $PARISHKIT_ROOT/sync/... (see the core tasks).
+data_dir: /opt/parishkit/sync
+allowed_hosts:
+  - sync.example.org
+# The private Podman network that Caddy forwards from.
+trusted_proxies:
+  - 10.89.0.0/24
+bind: 0.0.0.0:8000

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · ParishKit Sync</title>
+</head>
+<body>
+{% comment %}Minimal, unstyled shell. The page design belongs to #2436.{% endcomment %}
+{% if maintenance %}<p role="status">{{ maintenance.message }}{% if maintenance.reason %} {{ maintenance.reason }}{% endif %}</p>{% endif %}
+{% if pages %}
+<nav aria-label="Main">
+<ul>
+{% for name, label in pages %}
+<li><a href="{% url 'sync:'|add:name %}"{% if name == current %} aria-current="page"{% endif %}>{{ label }}</a></li>
+{% endfor %}
+</ul>
+</nav>
+{% endif %}
+<main>
+<h1>{{ title }}</h1>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

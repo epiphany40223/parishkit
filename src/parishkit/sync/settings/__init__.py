@@ -1,1 +1,1 @@
-"""Django settings modules for ParishKit Sync."""
+"""Django settings for ParishKit Sync: ``base``, ``production`` and ``test``."""

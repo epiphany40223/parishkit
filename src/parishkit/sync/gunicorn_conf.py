@@ -1,0 +1,35 @@
+"""gunicorn configuration for the Sync web process.
+
+One worker only: each worker costs tens of MB on a 512 MB VM (see the Sync
+spec's Footprint), and that worker also hosts the scheduler thread. A few
+threads (``gthread``) keep a slow page from blocking the health check.
+``preload_app`` stays off so Django and the scheduler start in the worker,
+not in the gunicorn master. The listen address comes from the bootstrap
+file, so ``parishkit.sync.cli.SyncApplication`` sets ``bind`` when it loads
+this module.
+"""
+
+from parishkit.sync import scheduler
+
+workers = 1
+worker_class = "gthread"
+threads = 4
+preload_app = False
+# Errors to stdout; no access log (see the logging spec's Console output).
+errorlog = "-"
+accesslog = None
+# gunicorn trusts forwarded headers from loopback by default (and from
+# $FORWARDED_ALLOW_IPS), setting the scheme and SCRIPT_NAME before Django
+# runs. parishkit.sync.proxy must be the only authority on forwarded
+# headers, so gunicorn trusts no peer and interprets none of them.
+forwarded_allow_ips = ""
+secure_scheme_headers: dict[str, str] = {}
+forwarder_headers = ""
+# No runtime control socket: it would let a local process change the worker
+# count (which must stay 1) and writes a socket under $HOME by default.
+control_socket_disable = True
+
+
+def post_worker_init(worker):
+    """Start the scheduler once the single worker has loaded the app."""
+    scheduler.start()

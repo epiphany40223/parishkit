@@ -1,0 +1,266 @@
+"""Settings, the SQLite pragmas, gunicorn's configuration and the CLI."""
+
+import sqlite3
+
+import pytest
+from django.conf import settings
+from django.db import OperationalError
+from django.db.backends.sqlite3.base import DatabaseWrapper
+
+from parishkit.sync import cli, runtime, scheduler, server
+from parishkit.sync.settings.base import sqlite_database
+
+
+def test_cookie_names_are_sync_specific():
+    """Sync's cookies cannot collide with another portal's on the same host."""
+    assert settings.SESSION_COOKIE_NAME == "pk_sync_session"
+    assert settings.CSRF_COOKIE_NAME == "pk_sync_csrf"
+    assert settings.LANGUAGE_COOKIE_NAME == "pk_sync_language"
+    assert settings.SESSION_COOKIE_SECURE and settings.CSRF_COOKIE_SECURE
+    assert settings.SESSION_COOKIE_HTTPONLY and settings.CSRF_COOKIE_HTTPONLY
+
+
+def test_middleware_order():
+    """Proxy trust runs first; the barrier runs after the sign-in check."""
+    middleware = settings.MIDDLEWARE
+    assert middleware[0] == "parishkit.sync.proxy.ProxyTrustMiddleware"
+    assert middleware.index(
+        "django.contrib.auth.middleware.LoginRequiredMiddleware"
+    ) < middleware.index("parishkit.sync.maintenance.MaintenanceMiddleware")
+
+
+def test_no_password_backend():
+    """No backend can authenticate a password (or anything) by default."""
+    from parishkit.sync.settings import base
+
+    assert base.AUTHENTICATION_BACKENDS == []
+
+
+def open_database(path, blocker):
+    """Open ``path`` the way Django does with Sync's settings."""
+    wrapper = DatabaseWrapper(
+        {
+            **sqlite_database(path)["default"],
+            "TIME_ZONE": None,
+            "CONN_MAX_AGE": 0,
+            "CONN_HEALTH_CHECKS": False,
+            "AUTOCOMMIT": True,
+            "ATOMIC_REQUESTS": False,
+            "TEST": {},
+        },
+        "probe",
+    )
+    with blocker.unblock():
+        wrapper.ensure_connection()
+    return wrapper
+
+
+def test_new_database_gets_wal_and_incremental_vacuum(tmp_path, django_db_blocker):
+    """migrate's initialization creates the file with WAL and incremental vacuum."""
+    path = tmp_path / "data" / "sync.sqlite3"
+    assert runtime.initialize_database(path) is True
+    assert runtime.initialize_database(path) is False
+    wrapper = open_database(path, django_db_blocker)
+    try:
+        with django_db_blocker.unblock(), wrapper.cursor() as cursor:
+            cursor.execute("CREATE TABLE t (x)")
+            values = {
+                pragma: cursor.execute(f"PRAGMA {pragma}").fetchone()[0]
+                for pragma in ("journal_mode", "auto_vacuum", "synchronous")
+            }
+    finally:
+        wrapper.close()
+    # auto_vacuum 2 = INCREMENTAL; synchronous 1 = NORMAL.
+    assert values == {"journal_mode": "wal", "auto_vacuum": 2, "synchronous": 1}
+    assert sqlite_database(path)["default"]["OPTIONS"]["transaction_mode"] == (
+        "IMMEDIATE"
+    )
+
+
+def test_a_missing_database_is_never_created(tmp_path, django_db_blocker):
+    """Outside migrate, a missing file is an error, not a new empty database."""
+    path = tmp_path / "missing.sqlite3"
+    with pytest.raises(OperationalError):
+        open_database(path, django_db_blocker)
+    assert not path.exists()
+
+
+def test_connecting_needs_no_write_lock(tmp_path, django_db_blocker):
+    """Opening a connection succeeds while another process holds the write lock."""
+    path = tmp_path / "sync.sqlite3"
+    runtime.initialize_database(path)
+    writer = sqlite3.connect(path, isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    try:
+        wrapper = open_database(path, django_db_blocker)
+        wrapper.close()
+    finally:
+        writer.execute("ROLLBACK")
+        writer.close()
+
+
+def test_production_settings_come_from_the_bootstrap(tmp_path, monkeypatch):
+    """The production profile reads the installed bootstrap, not the process."""
+    import importlib
+    import sys
+
+    boot = runtime.load(
+        overrides={"data_dir": tmp_path / "data"}, environ={"PARISHKIT_ROOT": "/x"}
+    )
+    monkeypatch.setattr(runtime, "_current", boot)
+    monkeypatch.delitem(sys.modules, "parishkit.sync.settings.production", False)
+    production = importlib.import_module("parishkit.sync.settings.production")
+    assert production.DATABASES["default"]["NAME"] == (
+        f"file:{tmp_path}/data/sync.sqlite3?mode=rw"
+    )
+    data = tmp_path / "data"
+    key = runtime.secret_key(data / "secret_key")
+    assert key == production.SECRET_KEY
+    assert data / "maintenance" == production.SYNC_MAINTENANCE_FILE
+    assert production.ALLOWED_HOSTS == []
+    sys.modules.pop("parishkit.sync.settings.production")
+
+
+@pytest.fixture
+def boot(tmp_path, monkeypatch):
+    """Install a bootstrap with a known bind address for gunicorn's config."""
+    config = tmp_path / "sync.yaml"
+    config.write_text("bind: 10.89.0.5:8000\n")
+    value = runtime.load(config, environ={})
+    monkeypatch.setattr(runtime, "_current", value)
+    return value
+
+
+def test_gunicorn_runs_one_worker(boot):
+    """One worker (it hosts the scheduler), no preload, no control socket."""
+    app = server.SyncApplication()
+    assert app.cfg.workers == 1
+    assert app.cfg.preload_app is False
+    assert app.cfg.control_socket_disable is True
+    assert app.cfg.bind == ["10.89.0.5:8000"]
+    assert app.cfg.worker_class_str == "gthread"
+    # parishkit.sync.proxy is the only authority on forwarded headers.
+    assert app.cfg.forwarded_allow_ips == []
+    assert app.cfg.secure_scheme_headers == {}
+    assert app.cfg.forwarder_headers == []
+
+
+def test_gunicorn_ignores_forwarded_scheme_from_loopback(boot, monkeypatch):
+    """Even from loopback, gunicorn leaves X-Forwarded-Proto to Django."""
+    from gunicorn.http.parser import RequestParser
+    from gunicorn.http.wsgi import create
+
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "*")
+    cfg = server.SyncApplication().cfg
+    raw = b"GET / HTTP/1.1\r\nHost: x\r\nX-Forwarded-Proto: https\r\n\r\n"
+    request = next(iter(RequestParser(cfg, iter([raw]), ("127.0.0.1", 5000))))
+    _, environ = create(request, None, ("127.0.0.1", 5000), ("127.0.0.1", 8000), cfg)
+    assert environ["wsgi.url_scheme"] == "http"
+    assert environ["HTTP_X_FORWARDED_PROTO"] == "https"
+
+
+def test_worker_init_starts_the_scheduler(boot, monkeypatch):
+    """The post_worker_init hook is the scheduler seam's single call site."""
+    calls = []
+    monkeypatch.setattr(scheduler, "start", lambda: calls.append(True))
+    server.SyncApplication().cfg.post_worker_init(object())
+    assert calls == [True]
+
+
+def test_parse_applies_path_overrides(tmp_path):
+    """Global options before the command override the bootstrap file."""
+    config = tmp_path / "sync.yaml"
+    config.write_text("data_dir: /from/file\n")
+    boot, command, args = cli.parse(
+        [
+            "--config",
+            str(config),
+            "--database",
+            str(tmp_path / "db"),
+            "migrate",
+            "--noinput",
+        ]
+    )
+    assert boot.data_dir == runtime.Path("/from/file")
+    assert boot.database == tmp_path / "db"
+    assert (command, args) == ("migrate", ["--noinput"])
+
+
+def test_only_migrate_creates_the_database(tmp_path, monkeypatch):
+    """migrate initializes the file first; other commands never create it."""
+    monkeypatch.setattr(runtime, "_current", None)
+    monkeypatch.setattr(
+        "django.core.management.execute_from_command_line", lambda argv: None
+    )
+    database = tmp_path / "sync.sqlite3"
+    cli.main(["--data-dir", str(tmp_path), "check"])
+    assert not database.exists()
+    cli.main(["--data-dir", str(tmp_path), "migrate"])
+    assert database.exists()
+
+
+def test_version_needs_no_gunicorn(monkeypatch, capsys):
+    """--version and management commands never import the server."""
+    import sys
+
+    monkeypatch.delitem(sys.modules, "parishkit.sync.server", raising=False)
+    monkeypatch.setitem(sys.modules, "gunicorn", None)
+    assert cli.main(["--version"]) == 0
+    assert "parishkit.sync.server" not in sys.modules
+
+
+def test_main_installs_then_runs_django(tmp_path, monkeypatch):
+    """A non-serve command is a Django management command, run after install."""
+    seen = {}
+    monkeypatch.setattr(runtime, "_current", None)
+    monkeypatch.setattr(
+        "django.core.management.execute_from_command_line",
+        lambda argv: seen.update(argv=argv, boot=runtime._current),
+    )
+    assert cli.main(["--data-dir", str(tmp_path), "check", "--deploy"]) == 0
+    assert seen["argv"] == ["parishkit-sync", "check", "--deploy"]
+    assert seen["boot"].data_dir == tmp_path
+
+
+def test_main_serve_runs_gunicorn(tmp_path, monkeypatch):
+    """``serve`` runs gunicorn in-process."""
+    calls = []
+    monkeypatch.setattr(runtime, "_current", None)
+    monkeypatch.setattr(cli, "serve", lambda: calls.append(runtime._current))
+    assert cli.main(["--data-dir", str(tmp_path), "serve"]) == 0
+    assert calls[0].data_dir == tmp_path
+
+
+def test_main_reports_a_bad_bootstrap(tmp_path, capsys):
+    """A missing named file is a clear error, not a traceback."""
+    assert cli.main(["--config", str(tmp_path / "missing.yaml"), "check"]) == 2
+    assert "parishkit-sync:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv", [["--version"], ["--config", "/missing/sync.yaml", "--version"]]
+)
+def test_version_reads_no_configuration(argv, capsys):
+    """--version answers even when the named bootstrap file is missing."""
+    assert cli.main(argv) == 0
+    assert capsys.readouterr().out.startswith("parishkit-sync ")
+
+
+def test_a_command_is_required(capsys):
+    """With no command, usage is printed and the exit status is 2."""
+    with pytest.raises(SystemExit) as exc:
+        cli.main([])
+    assert exc.value.code == 2
+
+
+def test_foreign_settings_module_is_refused(tmp_path, monkeypatch, capsys):
+    """An inherited non-Sync settings module stops the command before it runs."""
+    ran = []
+    monkeypatch.setattr(runtime, "_current", None)
+    monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "otherproject.settings")
+    monkeypatch.setattr("django.core.management.execute_from_command_line", ran.append)
+    assert cli.main(["--data-dir", str(tmp_path), "migrate"]) == 2
+    assert ran == []
+    assert runtime._current is None
+    assert not (tmp_path / "sync.sqlite3").exists()
+    assert "DJANGO_SETTINGS_MODULE" in capsys.readouterr().err

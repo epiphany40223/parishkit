@@ -1,0 +1,135 @@
+"""Settings shared by every Sync profile: no I/O, secrets or deployment values.
+
+``production`` adds the values read from the bootstrap file (see
+``parishkit.sync.runtime``); ``test`` adds fixed test values.
+"""
+
+from pathlib import Path
+from urllib.parse import quote
+
+
+def sqlite_database(path: str | Path) -> dict:
+    """Return the ``DATABASES`` entry for Sync's SQLite database at ``path``.
+
+    The database is opened with ``mode=rw``, so a missing file is an error
+    rather than a new, empty database: a lost or unmounted data volume then
+    fails the health check instead of passing it. ``parishkit-sync migrate``
+    creates the file first (see ``runtime.initialize_database``).
+
+    * ``journal_mode=WAL``: readers never block the single writer, so page
+      loads keep working while the scheduler records progress. It is
+      persistent, set when the file is created; repeating it here is
+      lock-free and restores it if a restored copy lost it.
+    * ``synchronous=NORMAL``: the usual WAL pairing; a power cut can lose
+      the last commits but never corrupts the database.
+    * ``transaction_mode=IMMEDIATE``: a write transaction takes the write
+      lock when it begins, instead of failing with "database is locked"
+      when a read transaction later tries to upgrade.
+    * ``timeout``: how long a writer waits for the lock, in seconds.
+
+    ``auto_vacuum`` is deliberately absent: setting it takes the write lock
+    on every connection, so it is set once, when the file is created.
+    """
+    return {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            # Django opens SQLite names as URIs.
+            "NAME": f"file:{quote(str(path))}?mode=rw",
+            "OPTIONS": {
+                "init_command": "PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;",
+                "transaction_mode": "IMMEDIATE",
+                "timeout": 20,
+            },
+        }
+    }
+
+
+DEBUG = False
+USE_TZ = True
+TIME_ZONE = "UTC"
+LANGUAGE_CODE = "en-us"
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+ROOT_URLCONF = "parishkit.sync.urls"
+WSGI_APPLICATION = "parishkit.sync.wsgi.application"
+ALLOWED_HOSTS: list[str] = []
+
+INSTALLED_APPS = [
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "parishkit.sync.core",
+]
+
+MIDDLEWARE = [
+    # First: everything after it reads the scheme, host and client address.
+    "parishkit.sync.proxy.ProxyTrustMiddleware",
+    "django.middleware.security.SecurityMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Every page needs a signed-in administrator unless its view is marked
+    # login_not_required (health, sign-in, setup).
+    "django.contrib.auth.middleware.LoginRequiredMiddleware",
+    # After sign-in, so a signed-out request is sent to sign in, not refused.
+    "parishkit.sync.maintenance.MaintenanceMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "parishkit.sync.maintenance.context",
+            ]
+        },
+    }
+]
+
+# No local passwords: sign-in adds its own session-only backend; until then
+# nothing can authenticate.
+AUTHENTICATION_BACKENDS: list[str] = []
+LOGIN_URL = "sync:sign-in"
+
+# Sync-specific names, so these cookies cannot collide with another ParishKit
+# portal (such as Stewardship's pk_admin_csrf) served from the same host.
+SESSION_COOKIE_NAME = "pk_sync_session"
+CSRF_COOKIE_NAME = "pk_sync_csrf"
+LANGUAGE_COOKIE_NAME = "pk_sync_language"
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
+
+# Caddy terminates TLS and forwards the scheme and host. Trusting these
+# headers is safe only because ProxyTrustMiddleware deletes them from any
+# peer outside SYNC_TRUSTED_PROXIES.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+# Caddy redirects HTTP to HTTPS and sends HSTS (deployment spec, HTTPS), so
+# Django's own versions of those checks do not apply.
+SILENCED_SYSTEM_CHECKS = ["security.W004", "security.W008"]
+X_FRAME_OPTIONS = "DENY"
+
+# Sync settings. The production profile fills these from the bootstrap file.
+SYNC_TRUSTED_PROXIES: tuple = ()
+SYNC_MAINTENANCE_FILE: Path | None = None
+
+# Only run summaries and errors go to stdout; full detail will live in
+# SQLite (see the logging spec's Console output).
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": "WARNING"},
+    "loggers": {"parishkit.sync": {"level": "INFO"}},
+}
