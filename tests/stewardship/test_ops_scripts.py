@@ -569,6 +569,13 @@ def git(*args, cwd):
     ).stdout.strip()
 
 
+# The ruff version requirements/stewardship.txt pins, which release.sh
+# requires of STEWARDSHIP_PYTHON before a re-check.
+RUFF_PIN = re.search(
+    r"^ruff==([0-9.]+)", (ROOT / "requirements/stewardship.txt").read_text(), re.M
+).group(1)
+
+
 def release_repo(tmp_path, version="1.2.3"):
     """A checkout holding the release scripts, pushed to a bare remote."""
     if shutil.which("git") is None:
@@ -586,6 +593,8 @@ def release_repo(tmp_path, version="1.2.3"):
     (ops.parent / "ci").mkdir()
     shutil.copy(OPS.parent / "ci" / "affected.py", ops.parent / "ci" / "affected.py")
     (work / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
+    (work / "requirements").mkdir()
+    (work / "requirements" / "stewardship.txt").write_text(f"ruff=={RUFF_PIN} \\\n")
     git("add", "-A", cwd=work)
     git("commit", "-q", "-m", "release", cwd=work)
     git("remote", "add", "origin", GITHUB_URL, cwd=work)
@@ -599,18 +608,37 @@ def run_release(tmp_path, work, *args, ci_runs="", stdin="", **env):
     import sys
 
     bin_dir = fake_gh(tmp_path, ci_runs)
-    # The documentation checks (`python -m pymarkdown|pytest`) are recorded
-    # and answer FAKE_LINT_STATUS and FAKE_TESTS_STATUS; FAKE_NO_DEV fails
-    # the development-environment import check; everything else runs on the
-    # real interpreter.
+    # The documentation checks and the re-check (`python -m
+    # pymarkdown|pytest|ruff`) are recorded and answer FAKE_LINT_STATUS,
+    # FAKE_TESTS_STATUS and FAKE_RUFF_STATUS, except that the import-boundary
+    # test answers FAKE_BOUNDARY_STATUS and Sync's fast tests
+    # FAKE_SYNC_TESTS_STATUS; `-m ruff --version` names FAKE_RUFF_VERSION
+    # (default the pinned one); FAKE_NO_DEV fails the development-environment
+    # import check; FAKE_RECHECK_STATUS makes release_evidence.py recheck
+    # exit with it (3: an inner limit passed, as its stdout says);
+    # everything else runs on the real interpreter.
     executable_stub(
         bin_dir,
         "python",
+        'if [ "${2-}" = recheck ] && [ -n "${FAKE_RECHECK_STATUS-}" ]; then\n'
+        '    line="timed out: ruff check . (limit 600 s, elapsed 601 s)"\n'
+        '    echo "release_evidence: $line" >&2; echo "$line"\n'
+        '    exit "$FAKE_RECHECK_STATUS"\n'
+        "fi\n"
         'case "${1-} ${2-}" in\n'
         '"-m pymarkdown") echo "python $*" >>"$FAKE_DIR/python.calls"\n'
         '    exit "${FAKE_LINT_STATUS:-0}" ;;\n'
         '"-m pytest") echo "python $*" >>"$FAKE_DIR/python.calls"\n'
+        '    case "$*" in\n'
+        '    *tests/test_import_boundary.py*) exit "${FAKE_BOUNDARY_STATUS:-0}" ;;\n'
+        '    *parishkit.sync.settings*) exit "${FAKE_SYNC_TESTS_STATUS:-0}" ;;\n'
+        "    esac\n"
         '    exit "${FAKE_TESTS_STATUS:-0}" ;;\n'
+        '"-m ruff") if [ "${3-}" = --version ]; then\n'
+        f'        echo "ruff ${{FAKE_RUFF_VERSION:-{RUFF_PIN}}}"; exit 0\n'
+        "    fi\n"
+        '    echo "python $*" >>"$FAKE_DIR/python.calls"\n'
+        '    exit "${FAKE_RUFF_STATUS:-0}" ;;\n'
         '"-c import django"*) if [ -n "${FAKE_NO_DEV-}" ]; then exit 1; fi ;;\n'
         "esac\n"
         f'exec "{sys.executable}" "$@"',
@@ -1180,7 +1208,7 @@ def test_release_reuses_a_full_run_on_a_docs_only_different_tree(tmp_path):
             tmp_path / name, work, "--yes", "1.2.3", **{name: status}, **common
         )
         assert result.returncode == 1, name
-        assert "documentation checks failed" in result.stderr
+        assert "documentation checks or the re-check failed" in result.stderr
         assert remote_tag(remote, "stewardship-v1.2.3") == ""
         worktrees = git("worktree", "list", "--porcelain", cwd=work)
         assert worktrees.count("worktree ") == 1
@@ -1191,10 +1219,130 @@ def test_release_reuses_a_full_run_on_a_docs_only_different_tree(tmp_path):
         tmp_path / "nodev", work, "--yes", "1.2.3", FAKE_NO_DEV="1", **common
     )
     assert result.returncode == 1
-    assert "cannot import django, pymarkdown, pytest and pytest_django" in (
+    assert "cannot import django, pymarkdown, pytest, pytest_django and ruff" in (
         result.stderr
     )
     assert not any("status,conclusion,jobs" in c for c in calls)
+
+
+def test_release_re_checks_another_products_changed_paths(tmp_path):
+    """A run that predates a Sync change is evidence, after a re-check (#2208).
+
+    release.sh runs release_evidence.py recheck on main's head before it
+    tags, as release.yml does on the tag: ruff, the import-boundary test and
+    Sync's fast tests; any failure refuses before anything is tagged.
+    """
+    work, remote, _ = release_repo(tmp_path)
+    # The documentation checks need Markdown to lint.
+    (work / "docs").mkdir()
+    (work / "docs" / "note.md").write_text("A note.\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "docs", cwd=work)
+    tested = git("rev-parse", "HEAD", cwd=work)
+    sync = work / "src" / "parishkit" / "sync"
+    sync.mkdir(parents=True)
+    (sync / "views.py").write_text("VIEW = 1\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "sync", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    sha = git("rev-parse", "HEAD", cwd=work)
+    common = {"ci_runs": f"60|{tested}\n", "FAKE_HEAD": sha, "FAKE_RELEASE_RUN": "99"}
+    result, calls = run_release(tmp_path / "ok", work, "--yes", "1.2.3", **common)
+    assert result.returncode == 0, result.stderr
+    assert not any("workflow run" in c for c in calls)
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
+    checks = lines(tmp_path / "ok" / "python.calls")
+    assert [c.split(" -p ")[0].split(" --ds")[0] for c in checks[2:]] == [
+        "python -m ruff check .",
+        "python -m ruff format --check .",
+        "python -m pytest tests/test_import_boundary.py",
+        "python -m pytest tests",
+    ]
+    assert checks[-1].endswith("--ds=parishkit.sync.settings.test")
+    assert git("worktree", "list", "--porcelain", cwd=work).count("worktree ") == 1
+    git("push", "-q", "origin", ":refs/tags/stewardship-v1.2.3", cwd=work)
+    git("tag", "-d", "stewardship-v1.2.3", cwd=work)
+    # A failed re-check (here ruff, which only the re-check runs) refuses.
+    result, _ = run_release(
+        tmp_path / "ruff", work, "--yes", "1.2.3", FAKE_RUFF_STATUS="1", **common
+    )
+    assert result.returncode == 1
+    assert "re-check failed on" in result.stderr
+    assert "documentation checks or the re-check failed" in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+    assert git("worktree", "list", "--porcelain", cwd=work).count("worktree ") == 1
+    # A re-check check past its own limit is recorded in the ops log, as
+    # every timeout is, and exits 3 untagged.
+    result, _ = run_release(
+        tmp_path / "slow", work, "--yes", "1.2.3", FAKE_RECHECK_STATUS="3", **common
+    )
+    assert result.returncode == 3, result.stderr
+    # The record names what timed out, its limit and how long it ran.
+    assert re.search(
+        r"timed out waiting for ruff check \., in the re-check of [0-9a-f]{40}: "
+        r"limit 600 s, elapsed 60[1-9] s",
+        (tmp_path / "slow" / "ops.log").read_text(),
+    )
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+    assert git("worktree", "list", "--porcelain", cwd=work).count("worktree ") == 1
+    # A failed import-boundary test refuses, as ruff does.
+    result, _ = run_release(
+        tmp_path / "boundary",
+        work,
+        "--yes",
+        "1.2.3",
+        FAKE_BOUNDARY_STATUS="1",
+        **common,
+    )
+    assert result.returncode == 1
+    assert "re-check failed on" in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+    # A ruff other than the tree's pin would judge formatting differently.
+    result, _ = run_release(
+        tmp_path / "old-ruff",
+        work,
+        "--yes",
+        "1.2.3",
+        FAKE_RUFF_VERSION="0.0.1",
+        **common,
+    )
+    assert result.returncode == 1
+    assert f"has ruff 0.0.1, but {sha} pins ruff=={RUFF_PIN}" in result.stderr
+    assert "reinstall requirements" in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+    # Sync's failed fast tests only warn: a red Sync job never costs
+    # Stewardship its evidence (#2208); the release is tagged.
+    result, _ = run_release(
+        tmp_path / "sync-red",
+        work,
+        "--yes",
+        "1.2.3",
+        FAKE_SYNC_TESTS_STATUS="1",
+        **common,
+    )
+    assert result.returncode == 0, result.stderr
+    warning = (
+        "WARNING: Sync's fast tests failed on this tag; the wheel and sdist's "
+        "parishkit.sync may be broken; tagging continues"
+    )
+    assert warning in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
+    git("push", "-q", "origin", ":refs/tags/stewardship-v1.2.3", cwd=work)
+    git("tag", "-d", "stewardship-v1.2.3", cwd=work)
+    # The re-check diffs against the operator's remote, as select does: with
+    # origin pointing nowhere, only "upstream" can serve the evidence commit.
+    git("remote", "rename", "origin", "upstream", cwd=work)
+    git("remote", "add", "origin", str(tmp_path / "nowhere.git"), cwd=work)
+    result, _ = run_release(
+        tmp_path / "upstream",
+        work,
+        "--yes",
+        "1.2.3",
+        STEWARDSHIP_GIT_REMOTE="upstream",
+        **common,
+    )
+    assert result.returncode == 0, result.stderr
+    assert len(lines(tmp_path / "upstream" / "python.calls")) == 6
 
 
 def test_release_refuses_evidence_the_remote_does_not_serve(tmp_path):

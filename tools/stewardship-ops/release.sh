@@ -28,8 +28,12 @@
 #      commit is readable is decided by the remote (release_evidence.py
 #      fetches it into an empty repository), as for release.yml's fresh
 #      clone; keep a train branch until the release run has passed. When
-#      the evidence tree differs (docs only), run release.yml's
-#      documentation checks on main's head in a temporary worktree.
+#      the evidence tree differs (in documentation or another product's
+#      own paths, such as Sync's), run release.yml's documentation checks
+#      and its re-check (release_evidence.py recheck: ruff, the
+#      import-boundary test and each changed product's fast tests, #2208)
+#      on main's head in a temporary worktree. Only another product's
+#      failed fast tests let the release go ahead, with a WARNING line.
 #   4. Ask for the tag name to be typed (skipped with --yes), check once
 #      more that the run still decides and passed, create the annotated
 #      tag stewardship-vVERSION at that commit and push it; a failed push
@@ -55,9 +59,10 @@
 #   STEWARDSHIP_IMAGE_REPO     image repository whose digest is printed
 #                              (default ghcr.io/epiphany40223/parishkit/stewardship)
 #   STEWARDSHIP_PYTHON         Python 3.11 or newer (default python3); with
-#                              pymarkdown, pytest and the project's
+#                              pymarkdown, pytest, ruff and the project's
 #                              development requirements when the evidence
-#                              tree differs in documentation
+#                              tree differs (for the documentation checks
+#                              and the re-check)
 #   STEWARDSHIP_FIND_MINUTES   how long to wait for a dispatched or release
 #                              run to appear (default 5)
 #   STEWARDSHIP_WATCH_MINUTES  ci-watch.sh's limit per run (default 120)
@@ -244,12 +249,14 @@ evidence() {
     read -r chosen status conclusion head docs attempt <<<"$line" || true
 }
 
-# Documentation is a test input. When the evidence tree differs from main's
-# head (docs-safe paths or Sync's own only), run the documentation checks
-# release.yml will run (Markdown lint and release_evidence.py's docs-tests)
-# on main's head in a temporary worktree, so that a failure refuses here,
-# before the tag is pushed. They need STEWARDSHIP_PYTHON to be a
-# development environment.
+# Documentation is a test input, and another product's own paths (#2208)
+# never met the whole-tree checks. When the evidence tree differs from
+# main's head (docs-safe paths or Sync's own only), run the checks
+# release.yml will run on main's head in a temporary worktree: Markdown
+# lint, release_evidence.py's docs-tests, and its recheck (ruff, the
+# import-boundary test and the changed product's fast tests, when another
+# product's paths differ). A failure refuses here, before the tag is pushed.
+# They need STEWARDSHIP_PYTHON to be a development environment.
 docs_checks() {
     local checked=0
     if [ "${docs:-0}" = 0 ]; then
@@ -275,6 +282,39 @@ docs_checks() {
         ops_limited 600 "Markdown lint of $sha" "$python" -m pymarkdown --config .pymarkdown.json scan "${md[@]}" >&2 || exit $?
         ops_limited 1200 "documentation tests of $sha" "$python" -m pytest "${tests[@]}" \
             --ds=parishkit.stewardship.settings.test -p no:cacheprovider -q >&2 || exit $?
+        # recheck limits each check (and kills its process group) itself;
+        # this bounds the whole, above every inner limit and git call. It
+        # prints what ran and a warning (another product's fast tests
+        # failed, which never refuses, #2208), or past an inner limit
+        # "timed out: WHAT (limit N s, elapsed M s)", recorded here as every
+        # timeout is. Past this outer limit ops_limited records its own,
+        # and the output carries no such line.
+        local rechecked=0 out checks warning recheck_start=$SECONDS
+        out=$(ops_limited 4500 "the re-check of $sha for another product's paths" \
+            "$python" tools/stewardship-ops/release_evidence.py recheck \
+            --evidence "$head" --commit "$sha" --remote "$remote" \
+            --python "$python") || rechecked=$?
+        if [ "$rechecked" = "$OPS_TIMEOUT_STATUS" ]; then
+            if [[ $out =~ timed\ out:\ (.*)\ \(limit\ ([0-9]+)\ s,\ elapsed\ ([0-9]+)\ s\) ]]; then
+                ops_timeout "${BASH_REMATCH[1]}, in the re-check of $sha" "${BASH_REMATCH[2]} s" \
+                    "$((SECONDS - BASH_REMATCH[3]))"
+            elif [ -n "$out" ]; then
+                # An inner timeout in a form this does not parse is still
+                # recorded; only the outer limit leaves no output (and has
+                # recorded itself).
+                ops_timeout "the re-check of $sha ($out)" "its own limit" "$recheck_start"
+            fi
+            exit "$OPS_TIMEOUT_STATUS"
+        fi
+        [ "$rechecked" = 0 ] || exit "$rechecked"
+        { IFS= read -r checks || true; IFS= read -r warning || true; } <<<"$out"
+        if [ -n "$checks" ]; then
+            ops_log "re-checked $sha: $checks"
+        fi
+        if [ -n "$warning" ]; then
+            ops_log "WARNING: $warning; tagging continues"
+        fi
+        exit 0
     ) || checked=$?
     remove_docs_tree
     trap - EXIT
@@ -282,7 +322,7 @@ docs_checks() {
         exit "$OPS_TIMEOUT_STATUS"
     fi
     if [ "$checked" != 0 ]; then
-        ops_refuse "The documentation checks failed on $sha; not tagging"
+        ops_refuse "The documentation checks or the re-check failed on $sha; not tagging"
     fi
 }
 
@@ -303,8 +343,8 @@ remove_docs_tree() {
 # before waiting on a long CI run rather than after.
 require_docs_tools() {
     if [ "${docs:-0}" != 0 ] &&
-        ! "$python" -c 'import django, pymarkdown, pytest, pytest_django' 2>/dev/null; then
-        ops_refuse "The evidence tree differs from $sha (in documentation or Sync's own paths), so the documentation checks must run here, but $python cannot import django, pymarkdown, pytest and pytest_django; set STEWARDSHIP_PYTHON to a development environment (requirements.txt installed)"
+        ! "$python" -c 'import django, pymarkdown, pytest, pytest_django, ruff' 2>/dev/null; then
+        ops_refuse "The evidence tree differs from $sha (in documentation or Sync's own paths), so the documentation checks and the re-check must run here, but $python cannot import django, pymarkdown, pytest, pytest_django and ruff; set STEWARDSHIP_PYTHON to a development environment (requirements.txt installed)"
     fi
 }
 

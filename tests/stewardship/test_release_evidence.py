@@ -247,6 +247,556 @@ def test_select_exits_3_on_a_timeout(monkeypatch):
     assert evidence.main(["select", "--repo", "o/r", "--commit", "abc"]) == 3
 
 
+def test_fast_tests_are_what_each_products_ci_job_runs():
+    """FAST_TESTS["sync"] is exactly ci.yml's sync-tests command (#2208)."""
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    (run,) = [
+        step["run"]
+        for step in workflow["jobs"]["sync-tests"]["steps"]
+        if step.get("name") == "Sync tests"
+    ]
+    command = run.split()
+    assert command[:3] == ["python", "-m", "pytest"]
+    # The same arguments in the same order; only --ds may sit elsewhere.
+    settings = f"--ds={evidence.PRODUCT_SETTINGS['sync']}"
+    assert settings in command
+    assert [arg for arg in command[3:] if arg != settings] == list(
+        evidence.FAST_TESTS["sync"]
+    )
+    # Every listed product's settings module exists.
+    for settings in evidence.PRODUCT_SETTINGS.values():
+        assert (ROOT / "src" / (settings.replace(".", "/") + ".py")).is_file()
+    (boundary,) = [args for args in evidence.RECHECK if args[0] == "pytest"]
+    assert "tests/test_import_boundary.py" in boundary
+    assert (ROOT / "tests/test_import_boundary.py").is_file()
+
+
+@pytest.mark.parametrize(
+    ("paths", "others"),
+    [
+        ([], []),
+        (["docs/guides/x.md", "README.md"], []),
+        (["src/parishkit/sync/x.py", "tests/sync/test_x.py"], ["sync"]),
+        (["src/parishkit/stewardship/x.py"], []),
+    ],
+)
+def test_changed_products_names_only_other_products_own_paths(paths, others):
+    """Only paths select may ignore as another product's own count (#2208)."""
+    assert evidence.changed_products("stewardship", paths) == others
+
+
+def test_recheck_commands_run_ruff_the_boundary_and_the_fast_tests():
+    """The re-check is ruff, the import-boundary test, then each product's tests.
+
+    Only the other product's fast tests are owned by it (they warn); the
+    rest block a release (#2208).
+    """
+    commands = evidence.recheck_commands("stewardship", ["sync"], "py")
+    assert [owner for *_, owner in commands] == [None, None, None, "sync"]
+    assert [argv for _, argv, _ in commands] == [
+        ["py", "-m", "ruff", "check", "."],
+        ["py", "-m", "ruff", "format", "--check", "."],
+        [
+            "py",
+            "-m",
+            "pytest",
+            "tests/test_import_boundary.py",
+            "-p",
+            "no:cacheprovider",
+            "-q",
+            "--ds=parishkit.stewardship.settings.test",
+        ],
+        [
+            "py",
+            "-m",
+            "pytest",
+            *evidence.FAST_TESTS["sync"],
+            "--ds=parishkit.sync.settings.test",
+        ],
+    ]
+    assert commands[0][0] == "ruff check ."
+    # A product with no fast tests fails closed (a Sync release, #2209).
+    with pytest.raises(RuntimeError, match="no fast tests are defined for stewardship"):
+        evidence.recheck_commands("sync", ["stewardship"], "py")
+
+
+def run_recheck(monkeypatch, paths, failing=(), trees=("t1", "t1"), dirty=""):
+    """Run recheck with faked git and commands; return (result, commands run)."""
+    ran = []
+
+    def fake(what, limit, command, cwd=None, stream=False):
+        if command[3:] == ["status", "--porcelain"]:
+            return subprocess.CompletedProcess(command, 0, dirty, "")
+        if command[:2] == ["git", "-C"]:
+            assert command[3:] == ["rev-parse", "HEAD^{tree}", "T^{tree}"]
+            return subprocess.CompletedProcess(command, 0, "\n".join(trees), "")
+        # Checks run in the checkout, each limited, their output streamed.
+        assert cwd == "checkout" and limit == evidence.RECHECK_SECONDS and stream
+        ran.append(command)
+        status = 1 if what in failing else 0
+        return subprocess.CompletedProcess(command, status, None, None)
+
+    monkeypatch.setattr(evidence, "limited", fake)
+    monkeypatch.setattr(evidence, "differing_paths", lambda *args: paths)
+    # Covered by its own tests below.
+    monkeypatch.setattr(evidence, "require_pinned_ruff", lambda *args: None)
+    result = evidence.recheck("checkout", "origin", "C", "T", "stewardship", "py")
+    return result, ran
+
+
+@pytest.mark.parametrize(
+    ("pin", "answer", "status", "message"),
+    [
+        ("ruff==0.16.6 \\\n", "ruff 0.16.6\n", 0, None),
+        (
+            "ruff==0.16.6\n",
+            "ruff 0.16.5\n",
+            0,
+            "has ruff 0.16.5, but T pins ruff==0.16.6",
+        ),
+        ("ruff==0.16.6\n", "", 1, "has ruff (none), but T pins ruff==0.16.6"),
+        ("django==5\n", "ruff 0.16.6\n", 0, "no pin in requirements/stewardship.txt"),
+        (None, "ruff 0.16.6\n", 0, "no pin in requirements/stewardship.txt"),
+    ],
+)
+def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, message):
+    """The re-check's ruff must be the one validate installed for that tree.
+
+    Another version may format the same tree differently.
+    """
+    if pin is not None:
+        (tmp_path / "requirements").mkdir()
+        (tmp_path / "requirements" / "stewardship.txt").write_text(pin)
+    asked = []
+
+    def run(what, limit, command):
+        asked.append(command)
+        return subprocess.CompletedProcess(command, status, answer, "")
+
+    if message is None:
+        evidence.require_pinned_ruff(str(tmp_path), "T", "py", run)
+    else:
+        with pytest.raises(RuntimeError, match=re.escape(message)) as refused:
+            evidence.require_pinned_ruff(str(tmp_path), "T", "py", run)
+        assert "reinstall requirements" in str(refused.value)
+    assert asked == [["py", "-m", "ruff", "--version"]]
+
+
+def test_the_repositorys_ruff_pin_is_readable():
+    """requirements/stewardship.txt holds the ruff pin recheck reads."""
+    text = (ROOT / "requirements/stewardship.txt").read_text()
+    assert re.search(r"^ruff==[0-9][0-9.]*", text, re.MULTILINE)
+
+
+def test_recheck_runs_nothing_without_another_products_paths(monkeypatch):
+    """Docs-safe differences alone run no re-check."""
+    result, ran = run_recheck(monkeypatch, ["docs/guides/x.md"])
+    assert result == ([], []) and ran == []
+
+
+def test_recheck_runs_every_check_for_a_sync_change(monkeypatch):
+    """A Sync path runs every check in the checkout and names what ran."""
+    result, ran = run_recheck(
+        monkeypatch, ["docs/guides/x.md", "src/parishkit/sync/a.py"]
+    )
+    assert len(ran) == 4
+    assert result == (
+        [what for what, *_ in evidence.recheck_commands("stewardship", ["sync"], "py")],
+        [],
+    )
+
+
+def test_recheck_only_warns_when_another_products_fast_tests_fail(monkeypatch):
+    """A red Sync suite never refuses a Stewardship release (#2208).
+
+    Every check still runs; recheck names Sync as failed, and the warning
+    says what the release may carry broken.
+    """
+    sync = next(
+        what
+        for what, _, owner in evidence.recheck_commands("stewardship", ["sync"], "py")
+        if owner == "sync"
+    )
+    ran, failed = run_recheck(monkeypatch, ["src/parishkit/sync/a.py"], (sync,))[0]
+    assert len(ran) == 4 and failed == ["sync"]
+    assert evidence.fast_tests_warning(failed) == (
+        "Sync's fast tests failed on this tag; the wheel and sdist's "
+        "parishkit.sync may be broken"
+    )
+    assert evidence.fast_tests_warning([]) == ""
+
+
+@pytest.mark.parametrize(
+    ("paths", "failing", "trees", "message"),
+    [
+        (
+            ["src/parishkit/sync/a.py"],
+            ("ruff format --check .",),
+            ("t1", "t1"),
+            "re-check failed",
+        ),
+        (None, (), ("t1", "t1"), "cannot compare C with T"),
+        (["src/parishkit/sync/a.py"], (), ("t1", "t2"), "does not hold T's tree"),
+        (
+            ["src/parishkit/sync/a.py", "src/parishkit/stewardship/b.py"],
+            (),
+            ("t1", "t1"),
+            "C is no stewardship evidence for T: src/parishkit/stewardship/b.py",
+        ),
+        (["tools/ci/affected.py"], (), ("t1", "t1"), "no stewardship evidence"),
+        (
+            ["src/parishkit/sync/a.py"],
+            ("ruff check .",),
+            ("t1", "t1"),
+            "re-check failed on T: ruff check .",
+        ),
+        (
+            ["src/parishkit/sync/a.py"],
+            (
+                "pytest tests/test_import_boundary.py -p no:cacheprovider -q "
+                "--ds=parishkit.stewardship.settings.test",
+            ),
+            ("t1", "t1"),
+            "re-check failed on T: pytest tests/test_import_boundary.py",
+        ),
+    ],
+)
+def test_recheck_refuses(monkeypatch, paths, failing, trees, message):
+    """A failed ruff or boundary check, an unreadable diff or a different
+    checkout refuses."""
+    with pytest.raises(RuntimeError, match=message):
+        run_recheck(monkeypatch, paths, failing, trees)
+
+
+def test_recheck_refuses_a_dirty_checkout(monkeypatch):
+    """Uncommitted or untracked files would be checked in the tag's place."""
+    with pytest.raises(RuntimeError, match="uncommitted or untracked files"):
+        run_recheck(monkeypatch, ["src/parishkit/sync/a.py"], dirty="?? x.py\n")
+
+
+def test_rechecks_ruff_is_validates_ruff():
+    """RECHECK's ruff commands are exactly ci.yml's validate ruff steps."""
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    runs = [step.get("run", "") for step in workflow["jobs"]["validate"]["steps"]]
+    ruff = [args for args in evidence.RECHECK if args[0] == "ruff"]
+    assert len(ruff) == 2
+    for args in ruff:
+        assert f"python -m {' '.join(args)}" in runs, args
+
+
+# The real retry pause, read at import: the autouse no_probe_pause fixture
+# sets it to 0 in every test.
+REAL_PROBE_RETRY_SECONDS = evidence.PROBE_RETRY_SECONDS
+
+
+def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path):
+    """Every inner limit fires before release.yml's step and release.sh's.
+
+    Drive recheck down its slowest path (a probe retried, the evidence
+    commit fetched, every check run) and add up the limits it asks for:
+    that is the longest recheck can take before an inner limit names the
+    hung call. It must fit inside the step's timeout-minutes and the
+    ops_limited bound release.sh puts around recheck.
+    """
+    import re
+
+    import yaml
+
+    budget = []
+    probes = []
+    (tmp_path / "requirements").mkdir()
+    (tmp_path / "requirements" / "stewardship.txt").write_text("ruff==1.0\n")
+
+    def fake(what, limit, command, cwd=None, stream=False):
+        budget.append(limit)
+        args = command[3:] if command[:2] == ["git", "-C"] else command
+        if args[:2] == ["rev-parse", "HEAD^{tree}"]:
+            return subprocess.CompletedProcess(command, 0, "t\nt", "")
+        if command[1:] == ["-m", "ruff", "--version"]:
+            return subprocess.CompletedProcess(command, 0, "ruff 1.0\n", "")
+        if args[:1] == ["fetch"] and "--filter=tree:0" in args:
+            # Only the readability probe's first attempt fails.
+            probes.append(command)
+            status = 1 if len(probes) == 1 else 0
+            return subprocess.CompletedProcess(command, status, "", "")
+        if args[:1] == ["cat-file"]:
+            return subprocess.CompletedProcess(command, 1, "", "")
+        if args[:1] == ["diff-tree"]:
+            return subprocess.CompletedProcess(
+                command, 0, "src/parishkit/sync/a.py\0", ""
+            )
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    sleeps = []
+    monkeypatch.setattr(evidence, "PROBE_RETRY_SECONDS", REAL_PROBE_RETRY_SECONDS)
+    monkeypatch.setattr(evidence, "limited", fake)
+    monkeypatch.setattr(evidence.time, "sleep", sleeps.append)
+    ran, _ = evidence.recheck(str(tmp_path), "origin", "C", "T", "stewardship", "py")
+    assert len(probes) == evidence.PROBE_ATTEMPTS
+    checks = len(evidence.RECHECK) + 1
+    assert len(ran) == checks
+    assert budget.count(evidence.RECHECK_SECONDS) == checks
+    assert sleeps == [REAL_PROBE_RETRY_SECONDS] * (evidence.PROBE_ATTEMPTS - 1)
+    assert REAL_PROBE_RETRY_SECONDS > 0
+    worst = sum(budget) + sum(sleeps)
+    release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
+    (step,) = [
+        step
+        for step in release["jobs"]["validate-build"]["steps"]
+        if step.get("id") == "recheck"
+    ]
+    assert worst < step["timeout-minutes"] * 60
+    script = (ROOT / "tools/stewardship-ops/release.sh").read_text()
+    outer = int(re.search(r'ops_limited (\d+) "the re-check of', script).group(1))
+    assert worst < outer
+
+
+def test_limited_kills_a_streamed_command_past_its_limit(capfd):
+    """A streamed check past its limit is killed, logged and raised.
+
+    Its output went straight to stderr, so the timeout must not wait on
+    pipes it never made; the partial output stays visible.
+    """
+    import time
+
+    start = time.monotonic()
+    with pytest.raises(evidence.TimedOut, match=r"slow \(limit 1 s, elapsed \d+ s\)"):
+        evidence.limited(
+            "slow",
+            1,
+            [
+                sys.executable,
+                "-c",
+                "print('partial', flush=True); import time; time.sleep(60)",
+            ],
+            stream=True,
+        )
+    assert time.monotonic() - start < 30
+    err = capfd.readouterr().err
+    assert "partial" in err and "timed out: slow (limit 1 s" in err
+
+
+def test_release_sh_parses_a_real_inner_timeout(capsys):
+    """release.sh's ops-log record reads recheck's real timeout output.
+
+    A real limited() timeout goes through main() as recheck prints it, then
+    through the exact [[ =~ ]] test release.sh uses, which must recover
+    what timed out, its limit and how long it ran.
+    """
+    with pytest.raises(evidence.TimedOut) as timed_out:
+        evidence.limited(
+            "ruff check .", 1, [sys.executable, "-c", "import time; time.sleep(60)"]
+        )
+    capsys.readouterr()
+
+    def fail(*args):
+        raise timed_out.value
+
+    original = evidence.recheck
+    evidence.recheck = fail
+    try:
+        assert evidence.main(["recheck", "--evidence", "C", "--commit", "T"]) == 3
+    finally:
+        evidence.recheck = original
+    out = capsys.readouterr().out
+    script = (ROOT / "tools/stewardship-ops/release.sh").read_text()
+    (test,) = re.findall(r"if (\[\[ \$out =~ .*\]\]); then", script)
+    parsed = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'out=$1; {test} && printf "%s|%s|%s" '
+            '"${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"',
+            "-",
+            out.rstrip("\n"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    what, limit, elapsed = parsed.stdout.split("|")
+    assert (what, limit) == ("ruff check .", "1") and elapsed.isdigit()
+
+
+def test_limited_streams_a_commands_output(capfd):
+    """A streamed command's output reaches stderr as it runs, not the result."""
+    result = evidence.limited(
+        "echo", 30, [sys.executable, "-c", "print('progress')"], stream=True
+    )
+    assert result.returncode == 0 and result.stdout is None
+    captured = capfd.readouterr()
+    assert "progress" in captured.err and "progress" not in captured.out
+
+
+def wait_gone(pid, deadline):
+    """Wait until process pid no longer exists, failing past deadline."""
+    import time
+
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        assert time.monotonic() < deadline, f"command {pid} survived"
+        time.sleep(0.05)
+
+
+def require_runnable_stand_ins(directory):
+    """Skip unless a stand-in program written to directory can run.
+
+    The Compose test container mounts /tmp noexec (as test_ops_scripts and
+    test_local_script note), so a stand-in there cannot run; the other CI
+    jobs still run these tests.
+    """
+    probe = directory / "probe"
+    probe.write_text("#!/bin/sh\nexit 0\n")
+    probe.chmod(0o755)
+    try:
+        subprocess.run([str(probe)], check=True)
+    except PermissionError:
+        pytest.skip("the temporary directory cannot run stand-in programs")
+
+
+@pytest.mark.parametrize("signum", ["SIGTERM", "SIGINT"])
+def test_a_stopped_script_kills_the_command_it_runs(tmp_path, signum):
+    """SIGTERM or SIGINT to the script kills the command limited() runs.
+
+    limited() runs each command in its own session, which neither signal
+    reaches; release.sh's ops_limited TERMs this process, and a re-check's
+    check must not outlive it (or the worktree it runs in). This runs the
+    real entry point: recheck's first git call is a stand-in that sleeps.
+    """
+    import signal
+    import time
+
+    number = getattr(signal, signum)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    require_runnable_stand_ins(bin_dir)
+    pidfile = tmp_path / "git.pid"
+    git = bin_dir / "git"
+    git.write_text(
+        "#!/bin/sh\n"
+        f'echo $$ >"{pidfile}.tmp"\n'
+        f'mv "{pidfile}.tmp" "{pidfile}"\n'
+        "exec sleep 60\n"
+    )
+    git.chmod(0o755)
+    # -B: loading the module must not leave a __pycache__ in tools/.
+    script = subprocess.Popen(
+        [
+            sys.executable,
+            "-B",
+            SPEC.origin,
+            "recheck",
+            "--evidence",
+            "a" * 40,
+            "--commit",
+            "b" * 40,
+            "--checkout",
+            str(tmp_path),
+        ],
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 30
+    while not pidfile.exists():
+        if script.poll() is not None:
+            # It ended before running the stand-in: say how, not "1 is None".
+            pytest.fail(f"recheck exited {script.returncode}: {script.stderr.read()}")
+        assert time.monotonic() < deadline, "the stand-in git never started"
+        time.sleep(0.05)
+    pid = int(pidfile.read_text())
+    script.send_signal(number)
+    _, err = script.communicate(timeout=30)
+    assert script.returncode == 128 + number, err
+    assert "killed the running command" in err
+    wait_gone(pid, deadline)
+
+
+def test_a_signal_while_a_command_starts_kills_it_once_started(monkeypatch):
+    """A signal inside Popen (before limited() has the process) waits for it.
+
+    stop() only records it while STARTING; limited() then stops at once,
+    killing the command it just started.
+    """
+    import signal
+    import time
+
+    monkeypatch.setattr(evidence, "STARTING", True)
+    monkeypatch.setattr(evidence, "PENDING", None)
+    evidence.stop(signal.SIGTERM, None)
+    assert evidence.PENDING == signal.SIGTERM
+    monkeypatch.setattr(evidence, "STARTING", False)
+    started = []
+    real_popen = subprocess.Popen
+
+    def popen(*args, **kwargs):
+        """Popen, remembering the process for the assertion below."""
+        process = real_popen(*args, **kwargs)
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(evidence.subprocess, "Popen", popen)
+    with pytest.raises(SystemExit) as stopped:
+        evidence.limited("sleep", 60, ["sleep", "60"])
+    assert stopped.value.code == 128 + signal.SIGTERM
+    (process,) = started
+    process.wait(timeout=30)
+    wait_gone(process.pid, time.monotonic() + 30)
+    assert evidence.RUNNING is not None
+    monkeypatch.setattr(evidence, "RUNNING", None)
+
+
+def test_recheck_refuses_a_command_that_cannot_start(monkeypatch):
+    """A missing --python or --checkout is a named refusal, not a traceback."""
+
+    def missing(*_args, **_kwargs):
+        """limited() for a program that does not exist."""
+        raise FileNotFoundError(2, "No such file or directory", "python9")
+
+    monkeypatch.setattr(evidence, "limited", missing)
+    with pytest.raises(RuntimeError, match="cannot run git rev-parse"):
+        evidence.recheck(
+            "/nowhere", "origin", "a" * 40, "b" * 40, "stewardship", "python9"
+        )
+
+
+def test_recheck_command_prints_what_ran(monkeypatch, capsys):
+    """It prints what ran, then the warning; past a limit, what timed out.
+
+    A refusal exits 1, a timeout 3 with the logged description on stdout
+    for release.sh's ops log.
+    """
+    argv = ["recheck", "--evidence", "C", "--commit", "T"]
+    monkeypatch.setattr(evidence, "recheck", lambda *args: (["a", "b"], []))
+    assert evidence.main(argv) == 0
+    assert capsys.readouterr().out == "a; b\n\n"
+    monkeypatch.setattr(evidence, "recheck", lambda *args: (["a"], ["sync"]))
+    assert evidence.main(argv) == 0
+    assert capsys.readouterr().out == f"a\n{evidence.fast_tests_warning(['sync'])}\n"
+    monkeypatch.setattr(evidence, "recheck", lambda *args: ([], []))
+    assert evidence.main(argv) == 0
+    assert capsys.readouterr().out == ""
+    described = "ruff check . (limit 600 s, elapsed 601 s)"
+    for error, status, out in (
+        (RuntimeError("no"), 1, ""),
+        (evidence.TimedOut(described), 3, f"timed out: {described}\n"),
+    ):
+
+        def fail(*args, error=error):
+            raise error
+
+        monkeypatch.setattr(evidence, "recheck", fail)
+        assert evidence.main(argv) == status
+        assert capsys.readouterr().out == out
+
+
 def test_docs_tests_exist_and_print(capsys):
     """`docs-tests` prints real test files, the list both callers run."""
     assert all((ROOT / test).is_file() for test in evidence.DOCS_TESTS)

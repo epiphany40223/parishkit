@@ -369,9 +369,9 @@ product in turn and needs every product covered (see
 [Release trains](#release-trains)): a Sync-only push to `main` backfills only
 a `CI (sync: all)` run, which runs `validate`'s whole-tree lint and
 `sync-tests` (including the import-boundary test), and never decides for
-Stewardship. That backfill is what checks those shared whole-tree checks for
-a Sync change that a reused Stewardship run predates: the path rule asks
-whether a change can affect the product's job groups, not those checks.
+Stewardship. The path rule asks whether a change can affect the product's
+job groups, not the whole-tree checks, so a release re-checks those itself
+(below).
 
 Documentation is still a test input. When the evidence tree differs from the
 tagged one, `release.yml` runs Markdown lint over every tracked Markdown file
@@ -380,11 +380,49 @@ them: `test_traceability.py`, `test_build.py`, `test_ops_scripts.py` and
 `test_local_script.py`, no database) on the tagged
 tree before building, and the release notes name those checks. `release.sh`
 runs the same checks on `main`'s head in a temporary worktree before it tags,
-so a failure refuses before the tag is pushed. For that it needs
-`STEWARDSHIP_PYTHON` to be a development environment that can import
-`django`, `pymarkdown` (from `pymarkdownlnt`), `pytest` and `pytest_django`,
-such as a virtual environment with `requirements.txt` installed as CI installs
-it; it checks this before watching the CI run and refuses without them.
+so a failure refuses before the tag is pushed.
+
+Another product's own paths are not covered by the evidence run either. They
+cannot affect the released product's jobs, but `ruff`, the import-boundary
+test and that product's own tests never ran on them. So whenever such paths
+differ, `release.yml` (and `release.sh`, in the same worktree) also runs
+`release_evidence.py recheck` on the tagged tree
+([#2208](https://github.com/epiphany40223/parishkit/issues/2208)): `ruff
+check .`, `ruff format --check .`, `tests/test_import_boundary.py`, and each
+changed product's fast tests (`FAST_TESTS`; for Sync exactly `sync-tests`'
+command, and the two `ruff` commands exactly `validate`'s, which tests pin).
+It runs in a clean checkout of the tagged tree and refuses a dirty one. The
+release notes name what ran. A failed `ruff` or import-boundary check
+refuses the release. A failure of another product's fast tests does not,
+because a red Sync job never costs Stewardship its evidence (above): the
+release goes ahead with a warning, as a `::warning::` annotation, a line in
+the release notes ("Sync's fast tests failed on this tag; the wheel and
+sdist's parishkit.sync may be broken") and a `WARNING:` line from
+`release.sh`. Only a failure warns: if those tests pass their time limit
+instead, the re-check stops with a timeout and the release is refused, as
+for any other check. A hang is an anomaly to investigate, not a test result.
+A product with no fast tests listed (Stewardship, until Sync releases exist
+in [#2209](https://github.com/epiphany40223/parishkit/issues/2209)) makes
+the re-check refuse rather than skip. A docs-only difference runs no
+re-check.
+
+In `release.yml` the documentation checks and the re-check run after the tag
+exists, so a failure there stops the release workflow, not the tag;
+`release.sh` runs them first so that this is rare. One accepted trade-off:
+reading the evidence commit is a network fetch, so a transient fetch failure
+on a run whose tree differs (even in documentation only) fails the release
+workflow after the tag was pushed. Re-running the failed workflow recovers;
+nothing needs re-tagging.
+
+For these checks `release.sh` needs `STEWARDSHIP_PYTHON` to be a development
+environment that can import `django`, `pymarkdown` (from `pymarkdownlnt`),
+`pytest`, `pytest_django` and `ruff`, such as a virtual environment with
+`requirements.txt` installed as CI installs it; it checks this before
+watching the CI run and refuses without them. When the re-check is about to
+run `ruff`, it also requires exactly the `ruff` version the tagged tree's
+`requirements/stewardship.txt` pins, since another version may format the
+same tree differently, and refuses otherwise, asking you to reinstall the
+requirements.
 
 A run that passed only after its failed jobs were re-run (`gh run rerun
 --failed`) is still evidence, since most reruns are known flakes unrelated to

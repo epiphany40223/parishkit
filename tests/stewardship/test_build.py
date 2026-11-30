@@ -339,8 +339,24 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
     assert (
         names.index(GATE) < names.index(docs["name"]) < names.index("Build artifacts")
     )
+    # Another product's changed paths are re-checked on the tagged tree
+    # (#2208), after the documentation and before anything is built.
+    again = steps[names.index("Re-check the tagged tree for another product's changes")]
+    assert again["id"] == "recheck"
+    assert again["if"] == docs["if"]
+    assert again["env"] == {
+        "EVIDENCE_COMMIT": "${{ steps.evidence.outputs.commit }}",
+        "RELEASE_COMMIT": "${{ steps.tag.outputs.commit }}",
+    }
+    assert "python tools/stewardship-ops/release_evidence.py recheck" in again["run"]
+    assert (
+        names.index(docs["name"])
+        < names.index(again["name"])
+        < names.index("Build artifacts")
+    )
     notes = steps[names.index("Generate release notes")]
     assert notes["env"]["DOCS_CHECKS"] == "${{ steps.docs.outputs.checks }}"
+    assert notes["env"]["RECHECKS"] == "${{ steps.recheck.outputs.checks }}"
     assert notes["env"]["EVIDENCE_RUN"] == "${{ steps.evidence.outputs.run }}"
     assert notes["env"]["EVIDENCE_COMMIT"] == "${{ steps.evidence.outputs.commit }}"
     assert "Release evidence: full CI run" in notes["run"]
@@ -482,6 +498,132 @@ def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):
         assert ("jobs owned by another product failed" in text) == (own == "failure")
         # The distributions carry Sync; only the image leaves it out (#2208).
         assert "including the parishkit.sync package" in text
+
+
+WARNING = (
+    "Sync's fast tests failed on this tag; the wheel and sdist's "
+    "parishkit.sync may be broken"
+)
+
+
+@pytest.mark.parametrize(
+    ("status", "printed", "checks", "warning"),
+    [
+        (0, "ruff check .; pytest tests\n\n", "ruff check .; pytest tests", ""),
+        (0, "", "", ""),
+        (
+            0,
+            f"ruff check .; pytest tests\n{WARNING}\n",
+            "ruff check .; pytest tests",
+            WARNING,
+        ),
+        (1, "", None, None),
+        (3, "timed out: ruff check . (limit 600 s, elapsed 601 s)\n", None, None),
+    ],
+)
+def test_release_recheck_step_records_what_ran_or_fails(
+    tmp_path, status, printed, checks, warning
+):
+    """The re-check step passes the evidence and tagged commits (#2208).
+
+    It records what release_evidence.py ran and its warning for the notes,
+    and annotates the warning: another product's failed fast tests never
+    fail a Stewardship release. A failed ruff or boundary check (exit 1)
+    or a timeout (3) fails the step. Its own limit sits above recheck's
+    inner ones (so a hung call is named first), and the job's covers it.
+    """
+    step = release_step(
+        "validate-build", "Re-check the tagged tree for another product's changes"
+    )
+    assert step["timeout-minutes"] == 65
+    calls = tmp_path / "calls"
+    output = tmp_path / "output"
+    (tmp_path / "printed").write_text(printed)
+    script = (
+        f'python() {{ echo "$*" >"{calls}"; cat "{tmp_path / "printed"}"; '
+        f"return {status}; }}\n" + step["run"]
+    )
+    result = subprocess.run(
+        ["bash", "-e", "-c", script],
+        env={
+            "PATH": os.environ["PATH"],
+            "EVIDENCE_COMMIT": "aaa",
+            "RELEASE_COMMIT": "bbb",
+            "GITHUB_OUTPUT": str(output),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == status, result.stderr
+    assert calls.read_text().split() == [
+        "tools/stewardship-ops/release_evidence.py",
+        "recheck",
+        "--evidence",
+        "aaa",
+        "--commit",
+        "bbb",
+    ]
+    if status == 0:
+        assert output.read_text() == f"checks={checks}\nwarning={warning}\n"
+        assert ("::warning::" + WARNING in result.stdout) == bool(warning)
+    else:
+        assert not output.exists()
+
+
+def test_release_long_steps_have_their_own_limits():
+    """Each long step ends as a named step timeout, inside the job's limit.
+
+    The evidence wait (80 polls with bounded calls), the documentation
+    checks and the re-check each have one; the job's covers them all plus
+    checkout, installation and the build.
+    """
+    release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
+    job = release["jobs"]["validate-build"]
+    steps = {step.get("id"): step for step in job["steps"] if step.get("id")}
+    limits = {
+        name: steps[name]["timeout-minutes"] for name in ("evidence", "docs", "recheck")
+    }
+    assert limits == {"evidence": 105, "docs": 30, "recheck": 65}
+    # About 15 minutes for checkout, installation and the build.
+    assert job["timeout-minutes"] >= sum(limits.values()) + 15
+
+
+def test_release_notes_name_rechecks_only_when_some_ran(tmp_path):
+    """The notes name the re-check's checks only when some ran (#2208).
+
+    A warning (another product's fast tests failed) gets its own line.
+    """
+    notes = release_step("validate-build", "Generate release notes")
+    for checks, warning in (
+        ("", ""),
+        ("ruff check .; pytest tests", ""),
+        ("ruff check .; pytest tests", WARNING),
+    ):
+        (tmp_path / "RELEASE_NOTES.md").write_text("Notes.\n")
+        ran = subprocess.run(
+            ["bash", "-e", "-c", notes["run"]],
+            cwd=tmp_path,
+            env={
+                "PATH": os.environ["PATH"],
+                "GITHUB_REF_NAME": "stewardship-v1.2.3",
+                "GITHUB_SERVER_URL": "https://github.com",
+                "GITHUB_REPOSITORY": "owner/repository",
+                "EVIDENCE_RUN": "77",
+                "EVIDENCE_COMMIT": "abc000",
+                "EVIDENCE_DOCS": "1",
+                "RECHECKS": checks,
+                "RECHECK_WARNING": warning,
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert ran.returncode == 0, ran.stderr
+        text = (tmp_path / "release-notes.md").read_text()
+        named = f"paths owned by another product: {checks}." in text
+        assert named == bool(checks)
+        assert (f"Warning: {WARNING}." in text) == bool(warning)
 
 
 def test_release_gate_waits_for_a_pending_run(tmp_path):
