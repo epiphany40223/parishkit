@@ -1,9 +1,11 @@
 {% load static %}{% comment %}
 The Revert dialog (Sync UI spec, "Configuration form", History; UI-R-032's
 confirm dialogs). config-form.js fills in the revision from the row's
-button, says whether unsaved edits on the form are discarded, and keeps the
-dialog open while its request is out (Escape and Cancel do nothing then; a
-sent revert can't be taken back). A refusal is said on its own reserved
+button, says whether unsaved edits on the form are discarded; sync.js keeps
+the dialog open while its request is out (data-dialog-close: Cancel waits
+with the working words, Escape does nothing; a sent revert can't be taken
+back) and gives focus back to the row's button when it closes
+(data-return-focus). A refusal is said on its own reserved
 line; success swaps cf-region (closing it), the outcome moves to the History
 status line and focus goes to History's table (data-focus-after, which
 module-requests.js honours). base is the revision token of what the page showed:
@@ -17,6 +19,6 @@ answer replaces (views.page_state).
     <span id="revert-base">{% include "sync/modules/revert_base.html" %}</span>
     <div class="dialog-header"><h2 id="revert-title" data-revert-title>Revert {{ subject }}?</h2></div>
     <div class="dialog-body"><p id="revert-body" data-revert-body></p><p class="status-line cf-status cf-dialog-status" id="cf-revert-status" role="status"></p></div>
-    <div class="dialog-footer"><button class="btn" type="button" data-dialog-cancel>Cancel</button><button class="btn btn-primary" type="submit" id="revert-go" aria-describedby="cf-revert-status" data-revert-go>Revert</button></div>
+    <div class="dialog-footer"><button class="btn" type="button" data-dialog-close>Cancel</button><button class="btn btn-primary" type="submit" id="revert-go" aria-describedby="cf-revert-status" data-revert-go>Revert</button></div>
   </form>
 </dialog>

@@ -425,7 +425,7 @@
    * Opens the table's Delete dialog for ``rows`` (a row's, or the
    * selection's): it names what goes, carries each record's token, and
    * returns focus to ``opener`` if it is closed without deleting
-   * (config-form.js). A read out is called off while it is open
+   * (sync.js). A read out is called off while it is open
    * (module-requests.js): its answer would replace the dialog.
    */
   function askDelete(section, rows, opener) {
@@ -458,8 +458,9 @@
     var go = dialog.querySelector("[data-ct-dialog-go]");
     go.textContent = one ? "Delete " + noun : "Delete " + rows.length + " " + nouns;
     clearLine(go);
-    dialog.pkOpener = opener.id; // config-form.js's onClose returns focus there
-    dialog.showModal();
+    // sync.js's dialog: closing gives focus back to ``opener`` by sync.js's
+    // focus rule (returnFocus).
+    sync.openDialog(dialog, opener);
   }
 
   /** A hidden input. */

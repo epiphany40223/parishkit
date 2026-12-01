@@ -134,7 +134,10 @@ Its components and their states are in the
     request model: changes preempt reads and never queue; reads coalesce
     with the latest winning for each form; a read whose form or controls
     the answer of a read out would replace calls that one off (it is read
-    again after); and reads pause while a confirm dialog is open.
+    again after); and reads pause while any modal dialog is open (a
+    confirm dialog, or the one asking before leaving with unsaved edits),
+    so nothing changes under it and Stay or Cancel gives focus back to
+    the control that opened it.
     - A change (Save, Revert, Reset, the switch, a table's Turn on, Turn
       off, Delete and Undo) goes at once. While one is out, every other
       change (the switch's choices included) is unavailable with "Wait for

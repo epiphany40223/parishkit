@@ -79,7 +79,7 @@ outcome going on the bar's line: the control that acted is gone with it.
     {% csrf_token %}<input type="hidden" name="action" value="delete"><span data-ct-dialog-ids></span>
     <div class="dialog-header"><h2 id="ct-dialog-title-{{ table.key }}" data-ct-dialog-title>Delete?</h2></div>
     <div class="dialog-body"><p id="ct-dialog-body-{{ table.key }}" data-ct-dialog-body></p><ul class="ct-dialog-list" data-ct-dialog-list hidden></ul><p class="status-line cf-status cf-dialog-status" id="ct-dialog-status-{{ table.key }}" role="status"></p></div>
-    <div class="dialog-footer"><button class="btn" type="button" data-dialog-cancel>Cancel</button><button class="btn btn-danger" type="submit" id="ct-dialog-go-{{ table.key }}" aria-describedby="ct-dialog-status-{{ table.key }}" data-ct-dialog-go>Delete</button></div>
+    <div class="dialog-footer"><button class="btn" type="button" data-dialog-close>Cancel</button><button class="btn btn-danger" type="submit" id="ct-dialog-go-{{ table.key }}" aria-describedby="ct-dialog-status-{{ table.key }}" data-ct-dialog-go>Delete</button></div>
   </form>
 </dialog>{% endif %}
 {% if answering %}{% include "sync/modules/page_state.html" %}<template data-inplace-also="ct-count-all-{{ table.key }}">{{ table.total }}</template>{% if table.has_enabled %}<template data-inplace-also="ct-count-off-{{ table.key }}">{{ table.off }}</template>{% endif %}

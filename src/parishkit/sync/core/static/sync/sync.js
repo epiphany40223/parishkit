@@ -1125,13 +1125,13 @@
    * answer replaces goes with it; submitInPlace then focuses the opener
    * itself, and says the outcome on its line. A page script that opens a
    * dialog itself does so with ``openDialog`` (data-return-focus, the
-   * opener's focus key, and what had focus recorded): Settings'
-   * administrator dialogs (data-confirm, settings.js), whose Cancel is
-   * its own, and the wizard's leave dialog, whose Stay closes it. The
-   * opener is named by focus key (``focusKey``), so a control redrawn
-   * meanwhile is found. Listeners are delegated (and "cancel" and
-   * "close", which do not bubble, captured), so swapped-in dialogs work
-   * too.
+   * opener's focus key, and what had focus recorded): the module pages'
+   * confirm dialogs, Settings' administrator dialogs (data-confirm,
+   * settings.js), whose Cancel is its own, and the wizard's leave dialog,
+   * whose Stay closes it. The opener is named by focus key
+   * (``focusKey``), so a control redrawn meanwhile is found. Listeners
+   * are delegated (and "cancel" and "close", which do not bubble,
+   * captured), so swapped-in dialogs work too.
    */
   function initDialogs() {
     document.addEventListener("click", function (event) {

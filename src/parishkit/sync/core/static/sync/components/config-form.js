@@ -26,17 +26,19 @@
  *   is reloaded, while typed edits stay where they are;
  * - History's Rows per page, which shows the first page again (the
  *   coordinator puts both back when that read fails);
- * - the Reset to defaults dialog of damaged config, which stays open
- *   while its request is out, like Revert's; its outcome then goes on the
- *   form's status line (the dialog is gone once the config is repaired);
- * - the Revert dialog: it names the revision, warns that unsaved edits are
- *   discarded, stays open while its request is out (Escape and Cancel do
- *   nothing then; a browser that closes it anyway sees it reopen) and
- *   shows a refusal on its own line; after a revert the
- *   outcome moves to the History status line;
+ * - opening the Reset to defaults dialog of damaged config, whose
+ *   outcome then goes on the form's status line (the dialog is gone once
+ *   the config is repaired), and the Revert dialog, which names the
+ *   revision and warns that unsaved edits are discarded, and whose
+ *   outcome moves to the History status line after a revert. Both are
+ *   sync.js's dialogs: they stay open while their request is out
+ *   (Escape and Cancel wait; a browser that closes one anyway sees it
+ *   reopen), show a refusal on their own line, and give focus back to
+ *   the button that opened them;
  * - leaving with unsaved changes: a dialog for links inside Sync, the
  *   browser's own prompt otherwise; the dialog is closed before leaving
- *   and on coming back from the back/forward cache;
+ *   and on coming back from the back/forward cache, and Stay gives focus
+ *   back to the link (sync.js, by its focus key);
  * - times in the browser's time zone (UI-R-018).
  *
  * Every listener is delegated, so swapped-in content works like the first.
@@ -49,11 +51,7 @@
   "use strict";
 
   var sync = null;
-  var BUSY = /(^|\s)busy(\s|$)/;
   var SUFFIX = " · ParishKit Sync";
-  // The dialogs that confirm a change and stay open while it is out:
-  // Revert, Reset, and a collection table's Delete (collection-table.js).
-  var CONFIRMS = "[data-revert-dialog], [data-reset-dialog], [data-ct-dialog]";
   var leaving = false; // True once the person chose to discard and leave.
 
   /** Wires the page, when it is a module page and sync.js is there. */
@@ -72,10 +70,6 @@
       window.ParishKitRequests.watch(noted);
       window.ParishKitRequests.watch(watched);
     }
-    // Escape on a dialog fires "cancel", and closing it "close"; neither
-    // bubbles.
-    document.addEventListener("cancel", onCancel, true);
-    document.addEventListener("close", onClose, true);
     // The switch follows the update barrier, whoever raises or lifts it
     // (the first render, a swap, revalidate() on a watch or pageshow).
     lockSwitches();
@@ -92,7 +86,6 @@
         leaving = false;
         var leave = document.querySelector("[data-leave-dialog]");
         if (leave && leave.open) {
-          leave.pkWent = true; // its Stay handler is for the old visit
           leave.close();
         }
         restore();
@@ -228,11 +221,6 @@
 
   /* ---- Requests and swaps ----------------------------------------------- */
 
-  /** Whether the form's request is out (sync.js marks the form busy). */
-  function sending(form) {
-    return BUSY.test(form.getAttribute("data-unavailable") || "");
-  }
-
   // What a request's hold holds through the shared helper: buttons too,
   // and nothing inside a <dialog> (a dialog's form has its own request).
   var HOLD = { buttons: true, skipDialogs: true };
@@ -257,13 +245,15 @@
    *   labels, the submitter and dialogs left alone;
    * - the switch: its own choices are held; when it ends they show what
    *   is saved (a refusal leaves the old answer);
-   * - a confirm dialog (Revert, Reset, a table's Delete): Cancel waits
-   *   while its request is out; the modal dialog keeps the rest of the
-   *   page inert. A refusal leaves it open with the reason on its line.
+   * - a confirm dialog (Revert, Reset, a table's Delete): nothing here.
+   *   sync.js keeps it open while its request is out (its Cancel waits
+   *   with the working words, data-dialog-close) and the modal dialog
+   *   keeps the rest of the page inert. A refusal leaves it open with the
+   *   reason on its line.
    */
   var watched = {
     test: function (form) {
-      return form.hasAttribute("data-cf-form") || form.hasAttribute("data-cf-switch") || !!form.closest(CONFIRMS);
+      return form.hasAttribute("data-cf-form") || form.hasAttribute("data-cf-switch");
     },
     onStart: function (request) {
       var form = request.form;
@@ -271,12 +261,8 @@
         [form].concat(regionAround(form)).forEach(function (each) {
           request.hold(each, request.submitter, HOLD);
         });
-      } else if (form.hasAttribute("data-cf-switch")) {
-        request.hold(form, null, HOLD);
       } else {
-        var cancel = form.closest("dialog").querySelector("[data-dialog-cancel]");
-        cancel.setAttribute("aria-disabled", "true");
-        request.data.cancel = cancel;
+        request.hold(form, null, HOLD); // the switch
       }
     },
     onAnswer: function (request) {
@@ -294,9 +280,6 @@
       form.querySelectorAll("input[type=radio]").forEach(function (radio) {
         radio.checked = radio.defaultChecked;
       });
-    }
-    if (request.data.cancel) {
-      request.data.cancel.removeAttribute("aria-disabled");
     }
   }
 
@@ -552,16 +535,8 @@
         openRevert(button);
       } else if (button.hasAttribute("data-reset-open")) {
         openReset(button);
-      } else if (button.hasAttribute("data-dialog-cancel")) {
-        var dialog = button.closest("dialog");
-        if (!busy(dialog)) {
-          dialog.close();
-        }
-      } else if (button.hasAttribute("data-leave-stay")) {
-        button.closest("dialog").close();
       } else if (button.hasAttribute("data-leave-go")) {
         var leave = button.closest("dialog");
-        leave.pkWent = true;
         leave.pkGo(leave);
       }
       return;
@@ -576,43 +551,12 @@
     guard(event, link);
   }
 
-  /* ---- Revert (Sync UI spec, History) ------------------------------------ */
+  /* ---- Revert and Reset (Sync UI spec, History; damaged config) ------------ */
 
-  /** Whether the dialog's request is out. */
-  function busy(dialog) {
-    var form = dialog && dialog.querySelector("form");
-    return !!form && sending(form);
-  }
-
-  /** Escape closes a dialog, except while its request is out. */
-  function onCancel(event) {
-    if (event.target.tagName === "DIALOG" && busy(event.target)) {
-      event.preventDefault();
-    }
-  }
-
-  /**
-   * A Revert dialog closing: while its request is out it opens again (a
-   * browser may close a modal on a second Escape whatever "cancel" said,
-   * and the outcome must land where the person sees it); otherwise focus
-   * goes back to the row's button that opened it.
-   */
-  function onClose(event) {
-    var dialog = event.target;
-    if (dialog.tagName !== "DIALOG" || !dialog.matches(CONFIRMS)) {
-      return;
-    }
-    if (busy(dialog) && dialog.isConnected) {
-      if (!dialog.open) {
-        dialog.showModal(); // sync.js may have opened it again already
-      }
-      return;
-    }
-    var opener = document.getElementById(dialog.pkOpener);
-    if (opener && dialog.isConnected) {
-      opener.focus();
-    }
-  }
+  // Their dialogs are sync.js's (opened by sync.openDialog; data-dialog-close:
+  // Cancel and Escape wait while the request is out, a dialog closed
+  // anyway opens again; closing resets it and gives focus back to the
+  // button that opened it by sync.js's focus rule, returnFocus).
 
   /**
    * Opens the Revert dialog for a row's revision. With unsaved edits on
@@ -638,8 +582,7 @@
     go.classList.toggle("btn-danger", discards);
     go.classList.toggle("btn-primary", !discards);
     clearDialogLine(go);
-    dialog.pkOpener = button.id; // onClose returns focus there
-    dialog.showModal();
+    sync.openDialog(dialog, button);
   }
 
   /**
@@ -652,8 +595,7 @@
     }
     var dialog = document.querySelector("[data-reset-dialog]");
     clearDialogLine(dialog.querySelector("#reset-go"));
-    dialog.pkOpener = button.id; // onClose returns focus there
-    dialog.showModal();
+    sync.openDialog(dialog, button);
   }
 
   /**
@@ -760,32 +702,26 @@
       return;
     }
     event.preventDefault();
-    askDiscard(function (dialog) {
+    askDiscard(link, function (dialog) {
       leaving = true;
-      // Closed first (pkWent is set, so Stay's handler does nothing): a
-      // page kept in the back/forward cache must not come back with it
-      // open.
+      // Closed first: a page kept in the back/forward cache must not come
+      // back with it open.
       dialog.close();
       window.location.assign(url.href);
-    }, function () {
-      link.focus();
     });
   }
 
   /**
-   * Opens the leave dialog: ``go`` runs on Discard changes (given the
-   * dialog), and ``stay`` when it closes any other way (Stay, Escape).
+   * Opens the leave dialog for ``link``: ``go`` runs on Discard changes
+   * (given the dialog). Stay (data-dialog-close) and Escape are sync.js's:
+   * closing gives focus back to the link by its focus key (a row's link
+   * keeps one through a redraw; reads pause while the dialog is open,
+   * module-requests.js), else the browser gives it back to what had it.
    */
-  function askDiscard(go, stay) {
+  function askDiscard(link, go) {
     var dialog = document.querySelector("[data-leave-dialog]");
     dialog.pkGo = go;
-    dialog.pkWent = false;
-    dialog.addEventListener("close", function () {
-      if (!dialog.pkWent) {
-        stay();
-      }
-    }, { once: true });
-    dialog.showModal();
+    sync.openDialog(dialog, link);
   }
 
   /* ---- Times (UI-R-018) ----------------------------------------------------- */

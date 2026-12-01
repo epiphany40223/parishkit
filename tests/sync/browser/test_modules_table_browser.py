@@ -29,7 +29,15 @@ from .test_modules_browser import (
     until,
     waiting_for_change,
 )
-from .test_settings_browser import MAINTENANCE, MARK, MARKED, flag, hold_posts, record
+from .test_settings_browser import (
+    AFTER_A_TASK,
+    MAINTENANCE,
+    MARK,
+    MARKED,
+    flag,
+    hold_posts,
+    record,
+)
 
 pytestmark = [
     pytest.mark.parametrize("browser_engine", ENGINES, indirect=True),
@@ -1519,6 +1527,70 @@ def damaged_config():
     damage_elsewhere()
 
 
+# The focused element, named: its id, its focus key, else its tag.
+FOCUSED = """() => { const el = document.activeElement;
+  return el.id || el.getAttribute("data-focus-key") || el.tagName; }"""
+
+
+def open_confirm(page, app, which):
+    """Opens Revert's, Reset's or a row's Delete dialog from the keyboard;
+    returns (its opener, the dialog, its confirm button, its outcome's
+    line)."""
+    if which == "reset":
+        damaged_config()
+    else:
+        three()
+    visit(page, app.url(MODULE))
+    if which == "revert":
+        page.get_by_role("tab", name="History").click()
+        opener, dialog = page.locator("[data-revert]").first, "#revert-dialog"
+        go, line = "#revert-go", "#cf-history-status"
+    elif which == "reset":
+        opener, dialog = page.locator("#reset-open"), "#reset-dialog"
+        go, line = "#reset-go", "#cf-status"
+    else:
+        opener = page.get_by_role("button", name="Delete readers@example.org")
+        dialog, go, line = "#ct-dialog-rules", "#ct-dialog-go-rules", "#ct-status-rules"
+    opener.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(dialog)).to_be_visible()
+    return opener, page.locator(dialog), page.locator(go), page.locator(line)
+
+
+@pytest.mark.parametrize("how", ["cancel", "escape", "answer"])
+@pytest.mark.parametrize("which", ["revert", "reset", "delete"])
+def test_a_confirm_dialogs_close_leaves_focus_by_the_rule(page, app, which, how):
+    """A module page's confirm dialog closed by Cancel or Escape puts
+    focus ON its opener (sync.js's close handler, by its focus rule).
+    "answer": the answer replaces the region the dialog sits in, so the
+    dialog goes with it and sync.js's close handler never sees a close;
+    this covers only that focus is where the page's focus owner put it
+    (History's table, the Settings tab, the table) and that nothing a
+    task later moves it (review r8, worker 1; review r9 L1). A close of
+    a dialog still on the page after an answer is covered on Settings
+    (test_focus_a_script_puts_elsewhere_survives_the_close)."""
+    opener, dialog, go, line = open_confirm(page, app, which)
+    key = opener.evaluate(
+        "el => el.id || el.getAttribute('data-focus-key') || el.tagName"
+    )
+    if how == "cancel":
+        dialog.get_by_role("button", name="Cancel").click()
+    elif how == "escape":
+        page.keyboard.press("Escape")
+    else:
+        go.click()
+        expect(line).to_contain_text("Saved as revision")
+    expect(dialog).to_be_hidden()
+    placed = page.evaluate(FOCUSED)
+    page.evaluate(AFTER_A_TASK)
+    page.wait_for_timeout(100)
+    assert page.evaluate(FOCUSED) == placed
+    if how == "answer":
+        assert placed != key and placed != "BODY"
+    else:
+        assert placed == key
+
+
 @pytest.mark.parametrize("which", ["revert", "reset"])
 def test_a_confirm_dialog_holds_reads_and_cancel_sends_nothing(page, app, which):
     """A search's read that comes while Revert's or Reset's dialog is open
@@ -1749,6 +1821,70 @@ def test_focus_the_person_moved_away_stays_away(page, app, elsewhere):
     expect(page.locator("#ct-showing-rules")).to_contain_text("(3 in all)")
     page.wait_for_timeout(100)
     assert page.evaluate("document.activeElement === document.body")
+
+
+def record_reads(page):
+    """Records each in-place read the page sends (a GET for a region)."""
+    sent = []
+    page.on(
+        "request",
+        lambda request: (
+            sent.append(request.url)
+            if request.method == "GET" and request.headers.get("x-parishkit-region")
+            else None
+        ),
+    )
+    return sent
+
+
+def test_reads_wait_behind_the_leave_dialog_and_stay_gives_focus_back(page, app):
+    """With unsaved edits, a row's link pressed while the search's pause
+    runs opens the leave dialog: no read is sent behind it (its answer
+    would remove the link), Stay gives focus back to the link, and the
+    read goes then, focus staying on the same row's link (audit M4)."""
+    three()
+    visit(page, app.url(MODULE))
+    page.locator("#f-retries").fill("4")
+    sent = record_reads(page)
+    page.locator("#ct-search-rules").fill("e")
+    link, key = row_link(page, "name")
+    link.click()
+    expect(page.locator("#leave-dialog")).to_be_visible()
+    page.wait_for_timeout(600)  # the pause (300 ms) is long over
+    assert sent == []
+    page.locator("#leave-dialog").get_by_role(
+        "button", name="Stay on this page"
+    ).click()
+    expect(page.locator("#leave-dialog")).to_be_hidden()
+    until(page, lambda: len(sent) == 1)
+    expect(page.locator("#ct-showing-rules")).to_contain_text("(3 in all)")
+    until(
+        page,
+        lambda: (
+            page.evaluate("document.activeElement.getAttribute('data-focus-key')")
+            == key
+        ),
+    )
+    expect(page.locator("#f-retries")).to_have_value("4")
+
+
+def test_any_modal_dialog_pauses_the_reads(page, app):
+    """A modal dialog any script opened (a bare showModal()) pauses the
+    reads as the page's own do: the coordinator asks the page whether a
+    modal is open, never a list of dialogs (audit M4)."""
+    three()
+    visit(page, app.url(MODULE))
+    sent = record_reads(page)
+    page.evaluate(
+        "() => { const dialog = document.createElement('dialog');"
+        " dialog.id = 'bare'; document.body.appendChild(dialog);"
+        " dialog.showModal();"
+        " window.ParishKitRequests.read(document.getElementById('ct-nav-rules')); }"
+    )
+    page.wait_for_timeout(300)
+    assert sent == []
+    page.evaluate("document.getElementById('bare').close()")
+    until(page, lambda: len(sent) == 1)
 
 
 # ---- The view in the address (UI-R-012) ----------------------------------------

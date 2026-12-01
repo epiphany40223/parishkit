@@ -12,6 +12,6 @@ collection table's answer replaces (views.page_state).
     <span id="reset-base"><input type="hidden" name="base" value="{{ repair.base }}"></span>
     <div class="dialog-header"><h2 id="reset-title">Reset {{ subject }} to its defaults?</h2></div>
     <div class="dialog-body"><p id="reset-body">{% include "sync/modules/reset_body.html" %}</p><p class="status-line cf-status cf-dialog-status" id="cf-reset-status" role="status"></p></div>
-    <div class="dialog-footer"><button class="btn" type="button" data-dialog-cancel>Cancel</button><button class="btn btn-danger" type="submit" id="reset-go" aria-describedby="cf-reset-status">Discard everything and reset</button></div>
+    <div class="dialog-footer"><button class="btn" type="button" data-dialog-close>Cancel</button><button class="btn btn-danger" type="submit" id="reset-go" aria-describedby="cf-reset-status">Discard everything and reset</button></div>
   </form>
 </dialog>

@@ -56,7 +56,7 @@
  *
  * - A change goes first and never waits: it is refused (nothing sent or
  *   queued) while another change is out or, from outside it, while a
- *   confirm dialog is open. So at most one change is out, and none is
+ *   modal dialog is open (``dialog``). So at most one change is out, and none is
  *   ever sent after the action that asked for it (a Cancel leaves
  *   nothing behind). While a change is out every other change control
  *   (a button marked data-cf-action, and each switch's choices; never
@@ -85,21 +85,21 @@
  *   table's bar shares one line, which collection-table.js draws itself
  *   (data-reason-owner).
  * - A change calls off every read out and every read waiting; once it is
- *   answered (and no confirm dialog is open) each is read again once,
+ *   answered (and no modal dialog is open) each is read again once,
  *   from its form's controls as the person left them (``resolve`` puts
  *   back values an answer redrew). A call-off returns a handle
  *   (``callOff``), and releasing every handle is the only way the reads
  *   called off go again: a change's is released exactly once whichever
  *   way it ends (answered, failed, or refused by sync.js before it
- *   started), a confirm dialog's when it closes.
+ *   started), a modal dialog's when it closes.
  * - A read's footprint is its region plus those its form names in
  *   data-touches (``footprint``), the one source. The latest read of a
  *   form wins: one out or waiting is called off and the new one goes. A
  *   new read whose form or controls lie in the footprint of a read out
  *   calls that one off and goes first; the one called off is read again
  *   after it. Otherwise one read goes at a time, the rest waiting, one
- *   per form. Reads wait while a change is out or a confirm dialog is
- *   open. An answer called off is never shown, and a call-off is no
+ *   per form. Reads wait while a change is out or any modal dialog is
+ *   open: a confirm dialog, the leave dialog, one any script opened. An answer called off is never shown, and a call-off is no
  *   refusal: nothing is put back.
  * - A read writes its form's status line ("Loading…", its outcome) only
  *   while the line still shows what it showed when the read was asked, or
@@ -127,7 +127,6 @@
   var sync = null;
   var BUSY = /(^|\s)busy(\s|$)/;
   var WAIT = "Wait for the current change to finish."; // sync.js's words for "wait"
-  var CONFIRM = "dialog[open][data-revert-dialog], dialog[open][data-reset-dialog], dialog[open][data-ct-dialog]";
   // What a change makes unavailable while it is out: every other change
   // (a button marked data-cf-action, which declares its reason line,
   // data-reason-line) and each switch's choices (their line is the
@@ -169,9 +168,15 @@
     return !!writing() || !!(going && writes(going));
   }
 
-  /** The open confirm dialog, or null. */
+  /**
+   * The modal dialog open on the page, or null: a confirm dialog
+   * (Revert, Reset, a table's Delete), the leave dialog, or any other,
+   * however it was opened (sync.js's modalDialog asks the page itself).
+   * The one answer to whether reads pause and changes from outside it
+   * wait.
+   */
   function dialog() {
-    return document.querySelector(CONFIRM);
+    return sync.modalDialog();
   }
 
   /** The status line ``form``'s requests write (data-inplace-status). */
@@ -236,7 +241,7 @@
 
   /* ---- Reads ---------------------------------------------------------------- */
 
-  /** Whether a read can go now: none out or let go, no confirm dialog open. */
+  /** Whether a read can go now: none out or let go, no modal dialog open. */
   function free() {
     return !dialog() && !live.length && !going;
   }
@@ -500,7 +505,7 @@
 
   /**
    * What goes on once a request ended or a dialog closed: with every
-   * call-off released (no change out, no confirm dialog open), the reads
+   * call-off released (no change out, no modal dialog open), the reads
    * called off are read again; then the queue goes on. Run after every
    * observer has seen the answer (a microtask queued at its end runs
    * after the mutation observers' own): config-form.js puts its address
@@ -558,7 +563,7 @@
    * control ``lock`` already holds (every change control on the page has
    * the wait reason while a change is out, its words on its line, and a
    * region redrawn while one is out is the change's own answer, which
-   * ends it), and a confirm dialog is modal, so nothing outside it can be
+   * ends it), and a modal dialog makes the page inert, so nothing outside it can be
    * asked while it is open.
    */
   function refuse(form) {
@@ -943,8 +948,9 @@
   }
 
   /**
-   * A confirm dialog opening calls off the reads out and waiting (their
-   * answers would replace what it asks about); its closing lets them go.
+   * A modal dialog opening calls off the reads out and waiting (their
+   * answers would replace what it asks about, or the control it gives
+   * focus back to); its closing lets them go.
    */
   function onMutations() {
     window.queueMicrotask(function () {
