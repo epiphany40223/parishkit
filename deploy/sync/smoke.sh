@@ -15,6 +15,10 @@
 # process and removed on exit, pass or fail. Every wait is bounded, and a
 # wait that runs out says what it waited for, its limit and the time spent.
 set -euo pipefail
+# The script's own stderr, kept as fd 3, so a failure or timeout is always
+# reported there, even from a call whose stderr is redirected into a file
+# (the log read below), which cleanup then deletes.
+exec 3>&2
 
 usage() {
     echo "usage: $0 IMAGE EXPECTED_VERSION" >&2
@@ -58,7 +62,7 @@ CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
 
 log() { echo "smoke: $*"; }
 fail() {
-    echo "smoke: FAIL: $*" >&2
+    echo "smoke: FAIL: $*" >&3
     exit 1
 }
 
@@ -86,6 +90,42 @@ limited() {
     fail "$what exited with status $status"
 }
 
+# A unit's own value for KEY (HealthCmd, HealthTimeout, ...), read from its
+# quadlet in host/; fails the run if the unit has none.
+unit_value() {
+    local value
+    value=$(sed -n "s/^$2=//p" "$HERE/host/$1")
+    [ -n "$value" ] || fail "$1 has no $2"
+    echo "$value"
+}
+
+# Caddy's health check must see a hung Caddy, not only a listening socket:
+# the kernel still accepts connections for a stopped process. Stop Caddy
+# from outside (its PID 1 ignores a SIGSTOP from inside), run the check,
+# resume Caddy, and require the check's own failure (status 1, grep
+# finding no HTTP answer, with nothing on stderr): any other status means
+# the runtime could not run it (Podman's own errors are 125-127), or it
+# timed out, and proves nothing. Docker reports its own errors with status
+# 1, but on stderr, where the check itself (grep -q, nc) prints nothing.
+# Podman's non-fatal warnings there are ignored, in both its forms: WARN[...]
+# on a terminal, time="..." level=warning msg="..." otherwise.
+caddy_check_fails_when_stopped() {
+    local check limit status=0
+    check=$(unit_value parishkit-sync-caddy.container HealthCmd)
+    limit=$(unit_value parishkit-sync-caddy.container HealthTimeout)
+    limit=${limit%s}
+    limited "stopping Caddy" "$CALL_LIMIT" "$RT" kill --signal STOP "$TAG-caddy" >/dev/null
+    quietly "Caddy's health check against a stopped Caddy" "$limit" \
+        sh -c '"$@" 2>"$0"' "$WORK/stopped-caddy.err" \
+        "$RT" exec "$TAG-caddy" sh -c "$check" || status=$?
+    limited "resuming Caddy" "$CALL_LIMIT" "$RT" kill --signal CONT "$TAG-caddy" >/dev/null
+    [ $status -ne 0 ] || fail "Caddy's health check passed with Caddy stopped"
+    [ $status -eq 1 ] ||
+        fail "Caddy's health check against a stopped Caddy exited with status $status, not the check's own failure (1)"
+    ! grep -qv -e '^WARN\[' -e '^time="[^"]*" level=warning ' "$WORK/stopped-caddy.err" ||
+        fail "Caddy's health check against a stopped Caddy did not run: $(cat "$WORK/stopped-caddy.err")"
+}
+
 # A best-effort call: quietly [--show] WHAT LIMIT COMMAND... runs it
 # bounded, never fails the run and returns the command's status; a timeout
 # is still reported on stderr with what, the limit and the time spent. The
@@ -100,7 +140,7 @@ quietly() {
     shift 2
     timeout --kill-after="$KILL_GRACE" "$limit" "$@" >"$out" 2>&1 || status=$?
     if [ $status -ne 0 ] && timed_out $status "$limit" $start; then
-        echo "smoke: $what timed out (limit ${limit}s, elapsed $((SECONDS - start))s)" >&2
+        echo "smoke: $what timed out (limit ${limit}s, elapsed $((SECONDS - start))s)" >&3
     fi
     return $status
 }
@@ -199,7 +239,7 @@ one_off collectstatic >/dev/null
 log "ok: create-key, migrate and collectstatic"
 
 limited "starting Sync" "$STEP_LIMIT" "$RT" run -d --name "$TAG-sync" \
-    --network "$NET" --network-alias sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
+    --network "$NET" --network-alias parishkit-sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
     -v "$TAG-keys:/parishkit/credentials/sync-keys:ro" "$IMAGE" >/dev/null
 # The production Caddyfile with one line added to its global block,
 # local_certs, so Caddy's own CA issues the test host's certificate. Nothing
@@ -210,7 +250,7 @@ awk "$SMOKE_CADDYFILE_AWK" "$HERE/Caddyfile" >"$WORK/Caddyfile" ||
 chmod 0644 "$WORK/Caddyfile"
 limited "starting Caddy" "$STEP_LIMIT" "$RT" run -d --name "$TAG-caddy" \
     --network "$NET" -p 127.0.0.1::80 -p 127.0.0.1::443 "${CADDY_HARDENED[@]}" \
-    -e SYNC_HOST="$HOST" -e SYNC_UPSTREAM=sync:8000 \
+    -e SYNC_HOST="$HOST" -e SYNC_UPSTREAM=parishkit-sync:8000 \
     -v "$WORK/Caddyfile:/etc/caddy/Caddyfile:ro" \
     -v "$TAG-static:/srv/static:ro" \
     -v "$TAG-caddy:/data" -v "$TAG-caddy-config:/config" "$CADDY" >/dev/null
@@ -257,6 +297,26 @@ done
 log "ok: /health answered through HTTPS after $((SECONDS - start))s"
 grep -q '"status": *"ok"' "$WORK/health.json" ||
     fail "/health did not report ok: $(cat "$WORK/health.json")"
+
+# The installer's units' own health checks (#2225), read from the quadlets
+# and run as Podman runs them (a shell command) in the running containers,
+# each within its unit's HealthTimeout, as Podman enforces: each must
+# pass, and Sync's must not make Django log a refused host.
+for pair in "parishkit-sync.container:$TAG-sync" "parishkit-sync-caddy.container:$TAG-caddy"; do
+    unit=${pair%%:*}
+    check=$(unit_value "$unit" HealthCmd)
+    limit=$(unit_value "$unit" HealthTimeout)
+    limited "$unit's health check ($check)" "${limit%s}" \
+        "$RT" exec "${pair#*:}" sh -c "$check"
+done
+caddy_check_fails_when_stopped
+# Read the log on its own first: a read that fails must fail the run, not
+# leave nothing for the check below to find (fail reports on fd 3).
+limited "reading Sync's log" "$CALL_LIMIT" "$RT" logs "$TAG-sync" >"$WORK/sync.log" 2>&1
+if grep -i 'DisallowedHost\|Invalid HTTP_HOST' "$WORK/sync.log"; then
+    fail "Sync logged a refused host during the health checks"
+fi
+log "ok: the units' health checks pass, Caddy's fails for a stopped Caddy, and Sync logged no refused host"
 
 # HSTS on HTTPS responses, and HTTP redirected to HTTPS.
 https -o /dev/null -D "$WORK/headers" "https://$HOST:$HTTPS_PORT/health"

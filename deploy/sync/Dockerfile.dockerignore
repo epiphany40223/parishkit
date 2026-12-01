@@ -13,4 +13,13 @@
 !src/**/*.css
 !src/**/*.js
 !src/**/*.svg
+!deploy/sync/Caddyfile
+# The host files the installer copies out of the image (#2225): only the
+# kinds it ships, and nothing under a subdirectory of host/ (Docker admits
+# a directory's contents when a rule matches the directory, so a stray
+# "x.container/" directory would otherwise ship what it holds).
+!deploy/sync/host/*.container
+!deploy/sync/host/*.volume
+!deploy/sync/host/*.network
+deploy/sync/host/*/**
 src/parishkit/stewardship/**

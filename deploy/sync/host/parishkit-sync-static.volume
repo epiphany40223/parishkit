@@ -1,0 +1,6 @@
+# Sync's collected static files (/parishkit/sync/static), which Caddy
+# serves read-only from /srv/static. parishkit-sync collectstatic refills
+# it at each install and update.
+# A host file of the Sync image (see parishkit-sync.network).
+[Volume]
+VolumeName=parishkit-sync-static

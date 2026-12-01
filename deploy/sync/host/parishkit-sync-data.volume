@@ -1,0 +1,6 @@
+# Sync's data volume: the SQLite database, its secret key and the
+# maintenance flag (/parishkit/sync). Back it up (see the Sync install
+# guide).
+# A host file of the Sync image (see parishkit-sync.network).
+[Volume]
+VolumeName=parishkit-sync-data

@@ -19,6 +19,9 @@
 # HTTP/1.1 and HTTP/2 only: HTTP/3 (QUIC, over UDP) is off, so Caddy
 # advertises no Alt-Svc. The quadlet publishes TCP only (#2225), and the
 # Administrator's acceptance of Caddy findings did not cover QUIC.
+#
+# The image ships this file with the installer's units (#2225), at
+# /usr/local/share/parishkit-sync/host/Caddyfile.
 {
 	admin off
 	servers {
