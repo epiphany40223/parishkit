@@ -150,16 +150,54 @@ def test_config_holding_duplicates_stays_editable_and_repairable():
 
 
 def test_a_table_undo_refusal_names_the_used_value(signed_in):
-    """On the table's line: what was refused and the value's other use."""
+    """On the table's line: what was refused and the value's other use,
+    each record by its name (the table never shows positions), said
+    once."""
+    add("altar@example.org")
     gone = add("choir@example.org")
     bulk = storage.delete_records(NAME, "rules", {gone: base(gone)}, actor=A)
     add("choir@example.org")
     response = signed_in.post(UNDO, {"number": bulk.number}, headers=TABLE)
     assert response.status_code == 400
     message = response.json()["message"]
-    assert message.startswith(f"Not saved: undoing revision {bulk.number} (Deleted ")
-    assert f"Rules › Rule 1 › Group address: {TAKEN}" in message
+    assert message == (
+        f"Not saved: undoing revision {bulk.number} (Deleted choir@example.org)"
+        " would break this module's checks. Rules › choir@example.org ›"
+        f" Group address: {TAKEN}"
+    )
     assert words(response) == ""
+
+
+def test_a_record_failing_its_checks_is_named_by_its_unique_value():
+    """A record whose label can't be read (it fails the model's checks) is
+    named by its unique text, never by its position."""
+    tree = registry.tree(NAME)
+    document = {"rules": [{"id": "a" * 32, "group": "choir  loft"}]}
+    assert schema.titled("rules.0.group", tree, document) == (
+        "Rules › Rule 'choir loft' › Group address"
+    )
+    document["rules"][0]["group"] = " "
+    assert schema.titled("rules.0.group", tree, document) == (
+        "Rules › a rule with no name › Group address"
+    )
+
+
+def test_a_record_failing_its_checks_has_one_name_everywhere(signed_in):
+    """The table's row, a bulk change's outcome, History's changes and a
+    refusal name a record failing its checks the same way
+    (``schema.label``), never by its position."""
+    _, loft = plant_rules_with_groups("altar@example.org", "choir  loft")
+    name = "Rule 'choir loft'"
+    page = signed_in.get("/modules/fake-module/").content.decode()
+    assert f">{name}</a>" in page.replace("&#x27;", "'")
+    before = newest().document
+    gone = storage.delete_records(NAME, "rules", {loft: base(loft)}, actor=A)
+    assert gone.summary == f"Deleted {name}"
+    changes = schema.diff(before, gone.document, registry.tree(NAME))
+    assert [c.where for c in changes if c.record == loft] == [f"Rules › {name}"]
+    assert schema.titled("rules.1.group", registry.tree(NAME), before) == (
+        f"Rules › {name} › Group address"
+    )
 
 
 def test_a_duplicate_of_a_value_failing_its_checks_is_refused():

@@ -113,6 +113,10 @@ def upgrade(manifest) -> ConfigRevision | None:
                 latest.collections,
             )
         except storage.Invalid as error:
+            # Named by the schema's titles only, never the document: a
+            # record's label (what the page names it by) is config content,
+            # such as a group address, and this reason goes to the alert,
+            # the audit trail and the log (modules spec, Config upgrades).
             fields = ", ".join(schema.titled(path, tree) for path in error.errors)
             raise storage.UpgradeFailed(
                 f"the upgraded settings don't pass the current checks ({fields})"

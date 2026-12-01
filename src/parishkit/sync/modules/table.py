@@ -207,7 +207,7 @@ def rows_of(
             url = reverse("sync:record", args=[name, key, record_id])
         except NoReverseMatch:  # an id no address can hold ("", "a/b")
             continue
-        label = schema.label(record, node, index)
+        label = schema.label(record, node)
         cells = [
             {
                 "key": column.name,

@@ -395,6 +395,7 @@ def form(
     tree: schema.Node,
     prefix: str = "",
     errors: dict | None = None,
+    document: dict | None = None,
     stale: storage.OutOfDate | None = None,
     refused: bool = False,
     locked: str = "",
@@ -405,7 +406,7 @@ def form(
     (``stale``, naming who saved and when) or ``locked`` (with the reason
     Save is unavailable)."""
     found = forms.fields(node, values)
-    marks = forms.place(errors or {}, forms.flat(found), prefix, tree)
+    marks = forms.place(errors or {}, forms.flat(found), prefix, tree, document)
     summary = forms.mark(found, marks)
     return {
         "fields": found,
@@ -824,7 +825,7 @@ def record_context(
             prefix=f"{collection}.{index}.",
             locked=locked,
         )
-    label = schema.label(record, node, index)
+    label = schema.label(record, node)
     paging = Paging.of(request)
     return {
         "title": label,
@@ -1050,7 +1051,7 @@ def module_page(request, name):
     except storage.OutOfDate as error:
         return refused(409, error.message, stale=error)
     except storage.Invalid as error:
-        return refused(400, REFUSED, errors=error.errors)
+        return refused(400, REFUSED, errors=error.errors, document=error.document)
     except storage.Refused as error:
         return refusal(request, error)
     if not inplace.is_script_request(request):
@@ -1142,7 +1143,7 @@ def record_page(request, name, collection, record_id):
     except storage.OutOfDate as error:
         return refused(409, error.message, stale=error)
     except storage.Invalid as error:
-        return refused(400, REFUSED, errors=error.errors)
+        return refused(400, REFUSED, errors=error.errors, document=error.document)
     except storage.Refused as error:
         return refusal(request, error)
     if not inplace.is_script_request(request):
@@ -1209,6 +1210,7 @@ def record_new(request, name, collection):
             tree=loaded.tree,
             prefix=f"{collection}.{position}.",
             errors=error.errors,
+            document=error.document,
             refused=True,
             new=True,
         )
@@ -1299,9 +1301,17 @@ def table_refusal(request, loaded: Loaded, error: storage.Refused, doing: str):
     plain words: the table has no fields to mark, so the form's "fix the
     problems shown" would point at nothing."""
     if isinstance(error, storage.Invalid):
+        # Each problem once: two records of one name (a duplicate's pair)
+        # would read the same twice.
         problems = " ".join(
-            sentence(f"{schema.titled(path, loaded.tree)}: {text}" if path else text)
-            for path, text in error.errors.items()
+            dict.fromkeys(
+                sentence(
+                    f"{schema.titled(path, loaded.tree, error.document)}: {text}"
+                    if path
+                    else text
+                )
+                for path, text in error.errors.items()
+            )
         )
         error = storage.Refused(
             "invalid",
@@ -1348,8 +1358,8 @@ def table_bulk(request, name, collection):
         )
     # Named as the page showed them (the outcome says which went).
     labels = {
-        record_id: schema.label(record, node, index)
-        for index, record in enumerate(storage.items_of(loaded.document, collection))
+        record_id: schema.label(record, node)
+        for record in storage.items_of(loaded.document, collection)
         if (record_id := schema.id_of(record)) in bases
     }
     verb = {"on": "Turning on", "off": "Turning off", "delete": "Deleting"}[action]

@@ -657,26 +657,39 @@ def locate(loc: tuple, tree: Node) -> str:
     return ".".join(parts)
 
 
-def titled(path: str, tree: Node) -> str:
+def titled(path: str, tree: Node, document=None) -> str:
     """A dotted error path as people read it: "rules.1.group" becomes
     "Rules › Rule 2 › Group address" (list positions count from 1).
 
-    Only the schema's own titles are used. A name the schema does not know
-    (an unexpected key, which could be anything a document held) is never
-    repeated: it reads "an unexpected field", and the path ends there.
+    Given the ``document`` the path is in, a collection's record is named
+    as the table and History name it ("Rules › lectors@example.org ›
+    Group address", ``label``), never by its position, which the table
+    (sorted, filtered and paged) never shows. Only the schema's own titles
+    are used otherwise. A name the schema does not know (an unexpected key,
+    which could be anything a document held) is never repeated: it reads
+    "an unexpected field", and the path ends there.
     """
     words: list[str] = []
     current: Node | None = tree
+    value = document
     for step in path.split(".") if path else []:
         if step.isdigit() and current is not None and current.item is not None:
-            words.append(f"{current.item.title} {int(step) + 1}")
-            current = current.item
+            index = int(step)
+            item = (
+                value[index] if isinstance(value, list) and index < len(value) else None
+            )
+            if current.kind == "collection" and isinstance(item, dict):
+                words.append(label(item, current))
+            else:
+                words.append(f"{current.item.title} {index + 1}")
+            value, current = item, current.item
             continue
         child = known_child(current, step)
         if child is None:
             words.append(UNEXPECTED)
             break
         words.append(child.title)
+        value = value.get(step) if isinstance(value, dict) else None
         current = child
     return SEPARATOR.join(words) or "the settings"
 
@@ -970,8 +983,25 @@ def not_a_choice(value) -> str:
     return f"{choice_label(value) if value != '' else 'Not set'} (not a valid choice)"
 
 
-def label(record: dict, node: Node, index: int) -> str:
-    """The name a record goes by: its model's ``label``, else "<Item> N"."""
+def label(record: dict, node: Node) -> str:
+    """The name a record goes by, the one everywhere (its row in the
+    table, a bulk change's outcome, History's changes, its own page and a
+    refusal), never its position, which the table (sorted, filtered and
+    paged) never shows: its model's ``label``; for a record failing its
+    checks, its first unique text as stored ("Rule 'choir loft'", its
+    spaces folded); else "a rule with no name"."""
+    if name := own_label(record, node):
+        return name
+    for child in node.item.children:
+        value = record.get(child.name)
+        if child.unique and isinstance(value, str) and value.strip():
+            return f"{node.item.title} '{' '.join(value.split())}'"
+    return f"a {node.item.title.lower()} with no name"
+
+
+def own_label(record: dict, node: Node) -> str | None:
+    """A record's model's ``label``, or ``None`` (no label, or a record
+    failing its model's checks)."""
     model = node.item.model if node.item else None
     try:
         # A copy: a validator may change what it is given in place, and
@@ -983,7 +1013,7 @@ def label(record: dict, node: Node, index: int) -> str:
         )
     except ValidationError:
         name = None
-    return str(name) if name else f"{node.item.title} {index + 1}"
+    return str(name) if name else None
 
 
 def same(a, b) -> bool:
@@ -1098,25 +1128,20 @@ def walk_variant(old, new, node, path, record, changes) -> None:
 
 def walk_collection(old, new, node, path, changes) -> None:
     """Compare a collection by record id: added, removed and changed
-    records (``fits`` made each a list of objects with a text id). A
-    record changed only in kind (a stored 0 where a flag belongs, now
-    false) is changed (``same``)."""
-    before = {item["id"]: (index, item) for index, item in enumerate(old)}
-    after = {item["id"]: (index, item) for index, item in enumerate(new)}
-    for record_id, (index, item) in after.items():
-        name = label(item, node, index)
+    records (``fits`` made each a list of objects with a text id), each
+    named by ``label``. A record changed only in kind (a stored 0 where a
+    flag belongs, now false) is changed (``same``)."""
+    before = {item["id"]: item for item in old}
+    after = {item["id"]: item for item in new}
+    for record_id, item in after.items():
+        name = label(item, node)
         if record_id not in before:
             changes.append(Change(path + (name,), "added", None, name, record_id))
-        elif not same(before[record_id][1], item):
+        elif not same(before[record_id], item):
             walk_group(
-                before[record_id][1],
-                item,
-                node.item,
-                path + (name,),
-                record_id,
-                changes,
+                before[record_id], item, node.item, path + (name,), record_id, changes
             )
-    for record_id, (index, item) in before.items():
+    for record_id, item in before.items():
         if record_id not in after:
-            name = label(item, node, index)
+            name = label(item, node)
             changes.append(Change(path + (name,), "removed", name, None, record_id))

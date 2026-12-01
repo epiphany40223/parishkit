@@ -184,6 +184,16 @@ Its components and their states are in the
   - **Refusals by the module's checks** name the records (or the undone
     revision) and each problem, by its field's title, on the table's own
     line.
+  - **A record has one name everywhere:** its row header, a bulk change's
+    outcome, History's changes, its own page and a refusal all name it by
+    its label; a record failing its checks by its first unique text
+    ("Rule 'choir loft'"); else "a rule with no name". Never its position,
+    which the sorted, filtered and paged table never shows. A reason that
+    leaves the page (a failed upgrade's alert, audit record and log, or a
+    run refused on reading the config) is the exception: a label is
+    config content, so there a record is named by the schema's titles and
+    its position ("Rules › Rule 2 › Group address"), as
+    [Config upgrades](#config-upgrades) requires.
   - Damaged config shows the table with no actions, only its repair. Config
     not yet upgraded lists no records and shows every action unavailable
     with storage's reason.

@@ -689,6 +689,23 @@ def test_stored_config_the_current_checks_refuse_is_a_plain_refusal():
     assert "99" not in raised.value.message and "pydantic" not in str(raised.value)
 
 
+def test_a_refused_read_names_a_record_by_titles_never_its_label():
+    """A run records the refusal's reason: a record failing the current
+    checks is named by the schema's titles and its position, never by its
+    label (a group address, config content)."""
+    rules = [{"id": "r1", "group": "lectors", "enabled": True, "sources": []}]
+    document = upgraded(version_1(rules=rules))
+    document["rules"][0]["group"] = "synthetic private@example.org"
+    stored(1, 3, document)
+    with pytest.raises(storage.Refused) as raised:
+        storage.current(NAME)
+    assert raised.value.message == (
+        "This module's settings don't pass the current checks "
+        "(Rules \u203a Rule 1 \u203a Group address). Fix them on its settings page."
+    )
+    assert "private@example.org" not in raised.value.message
+
+
 def test_the_state_store_keeps_none_as_json_null():
     """None is stored as JSON null: it round-trips, on create and on
     update, and a stored null is not the missing key's fallback."""

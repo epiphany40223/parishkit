@@ -306,6 +306,34 @@ def test_an_unexpected_key_is_never_repeated(
         assert "synthetic-private-value" not in text
 
 
+def test_a_failing_record_is_named_by_titles_never_by_its_contents(
+    fake_module, maintenance_flag, sent, caplog
+):
+    """A record failing the current checks is named by the schema's titles
+    and its position, never by its label (a group address, config content)
+    or any other stored value: not in the recorded reason, the audit
+    details, the log or the alert."""
+    maintenance_flag.touch()
+    private = "synthetic private@example.org"  # a space fails the group check
+    rules = [
+        {"id": "keep-me", "group": "lectors", "enabled": True, "sources": []},
+        {"id": "bad-one", "group": private, "enabled": False, "sources": []},
+    ]
+    stored(1, version_1(rules=rules))
+    with caplog.at_level(logging.INFO):
+        assert upgrades.upgrade_all() == [NAME]
+    reason = ModuleState.objects.get(module=NAME).upgrade_error
+    assert reason == (
+        "the upgraded settings don't pass the current checks "
+        "(Rules \u203a Rule 2 \u203a Group address)"
+    )
+    audited = str(list(AuditRecord.objects.values_list("details", flat=True)))
+    assert sent and "Rule 2" in str(sent) and "Rule 2" in caplog.text
+    for text in (reason, audited, str(sent), caplog.text):
+        for stored_value in (private, "private@example.org", "lectors", "Old Parish"):
+            assert stored_value not in text
+
+
 @pytest.fixture
 def gunicorn(monkeypatch):
     """Stand-ins for the static files check and gunicorn, recording order."""
