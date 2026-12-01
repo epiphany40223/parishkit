@@ -104,9 +104,25 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 
 ## Phase 2: the image in CI (PR 2, `Refs #2209`)
 
-- [ ] 2.1 Add the Sync-owned `sync-image` job to `ci.yml` (Docker build,
-  then `tests/sync/image` and `smoke.sh` under Podman), list it in `release_evidence.py`'s `CI_JOBS`
-  and `REQUIRED_JOBS["sync"]`, and pin it in the CI tests.
+- [x] 2.1 Add the Sync-owned `sync-image` job to `ci.yml` (Docker build,
+  then `tests/sync/image` and `smoke.sh` under Podman on `ubuntu-24.04`,
+  the VMs' Podman 4.9), list it in `release_evidence.py`'s `CI_JOBS` and
+  `REQUIRED_JOBS["sync"]`, and pin it in the CI tests (Stewardship's
+  conditions: sync-tests' `if`, a time limit, `contents: read`, nothing
+  needs it, a full run under 100 jobs). It follows its own classifier
+  output, `sync_image`: `sync`'s decision plus any path the image ships,
+  read from the image's ignore file, which the static and built-image
+  tests read the same way.
+- [x] 2.2 Add `release_evidence.py wait`, release.yml's evidence polling
+  loop as a subcommand for Sync's release workflow, purely additive: each
+  poll is one `select`, the total wait is bounded, and a timeout logs what,
+  the limit and the time spent (tested with the existing fake `gh`).
+- [x] 2.3 Scan Sync's image and its Caddy pin in `security-scan.yml`, in
+  their own matrix entries (`sync`, `sync-caddy`), the Caddy reference read
+  from `deploy/sync/caddy-image`, and with no ignore entries: an ignore is
+  a risk acceptance the Administrator decides per finding. Both pass
+  `--config deploy/sync/grype.yaml` (which ignores nothing), since grype
+  otherwise reads any `.grype.yaml` in the checkout root.
 
 ## Phase 3: the release workflow (PR 3, `Closes #2209`)
 
@@ -123,3 +139,10 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   that Stewardship's release tools ignore `sync-v*` tags.
 - [ ] 3.3 Document the verification commands and the Caddy pairing in the
   deployment spec, and add a Sync release guide.
+- [ ] 3.4 Before publishing, scan the built Sync image and the paired
+  Caddy digest with the security scan's grype gate (fixed High or
+  Critical), and refuse the release on any such finding that Sync's own
+  ignore file does not list with a date and a justification (each entry is
+  the Administrator's risk acceptance), naming every finding in the log;
+  test the refusal. A Sync release then never ships a known fixable
+  finding silently: a re-pin clears it, or the Administrator accepts it.

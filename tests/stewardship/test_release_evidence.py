@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -1090,6 +1091,267 @@ def test_select_names_the_attempt_of_a_re_run(monkeypatch, capsys):
     assert capsys.readouterr().out == "82\tcompleted\tsuccess\tsame\t0\t1\n"
 
 
+# `wait` (#2209): release.yml's polling loop as a subcommand, for Sync's
+# release workflow. Purely additive: select's own tests above are unchanged.
+WAIT = ["wait", "--repo", "o/r", "--commit", "tag", "--product", "sync"]
+
+
+def waiting(monkeypatch, *listings, record=None, trees=TREES):
+    """fake_gh for wait, with a clock that advances only by its pauses."""
+    calls, pauses = fake_gh(monkeypatch, record, *listings)
+    monkeypatch.setattr(evidence.time, "monotonic", lambda: float(sum(pauses)))
+    monkeypatch.setattr(evidence, "differing_paths", lambda *args: trees[args[2]])
+    return calls, pauses
+
+
+def test_wait_polls_until_the_deciding_run_passes(monkeypatch, capsys):
+    """A queued run is polled a minute apart; its pass prints select's line."""
+    queued = run(80, "same", status="in_progress", conclusion="")
+    _, pauses = waiting(monkeypatch, [queued], [queued], [run(80, "same")])
+    monkeypatch.setattr(evidence, "product_conclusion", lambda *a: "success")
+    assert evidence.main(WAIT) == 0
+    out, err = capsys.readouterr()
+    assert out == "80\tcompleted\tsuccess\tsame\t0\t1\n"
+    assert pauses == [60, 60]
+    assert err.count("full CI run 80 on same: in_progress; waiting") == 2
+    assert evidence.DEADLINE is None
+
+
+def test_wait_refuses_a_cancelled_run(monkeypatch, capsys):
+    """A cancelled run is no evidence: product_conclusion keeps its
+    conclusion without reading jobs, and the wait ends with 1."""
+    calls, _ = waiting(monkeypatch, [run(80, "same", conclusion="cancelled")])
+    assert evidence.main(WAIT) == 1
+    assert "full CI run 80 on same did not pass (cancelled)" in capsys.readouterr().err
+    assert [call[1] for call in calls] == ["run"]
+    assert evidence.DEADLINE is None
+
+
+def test_wait_refuses_a_sync_run_without_passing_sync_jobs(monkeypatch, capsys):
+    """A run that passed but skipped a Sync job (sync-image here) is
+    "incomplete" for Sync, read from the run's jobs, and refused."""
+    record = jobs_record(("sync-image", "skipped"))
+    waiting(monkeypatch, [run(80, "same")], record=record)
+    assert evidence.main(WAIT) == 1
+    err = capsys.readouterr().err
+    assert "run 80 lacks passing sync jobs: ['sync-image']" in err
+    assert "full CI run 80 on same did not pass (incomplete)" in err
+
+
+def test_wait_refuses_a_failed_run(monkeypatch, capsys):
+    """A completed run that failed for the product ends the wait with 1."""
+    waiting(monkeypatch, [run(80, "same", conclusion="failure")])
+    monkeypatch.setattr(evidence, "product_conclusion", lambda *a: "failure")
+    assert evidence.main(WAIT) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "full CI run 80 on same did not pass (failure)" in err
+
+
+def test_wait_gives_a_new_run_some_polls_to_appear(monkeypatch, capsys):
+    """No qualifying run after --appear-polls polls is a refusal."""
+    _, pauses = waiting(monkeypatch, [])
+    assert evidence.main([*WAIT, "--appear-polls", "3"]) == 1
+    assert pauses == [60, 60]
+    assert "no full CI run for sync exists on tag" in capsys.readouterr().err
+
+
+def test_wait_refuses_an_unreadable_newer_run(monkeypatch, capsys):
+    """A newer run whose commit cannot be fetched is no evidence to wait on."""
+    waiting(monkeypatch, [run(80, "gone")])
+    assert evidence.main(WAIT) == 1
+    assert "its commit gone cannot be fetched" in capsys.readouterr().err
+
+
+def test_wait_times_out_with_what_the_limit_and_the_time_spent(monkeypatch, capsys):
+    """Past --total-seconds it exits 3 and logs what, the limit and the time
+    spent; the last pause is cut to the time left, not skipped."""
+    queued = run(80, "same", status="queued", conclusion="")
+    _, pauses = waiting(monkeypatch, [queued])
+    argv = [*WAIT, "--total-seconds", "150", "--interval", "60"]
+    assert evidence.main(argv) == evidence.TIMEOUT_STATUS
+    assert pauses == [60, 60, 30]
+    err = capsys.readouterr().err
+    assert (
+        "timed out waiting for full CI evidence for sync at tag: limit 150s, "
+        "elapsed 150s, 3 polls"
+    ) in err
+    assert evidence.DEADLINE is None
+
+
+def test_wait_uses_a_budget_shorter_than_its_interval(monkeypatch, capsys):
+    """A budget below one interval still waits it out before giving up."""
+    queued = run(80, "same", status="queued", conclusion="")
+    _, pauses = waiting(monkeypatch, [queued])
+    assert evidence.main([*WAIT, "--total-seconds", "30"]) == evidence.TIMEOUT_STATUS
+    assert pauses == [30]
+    assert "limit 30s, elapsed 30s, 1 polls" in capsys.readouterr().err
+
+
+def test_wait_refuses_a_result_that_arrives_after_its_deadline(monkeypatch, capsys):
+    """A poll that itself outlasts the budget ends the wait, even on a pass."""
+    now = [0.0]
+
+    def slow_selection(_args):
+        now[0] += 180
+        return (80, "completed", "failure", "same", 0, 1), []
+
+    monkeypatch.setattr(evidence.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(evidence, "selection", slow_selection)
+    assert evidence.main([*WAIT, "--total-seconds", "1"]) == evidence.TIMEOUT_STATUS
+    out, err = capsys.readouterr()
+    assert out == ""
+    # The late result is not accepted, but a late failure is still named.
+    assert (
+        "discarded a result that arrived after the deadline: full CI run 80 "
+        "on same: completed, failure"
+    ) in err
+    assert "limit 1s, elapsed 180s, 1 polls" in err
+
+
+def test_the_deadline_caps_each_call_and_retry_pause(monkeypatch, capsys):
+    """While wait's DEADLINE is set, limited() and nap() stop at it; unset,
+    both behave as before."""
+    monkeypatch.setattr(evidence, "DEADLINE", time.monotonic() + 1)
+    started = time.monotonic()
+    with pytest.raises(evidence.TimedOut, match=r"a sleeper \(limit 1 s"):
+        evidence.limited("a sleeper", 30, ["sleep", "30"])
+    assert time.monotonic() - started < 10
+    naps = []
+    monkeypatch.setattr(evidence.time, "sleep", naps.append)
+    monkeypatch.setattr(evidence, "DEADLINE", time.monotonic() + 5)
+    evidence.nap(60)
+    assert 0 < naps[0] <= 5
+    monkeypatch.setattr(evidence, "DEADLINE", time.monotonic() - 1)
+    with pytest.raises(evidence.TimedOut):
+        evidence.nap(60)
+    assert "timed out: wait's deadline, before a retry" in capsys.readouterr().err
+    # Past the deadline, limited() starts nothing.
+    monkeypatch.setattr(evidence.subprocess, "Popen", None)
+    with pytest.raises(evidence.TimedOut):
+        evidence.limited("gh run list", 30, ["true"])
+    assert "timed out: wait's deadline, before gh run list" in capsys.readouterr().err
+    monkeypatch.undo()
+    naps = []
+    monkeypatch.setattr(evidence.time, "sleep", naps.append)
+    monkeypatch.setattr(evidence, "DEADLINE", None)
+    evidence.nap(60)
+    assert naps[-1] == 60
+    assert evidence.limited("a quick one", 30, ["true"]).returncode == 0
+
+
+def real_gh(monkeypatch, tmp_path, listing, record, delay=0):
+    """A stand-in gh process answering `gh run list` with listing (after
+    delay seconds) and `gh api` with record, so wait runs through the real
+    limited() with its DEADLINE set.
+
+    The stand-in is a Python script run by this interpreter, not an
+    executable on PATH: the Compose job's in-image run mounts /tmp noexec.
+    """
+    (tmp_path / "list.json").write_text(json.dumps(listing))
+    (tmp_path / "api.json").write_text(json.dumps(record))
+    script = tmp_path / "gh.py"
+    script.write_text(
+        "import pathlib, sys, time\n"
+        "here = pathlib.Path(__file__).parent\n"
+        "if sys.argv[1] == 'api':\n"
+        "    print((here / 'api.json').read_text())\n"
+        "    sys.exit(0)\n"
+        f"time.sleep({delay})\n"
+        "print((here / 'list.json').read_text())\n"
+    )
+    real_limited = evidence.limited
+
+    def through_the_stand_in(what, limit, command):
+        """The real limited(), with gh replaced by the stand-in."""
+        if command[0] == "gh":
+            command = [sys.executable, str(script), *command[1:]]
+        return real_limited(what, limit, command)
+
+    monkeypatch.setattr(evidence, "limited", through_the_stand_in)
+    monkeypatch.setattr(evidence, "differing_paths", lambda *args: TREES[args[2]])
+
+
+def test_wait_runs_its_calls_through_the_real_limited(monkeypatch, tmp_path, capsys):
+    """With the real limited(), a passing Sync run is printed and the
+    deadline is cleared afterwards."""
+    real_gh(monkeypatch, tmp_path, [run(80, "same")], jobs_record())
+    assert evidence.main([*WAIT, "--total-seconds", "60"]) == 0
+    assert capsys.readouterr().out == "80\tcompleted\tsuccess\tsame\t0\t1\n"
+    assert evidence.DEADLINE is None
+
+
+def test_the_real_limited_stops_a_call_at_waits_deadline(monkeypatch, tmp_path, capsys):
+    """A gh call that would outlast --total-seconds is stopped at the
+    deadline, not at its own longer limit, and wait names the overall limit."""
+    real_gh(monkeypatch, tmp_path, [run(80, "same")], jobs_record(), delay=30)
+    started = time.monotonic()
+    argv = [*WAIT, "--total-seconds", "2"]
+    assert evidence.main(argv) == evidence.TIMEOUT_STATUS
+    assert time.monotonic() - started < 15
+    assert "timed out waiting for full CI evidence for sync at tag: limit 2s" in (
+        capsys.readouterr().err
+    )
+    assert evidence.DEADLINE is None
+
+
+def test_wait_exits_3_when_a_call_times_out(monkeypatch, capsys):
+    """A git or gh call past its own limit ends the wait as select's would,
+    without claiming the overall limit ran out."""
+
+    def slow(*_args):
+        raise evidence.TimedOut("gh run list")
+
+    monkeypatch.setattr(evidence, "list_runs", slow)
+    assert evidence.main(WAIT) == evidence.TIMEOUT_STATUS
+    assert "timed out waiting for full CI evidence" not in capsys.readouterr().err
+
+
+def test_wait_names_its_limit_when_the_deadline_cuts_a_call_short(monkeypatch, capsys):
+    """A call the deadline cut short logs the overall limit and time spent."""
+    now = [0.0]
+
+    def cut_short(_args):
+        now[0] += 90
+        raise evidence.TimedOut("gh run list (limit 60 s, elapsed 60 s)")
+
+    monkeypatch.setattr(evidence.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(evidence, "selection", cut_short)
+    assert evidence.main([*WAIT, "--total-seconds", "60"]) == evidence.TIMEOUT_STATUS
+    assert "limit 60s, elapsed 90s, 1 polls" in capsys.readouterr().err
+
+
+def test_wait_refuses_when_gh_fails_every_attempt(monkeypatch, capsys):
+    """gh failing every attempt is exit 1 with its reason, as select's."""
+
+    def broken(_args):
+        raise RuntimeError("gh run list failed")
+
+    monkeypatch.setattr(evidence, "selection", broken)
+    assert evidence.main(WAIT) == 1
+    assert "gh run list failed" in capsys.readouterr().err
+    assert evidence.DEADLINE is None
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--interval", "0"],
+        ["--total-seconds", "-5"],
+        ["--appear-polls", "0"],
+        ["--run", "80"],
+        ["--retry-seconds", "0"],
+    ],
+)
+def test_wait_refuses_unbounded_or_unsupported_options(extra, capsys):
+    """Zero or negative bounds would spin or never wait; --run (and its retry
+    pause) belongs to select, where a lagging listing is reported as such."""
+    with pytest.raises(SystemExit) as stopped:
+        evidence.main([*WAIT, *extra])
+    assert stopped.value.code == 2
+    capsys.readouterr()
+
+
 RETIREMENT = "src/parishkit/stewardship/schema/migrations/0171_retire_digests.sql"
 CONVERSION = "src/parishkit/stewardship/schema/migrations/0161_report_conversion.sql"
 
@@ -1698,8 +1960,14 @@ def test_ci_jobs_lists_every_ci_job_and_its_product():
                 name,
                 need,
             )
-    # Sync evidence means Sync's UI was checked too (#2458).
-    assert evidence.REQUIRED_JOBS["sync"] == ("validate", "sync-tests", "sync-browser")
+    # Sync evidence means Sync's UI was checked too (#2458), and its image
+    # built and smoke-tested (#2209).
+    assert evidence.REQUIRED_JOBS["sync"] == (
+        "validate",
+        "sync-tests",
+        "sync-browser",
+        "sync-image",
+    )
     for product, required in evidence.REQUIRED_JOBS.items():
         assert required[0] == "validate"
         assert {evidence.job_product(job) for job in required[1:]} == {product}
@@ -1709,6 +1977,26 @@ def test_ci_jobs_lists_every_ci_job_and_its_product():
     )
     # A job CI_JOBS does not know, even one named like a product's, is shared.
     assert evidence.job_product("sync-lint") is None
+
+
+def test_a_full_run_fits_one_page_of_jobs():
+    """product_conclusion reads one page of 100 jobs (and refuses a run with
+    more), so a full run, every matrix entry counted, stays below that."""
+    import itertools
+
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    total = 0
+    for job in workflow["jobs"].values():
+        matrix = job.get("strategy", {}).get("matrix", {})
+        # Only list-valued axes, as every matrix here is; include/exclude or
+        # an expression would need GitHub's expansion rules to count.
+        assert isinstance(matrix, dict)
+        assert not {"include", "exclude"} & set(matrix)
+        assert all(isinstance(axis, list) for axis in matrix.values())
+        total += len(list(itertools.product(*matrix.values())))
+    assert total < 100
 
 
 def test_fake_gh_lists_every_required_job():
@@ -1722,7 +2010,7 @@ def test_foreign_jobs_names_the_other_products_jobs(capsys):
     """release.sh's watch ignores exactly what product_conclusion forgives."""
     assert evidence.main(["foreign-jobs"]) == 0
     assert capsys.readouterr().out == (
-        "sync-tests\nsync-browser-engine\nsync-browser\n"
+        "sync-tests\nsync-browser-engine\nsync-browser\nsync-image\n"
     )
     assert evidence.main(["foreign-jobs", "--product", "sync"]) == 0
     assert capsys.readouterr().out.split() == [

@@ -213,6 +213,8 @@ def test_heavy_jobs_follow_their_group_and_validate_exports_every_group():
         "database_selection": "${{ steps.select.outputs.database_selection }}",
         # tools/ci/affected.py's switch for the sync-tests job (#2207).
         "sync": "${{ steps.paths.outputs.sync }}",
+        # ... and for the sync-image job (#2209).
+        "sync_image": "${{ steps.paths.outputs.sync_image }}",
     }
     assert set(HEAVY.values()) == set(paths.GROUPS)
     for name, group in HEAVY.items():

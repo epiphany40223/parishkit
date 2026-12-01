@@ -1,14 +1,15 @@
 name: Security scan
 
 # Check the committed dependency locks and the container images Stewardship
-# runs for published vulnerabilities (#2427). The images are pinned by digest
-# and the locks pin exact versions, so nothing changes until someone bumps a
-# pin, but new advisories against those pins are published all the time: the
-# weekly run is what notices them. A pull request that changes a lock, the
-# Dockerfile or its build context, the production image pins or this workflow
-# runs the same checks, so a bump shows its effect before it merges. Every
-# job runs on such a pull request, so a red job may be a finding that was
-# already there rather than one the pull request added.
+# and Sync run for published vulnerabilities (#2427; Sync's images since
+# #2209). The images are pinned by digest and the locks pin exact versions,
+# so nothing changes until someone bumps a pin, but new advisories against
+# those pins are published all the time: the weekly run is what notices
+# them. A pull request that changes a lock, the Dockerfile or its build
+# context, the production image pins or this workflow runs the same checks,
+# so a bump shows its effect before it merges. Every job runs on such a pull
+# request, so a red job may be a finding that was already there rather than
+# one the pull request added.
 #
 # This workflow is separate from CI on purpose: an advisory published today
 # says nothing about whether a pull request is correct, so it never blocks
@@ -30,6 +31,10 @@ on:
       - ".dockerignore"
       - "deploy/stewardship/Dockerfile"
       - "deploy/stewardship/Dockerfile.dockerignore"
+      - "deploy/sync/Dockerfile"
+      - "deploy/sync/Dockerfile.dockerignore"
+      - "deploy/sync/caddy-image"
+      - "deploy/sync/grype.yaml"
       - "pyproject.toml"
       - "requirements.txt"
       - "requirements/*.txt"
@@ -98,21 +103,25 @@ jobs:
   # The application image as the Dockerfile builds it, and the PostgreSQL,
   # Valkey and Caddy images exactly as production pins them in
   # runtime_topology.py (deploy/stewardship/compose.yaml is the development
-  # and CI file, not the rendered deployment). The job fails on a High
+  # and CI file, not the rendered deployment). Sync's image as
+  # deploy/sync/Dockerfile builds it (sync), and the Caddy digest it pairs
+  # with (sync-caddy, deploy/sync/caddy-image), #2209. The job fails on a High
   # or Critical vulnerability that already has a fixed package: that is
   # actionable, by moving the pinned base or service image to a newer digest
   # or bumping a lock. Unfixed findings are listed in the run summary but do
-  # not fail, since no pin can clear them yet. Both grype calls read
-  # .grype.yaml, whose dated, per-package ignore entries cover only findings
-  # that cannot be reached in the way Stewardship runs the image (#2450);
-  # the summary still lists them, marked suppressed.
+  # not fail, since no pin can clear them yet. For Stewardship's images
+  # both grype calls read .grype.yaml, whose dated, per-package ignore
+  # entries cover only findings that cannot be reached in the way
+  # Stewardship runs the image (#2450); the summary still lists them,
+  # marked suppressed. Sync's two entries read deploy/sync/grype.yaml
+  # instead, which ignores nothing.
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        image: [application, postgres, valkey, caddy]
+        image: [application, postgres, valkey, caddy, sync, sync-caddy]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -143,6 +152,26 @@ jobs:
             docker build --file deploy/stewardship/Dockerfile \
               --tag parishkit-stewardship:scan .
             reference=parishkit-stewardship:scan
+          elif [ "${IMAGE}" = sync ]; then
+            # As ci.yml's sync-image job builds it; deploy/sync/Dockerfile
+            # uses its own ignore file and refuses a VERSION other than
+            # src/parishkit/sync/version.py's.
+            version="$(python3 -c 'import runpy; print(runpy.run_path("src/parishkit/sync/version.py")["VERSION"])')"
+            docker build --file deploy/sync/Dockerfile \
+              --build-arg CADDY_IMAGE="$(cat deploy/sync/caddy-image)" \
+              --build-arg VERSION="${version}" \
+              --tag parishkit-sync:scan .
+            reference=parishkit-sync:scan
+          elif [ "${IMAGE}" = sync-caddy ]; then
+            reference="$(tr -d '[:space:]' < deploy/sync/caddy-image)"
+            case "${reference}" in
+              *@sha256:*) ;;
+              *)
+                echo "::error::deploy/sync/caddy-image does not pin a digest"
+                exit 1
+                ;;
+            esac
+            docker pull "${reference}"
           else
             # Read the <NAME>_IMAGE constant from the module that renders
             # production's Compose file, without importing it (that would
@@ -183,9 +212,17 @@ jobs:
           # Both scans use the database just downloaded, so the summary and
           # the gate agree.
           export GRYPE_DB_AUTO_UPDATE=false
+          # Each product's images read its own configuration: Stewardship's
+          # .grype.yaml (its dated, justified ignores, #2450), and Sync's
+          # deploy/sync/grype.yaml, which ignores nothing (#2209), since no
+          # risk accepted for one product may apply to the other's images.
+          case "${IMAGE}" in
+            sync | sync-caddy) config=(--config deploy/sync/grype.yaml) ;;
+            *) config=(--config .grype.yaml) ;;
+          esac
           # One full report for the summary, then the gate on fixable High
           # and Critical findings only.
-          grype "docker:${REFERENCE}" --config .grype.yaml --show-suppressed \
+          grype "docker:${REFERENCE}" "${config[@]}" --show-suppressed \
             --output table > "${RUNNER_TEMP}/all.txt"
           {
             echo "### ${IMAGE}: \`${REFERENCE}\`"
@@ -194,5 +231,5 @@ jobs:
             cat "${RUNNER_TEMP}/all.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          grype "docker:${REFERENCE}" --config .grype.yaml \
+          grype "docker:${REFERENCE}" "${config[@]}" \
             --only-fixed --fail-on high --output table

@@ -219,7 +219,7 @@ def test_sql_state_literals_are_real_states():
 # test_release_evidence.py pins this to), which a fake run's jobs list.
 REQUIRED_JOBS = (
     "validate stewardship-compose stewardship-browser stewardship-postgresql "
-    "sync-tests sync-browser"
+    "sync-tests sync-browser sync-image"
 )
 FAKE_GH = rf"""
 echo "gh $*" >>"$FAKE_DIR/gh.calls"
