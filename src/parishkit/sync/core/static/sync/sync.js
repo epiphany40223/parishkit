@@ -842,8 +842,12 @@
    * showMarkedDialogs): an out-of-date refusal that keeps the person's
    * choice in the dialog they were using. Its error summary then takes
    * focus, since everything outside a modal dialog is inert.
+   *
+   * Where a page script owns focus after its requests (``owned``, see
+   * ``focusOwned``), nothing is focused here: the target is returned for
+   * the owner to honour.
    */
-  function swap(region, html, focusId) {
+  function swap(region, html, focusId, owned) {
     if (region.hasAttribute("data-inplace-hold")) {
       region.style.minHeight = region.getBoundingClientRect().height + "px";
     }
@@ -872,8 +876,11 @@
       if (summary && !summary.hasAttribute("tabindex")) {
         summary.setAttribute("tabindex", "-1");
       }
-      refocus(target); // the control may be outside the region, still focused
+      if (!owned) {
+        refocus(target); // the control may be outside the region, still focused
+      }
     }
+    return target;
   }
 
   /* ---- Times, progress bars, dialogs ----------------------------------- */
@@ -1365,6 +1372,37 @@
   }
 
   /**
+   * A control's stable key, which outlives a redraw of it: its id, else
+   * its data-focus-key (a row's links, which have no id: the templates
+   * key them by row, such as "row-<id>-edit"); "" for neither.
+   */
+  function focusKey(el) {
+    return el ? el.id || el.getAttribute("data-focus-key") || "" : "";
+  }
+
+  /** The control on the page now with ``key`` (``focusKey``), or null. */
+  function byFocusKey(key) {
+    if (!key) {
+      return null;
+    }
+    return document.getElementById(key) ||
+      document.querySelector('[data-focus-key="' + CSS.escape(key) + '"]');
+  }
+
+  /**
+   * Whether a page script owns focus after ``form``'s requests
+   * (data-focus-owned on an ancestor: a module's page, whose coordinator
+   * is the one code that gives focus back when a request ends). Then
+   * sync.js moves no focus for them: the form's "parishkit:ended" says
+   * where it would have gone (detail.focus: an error summary, the
+   * answer's data-inplace-focus, or the acting control by its id), and
+   * the owner decides.
+   */
+  function focusOwned(form) {
+    return !!form.closest("[data-focus-owned]");
+  }
+
+  /**
    * Submits ``form`` for ``actor``: a control that acts for the form
    * without being its submitter (a button outside it, such as a
    * collection table's Turn on, which works on the ticked rows' form).
@@ -1423,6 +1461,7 @@
     form.pkTell = null;
     var priorEnded = ended; // Whether the session was already known to be over.
     var control = submitter || form;
+    var owned = focusOwned(form);
     // The control acting for the request (see ``submit``): the submitter,
     // else a control the page named, busy while it is out (UI-R-023).
     var actor = submitter || actorOf(form);
@@ -1467,9 +1506,19 @@
       tell(line, "");
     }
 
-    /** Tells the page this request ended, its answer shown (see above). */
-    function finished(swapped) {
-      form.dispatchEvent(new CustomEvent("parishkit:ended", { detail: { swapped: swapped } }));
+    /**
+     * Tells the page this request ended, its answer shown (see above);
+     * ``target`` is where focus would go (``focusOwned``).
+     */
+    function finished(swapped, target) {
+      form.dispatchEvent(new CustomEvent("parishkit:ended", { detail: { swapped: swapped, focus: target || null } }));
+    }
+
+    /** Puts focus back on the acting control, unless a page script owns focus. */
+    function giveBack() {
+      if (!owned) {
+        refocus(control);
+      }
     }
 
     /**
@@ -1585,7 +1634,7 @@
           // Nothing was sent: the session ended before (SIGN_IN_FIRST) or
           // the token refresh found it had ended (SESSION_ENDED_SAVE).
           report(ended && document.querySelector(".session-notice") && !priorEnded ? SESSION_ENDED_SAVE : SIGN_IN_FIRST, "error", true);
-          refocus(control);
+          giveBack();
           finished(false);
           return;
         }
@@ -1595,7 +1644,7 @@
             done();
             var words = refusalWords(response.status, data, true);
             report(words.text, words.kind, response.status === 401 && data.error === "signed_out");
-            refocus(control);
+            giveBack();
             if (response.status === 503 && data.error === "maintenance") {
               revalidate(); // the barrier is up: show it and watch for its end
             }
@@ -1608,7 +1657,7 @@
               return;
             }
             done();
-            swap(region, html, opener || control.id);
+            var target = swap(region, html, opener || control.id, owned);
             var again = control.id ? document.getElementById(control.id) : null;
             if (again && again.closest("dialog[open]")) {
               // The answer brought the control's dialog back open (an
@@ -1621,7 +1670,7 @@
               control = region.querySelector("[data-inplace-focus]");
             }
             report(statusWords(response), response.ok ? "ok" : "error");
-            finished(true);
+            finished(true, target);
           });
         }
         done();
@@ -1630,7 +1679,7 @@
         } else {
           report(UNEXPECTED, "error");
         }
-        refocus(control);
+        giveBack();
         finished(false);
       })
       .catch(function () {
@@ -1639,7 +1688,7 @@
         }
         done();
         report(NO_ANSWER, "error");
-        refocus(control);
+        giveBack();
         finished(false);
       });
   }
@@ -2183,7 +2232,7 @@
   window.ParishKitSync = {
     addReason: addReason, removeReason: removeReason, hasReason: hasReason, say: say,
     outcome: outcomeOf, moveOutcome: moveOutcome, lineText: lineText, announce: announce,
-    submit: submit, actorOf: actorOf,
+    submit: submit, actorOf: actorOf, focusKey: focusKey, byFocusKey: byFocusKey,
     hold: holdFields, release: release, refocus: refocus, read: read,
     enhance: enhance
   };

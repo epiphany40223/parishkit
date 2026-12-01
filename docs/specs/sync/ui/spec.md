@@ -159,6 +159,12 @@ no dependencies and no build step
     `data-inplace-region`, and the helper swaps that region's content.
   - Focus returns to the acting control, found by its `id`, and its status
     line is filled.
+  - A page whose script owns focus after its requests (`data-focus-owned`,
+    the module pages) gets no focus moves from the helper: the form's
+    `parishkit:ended` event names where focus would go (an error summary,
+    the answer's `data-inplace-focus`, the acting control), and the
+    page's one focus owner decides. A control without an `id` (a row's
+    links) has a stable `data-focus-key` to be found by after a redraw.
 - **Saving.** A saving request is never repeated or cancelled. After five
   seconds its status line reads "Still saving…".
 - **Acting controls.** A page script can submit a form for a control that

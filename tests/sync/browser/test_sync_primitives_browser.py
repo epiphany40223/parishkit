@@ -86,3 +86,71 @@ def test_an_unavailable_actor_sends_nothing(page, app):
     page.wait_for_timeout(200)
     assert held == []
     assert page.locator("#pact").get_attribute("aria-busy") is None
+
+
+# ---- The focus owner -------------------------------------------------------
+
+# A read form whose answer replaces the probe with a button marked as the
+# place focus goes (data-inplace-focus); ``owned`` puts the probe inside a
+# container whose page script owns focus (data-focus-owned).
+FOCUSING = """(owned) => {
+  const box = document.createElement("div");
+  if (owned) {
+    box.setAttribute("data-focus-owned", "");
+  }
+  box.innerHTML =
+    '<div id="probe"><form id="pf" method="get" action="/probe-focus/"' +
+    ' data-inplace data-inplace-region="probe" data-inplace-status="pl">' +
+    '<button id="pgo">Go</button></form></div>' +
+    '<p class="status-line" id="pl" role="status"></p>' +
+    '<a href="#" data-focus-key="row-7-edit">Edit</a>';
+  document.body.appendChild(box);
+  window.ended = null;
+  document.getElementById("pf").addEventListener("parishkit:ended", (event) => {
+    window.ended = event.detail.focus ? event.detail.focus.id : "";
+  });
+}"""
+
+ANSWER = '<button type="button" id="pnew" data-inplace-focus>New</button>'
+
+
+@pytest.mark.parametrize("owned", [True, False], ids=["owned", "helper's"])
+def test_a_page_that_owns_focus_gets_the_target_instead(page, app, owned):
+    """Where a page script owns focus (data-focus-owned), sync.js moves no
+    focus after an answer: the form's "parishkit:ended" names the target
+    it would have focused (the answer's data-inplace-focus), for the
+    owner to honour. Elsewhere sync.js focuses it, as before."""
+    visit(page, app.url(MODULE))
+    page.evaluate(FOCUSING, owned)
+    page.route(
+        "**/probe-focus/**",
+        lambda route: route.fulfill(
+            status=200,
+            headers={"Content-Type": "text/html", "X-ParishKit-Region": "probe"},
+            body=ANSWER,
+        ),
+    )
+    page.locator("#pgo").focus()
+    page.keyboard.press("Enter")
+    until(page, lambda: page.evaluate("window.ended") is not None)
+    assert page.evaluate("window.ended") == "pnew"
+    focused = page.evaluate("document.activeElement.id")
+    assert focused == ("" if owned else "pnew")
+
+
+def test_a_control_is_found_again_by_its_key(page, app):
+    """focusKey names a control by its id, else its data-focus-key (row
+    links have no id), and byFocusKey finds the control with that key
+    now: the one that took its place after a redraw."""
+    visit(page, app.url(MODULE))
+    page.evaluate(FOCUSING, True)
+    keys = page.evaluate(
+        "() => { const sync = window.ParishKitSync;"
+        " const link = document.querySelector('[data-focus-key]');"
+        " const key = sync.focusKey(link);"
+        " link.replaceWith(link.cloneNode(true));"
+        " const again = sync.byFocusKey(key);"
+        " return [key, sync.focusKey(document.getElementById('pgo')),"
+        "  again !== link && again.isConnected]; }"
+    )
+    assert keys == ["row-7-edit", "pgo", True]
