@@ -1,0 +1,415 @@
+"""Static checks of Sync's image definition (#2209; deployment spec).
+
+These read the repository only, so they run in every Sync run. The built
+image itself is checked by tests/sync/image (collected only where an image
+was built) and by deploy/sync/smoke.sh.
+"""
+
+import re
+import stat
+import subprocess
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+DEPLOY = ROOT / "deploy" / "sync"
+DOCKERFILE = DEPLOY / "Dockerfile"
+IGNORE = DEPLOY / "Dockerfile.dockerignore"
+DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+STEWARDSHIP = "src/parishkit/stewardship/"
+
+
+def ignore_rules():
+    """Return the Sync ignore file's rules as ``(keep, pattern)`` pairs."""
+    rules = []
+    for line in IGNORE.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        keep = line.startswith("!")
+        pattern = line.removeprefix("!")
+        # Only literal paths, "*" within a segment, "**/" and a trailing "**":
+        # anything else would be read literally here and diverge from Docker.
+        assert re.fullmatch(r"(?!\.?/)[\w.*/-]+", pattern), f"unsupported: {line}"
+        rules.append((keep, pattern))
+    return rules
+
+
+def pattern_regex(pattern):
+    """Translate one ignore pattern into a regex over a whole path."""
+    text = re.escape(pattern).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*")
+    return re.compile(text.replace(r"\*", "[^/]*"))
+
+
+def admitted(path, rules):
+    """Whether Docker's build context admits ``path`` under ``rules``.
+
+    Docker checks each rule against the path and each of its parent
+    directories, and the last rule that matches decides.
+    """
+    parts = path.split("/")
+    candidates = ["/".join(parts[: i + 1]) for i in range(len(parts))]
+    verdict = False
+    for keep, pattern in rules:
+        regex = pattern_regex(pattern)
+        if any(regex.fullmatch(candidate) for candidate in candidates):
+            verdict = keep
+    return verdict
+
+
+@pytest.fixture(scope="module")
+def tracked():
+    """The checkout's files that git does not ignore: a clean CI checkout's
+    tracked files, plus new ones in a working tree not yet committed."""
+    out = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return [line for line in out.splitlines() if line]
+
+
+@pytest.fixture(scope="module")
+def context(tracked):
+    """The tracked files Sync's build context admits."""
+    rules = ignore_rules()
+    return {path for path in tracked if admitted(path, rules)}
+
+
+def test_the_ignore_file_denies_by_default_and_stewardship_last():
+    """Default-deny first; Stewardship's package excluded after every rule
+    that re-includes source, so no later rule can let it back in."""
+    rules = ignore_rules()
+    assert rules[0] == (False, "**")
+    assert rules[-1] == (False, "src/parishkit/stewardship/**")
+
+
+def test_the_context_holds_no_stewardship_file_and_nothing_unexpected(context):
+    """Only packaging metadata, Sync's locks and package source reach the
+    build, and none of Stewardship's package (the Administrator's rule,
+    #2208): never credentials, configuration, tests or tools."""
+    assert not [path for path in context if path.startswith(STEWARDSHIP)]
+    allowed = {
+        "pyproject.toml",
+        "README.md",
+        "requirements/sync.txt",
+        "requirements/sync-build.txt",
+    }
+    stray = [p for p in context if p not in allowed and not p.startswith("src/")]
+    assert not stray
+
+
+def test_the_context_holds_every_sync_and_shared_package_file(tracked, context):
+    """Every tracked file of the package outside Stewardship is in the
+    build; a new kind of file (a data file, an image) fails here until the
+    ignore file admits it, rather than going missing from the image."""
+    package = [
+        path
+        for path in tracked
+        if path.startswith("src/parishkit/") and not path.startswith(STEWARDSHIP)
+    ]
+    assert any(path.startswith("src/parishkit/sync/") for path in package)
+    assert not [path for path in package if path not in context]
+
+
+def test_the_ignore_simulation_follows_docker():
+    """The simulation's last-match-wins and parent-directory rules."""
+    rules = [(False, "**"), (True, "src/**/*.py"), (False, "src/a/**")]
+    assert admitted("src/b/c.py", rules)
+    assert not admitted("src/b/c.pyc", rules)
+    assert not admitted("src/a/c.py", rules)
+    assert not admitted("README.md", rules)
+
+
+def stages():
+    """Split the Dockerfile into its stages, each a list of instructions.
+
+    Continuation lines are joined, comments dropped.
+    """
+    text = re.sub(r"\\\n", " ", DOCKERFILE.read_text())
+    result = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("FROM "):
+            result.append([])
+        result[-1].append(line)
+    return result
+
+
+def test_every_base_image_is_pinned_by_digest():
+    """Both stages start from a digest, never a mutable tag."""
+    bases = [stage[0].split()[1] for stage in stages()]
+    assert len(bases) == 2
+    for base in bases:
+        assert base.startswith("python:3.12") and DIGEST.search(base), base
+
+
+def test_the_final_stage_is_slim_locked_and_unprivileged():
+    """No package manager installs or build tools, hash-locked dependencies,
+    pip removed, a non-root user, and parishkit-sync as the entry point."""
+    final = stages()[-1]
+    text = "\n".join(final)
+    assert "apt-get" not in text and "hatchling" not in text
+    assert "--require-hashes -r /tmp/sync.txt" in text
+    assert "--no-deps /tmp/wheels/" in text
+    # pip check reconciles the wheel's own requirements with the lock
+    # before pip goes; then the other tools' console scripts go too.
+    assert text.index("pip check") < text.index("pip uninstall --yes pip")
+    assert "find /usr/local/bin -name 'pk-*' -delete" in text
+    assert final[-3:] == [
+        "EXPOSE 8000",
+        'ENTRYPOINT ["parishkit-sync"]',
+        'CMD ["serve"]',
+    ]
+    users = [line for line in final if line.startswith("USER ")]
+    assert users == ["USER 10001:10001"]
+    # Only the wheel comes from the builder stage.
+    froms = [line for line in final if "--from=" in line]
+    assert froms == ["COPY --from=build /wheels/ /tmp/wheels/"]
+
+
+def test_the_build_refuses_a_version_other_than_syncs():
+    """VERSION has no default and the builder stage checks it against
+    version.py, so the version label always matches --version."""
+    build, final = stages()
+    assert "ARG VERSION" in final and "ARG VERSION" in build
+    check = next(line for line in build if "version.py" in line)
+    assert 'runpy.run_path("src/parishkit/sync/version.py")["VERSION"]' in check
+    assert '"${VERSION}" != "${found}"' in check and "exit 1" in check
+
+
+def test_the_caddy_pairing_is_a_required_digest_label():
+    """The label the installer and updater read names a digest, and the
+    build refuses to run without one."""
+    text = "\n".join(stages()[-1])
+    assert 'io.parishkit.sync.caddy-image="${CADDY_IMAGE}"' in text
+    assert 'test -n "${CADDY_IMAGE}"' in text
+    assert "*@sha256:*" in text
+
+
+def test_every_copied_source_is_in_the_context(context):
+    """Each COPY source exists in the build context the ignore file leaves."""
+    for stage in stages():
+        for line in stage:
+            if not line.startswith("COPY ") or "--from=" in line:
+                continue
+            for source in line.split()[1:-1]:
+                prefix = source.rstrip("/")
+                assert any(
+                    p == prefix or p.startswith(prefix + "/") for p in context
+                ), source
+
+
+def test_the_caddy_pin_is_one_digest_reference():
+    """deploy/sync/caddy-image is one line: Caddy 2, by digest."""
+    text = (DEPLOY / "caddy-image").read_text()
+    assert text.endswith("\n") and text.count("\n") == 1
+    assert re.fullmatch(
+        r"docker\.io/library/caddy:2\.\d+\.\d+@sha256:[0-9a-f]{64}", text.strip()
+    )
+
+
+def test_the_caddyfile_terminates_tls_and_proxies_to_sync():
+    """Caddy gets real certificates for the portal's name (no internal TLS
+    unless the smoke test asks), sends HSTS, serves static files and proxies
+    everything else to Sync; its admin API is off."""
+    text = (DEPLOY / "Caddyfile").read_text()
+    code = "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
+    assert "admin off" in code
+    assert "{$SYNC_CADDY_TEST_OPTIONS}" in code
+    assert "tls internal" not in code and "local_certs" not in code
+    assert "{$SYNC_HOST} {" in code
+    assert 'header Strict-Transport-Security "max-age=31536000"' in code
+    assert "reverse_proxy {$SYNC_UPSTREAM}" in code
+    static = code[code.index("handle /static/* {") : code.index("handle {")]
+    assert "root * /srv" in static and "file_server" in static
+    # Only hashed copies are immutable; unhashed originals change per release.
+    assert "@hashed path_regexp \\.[0-9a-f]{12}\\.[A-Za-z0-9]+$" in static
+    assert (
+        'header @hashed Cache-Control "public, max-age=31536000, immutable"' in static
+    )
+    assert static.count("immutable") == 1
+
+
+def requirement_names(lines):
+    """Normalized distribution names from requirement strings."""
+    names = set()
+    for line in lines:
+        match = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", line)
+        if match:
+            names.add(re.sub(r"[-_.]+", "-", match.group(1)).lower())
+    return names
+
+
+def locked(name):
+    """Map each pin in a requirements/ lock to whether every pin has hashes."""
+    text = (ROOT / "requirements" / name).read_text()
+    entries = re.split(r"\n(?=[A-Za-z0-9])", text.split("\n", 2)[2])
+    pins = {}
+    for entry in entries:
+        match = re.match(r"([A-Za-z0-9._-]+)==\S+", entry)
+        if match:
+            pins[re.sub(r"[-_.]+", "-", match.group(1)).lower()] = (
+                "--hash=sha256:" in entry
+            )
+    return text, pins
+
+
+def test_the_runtime_lock_is_hashed_and_holds_only_syncs_dependencies():
+    """requirements/sync.txt is compiled from the base dependencies and the
+    sync extra alone, every pin hashed, and holds no dependency that only
+    Stewardship's (or another) extra names."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    text, pins = locked("sync.txt")
+    command = text.splitlines()[1].split()
+    # The sync extra alone, never --all-extras (Stewardship's condition):
+    # one --extra, and it is sync.
+    assert command.count("--extra") == 1
+    assert command[command.index("--extra") + 1] == "sync"
+    assert "--all-extras" not in text and "--generate-hashes" in command
+    assert pins and all(pins.values())
+    wanted = requirement_names(
+        project["dependencies"] + project["optional-dependencies"]["sync"]
+    )
+    assert wanted <= pins.keys()
+    others = set()
+    for extra, requirements in project["optional-dependencies"].items():
+        if extra not in ("sync", "dev"):
+            others |= requirement_names(requirements)
+    assert not (others - wanted) & pins.keys()
+
+
+def test_the_runtime_lock_satisfies_pyprojects_specifiers():
+    """Each locked version is inside pyproject's specifier for it (the base
+    dependencies and the sync extra, on the image's Linux and Python 3.12),
+    so a raised floor in pyproject that the lock missed fails here, not in
+    the image, where the wheel is installed with --no-deps."""
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+
+    environment = {"sys_platform": "linux", "python_version": "3.12"}
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    pinned = {
+        canonicalize_name(match[1]): match[2]
+        for match in re.finditer(
+            r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)",
+            (ROOT / "requirements" / "sync.txt").read_text(),
+            re.M,
+        )
+    }
+    for value in project["dependencies"] + project["optional-dependencies"]["sync"]:
+        requirement = Requirement(value)
+        if requirement.marker and not requirement.marker.evaluate(environment):
+            continue
+        version = pinned[canonicalize_name(requirement.name)]
+        assert requirement.specifier.contains(version, prereleases=True), (
+            f"{requirement} but requirements/sync.txt pins {version}"
+        )
+
+
+def test_the_build_lock_holds_the_build_backend_hashed():
+    """The builder stage installs exactly pyproject's build requirements,
+    hashed."""
+    build = tomllib.loads((ROOT / "pyproject.toml").read_text())["build-system"]
+    source = (ROOT / "requirements" / "sync-build.in").read_text().splitlines()
+    assert requirement_names(
+        [line for line in source if not line.startswith("#")]
+    ) == requirement_names(build["requires"])
+    _, pins = locked("sync-build.txt")
+    assert requirement_names(build["requires"]) <= pins.keys()
+    assert all(pins.values())
+
+
+def ci_constraint():
+    """The lock CI's requirements.txt is constrained by (its ``-c`` line),
+    which is what Sync's tests run on. #2494 will point it at a separate
+    dev/CI lock; Sync's lock follows it rather than naming a file."""
+    lines = (ROOT / "requirements.txt").read_text().splitlines()
+    constraints = [line.split()[1] for line in lines if line.startswith("-c ")]
+    assert len(constraints) == 1, constraints
+    return constraints[0]
+
+
+# The build backend lock CI installs before requirements.txt (sync-tests'
+# install step); #2494 updates it with the constraint above.
+CI_BUILD_LOCK = "requirements/stewardship-build.txt"
+
+
+@pytest.mark.parametrize(
+    "sync,constraint",
+    [("sync.txt", ci_constraint), ("sync-build.txt", lambda: CI_BUILD_LOCK)],
+)
+def test_the_image_locks_are_constrained_to_what_syncs_ci_installs(sync, constraint):
+    """Sync's CI installs requirements.txt (and the build lock), so each
+    Sync lock is compiled with ``-c`` on the same lock, and the image ships
+    the versions Sync was tested with. Equal pins are checked when a release
+    is cut, not here, so a Stewardship lock bump never fails on a Sync file
+    (#2209)."""
+    command = (ROOT / "requirements" / sync).read_text().splitlines()[1].split()
+    assert command[command.index("-c") + 1] == constraint()
+
+
+def run_smoke(*args):
+    """Run smoke.sh with arguments it must refuse before touching a runtime."""
+    return subprocess.run(
+        ["bash", str(DEPLOY / "smoke.sh"), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+        # No container runtime is reachable: a refusal must come first.
+        env={"PATH": "/usr/bin:/bin", "SYNC_IMAGE_RUNTIME": "false"},
+    )
+
+
+def test_the_smoke_test_is_executable_strict_and_refuses_tags():
+    """The smoke test runs an image only by digest or ID, never a tag."""
+    script = DEPLOY / "smoke.sh"
+    assert script.stat().st_mode & stat.S_IXUSR
+    lines = script.read_text().splitlines()
+    assert lines[0] == "#!/usr/bin/env bash"
+    assert "set -euo pipefail" in lines
+    refused = run_smoke("ghcr.io/epiphany40223/parishkit-sync:latest", "0.1.0")
+    assert refused.returncode == 2
+    assert "not a digest reference" in refused.stderr
+    # Too few arguments is a usage error.
+    usage = run_smoke("sha256:" + "0" * 64)
+    assert usage.returncode == 2 and "usage:" in usage.stderr
+    # A digest reference or an image ID gets past validation, to the first
+    # runtime call (here a runtime that always fails).
+    for image in ("ghcr.io/epiphany40223/parishkit-sync@sha256:" + "0" * 64,
+                  "sha256:" + "0" * 64):  # fmt: skip
+        accepted = run_smoke(image, "0.1.0")
+        assert accepted.returncode == 1, accepted.stderr
+        assert "--version exited with status 1" in accepted.stderr
+
+
+def test_every_smoke_runtime_call_is_bounded_and_logged():
+    """Every container-runtime call runs under a time limit with a kill
+    after it (``limited``, or ``quietly`` for best-effort calls), and each
+    limit's expiry reports what, the limit and the time spent (the
+    timeout-logging rule), so a wedged runtime cannot hang the job."""
+    text = (DEPLOY / "smoke.sh").read_text()
+    logical = re.sub(r"\\\n\s*", " ", text).splitlines()
+    # Lines that run the runtime ("$RT" followed by a subcommand).
+    calls = [line for line in logical if re.search(r'"\$RT" [a-z]', line)]
+    assert calls
+    unbounded = [
+        line
+        for line in calls
+        if not re.search(r"\b(limited|quietly) ", line)
+        and not line.lstrip().startswith("#")
+    ]
+    assert not unbounded
+    assert 'timed out (limit ${limit}s, elapsed $((SECONDS - start))s)"' in text
+    assert 'echo "smoke: $what timed out (limit ${limit}s, elapsed' in text
+    assert re.search(
+        r"limit \$\{HEALTH_LIMIT\}s, elapsed \$\(\(SECONDS - start\)\)s", text
+    )

@@ -1,0 +1,39 @@
+# Caddy in front of ParishKit Sync (deployment spec, HTTPS; #2209). The
+# Caddy image is the digest deploy/sync/caddy-image pins, which every Sync
+# image names in its io.parishkit.sync.caddy-image label.
+#
+# Environment (the installer, #2225, sets them in Caddy's quadlet):
+#   SYNC_HOST      the portal's DNS name; Caddy gets and renews its
+#                  certificate and redirects HTTP to HTTPS
+#   SYNC_UPSTREAM  Sync's gunicorn on the private network (host:port)
+#   SYNC_CADDY_TEST_OPTIONS
+#                  empty in production; the smoke test (smoke.sh) sets
+#                  "local_certs" so Caddy's own CA issues the certificate
+#
+# Static files come from the collected static directory, mounted read-only
+# at /srv/static (parishkit-sync collectstatic fills it; the hashed copies
+# can be cached for good). Django sets the other security
+# headers (CSP, COOP, nosniff, referrer policy) on its own responses.
+{
+	admin off
+	{$SYNC_CADDY_TEST_OPTIONS}
+}
+
+{$SYNC_HOST} {
+	header Strict-Transport-Security "max-age=31536000"
+	header -Server
+
+	handle /static/* {
+		root * /srv
+		# Only the hashed copies (name.0123456789ab.css) never change; the
+		# unhashed originals and staticfiles.json change with each release.
+		@hashed path_regexp \.[0-9a-f]{12}\.[A-Za-z0-9]+$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header X-Content-Type-Options "nosniff"
+		file_server
+	}
+
+	handle {
+		reverse_proxy {$SYNC_UPSTREAM}
+	}
+}

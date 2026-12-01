@@ -14,10 +14,12 @@ from parishkit.sync.accounts import signin
 from .oidc import FakeProvider
 
 BROWSER_TESTS = Path(__file__).parent / "browser"
+IMAGE_TESTS = Path(__file__).parent / "image"
 
 
 def pytest_ignore_collect(collection_path, config):
-    """Collect ``tests/sync/browser`` only in the Sync browser job (#2458).
+    """Collect ``tests/sync/browser`` only in the Sync browser job (#2458),
+    and ``tests/sync/image`` only where a Sync image was built (#2209).
 
     The browser and axe tests need Playwright, an engine and the npm-installed
     axe-core, which the normal Sync run does not have. They cannot simply
@@ -25,12 +27,21 @@ def pytest_ignore_collect(collection_path, config):
     a failure, so the directory is left out of collection instead unless
     ``PARISHKIT_RUN_SYNC_BROWSER_TESTS=1`` is set (the job sets it; it is a
     Sync-only variable, distinct from Stewardship's). Once collected, nothing
-    there may skip either: a missing browser, engine or scanner fails.
+    there may skip either: a missing browser, engine or scanner fails. The
+    built-image tests likewise need an image and a container runtime, so
+    they are collected only with ``PARISHKIT_RUN_SYNC_IMAGE_TESTS=1`` (the
+    sync-image job sets it, with the image in ``SYNC_IMAGE``).
     """
-    if os.environ.get("PARISHKIT_RUN_SYNC_BROWSER_TESTS") == "1":
-        return None
     path = Path(collection_path)
-    return True if path == BROWSER_TESTS or path.is_relative_to(BROWSER_TESTS) else None
+    for tests, variable in (
+        (BROWSER_TESTS, "PARISHKIT_RUN_SYNC_BROWSER_TESTS"),
+        (IMAGE_TESTS, "PARISHKIT_RUN_SYNC_IMAGE_TESTS"),
+    ):
+        if os.environ.get(variable) != "1" and (
+            path == tests or path.is_relative_to(tests)
+        ):
+            return True
+    return None
 
 
 def pytest_collection_modifyitems(config, items):
