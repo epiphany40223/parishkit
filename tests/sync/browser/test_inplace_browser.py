@@ -769,9 +769,16 @@ def test_the_watch_survives_failed_state_reads(page, app, settings, tmp_path):
     second read would never come and the test would fail.
     """
     flag(settings, tmp_path)
-    failures = {"left": 2, "seen": 0}
+    failures = {"left": 2, "seen": 0, "loaded": False, "early": 0, "answered": 0}
 
     def gateway(route):
+        if not failures["loaded"]:
+            # Firefox fires the window's focus event at load, and a page
+            # in maintenance re-checks on focus: let that read answer as
+            # the server does, and count only the watch's own reads.
+            failures["early"] += 1
+            route.continue_()
+            return
         failures["seen"] += 1
         if failures["left"] > 0:
             failures["left"] -= 1
@@ -787,10 +794,26 @@ def test_the_watch_survives_failed_state_reads(page, app, settings, tmp_path):
             page.wait_for_timeout(50)
         assert failures["seen"] == count
 
+    def answered(request):
+        # A load-time read answered (counted until the watch's own reads).
+        if "/session/state" in request.url and not failures["loaded"]:
+            failures["answered"] += 1
+
+    page.on("requestfinished", answered)
     page.clock.install()
     page.route("**/session/state", gateway)
     visit(page, app.url("/fixture/"))
     expect(page.locator(".maintenance-notice")).to_be_visible()
+    # A load-time read (Firefox) re-arms the watch when it answers: wait
+    # until every one sent has been answered, and none more for 300 ms,
+    # before counting. (Route handlers run only while Playwright waits.)
+    deadline, quiet_since = time.monotonic() + 5, time.monotonic()
+    while time.monotonic() - quiet_since < 0.3:
+        assert time.monotonic() < deadline, failures
+        if failures["answered"] < failures["early"]:
+            quiet_since = time.monotonic()
+        page.wait_for_timeout(50)
+    failures["loaded"] = True
     assert failures["seen"] == 0
     # The watch's first read (10 s) fails, and so must re-arm the watch.
     page.clock.run_for(10_000)
