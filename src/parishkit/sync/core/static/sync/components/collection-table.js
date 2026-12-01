@@ -672,7 +672,6 @@
     if (!view) {
       return;
     }
-    section.pkSwaps = (section.pkSwaps || 0) + 1;
     follow(section, view);
     (section.pkTicked || []).forEach(function (id) {
       var row = target.querySelector('tr[data-ct-row="' + CSS.escape(id) + '"]');

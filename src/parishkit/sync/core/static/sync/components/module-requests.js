@@ -687,14 +687,12 @@
    * What a read may write on its status line (sync.js's pkTell): words
    * only while the line still shows what it showed when the read was
    * asked, or what the read wrote since; otherwise another request's
-   * newer outcome is there, and the read says nothing. Nor while a newer
-   * outcome is about to be written there (data-outcome-pending: Revert's,
-   * moving to History's line just after its answer).
+   * newer outcome is there (Revert's, moved to History's line as its
+   * answer is shown), and the read says nothing.
    */
   function teller(request) {
     return function (line, text, kind) {
-      if (line && line === request.line && line.isConnected && line.textContent === request.said &&
-          !line.hasAttribute("data-outcome-pending")) {
+      if (line && line === request.line && line.isConnected && line.textContent === request.said) {
         sync.say(line, text, kind);
         request.said = line.textContent;
       }

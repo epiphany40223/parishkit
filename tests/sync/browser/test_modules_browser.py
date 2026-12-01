@@ -70,7 +70,8 @@ def test_the_switch_saves_on_change_in_place(page, app):
 
 # Records, for the status line ``id``, the words each new copy of it held
 # when first seen after a swap (window.firstWords): a screen reader may
-# not announce words a live region is born with, so they must come later.
+# not announce words a live region is born with, so a new line's are
+# announced again (sync.js's announce), and a line kept is never new.
 WATCH_NEW_LINE = """id => {
   window.firstWords = [];
   new MutationObserver(records => {
@@ -83,25 +84,49 @@ WATCH_NEW_LINE = """id => {
 }"""
 
 
-def test_outcomes_are_written_after_the_new_status_line_exists(page, app):
-    """The outcome of a save and of a switch is said on a status line the
-    swap just put on the page; it is written a moment after, as Revert's
-    is, so assistive technology announces it."""
+def announced(page):
+    """What the page's polite announcer says (sync.js's announce)."""
+    return page.evaluate(
+        "() => { const el = document.getElementById('pk-announcer');"
+        " return el ? el.textContent : null; }"
+    )
+
+
+def test_outcomes_on_a_new_status_line_are_announced(page, app):
+    """The outcome of a switch and of a save is said on a status line the
+    swap just put on the page: the line has it at once, and the page's
+    polite announcer says it a moment later, as a screen reader may not
+    announce the words a live region is born with."""
     visit(page, app.url("/modules/"))
-    page.evaluate(WATCH_NEW_LINE, f"switch-status-{NAME}")
     page.locator(f"#switch-{NAME}-on").focus()
     page.keyboard.press("Space")
     expect(page.locator(f"#switch-status-{NAME}")).to_have_text(
         "Saved: Fake module is on."
     )
-    assert page.evaluate("window.firstWords") == [""]
+    until(page, lambda: announced(page) == "Saved: Fake module is on.")
     visit(page, app.url(MODULE))
-    page.evaluate(WATCH_NEW_LINE, "cf-status")
     page.locator("#f-retries").fill("4")
     page.locator("#cf-save").click()
-    expect(page.locator("#cf-status")).to_contain_text("Saved as revision 2")
-    # The new line first shows only Save's own reason, never the outcome.
-    assert page.evaluate("window.firstWords") == ["No changes to save."]
+    status = page.locator("#cf-status")
+    expect(status).to_contain_text("Saved as revision 2")
+    until(page, lambda: announced(page) == status.text_content())
+
+
+def test_an_edit_right_after_save_never_brings_old_words_back(page, app):
+    """Editing at once after Save's answer makes Save available, its line
+    then empty; nothing writes the saved outcome and "No changes to save."
+    back afterwards (audit M2: no replay of a line's words)."""
+    visit(page, app.url(MODULE))
+    page.locator("#f-retries").fill("4")
+    page.locator("#cf-save").click()
+    status = page.locator("#cf-status")
+    expect(status).to_contain_text("Saved as revision 2")
+    page.locator("#f-retries").fill("5")
+    expect(page.locator("#cf-save")).not_to_have_attribute("aria-disabled", "true")
+    expect(status).to_have_text("")
+    page.wait_for_timeout(200)
+    expect(status).to_have_text("")
+    expect(page.locator("#cf-save")).not_to_have_attribute("aria-disabled", "true")
 
 
 def test_a_refused_switch_goes_back_and_says_why(page, app, monkeypatch):

@@ -21,7 +21,7 @@ actions unavailable with those words until then.
   <fieldset aria-describedby="switch-status-{{ module.name }}{% if module.upgrade_error %} switch-error-{{ module.name }}{% endif %}{% if module.on_unavailable %} switch-on-reason-{{ module.name }}{% endif %}">
     <legend class="visually-hidden">{{ module.title }}</legend>
     <div class="segmented">
-      <label><input type="radio" id="switch-{{ module.name }}-on" name="on" value="on"{% if module.enabled %} checked{% endif %}{% if module.on_unavailable %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="" data-shown-reason="prerequisite" data-cf-unavailable="switch-on-reason-{{ module.name }}"{% endif %} data-inplace-status="switch-status-{{ module.name }}">On</label>
+      <label><input type="radio" id="switch-{{ module.name }}-on" name="on" value="on"{% if module.enabled %} checked{% endif %}{% if module.on_unavailable %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="" data-cf-unavailable="switch-on-reason-{{ module.name }}"{% endif %} data-inplace-status="switch-status-{{ module.name }}">On</label>
       <label><input type="radio" id="switch-{{ module.name }}-off" name="on" value="off"{% if not module.enabled %} checked{% endif %} data-inplace-status="switch-status-{{ module.name }}">Off</label>
     </div>
   </fieldset>

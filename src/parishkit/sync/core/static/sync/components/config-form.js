@@ -14,8 +14,9 @@
  *   choices: each through its request's hold (module-requests.js owns
  *   every request's life and releases them; while any change is out it
  *   makes every other change unavailable with its reason); an outcome
- *   said on a status line the answer just put on the page is written a
- *   moment later, so it is announced;
+ *   said on a status line the answer just put on the page is announced
+ *   a moment later (sync.js's announce), as a line born with its words
+ *   may not be;
  * - a module's On/Off switch saves on change (UI-R-016) and goes back to
  *   what is saved when the change is refused (an update installing, or a
  *   configuration upgrade that still fails); while an update installs its
@@ -226,12 +227,21 @@
   var HOLD = { buttons: true, skipDialogs: true };
 
   /**
-   * Every request of the page, when it is sent (the coordinator's watch):
-   * the line its outcome goes on is noted (``noteLine``).
+   * Every request of the page (the coordinator's watch): when it is sent,
+   * the line its outcome goes on (the submitter's, else the form's) is
+   * noted on the request; when its answer is shown, that outcome is
+   * announced, or moved where the person sees it (``outcomeShown``).
    */
   var noted = {
     onStart: function (request) {
-      noteLine(request.form, request.submitter);
+      var control = request.submitter || request.form;
+      var id = control.getAttribute("data-inplace-status") ||
+        (control.getAttribute("aria-describedby") || "").split(" ")[0];
+      request.data.lineId = id;
+      request.data.oldLine = id ? document.getElementById(id) : null;
+    },
+    onAnswer: function (request) {
+      outcomeShown(request);
     }
   };
 
@@ -284,21 +294,6 @@
   }
 
   /**
-   * Notes, on the region the answer replaces, which status line sync.js
-   * writes the outcome on (the submitter's, else the form's), so ``onSwap``
-   * can say it again once the new line is on the page (``announce``).
-   */
-  function noteLine(form, submitter) {
-    var region = regionAround(form)[0];
-    var control = submitter || form;
-    if (region) {
-      region.pkLine = control.getAttribute("data-inplace-status") ||
-        (control.getAttribute("aria-describedby") || "").split(" ")[0];
-      region.pkOld = region.pkLine ? document.getElementById(region.pkLine) : null;
-    }
-  }
-
-  /**
    * After a region is swapped in: its times are localized, its address and
    * title go in the bar, and Save follows the new form. Focus is the
    * coordinator's (module-requests.js) alone.
@@ -333,10 +328,6 @@
         restore();
       }
       reloadLock(region);
-      announce(region);
-      if (region.id === "cf-region") {
-        reverted(region);
-      }
     });
   }
 
@@ -609,75 +600,37 @@
   }
 
   /**
-   * After a region is swapped in, says the outcome again (Save's, a
-   * switch's, a page of History's): sync.js writes it on the new status
-   * line in the same task as the swap, when the line is brand new, and a
-   * screen reader may not announce a live region's first words. So the
-   * words are taken off and written back a moment later, as ``reverted``
-   * does. A revert's outcome is ``reverted``'s to move.
+   * After a request's answer is shown (``noted``): sync.js said its
+   * outcome on the line noted, as data its renderer draws there. A line
+   * the answer just put on the page is announced a moment later (a
+   * screen reader may not announce the words a live region is born
+   * with); a line the answer left in place announces itself. Two
+   * outcomes move first, the words and their kind, never what the line
+   * shows: a revert's, from its dialog's line to History's, and a
+   * reset's, whose dialog went with the swap (the settings repaired), to
+   * the form's line. Focus is the coordinator's (the forms'
+   * data-focus-after).
    */
-  function announce(region) {
-    var id = region.pkLine;
-    var old = region.pkOld;
-    region.pkLine = "";
-    region.pkOld = null;
-    if (!id || id === "cf-revert-status") {
-      return; // nothing noted, or a revert's (``reverted`` moves it)
+  function outcomeShown(request) {
+    var id = request.data.lineId;
+    var old = request.data.oldLine;
+    var line = id ? document.getElementById(id) : null;
+    var target = null;
+    if (id === "cf-revert-status") {
+      target = document.getElementById("cf-history-status");
+    } else if (!line && old && !old.isConnected) {
+      line = old;
+      target = document.getElementById("cf-status");
+    } else if (line && line !== old) {
+      target = line;
     }
-    var line = document.getElementById(id);
-    if (line && region.contains(line) && sync.outcome(line).text) {
-      later(line, line);
-    } else if (!line && old && !old.isConnected && sync.outcome(old).text) {
-      // Its line went with the swap (Reset's dialog, gone once the
-      // settings are repaired): the outcome goes on the form's line.
-      var target = region.querySelector("#cf-status");
-      if (target) {
-        later(old, target); // focus: the Reset form's data-focus-after
-      }
-    }
-  }
-
-  /**
-   * Takes the outcome off ``line`` and writes it on ``target`` a moment
-   * later (50 ms), so the status region already exists when its words
-   * change and assistive technology announces them. Words written there
-   * meanwhile (an edit's, a new reason's) are newer, and stay. Another
-   * ``target``'s own words (the form line's "No changes to save.") give
-   * way to the outcome. Until then ``target`` is marked
-   * data-outcome-pending: a read sent meanwhile (one called off and read
-   * again) writes nothing there, so the outcome, newer than what it asked,
-   * still lands (module-requests.js, ``teller``).
-   */
-  function later(line, target) {
-    var outcome = sync.outcome(line);
-    var kind = outcome.kind;
-    var text = outcome.text;
-    sync.say(line, "");
-    if (target !== line) {
-      sync.say(target, "");
-    }
-    target.setAttribute("data-outcome-pending", "");
-    window.setTimeout(function () {
-      target.removeAttribute("data-outcome-pending");
-      if (target.isConnected && !target.getAttribute("data-outcome")) {
-        sync.say(target, text, kind);
-      }
-    }, 50);
-  }
-
-  /**
-   * After cf-region is swapped in: if a revert's outcome is on the new
-   * dialog's line (sync.js writes it there after the swap, before this
-   * runs), it moves to the History status line, which a screen reader then
-   * announces (focus: the Revert form's data-focus-after, History's table).
-   */
-  function reverted(region) {
-    var line = region.querySelector("#cf-revert-status");
-    var target = region.querySelector("#cf-history-status");
     if (!line || !target || !sync.outcome(line).text) {
       return;
     }
-    later(line, target);
+    if (target !== line) {
+      sync.moveOutcome(line, target);
+    }
+    sync.announce(target);
   }
 
   /* ---- Leaving with unsaved changes -------------------------------------- */
