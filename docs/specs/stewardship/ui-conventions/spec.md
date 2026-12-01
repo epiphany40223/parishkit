@@ -4438,8 +4438,15 @@ not drawn much taller than what it shows. Every row of Finishing setup's
 list of boxes has the same height, the tallest row's, so a list that wraps
 onto a second row never shows a short row under a tall one. A failed
 Finishing setup drops the equal rows, so the failure's long explanation
-makes only its own row taller; updates have stopped by then and the failure
-is retried only by starting a new setup, so nothing moves under the reader.
+makes only its own row taller; updates have stopped by then, so nothing
+moves under the reader. A failed final load's Load again
+([admin portal](../admin-portal/spec.md#a-final-load-that-fails), #2506)
+starts the updates again without moving anything: once a load has run
+again, the list keeps natural rows, the final load's box also reserves
+every failure it can show with Load again, and a line reserved above the boxes
+holds the failure notice and, while the new run works, its "running
+again" sentence in one grid cell. Every other failure is retried only by
+starting a new setup.
 Other lists of boxes keep natural row heights: some (Load ParishSoft data)
 clear a failed box in place with Try again, and switching from natural to
 equal rows then would move the controls below.
