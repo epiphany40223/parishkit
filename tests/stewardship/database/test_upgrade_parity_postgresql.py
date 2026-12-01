@@ -124,43 +124,56 @@ def export_release(tag, directory):
     return directory / "src"
 
 
-def migrate(source, settings_directory, database, label, target=()):
-    """Run Django's ``migrate`` from one source tree against one database.
+def run_in_tree(source, settings_directory, database, what, arguments, limit):
+    """Run Python against one database with one source tree, or fail the test.
 
     The tree goes first on PYTHONPATH so it shadows any installed copy of the
     package, and the generated settings module refuses to run if it did not.
-    ``target`` is an optional ``(app, name)`` to migrate to instead of every
-    leaf.
+    ``arguments`` follow the interpreter (a ``-m`` module or a script and its
+    arguments). The run is killed after ``limit`` seconds, and the failure
+    names ``what`` was killed, the limit and the elapsed time.
     """
     environment = dict(os.environ)
     environment["PYTHONPATH"] = os.pathsep.join([str(settings_directory), str(source)])
     environment["DJANGO_SETTINGS_MODULE"] = "upgrade_parity_settings"
     environment["UPGRADE_PARITY_SOURCE"] = str(source)
     environment["UPGRADE_PARITY_DATABASE"] = database
-    command = [sys.executable, "-m", "django", "migrate", *target]
-    command += ["--noinput", "-v", "0"]
     started = time.monotonic()
     try:
         result = subprocess.run(
-            command,
+            [sys.executable, *arguments],
             cwd=settings_directory,
             env=environment,
             capture_output=True,
             text=True,
             check=False,
-            timeout=MIGRATE_TIMEOUT,
+            timeout=limit,
         )
     except subprocess.TimeoutExpired:
         pytest.fail(
-            f"migrate with the {label} tree against {database} was killed after "
-            f"exceeding its {MIGRATE_TIMEOUT}s limit "
+            f"{what} was killed after exceeding its {limit}s limit "
             f"(elapsed {time.monotonic() - started:.0f}s)"
         )
     if result.returncode:
         pytest.fail(
-            f"migrate with the {label} tree against {database} failed "
-            f"(exit {result.returncode}):\n{result.stdout}{result.stderr}"
+            f"{what} failed (exit {result.returncode}):\n{result.stdout}{result.stderr}"
         )
+
+
+def migrate(source, settings_directory, database, label, target=()):
+    """Run Django's ``migrate`` from one source tree against one database.
+
+    ``target`` is an optional ``(app, name)`` to migrate to instead of every
+    leaf. See ``run_in_tree`` for how the tree is chosen and bounded.
+    """
+    run_in_tree(
+        source,
+        settings_directory,
+        database,
+        f"migrate with the {label} tree against {database}",
+        ["-m", "django", "migrate", *target, "--noinput", "-v", "0"],
+        MIGRATE_TIMEOUT,
+    )
 
 
 def database_parameters(name):
@@ -300,3 +313,18 @@ def test_previous_release_upgraded_matches_fresh_install(tmp_path):
         finally:
             for name in (upgraded_name, fresh_name):
                 drop_database(maintenance, name)
+
+
+def test_a_run_over_its_limit_is_killed_and_named_with_its_limit_and_time(tmp_path):
+    """A ``run_in_tree`` kill fails naming the run, its limit and its elapsed time.
+
+    The users swap's closure test bounds its whole ``migrate_steps`` run this
+    way (#2501), so a slow run must say what was killed and when, not only
+    that the test failed.
+    """
+    (tmp_path / "nap.py").write_text("import time\ntime.sleep(60)\n")
+    with pytest.raises(
+        pytest.fail.Exception,
+        match=r"^the nap was killed after exceeding its 1s limit \(elapsed [0-9]+s\)$",
+    ):
+        run_in_tree(ROOT / "src", tmp_path, "unused", "the nap", ["nap.py"], 1)

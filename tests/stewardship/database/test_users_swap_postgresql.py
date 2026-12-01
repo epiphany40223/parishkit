@@ -13,6 +13,7 @@ pre-swap bodies of the functions it replaces (``swap_pending``).
 
 import json
 import re
+import shutil
 import sys
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -55,6 +56,9 @@ MIGRATIONS = Path(__file__).resolve().parents[3] / "src/parishkit/stewardship/sc
 SWAP = (MIGRATIONS / "migrations/0052_users_swap.sql").read_text(encoding="utf-8")
 # The file's closing self-check, run on its own against chosen states.
 CHECK = SWAP[SWAP.index("DO $check$") :]
+# One limit for each whole migrate_steps run (every base target, or every
+# closure step), not per migration: the run is one process (#2501).
+MIGRATE_STEPS_TIMEOUT = 600
 
 
 def scalar(sql, params=()):
@@ -3064,25 +3068,6 @@ def mail_reads_ciphertext():
     )
 
 
-def catalog(cursor):
-    """Every routine and relation in ``public``, by oid, with how to name it.
-
-    Routines (functions and procedures, every overload) are named by their
-    full ``regprocedure`` signature; relations (tables, views, sequences
-    and the rest) by kind and name.
-    """
-    cursor.execute(
-        "SELECT oid, oid::regprocedure::text FROM pg_proc "
-        "WHERE pronamespace='public'::regnamespace"
-    )
-    routines = dict(cursor.fetchall())
-    cursor.execute(
-        "SELECT oid, relkind::text || ' ' || relname FROM pg_class "
-        "WHERE relnamespace='public'::regnamespace"
-    )
-    return routines, dict(cursor.fetchall())
-
-
 def test_closure_functions_list_every_granted_routine_the_swap_closure_adds(
     tmp_path,
 ):
@@ -3090,7 +3075,9 @@ def test_closure_functions_list_every_granted_routine_the_swap_closure_adds(
 
     A scratch database is migrated as ``migrate --users-upgrade-base`` would
     (every app to its target before the swap), then through each closure
-    migration in order, and the catalog is diffed after each step, so
+    migration in order, and the catalog is diffed after each step (one
+    ``migrate_steps`` process runs the base, another every closure step and
+    records each step's catalog, #2501), so
     whatever SQL spelling a migration uses (quoting, an unqualified name,
     IF NOT EXISTS, an overload, a view or a procedure) the objects it adds
     are what PostgreSQL reports. A granted routine among them must be in
@@ -3114,12 +3101,14 @@ def test_closure_functions_list_every_granted_routine_the_swap_closure_adds(
     )
     from parishkit.stewardship.runtime_identities import database_identities
 
+    from . import migrate_steps
+    from .migrate_steps import catalog, read_snapshot
     from .test_upgrade_parity_postgresql import (
         ROOT,
         SETTINGS,
         database_parameters,
         drop_database,
-        migrate,
+        run_in_tree,
     )
 
     loader = MigrationLoader(None, ignore_no_migrations=True)
@@ -3136,16 +3125,36 @@ def test_closure_functions_list_every_granted_routine_the_swap_closure_adds(
     settings_directory = tmp_path / "settings"
     settings_directory.mkdir()
     (settings_directory / "upgrade_parity_settings.py").write_text(SETTINGS)
+    # Beside the settings, so ``-m`` finds it on the same path as Django.
+    shutil.copy(migrate_steps.__file__, settings_directory)
+    snapshots = tmp_path / "snapshots"
+    snapshots.mkdir()
     source = ROOT / "src"
     scratch = f"{connection.settings_dict['NAME']}_closure"
+
+    def migrate_through(label, targets, output=()):
+        """Migrate the scratch database to each target in one subprocess.
+
+        Targets may be migration-graph nodes, which unpack as ``(app,
+        name)`` but are not JSON, so they are passed as plain pairs.
+        """
+        pairs = [[app, name] for app, name in targets]
+        run_in_tree(
+            source,
+            settings_directory,
+            scratch,
+            f"migrate_steps through {len(targets)} {label} targets against {scratch}",
+            ["-m", "migrate_steps", json.dumps(pairs), *map(str, output)],
+            MIGRATE_STEPS_TIMEOUT,
+        )
+
     with psycopg.connect(
         **database_parameters(connection.settings_dict["NAME"]), autocommit=True
     ) as maintenance:
         drop_database(maintenance, scratch)
         maintenance.execute(f'CREATE DATABASE "{scratch}"')
         try:
-            for target in users_upgrade_targets(loader):
-                migrate(source, settings_directory, scratch, "base", target)
+            migrate_through("base", users_upgrade_targets(loader))
             added_routines, added_relations = {}, {}
             with psycopg.connect(**database_parameters(scratch)) as database:
                 routines, relations = catalog(database.cursor())
@@ -3161,10 +3170,11 @@ def test_closure_functions_list_every_granted_routine_the_swap_closure_adds(
                 base_tables = {table for table, _ in base_columns}
                 assert not set(CLOSURE_COLUMNS) & base_columns
                 assert set(CLOSURE_COLUMNS.values()) <= closure
-                for key in steps:
-                    migrate(source, settings_directory, scratch, "closure", key)
-                    after_routines, after_relations = catalog(database.cursor())
-                    database.rollback()
+                migrate_through("closure", steps, [snapshots])
+                for index, key in enumerate(steps):
+                    after_routines, after_relations = read_snapshot(
+                        snapshots / f"{index}.json"
+                    )
                     for oid in after_routines.keys() - routines.keys():
                         added_routines[oid] = (after_routines[oid], key)
                     for oid in after_relations.keys() - relations.keys():
