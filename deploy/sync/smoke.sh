@@ -59,6 +59,8 @@ WORK=$(mktemp -d)
 # one-off left running by an interrupted client.
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
     "$TAG-sync" "$TAG-caddy")
+# Every volume it creates (named $TAG-<name>).
+VOLUMES=(data static keys caddy caddy-config)
 
 log() { echo "smoke: $*"; }
 fail() {
@@ -159,10 +161,18 @@ cleanup() {
                 "$RT" logs --tail 40 "$name" || true
         done
     fi
-    quietly "removing the containers" "$CALL_LIMIT" "$RT" rm -f "${CONTAINERS[@]}" || true
+    # One call per object: Podman 4.9 refuses a whole rm when any name in
+    # it is missing (the one-off containers are gone already, --rm) and
+    # then removes none of them, which left the servers, and the network
+    # and volumes they hold, running.
+    local name
+    for name in "${CONTAINERS[@]}"; do
+        quietly "removing container $name" "$CALL_LIMIT" "$RT" rm -fv "$name" || true
+    done
     quietly "removing the network" "$CALL_LIMIT" "$RT" network rm "$NET" || true
-    quietly "removing the volumes" "$CALL_LIMIT" "$RT" volume rm "$TAG-data" \
-        "$TAG-static" "$TAG-keys" "$TAG-caddy" "$TAG-caddy-config" || true
+    for name in "${VOLUMES[@]}"; do
+        quietly "removing volume $TAG-$name" "$CALL_LIMIT" "$RT" volume rm "$TAG-$name" || true
+    done
     rm -rf "$WORK"
     exit $status
 }
@@ -217,7 +227,7 @@ allowed_hosts: [$HOST]
 trusted_proxies: [$SUBNET]
 EOF
 chmod 0644 "$WORK/sync.yaml"
-for volume in data static keys caddy caddy-config; do
+for volume in "${VOLUMES[@]}"; do
     limited "creating volume $volume" "$CALL_LIMIT" \
         "$RT" volume create "$TAG-$volume" >/dev/null
 done

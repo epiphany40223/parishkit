@@ -548,6 +548,41 @@ def test_the_smoke_test_is_executable_strict_and_refuses_tags():
         assert "--version exited with status 1" in accepted.stderr
 
 
+def test_the_smoke_cleanup_removes_each_container_and_volume_alone(tmp_path):
+    """A failed run still removes everything it may have created, one
+    runtime call per object: Podman 4.9 refuses a whole ``rm`` when one name
+    in it is missing, and then removes none (#2225 found the servers, their
+    volumes and network left running). The stand-in runtime here behaves
+    that way, refusing any rm of more than one name."""
+    calls = tmp_path / "calls"
+    runtime = tmp_path / "runtime"
+    runtime.write_text(
+        "#!/bin/sh\n"
+        f'echo "$*" >> {calls}\n'
+        'case "$1 $2" in run\\ *) exit 1 ;; esac\n'
+        '[ "$1" = rm ] && [ $# -gt 3 ] && exit 1\n'
+        "exit 0\n"
+    )
+    runtime.chmod(0o755)
+    done = subprocess.run(
+        ["bash", str(DEPLOY / "smoke.sh"), "sha256:" + "0" * 64, "0.1.0"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={"PATH": "/usr/bin:/bin", "SYNC_IMAGE_RUNTIME": str(runtime)},
+    )
+    assert done.returncode == 1 and "--version exited" in done.stderr
+    made = calls.read_text().splitlines()
+    tag = re.search(r"--name (pk-sync-smoke-\d+)-version", made[0]).group(1)
+    removed = [line for line in made if line.startswith(("rm ", "volume rm "))]
+    containers = ["version", "create-key", "migrate", "collectstatic", "sync", "caddy"]
+    volumes = ["data", "static", "keys", "caddy", "caddy-config"]
+    assert removed == [f"rm -fv {tag}-{name}" for name in containers] + [
+        f"volume rm {tag}-{name}" for name in volumes
+    ]
+    assert f"network rm {tag}-net" in made
+
+
 def test_every_smoke_runtime_call_is_bounded_and_logged():
     """Every container-runtime call runs under a time limit with a kill
     after it (``limited``, or ``quietly`` for best-effort calls), and each
