@@ -18,7 +18,7 @@ answer replaces (views.page_state).
     <input type="hidden" name="number" value="" data-revert-number>
     <span id="revert-base">{% include "sync/modules/revert_base.html" %}</span>
     <div class="dialog-header"><h2 id="revert-title" data-revert-title>Revert {{ subject }}?</h2></div>
-    <div class="dialog-body"><p id="revert-body" data-revert-body></p><p class="status-line cf-status cf-dialog-status" id="cf-revert-status" role="status"></p></div>
-    <div class="dialog-footer"><button class="btn" type="button" data-dialog-close>Cancel</button><button class="btn btn-primary" type="submit" id="revert-go" aria-describedby="cf-revert-status" data-revert-go>Revert</button></div>
+    <div class="dialog-body"><p id="revert-body" data-revert-body></p><p class="status-line cf-status cf-dialog-status" id="cf-revert-status" data-line-parts><span class="status-words"><span id="cf-revert-status-outcome" data-line-part="outcome" role="status"></span><span id="cf-revert-status-reason" data-line-part="reason"></span></span></p></div>
+    <div class="dialog-footer"><button class="btn" type="button" data-dialog-close>Cancel</button><button class="btn btn-primary" type="submit" id="revert-go" aria-describedby="cf-revert-status-reason" data-revert-go>Revert</button></div>
   </form>
 </dialog>

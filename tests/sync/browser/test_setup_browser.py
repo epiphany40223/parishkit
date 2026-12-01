@@ -21,7 +21,7 @@ from parishkit.sync.setup import tokens
 from parishkit.sync.setup.models import IDENTITY, SETUP
 
 from ..wizard_client import WizardClient
-from .conftest import ENGINES, axe_violations, visit
+from .conftest import ENGINES, LOST, PAGESHOW, axe_violations, visit
 
 pytestmark = [
     pytest.mark.parametrize("browser_engine", ENGINES, indirect=True),
@@ -317,6 +317,40 @@ def test_saving_is_busy_and_locks_the_ways_off(page, app):
         "aria-disabled", "true"
     )
     expect(page.locator("[data-leave]")).to_have_attribute("aria-disabled", "true")
+    # sync.js's quiet reason: no words and no line of their own (the
+    # primary says "Saving…"), the locked steps the server drew left as
+    # they are.
+    expect(page.locator("[data-leave]")).to_have_attribute("data-unavailable", "quiet")
+    assert (
+        page.evaluate("document.querySelectorAll('[id^=unavailable-reason-]').length")
+        == 0
+    )
+
+
+def test_a_save_is_native_and_the_page_back_from_the_cache_is_usable(page, app):
+    """The wizard's save is a native submission, never in place, so no
+    request of sync.js's is out when the page comes back and nothing says
+    it didn't finish: wizard.js's own pageshow makes the page usable
+    again, its ways off available, the locked steps still locked."""
+    visit(page, claimed(page.context, app, "administrator"))
+    assert (
+        page.evaluate(
+            "document.querySelector('form[data-wizard-form]').hasAttribute('data-inplace')"
+        )
+        is False
+    )
+    locked = page.locator('[data-step-link][aria-disabled="true"]').count()
+    page.evaluate(HOLD_SUBMIT)
+    page.locator("[data-next]").click()
+    expect(page.locator("[data-leave]")).to_have_attribute("aria-disabled", "true")
+    page.evaluate(PAGESHOW)
+    expect(page.locator("[data-leave]")).not_to_have_attribute("aria-disabled", "true")
+    expect(page.locator("[data-leave]")).not_to_have_attribute(
+        "data-unavailable", "quiet"
+    )
+    expect(page.locator("[data-next]")).not_to_have_attribute("aria-busy", "true")
+    assert page.locator('[data-step-link][aria-disabled="true"]').count() == locked
+    assert LOST not in page.locator("body").inner_text()
 
 
 # --- fields (UI-R-014, UI-R-015, UI-R-017) -------------------------------------

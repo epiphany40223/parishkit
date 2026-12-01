@@ -46,22 +46,22 @@ references (#2216 task 4.1, whose broken(record) hook decides them).
       </div>{% endif %}
     </form>
     {% if table.writable %}<span class="spacer"></span>
-    {% if table.lock %}<button class="btn btn-primary btn-sm" type="button" id="ct-add-{{ table.key }}" aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{{ table.lock }}" aria-describedby="ct-reason-{{ table.key }}" data-reason-line="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ table.noun }}</button>
+    {% if table.lock %}<button class="btn btn-primary btn-sm" type="button" id="ct-add-{{ table.key }}" aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{{ table.lock }}" aria-describedby="ct-reason-{{ table.key }}-reason" data-reason-line="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ table.noun }}</button>
     {% else %}<a class="btn btn-primary btn-sm" id="ct-add-{{ table.key }}" href="{{ table.add }}" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ table.noun }}</a>{% endif %}{% endif %}
   </div>
-  <p class="status-line ct-nav-status" id="ct-nav-status-{{ table.key }}" role="status"></p>
+  <p class="status-line ct-nav-status" id="ct-nav-status-{{ table.key }}" data-line-parts><span class="status-words"><span id="ct-nav-status-{{ table.key }}-outcome" data-line-part="outcome" role="status"></span><span id="ct-nav-status-{{ table.key }}-reason" data-line-part="reason"></span></span></p>
   {% if table.writable %}
   <div class="ct-bulk" role="group" aria-label="Selected {{ table.nouns }}">
-    {% if table.has_enabled %}<button class="btn btn-sm" type="button" id="ct-on-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}" data-ct-bulk="on" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-play"/></svg>Turn on</button>
-    <button class="btn btn-sm" type="button" id="ct-off-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}" data-ct-bulk="off" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-pause"/></svg>Turn off</button>
-    {% endif %}<button class="btn btn-sm" type="button" id="ct-delete-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}" data-ct-bulk="delete" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-trash"/></svg>Delete</button>
+    {% if table.has_enabled %}<button class="btn btn-sm" type="button" id="ct-on-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}-reason" data-ct-bulk="on" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-play"/></svg>Turn on</button>
+    <button class="btn btn-sm" type="button" id="ct-off-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}-reason" data-ct-bulk="off" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-pause"/></svg>Turn off</button>
+    {% endif %}<button class="btn btn-sm" type="button" id="ct-delete-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}-reason" data-ct-bulk="delete" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-trash"/></svg>Delete</button>
     <span class="ct-count" id="ct-selected-{{ table.key }}" data-ct-count>0 selected</span>
   </div>
   {% comment %}One reserved line (UI-R-011): the reason the actions are
   unavailable, then the last change's outcome (a polite live region,
   always rendered so its first words are announced) and its Undo, which
   a change's answer puts in ct-undo-<collection>.{% endcomment %}
-  <div class="ct-line"><span class="ct-reason" id="ct-reason-{{ table.key }}" data-ct-reason data-reason-owner>{{ table.idle }}</span><span class="ct-outcome"><span class="status-line ct-status" id="ct-status-{{ table.key }}" role="status"></span><span class="ct-undo" id="ct-undo-{{ table.key }}" data-cf-region></span></span></div>
+  <div class="ct-line"><span class="ct-reason" id="ct-reason-{{ table.key }}" data-ct-reason data-reason-owner data-line-parts><span class="status-words"><span id="ct-reason-{{ table.key }}-outcome" data-line-part="outcome" role="status"></span><span id="ct-reason-{{ table.key }}-reason" data-line-part="reason">{{ table.idle }}</span></span></span><span class="ct-outcome"><span class="status-line ct-status" id="ct-status-{{ table.key }}" data-line-parts><span class="status-words"><span id="ct-status-{{ table.key }}-outcome" data-line-part="outcome" role="status"></span><span id="ct-status-{{ table.key }}-reason" data-line-part="reason"></span></span></span><span class="ct-undo" id="ct-undo-{{ table.key }}" data-cf-region></span></span></div>
   {% endif %}
   <div class="ct-region" id="{{ table.region }}" data-cf-region>{% include "sync/modules/table.html" %}</div>
 </section>

@@ -46,6 +46,10 @@
 .cf-save { min-width: 6rem; }
 .cf-preview-reason { font-size: var(--text-sm); color: var(--text-muted); }
 .cf-status { align-items: flex-start; }
+/* The form's line reserves room for both its parts filled, an outcome
+   and a reason: two lines wide, four on a phone (below), so neither
+   moves what follows the form (UI-R-011). */
+.cf-form > .cf-status { min-height: 3em; }
 .cf-status .icon, .cf-status .spinner { flex: none; margin-top: .15rem; }
 .cf-problem { margin-bottom: var(--s4); max-width: 46rem; }
 
@@ -65,6 +69,17 @@
 .cf-main .cell-sub { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); }
 .cf-switch fieldset { margin: 0; padding: 0; border: 0; }
 .cf-switch .status-line { margin: var(--s1) 0 0; }
+/* The module page's switch, in its header: its region, the header's flex
+   item, has a set width (flex-basis, not a percentage of itself, which a
+   flex item's content size ignores), so the words on its line wrap rather
+   than widen the region and move the switch, choices and all, along the
+   header; and its line reserves room for both its parts filled, an
+   outcome and a reason (three lines), so neither moves anything under it
+   (UI-R-011). */
+.page-header > .cf-switch-region { flex: 0 0 20rem; max-width: 100%; min-width: 0; }
+.page-header .cf-switch { width: 100%; }
+.page-header .cf-switch .status-line { min-height: 4.5em; align-items: flex-start; }
+.page-header .cf-switch .status-line .icon, .page-header .cf-switch .status-line .spinner { flex: none; margin-top: .15rem; }
 .cf-switch-problem { display: flex; align-items: flex-start; gap: var(--s1); max-width: 24rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--warning); }
 .cf-switch-problem .icon { flex: none; margin-top: .1rem; }
 .cf-switch-reload { margin: var(--s1) 0 0; font-size: var(--text-sm); }
@@ -110,4 +125,5 @@
   .cf-actions .btn { flex: 1 1 auto; }
   .cf-diff li { flex-direction: column; gap: 0; }
   .cf-dialog-status { min-height: 6em; }
+  .cf-form > .cf-status { min-height: 6em; }
 }

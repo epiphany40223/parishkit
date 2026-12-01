@@ -96,7 +96,9 @@ def test_outcomes_on_a_new_status_line_are_announced(page, app):
     """The outcome of a switch and of a save is said on a status line the
     swap just put on the page: the line has it at once, and the page's
     polite announcer says it a moment later, as a screen reader may not
-    announce the words a live region is born with."""
+    announce the words a live region is born with; only the outcome,
+    never the reason after it on the line (Save's "No changes to save.",
+    which is Save's description, not news)."""
     visit(page, app.url("/modules/"))
     page.locator(f"#switch-{NAME}-on").focus()
     page.keyboard.press("Space")
@@ -109,7 +111,11 @@ def test_outcomes_on_a_new_status_line_are_announced(page, app):
     page.locator("#cf-save").click()
     status = page.locator("#cf-status")
     expect(status).to_contain_text("Saved as revision 2")
-    until(page, lambda: announced(page) == status.text_content())
+    expect(status).to_contain_text("No changes to save.")
+    outcome = page.locator("#cf-status-outcome")
+    until(page, lambda: announced(page) == outcome.text_content())
+    assert "Saved as revision 2" in announced(page)
+    assert "No changes to save." not in announced(page)
 
 
 def test_an_edit_right_after_save_never_brings_old_words_back(page, app):
@@ -637,8 +643,10 @@ def test_a_save_pressed_without_a_pointer_keeps_its_focus(page, app, how):
         expect(page.locator("#cf-status")).to_contain_text("couldn't finish")
         expect(page.locator("#cf-save")).to_be_focused()
     page.locator("#cf-save").focus()
-    # Empty the line, so the outcome below is this save's.
-    page.evaluate("document.getElementById('cf-status').textContent = ''")
+    # Empty the line, so the outcome below is this save's: through sync.js,
+    # its one writer (a write of its own would take the line's two parts
+    # away, and the outcome would have nowhere to go).
+    page.evaluate("window.ParishKitSync.say(document.getElementById('cf-status'), '')")
     page.evaluate(BLURS, "cf-save")
     if how == "enter":
         page.keyboard.press("Enter")

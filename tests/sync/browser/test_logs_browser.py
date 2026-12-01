@@ -12,6 +12,7 @@ import json
 import re
 import time
 from datetime import UTC, datetime, timedelta
+from html import unescape
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
@@ -345,6 +346,32 @@ def test_clear_filters_follows_the_fields(page, app):
     expect(clear).not_to_have_attribute("aria-disabled", "true")
     page.locator("#lf-level").select_option("info")
     expect(clear).not_to_have_attribute("aria-disabled", "true")
+    expect(reason).to_have_text("")
+
+
+def test_clear_filters_reason_is_sync_js_s(page, app):
+    """Clear's reason is sync.js's prerequisite, drawn by its renderer on
+    Clear's description (Sync UI spec, "Status lines"), and its own
+    request's working words go on the filters' line, as Apply's do."""
+    visit(page, app.url("/logs/?level=warning"))
+    clear, reason = page.locator("#lf-clear"), page.locator("#lf-clear-reason")
+    page.locator("#lf-level").select_option("info")
+    expect(clear).not_to_have_attribute("aria-disabled", "true")
+    held = held_routes(page, re.compile(r"/logs/(\?.*)?$"))
+    clear.click()
+    wait_until_held(page, held)
+    expect(page.locator("#lf-status")).not_to_have_text("")
+    expect(reason).to_have_text("")
+    held[0].continue_()
+    expect(clear).to_have_attribute("data-unavailable", "prerequisite")
+    expect(clear).to_have_attribute("aria-disabled", "true")
+    expect(reason).to_have_text("Filters are at their defaults.")
+    drawn = page.evaluate(
+        "window.ParishKitSync.lineText(document.getElementById('lf-clear-reason')).text"
+    )
+    assert drawn == "Filters are at their defaults."
+    page.locator("#lf-q").fill("x")
+    expect(clear).not_to_have_attribute("data-unavailable", "prerequisite")
     expect(reason).to_have_text("")
 
 
@@ -842,6 +869,55 @@ def test_logs_states_have_no_axe_violations(
         assert axe_violations(page, axe_source) == []
     finally:
         context.close()
+
+
+def test_from_to_and_step_are_unavailable_through_sync_js(page, app):
+    """From and To apply to a custom range only, Step needs a run: each is
+    unavailable with sync.js's prerequisite reason (read-only, still
+    focusable), said on its help line, which sync.js draws: Step's reason's
+    words, else the help's own hint (UI-R-013)."""
+    visit(page, app.url("/logs/"))
+    start, step = page.locator("#lf-from"), page.locator("#lf-step")
+    for field in (start, page.locator("#lf-to"), step):
+        expect(field).to_have_attribute("data-unavailable", "prerequisite")
+        expect(field).to_have_attribute("aria-disabled", "true")
+        expect(field).to_have_js_property("readOnly", True)
+    expect(page.locator("#lf-from-help")).to_have_text("For a custom range.")
+    expect(page.locator("#lf-step-help")).to_have_text("Enter a run first.")
+    page.locator("#lf-run").fill("7")
+    expect(step).not_to_have_attribute("aria-disabled", "true")
+    expect(step).not_to_have_attribute("data-unavailable", "prerequisite")
+    expect(page.locator("#lf-step-help")).to_have_text("Type the step's name.")
+    page.locator("#lf-run").fill("")
+    expect(page.locator("#lf-step-help")).to_have_text("Enter a run first.")
+    page.locator("[data-range]").select_option("custom")
+    expect(start).not_to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#lf-from-help")).to_have_text("For a custom range.")
+
+
+@pytest.mark.parametrize("run", ["", "%20%20", "7"])
+def test_steps_help_is_first_drawn_as_sync_js_draws_it(page, app, run):
+    """Step's help line comes from the server already saying what sync.js
+    draws for the run the page has (its reason, else its hint; a run of
+    only spaces is none, as logs.js trims it), each in the same part of
+    the line (the hint as its outcome, the reason in its reason part), so
+    it never changes as the page loads (review r8, logs LOW)."""
+    url = app.url("/logs/" + (f"?run={run}" if run else ""))
+    html = page.context.request.get(url).text()
+    served = {
+        part: unescape(
+            re.search(rf'id="lf-step-help-{part}"[^>]*>([^<]*)<', html).group(1)
+        ).strip()
+        for part in ("outcome", "reason")
+    }
+    visit(page, url)
+    for part, words in served.items():
+        expect(page.locator(f"#lf-step-help-{part}")).to_have_text(words)
+    assert served == (
+        {"outcome": "Type the step's name.", "reason": ""}
+        if run.isdigit()
+        else {"outcome": "", "reason": "Enter a run first."}
+    )
 
 
 def test_apply_out_when_the_page_comes_back_says_so_once(page, app):

@@ -10,7 +10,8 @@ damaged; UI-R-013): its prerequisite reason (sync.js), whose words are the
 paragraph under the switch, so they are never repeated on the switch's line;
 Off always works. Both choices name that line (data-inplace-status): an
 update installing or another change out is said there (config-form.js,
-module-requests.js). The answer is only ever this region:
+module-requests.js), and describes each choice while it holds (sync.js's
+describe); the group itself is described only by the paragraphs under it. The answer is only ever this region:
 when turning on saved the retried upgrade as a new revision, ``reload`` (the
 same words as the status line's) offers a Reload link to the page as it now
 is, tab and History view kept (an empty href is the page's own address,
@@ -18,7 +19,7 @@ which config-form.js keeps current), and config-form.js makes the page's
 actions unavailable with those words until then.
 {% endcomment %}<form class="cf-switch" id="switch-form-{{ module.name }}" method="post" action="{% url 'sync:module-enabled' module.name %}" data-inplace data-inplace-region="switch-{{ module.name }}" data-inplace-status="switch-status-{{ module.name }}" data-cf-switch>
   {% csrf_token %}
-  <fieldset aria-describedby="switch-status-{{ module.name }}{% if module.upgrade_error %} switch-error-{{ module.name }}{% endif %}{% if module.on_unavailable %} switch-on-reason-{{ module.name }}{% endif %}">
+  <fieldset{% if module.upgrade_error or module.on_unavailable %} aria-describedby="{% if module.upgrade_error %}switch-error-{{ module.name }}{% endif %}{% if module.upgrade_error and module.on_unavailable %} {% endif %}{% if module.on_unavailable %}switch-on-reason-{{ module.name }}{% endif %}"{% endif %}>
     <legend class="visually-hidden">{{ module.title }}</legend>
     <div class="segmented">
       <label><input type="radio" id="switch-{{ module.name }}-on" name="on" value="on"{% if module.enabled %} checked{% endif %}{% if module.on_unavailable %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="" data-cf-unavailable="switch-on-reason-{{ module.name }}"{% endif %} data-inplace-status="switch-status-{{ module.name }}">On</label>
@@ -27,6 +28,6 @@ actions unavailable with those words until then.
   </fieldset>
   {% if module.on_unavailable %}<p class="cf-switch-problem" id="switch-on-reason-{{ module.name }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>{{ module.on_unavailable }}</p>{% endif %}
   {% if module.upgrade_error %}<p class="cf-switch-problem" id="switch-error-{{ module.name }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>Its configuration upgrade failed ({{ module.upgrade_error }}). Turning it on tries again.</p>{% endif %}
-  <p class="status-line" id="switch-status-{{ module.name }}" role="status"></p>
+  <p class="status-line" id="switch-status-{{ module.name }}" data-line-parts><span class="status-words"><span id="switch-status-{{ module.name }}-outcome" data-line-part="outcome" role="status"></span><span id="switch-status-{{ module.name }}-reason" data-line-part="reason"></span></span></p>
   {% if reload %}<p class="cf-switch-reload" data-cf-reload="{{ reload }}"><a href="">Reload</a></p>{% endif %}
 </form>

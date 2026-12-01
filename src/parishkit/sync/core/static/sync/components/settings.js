@@ -49,8 +49,6 @@
     document.addEventListener("change", onEdit);
     document.addEventListener("click", onClick);
     document.addEventListener("submit", onSubmit);
-    // Escape on a dialog fires "cancel", which does not bubble.
-    document.addEventListener("cancel", onCancel, true);
     window.addEventListener("pageshow", function (event) {
       if (event.persisted) {
         restore();
@@ -252,9 +250,9 @@
     }
     field.removeAttribute("aria-invalid");
     (marked.getAttribute("aria-describedby") || "").split(" ").forEach(function (id) {
-      var line = document.getElementById(id);
-      if (line && line.classList.contains("field-error")) {
-        line.textContent = "";
+      var error = document.getElementById(id);
+      if (error && error.classList.contains("field-error")) {
+        error.textContent = "";
       }
     });
     var entry = document.querySelector('[data-error-for="' + (group ? "s-kind-google" : field.id) + '"]');
@@ -276,11 +274,6 @@
       reveal(button, button.getAttribute("aria-pressed") !== "true");
     } else if (button.hasAttribute("data-copy")) {
       copy(button);
-    } else if (button.hasAttribute("data-dialog-cancel")) {
-      var dialog = button.closest("dialog");
-      if (!busy(dialog)) {
-        dialog.close();
-      }
     }
   }
 
@@ -312,7 +305,7 @@
    */
   function copy(button) {
     var source = document.getElementById(button.getAttribute("data-copy"));
-    var line = document.getElementById(button.getAttribute("aria-describedby"));
+    var line = sync.statusLine(button);
     var write = navigator.clipboard && navigator.clipboard.writeText ?
       navigator.clipboard.writeText(source.value) : Promise.reject(new Error("no clipboard"));
     write.then(function () {
@@ -329,13 +322,6 @@
   function busy(dialog) {
     var form = dialog && dialog.querySelector("form");
     return !!form && sending(form);
-  }
-
-  /** Escape closes a dialog, except while its request is out. */
-  function onCancel(event) {
-    if (event.target.tagName === "DIALOG" && busy(event.target)) {
-      event.preventDefault();
-    }
   }
 
   /**
@@ -440,14 +426,16 @@
    *   the table when the row is gone (an error summary sync.js focused
    *   keeps the focus);
    * - not swapped (a refusal sync.js showed on the dialog's line, such as
-   *   an update starting): the dialog stays open, and Cancel works again.
+   *   an update starting): the dialog stays open.
+   *
+   * Its Cancel (data-dialog-close) is sync.js's: unavailable while the
+   * request is out, with the request's working words on the dialog's
+   * line, and Escape does nothing meanwhile (submitInPlace, initDialogs).
    */
   function follow(dialog, form, submitter) {
-    var cancel = dialog.querySelector("[data-dialog-cancel]");
-    var lineId = submitter ? submitter.getAttribute("aria-describedby") : "";
-    var oldLine = document.getElementById(lineId);
+    var oldLine = submitter ? sync.statusLine(submitter) : null;
+    var lineId = oldLine ? oldLine.id : "";
     var region = document.getElementById(form.getAttribute("data-inplace-region"));
-    cancel.setAttribute("aria-disabled", "true");
     var observer = new MutationObserver(function (records) {
       var swapped = records.some(function (record) {
         return record.type === "childList";
@@ -466,7 +454,6 @@
         }
       } else if (!busy(dialog)) {
         observer.disconnect();
-        cancel.removeAttribute("aria-disabled");
       }
     });
     observer.observe(region, { childList: true });

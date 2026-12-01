@@ -17,7 +17,15 @@ from parishkit.sync.modules import storage
 from parishkit.sync.modules.views import UPGRADED_RELOAD as RELOAD
 
 from ..test_modules_table import plant_rules
-from .conftest import ENGINES, LOST, PAGESHOW, axe_violations, visit, where
+from .conftest import (
+    ENGINES,
+    LOST,
+    PAGESHOW,
+    axe_violations,
+    description,
+    visit,
+    where,
+)
 from .test_modules_browser import (
     BLURS,
     HELD,
@@ -594,6 +602,12 @@ def test_a_change_out_holds_the_table_and_its_other_changes(page, app):
     # Add is a link to another page: it changes nothing, so it never waits.
     expect(page.locator("#ct-add-rules")).not_to_have_attribute("aria-disabled", "true")
     expect(page.locator("#cf-status")).to_have_text(WAIT)
+    # Each is described by exactly why it is unavailable (UI-R-013): the
+    # acting button by its working words (on the bar's status line, as
+    # its reason line is the bar's own), the others by the wait.
+    assert description(page, "#ct-off-rules") == ["Turning off 1 rule…"]
+    assert description(page, "#ct-on-rules") == [WAIT]
+    assert description(page, "#cf-save") == [WAIT]
     page.locator("#ct-delete-rules").click(force=True)
     expect(page.locator("#ct-dialog-rules")).to_be_hidden()
     assert len(held) == 1
@@ -607,6 +621,7 @@ def test_a_change_out_holds_the_table_and_its_other_changes(page, app):
             "aria-disabled", "true"
         )
     expect(page.locator("#cf-status")).to_have_text("")
+    assert description(page, "#cf-save") == []
 
 
 def test_the_outcome_is_said_after_a_new_focus_target_exists(page, app):
@@ -704,7 +719,9 @@ def test_every_table_change_is_unavailable_during_an_update(
     assert available(page) == [False, False, False]
     delete = page.get_by_role("button", name="Delete readers@example.org")
     expect(delete).to_have_attribute("aria-disabled", "true")
-    assert delete.get_attribute("aria-describedby").split()[0] == "ct-reason-rules"
+    assert (
+        delete.get_attribute("aria-describedby").split()[0] == "ct-reason-rules-reason"
+    )
     page.locator("#ct-on-rules").focus()
     page.keyboard.press("Enter")
     delete.focus()

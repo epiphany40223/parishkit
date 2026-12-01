@@ -294,11 +294,10 @@
    * are each action's prerequisite; a change out ("wait",
    * module-requests.js) and the reload lock ("reload", config-form.js)
    * are reasons of their own. All share the reserved line, which this
-   * owns: sync.js may write one action's top reason there while reasons
-   * change, and the paint that every such change brings writes the bar's
-   * (``blocked``, then the ticks) last. A row's Delete and Undo name the
-   * line first while their reasons change, so sync.js never writes on
-   * the outcome beside it.
+   * owns (data-reason-owner): what this says there is drawn as its
+   * reason, and the paint that every reason change brings says the bar's
+   * (``blocked``, then the ticks) last. sync.js never draws an action's
+   * reasons on the outcome line beside it.
    */
   function paint(section) {
     var reason = part(section, "reason");
@@ -346,23 +345,11 @@
     available(on, !own && turnOn, words);
     available(part(section, "off"), !own && turnOff, words);
     available(part(section, "delete"), !own && rows.length > 0, words);
-    // A bar button working for its change is described by its working
-    // words (the outcome line), never by the bar's reasons (UI-R-023).
-    [on, part(section, "off"), part(section, "delete")].forEach(function (button) {
-      if (button) {
-        describe(button, [button.getAttribute("aria-busy") === "true" ? part(section, "status").id : reason.id]);
-      }
-    });
+    // Each action's description is sync.js's (its ``describe``): the
+    // reason line's words while it is unavailable, its change's working
+    // words while it is busy, nothing while it is available.
     section.querySelectorAll("[data-ct-delete], [data-ct-undo]").forEach(function (button) {
-      var others = (button.getAttribute("aria-describedby") || "").split(" ").filter(function (id) {
-        return id && id !== reason.id;
-      });
-      if (button.hasAttribute("data-ct-undo")) {
-        others = [part(section, "status").id];
-      }
-      describe(button, [reason.id].concat(others));
       available(button, !own, words);
-      describe(button, button.getAttribute("aria-disabled") === "true" ? [reason.id].concat(others) : others);
     });
     var lock = reason.querySelector(".icon") !== null;
     if (reason.textContent !== said[0] || lock !== (said[1] === "lock")) {
@@ -383,15 +370,6 @@
     }
     var lock = section.getAttribute("data-ct-lock");
     return lock ? [lock, ""] : null;
-  }
-
-  /** Sets a control's aria-describedby to ``ids``, or none. */
-  function describe(el, ids) {
-    if (ids.length) {
-      el.setAttribute("aria-describedby", ids.join(" "));
-    } else {
-      el.removeAttribute("aria-describedby");
-    }
   }
 
   /** Paints every table inside ``root``. */
@@ -478,7 +456,7 @@
    * config-form.js's Revert.
    */
   function clearLine(go) {
-    sync.say(document.getElementById(go.getAttribute("aria-describedby")), "");
+    sync.say(sync.statusLine(go), "");
   }
 
   /* ---- Events ------------------------------------------------------------- */

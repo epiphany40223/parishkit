@@ -204,9 +204,9 @@
       el.removeAttribute("aria-invalid");
     });
     var base = field.type === "radio" ? field.id.replace(/-(on|off|unset|other)$/, "") : field.id;
-    var line = document.getElementById(base + "-error");
-    if (line) {
-      line.textContent = "";
+    var error = document.getElementById(base + "-error");
+    if (error) {
+      error.textContent = "";
     }
     var target = field.type === "radio" ? base + "-on" : field.id;
     var entry = document.querySelector('[data-error-for="' + target + '"]');
@@ -234,11 +234,9 @@
    */
   var noted = {
     onStart: function (request) {
-      var control = request.submitter || request.form;
-      var id = control.getAttribute("data-inplace-status") ||
-        (control.getAttribute("aria-describedby") || "").split(" ")[0];
-      request.data.lineId = id;
-      request.data.oldLine = id ? document.getElementById(id) : null;
+      var line = sync.statusLine(request.submitter || request.form);
+      request.data.lineId = line ? line.id : "";
+      request.data.oldLine = line;
     },
     onAnswer: function (request) {
       outcomeShown(request);
@@ -427,15 +425,8 @@
       return;
     }
     (answer ? document : region).querySelectorAll("[data-cf-action]").forEach(function (el) {
-      // Its reason goes on the line it names (Save's, the table's reasons),
-      // else on one sync.js makes after it.
-      var line = el.getAttribute("data-cf-action");
-      var described = (el.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
-      if (line && described[0] !== line) {
-        el.setAttribute("aria-describedby", [line].concat(described.filter(function (id) {
-          return id !== line;
-        })).join(" "));
-      }
+      // Its reason goes on the line it declares (data-reason-line: Save's,
+      // the table's reasons), which sync.js then describes it by.
       el.setAttribute("data-reason-reload", words);
       sync.addReason(el, "reload");
     });
@@ -596,7 +587,7 @@
    * line from both.
    */
   function clearDialogLine(go) {
-    sync.say(document.getElementById(go.getAttribute("aria-describedby")), "");
+    sync.say(sync.statusLine(go), "");
   }
 
   /**

@@ -3,7 +3,7 @@
   {% csrf_token %}
   <input type="hidden" name="delay" value="2">
   <div class="inline-status">
-    <button class="btn btn-sm" id="tick-ping" type="submit" aria-describedby="tick-ping-status">Slow ping</button>
-    <p class="status-line" id="tick-ping-status" role="status"></p>
+    <button class="btn btn-sm" id="tick-ping" type="submit" aria-describedby="tick-ping-status-reason">Slow ping</button>
+    <p class="status-line" id="tick-ping-status" data-line-parts><span class="status-words"><span id="tick-ping-status-outcome" data-line-part="outcome" role="status"></span><span id="tick-ping-status-reason" data-line-part="reason"></span></span></p>
   </div>
 </form>

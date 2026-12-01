@@ -25,9 +25,9 @@ except on a refused form, which shows what was submitted.
     <p class="help" id="s-redirect-help">A new sign-in app needs this address. It tells the provider where to send people after they sign in.</p>
     <div class="settings-inline">
       <input class="input input-mono" id="s-redirect" type="text" readonly value="{{ redirect_uri }}" data-redirect-google="{{ redirect_uris.google }}" data-redirect-entra="{{ redirect_uris.entra }}" aria-describedby="s-redirect-help">
-      <button class="btn" type="button" data-copy="s-redirect" aria-describedby="s-redirect-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy<span class="visually-hidden"> redirect URI</span></button>
+      <button class="btn" type="button" data-copy="s-redirect" aria-describedby="s-redirect-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy<span class="visually-hidden"> redirect URI</span></button>
     </div>
-    <p class="status-line" id="s-redirect-status" role="status"></p>
+    <p class="status-line" id="s-redirect-status" data-line-parts><span class="status-words"><span id="s-redirect-status-outcome" data-line-part="outcome" role="status"></span><span id="s-redirect-status-reason" data-line-part="reason"></span></span></p>
   </div>
   <div class="field">
     <label class="label" for="s-client-id"><span data-provider="{{ google }}"{% if kind != google %} hidden{% endif %}>Client ID</span><span data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>Application (client) ID</span></label>

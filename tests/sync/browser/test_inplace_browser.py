@@ -266,9 +266,12 @@ def test_a_save_pressed_without_a_pointer_keeps_its_focus(page, app, fixture_url
         expect(page.locator("#save")).to_be_focused()
     page.locator("#note").fill("typed")
     page.locator("#save").focus()
-    # Empty the line, so "Saved." below is this save's outcome.
+    # Empty the line, so "Saved." below is this save's outcome: through
+    # sync.js, its one writer (a write of its own would take the line's
+    # two parts away, and the outcome would have nowhere to go).
     page.evaluate(
-        "window.pkBlurs = 0; document.getElementById('save-status').textContent = ''"
+        "window.pkBlurs = 0;"
+        " window.ParishKitSync.say(document.getElementById('save-status'), '')"
     )
     if how == "enter":
         page.keyboard.press("Enter")

@@ -10,7 +10,7 @@ tests check each in use.
 
 import pytest
 
-from .conftest import ENGINES, visit
+from .conftest import ENGINES, description, line_html, visit
 from .test_modules_browser import until
 
 pytestmark = [
@@ -29,10 +29,10 @@ ACTING = """() => {
     '<form id="pf" method="get" action="/probe-actor/" data-inplace' +
     ' data-inplace-region="probe" data-inplace-status="pl"' +
     ' data-inplace-working="Turning on…"></form>' +
-    '<button type="button" id="pact" aria-describedby="pl">Turn on</button>' +
-    '<p class="status-line" id="pl" role="status"></p>';
+    '<button type="button" id="pact" aria-describedby="pl-reason">Turn on</button>' +
+    'PL';
   document.body.appendChild(box);
-}"""
+}""".replace("PL", line_html("pl"))
 
 
 def acting(page, app):
@@ -55,9 +55,11 @@ def submit(page):
 def test_a_request_made_for_an_actor_shows_it_working(page, app):
     """A control that acts for a form it doesn't submit is busy while the
     request is out, as a submitter is: the busy reason, aria-busy and the
-    spinner, the working words on the form's line; all of it goes when
-    the answer comes, and nothing of the actor stays on the form."""
+    spinner, the working words on the form's line, which are its whole
+    description; all of it goes when the answer comes, its description
+    too, and nothing of the actor stays on the form."""
     held = acting(page, app)
+    assert description(page, "#pact") == []
     submit(page)
     until(page, lambda: len(held) == 1)
     actor = page.locator("#pact")
@@ -66,22 +68,25 @@ def test_a_request_made_for_an_actor_shows_it_working(page, app):
     assert actor.get_attribute("data-unavailable") == "busy"
     assert actor.locator(".spinner").count() == 1
     assert page.locator("#pl").text_content() == "Turning on…"
+    assert description(page, "#pact") == ["Turning on…"]
     held[0].fulfill(status=204, headers={"X-ParishKit-Status": "Done."})
     until(page, lambda: actor.get_attribute("aria-busy") is None)
     assert actor.get_attribute("data-unavailable") is None
     assert actor.get_attribute("aria-disabled") is None
     assert actor.locator(".spinner").count() == 0
     assert page.locator("#pl").text_content() == "Done."
+    assert description(page, "#pact") == []
     assert page.evaluate("document.getElementById('pf').pkActor") is None
 
 
 def test_an_unavailable_actor_sends_nothing(page, app):
     """An actor with a reason refuses the submission, as an unavailable
-    submitter does (UI-R-013)."""
+    submitter does, and is described by the reason's words (UI-R-013)."""
     held = acting(page, app)
     page.evaluate(
         "window.ParishKitSync.addReason(document.getElementById('pact'), 'wait')"
     )
+    assert description(page, "#pact") == ["Wait for the current change to finish."]
     submit(page)
     page.wait_for_timeout(200)
     assert held == []
@@ -102,14 +107,14 @@ FOCUSING = """(owned) => {
     '<div id="probe"><form id="pf" method="get" action="/probe-focus/"' +
     ' data-inplace data-inplace-region="probe" data-inplace-status="pl">' +
     '<button id="pgo">Go</button></form></div>' +
-    '<p class="status-line" id="pl" role="status"></p>' +
+    'PL' +
     '<a href="#" data-focus-key="row-7-edit">Edit</a>';
   document.body.appendChild(box);
   window.ended = null;
   document.getElementById("pf").addEventListener("parishkit:ended", (event) => {
     window.ended = event.detail.focus ? event.detail.focus.id : "";
   });
-}"""
+}""".replace("PL", line_html("pl"))
 
 ANSWER = '<button type="button" id="pnew" data-inplace-focus>New</button>'
 
@@ -185,33 +190,39 @@ DIALOG = """() => {
   dialog.innerHTML =
     '<form id="pdf" method="get" action="/probe-dialog/" data-inplace' +
     ' data-inplace-region="pd-region" data-inplace-working="Deleting…">' +
-    '<p class="status-line" id="pdl" role="status"></p>' +
+    'PDL' +
     '<button type="button" id="pdc" data-dialog-close>Cancel</button>' +
-    '<button id="pdg" aria-describedby="pdl">Delete</button></form>';
+    '<button id="pdg" aria-describedby="pdl-reason">Delete</button></form>';
   const region = document.createElement("div");
   region.id = "pd-region";
   region.appendChild(dialog);
   document.body.appendChild(region);
   dialog.showModal();
-}"""
+}""".replace("PDL", line_html("pdl"))
 
 
 def test_a_dialog_waits_for_its_request_with_cancel_saying_why(page, app):
     """While a dialog's request is out its Cancel is unavailable with the
-    request's working words (its busy reason, on the dialog's line;
-    UI-R-013), Escape and Cancel leave it open, and a dialog closed anyway
-    (a script, a browser's second Escape) opens again. Once the request
-    ends Cancel is available again and closes it."""
+    request's working words (its busy reason, on the dialog's line, a line
+    in two parts; UI-R-013): they are its whole description, as they are
+    the busy submitter's, read from the line's outcome part, which has
+    them, never its empty reason part. Escape and Cancel leave it open,
+    and a dialog closed anyway (a script, a browser's second Escape) opens
+    again. Once the request ends Cancel is available again, with no
+    description, and closes it."""
     visit(page, app.url(MODULE))
     held = []
     page.route("**/probe-dialog/**", lambda route: held.append(route))
     page.evaluate(DIALOG)
+    assert description(page, "#pdc") == []
+    assert description(page, "#pdg") == []
     page.locator("#pdg").click()
     until(page, lambda: len(held) == 1)
     cancel = page.locator("#pdc")
     assert cancel.get_attribute("aria-disabled") == "true"
     assert cancel.get_attribute("data-unavailable") == "busy"
-    assert "pdl" in cancel.get_attribute("aria-describedby").split()
+    assert description(page, "#pdc") == ["Deleting…"]
+    assert description(page, "#pdg") == ["Deleting…"]
     assert page.locator("#pdl").text_content() == "Deleting…"
     page.keyboard.press("Escape")
     cancel.click(force=True)
@@ -222,6 +233,7 @@ def test_a_dialog_waits_for_its_request_with_cancel_saying_why(page, app):
     held[0].fulfill(status=204, headers={"X-ParishKit-Status": "Kept."})
     until(page, lambda: cancel.get_attribute("aria-disabled") is None)
     assert cancel.get_attribute("aria-describedby") is None
+    assert description(page, "#pdg") == []
     assert page.locator("#pdl").text_content() == "Kept."
     cancel.click()
     assert page.evaluate("document.getElementById('pd').open") is False

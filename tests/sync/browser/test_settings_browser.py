@@ -897,8 +897,8 @@ def test_a_provider_save_out_when_the_page_comes_back_says_so_once(settings_page
 def test_a_dialog_request_out_when_the_page_comes_back_says_so_once(settings_page, app):
     """Remove's request is out when the page comes back: its dialog stays
     open, its line says the request didn't finish, once, after every
-    pageshow listener; Cancel is available again, focus stays on the
-    confirm button and nothing moves."""
+    pageshow listener; Cancel (sync.js's, data-dialog-close) is available
+    again, focus stays on the confirm button and nothing moves."""
     page = settings_page
     entry = other()
     visit(page, app.url("/settings/"))
@@ -913,7 +913,7 @@ def test_a_dialog_request_out_when_the_page_comes_back_says_so_once(settings_pag
     confirm.click()
     dialog = page.locator(f"#remove-dialog-{entry.pk}")
     cancel = dialog.get_by_role("button", name="Cancel")
-    expect(cancel).to_have_attribute("aria-disabled", "true")
+    expect(cancel).to_have_attribute("data-unavailable", "busy")
     assert len(held) == 1
     back_from_cache(page, f"#remove-status-{entry.pk}", still, before)
 

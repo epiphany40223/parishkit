@@ -538,7 +538,9 @@ def test_an_oauth_client_and_an_unreadable_record_never_reveal(page):
     name = oauth()
     body = text(page.get(url(name)))
     assert "data-reveal-secret" not in body
-    assert re.search(r'aria-disabled="true" aria-describedby="reveal-reason"', body)
+    assert re.search(
+        r'aria-disabled="true" aria-describedby="reveal-reason-reason"', body
+    )
     assert (
         "OAuth credentials can&#x27;t be revealed; use Replace to change the "
         "client secret." in body
@@ -627,8 +629,9 @@ def test_the_entra_hint_follows_the_unconfirmed_sentence_on_entra_only(page, kin
     message = reveal(page, name).json()["message"]
     if kind == "entra":
         assert re.search(
-            rf"{re.escape(unconfirmed)}</p>"
-            rf'<p class="help" id="reveal-hint">{re.escape(hint)}</p>',
+            rf"{re.escape(unconfirmed)}</span>"
+            rf'<span id="reveal-unconfirmed-reason" data-line-part="reason"></span>'
+            rf'</span></p><p class="help" id="reveal-hint">{re.escape(hint)}</p>',
             body,
         )
         assert (

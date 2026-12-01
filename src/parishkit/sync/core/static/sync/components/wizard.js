@@ -112,9 +112,11 @@
       next.setAttribute("aria-busy", "true");
       next.setAttribute("data-reason-busy", "Saving…");
       sync.addReason(next, "busy");
+      // Quiet (sync.js's ``quiet``): the primary says "Saving…" for them.
+      // A link the server drew unavailable (a locked step) is left as it is.
       document.querySelectorAll("[data-step-link], [data-back], [data-leave]").forEach(function (link) {
         if (!link.hasAttribute("aria-disabled")) {
-          link.setAttribute("aria-disabled", "true");
+          sync.quiet(link, true);
           link.setAttribute("data-busy-lock", "");
         }
       });
@@ -131,7 +133,7 @@
       next.removeAttribute("aria-busy");
       sync.removeReason(next, "busy");
       document.querySelectorAll("[data-busy-lock]").forEach(function (link) {
-        link.removeAttribute("aria-disabled");
+        sync.quiet(link, false);
         link.removeAttribute("data-busy-lock");
       });
     });
@@ -300,9 +302,9 @@
       field.removeAttribute("aria-invalid");
       var ids = (marked.getAttribute("aria-describedby") || "").split(" ");
       ids.forEach(function (id) {
-        var line = document.getElementById(id);
-        if (line && line.classList.contains("field-error")) {
-          line.textContent = "";
+        var error = document.getElementById(id);
+        if (error && error.classList.contains("field-error")) {
+          error.textContent = "";
         }
       });
       var entry = document.querySelector('[data-error-for="' + field.id + '"]');
@@ -423,8 +425,7 @@
     document.querySelectorAll("[data-copy]").forEach(function (button) {
       button.addEventListener("click", function () {
         var source = document.getElementById(button.getAttribute("data-copy"));
-        var ids = (button.getAttribute("aria-describedby") || "").split(" ");
-        var line = document.getElementById(ids[ids.length - 1]);
+        var line = sync ? sync.statusLine(button) : null;
         var text = "value" in source && source.tagName === "INPUT" ? source.value : source.textContent;
         var write = navigator.clipboard && navigator.clipboard.writeText ?
           navigator.clipboard.writeText(text) : Promise.reject(new Error("no clipboard"));
@@ -438,12 +439,13 @@
     });
   }
 
-  /** Writes a status line through sync.js when it is there. */
+  /**
+   * Writes a status line through sync.js, its one writer (base.html loads
+   * it before this script, so it is always there).
+   */
   function say(sync, line, text, kind) {
     if (sync && line) {
       sync.say(line, text, kind);
-    } else if (line) {
-      line.textContent = text;
     }
   }
 

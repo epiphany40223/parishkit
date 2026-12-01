@@ -14,6 +14,7 @@ from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.modules import storage, upgrades, views
 from parishkit.sync.modules.models import ModuleState
 
+from .lines import parts
 from .revisions import plant_revision, rewrite_revision
 from .test_csp import inline_parts
 
@@ -218,14 +219,18 @@ def test_add_and_duplicate_wait_for_the_upgrade(signed_in):
     body = signed_in.get(MODULE).content.decode().replace("&#x27;", "'")
     assert re.search(r'<button[^>]*id="ct-add-rules"[^>]*aria-disabled="true"', body)
     assert (
-        'id="ct-reason-rules" data-ct-reason data-reason-owner>'
-        f"{storage.NOT_UPGRADED}</span>" in body
+        'id="ct-reason-rules" data-ct-reason data-reason-owner data-line-parts>'
+        f"{parts('ct-reason-rules', reason=storage.NOT_UPGRADED)}</span>" in body
     )
     assert 'href="/modules/fake-module/rules/new/"' not in body
     page = signed_in.get(rule_url(rule)).content.decode().replace("&#x27;", "'")
     assert re.search(r'<button[^>]*id="cf-duplicate"[^>]*aria-disabled="true"', page)
     assert "rules/new/?from=" not in page
-    assert f'id="cf-status" role="status">{storage.NOT_UPGRADED}</p>' in page
+    # The reason is the line's reason part, not its live outcome part.
+    assert (
+        f'id="cf-status-reason" data-line-part="reason">{storage.NOT_UPGRADED}</span>'
+        in page
+    )
     with pytest.raises(storage.Refused) as refused:
         storage.add_record(NAME, "rules", {"group": "readers"}, actor=B)
     assert refused.value.code == "not_upgraded"

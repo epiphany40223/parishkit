@@ -380,3 +380,35 @@ def back_from_cache(page, line, still, before):
     assert page.evaluate(f"window.pkFocused === {FOCUSED}"), "focus moved"
     assert where(page, still) == before
     return words
+
+
+def line_html(id_, tag="p", attrs=""):
+    """A status line's markup in its one shape (sync.js's makeLine): its
+    outcome part, the live region, and its reason part, not live; for the
+    tests' own probes, as a JavaScript string literal's text."""
+    return (
+        f'<{tag} class="status-line" id="{id_}" data-line-parts{attrs}>'
+        '<span class="status-words">'
+        f'<span id="{id_}-outcome" data-line-part="outcome" role="status"></span>'
+        f'<span id="{id_}-reason" data-line-part="reason"></span></span></{tag}>'
+    )
+
+
+# A control's accessible description as a screen reader builds it from
+# aria-describedby (each id's element's text, in order; a missing element
+# as null), so a description is tested as the words it gives, not the ids
+# it names: an id naming an empty part shows as "".
+DESCRIPTION = """(selector) => {
+  const el = document.querySelector(selector);
+  const ids = (el.getAttribute("aria-describedby") || "").split(/\\s+/).filter(Boolean);
+  return ids.map((id) => {
+    const target = document.getElementById(id);
+    return target ? target.textContent.trim() : null;
+  });
+}"""
+
+
+def description(page, selector):
+    """The words each of a control's aria-describedby ids gives (see
+    ``DESCRIPTION``): [] for a control with no description."""
+    return page.evaluate(DESCRIPTION, selector)

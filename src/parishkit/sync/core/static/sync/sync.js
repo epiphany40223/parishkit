@@ -375,8 +375,9 @@
   // recompute() derives what the page shows.
   // "wait": another change on the page is out (a module page's request
   // queue, module-requests.js), with WAIT's words unless the control has
-  // its own data-reason-wait.
-  var REASONS = ["busy", "maintenance", "held", "wait", "reload", "prerequisite"];
+  // its own data-reason-wait. "quiet", the lowest, has no words and no
+  // line: another control says why (``quiet``).
+  var REASONS = ["busy", "maintenance", "held", "wait", "reload", "prerequisite", "quiet"];
   var WAIT = "Wait for the current change to finish.";
 
   // The maintenance watch: while the page shows an update installing, the
@@ -391,10 +392,11 @@
   var inflight = []; // each in-place request out: the function that ends it (``lose``)
   var LINE_ID = "unavailable-reason-";
   var lineCounter = 0;
-  // Each control's invented reason line (``ensureLine``), kept here
-  // rather than only in the aria-describedby id it adds: that description
-  // goes when the control's last reason does, and the line must still be
-  // found then to clear it, and again to reuse it (UI-R-011).
+  // Each control's made reason line (``ensureLine``), kept here rather
+  // than only in the aria-describedby id that names it: that description
+  // goes when the control's last reason does (``describe``), and the line
+  // must still be found then to clear it, and again to reuse it
+  // (UI-R-011).
   var invented = new WeakMap();
 
   /** Returns a sprite icon: <svg class="icon"><use href="icons.svg#i-name">. */
@@ -418,51 +420,175 @@
    * in data-outcome-kind) and ``render`` alone draws the line from both,
    * whenever either changes: the outcome, then the highest reason's words
    * after it. So a reason that comes and goes never erases an outcome, and
-   * no script copies drawn words around. A line a page script draws
-   * itself is marked data-reason-owner: there only outcomes are drawn
-   * (the script says its own reasons), and its controls' reasons only
-   * make them unavailable. Scripts outside this file write a line only
-   * through ``say`` (window.ParishKitSync.say), never its textContent.
+   * no script copies drawn words around. A line whose reasons a page
+   * script says itself is marked data-reason-owner: what the script says
+   * there (through ``say``) is drawn as the line's reason, and its
+   * controls' own reasons only make them unavailable. Scripts outside
+   * this file write a line only through ``say`` (window.ParishKitSync.say),
+   * never its textContent.
+   *
+   * Every line has one shape, two parts, both in its markup from the
+   * start (data-line-parts; ``partOf``; ``makeLine`` for a line sync.js
+   * makes): the outcome part, the polite live region (role="status"),
+   * and the reason part, which is not live. An outcome is news,
+   * announced; a reason is a description, read when its control is
+   * reached (UI-R-013), never announced. The line itself is not live, and
+   * the icon or spinner is the line's own, beside both. A line without
+   * its parts is never drawn: ``draw`` says so on the console, which the
+   * browser tests fail on, as it does for reason words that would land
+   * in a live region (``render``). A request's working words are its
+   * news, drawn as its outcome.
+   *
+   * A control is described by exactly the words that say why it is
+   * unavailable now (``describe``): its line's outcome part while the
+   * line shows a request's working words, its reason part while it shows
+   * another reason's, and nothing at all while it is available or the
+   * part is empty.
    */
 
+  // Where a line's reason words may never be: in a live region.
+  var LIVE = '[role="status"], [aria-live]:not([aria-live="off"])';
+
+  /** A line's part, "outcome" or "reason", or null when it has none. */
+  function partOf(line, which) {
+    return line.hasAttribute("data-line-parts") ? line.querySelector('[data-line-part="' + which + '"]') : null;
+  }
+
+  /** The line ``el`` is: itself, or the line whose part it is. */
+  function lineFor(el) {
+    return el && el.hasAttribute && el.hasAttribute("data-line-part") ? el.closest("[data-line-parts]") : el;
+  }
+
+  /** The ids of a line's two parts (none for a missing line). */
+  function partIds(line) {
+    return line ? [line.id + "-outcome", line.id + "-reason"] : [];
+  }
+
   /**
-   * Draws a line's words: the family spinner while working, the outcome's
-   * icon otherwise (UI-R-022, UI-R-023), the colour class following the
-   * kind. "signin" is the session-ended outcome inside an open dialog,
-   * with the sign-in link right there (saySignInHere). The only code that
-   * changes a status line's content.
+   * A new status line in the one shape (see above): a <p> with ``id``,
+   * its outcome part (the live region) and its reason part, empty.
    */
-  function draw(line, text, kind) {
-    line.textContent = "";
-    line.classList.remove("status-ok", "status-warn", "status-error");
-    if (kind === "signin") {
-      line.classList.add("status-error");
-      line.appendChild(icon("error"));
-      var words = document.createElement("span");
-      words.appendChild(document.createTextNode(DIALOG_SESSION_ENDED + " "));
-      words.appendChild(signInLink());
-      words.appendChild(document.createTextNode(DIALOG_THEN_SAVE));
-      line.appendChild(words);
-      return;
-    }
+  function makeLine(id) {
+    var line = document.createElement("p");
+    line.className = "status-line";
+    line.id = id;
+    line.setAttribute("data-line-parts", "");
+    var words = document.createElement("span");
+    words.className = "status-words";
+    [["outcome", true], ["reason", false]].forEach(function (pair) {
+      var part = document.createElement("span");
+      part.id = id + "-" + pair[0];
+      part.setAttribute("data-line-part", pair[0]);
+      if (pair[1]) {
+        part.setAttribute("role", "status");
+      }
+      words.appendChild(part);
+    });
+    line.appendChild(words);
+    return line;
+  }
+
+  /** The icon or spinner for a kind (UI-R-022, UI-R-023), or null. */
+  function markOf(kind) {
     if (kind === "working") {
       var spinner = document.createElement("span");
       spinner.className = "spinner";
       spinner.setAttribute("aria-hidden", "true");
-      line.appendChild(spinner);
-    } else if (kind === "ok") {
-      line.classList.add("status-ok");
-      line.appendChild(icon("ok"));
-    } else if (kind === "warn") {
-      line.classList.add("status-warn");
-      line.appendChild(icon("warning"));
-    } else if (kind === "error") {
-      line.classList.add("status-error");
-      line.appendChild(icon("error"));
-    } else if (kind === "lock") {
-      line.appendChild(icon("lock"));
+      return spinner;
     }
-    line.appendChild(document.createTextNode(text));
+    var name = { ok: "ok", warn: "warning", error: "error", signin: "error", lock: "lock" }[kind];
+    return name ? icon(name) : null;
+  }
+
+  /**
+   * Fills ``el`` with words: plain text, or, for "signin" (the
+   * session-ended outcome inside an open dialog), the words around the
+   * sign-in link (saySignInHere).
+   */
+  function fill(el, text, kind) {
+    el.textContent = "";
+    if (kind !== "signin") {
+      el.appendChild(document.createTextNode(text));
+      return;
+    }
+    var words = document.createElement("span");
+    words.appendChild(document.createTextNode(DIALOG_SESSION_ENDED + " "));
+    words.appendChild(signInLink());
+    words.appendChild(document.createTextNode(DIALOG_THEN_SAVE));
+    el.appendChild(words);
+  }
+
+  /**
+   * Fills a line's part unless it already shows exactly that (as drawn
+   * here last, or as the server drew it), so a live region doesn't
+   * announce the same words again.
+   */
+  function fillOnce(el, text, kind) {
+    var key = kind + "\u0000" + text;
+    if (el.pkDrawn === key && el.textContent === el.pkDrawnText) {
+      return;
+    }
+    if (el.pkDrawn === undefined && kind !== "signin" && !el.firstElementChild && el.textContent === text) {
+      el.pkDrawn = key; // the server's words, already these
+      el.pkDrawnText = text;
+      return;
+    }
+    fill(el, text, kind);
+    el.pkDrawn = key;
+    el.pkDrawnText = el.textContent;
+  }
+
+  /**
+   * Puts the icon or spinner for ``kind`` before a line's parts, unless
+   * the one it has is already that kind's: a spinner made again would
+   * start its turn again, and an icon would be drawn twice for nothing.
+   */
+  function markLine(line, kind) {
+    var key = kind === "signin" ? "error" : kind || "";
+    var marks = Array.prototype.filter.call(line.children, function (child) {
+      return child.matches(".icon, .spinner");
+    });
+    if (line.pkMarkKind === key && marks.length === (line.pkMark ? 1 : 0) &&
+        (!line.pkMark || marks[0] === line.pkMark)) {
+      return;
+    }
+    marks.forEach(function (child) {
+      child.remove();
+    });
+    line.pkMark = markOf(key);
+    line.pkMarkKind = key;
+    if (line.pkMark) {
+      line.insertBefore(line.pkMark, line.firstChild);
+    }
+  }
+
+  /**
+   * Draws a line's words (``lineParts``): the outcome in its outcome
+   * part, the reason's words in its reason part (after a space when both
+   * have words), the family spinner while working or the outcome's icon
+   * otherwise before both (UI-R-022, UI-R-023), the colour class
+   * following the kind. Each part, and the mark, is drawn only when its
+   * own words or kind change, so a reason coming or going never makes the
+   * outcome be announced again. A line without its two parts is a bug in
+   * the page's markup: nothing is drawn, and the console says so. The
+   * only code that changes a status line's content.
+   */
+  function draw(line, parts) {
+    var said = partOf(line, "outcome");
+    var why = partOf(line, "reason");
+    if (!said || !why) {
+      console.error("ParishKitSync: a status line without its two parts: " +
+        (line.id || line.outerHTML.slice(0, 120)) + " (draw it with data-line-parts, as makeLine does)");
+      return;
+    }
+    line.classList.remove("status-ok", "status-warn", "status-error");
+    var colour = { ok: "status-ok", warn: "status-warn", error: "status-error", signin: "status-error" }[parts.kind];
+    if (colour) {
+      line.classList.add(colour);
+    }
+    fillOnce(said, parts.said, parts.kind === "signin" ? "signin" : "");
+    fillOnce(why, parts.said && parts.why ? " " + parts.why : parts.why, "");
+    markLine(line, parts.kind);
   }
 
   /** The kind a drawn line shows, from its classes (an outcome the server drew). */
@@ -474,18 +600,20 @@
 
   /**
    * A line's last outcome, {text, kind}. A line no script has said
-   * anything on yet keeps what the server drew there as its outcome
-   * (``initUnavailability`` first marks the lines whose drawn words are a
-   * reason's, which then have none); a line with a hint (``hint``) has
-   * none: what it drew is its hint or a reason's words.
+   * anything on yet keeps what the server drew in its outcome part as its
+   * outcome (what the server drew in its reason part is a reason's); a
+   * line with a hint (``hint``) has none. ``line`` may be one of a
+   * line's parts.
    */
   function outcomeOf(line) {
+    line = lineFor(line);
     if (!line.hasAttribute("data-outcome") && line.hasAttribute("data-hint")) {
       line.setAttribute("data-outcome", "");
       line.setAttribute("data-outcome-kind", "");
     } else if (!line.hasAttribute("data-outcome")) {
-      line.setAttribute("data-outcome", line.textContent.trim());
-      line.setAttribute("data-outcome-kind", drawnKind(line));
+      var said = partOf(line, "outcome");
+      line.setAttribute("data-outcome", said ? said.textContent.trim() : "");
+      line.setAttribute("data-outcome-kind", said ? drawnKind(line) : "");
     }
     return { text: line.getAttribute("data-outcome"), kind: line.getAttribute("data-outcome-kind") || "" };
   }
@@ -495,9 +623,10 @@
    * "ok", "warn", "error", "lock" or none), replacing the last; "" clears
    * it. The line is drawn again with its controls' reason after it
    * (``render``). A missing line is ignored, so a control without one
-   * still works.
+   * still works; one of a line's parts stands for the line.
    */
   function say(line, text, kind) {
+    line = lineFor(line);
     if (!line) {
       return;
     }
@@ -515,9 +644,12 @@
    * or cleared with one. Drawn only on a line with nothing else, it never
    * makes the line longer than its outcome, so nothing below it moves.
    * Settings' provider form says this way whether Save signs everyone
-   * out.
+   * out; a field's help line (the Logs page's Step) declares its hint in
+   * the page (data-hint), its reason's words replacing it while the field
+   * is unavailable.
    */
   function hint(line, text, kind) {
+    line = lineFor(line);
     if (!line) {
       return;
     }
@@ -563,48 +695,79 @@
   }
 
   /**
-   * The text and kind ``line`` shows: its outcome, then its controls'
-   * highest reason's words; when it has neither, its hint (``hint``); a
-   * request working ("busy") shows only its working words,
-   * and the session-ended outcome only itself. On a line a page script
-   * owns (data-reason-owner), only the outcome.
+   * What ``line`` shows, as {said, why, kind, busy}: ``said`` its
+   * outcome, or its working words while its request is out ("busy",
+   * which replace the outcome; ``busy`` is then true), or its hint
+   * (``hint``) when it has neither an outcome nor a reason's words;
+   * ``why`` its controls' highest other reason's words; ``kind`` the
+   * outcome's, else the reason's. The session-ended outcome shows only
+   * itself. On a line a page script owns (data-reason-owner), what the
+   * script says is its reason, drawn as ``why``. ``line`` may be one of
+   * a line's parts.
    */
-  function lineText(line) {
+  function lineParts(line) {
+    line = lineFor(line);
     var outcome = outcomeOf(line);
-    var text = outcome.text;
-    var kind = outcome.kind;
-    var reason = line.hasAttribute("data-reason-owner") || kind === "signin" ? null : reasonOn(line);
-    if (reason && reason.words) {
-      if (reason.reason === "busy" || !text) {
-        text = reason.words;
-        kind = reasonKind(reason.reason);
-      } else {
-        text = text + " " + reason.words;
-      }
-    } else if (!text && line.getAttribute("data-hint")) {
-      text = line.getAttribute("data-hint");
-      kind = line.getAttribute("data-hint-kind") || "";
+    if (line.hasAttribute("data-reason-owner")) {
+      return { said: "", why: outcome.text, kind: outcome.kind, busy: false };
     }
-    return { text: text, kind: kind };
+    var parts = { said: outcome.text, why: "", kind: outcome.kind, busy: false };
+    var reason = outcome.kind === "signin" ? null : reasonOn(line);
+    if (reason && reason.words) {
+      if (reason.reason === "busy") {
+        parts.said = reason.words;
+        parts.kind = "working";
+        parts.busy = true;
+      } else {
+        parts.why = reason.words;
+        parts.kind = parts.said ? parts.kind : reasonKind(reason.reason);
+      }
+    } else if (!parts.said && line.getAttribute("data-hint")) {
+      parts.said = line.getAttribute("data-hint");
+      parts.kind = line.getAttribute("data-hint-kind") || "";
+    }
+    return parts;
+  }
+
+  /** A line's words as one text: the outcome, then the reason's words. */
+  function lineWords(parts) {
+    return parts.said && parts.why ? parts.said + " " + parts.why : parts.said || parts.why;
   }
 
   /**
-   * Draws ``line`` from its outcome and its controls' reasons
-   * (``lineText``). Nothing is redrawn when that is what it already shows,
-   * so a live region doesn't announce the same words again.
+   * The text and kind ``line`` (or one of its parts) shows, both parts
+   * together: its outcome, then its controls' highest reason's words
+   * (``lineParts``).
+   */
+  function lineText(line) {
+    var parts = lineParts(line);
+    return { text: lineWords(parts), kind: parts.kind };
+  }
+
+  /**
+   * Draws ``line`` (or the line whose part it is) from its outcome and
+   * its controls' reasons (``lineParts``, ``draw``), then describes its
+   * controls by what it now shows (``describe``). Reason words that would
+   * be drawn inside a live region are said on the console: the page's
+   * markup must keep the line's reason part out of every live region.
    */
   function render(line) {
+    line = lineFor(line);
     if (!line) {
       return;
     }
-    var shown = lineText(line);
-    var key = shown.kind + "\u0000" + shown.text;
-    if (line.pkDrawn === key && line.textContent === line.pkDrawnText) {
-      return;
+    var parts = lineParts(line);
+    var holder = partOf(line, "reason") || line;
+    if (parts.why && holder.closest(LIVE)) {
+      console.error("ParishKitSync: reason words in a live region on " + (line.id || line.outerHTML.slice(0, 120)) +
+        " (keep its reason part out of every live region)");
     }
-    draw(line, shown.text, shown.kind);
-    line.pkDrawn = key;
-    line.pkDrawnText = line.textContent;
+    draw(line, parts);
+    document.querySelectorAll("[data-unavailable], [aria-describedby]").forEach(function (el) {
+      if (el.tagName !== "FORM" && (reasonLineOf(el) === line || el.pkWorkingLine === line)) {
+        describe(el);
+      }
+    });
   }
 
   // A polite live region, visually hidden, that repeats an outcome a
@@ -613,8 +776,9 @@
   // line is new), so the announcement waits, never the words on the line.
   var announcer = null;
 
-  /** Announces ``line``'s words a moment from now (see ``announcer``). */
+  /** Announces ``line``'s outcome a moment from now (see ``announcer``); never its reason. */
   function announce(line) {
+    line = lineFor(line);
     if (!line) {
       return;
     }
@@ -626,40 +790,62 @@
       document.body.appendChild(announcer);
     }
     window.setTimeout(function () {
-      announcer.textContent = line.isConnected ? line.textContent : "";
+      var said = partOf(line, "outcome");
+      announcer.textContent = line.isConnected && said ? said.textContent : "";
     }, 50);
   }
 
-  /** The status line a control names (data-inplace-status, else aria-describedby). */
+  /**
+   * The line a control's markup links it to: the first line, or line's
+   * part, its aria-describedby names as the page drew it. Remembered by id
+   * the first time it is found, since the control's description changes
+   * with its reasons (``describe``) and may name no line at all.
+   */
+  function linkOf(control) {
+    if (!control.pkLineId) {
+      (control.getAttribute("aria-describedby") || "").split(" ").some(function (id) {
+        var named = id ? lineFor(document.getElementById(id)) : null;
+        if (named && named.hasAttribute("data-line-parts")) {
+          control.pkLineId = named.id;
+        }
+        return !!control.pkLineId;
+      });
+    }
+    return control.pkLineId ? document.getElementById(control.pkLineId) : null;
+  }
+
+  /**
+   * The status line a control names: data-inplace-status (a line, or one
+   * of its parts), else the line its markup describes it by (``linkOf``).
+   */
   function statusLineOf(control) {
-    var id = control.getAttribute("data-inplace-status") || (control.getAttribute("aria-describedby") || "").split(" ")[0];
-    return id ? document.getElementById(id) : null;
+    var id = control.getAttribute("data-inplace-status");
+    return id ? lineFor(document.getElementById(id)) : linkOf(control);
   }
 
   /**
    * The line a control's reasons are said on: the one it declares
    * (data-reason-line), else its status line (``statusLineOf``), else
-   * the line sync.js invented for it (``ensureLine``), described or not.
+   * the line sync.js made for it (``ensureLine``).
    */
   function reasonLineOf(control) {
     var id = control.getAttribute("data-reason-line");
     if (id) {
-      return document.getElementById(id);
+      return lineFor(document.getElementById(id));
     }
     var line = statusLineOf(control) || invented.get(control) || null;
     return line && line.isConnected ? line : null;
   }
 
   /**
-   * The control's reason line, created after it if it has none, and
-   * describing it while it is unavailable: a description added here goes
-   * again when its last reason does (``recompute``), so a control's
-   * markup is as the page drew it once it is available. A page that declares its lines (data-lines-declared on
-   * an ancestor, the module pages) or a control that names one
-   * (data-reason-line) never gets an invented line: a line that isn't
-   * there is a bug in the page's markup, said on the console (which the
-   * browser tests fail on), and the control is unavailable without words
-   * rather than growing a line nobody removes (UI-R-011).
+   * The control's reason line, made after it (``makeLine``) if it has
+   * none. A page that declares its lines (data-lines-declared on an
+   * ancestor, the module pages) or a control that names one
+   * (data-reason-line) never gets a made line: a line that isn't there is
+   * a bug in the page's markup, said on the console (which the browser
+   * tests fail on), and the control is unavailable without words rather
+   * than growing a line nobody removes (UI-R-011). A made line stays,
+   * emptied, when the control's last reason goes, and is used again.
    */
   function ensureLine(control) {
     var line = reasonLineOf(control);
@@ -669,33 +855,73 @@
       return null;
     }
     if (!line) {
-      line = document.createElement("p");
-      line.className = "status-line";
-      line.id = LINE_ID + (lineCounter += 1);
+      line = makeLine(LINE_ID + (lineCounter += 1));
       control.insertAdjacentElement("afterend", line);
       invented.set(control, line);
-    }
-    var described = (control.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
-    if (described.indexOf(line.id) < 0) {
-      described.push(line.id);
-      control.setAttribute("aria-describedby", described.join(" "));
-      control.pkDescribed = line.id;
     }
     return line;
   }
 
-  /** Takes away the description ``ensureLine`` added to ``control``, if any. */
-  function undescribe(control) {
-    if (!control.pkDescribed) {
+  /**
+   * Gives ``control`` exactly the description that says why it is
+   * unavailable now (UI-R-013), in its aria-describedby, ahead of the
+   * descriptions that are its page's own (a field's help, a paragraph):
+   *
+   * - while its line shows a request's working words (its own, or a
+   *   control's on the same line), the line's outcome part, which has
+   *   them; a control whose reason line a page script owns is described
+   *   by the outcome part of its own request's line (``pkWorkingLine``)
+   *   while that request is out;
+   * - while it has another reason (one sync.js keeps, or one the server
+   *   drew, aria-disabled with no data-unavailable), its line's reason
+   *   part;
+   * - nothing while it is available, or "quiet", or the part is empty.
+   *
+   * A line's parts are never named by a control otherwise, so a screen
+   * reader never reads an empty or stale description. A control whose
+   * description names its whole line (a field's help line, data-hint)
+   * keeps that, which already says both.
+   */
+  function describe(control) {
+    if (control.tagName === "FORM") {
       return;
     }
-    var id = control.pkDescribed;
-    control.pkDescribed = null;
-    var described = (control.getAttribute("aria-describedby") || "").split(" ").filter(function (each) {
-      return each && each !== id;
+    var link = linkOf(control); // first, before its description changes
+    var line = reasonLineOf(control);
+    var working = control.pkWorkingLine && control.pkWorkingLine.isConnected ? control.pkWorkingLine : null;
+    var top = topReason(reasonsOf(control)) ||
+      (control.getAttribute("aria-disabled") === "true" ? "drawn" : null);
+    var ids = (control.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
+    // The parts this may name or take away: of every line the control
+    // has (its reason line, its request's, the one its markup names) and
+    // the part it named last.
+    var mine = [control.pkDescribed].concat(partIds(line), partIds(working), partIds(link));
+    var want = null;
+    if (top && top !== "quiet") {
+      if (top === "busy" && working && (!line || line.hasAttribute("data-reason-owner"))) {
+        want = partOf(working, "outcome");
+      } else if (line && ids.indexOf(line.id) < 0) {
+        want = partOf(line, lineParts(line).busy ? "outcome" : "reason");
+      }
+    }
+    if (want && !want.textContent.trim()) {
+      want = null;
+    }
+    // A part the page's markup itself names (an Undo described by the
+    // outcome it undoes) stays the page's own.
+    var drawn = control.pkDrawnIds || (control.pkDrawnIds = ids.slice());
+    var keep = ids.filter(function (id) {
+      return mine.indexOf(id) < 0 || (drawn.indexOf(id) >= 0 && !/-reason$/.test(id) && id !== control.pkDescribed);
     });
-    if (described.length) {
-      control.setAttribute("aria-describedby", described.join(" "));
+    control.pkDescribed = want && keep.indexOf(want.id) < 0 ? want.id : null;
+    if (control.pkDescribed) {
+      keep.unshift(want.id);
+    }
+    if (keep.join(" ") === ids.join(" ")) {
+      return;
+    }
+    if (keep.length) {
+      control.setAttribute("aria-describedby", keep.join(" "));
     } else {
       control.removeAttribute("aria-describedby");
     }
@@ -744,7 +970,8 @@
    * changes nothing shown (one of lower priority than the one shown,
    * added or taken away) leaves the outcome, as does the wait of another
    * change on the page (module-requests.js), which comes and goes around
-   * an outcome without replacing it. Returns whether anything changed.
+   * an outcome without replacing it, and a quiet reason, which says
+   * nothing. Returns whether anything changed.
    */
   function setReasons(el, reasons, reason) {
     var before = el.getAttribute("data-unavailable") || "";
@@ -755,7 +982,7 @@
       el.removeAttribute("data-unavailable");
     }
     var changed = before !== (el.getAttribute("data-unavailable") || "");
-    var moved = changed && reason !== "wait" && shown !== topReason(reasons);
+    var moved = changed && reason !== "wait" && reason !== "quiet" && shown !== topReason(reasons);
     var line = moved && el.tagName !== "FORM" ? reasonLineOf(el) : null;
     if (line && !line.hasAttribute("data-reason-owner")) {
       line.setAttribute("data-outcome", "");
@@ -799,12 +1026,13 @@
   /**
    * Remembers a server-rendered prerequisite's words, once, so they come
    * back after a higher-priority reason lifts: the words the server drew
-   * on its reason line, which are then that reason's, not an outcome.
+   * in its reason line's reason part (never its outcome part's).
    */
   function rememberPrerequisite(el) {
     if (hasReason(el, "prerequisite") && !el.hasAttribute("data-reason-prerequisite")) {
       var line = reasonLineOf(el);
-      el.setAttribute("data-reason-prerequisite", line ? line.textContent.trim() : "");
+      var why = line ? partOf(line, "reason") : null;
+      el.setAttribute("data-reason-prerequisite", why ? why.textContent.trim() : "");
     }
   }
 
@@ -812,8 +1040,10 @@
    * Derives what the page shows from an element's reasons: aria-disabled
    * while any reason holds, with the highest-priority one (REASONS order)
    * in data-shown-reason, and its reason line drawn again (``render``),
-   * where that reason's words follow the line's outcome. With no reason
-   * left, the control is available. A form only carries its tokens.
+   * where that reason's words follow the line's outcome, and the control
+   * described by them (``describe``). With no reason left, the control is
+   * available, with no description of its unavailability. A form only
+   * carries its tokens.
    */
   function recompute(el) {
     if (el.tagName === "FORM") {
@@ -823,19 +1053,38 @@
     if (!top) {
       el.removeAttribute("aria-disabled");
       el.removeAttribute("data-shown-reason");
-      undescribe(el);
       render(reasonLineOf(el));
-      return;
+    } else {
+      el.setAttribute("aria-disabled", "true");
+      el.setAttribute("data-shown-reason", top);
+      // A quiet control says nothing: no line is made for it.
+      render(top === "quiet" ? reasonLineOf(el) : ensureLine(el));
     }
-    el.setAttribute("aria-disabled", "true");
-    el.setAttribute("data-shown-reason", top);
-    render(ensureLine(el));
+    describe(el); // also when it has no line to draw
+  }
+
+  /**
+   * Makes ``el`` unavailable (``on``) or lifts that, with no words and no
+   * line of its own (the "quiet" reason, the lowest): for a control whose
+   * reason another says, such as the wizard's ways off a step while its
+   * primary says "Saving…". Its other reasons, the server's included,
+   * stay as they are.
+   */
+  function quiet(el, on) {
+    if (on) {
+      addReason(el, "quiet");
+    } else {
+      removeReason(el, "quiet");
+    }
   }
 
   /**
    * Prepares every element inside ``root`` that the server rendered
-   * unavailable: the words drawn on its reason line are its reason's (the
-   * line has no outcome yet), then the line is drawn from its reasons.
+   * unavailable: the words drawn in its reason line's reason part are its
+   * reason's (the line has no outcome yet), then the line is drawn from
+   * its reasons. Then every control the markup describes by a line's
+   * part gets the description it has now (``describe``): none while it
+   * is available.
    */
   function initUnavailability(root) {
     root.querySelectorAll("[data-unavailable]").forEach(function (el) {
@@ -847,6 +1096,32 @@
       }
       recompute(el);
     });
+    root.querySelectorAll("[aria-describedby]").forEach(describe);
+  }
+
+  /**
+   * Every control put on the page later gets the description it has now
+   * too (``describe``), however it came: an answer's region (which
+   * ``initUnavailability`` prepares as well) or a page script's own
+   * markup, whose aria-describedby may name a line's part it has no
+   * reason to be described by yet. So no control is ever described by an
+   * empty part or one that no longer explains it, wherever it came from
+   * (UI-R-013; Sync UI spec, "Status lines").
+   */
+  function initDescriptions() {
+    new MutationObserver(function (records) {
+      records.forEach(function (record) {
+        record.addedNodes.forEach(function (node) {
+          if (node.nodeType !== 1) {
+            return;
+          }
+          if (node.hasAttribute("aria-describedby")) {
+            describe(node);
+          }
+          node.querySelectorAll("[aria-describedby]").forEach(describe);
+        });
+      });
+    }).observe(document.body, { childList: true, subtree: true });
   }
 
   /* ---- Regions --------------------------------------------------------- */
@@ -1127,11 +1402,11 @@
    * dialog itself does so with ``openDialog`` (data-return-focus, the
    * opener's focus key, and what had focus recorded): the module pages'
    * confirm dialogs, Settings' administrator dialogs (data-confirm,
-   * settings.js), whose Cancel is its own, and the wizard's leave dialog,
-   * whose Stay closes it. The opener is named by focus key
-   * (``focusKey``), so a control redrawn meanwhile is found. Listeners
-   * are delegated (and "cancel" and "close", which do not bubble,
-   * captured), so swapped-in dialogs work too.
+   * settings.js), the wizard's leave dialog. The opener is named by focus
+   * key (``focusKey``), so a control redrawn meanwhile is found. Every
+   * one's Cancel is data-dialog-close (the wizard's Stay closes it
+   * itself). Listeners are delegated (and "cancel" and "close", which do
+   * not bubble, captured), so swapped-in dialogs work too.
    */
   function initDialogs() {
     document.addEventListener("click", function (event) {
@@ -1801,16 +2076,13 @@
 
     addReason(form, "busy");
     // A dialog's Cancel (data-dialog-close) waits for its request: busy,
-    // its words the request's working words on the dialog's line, which
-    // describes it meanwhile (UI-R-013). What was added is taken away when
-    // the request ends (``done``).
+    // its reason line the dialog's line meanwhile, whose outcome part has
+    // the request's working words and so describes it (``describe``,
+    // UI-R-013). Its own reason line comes back when the request ends
+    // (``done``), and with no reason left, no description.
     var closers = dialog && line ? Array.prototype.map.call(dialog.querySelectorAll("[data-dialog-close]"), function (closer) {
-      var record = { el: closer, line: closer.getAttribute("data-reason-line"), described: closer.getAttribute("aria-describedby") };
+      var record = { el: closer, line: closer.getAttribute("data-reason-line") };
       closer.setAttribute("data-reason-line", line.id);
-      var ids = (record.described || "").split(" ").filter(Boolean);
-      if (ids.indexOf(line.id) < 0) {
-        closer.setAttribute("aria-describedby", ids.concat(line.id).join(" "));
-      }
       return record;
     }) : [];
     var held = dialog || form.hasAttribute("data-inplace-hold-fields") ? holdFields(form, submitter) : [];
@@ -1821,6 +2093,9 @@
       spinner.className = "spinner";
       spinner.setAttribute("aria-hidden", "true");
       actor.insertBefore(spinner, actor.firstChild);
+      // The line its working words are on, when its own reason line is
+      // one a page script owns (``describe``).
+      actor.pkWorkingLine = line;
       addReason(actor, "busy");
     }
     working_(working);
@@ -1869,13 +2144,12 @@
       closers.forEach(function (record) {
         record.el.removeAttribute("data-reason-busy");
         removeReason(record.el, "busy");
-        [["data-reason-line", record.line], ["aria-describedby", record.described]].forEach(function (pair) {
-          if (pair[1] === null) {
-            record.el.removeAttribute(pair[0]);
-          } else {
-            record.el.setAttribute(pair[0], pair[1]);
-          }
-        });
+        if (record.line === null) {
+          record.el.removeAttribute("data-reason-line");
+        } else {
+          record.el.setAttribute("data-reason-line", record.line);
+        }
+        describe(record.el);
       });
       // The button may have been re-rendered by the swap; only the old
       // one needs restoring.
@@ -1886,6 +2160,7 @@
         }
         actor.removeAttribute("data-reason-busy");
         removeReason(actor, "busy");
+        actor.pkWorkingLine = null;
       }
     }
 
@@ -2529,8 +2804,9 @@
   // (enhance).
   window.ParishKitSync = {
     addReason: addReason, removeReason: removeReason, hasReason: hasReason, say: say,
-    hint: hint,
-    outcome: outcomeOf, moveOutcome: moveOutcome, lineText: lineText, announce: announce,
+    hint: hint, quiet: quiet,
+    outcome: outcomeOf, moveOutcome: moveOutcome, lineText: lineText, lineParts: lineParts,
+    announce: announce, statusLine: statusLineOf,
     submit: submit, actorOf: actorOf, focusKey: focusKey, byFocusKey: byFocusKey,
     modalDialog: modalDialog, openDialog: openDialog, focusable: focusable,
     hold: holdFields, release: release, refocus: refocus, read: read,
@@ -2544,6 +2820,7 @@
   initPointerControls();
   initInplaceForms();
   initMaintenance();
+  initDescriptions();
   initGates();
   initDialogs();
   initSecretToggles();

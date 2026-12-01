@@ -6,6 +6,6 @@ a refused form showing what was submitted has changes already. An
 out-of-date form keeps Save unavailable until the page is reloaded
 (UI-R-004).
 {% endcomment %}<div class="settings-actions">
-  <button class="btn btn-primary settings-save" id="{{ id }}-save" type="submit" aria-describedby="{{ id }}-status"{% if form.stale %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="Reload the page to save again."{% elif form.posted is None %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="No changes to save."{% else %} data-reason-prerequisite="No changes to save."{% endif %}>{{ label }}</button>
-  <p class="status-line" id="{{ id }}-status" role="status">{% if form.stale %}Reload the page to save again.{% elif form.posted is None %}No changes to save.{% endif %}</p>
+  <button class="btn btn-primary settings-save" id="{{ id }}-save" type="submit" aria-describedby="{{ id }}-status-reason"{% if form.stale %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="Reload the page to save again."{% elif form.posted is None %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="No changes to save."{% else %} data-reason-prerequisite="No changes to save."{% endif %}>{{ label }}</button>
+  <p class="status-line" id="{{ id }}-status" data-line-parts><span class="status-words"><span id="{{ id }}-status-outcome" data-line-part="outcome" role="status"></span><span id="{{ id }}-status-reason" data-line-part="reason">{% if form.stale %}Reload the page to save again.{% elif form.posted is None %}No changes to save.{% endif %}</span></span></p>
 </div>

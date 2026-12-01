@@ -1239,8 +1239,11 @@ def test_reverting_waits_for_the_upgrade_on_the_page_too(signed_in):
     body = content(signed_in, f"{MODULE}?tab=history")
     button = re.search(r'<button[^>]*id="revert-1"[^>]*>', body).group(0)
     assert 'aria-disabled="true"' in button and "data-revert" not in button
-    assert 'aria-describedby="rev-revert-reason"' in button
-    reason = re.search(r'<span id="rev-revert-reason">([^<]*)</span>', body)
+    assert 'aria-describedby="rev-revert-reason-reason"' in button
+    reason = re.search(
+        r'<span id="rev-revert-reason-reason" data-line-part="reason">([^<]*)</span>',
+        body,
+    )
     assert reason.group(1).replace("&#x27;", "'") == storage.NOT_UPGRADED
     response = signed_in.post(
         f"{MODULE}revert/", {"number": "1", "base": "2"}, headers=region("cf-region")

@@ -21,6 +21,7 @@ from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core import settings_page
 from parishkit.sync.core.models import CoreSettings
 
+from .lines import parts
 from .oidc import CLIENT_ID, TENANT
 
 pytestmark = pytest.mark.django_db
@@ -373,7 +374,7 @@ def test_administrators_are_a_table_with_named_row_actions(configured):
         dialog = page.split(f'id="remove-dialog-{entry.pk}"')[1].split("</dialog>")[0]
         assert f"Remove {entry.address}?" in dialog
         assert 'data-inplace data-inplace-region="admins-region"' in dialog
-        assert "data-dialog-cancel>Cancel</button>" in dialog
+        assert "data-dialog-close>Cancel</button>" in dialog
         assert 'class="btn btn-danger"' in dialog
     # Your own row says what removing it does to you.
     mine = page.split(f'id="remove-dialog-{me.pk}"')[1].split("</dialog>")[0]
@@ -394,9 +395,12 @@ def test_remove_on_the_last_administrator_is_unavailable_with_its_reason(configu
     button = re.search(rf'<button[^>]*id="remove-{entry.pk}"[^>]*>', page).group(0)
     assert 'aria-disabled="true"' in button
     assert 'data-unavailable="prerequisite"' in button
-    assert 'aria-describedby="admins-line"' in button
+    assert 'aria-describedby="admins-line-reason"' in button
     reason = "The last administrator can't be removed: add another administrator first."
-    assert f'<p class="status-line" id="admins-line">{reason}</p>' in page
+    assert (
+        f'<p class="status-line" id="admins-line" data-line-parts>'
+        f"{parts('admins-line', reason=reason)}</p>"
+    ) in page
 
 
 def test_add_and_remove_an_administrator_in_place(configured):

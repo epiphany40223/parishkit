@@ -19,7 +19,7 @@ page showed them (UI-R-012).
       {% elif kind == "record" %}<p class="data-line">{{ collection.item }} of {{ module.title }}</p>
       {% else %}<p class="data-line">A new {{ collection.item|lower }} of {{ module.title }}. Nothing is added until you select Add.</p>{% endif %}
     </div>
-    {% if kind == "module" %}<div id="switch-{{ module.name }}" data-cf-region>{% include "sync/modules/switch.html" %}</div>{% endif %}
+    {% if kind == "module" %}<div class="cf-switch-region" id="switch-{{ module.name }}" data-cf-region>{% include "sync/modules/switch.html" %}</div>{% endif %}
   </div>
   {% if repair %}{% include "sync/modules/damaged.html" %}{% endif %}
   {% if kind == "new" %}
@@ -40,7 +40,7 @@ page showed them (UI-R-012).
     {% comment %}Outside history-region, so it is the same live region
     before and after paging or Compare; a revert's outcome is moved here
     (config-form.js).{% endcomment %}
-    <p class="status-line cf-status" id="cf-history-status" role="status"></p>
+    <p class="status-line cf-status" id="cf-history-status" data-line-parts><span class="status-words"><span id="cf-history-status-outcome" data-line-part="outcome" role="status"></span><span id="cf-history-status-reason" data-line-part="reason"></span></span></p>
     <div id="history-region" data-cf-region>{% include "sync/modules/history.html" %}</div>
   </div>
   {% include "sync/modules/revert.html" %}

@@ -225,15 +225,41 @@ no dependencies and no build step
     changing, an update starting or ending, the reload lock) replaces the
     outcome; a module page's wait for another change comes and goes
     around it, so the outcome is still there when the change ends.
-  - A line a page script draws itself (`data-reason-owner`, such as a
-    collection table's bar) shows only what that script says; its
-    controls' reasons still make them unavailable.
+  - An outcome is news, which a polite live region announces; a reason is
+    a description, read when its control is reached and never announced
+    ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). Every
+    line has one shape, two parts, both in its markup from the start (or
+    made so by the helper, for a line it makes): the outcome part is the
+    live region, and the reason part, not live, holds the reason's words.
+    The line itself is not live, and its icon or spinner stands before
+    both. A request's working words are its news, said as its outcome.
+    The helper never draws a line without its two parts: it says so on
+    the console, and the browser tests fail on it. A line's reserved
+    height holds both parts filled, so a part that fills or empties moves
+    nothing, the line included (a line in a header has a set width too).
+  - A control is described by exactly the words that say why it is
+    unavailable now: its line's outcome part while the line shows a
+    request's working words, its reason part while it shows another
+    reason's, and nothing at all while the control is available (or
+    quiet) or the part is empty. The helper keeps `aria-describedby` so,
+    on every control however it came onto the page; a page's own
+    descriptions (a field's help) stay beside it, and a field's help
+    line is named whole, as its words are the field's either way. Tests
+    read a description as the words its ids give, not the ids.
+  - A line whose reason a page script says itself (`data-reason-owner`,
+    such as a collection table's bar) shows only what that script says,
+    as its reason; its controls' reasons still make them unavailable.
   - A line may have a hint: what it says about its controls as they are
     now (Settings' "Saving signs every administrator out, you
     included."), shown only while it has neither an outcome nor a
     reason's words. A hint is no outcome: setting it never replaces one,
     so a request that didn't finish while the page was away keeps saying
-    so, and it never makes the line longer than its outcome.
+    so, and it never makes the line longer than its outcome. A field's
+    help line declares its hint in the page (`data-hint`, the Logs page's
+    Step), the field's reason replacing it while the field is unavailable.
+  - A control whose reason another control says (the wizard's ways off a
+    step while its primary says "Saving…") is quiet: unavailable with no
+    words and no line of its own.
   - A control may declare its line (`data-reason-line`). A page that
     declares its lines (`data-lines-declared`, the module pages) never
     gets a line made up for a control that has none: the helper says so on
@@ -242,9 +268,19 @@ no dependencies and no build step
     ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Other
     pages keep a line made after the control.
   - Page scripts say outcomes through the helper, never by writing a
-    line's text. An outcome on a line an answer just put on the page is
-    announced a moment later through a visually hidden polite region; the
-    words appear on the line at once.
+    line's text, and make a control unavailable only through its reasons,
+    never by setting `aria-disabled` themselves. An outcome on a line an
+    answer just put on the page is announced a moment later through a
+    visually hidden polite region; the words appear on the line at once.
+    A test holds every script but the helper to this: a line is an
+    element with the `status-line` class or `role="status"` in a Sync
+    template, a line's part, or one a control names (`data-reason-line`,
+    `data-inplace-status`, or an `aria-describedby` id ending in
+    `-reason`); no script may write text, an outcome or a class into one
+    (found by its id, by the helper's line lookups, or held in a variable
+    named like a line or set from one), set or remove `aria-disabled`, or
+    touch `data-shown-reason`, which the helper derives. No script is
+    excepted.
 - **Self-updating regions.** A region marked `data-poll` re-reads itself:
   about every 2 s while work runs, backing off to 10 s, and slower when
   idle. Each read is a GET with `X-ParishKit-Read: passive`. Polling
