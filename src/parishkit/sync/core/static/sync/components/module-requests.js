@@ -7,6 +7,27 @@
  * collection-table.js's (a table's reads and changes). sync.js only
  * carries a request; this script owns its whole life.
  *
+ * Owners, one each, so no two scripts write the same state:
+ *
+ * - status lines: sync.js's renderer draws every line from its last
+ *   outcome (ParishKitSync.say, moveOutcome) and its controls' reasons;
+ *   no page script writes a line's text or sets aria-disabled (a test
+ *   holds them to it);
+ * - availability: sync.js's reason set (addReason, removeReason); this
+ *   script adds and removes only "wait", config-form.js the reload lock
+ *   and the switch's maintenance, each component its own prerequisites;
+ * - the acting control: the request carries it (``request.actor``: its
+ *   submitter, or the control a page script submitted the form for with
+ *   ParishKitSync.submit), and sync.js shows it busy;
+ * - focus after a request: this script alone (step 3 below);
+ * - dialogs: sync.js's (opened by ParishKitSync.openDialog, closed by
+ *   data-dialog-close), which keep a dialog open while its request is
+ *   out; every close resets the dialog and clears its lines (an outcome
+ *   to keep moves first: Revert's to History's line, config-form.js's
+ *   ``outcomeShown``), and gives focus back by sync.js's focus rule;
+ *   whether a modal is open is ParishKitSync.modalDialog(), asked of the
+ *   page itself.
+ *
  * Requests. A change is a POST (a write); a read is a GET. A read's state
  * is only ever in its form's controls, never in a submitter: a submit
  * button of a read (a sort heading, a pager button, Compare) writes its
@@ -70,9 +91,10 @@
  *   acting control is not among them: its submitter, or the control a
  *   page script submitted the form for (``request.actor``), is busy
  *   (UI-R-023). The change's end takes exactly that reason away
- *   (``lock``, ``unlock``); the line's outcome, the control's own
- *   reasons and its description are never touched. A refused change
- *   writes nothing: its control already shows the reason.
+ *   (``lock``, ``unlock``); the line's outcome and the control's own
+ *   reasons are never touched, and its description follows what its
+ *   line says (sync.js's ``describe``). A refused change writes nothing:
+ *   its control already shows the reason.
  * - Availability and status lines have one owner, sync.js: every reason
  *   a control is unavailable for (its own prerequisite, such as Save's
  *   "No changes to save." or a table's ticks; an update installing; a
@@ -82,11 +104,11 @@
  *   shows the last outcome said there, then the highest reason
  *   (sync.js's REASONS order): its own request out ("busy", alone), then
  *   an update installing, a change out ("wait"), the reload lock, and
- *   its own prerequisite last ("held" is another page's). So Save during
- *   a table's change says its outcome and to wait, not "No changes to
- *   save.", and its outcome and that again once the change ends. A
- *   table's bar shares one line, which collection-table.js draws itself
- *   (data-reason-owner).
+ *   its own prerequisite last. So Save during a table's change says
+ *   its outcome and to wait, not "No changes to save.", and its outcome
+ *   and that again once the change ends. A
+ *   table's bar shares one line, whose reason collection-table.js says
+ *   itself (data-reason-owner).
  * - A change calls off every read out and every read waiting; once it is
  *   answered (and no modal dialog is open) each is read again once,
  *   from its form's controls as the person left them (``resolve`` puts
