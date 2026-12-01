@@ -5,10 +5,40 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
 
 ## Release and image
 
-- **Trigger:** annotated `sync-vX.Y.Z` tags that are ancestors of `main`.
-  Pushing a tag needs a human's approval.
+- **Trigger:** annotated `sync-vX.Y.Z` tags that are ancestors of `main`,
+  where X.Y.Z is `src/parishkit/sync/version.py`'s `VERSION` (Sync's own
+  version; the distribution's is Stewardship's). Pushing a tag needs a
+  human's approval. The workflow is `.github/workflows/sync-release.yml`,
+  separate from Stewardship's `release.yml`; the procedure is in the
+  [Sync release guide](../../../guides/sync-release.md).
+- **Before anything is published** the release requires:
+  - Sync's full-CI evidence for the commit (`release_evidence.py wait
+    --product sync`, so the `sync-image` job passed on that tree);
+  - Sync's locks to pin exactly what Sync's CI installed
+    (`deploy/sync/release_check.py locks`; a drifted or missing package is
+    refused with the command that regenerates the lock);
+  - no fixable High or Critical vulnerability in the Sync image or the
+    Caddy image it pairs with, unless `deploy/sync/scan-accepted.json`
+    records the Administrator's dated, justified acceptance of that finding
+    at that installed version, not past its review-by date; an acceptance
+    that matches no such finding also refuses, so the accepted set is
+    exactly what the scan gates (`release_check.py scan`).
 - **Image:** built and published to `ghcr.io/epiphany40223/parishkit-sync`
-  from a slim Python base with no build tools, then smoke-tested by digest.
+  from a slim Python base with no build tools, then pulled back from the
+  registry by digest and smoke-tested under Podman behind the paired Caddy
+  (`deploy/sync/smoke.sh`), before it is signed.
+- **Proof without a release:** a dispatch in `dry-run` mode runs every
+  check, the build, the vulnerability gate, the SBOM and the smoke test, and
+  holds no permission to publish or sign. A dispatch in `rehearsal` mode, on
+  `main` only, publishes to `ghcr.io/epiphany40223/parishkit-sync-rehearsal`
+  with `main`'s identity and runs the verification below.
+- **Approval to publish:** a release waits for a reviewer in the
+  `sync-release` environment, a rehearsal in `sync-rehearsal`; publishing
+  refuses to start when that environment is missing or has no required
+  reviewer, since GitHub would otherwise create it unprotected.
+- **GitHub Release:** each tag gets one, never marked Latest (that stays
+  Stewardship's), with `release.json` naming `version`, `sync_image` and
+  `caddy_image`, each by digest.
 - **Signature and attestations:** the release workflow adds a keyless
   Sigstore signature, a build-provenance attestation and an SBOM attestation,
   all **pushed to the registry**, so a VM can verify without a GitHub token.
@@ -32,8 +62,28 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
   pinned version and checked against its published sha256.
 - After verification, they pull and run the image **by digest**, so what
   runs is exactly what was verified. Tags are never run directly.
-- Provenance and SBOM attestation checks follow
-  [#2209](https://github.com/epiphany40223/parishkit/issues/2209).
+- They verify the signature and both attestations against the exact
+  identity of the release being installed. For `sync-vX.Y.Z` at
+  `IMAGE@sha256:D` (from that release's `release.json`):
+
+  ```sh
+  ID=https://github.com/epiphany40223/parishkit/.github/workflows/sync-release.yml@refs/tags/sync-vX.Y.Z
+  ISS=https://token.actions.githubusercontent.com
+  cosign verify --certificate-identity "$ID" --certificate-oidc-issuer "$ISS" IMAGE@sha256:D
+  cosign verify-attestation --type https://slsa.dev/provenance/v1 \
+    --certificate-identity "$ID" --certificate-oidc-issuer "$ISS" IMAGE@sha256:D
+  cosign verify-attestation --type https://spdx.dev/Document/v2.3 \
+    --certificate-identity "$ID" --certificate-oidc-issuer "$ISS" IMAGE@sha256:D
+  ```
+
+  Each command must succeed. No identity regular expression is used.
+- **Caddy pairing:** the Caddy reference is read from the **verified**
+  image's `io.parishkit.sync.caddy-image` label (part of the signed image
+  configuration), not from a tag, and Caddy is pulled and run by that
+  digest. It must equal `release.json`'s `caddy_image`.
+- The release workflow runs these same commands on the image it just
+  pushed, and checks that a different release's identity is refused, before
+  any GitHub Release names it.
 
 Tested on 2026-10-25: `cosign` accepted a GitHub Actions keyless-signed
 image with the correct workflow identity and rejected it with a wrong one.

@@ -1,15 +1,28 @@
-"""Sync's release (#2209): deploy/sync/release_check.py and Sync's tag
-prefix in tools/release_tags.py. The release checks run against fakes. Sync's
-run collects this file (tests/sync), so a change to deploy/sync runs it."""
+"""Sync's release (#2209): sync-release.yml, deploy/sync/release_check.py and
+Sync's tag prefix.
+
+The workflow cannot run here, so these tests pin what Stewardship and the
+deployment spec require of it: separate from release.yml, a dry-run that
+holds no publishing permission, publishing gated on a protected
+environment, actions pinned by SHA,
+only Sync image names built, pushed, signed or attested, the exact-identity
+verification the installer runs, and GitHub Releases never marked Latest.
+The release checks themselves run against fakes. Sync's run collects this
+file (tests/sync), so a change to deploy/sync runs it.
+"""
 
 import datetime
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github" / "workflows" / "sync-release.yml"
+SHA_PIN = re.compile(r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$")
 
 
 def load(name, path):
@@ -22,6 +35,252 @@ def load(name, path):
 
 check = load("sync_release_check", ROOT / "deploy" / "sync" / "release_check.py")
 tags = load("sync_release_tags", ROOT / "tools" / "release_tags.py")
+
+
+@pytest.fixture(scope="module")
+def workflow():
+    """The parsed workflow (PyYAML reads the bare ``on:`` key as True)."""
+    return yaml.safe_load(WORKFLOW.read_text())
+
+
+def steps(job):
+    """A job's steps by name."""
+    return {step.get("name"): step for step in job["steps"]}
+
+
+def test_releases_run_on_sync_tags_and_a_dispatch(workflow):
+    """Only sync-v* tags release; a dispatch is a dry run by default."""
+    on = workflow[True]
+    assert on["push"] == {"tags": [f"{tags.SYNC_TAG_PREFIX}*"]}
+    mode = on["workflow_dispatch"]["inputs"]["mode"]
+    assert mode["options"] == ["dry-run", "rehearsal"]
+    assert mode["default"] == "dry-run"
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+    # bash (not the implicit bash -e) so every step's pipes use pipefail.
+    assert workflow["defaults"] == {"run": {"shell": "bash"}}
+    for job in workflow["jobs"].values():
+        assert "defaults" not in job
+        assert all("shell" not in step for step in job["steps"])
+
+
+def test_each_job_has_only_the_permissions_it_needs(workflow):
+    """Nothing by default. Only publish can write packages, sign or attest,
+    and only release can write contents; the jobs a dry run reaches hold
+    neither."""
+    assert workflow["permissions"] == {}
+    jobs = workflow["jobs"]
+    assert jobs["validate"]["permissions"] == {"actions": "read", "contents": "read"}
+    assert jobs["build"]["permissions"] == {"contents": "read"}
+    assert jobs["publish-gate"]["permissions"] == {"actions": "read"}
+    assert jobs["publish"]["permissions"] == {
+        "contents": "read",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
+    assert jobs["release"]["permissions"] == {"contents": "write"}
+    for name, job in jobs.items():
+        assert 0 < job["timeout-minutes"] <= 210, name
+
+
+def test_a_dry_run_never_publishes(workflow):
+    """publish runs for a sync-v tag push or a rehearsal on main, each only
+    once its gate passed; release for a tag push only, once publish passed.
+    Both say !cancelled() and name each result that must have passed, so
+    neither depends on how a skip in the job graph propagates."""
+    jobs = workflow["jobs"]
+    tag = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sync-v')"
+    rehearsal = (
+        "github.event_name == 'workflow_dispatch' && inputs.mode == 'rehearsal' && "
+        "github.ref == 'refs/heads/main'"
+    )
+    publish = " ".join(jobs["publish"]["if"].split())
+    assert publish.startswith(
+        "${{ !cancelled() && needs.validate.result == 'success' && "
+        "needs.build.result == 'success' && "
+        "needs.publish-gate.result == 'success' && "
+    )
+    assert tag in publish and rehearsal in publish
+    assert "dry-run" not in publish
+    release = " ".join(jobs["release"]["if"].split())
+    assert release == (
+        "${{ !cancelled() && needs.validate.result == 'success' && "
+        f"needs.publish.result == 'success' && {tag} }}}}"
+    )
+    assert jobs["release"]["needs"] == ["validate", "publish"]
+    gate = " ".join(jobs["publish-gate"]["if"].split())
+    assert tag in gate and rehearsal in gate
+
+
+def test_publishing_waits_for_a_protected_environment(workflow):
+    """A release needs the sync-release environment's approval and a
+    rehearsal the sync-rehearsal environment's; the gate refuses, failing
+    closed, when the one publish will use is missing or has no required
+    reviewer (GitHub would otherwise create it unprotected)."""
+    jobs = workflow["jobs"]
+    chosen = "${{ github.event_name == 'push' && 'sync-release' || 'sync-rehearsal' }}"
+    assert jobs["publish"]["environment"] == {"name": chosen}
+    gate = jobs["publish-gate"]
+    assert "publish-gate" in jobs["publish"]["needs"]
+    (step,) = gate["steps"]
+    assert step["env"]["ENVIRONMENT"] == chosen
+    script = step["run"]
+    assert 'environments/${ENVIRONMENT}"' in script
+    assert 'select(.type == "required_reviewers")' in script
+    assert "exit 1" in script and "timeout 60 gh api" in script
+    what = steps(jobs["validate"])["Identify the release"]["run"]
+    assert "A rehearsal runs on main only" in what
+
+
+def test_every_action_is_pinned_by_commit(workflow):
+    """Each uses: names a full commit SHA and the release it came from."""
+    text = WORKFLOW.read_text()
+    uses = re.findall(r"uses: (\S+(?: # \S+)?)", text)
+    assert uses
+    for use in uses:
+        assert SHA_PIN.match(use), use
+
+
+def test_only_sync_image_names_are_built_pushed_signed_or_attested(workflow):
+    """The push targets come from SYNC_IMAGE and SYNC_REHEARSAL_IMAGE alone,
+    and no reference the workflow builds, pushes, signs or attests names
+    Stewardship."""
+    env = workflow["env"]
+    assert env["SYNC_IMAGE"] == "ghcr.io/epiphany40223/parishkit-sync"
+    assert env["SYNC_REHEARSAL_IMAGE"] == (
+        "ghcr.io/epiphany40223/parishkit-sync-rehearsal"
+    )
+    text = WORKFLOW.read_text()
+    # ghcr.io appears only in those two names and the registry logins.
+    for line in text.splitlines():
+        if "ghcr.io" in line:
+            assert "SYNC_" in line or "login ghcr.io" in line, line
+    # Every line that names an image to build, tag, push, scan, sign or
+    # attest leaves Stewardship out.
+    image_lines = re.compile(
+        r"docker (?:build|tag|push|save|pull)|podman pull|grype |cosign |"
+        r"subject-name|image:|IMAGE:|REFERENCE:|--tag"
+    )
+    for line in text.splitlines():
+        if image_lines.search(line):
+            assert "stewardship" not in line.lower(), line
+    name = steps(workflow["jobs"]["publish"])["Name the image and its signer"]["run"]
+    assert 'image="${SYNC_IMAGE}"' in name
+    assert 'image="${SYNC_REHEARSAL_IMAGE}"' in name
+
+
+def test_release_yml_is_untouched_by_sync():
+    """Stewardship's release workflow publishes nothing of Sync's."""
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    assert "parishkit-sync" not in text and "sync-v" not in text
+
+
+def test_every_github_release_is_not_marked_latest(workflow):
+    """Latest stays Stewardship's: each gh release create or edit passes
+    --latest=false (a re-run edits the existing release)."""
+    script = steps(workflow["jobs"]["release"])["Publish the GitHub Release"]["run"]
+    calls = re.findall(r"gh release (?:create|edit)[^\n]*", script)
+    assert len(calls) == 2
+    for call in calls:
+        assert "--latest=false" in call
+
+
+def test_the_release_validates_tag_version_and_evidence(workflow):
+    """An annotated sync-v tag equal to version.py's VERSION on main; locks
+    that match CI's; Sync's full-CI evidence through release_evidence.py
+    wait; and the re-checks release.yml runs when the evidence tree
+    differs."""
+    validate = steps(workflow["jobs"]["validate"])
+    what = validate["Identify the release"]["run"]
+    assert 'git cat-file -t "${GITHUB_REF_NAME}")" != tag' in what
+    # A tag moved after the push must not have later jobs ship other files.
+    assert 'test "${commit}" != "${GITHUB_SHA}"' in what
+    assert 'test "$(git rev-parse HEAD)" != "${GITHUB_SHA}"' in what
+    assert '"${prefix}${version}"' in what and "SYNC_TAG_PREFIX" in what
+    assert "merge-base --is-ancestor" in what
+    assert validate["Require Sync's locks to match what CI installed"]["run"] == (
+        "python deploy/sync/release_check.py locks"
+    )
+    evidence = validate["Require Sync's full CI evidence"]
+    assert "release_evidence.py wait" in evidence["run"]
+    assert "--product sync" in evidence["run"]
+    assert evidence["timeout-minutes"] == 95
+    recheck = validate["Re-check the tree for another product's changes"]["run"]
+    assert "--product sync" in recheck
+
+
+def test_the_built_image_is_gated_described_and_smoke_tested(workflow):
+    """The build job scans both images with the security scan's grype and
+    refuses unaccepted findings, writes the SBOM, and smoke-tests under
+    Podman, before the publish job pushes those exact bytes."""
+    scan = yaml.safe_load((ROOT / ".github/workflows/security-scan.yml").read_text())
+    for key in ("GRYPE_VERSION", "GRYPE_SHA256"):
+        assert workflow["env"][key] == scan["env"][key]
+    build = steps(workflow["jobs"]["build"])
+    gate = build["Refuse fixable High or Critical findings"]["run"]
+    assert "release_check.py scan --image sync" in gate
+    assert "release_check.py scan --image caddy" in gate
+    assert gate.count("--only-fixed --output json") == 2
+    # Every grype scan reads Sync's configuration, which ignores nothing, so
+    # no .grype.yaml in the checkout root accepts a risk for Sync.
+    scans = [
+        line.strip()
+        for line in WORKFLOW.read_text().splitlines()
+        if line.strip().startswith("grype ") and line.strip() != "grype db update"
+    ]
+    assert len(scans) == 2
+    for scan in scans:
+        assert scan.split()[2:4] == ["--config", "deploy/sync/grype.yaml"]
+    grype_config = yaml.safe_load((ROOT / "deploy/sync/grype.yaml").read_text())
+    assert grype_config == {"ignore": []}
+    smoke = build["Smoke-test the built image under Podman"]
+    assert smoke["env"]["SYNC_IMAGE_RUNTIME"] == "podman"
+    assert 'deploy/sync/smoke.sh "${IMAGE}" "${VERSION}"' in smoke["run"]
+    names = list(build)
+    assert names.index("Refuse fixable High or Critical findings") < names.index(
+        "Upload the image and its SBOM"
+    )
+
+
+def test_the_pushed_image_is_smoked_from_the_registry_by_digest(workflow):
+    """The release smoke test pulls the pushed digest into Podman (never a
+    saved copy), checks it is the built image, and runs smoke.sh on it,
+    before anything is signed."""
+    publish = steps(workflow["jobs"]["publish"])
+    names = list(publish)
+    smoke = publish["Smoke-test the pushed image, pulled by digest under Podman"]
+    assert 'podman pull --quiet "${REFERENCE}"' in smoke["run"]
+    assert "podman load" not in smoke["run"]
+    assert 'deploy/sync/smoke.sh "${REFERENCE}" "${VERSION}"' in smoke["run"]
+    assert smoke["env"]["SYNC_IMAGE_RUNTIME"] == "podman"
+    assert names.index(
+        "Smoke-test the pushed image, pulled by digest under Podman"
+    ) < names.index("Sign the image")
+
+
+def test_signing_and_attestations_go_to_the_registry_and_are_verified(workflow):
+    """Keyless signature, provenance and SBOM attestations pushed to the
+    registry, then verified with the exact identity (never a regexp), and
+    another release's identity refused."""
+    publish = steps(workflow["jobs"]["publish"])
+    for name in ("Attest the image's build provenance", "Attest the image's SBOM"):
+        assert publish[name]["with"]["push-to-registry"] is True
+    assert publish["Sign the image"]["run"] == 'cosign sign --yes "${REFERENCE}"'
+    verify = publish["Verify as the installer will"]["run"]
+    assert "regexp" not in WORKFLOW.read_text()
+    assert verify.count('--certificate-identity "${IDENTITY}"') == 3
+    assert "https://slsa.dev/provenance/v1" in verify
+    assert "https://spdx.dev/Document/v2.3" in verify
+    assert '--certificate-identity "${WRONG}"' in verify
+    assert "io.parishkit.sync.caddy-image" in verify
+    env = workflow["env"]
+    assert env["SIGNER"] == (
+        "https://github.com/epiphany40223/parishkit/.github/workflows/sync-release.yml"
+    )
+    assert env["OIDC_ISSUER"] == "https://token.actions.githubusercontent.com"
+    name = publish["Name the image and its signer"]["run"]
+    assert 'identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"' in name
+    assert 'identity="${SIGNER}@refs/heads/main"' in name
 
 
 # ---------------------------------------------------------------------------
