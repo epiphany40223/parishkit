@@ -1484,3 +1484,35 @@ def test_module_page_states_have_no_axe_violations(
         assert axe_violations(page, axe_source) == []
     finally:
         context.close()
+
+
+# History's reasons and its pager while a change is out (audit L10).
+HISTORY_GEOMETRY = """() => {
+  const reasons = document.querySelector("#history-region .cf-reasons");
+  const footer = document.querySelector("#history-region .table-footer");
+  return [reasons.getBoundingClientRect().height,
+    footer.getBoundingClientRect().top];
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 1440])
+def test_the_wait_words_never_move_historys_pager(page, app, width):
+    """While a Revert is out, the other Revert buttons wait, their words
+    on History's reason paragraph; the paragraph keeps its height and the
+    pager below it stays where it was, at a phone's width as at a desktop's
+    (audit L10, UI-R-011)."""
+    for retries in (4, 5, 6):
+        save(retries=retries)
+    page.set_viewport_size({"width": width, "height": 900})
+    visit(page, app.url(f"{MODULE}?tab=history"))
+    before = page.evaluate(HISTORY_GEOMETRY)
+    held = hold_posts(page, "/revert/")
+    page.locator("#revert-1").click()
+    page.locator("#revert-go").click()
+    expect(page.locator("#rev-reload-reason")).to_have_text(WAIT)
+    during = page.evaluate(HISTORY_GEOMETRY)
+    name = page.context.browser.browser_type.name
+    print(f"\nMEASURE L10 {name} {width}px: reasons, pager {before} -> {during}")
+    held[0].continue_()
+    expect(page.locator("#cf-history-status")).to_contain_text("Reverted")
+    assert during == before

@@ -11,7 +11,12 @@ Revert opens the dialog (revert.html); the current revision can't be
 restored, and the first has nothing to compare with, and no revision can
 be restored while the config isn't upgraded (history.unrevertable, the
 reason storage refuses a revert with), each said beside the table
-(UI-R-013).
+(UI-R-013). A reason that comes and goes (another change out, the reload
+lock) is said on the Revert buttons' own reserved line,
+rev-reload-reason, so it never wraps the paragraph and moves the pager
+(UI-R-011). It only ever holds their reasons (a Revert's outcome goes on
+the dialog's line, then History's), so it is their description, never a
+live region (UI-R-013; tests/sync/test_status_line_writes.py).
 {% endcomment %}<div class="cf-history" data-url="{{ history.url }}">
 <form id="history-nav" method="get" action="{{ history.path }}" data-inplace data-inplace-region="history-region" data-inplace-status="cf-history-status" data-inplace-working="Loading…" data-owns="tab rows page compare" data-history-nav>
   <input type="hidden" name="tab" value="history">
@@ -48,7 +53,8 @@ reason storage refuses a revert with), each said beside the table
     </tbody>
   </table>
 </div>
-<p class="small muted cf-reasons"><span id="rev-reload-reason"></span> {% if history.unrevertable %}<span id="rev-revert-reason">{{ history.unrevertable }}</span> {% endif %}<span id="rev-current-reason">Revision {{ history.newest }} is the current one, so it can't be restored.</span> <span id="rev-first-reason">Revision 1 has nothing earlier to compare with.</span></p>
+<p class="status-line" id="rev-reload-reason"></p>
+<p class="small muted cf-reasons">{% if history.unrevertable %}<span id="rev-revert-reason">{{ history.unrevertable }}</span> {% endif %}<span id="rev-current-reason">Revision {{ history.newest }} is the current one, so it can't be restored.</span> <span id="rev-first-reason">Revision 1 has nothing earlier to compare with.</span></p>
 <div class="table-footer">
   <span id="rev-page-reason">Showing {{ history.first }}–{{ history.last }} of {{ history.total }}{% if history.pages == 1 %}: all revisions are on this page{% endif %}.</span>
   <span class="actions">
