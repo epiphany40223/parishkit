@@ -37,6 +37,7 @@ this repository.
 | A mail service account and its JSON key | Pasted into the setup wizard's **Google Workspace connection** step |
 | Domain-wide delegation for that service account | Workspace Admin console only |
 | The sending mailbox, From address and Reply-to address | The setup wizard's **Outgoing email settings** step |
+| Optional, for larger parishes: the SMTP relay service for the host's IP address | Workspace Admin console only (step 5) |
 | Optional: a Google Drive folder for off-site backups | The setup wizard's **Off-site backups (optional)** step, or later under Integrations |
 
 Nothing here involves GitHub: the release image is public (since
@@ -411,6 +412,94 @@ mailbox**:
 
 (Google:
 [Gmail sending limits in Google Workspace](https://knowledge.workspace.google.com/admin/gmail/gmail-sending-limits-in-google-workspace).)
+
+### Larger parishes: turn on the SMTP relay service
+
+Gmail lets one user send to about 2,000 different outside addresses in any
+24 hours. Stewardship stays under that: Family invitations, reminders and
+tests stop at 1,600 recipients in 24 hours, and everything else stops at
+1,800, so receipts, report emails and alerts keep a reserve of 200. A message
+to a Family with two head-of-household addresses counts as two recipients.
+When a send reaches the limit, the rest of it waits and goes out
+automatically as the 24-hour window moves on, so a large send can spread
+over two days.
+
+Google Workspace's **SMTP relay service** has its own, separate limit of
+10,000 different recipients per user in 24 hours. A parish whose Family
+emails come close to 1,600 addresses (count each head of household's
+address once) should turn it on, so a whole invitation or reminder goes
+out the same day.
+
+Stewardship support for the relay is tracked in
+[#2512](https://github.com/epiphany40223/parishkit/issues/2512): until it
+ships, Stewardship keeps sending through Gmail as above. The Google side
+below can be set up ahead of time, since it changes nothing until
+Stewardship uses it.
+
+**What you need:**
+
+- **Super administrator access** to the parish's Google Workspace, or the
+  **Gmail Settings** administrator privilege.
+- **The host's fixed public IP address.** This is the address Google sees
+  when the Stewardship server connects out, not its address on the parish
+  network. For a server in the parish office it is usually the office
+  internet connection's public address, which the firewall's WAN or
+  internet settings show. For a cloud server it is the server's public
+  address. If the address can change, don't use the relay: Google would
+  refuse mail as soon as it changes.
+
+**In the Google Admin console** (`https://admin.google.com`):
+
+1. Go to **Menu** → **Apps** → **Google Workspace** → **Gmail** →
+   **Routing**. The direct link is
+   `https://admin.google.com/ac/apps/gmail/routing`. Stay on the top-level
+   organization, which Google selects by default: the relay can only be
+   set there.
+2. Scroll to **SMTP relay service** and select **Configure**. If a rule
+   already exists, for example one for the office copier, select **Add
+   another rule** rather than changing that one.
+3. **Name:** for example `Stewardship relay`.
+4. **Allowed senders:** select **Only registered Apps users in my
+   domains**. Stewardship sends as the delegated mailbox above, which is a
+   registered user. Google counts the 10,000 limit against that mailbox,
+   and only when the sender is a registered user.
+5. **Authentication:** check **Only accept mail from the specified IP
+   addresses**, then select **Add**:
+   - **Description:** for example `Stewardship server`.
+   - **IP address or range:** the host's public IP address alone, such as
+     `203.0.113.10`, not a wider range.
+   - Leave **Enable** checked, then select **Save**.
+6. Leave **Require SMTP Authentication** unchecked if the server has its
+   own public address. If other computers share that address, read **A
+   shared public address** below first.
+7. **Encryption:** check **Require TLS encryption**. Stewardship always
+   uses TLS.
+8. Select **Save**.
+
+Google says a change can take up to 24 hours to apply, though it is
+usually sooner, so do this well before the first Family send.
+
+**A shared public address.** When the server sits in the parish office,
+every computer in that office usually reaches the internet through the
+same public address. With IP-address authentication alone, any of them,
+including one infected with malware, could then send mail through the
+relay as any registered user in the parish's domains. Check **Require SMTP
+Authentication** as well if other computers share the address. Stewardship
+must then sign in to the relay too, which #2512 will add before the relay
+is used. A cloud server with its own public address doesn't have this
+problem.
+
+**What changes for Families:** nothing visible. Mail still comes from the
+same delegated mailbox and From address, still goes through Google, and
+copies still appear in the mailbox's **Sent** folder.
+
+**Record in the parish's private notes:** the rule's name, the IP address
+it allows, whether SMTP authentication is required, and the date it was
+saved.
+
+(Google:
+[Route outgoing SMTP relay messages through Google](https://knowledge.workspace.google.com/admin/gmail/advanced/route-outgoing-smtp-relay-messages-through-google);
+[SMTP relay service error messages](https://knowledge.workspace.google.com/admin/gmail/advanced/smtp-relay-service-error-messages).)
 
 ### Where each value is entered
 
