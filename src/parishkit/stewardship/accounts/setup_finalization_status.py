@@ -10,6 +10,7 @@ from .secret_models import CredentialConsumerAcknowledgement
 from .sessions import database_now
 from .setup_cancellation import _owned
 from .setup_install_models import SetupCredentialInstallation, SetupPreparationReceipt
+from .setup_load_again import offer
 from .setup_models import SetupConfigurationIntent, SetupDraftSection
 from .setup_staging import _status, _window
 
@@ -45,6 +46,45 @@ def _last_failure(source):
     if not context:
         return {}
     return {"failure": context["failure"], "failure_status": context.get("status")}
+
+
+def _final_load(service, preparation_id, owner_id):
+    """The final load's newest run as the Finishing setup page shows it.
+
+    Its state, phase, progress, how many times Load again ran it
+    (``retry_sequence``) and, once it failed for good, why
+    (``_last_failure``) and whether Load again is offered for it
+    (``setup_load_again.offer``, #2506). None before the scheduler queued
+    the load.
+    """
+    source = (
+        TaskRun.objects.filter(
+            task_type="setup_finalize",
+            domain_request_id=preparation_id,
+            initiated_by_id=owner_id,
+        )
+        .order_by("-created_at", "-id")
+        .values(
+            "id",
+            "state",
+            "created_at",
+            "phase",
+            "progress_current",
+            "progress_total",
+            "root_id",
+            "retry_sequence",
+            "initiated_by_id",
+        )
+        .first()
+    )
+    if source is None:
+        return None
+    source["progress"] = Percentage(
+        source["progress_current"], source["progress_total"]
+    )
+    source |= _last_failure(source)
+    source["load_again"] = offer(service.store, preparation_id, source)
+    return source
 
 
 def finalization_status(request, service):
@@ -104,28 +144,7 @@ def finalization_status(request, service):
         ).first()
         source = None
         if prepared is not None:
-            source = (
-                TaskRun.objects.filter(
-                    task_type="setup_finalize",
-                    domain_request_id=prepared.pk,
-                    initiated_by_id=attempt.owner_id,
-                )
-                .order_by("-created_at", "-id")
-                .values(
-                    "id",
-                    "state",
-                    "phase",
-                    "progress_current",
-                    "progress_total",
-                    "created_at",
-                )
-                .first()
-            )
-            if source is not None:
-                source["progress"] = Percentage(
-                    source["progress_current"], source["progress_total"]
-                )
-                source |= _last_failure(source)
+            source = _final_load(service, prepared.pk, attempt.owner_id)
         return {
             "attempt": _status(attempt),
             "checkpoint": checkpoint,

@@ -28,6 +28,14 @@ MAIL_TYPE = "outbox_delivery"
 OWNED = [(ServiceRole.WORKER, WORKER_TYPE), (ServiceRole.MAIL_DISPATCH, MAIL_TYPE)]
 REFUSAL = "This login cannot change this task"
 CREATE_REFUSAL = "This login cannot create this task type"
+# Mapped (type, login) pairs the task login guard admits only through a
+# predicate of their own, so a synthetic root is refused with its words:
+# web creates a final setup load only as Load again's retry (#2506).
+OWN_PREDICATE = {
+    ("setup_finalize", "pk_stewardship_web"): (
+        "This login cannot create this final setup load"
+    ),
+}
 
 
 def queued(task_type):
@@ -187,13 +195,22 @@ def test_each_login_creates_exactly_its_mapped_types(role):
     A few types also have their own domain pins (a Production link task needs
     its committed intent, for example), which a synthetic task cannot meet.
     Those still prove the guard admitted the login: they fail later, with an
-    integrity error rather than the guard's privilege refusal.
+    integrity error rather than the guard's privilege refusal. A pair in
+    ``OWN_PREDICATE`` passes the creator map but is refused by the guard's
+    own check for it, in its own words.
     """
     login = "pk_stewardship_" + role.value.replace("-", "_")
     creators = derived_creators()
     created, pinned, refusals = [], [], []
     with task_login(role, exact=True):
         for task_type, logins in sorted(creators.items()):
+            if (task_type, login) in OWN_PREDICATE:
+                with pytest.raises(DatabaseError) as error:
+                    queued(task_type)
+                assert error.value.__cause__.sqlstate == "42501", task_type
+                assert OWN_PREDICATE[task_type, login] in str(error.value)
+                pinned.append(task_type)
+                continue
             if login in logins:
                 try:
                     created.append(queued(task_type).run_id)
@@ -213,6 +230,7 @@ def test_each_login_creates_exactly_its_mapped_types(role):
         "production_token_cleanup",
         "production_tokens",
         "report_fact_verification",
+        *(task_type for task_type, name in OWN_PREDICATE if name == login),
     }, pinned
     if role is ServiceRole.MAIL_DISPATCH:
         # Mail dispatch holds no INSERT at all and creates nothing.

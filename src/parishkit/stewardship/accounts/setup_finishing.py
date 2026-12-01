@@ -13,12 +13,14 @@ pure, so every state mapping is unit tested without a database.
 
 import hashlib
 import json
+from uuid import uuid4
 
 from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.credential_runtime import PICKUP_OVERDUE_AFTER
+from parishkit.stewardship.source.setup_final_tasks import MAX_MANUAL_RETRIES
 
 from . import stages
 
@@ -143,9 +145,39 @@ SOURCE_FAILED_NEXT = _(
     "again before you finish. If it keeps failing, ask the operator to check "
     "the service logs for the failed final parish data load."
 )
+# Whether a failed final load's step offers Load again (#2506;
+# setup_load_again.offer): it would be accepted, the setup already ran the
+# load again as often as it may, or it would be refused for another reason
+# (the prepared setup, its sign-in or its ParishSoft credential no longer
+# holds, or SQL's predicate refuses for any cause). The last two keep the
+# button in place, unavailable, with their reason after it (UX
+# conventions, "Prerequisite gates"); the second's words fit every cause.
+LOAD_AGAIN_READY = "ready"
+LOAD_AGAIN_LIMIT = "limit"
+LOAD_AGAIN_CHANGED = "changed"
+# What a failed final load's step says to do while Load again is offered:
+# Load again first, then the way back to the ParishSoft connection.
+SOURCE_LOAD_AGAIN_NEXT = _(
+    "Load again to run the final parish data load once more. If it keeps "
+    "failing, cancel this setup, then start a new setup. At its ParishSoft "
+    "connection step, check the key and the organization, then check the "
+    "parish data again before you finish. If it still fails, ask the operator "
+    "to check the service logs for the failed final parish data load."
+)
+LOAD_AGAIN_UNAVAILABLE = {
+    LOAD_AGAIN_LIMIT: format_lazy(
+        _(
+            "The final parish data load has already run again {count} times, "
+            "the most one setup allows."
+        ),
+        count=MAX_MANUAL_RETRIES,
+    ),
+    # The step text above already says to cancel and start a new setup.
+    LOAD_AGAIN_CHANGED: _("This setup can no longer load again."),
+}
 
 
-def source_failed(source):
+def source_failed(source, *, offered=False):
     """What a failed final load's step says: what went wrong, then what to do.
 
     ``source`` is the final load's status (``finalization_status``), whose
@@ -153,7 +185,8 @@ def source_failed(source):
     status its last failure logged, when it logged one. A refused key (HTTP
     401 or 403) counts as the key's problem, and a busy or down ParishSoft
     (429, 502, 503 or 504) as ParishSoft not answering in time; any other
-    status gets the generic words.
+    status gets the generic words. What to do starts with Load again when
+    the step offers it (``offered``, #2506).
     """
     failure = (source or {}).get("failure")
     kind = SOURCE_FAILURE_KINDS.get(failure)
@@ -166,9 +199,13 @@ def source_failed(source):
             if status in BUSY_STATUSES
             else None
         )
-    return format_lazy(
-        "{} {}", SOURCE_FAILURES.get(kind, SOURCE_FAILED), SOURCE_FAILED_NEXT
-    )
+    return _failure_text(SOURCE_FAILURES.get(kind, SOURCE_FAILED), offered)
+
+
+def _failure_text(what, offered):
+    """A failed final load's words: ``what`` went wrong, then what to do."""
+    advice = SOURCE_LOAD_AGAIN_NEXT if offered else SOURCE_FAILED_NEXT
+    return format_lazy("{} {}", what, advice)
 
 
 # Stand-ins for the counts of a reserved form (#1903) that the step cannot
@@ -315,7 +352,9 @@ def finishing(status, *, completed=False):
     "operator" (a credential's pickup is overdue, so the page asks for the
     server operator) or "working". A credential's
     installation request records the original sign-in instant, of any age
-    (#1547).
+    (#1547). ``retried`` says the final load has run again (Load again,
+    #2506) and setup is not complete: the page then keeps the line above
+    the boxes and their natural row heights, so nothing moves.
     """
     installs = {item["target"]: item for item in status["credentials"]}
     targets = list(dict.fromkeys([*status["targets"], *installs]))
@@ -356,7 +395,7 @@ def finishing(status, *, completed=False):
     if completed or (source and source["state"] == "succeeded"):
         rows.append(_row("source", label, "done", SOURCE_TEXT["done"]))
     elif picked and source["state"] in SOURCE_ENDED:
-        rows.append(_row("source", label, "failed", source_failed(source)))
+        rows.append(_failed_load(label, source))
     elif picked:
         rows.append(_row("source", label, "active", SOURCE_TEXT["active"]))
         rows[-1]["progress"] = source["progress"]
@@ -380,6 +419,16 @@ def finishing(status, *, completed=False):
 
     for row in rows:
         row["reserve"] = reserve(row)
+    # Once Load again is offered or has run (#2506), the final load's box
+    # also reserves every failure it can show with Load again, so neither
+    # Load again nor a new failure resizes it. A Load again's step that has
+    # not failed takes focus once the button's answer is swapped in.
+    retried = bool(source and source.get("retry_sequence")) and not completed
+    final = next(row for row in rows if row["key"] == "source")
+    if retried or final.get("load_again"):
+        final["reserve"].extend(_load_again_forms(label))
+    if retried and final["state"] != "failed":
+        final["focus"] = True
     if completed:
         overall = "completed"
     elif status["attempt"].state == "expired" or any(
@@ -393,8 +442,69 @@ def finishing(status, *, completed=False):
     return {
         "steps": rows,
         "overall": overall,
-        "signature": signature(rows, overall),
+        "retried": retried,
+        # The line above the boxes is reserved for the failure notice and
+        # the "running again" sentence alike once Load again is in play.
+        "notice_slot": retried or bool(final.get("load_again")),
+        "signature": signature(
+            rows, overall, retry_sequence=(source or {}).get("retry_sequence", 0)
+        ),
     }
+
+
+def _failed_load(label, source):
+    """The final load's failed step (``source`` ended after a worker took it).
+
+    It says what went wrong and what to do (``source_failed``) and carries
+    Load again's state (#2506, ``_load_again``): ``load_again`` is None when
+    the run did not fail for good (it was cancelled or abandoned), and an
+    offered step also carries the run to retry and a fresh request key for
+    its form.
+    """
+    offered = source.get("load_again")
+    row = _load_again(
+        _row(
+            "source",
+            label,
+            "failed",
+            source_failed(source, offered=offered == LOAD_AGAIN_READY),
+        ),
+        offered,
+    )
+    if offered is not None:
+        row["task_id"] = source["id"]
+        row["request_key"] = uuid4()
+    return row
+
+
+def _load_again(row, offered):
+    """``row`` with Load again's state ``offered`` and its unavailable reason."""
+    row["load_again"] = offered
+    row["reason"] = LOAD_AGAIN_UNAVAILABLE.get(offered, "")
+    return row
+
+
+def _load_again_forms(label):
+    """Every form the final load's failed step can take with Load again.
+
+    Each failure's words with each of Load again's states, drawn as
+    invisible ghosts (``reserve``) with their button and reason, so the
+    box keeps its height when Load again turns it back to running, and
+    when the new run fails in another way (#2506).
+    """
+    return [
+        _load_again(
+            _row(
+                "source",
+                label,
+                "failed",
+                _failure_text(what, offered == LOAD_AGAIN_READY),
+            ),
+            offered,
+        )
+        for what in (*SOURCE_FAILURES.values(), SOURCE_FAILED)
+        for offered in (LOAD_AGAIN_READY, LOAD_AGAIN_LIMIT, LOAD_AGAIN_CHANGED)
+    ]
 
 
 def reserve(row):
@@ -414,11 +524,17 @@ def reserve(row):
     ]
 
 
-def signature(rows, overall):
-    """A short digest of what the page shows; polling reloads when it changes."""
+def signature(rows, overall, *, retry_sequence=0):
+    """A short digest of what the page shows; polling reloads when it changes.
+
+    ``retry_sequence`` is the final load's newest run's (Load again, #2506):
+    a retry that fails again in the same way as the run before it shows the
+    same rows, yet its page carries a new run to retry, so the digest
+    changes with it.
+    """
     shown = [
         [row["key"], row["state"], row.get("count"), str(row.get("progress", ""))]
         for row in rows
     ]
-    payload = json.dumps([shown, overall], sort_keys=True)
+    payload = json.dumps([shown, overall, retry_sequence], sort_keys=True)
     return hashlib.sha256(payload.encode()).hexdigest()[:16]

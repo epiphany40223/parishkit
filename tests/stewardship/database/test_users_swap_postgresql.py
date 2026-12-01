@@ -646,6 +646,11 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # ``before_address_match`` and 0200's rerun leave with 0200's account check
 # and content compiler: 0204's file drops that check if present and replaces
 # both again).
+# 0205 (#2506) creates Load again's plain predicate (``CLOSURE_CREATED``:
+# not granted and no definer) and replaces 0173's task-type creator map and
+# the baseline's task login guard in place. 0173's rerun brings the map back
+# without web for setup_finalize, so 0205's entry comes after 0173's and its
+# file, whole, puts all three back.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1246,6 +1251,11 @@ CLOSURE_CREATED = {
     "public.stewardship_grant_match_v1()": (
         "stewardship_accounts",
         "0043_grant_match",
+    ),
+    # 0205 (#2506): Load again's predicate; see the note above.
+    "public.stewardship_setup_final_retry_v1(uuid,uuid,bigint,uuid)": (
+        "stewardship_accounts",
+        "0044_setup_final_load_again",
     ),
 }
 

@@ -647,6 +647,9 @@ FROZEN = {
     "0204_grant_match.sql": (
         "9a3189c48a408bd5bbba568f10a34d7468cff5d74dc7017d8cb2ac2f304a6e89"
     ),
+    "0205_setup_final_load_again.sql": (
+        "6492777bffdc44bdc10fae1b794db12ff447a29e597c19cd29c33b5fe5556314"
+    ),
 }
 
 

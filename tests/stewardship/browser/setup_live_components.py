@@ -6,10 +6,16 @@ Post/Redirect/Get redirect back to the same path (``POSTS``), where the page
 shows the new test still being sent. The status fragments each test answers
 its polls with are drawn by ``mail_status``, ``finishing_status`` and
 ``load_status`` from the same templates and view helpers the real views use.
+
+Finishing setup with a failed final load is served at its real address
+(LOAD_AGAIN), so its Load again form (#2506) posts where the real one does;
+the fixture server answers with a Post/Redirect/Get redirect to the same
+path (LOADING_AGAIN), where the final load runs again.
 """
 
-from datetime import timedelta
-from uuid import UUID
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 from django.template.loader import render_to_string
 
@@ -35,7 +41,13 @@ SETTLED = {
 # test is in its form, and its address once that form was sent.
 SEND = "/setup-mail-send"
 SENT = SEND + "?sent=1"
-POSTS = {SEND: (303, SENT, "")}
+# Finishing setup offering Load again, and its address once Load again was
+# sent (#2506).
+LOAD_AGAIN = "/admin/setup/finishing"
+LOADING_AGAIN = LOAD_AGAIN + "?again=1"
+POSTS = {SEND: (303, SENT, ""), LOAD_AGAIN: (303, LOADING_AGAIN, "")}
+# Finishing setup's status region, which its page polls.
+FINISHING_STATUS = "/admin/setup/finishing?format=status"
 ACCEPTED_ID = "00000000-0000-4000-8000-000000001354"
 QUEUED_ID = "00000000-0000-4000-8000-000000001355"
 
@@ -64,9 +76,59 @@ def finishing_status(context):
     return render_to_string("stewardship/setup-finishing-status.html", context)
 
 
+def final_load(state="failed", *, retries=0, offered="ready", phase="fetching"):
+    """The final load's newest run as ``finalization_status`` reads it.
+
+    A failed run's data was unusable, and ``offered`` is Load again's state
+    for it (#2506); ``retries`` is how many times Load again ran it.
+    """
+    return {
+        "id": uuid4(),
+        "state": state,
+        "phase": phase,
+        "progress": None,
+        "retry_sequence": retries,
+        "failure": "invalid_payload" if state == "failed" else None,
+        "load_again": offered if state == "failed" else None,
+    }
+
+
+def load_again_status(source, status_url):
+    """The Finishing setup context, its credentials installed, for ``source``."""
+    from parishkit.stewardship.accounts.setup_finishing import finishing
+
+    now = datetime.now(UTC)
+    installed = [
+        {
+            "target": target,
+            "request_id": uuid4(),
+            "request__state": "awaiting_ack",
+            "request__cleanup_reason": "",
+            "request__updated_at": now - timedelta(minutes=2),
+            "consumers": 2,
+            "acknowledged": 2,
+        }
+        for target in ("parishsoft", "google_workspace")
+    ]
+    status = {
+        "attempt": SimpleNamespace(state="frozen", attempt_id=UUID(int=2506)),
+        "checkpoint": "yaml_activated",
+        "failure_code": "",
+        "confirmed_at": now - timedelta(minutes=9),
+        "authenticated_at": now - timedelta(minutes=10),
+        "server_now": now,
+        "targets": ["parishsoft", "google_workspace"],
+        "credentials": installed,
+        "prepared": True,
+        "source": source,
+    }
+    return status | finishing(status) | {"status_url": status_url}
+
+
 def components(context, admin, now, status_url, setup_draft):
-    """The Test email page before and after Send another test, and each test
-    page as its settled test shows it (SETTLED)."""
+    """The Test email page before and after Send another test, each test
+    page as its settled test shows it (SETTLED), and Finishing setup before
+    and after Load again (LOAD_AGAIN, LOADING_AGAIN)."""
     accepted = status_row(ACCEPTED_ID, "accepted", now)
 
     def mail_page(items, *, pending):
@@ -132,10 +194,24 @@ def components(context, admin, now, status_url, setup_draft):
             | {"admin_chrome": admin, "draft": setup_draft, "wizard": steps},
         )
 
+    def finishing_page(source):
+        """Finishing setup's page for the final load ``source``."""
+        return render_to_string(
+            "stewardship/setup-cancel.html",
+            context
+            | {"admin_chrome": admin}
+            | load_again_status(source, FINISHING_STATUS),
+        )
+
     queued = status_row(QUEUED_ID, "queued", now + timedelta(minutes=1))
     return {
         SEND: ("text/html", mail_page([accepted], pending=False)),
         SENT: ("text/html", mail_page([queued, accepted], pending=True)),
+        LOAD_AGAIN: ("text/html", finishing_page(final_load())),
+        LOADING_AGAIN: (
+            "text/html",
+            finishing_page(final_load("queued", retries=1, phase="unspecified")),
+        ),
     } | {
         path: ("text/html", settled(channel, state))
         for (channel, state), path in SETTLED.items()
