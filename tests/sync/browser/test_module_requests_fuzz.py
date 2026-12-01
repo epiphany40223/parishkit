@@ -7,11 +7,16 @@ later, in an order the test picks at random, while random actions go on:
 every control that reads (the table's sort headings, Next and Previous,
 Rows per page, Show, search typed and search with Enter; History's Next
 and Previous, Compare and Rows per page), ticking rows, editing a field,
-Save, the switch, the table's changes (Turn on or off, a row's Delete) and
-the Revert and Delete dialogs (open, Cancel, confirm). A choice that asks
-for nothing (Show's choice already checked, the words already in the
-box) changes nothing the model expects. The coordinator's invariants are
-checked as it goes and once each sequence settles:
+Save, the switch, the table's changes (Turn on or off, a row's Delete),
+the Revert and Delete dialogs (open, Cancel, confirm), focusing a row's
+name, Edit or Duplicate link, pressing the page away from any control,
+a row's link pressed with unsaved edits (the leave dialog, then Stay),
+and a Save sync.js refuses after the coordinator let it go (a stand-in
+stops it before sync.js's listener, or has that listener refuse it).
+A choice that asks for nothing (Show's choice already checked, the
+words already in the box) changes nothing the model expects. The
+coordinator's invariants are checked as it goes and once each sequence
+settles:
 
 1. a change is sent only by the action that asked for it: each action
    that may change something marks its form with a nonce, which its POST
@@ -34,8 +39,16 @@ checked as it goes and once each sequence settles:
    choice (a page past the end shows the last);
 7. every lock and hold is undone exactly: each control on the page at the
    start of a sequence that is still the same element at its end has the
-   same description, inert, disabled and (unless a standing reason came or
-   went, or it follows the ticks) aria-disabled; while a change is out
+   same descriptions of the page's own (its help, what an Undo undoes),
+   inert, disabled and (unless a standing reason came or went, or it
+   follows the ticks) aria-disabled; after every action and once settled,
+   every control's description of why it is unavailable is exactly its
+   current explaining words or nothing (UI-R-013): a busy one is described
+   by the working words on its line, one with another reason by that
+   reason's words, one available (or quiet) by none, and never by an
+   empty part, two parts, a missing id or words its line doesn't show
+   (one unavailable whose line shows words for it names them, unless it
+   names a field's whole help line); while a change is out
    every change control outside its form (the one sync.js has busy, found
    without an id, so Revert's and a Delete's are checked too; not found
    fails) (the switch's choices included)
@@ -49,7 +62,29 @@ checked as it goes and once each sequence settles:
    choice;
 10. a read of the table answered since the page region was last drawn
    says its outcome on the table's status line: one called off and read
-   again after a Save's answer follows the line that answer drew.
+   again after a Save's answer follows the line that answer drew;
+11. every status line shows exactly what sync.js's renderer draws for it
+   (``ParishKitSync.lineText``: its last outcome, then its controls'
+   highest reason), after every action and once settled, and no reason's
+   words are inside a live region (``ParishKitSync.lineParts``);
+12. the number of status lines never grows: no line is made up and left
+   behind (``.status-line`` and sync.js's invented lines counted against
+   the page as first drawn);
+13. once the page settles, focus is never on the body because of a swap:
+   it is on the body only if the person put it there, or the control
+   focused last (by its stable key: its id or data-focus-key) is no longer
+   on the page to take it;
+14. while a modal dialog is open no read is sent (the page records every
+   read sent with one open);
+15. once the page settles no call-off is outstanding (every change's and
+   dialog's handle released) and no read is left called off.
+16. while a read of the table's Show filter waits, the filter is the
+   person's choice and nothing writes it, its radios' defaults (their
+   checked attribute) included: an engine may reset an untouched radio
+   from that attribute, losing the choice the read will ask for.
+
+The damaged-config Reset is not among the actions: a damaged config shows
+the table without actions, so the sequences could not change anything.
 
 CI runs a fixed set of seeds (``SEEDS``, each kept for what it found or
 catches), never a random one. Set ``PARISHKIT_COORD_SEED`` to replay or
@@ -102,10 +137,53 @@ WATCH = """
   ["input", "change"].forEach((type) => {
     document.addEventListener(type, () => { fuzz.edits += 1; }, true);
   });
+  // The control focused last, by its stable key (invariant 13), and
+  // whether the person then pressed the page away from it.
+  fuzz.key = null;
+  fuzz.away = false;
+  document.addEventListener("focusin", (event) => {
+    const el = event.target;
+    fuzz.key = el.id || el.getAttribute("data-focus-key") || null;
+    fuzz.away = false;
+  }, true);
+  fuzz.modalReads = [];
+  // A change sync.js refuses (``act_refused``), never sent: "before" its
+  // listener sees it, or "by" that listener, the form given a reason for
+  // that moment only.
+  fuzz.refuseNext = "";
+  const refusing = (event) => {
+    const method = (event.target.getAttribute("method") || "").toLowerCase();
+    return method === "post" ? fuzz.refuseNext : "";
+  };
+  document.addEventListener("submit", (event) => {
+    if (refusing(event) === "by") {
+      const form = event.target;
+      fuzz.refuseNext = "";
+      window.ParishKitSync.addReason(form, "maintenance");
+      setTimeout(() => window.ParishKitSync.removeReason(form, "maintenance"), 0);
+    }
+  }, true);
+  document.addEventListener("submit", (event) => {
+    if (refusing(event) === "before") {
+      fuzz.refuseNext = "";
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  });
+  const modal = () => {
+    try {
+      return document.querySelector("dialog:modal");
+    } catch (error) {
+      return document.querySelector("dialog[open]");
+    }
+  };
   const fetch = window.fetch;
   window.fetch = function (input, options) {
     options = options || {};
     const n = ++fuzz.seq;
+    if ((options.method || "GET").toUpperCase() === "GET" && modal()) {
+      fuzz.modalReads.push(n);  // invariant 14
+    }
     if (options.headers && !(options.headers instanceof Headers)) {
       options.headers["X-Fuzz-Seq"] = String(n);
     }
@@ -114,6 +192,22 @@ WATCH = """
     }
     return fetch.call(this, input, options);
   };
+  // Invariant 16: each write of a Show filter radio's checked attribute
+  // (its default; a same-value write included) while a read of the
+  // table's filter waits.
+  fuzz.filterWrites = [];
+  new MutationObserver((records) => {
+    const nav = document.getElementById("ct-nav-rules");
+    const requests = window.ParishKitRequests;
+    records.forEach((record) => {
+      if (record.target.matches("[data-ct-filter]") && nav && requests &&
+          requests.waiting(nav)) {
+        fuzz.filterWrites.push(record.target.value);
+      }
+    });
+  }).observe(document, {
+    attributes: true, attributeFilter: ["checked"], subtree: true
+  });
   new MutationObserver((records) => {
     records.forEach((record) => record.addedNodes.forEach((node) => {
       if (node.nodeType !== 1) return;
@@ -167,14 +261,95 @@ CONTROLS = """(token) => {
     else if (el.__fuzz === undefined) return;
     const standing = (el.getAttribute("data-unavailable") || "").split(" ")
       .filter((r) => r && !["busy", "held", "wait"].includes(r)).join(" ");
+    // The page's own descriptions: the ids that name no line's part.
+    const own = (el.getAttribute("aria-describedby") || "").split(/\\s+/)
+      .filter((id) => id &&
+        !document.getElementById(id)?.hasAttribute("data-line-part"))
+      .join(" ");
     found[el.id] = {
-      mark: el.__fuzz, described: el.getAttribute("aria-describedby"),
+      mark: el.__fuzz, own,
       inert: el.inert || el.closest("[inert]") !== null, disabled: !!el.disabled,
       unavailable: el.getAttribute("aria-disabled"), standing,
       ticks: el.hasAttribute("data-ct-bulk"),
     };
   });
   return found;
+}"""
+
+# Every control whose description of why it is unavailable is not
+# exactly its current explaining words, or nothing (invariant 7; UI-R-013,
+# Sync UI spec "Status lines"). The description sync.js keeps is a part of
+# the control's reason line, or, while it is busy, the working words'
+# part of a line that shows them; a part another line's (an Undo described
+# by the outcome it undoes) is the page's own.
+DESCRIPTIONS = """() => {
+  const sync = window.ParishKitSync;
+  const problems = [];
+  // A line showing a request's working words: as its controls' busy
+  // reason, or said as a working outcome (a request a control acts for).
+  const working = (line) => {
+    const drawn = sync.lineParts(line);
+    return drawn.busy || (drawn.kind === "working" && !!drawn.said);
+  };
+  document.querySelectorAll(
+    ".cf-main :is(button, a[data-cf-action], input:not([type=hidden]), select)"
+  ).forEach((el) => {
+    const name = el.id || el.getAttribute("aria-label") || el.outerHTML.slice(0, 60);
+    const ids = (el.getAttribute("aria-describedby") || "").split(/\\s+/)
+      .filter(Boolean);
+    const named = ids.map((id) => document.getElementById(id));
+    if (named.includes(null)) {
+      problems.push([name, "names a missing id", ids.join(" ")]);
+    }
+    const shown = el.getAttribute("aria-disabled") === "true"
+      ? el.getAttribute("data-shown-reason") || "drawn" : null;
+    const own = document.getElementById(el.getAttribute("data-reason-line") || "") ||
+      sync.statusLine(el);
+    const parts = named.filter((part) => {
+      if (!part || !part.hasAttribute("data-line-part")) return false;
+      const line = part.closest("[data-line-parts]");
+      return line === own || (shown === "busy" && working(line) &&
+        part.getAttribute("data-line-part") === "outcome");
+    });
+    if (parts.length > 1) {
+      problems.push([name, "described by two parts",
+        parts.map((part) => part.id).join(" ")]);
+      return;
+    }
+    const part = parts[0];
+    if (!shown || shown === "quiet") {
+      if (part) {
+        problems.push([name, "described while " + (shown || "available"), part.id]);
+      }
+      return;
+    }
+    if (part) {
+      const line = part.closest("[data-line-parts]");
+      const drawn = sync.lineParts(line);
+      const busy = shown === "busy" ? working(line) : drawn.busy;
+      const words = (busy ? drawn.said : drawn.why).trim();
+      const which = busy ? "outcome" : "reason";
+      if (!part.textContent.trim()) {
+        problems.push([name, "described by an empty part", part.id]);
+      } else if (part.getAttribute("data-line-part") !== which ||
+          part.textContent.trim() !== words) {
+        problems.push([name, "described by words its line doesn't explain",
+          part.textContent.trim(), words]);
+      } else if (shown === "busy" && !busy) {
+        problems.push([name, "busy, not described by working words", part.id]);
+      }
+      return;
+    }
+    if (named.some((line) => line && line.hasAttribute("data-line-parts"))) {
+      return; // a field's help line, named whole: its words are the field's
+    }
+    const drawn = own ? sync.lineParts(own) : null;
+    const words = drawn ? (drawn.busy ? drawn.said : drawn.why).trim() : "";
+    if (words) {
+      problems.push([name, "unavailable (" + shown + "), not described", words]);
+    }
+  });
+  return problems;
 }"""
 
 # The form of the change out: the one POST form sync.js has busy (Revert's
@@ -217,6 +392,45 @@ INERT_CHANGES = """() => {
     .filter((el) => el.inert || el.closest("[inert]") !== null)
     .map((el) => el.id || el.tagName);
 }""".replace("/* ACTING */", ACTING)
+
+# Every status line whose text is not what sync.js's renderer draws for
+# it, or whose reason's words are inside a live region (invariant 11),
+# and how many lines there are (invariant 12). A line's parts are not
+# lines of their own.
+LINES = """() => {
+  const sync = window.ParishKitSync;
+  const wrong = [];
+  const live = '[role="status"], [aria-live]:not([aria-live="off"])';
+  document.querySelectorAll(
+    ".cf-main .status-line, .cf-main [role=status]:not([data-line-part])")
+    .forEach((line) => {
+      const drawn = sync.lineText(line).text;
+      if (line.textContent.trim() !== drawn.trim()) {
+        wrong.push([line.id || line.className, line.textContent, drawn]);
+      }
+      const why = line.querySelector('[data-line-part="reason"]') || line;
+      if (sync.lineParts(line).why && why.closest(live)) {
+        wrong.push([line.id || line.className, "reason in a live region", drawn]);
+      }
+    });
+  const count = document.querySelectorAll(
+    ".cf-main .status-line, [id^=unavailable-reason-]:not([data-line-part])").length;
+  return { wrong, count };
+}"""
+
+# Focus on the body because of a swap (invariant 13): the body has it,
+# the person did not put it there, and the control focused last is on
+# the page to take it.
+FOCUS_LOST = """() => {
+  const fuzz = window.__fuzz;
+  if (document.activeElement !== document.body || fuzz.away || !fuzz.key) return null;
+  const el = document.getElementById(fuzz.key) ||
+    document.querySelector('[data-focus-key="' + CSS.escape(fuzz.key) + '"]');
+  if (!el || el.closest("[inert], dialog:not([open])") || !el.getClientRects().length) {
+    return null;
+  }
+  return fuzz.key;
+}"""
 
 # Where focus is left, if it is somewhere it can't be (invariant 8).
 FOCUS = """() => {
@@ -431,7 +645,8 @@ class Fuzz:
         )
         if nonce is None:
             return
-        cancel = self.page.locator("dialog[open]").get_by_role("button", name="Cancel")
+        # Cancel, or the leave dialog's Stay (each sync.js's data-dialog-close).
+        cancel = self.page.locator("dialog[open] [data-dialog-close]")
         if (
             self.do("cancel", lambda: cancel.click(timeout=300))
             and not self.page.locator("dialog[open]").count()
@@ -481,8 +696,25 @@ class Fuzz:
         if writing and writing[0]["form"] != "cf-form":
             inert = self.page.evaluate(INERT_CHANGES)
             assert not inert, f"7: inert while a change is out: {inert}"
+        self.check_lines()
+        self.check_descriptions()
         self.page.wait_for_timeout(self.rng.choice([0, 10, 40]))
         return True
+
+    def check_lines(self):
+        """Invariants 11 and 12: every line as the renderer draws it, and
+        never more lines than the page first had."""
+        lines = self.page.evaluate(LINES)
+        assert not lines["wrong"], f"11: lines not as drawn: {lines['wrong']}"
+        assert lines["count"] <= self.lines, (
+            f"12: {lines['count']} status lines, first {self.lines}"
+        )
+
+    def check_descriptions(self):
+        """Invariant 7: every control described by exactly its current
+        explaining words, or by nothing."""
+        wrong = self.page.evaluate(DESCRIPTIONS)
+        assert not wrong, f"7: descriptions not its explaining words: {wrong}"
 
     def usable(self, selector) -> bool:
         """Whether a control is on the page, shown and not held."""
@@ -530,6 +762,11 @@ class Fuzz:
         if page.locator("dialog[open]").count():
             dialog = page.locator("dialog[open]")
             choice = rng.choice(["confirm", "cancel", "answer", "answer"])
+            if (
+                choice == "confirm"
+                and page.locator("dialog[open][data-leave-dialog]").count()
+            ):
+                choice = "cancel"  # Discard would leave the page: Stay
             if choice == "confirm":
                 go = dialog.locator("button[type=submit]").first
                 self.do("confirm", lambda: go.click(timeout=300), write=True)
@@ -556,6 +793,10 @@ class Fuzz:
                 "bulk",
                 "delete",
                 "revert",
+                "rowlink",
+                "away",
+                "leave",
+                "refused",
             ]
             + ["answer"] * 6
         )
@@ -751,21 +992,97 @@ class Fuzz:
         if self.click(f"revert {target}", target):
             self.mark("[data-revert-dialog] form", "revert")
 
+    def act_rowlink(self):
+        """Focus a row's name, Edit or Duplicate link (Tab into the table),
+        as a read may be out or about to answer."""
+        self.tab("settings")
+        target = self.page.evaluate(
+            """() => {
+              const links = [...document.querySelectorAll("#ct-rules [data-focus-key]")]
+                .filter((el) => el.offsetParent !== null && !el.closest("[inert]"));
+              return links.map((el) => el.getAttribute("data-focus-key"));
+            }"""
+        )
+        if target:
+            key = self.rng.choice(target)
+            self.do(
+                f"focus {key}",
+                lambda: self.page.locator(f'[data-focus-key="{key}"]').focus(
+                    timeout=300
+                ),
+            )
+
+    def act_away(self):
+        """Press the page away from any control: focus goes where the
+        person put it (the body), and stays there (invariant 13)."""
+        if self.usable(".page-header h1"):
+
+            def act():
+                self.page.click(".page-header h1", timeout=300)
+                self.page.evaluate(
+                    "() => { document.activeElement.blur();"
+                    " window.__fuzz.away = true; }"
+                )
+
+            self.do("away", act)
+
+    def act_refused(self):
+        """Change Retries and Save, refused by sync.js (before its listener
+        sees it, or in it) after the coordinator called the reads off for
+        it: nothing is sent, and the reads go again (invariant 15)."""
+        self.tab("settings")
+        if not self.usable("#f-retries"):
+            return
+        value = str(self.rng.randrange(1, 10))
+        where = self.rng.choice(["before", "by"])
+        if self.do(
+            f"retries {value}",
+            lambda: self.page.fill("#f-retries", value, timeout=300),
+        ):
+            self.page.evaluate(f"window.__fuzz.refuseNext = '{where}'")
+            self.do(
+                f"save refused {where}",
+                lambda: self.page.click("#cf-save", timeout=300),
+            )
+            self.page.evaluate("window.__fuzz.refuseNext = ''")
+
+    def act_leave(self):
+        """With unsaved edits, press a row's name link: the leave dialog
+        asks first (its Stay comes as a later step or when settling)."""
+        self.tab("settings")
+        if not self.usable("#f-retries"):
+            return
+        # Never the saved value: the edit must be unsaved, or the link
+        # would leave the page.
+        saved = self.page.evaluate("document.getElementById('f-retries').defaultValue")
+        value = self.rng.choice([str(n) for n in range(1, 10) if str(n) != saved])
+        if not self.do(
+            f"edit retries {value}",
+            lambda: self.page.fill("#f-retries", value, timeout=300),
+        ):
+            return
+        link = self.page.locator("#ct-rules .ct-name a").first
+        if link.count() and self.usable("#ct-rules .ct-name a"):
+            self.do("leave", lambda: link.click(timeout=300))
+
     # ---- Invariants ---------------------------------------------------------
 
     def begin(self):
         """The start of a sequence: what every control is now (invariant
-        7)."""
+        7), and (once) how many status lines the page has (invariant 12)."""
         self.token = (self.token if hasattr(self, "token") else 0) + 1
         self.controls = self.page.evaluate(CONTROLS, self.token)
+        if not hasattr(self, "lines"):
+            self.lines = self.page.evaluate(LINES)["count"]
 
     def check(self):
-        """Invariants 1 to 9, once the page has settled."""
+        """The invariants that hold once the page has settled."""
         page = self.page
         assert not self.violations, "; ".join(self.violations)
         state = self.state()
         assert state["most"] <= 1, f"2: {state['most']} changes out at once"
         assert not state["out"] and not state["queued"] and not state["called"], state
+        assert not state["handles"], f"15: {state['handles']} call-offs not released"
         assert not state["locked"], f"7: {state['locked']} controls still locked"
         fuzz = page.evaluate("window.__fuzz")
         shown = set(fuzz["applied"]) & set(fuzz["aborted"])
@@ -774,8 +1091,14 @@ class Fuzz:
         left = page.evaluate(LEFT_HELD)
         assert not left, f"5: left held: {left}"
         self.check_controls(page.evaluate(CONTROLS, 0))
+        self.check_descriptions()
         focus = page.evaluate(FOCUS)
         assert not focus, f"8: focus left on {focus}"
+        lost = page.evaluate(FOCUS_LOST)
+        assert not lost, f"13: focus on the body, though {lost} is there to take it"
+        self.check_lines()
+        modal = page.evaluate("window.__fuzz.modalReads")
+        assert not modal, f"14: reads sent with a modal dialog open: {modal}"
         if self.reverted is not None and self.reverted == self.history_asks:
             line = page.locator("#cf-history-status").inner_text()
             assert re.match(REVERTED, line), f"9: Revert's outcome became {line!r}"
@@ -784,6 +1107,10 @@ class Fuzz:
         if self.table_read:
             line = page.locator("#ct-nav-status-rules").inner_text().strip()
             assert line, "10: the table's read said nothing on its line"
+        writes = fuzz["filterWrites"]
+        assert not writes, (
+            f"16: the Show filter's defaults written while its read waited: {writes}"
+        )
 
     def check_views(self, view):
         """Invariants 4 and 6: what the table and History show, their
@@ -855,13 +1182,15 @@ class Fuzz:
 
     def check_controls(self, now):
         """Invariant 7: each control still the same element as at the start
-        of the sequence is as it was (aria-disabled may follow a standing
-        reason, or the ticks)."""
+        of the sequence is as it was: its own descriptions, inert and
+        disabled (aria-disabled may follow a standing reason, or the
+        ticks; the description of why it is unavailable follows that, see
+        ``check_descriptions``)."""
         for key, was in self.controls.items():
             after = now.get(key)
             if after is None or after["mark"] != was["mark"]:
                 continue  # redrawn by an answer: a new control
-            for name in ("described", "inert", "disabled"):
+            for name in ("own", "inert", "disabled"):
                 assert after[name] == was[name], (
                     f"7: {key} {name} was {was[name]!r}, now {after[name]!r}"
                 )
