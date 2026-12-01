@@ -17,7 +17,7 @@ from parishkit.sync.modules import storage
 from parishkit.sync.modules.views import UPGRADED_RELOAD as RELOAD
 
 from ..test_modules_table import plant_rules
-from .conftest import ENGINES, axe_violations, visit
+from .conftest import ENGINES, LOST, PAGESHOW, axe_violations, visit, where
 from .test_modules_browser import (
     BLURS,
     HELD,
@@ -1892,7 +1892,9 @@ def test_a_page_back_from_the_cache_has_no_request_out(page, app, kind):
     """Leaving with a read or a change out, then coming back (audit L7):
     whether the engine kept the page in its back/forward cache or loaded
     it anew, the page has no request out, nothing locked and Save not
-    waiting."""
+    waiting. Under Playwright no engine has kept it so far, so the cached
+    page's own case is checked with the event itself
+    (test_a_page_back_from_the_cache_ends_what_was_out)."""
     three()
     visit(page, app.url(MODULE))
     held = []
@@ -1912,6 +1914,164 @@ def test_a_page_back_from_the_cache_has_no_request_out(page, app, kind):
     state = page.evaluate("window.ParishKitRequests.state()")
     assert state["out"] == [] and state["locked"] == 0
     assert not waiting_for_change(page, "#cf-save")
+
+
+@pytest.mark.parametrize("kind", ["read", "change"])
+def test_a_page_back_from_the_cache_ends_what_was_out(page, app, kind):
+    """The page comes back from the back/forward cache (the event a kept
+    page gets) with a read out, or a change out and a read waiting behind
+    it: each request out ends as failed, saying so on its own line;
+    nothing is out, waiting, called off or locked, Save isn't waiting, no
+    read goes again, nothing on the page moves and focus stays where it
+    was. An answer that comes after changes nothing (audit L7)."""
+    three()
+    visit(page, app.url(MODULE))
+    reads = hold_reads(page, "ct-rules")
+    posts = []
+    if kind == "change":
+        tick(page, "lectors@example.org")
+        posts = hold_posts(page, "/bulk/")
+        page.locator("#ct-off-rules").click()
+        until(page, lambda: len(posts) == 1)
+        choose(page, "Off")  # waits behind the change
+        line = "#ct-status-rules"
+    else:
+        page.locator("#ct-search-rules").fill("e")
+        until(page, lambda: len(reads) == 1)
+        line = "#ct-nav-status-rules"
+    page.locator("#f-retries").focus()
+    # History's table is on a hidden tab panel: no position to keep.
+    still = ["#ct-rules", "#cf-save", ".cf-main h2"]
+    before = where(page, still)
+    page.evaluate(PAGESHOW)
+    expect(page.locator(line)).to_contain_text(LOST)
+    state = page.evaluate("window.ParishKitRequests.state()")
+    assert state["out"] == []
+    assert (state["queued"], state["called"], state["handles"], state["locked"]) == (
+        0,
+        0,
+        0,
+        0,
+    )
+    assert not waiting_for_change(page, "#cf-save")
+    assert page.evaluate("document.activeElement.id") == "f-retries"
+    assert where(page, still) == before
+    sent = len(reads)
+    for route in posts + reads:
+        with suppress(Error):
+            route.fulfill(status=204, headers={"X-ParishKit-Status": "Late."})
+    page.wait_for_timeout(300)
+    assert len(reads) == sent
+    expect(page.locator(line)).to_contain_text(LOST)
+    if kind == "change":
+        expect(page.locator("#ct-show-rules-all")).to_be_checked()
+        assert page.locator("#ct-off-rules").get_attribute("aria-busy") is None
+
+
+TICKBOX = '[aria-label="Select lectors@example.org"]'
+
+
+def read_holding_the_focused_tickbox(page, app):
+    """A table read out (held) that was sent while a row's tickbox had
+    focus, with nothing moving focus: the read's hold makes the tickbox
+    inert, so the hold took focus (the browser drops it to the body, or
+    leaves it on the inert box). Returns the tickbox once the hold has
+    recorded that it took focus and the browser has dropped focus to the
+    body: lost while focus still sat on the inert box, releasing the hold
+    would leave focus there by itself, and the tests would show nothing
+    of the focus rule (engines drop it a frame or more later)."""
+    three()
+    visit(page, app.url(MODULE))
+    reads = hold_reads(page, "ct-rules")
+    box = page.locator(TICKBOX)
+    box.focus()
+    page.evaluate("document.getElementById('ct-nav-rules').requestSubmit()")
+    until(page, lambda: len(reads) == 1)
+    expect(box).to_have_attribute("inert", "")
+    out = page.evaluate("window.ParishKitRequests.state().out")
+    assert [each["took"] for each in out] == [[box.get_attribute("id")]], out
+    until(page, lambda: page.evaluate("document.activeElement === document.body"))
+    return box
+
+
+def lose_the_read(page):
+    """The page comes back from the cache; the table's read ends lost."""
+    page.evaluate(PAGESHOW)
+    expect(page.locator("#ct-nav-status-rules")).to_contain_text(LOST)
+    page.evaluate(AFTER_A_TASK)
+
+
+def test_focus_the_hold_took_goes_back_when_the_page_comes_back(page, app):
+    """Focus the read's hold took (recorded as it took it) goes back to
+    that control, by its key, when the read is lost to the back/forward
+    cache (sync.js's focus rule; review r8 #4 b)."""
+    box = read_holding_the_focused_tickbox(page, app)
+    lose_the_read(page)
+    expect(box).to_be_focused()
+
+
+@pytest.mark.parametrize("moved", ["focused", "pressed", "outside"])
+def test_focus_moved_after_the_hold_stays_when_the_page_comes_back(page, app, moved):
+    """Focus the person moved after the hold took it stays where they put
+    it: on a live control, or on the body after a press on the page
+    around the controls (review r8 #4 a)."""
+    read_holding_the_focused_tickbox(page, app)
+    if moved == "focused":
+        page.locator("#f-retries").focus()
+    elif moved == "pressed":
+        page.locator(".cf-main h1, .cf-main h2").first.click()
+    else:  # the sidebar's empty space, outside the page's main region
+        side = page.locator("aside.sidebar")
+        side.click(position={"x": 4, "y": side.bounding_box()["height"] - 4})
+    before = page.evaluate(FOCUSED)
+    lose_the_read(page)
+    assert page.evaluate(FOCUSED) == before
+    # Focused: the field; pressed: the page's main region, which a press
+    # in it focuses (it takes focus for the skip link); outside it: the
+    # body, where only the record of the press keeps focus put.
+    assert (
+        before == {"focused": "f-retries", "pressed": "main", "outside": "BODY"}[moved]
+    )
+
+
+@pytest.mark.parametrize("gone", ["removed", "hidden", "disabled"])
+def test_focus_is_left_alone_when_its_control_cannot_take_it(page, app, gone):
+    """The control the hold took focus from is gone, hidden or disabled by
+    the time the page comes back: focus is left where it is, with no
+    other target (review r8 #4 b)."""
+    box = read_holding_the_focused_tickbox(page, app)
+    box.evaluate(
+        {
+            "removed": "el => el.remove()",
+            "hidden": "el => { el.style.display = 'none'; }",
+            "disabled": "el => { el.disabled = true; }",
+        }[gone]
+    )
+    page.wait_for_timeout(50)
+    before = page.evaluate(FOCUSED)
+    lose_the_read(page)
+    assert page.evaluate(FOCUSED) == before
+
+
+def test_focus_on_the_body_when_a_read_is_sent_stays_there_when_lost(page, app):
+    """A read sent with focus on the body (a WebKit mouse click on a pager
+    button leaves it there; here the button is clicked from a script, in
+    every engine): no hold took focus, so when the read is lost to the
+    back/forward cache focus stays on the body. giveFocusBack would have
+    put it on the pager button the coordinator noted (review r9 M2)."""
+    plant_rules(30)
+    visit(page, app.url(MODULE))
+    reads = hold_reads(page, "ct-rules")
+    page.evaluate(
+        "document.activeElement.blur();"
+        " document.getElementById('ct-next-rules').click()"
+    )
+    until(page, lambda: len(reads) == 1)
+    out = page.evaluate("window.ParishKitRequests.state().out")
+    assert [each["took"] for each in out] == [[]], out
+    assert page.evaluate("document.activeElement === document.body")
+    lose_the_read(page)
+    assert page.evaluate("document.activeElement === document.body")
 
 
 def test_a_waiting_read_refused_when_sent_puts_its_controls_back(page, app):

@@ -158,6 +158,11 @@ Its components and their states are in the
       and the switch). A newer read of the same form goes instead of the
       one out, from the controls as they are. Otherwise reads go one at a
       time.
+    - A page back from the back/forward cache has nothing out, waiting
+      or locked: each request out when it was left ends as unanswered
+      (the core's in-place helper says so on its line), and no read
+      called off or waiting goes again; its controls go back to the view
+      the page shows.
     - A read called off is no refusal: nothing puts its controls back.
       Typing in the search box never makes a change unavailable, and Enter
       in it keeps the sort shown and starts on the first page, with script

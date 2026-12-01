@@ -51,6 +51,9 @@
  *    History table, Reset's Settings tab), the control focused last
  *    while the request was out, or the one with its stable key now (its id, or a row
  *    link's data-focus-key; UI-R-010). Components only declare targets.
+ *    A request lost to the back/forward cache (``onPageShow``) is the one
+ *    exception: this script moves no focus for it; sync.js's focus rule
+ *    (``returnFocus``, its ``regainFocus`` for every hold out) decides.
  *
  * Rules, and the invariants they keep:
  *
@@ -90,8 +93,12 @@
  *   back values an answer redrew). A call-off returns a handle
  *   (``callOff``), and releasing every handle is the only way the reads
  *   called off go again: a change's is released exactly once whichever
- *   way it ends (answered, failed, or refused by sync.js before it
- *   started), a modal dialog's when it closes.
+ *   way it ends (answered, failed, refused by sync.js before it started,
+ *   or ended by the page coming back from the back/forward cache), a
+ *   modal dialog's when it closes.
+ * - A page back from the back/forward cache has nothing out: every
+ *   request out ends as failed, saying so on its own line, and nothing
+ *   waits, is called off or locked (``onPageShow``).
  * - A read's footprint is its region plus those its form names in
  *   data-touches (``footprint``), the one source. The latest read of a
  *   form wins: one out or waiting is called off and the new one goes. A
@@ -592,17 +599,12 @@
     return key ? { el: null, key: key } : null;
   }
 
-  /** Whether focus can rest on ``el``: on the page, shown, not inert. */
-  function focusable(el) {
-    return !!el && el.isConnected && !el.closest("[inert]") && !el.disabled && el.getClientRects().length > 0;
-  }
-
   /**
-   * Focuses ``el`` if it can take focus, through sync.js's ``refocus``;
-   * returns whether it did.
+   * Focuses ``el`` if it can take focus (sync.js's ``focusable``), through
+   * sync.js's ``refocus``; whether it did.
    */
   function take(el) {
-    if (!focusable(el)) {
+    if (!sync.focusable(el)) {
       return false;
     }
     sync.refocus(el);
@@ -620,7 +622,7 @@
    */
   function giveFocusBack(request) {
     var active = document.activeElement;
-    if (active && active !== document.body && focusable(active)) {
+    if (active && active !== document.body && sync.focusable(active)) {
       if (active === request.actor) {
         sync.refocus(active);
       }
@@ -818,8 +820,11 @@
 
   /**
    * Ends a request, once (see the header, step 3): ``how`` is "answer"
-   * (the answer replaced the region), "fail" (a refusal, no answer) or
-   * "calledoff".
+   * (the answer replaced the region), "fail" (a refusal, no answer),
+   * "calledoff", or "lost" (the page came back from the back/forward
+   * cache: ended as failed, but no focus moves here, never
+   * ``giveFocusBack``: sync.js gives back what each hold took, by its
+   * focus rule, once every request is lost).
    */
   function end(request, how) {
     if (request.ended || !request.detach) {
@@ -831,16 +836,18 @@
     request.held.forEach(sync.release);
     if (request.write) {
       unlock();
-    } else if (how === "fail" && request.form.isConnected) {
+    } else if ((how === "fail" || how === "lost") && request.form.isConnected) {
       putBackShown(request.form);
     }
-    var hook = { answer: "onAnswer", fail: "onFail", calledoff: "onCalledOff" }[how];
+    var hook = { answer: "onAnswer", fail: "onFail", lost: "onFail", calledoff: "onCalledOff" }[how];
     request.hooks.forEach(function (hooks) {
       if (hooks[hook]) {
         hooks[hook](request);
       }
     });
-    giveFocusBack(request);
+    if (how !== "lost") {
+      giveFocusBack(request);
+    }
     releaseCallOff(request.callOff); // the change's call-off, if it made one
     next();
   }
@@ -970,6 +977,43 @@
     next();
   }
 
+  /**
+   * The page came back from the back/forward cache (persisted only):
+   * nothing sent before it left will be answered here. Every read waiting
+   * or called off is dropped, its form's controls put back to the view
+   * the page shows; every call-off is released and the lock lifted; each
+   * request out ends as failed (``end`` "lost": its controls put back;
+   * no focus moves here: sync.js then gives back what each hold took, by
+   * its focus rule, never off a live element). sync.js
+   * then ends its side and says on each request's own line that it
+   * didn't finish (its ``lose``). Run on sync.js's "parishkit:back",
+   * which sync.js sends before it loses any request (the order of a
+   * window's pageshow listeners differs between engines), so no read
+   * called off goes again meanwhile and each request ends here as lost,
+   * never through sync.js's "parishkit:ended" as failed. What a control's
+   * own prerequisite depends on is checked again by its component's
+   * pageshow (config-form.js, collection-table.js).
+   */
+  function onPageShow() {
+    queue.concat(called).forEach(function (entry) {
+      if (entry.form.isConnected) {
+        putBackShown(entry.form);
+      }
+    });
+    queue = [];
+    called = [];
+    going = null;
+    holds.forEach(function (handle) {
+      handle.released = true;
+    });
+    holds = [];
+    dialogHold = null;
+    live.slice().forEach(function (request) {
+      end(request, "lost");
+    });
+    unlock();
+  }
+
   /* ---- The page's address (UI-R-012) ------------------------------------------ */
 
   /** A hidden input. */
@@ -1039,6 +1083,7 @@
     window.addEventListener("submit", onSubmit, true);
     document.addEventListener("pointerdown", onPointer, true);
     document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("parishkit:back", onPageShow);
     // After sync.js's own listener (it was added first).
     document.addEventListener("submit", onSent);
     new MutationObserver(onMutations).observe(document.body, {
@@ -1062,8 +1107,15 @@
   /** What is out and waiting, for tests (invariants, not timing). */
   function state() {
     return {
+      // ``took``: the focus key each of its holds took focus from
+      // (sync.js's holdFields record, for ``regainFocus``).
       out: live.map(function (request) {
-        return { id: request.id, write: request.write, form: request.form.id || "" };
+        var took = request.held.filter(function (held) {
+          return held.took;
+        }).map(function (held) {
+          return held.took.key;
+        });
+        return { id: request.id, write: request.write, form: request.form.id || "", took: took };
       }),
       queued: queue.length,
       called: called.length,

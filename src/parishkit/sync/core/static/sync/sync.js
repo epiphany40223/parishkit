@@ -2002,7 +2002,11 @@
       submitInPlace(form, submitter);
     });
     // Back from the back/forward cache: a request out when the page was
-    // left is never answered here; each ends, saying so on its line.
+    // left is never answered here; each ends, saying so on its line. A
+    // page that coordinates its requests (module-requests.js) settles its
+    // own side first, on "parishkit:back", sent before any request is
+    // lost: the order of a window's own listeners differs between engines
+    // (Chromium runs them as added, capture or not; WebKit capture first).
     // Then the focus rule's lost-request step, its one owner on every
     // page: each hold out when the page came back (``holdsOut``) gives back
     // the focus it took (``regainFocus``), a task later, once every page
@@ -2011,6 +2015,7 @@
     window.addEventListener("pageshow", function (event) {
       if (event.persisted) {
         var holds = holdsOut.slice();
+        document.dispatchEvent(new CustomEvent("parishkit:back"));
         inflight.slice().forEach(function (lose) {
           lose();
         });
