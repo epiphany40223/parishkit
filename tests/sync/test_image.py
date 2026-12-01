@@ -261,12 +261,16 @@ def caddy_global_block(text):
     return lines[start : lines.index("}", start) + 1]
 
 
+GLOBAL_BLOCK = ["{", "\tadmin off", "\tservers {", "\t\tprotocols h1 h2", "\t}", "}"]
+
+
 def test_production_caddy_takes_no_global_option_from_the_environment():
-    """The global block is exactly admin off: no {$...} placeholder, so no
-    environment variable can add a global option (metrics, say) to the
-    production configuration."""
+    """The global block is exactly admin off and HTTP/3 off (#2225: TCP
+    only, no Alt-Svc): no {$...} placeholder, so no environment variable
+    can add a global option (metrics, say) to the production
+    configuration."""
     text = (DEPLOY / "Caddyfile").read_text()
-    assert caddy_global_block(text) == ["{", "\tadmin off", "}"]
+    assert caddy_global_block(text) == GLOBAL_BLOCK
 
 
 def test_the_smoke_tests_caddyfile_differs_only_by_local_certs(tmp_path):
@@ -288,7 +292,11 @@ def test_the_smoke_tests_caddyfile_differs_only_by_local_certs(tmp_path):
         if not line.startswith("  ") and not line.startswith("? ")
     ]
     assert added == ["+ \tlocal_certs"]
-    assert caddy_global_block(copy) == ["{", "\tadmin off", "\tlocal_certs", "}"]
+    assert caddy_global_block(copy) == [
+        *GLOBAL_BLOCK[:2],
+        "\tlocal_certs",
+        *GLOBAL_BLOCK[2:],
+    ]
     assert '-v "$WORK/Caddyfile:/etc/caddy/Caddyfile:ro"' in smoke
     assert "$HERE/Caddyfile:/etc/caddy" not in smoke
     assert "SYNC_CADDY_TEST_OPTIONS" not in smoke

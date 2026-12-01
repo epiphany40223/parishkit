@@ -15,8 +15,15 @@
 # at /srv/static (parishkit-sync collectstatic fills it; the hashed copies
 # can be cached for good). Django sets the other security
 # headers (CSP, COOP, nosniff, referrer policy) on its own responses.
+#
+# HTTP/1.1 and HTTP/2 only: HTTP/3 (QUIC, over UDP) is off, so Caddy
+# advertises no Alt-Svc. The quadlet publishes TCP only (#2225), and the
+# Administrator's acceptance of Caddy findings did not cover QUIC.
 {
 	admin off
+	servers {
+		protocols h1 h2
+	}
 }
 
 {$SYNC_HOST} {

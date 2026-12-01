@@ -122,7 +122,7 @@ cleanup() {
     quietly "removing the containers" "$CALL_LIMIT" "$RT" rm -f "${CONTAINERS[@]}" || true
     quietly "removing the network" "$CALL_LIMIT" "$RT" network rm "$NET" || true
     quietly "removing the volumes" "$CALL_LIMIT" "$RT" volume rm "$TAG-data" \
-        "$TAG-static" "$TAG-keys" "$TAG-caddy" || true
+        "$TAG-static" "$TAG-keys" "$TAG-caddy" "$TAG-caddy-config" || true
     rm -rf "$WORK"
     exit $status
 }
@@ -133,6 +133,10 @@ trap cleanup EXIT
 # filesystem. SQLite and gunicorn need a writable /tmp (SQLite's temporary
 # files, gunicorn's worker heartbeat), so it is a private tmpfs.
 HARDENED=(--cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp)
+# Caddy's, which its quadlet matches too: the same, but it may bind ports
+# 80 and 443. It writes only its /data and /config volumes.
+CADDY_HARDENED=(--cap-drop ALL --cap-add NET_BIND_SERVICE
+    --security-opt no-new-privileges --read-only --tmpfs /tmp)
 
 # 1. Alone: no network, nothing writable. The image must start and report
 # exactly the version being released.
@@ -173,7 +177,7 @@ allowed_hosts: [$HOST]
 trusted_proxies: [$SUBNET]
 EOF
 chmod 0644 "$WORK/sync.yaml"
-for volume in data static keys caddy; do
+for volume in data static keys caddy caddy-config; do
     limited "creating volume $volume" "$CALL_LIMIT" \
         "$RT" volume create "$TAG-$volume" >/dev/null
 done
@@ -205,11 +209,11 @@ awk "$SMOKE_CADDYFILE_AWK" "$HERE/Caddyfile" >"$WORK/Caddyfile" ||
     fail "the Caddyfile has no admin off line to add local_certs after"
 chmod 0644 "$WORK/Caddyfile"
 limited "starting Caddy" "$STEP_LIMIT" "$RT" run -d --name "$TAG-caddy" \
-    --network "$NET" -p 127.0.0.1::80 -p 127.0.0.1::443 \
+    --network "$NET" -p 127.0.0.1::80 -p 127.0.0.1::443 "${CADDY_HARDENED[@]}" \
     -e SYNC_HOST="$HOST" -e SYNC_UPSTREAM=sync:8000 \
     -v "$WORK/Caddyfile:/etc/caddy/Caddyfile:ro" \
     -v "$TAG-static:/srv/static:ro" \
-    -v "$TAG-caddy:/data" "$CADDY" >/dev/null
+    -v "$TAG-caddy:/data" -v "$TAG-caddy-config:/config" "$CADDY" >/dev/null
 
 # Only Caddy publishes ports; Sync's gunicorn is reachable only on the
 # private network.
@@ -259,6 +263,11 @@ https -o /dev/null -D "$WORK/headers" "https://$HOST:$HTTPS_PORT/health"
 grep -qi '^strict-transport-security: *max-age=' "$WORK/headers" ||
     fail "no Strict-Transport-Security header through HTTPS"
 log "ok: HSTS"
+# HTTP/3 is off: no Alt-Svc offers a UDP endpoint nothing publishes.
+if grep -qi '^alt-svc:' "$WORK/headers"; then
+    fail "Caddy advertises Alt-Svc (HTTP/3 should be off): $(grep -i '^alt-svc:' "$WORK/headers")"
+fi
+log "ok: no Alt-Svc (HTTP/3 off)"
 redirect=$(curl --silent --show-error --max-time "$CURL_LIMIT" -o /dev/null \
     -w '%{http_code} %{redirect_url}' \
     --resolve "$HOST:$HTTP_PORT:127.0.0.1" "http://$HOST:$HTTP_PORT/health") ||
