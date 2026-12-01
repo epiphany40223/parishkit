@@ -1809,6 +1809,14 @@ needs the old connection limits put back:
 [Connection limits (#2333)](#connection-limits-2333). Roles belong to the
 cluster, so a restore does not undo them.
 
+Rolling back from a release that pins Valkey 9.2 to one that pins Valkey
+9.1, on the same data directory, fails once 9.2 has rewritten its data
+(an AOF rewrite or an RDB save): 9.2.1 writes RDB format 81, in the AOF
+preamble and `dump.rdb`, and 9.1.4's strict RDB version check refuses it,
+so `valkey` does not start. Before starting the rolled-back services, put
+back a pre-upgrade copy of the deployment's `valkey` data directory, or
+empty it; Valkey holds no authoritative data (#2450).
+
 An application-only rollback is possible only when the new release changed
 neither the schema nor any runtime grant. Every release that carries a
 forward migration (the first was v1.2.0 with

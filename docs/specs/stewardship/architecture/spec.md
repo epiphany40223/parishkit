@@ -10,8 +10,8 @@ the [operations specification](../operations/spec.md).
 The application targets Python 3.12 or newer and uses the maintained patch
 release of Django 5.2 LTS. PostgreSQL 18 is the only supported production
 database. Celery 5.6 executes asynchronous work with Valkey as broker/cache;
-the initial implementation baseline is the official Valkey 9.1 image at its
-latest supported security patch release. Celery and its Python client retain
+the current baseline is the official Valkey 9.2 image at its latest
+supported security patch release. Celery and its Python client retain
 their Redis-named transport/URL scheme because that is the protocol adapter's
 name. PostgreSQL, not Valkey, remains authoritative for schedules, outbox
 messages, job state, every Admin and Family session, and application data.
