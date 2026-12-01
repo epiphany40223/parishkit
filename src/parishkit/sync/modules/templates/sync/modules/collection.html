@@ -61,7 +61,7 @@ references (#2216 task 4.1, whose broken(record) hook decides them).
   unavailable, then the last change's outcome (a polite live region,
   always rendered so its first words are announced) and its Undo, which
   a change's answer puts in ct-undo-<collection>.{% endcomment %}
-  <div class="ct-line"><span class="ct-reason" id="ct-reason-{{ table.key }}" data-ct-reason>{{ table.idle }}</span><span class="ct-outcome"><span class="status-line ct-status" id="ct-status-{{ table.key }}" role="status"></span><span class="ct-undo" id="ct-undo-{{ table.key }}" data-cf-region></span></span></div>
+  <div class="ct-line"><span class="ct-reason" id="ct-reason-{{ table.key }}" data-ct-reason data-reason-owner>{{ table.idle }}</span><span class="ct-outcome"><span class="status-line ct-status" id="ct-status-{{ table.key }}" role="status"></span><span class="ct-undo" id="ct-undo-{{ table.key }}" data-cf-region></span></span></div>
   {% endif %}
   <div class="ct-region" id="{{ table.region }}" data-cf-region>{% include "sync/modules/table.html" %}</div>
 </section>

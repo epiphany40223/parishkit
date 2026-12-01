@@ -428,9 +428,7 @@
     document.querySelectorAll("form[data-cf-switch]").forEach(function (form) {
       var locked = /(^|\s)maintenance(\s|$)/.test(form.getAttribute("data-unavailable") || "");
       form.querySelectorAll("input[type=radio]").forEach(function (radio) {
-        if (locked && (!sync.hasReason(radio, "maintenance") || !radio.hasAttribute("data-shown-reason"))) {
-          // New, or the update's words changed (setMaintenance forgets
-          // what each control showed): sync.js shows them again.
+        if (locked && !sync.hasReason(radio, "maintenance")) {
           sync.addReason(radio, "maintenance");
         } else if (!locked && sync.hasReason(radio, "maintenance")) {
           sync.removeReason(radio, "maintenance");
@@ -665,18 +663,12 @@
 
   /**
    * Clears an earlier outcome from a confirm dialog's line (Revert's,
-   * Reset's: its button's description), unless the button is unavailable
-   * (an update installing): then its reason is written back, never erased
-   * (UI-R-013). Removing an absent reason recomputes the button, and with
-   * the shown reason forgotten the top reason is said again.
+   * Reset's: its button's description). A reason the button has (an
+   * update installing) stays drawn there (UI-R-013): sync.js draws the
+   * line from both.
    */
   function clearDialogLine(go) {
-    if (go.hasAttribute("data-unavailable")) {
-      go.removeAttribute("data-shown-reason");
-      sync.removeReason(go, "refused");
-    } else {
-      sync.say(document.getElementById(go.getAttribute("aria-describedby")), "");
-    }
+    sync.say(document.getElementById(go.getAttribute("aria-describedby")), "");
   }
 
   /**
@@ -696,9 +688,9 @@
       return; // nothing noted, or a revert's (``reverted`` moves it)
     }
     var line = document.getElementById(id);
-    if (line && region.contains(line) && line.textContent.trim()) {
+    if (line && region.contains(line) && sync.outcome(line).text) {
       later(line, line);
-    } else if (!line && old && !old.isConnected && old.textContent.trim()) {
+    } else if (!line && old && !old.isConnected && sync.outcome(old).text) {
       // Its line went with the swap (Reset's dialog, gone once the
       // settings are repaired): the outcome goes on the form's line.
       var target = region.querySelector("#cf-status");
@@ -737,10 +729,9 @@
    * still lands (module-requests.js, ``teller``).
    */
   function later(line, target) {
-    var kind = line.classList.contains("status-error") ? "error" :
-      line.classList.contains("status-ok") ? "ok" :
-      line.classList.contains("status-warn") ? "warn" : "";
-    var text = line.textContent.trim();
+    var outcome = sync.outcome(line);
+    var kind = outcome.kind;
+    var text = outcome.text;
     sync.say(line, "");
     if (target !== line) {
       sync.say(target, "");
@@ -748,7 +739,7 @@
     target.setAttribute("data-outcome-pending", "");
     window.setTimeout(function () {
       target.removeAttribute("data-outcome-pending");
-      if (target.isConnected && !target.textContent.trim()) {
+      if (target.isConnected && !target.getAttribute("data-outcome")) {
         sync.say(target, text, kind);
       }
     }, 50);
@@ -763,7 +754,7 @@
   function reverted(region) {
     var line = region.querySelector("#cf-revert-status");
     var target = region.querySelector("#cf-history-status");
-    if (!line || !target || !line.textContent.trim()) {
+    if (!line || !target || !sync.outcome(line).text) {
       return;
     }
     later(line, target);

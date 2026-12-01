@@ -486,17 +486,12 @@
   }
 
   /**
-   * Clears an earlier outcome from the dialog's line, unless its button is
-   * unavailable (an update installing): then its reason is written back,
-   * never erased (UI-R-013), as config-form.js does for Revert's.
+   * Clears an earlier outcome from the dialog's line. A reason its button
+   * has (an update installing) stays drawn there (UI-R-013), as for
+   * config-form.js's Revert.
    */
   function clearLine(go) {
-    if (go.hasAttribute("data-unavailable")) {
-      go.removeAttribute("data-shown-reason");
-      sync.removeReason(go, "refused");
-    } else {
-      sync.say(document.getElementById(go.getAttribute("aria-describedby")), "");
-    }
+    sync.say(document.getElementById(go.getAttribute("aria-describedby")), "");
   }
 
   /* ---- Events ------------------------------------------------------------- */

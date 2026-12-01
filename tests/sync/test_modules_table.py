@@ -152,7 +152,9 @@ def test_the_table_lists_each_rule_with_its_columns_and_actions(signed_in, rules
     for action in ("on", "off", "delete"):
         assert re.search(rf'id="ct-{action}-rules" aria-disabled="true"', html)
     reason = "Select rules to turn them on or off, or to delete them."
-    assert f'id="ct-reason-rules" data-ct-reason>{reason}</span>' in html
+    assert (
+        f'id="ct-reason-rules" data-ct-reason data-reason-owner>{reason}</span>' in html
+    )
     assert "Showing 1–3 of 3." in html
     assert inline_parts(response.content.decode()) == []
 

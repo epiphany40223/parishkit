@@ -371,8 +371,10 @@
   // data-reason-<reason>. Each is added and removed on its own;
   // recompute() derives what the page shows.
   // "wait": another change on the page is out (a module page's request
-  // queue, module-requests.js).
+  // queue, module-requests.js), with WAIT's words unless the control has
+  // its own data-reason-wait.
   var REASONS = ["busy", "maintenance", "held", "wait", "reload", "prerequisite"];
+  var WAIT = "Wait for the current change to finish.";
 
   // The maintenance watch: while the page shows an update installing, the
   // state is re-read passively every 10 s, backing off to 30 s, until it
@@ -397,18 +399,43 @@
     return svg;
   }
 
-  /**
-   * Writes a status line: words, with the family spinner while working or
-   * the outcome's icon otherwise (UI-R-022, UI-R-023). The line's colour
-   * class follows the kind. A missing line is ignored, so a control
-   * without one still works.
+  /* ---- Status lines (UI-R-010, UI-R-013, UI-R-022) ---------------------- */
+
+  /*
+   * A status line shows two things, each with one owner: the reason its
+   * controls are unavailable (their reason sets, below) and the last
+   * outcome said on it (``say``: an action's result, a working state).
+   * The outcome is stored on the line itself (data-outcome, and its kind
+   * in data-outcome-kind) and ``render`` alone draws the line from both,
+   * whenever either changes: the outcome, then the highest reason's words
+   * after it. So a reason that comes and goes never erases an outcome, and
+   * no script copies drawn words around. A line a page script draws
+   * itself is marked data-reason-owner: there only outcomes are drawn
+   * (the script says its own reasons), and its controls' reasons only
+   * make them unavailable. Scripts outside this file write a line only
+   * through ``say`` (window.ParishKitSync.say), never its textContent.
    */
-  function say(line, text, kind) {
-    if (!line) {
-      return;
-    }
+
+  /**
+   * Draws a line's words: the family spinner while working, the outcome's
+   * icon otherwise (UI-R-022, UI-R-023), the colour class following the
+   * kind. "signin" is the session-ended outcome inside an open dialog,
+   * with the sign-in link right there (saySignInHere). The only code that
+   * changes a status line's content.
+   */
+  function draw(line, text, kind) {
     line.textContent = "";
     line.classList.remove("status-ok", "status-warn", "status-error");
+    if (kind === "signin") {
+      line.classList.add("status-error");
+      line.appendChild(icon("error"));
+      var words = document.createElement("span");
+      words.appendChild(document.createTextNode(DIALOG_SESSION_ENDED + " "));
+      words.appendChild(signInLink());
+      words.appendChild(document.createTextNode(DIALOG_THEN_SAVE));
+      line.appendChild(words);
+      return;
+    }
     if (kind === "working") {
       var spinner = document.createElement("span");
       spinner.className = "spinner";
@@ -429,15 +456,160 @@
     line.appendChild(document.createTextNode(text));
   }
 
+  /** The kind a drawn line shows, from its classes (an outcome the server drew). */
+  function drawnKind(line) {
+    return line.classList.contains("status-error") ? "error" :
+      line.classList.contains("status-warn") ? "warn" :
+        line.classList.contains("status-ok") ? "ok" : "";
+  }
+
+  /**
+   * A line's last outcome, {text, kind}. A line no script has said
+   * anything on yet keeps what the server drew there as its outcome
+   * (``initUnavailability`` first marks the lines whose drawn words are a
+   * reason's, which then have none).
+   */
+  function outcomeOf(line) {
+    if (!line.hasAttribute("data-outcome")) {
+      line.setAttribute("data-outcome", line.textContent.trim());
+      line.setAttribute("data-outcome-kind", drawnKind(line));
+    }
+    return { text: line.getAttribute("data-outcome"), kind: line.getAttribute("data-outcome-kind") || "" };
+  }
+
+  /**
+   * Says an outcome on a status line (its words and kind: "working",
+   * "ok", "warn", "error", "lock" or none), replacing the last; "" clears
+   * it. The line is drawn again with its controls' reason after it
+   * (``render``). A missing line is ignored, so a control without one
+   * still works.
+   */
+  function say(line, text, kind) {
+    if (!line) {
+      return;
+    }
+    line.setAttribute("data-outcome", text || "");
+    line.setAttribute("data-outcome-kind", (text || kind === "signin") && kind ? kind : "");
+    render(line);
+  }
+
+  /** Moves the outcome said on ``from`` to ``to`` (words and kind); ``from`` keeps none. */
+  function moveOutcome(from, to) {
+    if (!from || !to) {
+      return;
+    }
+    var outcome = outcomeOf(from);
+    say(from, "");
+    say(to, outcome.text, outcome.kind);
+  }
+
+  /** The words for a reason's kind: an update's lock, or a request working. */
+  function reasonKind(reason) {
+    return reason === "busy" ? "working" : reason === "maintenance" ? "lock" : "";
+  }
+
+  /**
+   * The highest reason among the controls whose reason line ``line`` is
+   * (REASONS order), as {reason, words}, the words of the first such
+   * control that has them; or null.
+   */
+  function reasonOn(line) {
+    var best = null;
+    document.querySelectorAll("[data-unavailable]").forEach(function (el) {
+      if (el.tagName === "FORM" || reasonLineOf(el) !== line) {
+        return;
+      }
+      var top = topReason(reasonsOf(el));
+      var words = reasonText(el, top);
+      if (!best || REASONS.indexOf(top) < REASONS.indexOf(best.reason) || (top === best.reason && !best.words && words)) {
+        best = { reason: top, words: words };
+      }
+    });
+    return best;
+  }
+
+  /**
+   * The text and kind ``line`` shows: its outcome, then its controls'
+   * highest reason's words; a request working ("busy") shows only its
+   * working words, and the session-ended outcome only itself. On a line a
+   * page script owns (data-reason-owner), only the outcome.
+   */
+  function lineText(line) {
+    var outcome = outcomeOf(line);
+    var text = outcome.text;
+    var kind = outcome.kind;
+    var reason = line.hasAttribute("data-reason-owner") || kind === "signin" ? null : reasonOn(line);
+    if (reason && reason.words) {
+      if (reason.reason === "busy" || !text) {
+        text = reason.words;
+        kind = reasonKind(reason.reason);
+      } else {
+        text = text + " " + reason.words;
+      }
+    }
+    return { text: text, kind: kind };
+  }
+
+  /**
+   * Draws ``line`` from its outcome and its controls' reasons
+   * (``lineText``). Nothing is redrawn when that is what it already shows,
+   * so a live region doesn't announce the same words again.
+   */
+  function render(line) {
+    if (!line) {
+      return;
+    }
+    var shown = lineText(line);
+    var key = shown.kind + "\u0000" + shown.text;
+    if (line.pkDrawn === key && line.textContent === line.pkDrawnText) {
+      return;
+    }
+    draw(line, shown.text, shown.kind);
+    line.pkDrawn = key;
+    line.pkDrawnText = line.textContent;
+  }
+
+  // A polite live region, visually hidden, that repeats an outcome a
+  // moment after it was drawn on a line an answer just put on the page:
+  // a screen reader may not announce a live region's first words (the
+  // line is new), so the announcement waits, never the words on the line.
+  var announcer = null;
+
+  /** Announces ``line``'s words a moment from now (see ``announcer``). */
+  function announce(line) {
+    if (!line) {
+      return;
+    }
+    if (!announcer) {
+      announcer = document.createElement("div");
+      announcer.className = "visually-hidden";
+      announcer.setAttribute("role", "status");
+      announcer.id = "pk-announcer";
+      document.body.appendChild(announcer);
+    }
+    window.setTimeout(function () {
+      announcer.textContent = line.isConnected ? line.textContent : "";
+    }, 50);
+  }
+
   /** The status line a control names (data-inplace-status, else aria-describedby). */
   function statusLineOf(control) {
     var id = control.getAttribute("data-inplace-status") || (control.getAttribute("aria-describedby") || "").split(" ")[0];
     return id ? document.getElementById(id) : null;
   }
 
-  /** The control's status line, created after it (and described by it) if it has none. */
+  /**
+   * The line a control's reasons are said on: the one it declares
+   * (data-reason-line), else its status line (``statusLineOf``).
+   */
+  function reasonLineOf(control) {
+    var id = control.getAttribute("data-reason-line");
+    return id ? document.getElementById(id) : statusLineOf(control);
+  }
+
+  /** The control's reason line, created after it (and described by it) if it has none. */
   function ensureLine(control) {
-    var line = statusLineOf(control);
+    var line = reasonLineOf(control);
     if (!line) {
       line = document.createElement("p");
       line.className = "status-line";
@@ -480,13 +652,39 @@
     return reasonsOf(el).indexOf(reason) >= 0;
   }
 
-  /** Stores the list back; no reasons means no attribute. */
-  function setReasons(el, reasons) {
+  /** The highest-priority reason of a list (REASONS order), or null. */
+  function topReason(reasons) {
+    return REASONS.filter(function (reason) {
+      return reasons.indexOf(reason) >= 0;
+    })[0] || reasons[0] || null;
+  }
+
+  /**
+   * Stores the list back; no reasons means no attribute. A change of the
+   * reason the control shows is the person's next step on it (it is
+   * working, its prerequisite changed, an update started or ended), so
+   * the outcome on its reason line goes, as it always has. A reason that
+   * changes nothing shown (one of lower priority than the one shown,
+   * added or taken away) leaves the outcome, as does the wait of another
+   * change on the page (module-requests.js), which comes and goes around
+   * an outcome without replacing it. Returns whether anything changed.
+   */
+  function setReasons(el, reasons, reason) {
+    var before = el.getAttribute("data-unavailable") || "";
+    var shown = topReason(reasonsOf(el));
     if (reasons.length) {
       el.setAttribute("data-unavailable", reasons.join(" "));
     } else {
       el.removeAttribute("data-unavailable");
     }
+    var changed = before !== (el.getAttribute("data-unavailable") || "");
+    var moved = changed && reason !== "wait" && shown !== topReason(reasons);
+    var line = moved && el.tagName !== "FORM" ? reasonLineOf(el) : null;
+    if (line && !line.hasAttribute("data-reason-owner")) {
+      line.setAttribute("data-outcome", "");
+      line.setAttribute("data-outcome-kind", "");
+    }
+    return changed;
   }
 
   /** Adds one reason (others untouched) and shows the result. */
@@ -494,7 +692,7 @@
     var reasons = reasonsOf(el);
     if (reasons.indexOf(reason) < 0) {
       reasons.push(reason);
-      setReasons(el, reasons);
+      setReasons(el, reasons, reason);
     }
     recompute(el);
   }
@@ -503,7 +701,7 @@
   function removeReason(el, reason) {
     setReasons(el, reasonsOf(el).filter(function (other) {
       return other !== reason;
-    }));
+    }), reason);
     recompute(el);
   }
 
@@ -515,59 +713,60 @@
     if (reason === "busy") {
       return el.getAttribute("data-reason-busy") || "Saving…";
     }
+    if (reason === "wait") {
+      return el.getAttribute("data-reason-wait") || WAIT;
+    }
     return el.getAttribute("data-reason-" + reason) || "";
   }
 
   /**
    * Remembers a server-rendered prerequisite's words, once, so they come
-   * back after a higher-priority reason lifts. The server's line is left
-   * as it is until something else needs the line.
+   * back after a higher-priority reason lifts: the words the server drew
+   * on its reason line, which are then that reason's, not an outcome.
    */
   function rememberPrerequisite(el) {
     if (hasReason(el, "prerequisite") && !el.hasAttribute("data-reason-prerequisite")) {
-      var line = statusLineOf(el);
+      var line = reasonLineOf(el);
       el.setAttribute("data-reason-prerequisite", line ? line.textContent.trim() : "");
-      el.setAttribute("data-shown-reason", "prerequisite");
     }
   }
 
   /**
    * Derives what the page shows from an element's reasons: aria-disabled
-   * while any reason holds, and the highest-priority reason's words on its
-   * status line (in REASONS order). With no reason left, the control is
-   * available and a reason line it showed is cleared. A form only carries
-   * its tokens.
+   * while any reason holds, with the highest-priority one (REASONS order)
+   * in data-shown-reason, and its reason line drawn again (``render``),
+   * where that reason's words follow the line's outcome. With no reason
+   * left, the control is available. A form only carries its tokens.
    */
   function recompute(el) {
     if (el.tagName === "FORM") {
       return;
     }
-    var reasons = reasonsOf(el);
-    var shown = el.getAttribute("data-shown-reason");
-    if (!reasons.length) {
+    var top = topReason(reasonsOf(el));
+    if (!top) {
       el.removeAttribute("aria-disabled");
-      if (shown) {
-        el.removeAttribute("data-shown-reason");
-        say(statusLineOf(el), "");
-      }
+      el.removeAttribute("data-shown-reason");
+      render(reasonLineOf(el));
       return;
     }
     el.setAttribute("aria-disabled", "true");
-    var top = REASONS.filter(function (reason) {
-      return reasons.indexOf(reason) >= 0;
-    })[0] || reasons[0];
-    if (top === shown) {
-      return;
-    }
     el.setAttribute("data-shown-reason", top);
-    var kind = top === "busy" ? "working" : top === "maintenance" ? "lock" : "";
-    say(ensureLine(el), reasonText(el, top), kind);
+    render(ensureLine(el));
   }
 
-  /** Prepares every element inside ``root`` that the server rendered unavailable. */
+  /**
+   * Prepares every element inside ``root`` that the server rendered
+   * unavailable: the words drawn on its reason line are its reason's (the
+   * line has no outcome yet), then the line is drawn from its reasons.
+   */
   function initUnavailability(root) {
     root.querySelectorAll("[data-unavailable]").forEach(function (el) {
       rememberPrerequisite(el);
+      var line = el.tagName === "FORM" ? null : reasonLineOf(el);
+      if (line && !line.hasAttribute("data-outcome")) {
+        line.setAttribute("data-outcome", "");
+        line.setAttribute("data-outcome-kind", "");
+      }
       recompute(el);
     });
   }
@@ -767,11 +966,8 @@
       dialog.querySelectorAll("[data-dialog-transient]").forEach(function (el) {
         el.remove();
       });
-      var reasonLines = Array.prototype.map.call(dialog.querySelectorAll("[data-shown-reason]"), statusLineOf);
       dialog.querySelectorAll(".status-line").forEach(function (line) {
-        if (reasonLines.indexOf(line) < 0) {
-          say(line, "");
-        }
+        say(line, ""); // its controls' reasons stay drawn
       });
       var opener = document.getElementById(dialog.getAttribute("data-opened-by"));
       if (opener) {
@@ -848,12 +1044,7 @@
    * tall enough for these words and the link (UI-R-011).
    */
   function saySignInHere(line) {
-    say(line, "", "error");
-    var words = document.createElement("span");
-    words.appendChild(document.createTextNode(DIALOG_SESSION_ENDED + " "));
-    words.appendChild(signInLink());
-    words.appendChild(document.createTextNode(DIALOG_THEN_SAVE));
-    line.appendChild(words);
+    say(line, "", "signin");
   }
 
   /**
@@ -1246,8 +1437,7 @@
     function working_(text) {
       if (submitter) {
         submitter.setAttribute("data-reason-busy", text);
-        submitter.removeAttribute("data-shown-reason"); // so the new words show
-        recompute(submitter);
+        render(reasonLineOf(submitter));
       } else {
         tell(line, text, "working");
       }
@@ -1304,16 +1494,7 @@
         saySignInHere(own);
         return;
       }
-      var reasons = target === form ? [] : reasonsOf(target);
-      if (reasons.length) {
-        var top = REASONS.filter(function (reason) {
-          return reasons.indexOf(reason) >= 0;
-        })[0];
-        target.setAttribute("data-shown-reason", top);
-        say(ensureLine(target), text + " " + reasonText(target, top), kind);
-        return;
-      }
-      tell(statusLineOf(target) || line, text, kind);
+      tell(own, text, kind);
     }
 
     sendFresh(request)
@@ -1614,11 +1795,14 @@
     }
     document.body.setAttribute("data-maintenance", state.refusal);
     setBanner(state);
-    // The words may have changed (a new reason): show them again.
-    document.querySelectorAll('[data-shown-reason="maintenance"]').forEach(function (el) {
-      el.removeAttribute("data-shown-reason");
-    });
     lockWithin(document);
+    // The words may have changed (a new reason): every line that shows
+    // them is drawn again.
+    document.querySelectorAll('[data-unavailable~="maintenance"]').forEach(function (el) {
+      if (el.tagName !== "FORM") {
+        render(reasonLineOf(el));
+      }
+    });
     scheduleWatch();
   }
 
@@ -1919,6 +2103,7 @@
   // (enhance).
   window.ParishKitSync = {
     addReason: addReason, removeReason: removeReason, hasReason: hasReason, say: say,
+    outcome: outcomeOf, moveOutcome: moveOutcome, lineText: lineText, announce: announce,
     hold: holdFields, release: release, refocus: refocus, read: read,
     enhance: enhance
   };

@@ -460,14 +460,10 @@
     var target = document.getElementById("admins-result");
     // An empty line has no outcome to move, and must not clear the one
     // already there.
-    if (!line || !target || !line.textContent.trim()) {
+    if (!line || !target || !sync.outcome(line).text) {
       return;
     }
-    var kind = line.classList.contains("status-error") ? "error" :
-      line.classList.contains("status-warn") ? "warn" :
-        line.classList.contains("status-ok") ? "ok" : "";
-    sync.say(target, line.textContent.trim(), kind);
-    sync.say(line, "");
+    sync.moveOutcome(line, target);
   }
 
   document.addEventListener("DOMContentLoaded", init);

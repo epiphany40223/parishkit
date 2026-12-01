@@ -100,7 +100,8 @@ def test_outcomes_are_written_after_the_new_status_line_exists(page, app):
     page.locator("#f-retries").fill("4")
     page.locator("#cf-save").click()
     expect(page.locator("#cf-status")).to_contain_text("Saved as revision 2")
-    assert page.evaluate("window.firstWords") == [""]
+    # The new line first shows only Save's own reason, never the outcome.
+    assert page.evaluate("window.firstWords") == ["No changes to save."]
 
 
 def test_a_refused_switch_goes_back_and_says_why(page, app, monkeypatch):
@@ -1173,6 +1174,7 @@ def test_damaged_config_is_reset_from_its_notice(page, app):
     held[0].continue_()
     expect(page.locator("#cf-status")).to_have_text(
         "Reset to the defaults. Saved as revision 3; the next run uses it."
+        " No changes to save."
     )
     expect(page.locator(".cf-damaged")).to_have_count(0)
     expect(page.locator("#tab-settings")).to_be_focused()

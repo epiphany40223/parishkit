@@ -161,6 +161,21 @@ no dependencies and no build step
     line is filled.
 - **Saving.** A saving request is never repeated or cancelled. After five
   seconds its status line reads "Still saving…".
+- **Status lines.** A status line shows the last outcome said on it,
+  then the highest reason its controls are unavailable for
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), drawn by
+  the helper alone from both whenever either changes.
+  - A control's next step (its own request working, its prerequisite
+    changing, an update starting or ending, the reload lock) replaces the
+    outcome; a module page's wait for another change comes and goes
+    around it, so the outcome is still there when the change ends.
+  - A line a page script draws itself (`data-reason-owner`, such as a
+    collection table's bar) shows only what that script says; its
+    controls' reasons still make them unavailable.
+  - Page scripts say outcomes through the helper, never by writing a
+    line's text. An outcome on a line an answer just put on the page is
+    announced a moment later through a visually hidden polite region; the
+    words appear on the line at once.
 - **Self-updating regions.** A region marked `data-poll` re-reads itself:
   about every 2 s while work runs, backing off to 10 s, and slower when
   idle. Each read is a GET with `X-ParishKit-Read: passive`. Polling

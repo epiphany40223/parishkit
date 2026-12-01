@@ -217,7 +217,10 @@ def test_add_and_duplicate_wait_for_the_upgrade(signed_in):
     assert storage.can_change(NAME, revision).message == storage.NOT_UPGRADED
     body = signed_in.get(MODULE).content.decode().replace("&#x27;", "'")
     assert re.search(r'<button[^>]*id="ct-add-rules"[^>]*aria-disabled="true"', body)
-    assert f'id="ct-reason-rules" data-ct-reason>{storage.NOT_UPGRADED}</span>' in body
+    assert (
+        'id="ct-reason-rules" data-ct-reason data-reason-owner>'
+        f"{storage.NOT_UPGRADED}</span>" in body
+    )
     assert 'href="/modules/fake-module/rules/new/"' not in body
     page = signed_in.get(rule_url(rule)).content.decode().replace("&#x27;", "'")
     assert re.search(r'<button[^>]*id="cf-duplicate"[^>]*aria-disabled="true"', page)
