@@ -38,8 +38,8 @@ POSTGRES_IMAGE = (
     "c699303802144847d238196173655dbbecf7a96aeca1565f2b02eb671a1f0b6b"
 )
 VALKEY_IMAGE = (
-    "valkey/valkey:9.1.4@sha256:"
-    "3ab0eca823ebbf0fe352476ebac330ac9e5f14b592b9a954eab296d341e81b0e"
+    "valkey/valkey:9.2.1@sha256:"
+    "169567d6288e5f08aa141847c0c3e0864a32e727682ca6f052a20567c7103ef8"
 )
 CADDY_IMAGE = (
     "caddy:2.11.9-alpine@sha256:"
@@ -987,6 +987,10 @@ def _caddy(configuration):
     """
     layout = RuntimeLayout(configuration)
     result = _application(CADDY_IMAGE, configuration.runtime_budget)
+    # The healthcheck stays busybox `nc`, which loads no OpenSSL or zlib: the
+    # Security scan's .grype.yaml ignores the image's OpenSSL and zlib
+    # findings because nothing in this container loads them (#2450, #2497).
+    # A wget or curl healthcheck would need those entries re-checked.
     if configuration.profile is DeploymentProfile.LOCAL:
         # The local Caddyfile has no HTTP listener (runtime_ingress), and the
         # one HTTPS port is published on the VM's loopback only; nothing in

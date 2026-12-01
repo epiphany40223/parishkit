@@ -60,7 +60,7 @@ checkout installation below for reproducible local/CI validation.
 | Django | 5.2 LTS / 5.2.17 | [Maintained releases](https://www.djangoproject.com/download/) |
 | PostgreSQL | 18 / 18.7 | [PostgreSQL downloads](https://www.postgresql.org/download/) |
 | Celery | 5.6 / 5.6.3 | [Celery changes](https://docs.celeryq.dev/en/stable/changelog.html) |
-| Valkey | 9.1 / 9.1.4 | [Valkey releases](https://valkey.io/download/releases/) |
+| Valkey | 9.2 / 9.2.1 | [Valkey releases](https://valkey.io/download/releases/) |
 | Caddy | 2.11 / 2.11.9 | [Caddy releases](https://github.com/caddyserver/caddy/releases) |
 | Gunicorn | 26 / lockfile patch | [Gunicorn releases](https://gunicorn.org/news/) |
 | Psycopg | 3.3 / 3.3.5 | [Psycopg downloads](https://www.psycopg.org/download/) |
@@ -94,22 +94,30 @@ uv pip compile requirements/stewardship-build.in --universal --python-version 3.
 
 The Security scan workflow (`.github/workflows/security-scan.yml`, #2427)
 checks these pins for published vulnerabilities every Monday, on demand, and
-on pull requests that change a lock, the Dockerfile or the production image
-pins. It
-runs `pip-audit` on every `requirements/*.txt` lock and `npm audit` on the
-browser tests' lock, and fails on any advisory. It runs grype on the
-application image and on the PostgreSQL, Valkey and Caddy images exactly as
-production pins them in `src/parishkit/stewardship/runtime_topology.py`, and
-fails on a High or Critical finding that already has a fixed package;
-unfixed findings are listed in the run summary only. It is not part of CI,
-so a new advisory never blocks unrelated pull requests or release evidence.
+on pull requests that change a lock, the Dockerfile, the production image
+pins, the Caddyfile renderer or `.grype.yaml`. It runs `pip-audit` on
+every `requirements/*.txt` lock and `npm audit` on the browser tests' lock,
+and fails on any advisory. It runs grype on the application image and on
+the PostgreSQL, Valkey and Caddy images exactly as production pins them
+in `src/parishkit/stewardship/runtime_topology.py`, and fails on a High
+or Critical finding that already has a fixed package; unfixed findings
+are listed in the run summary only. It is not part of CI, so a new
+advisory never blocks unrelated pull requests or release evidence.
 A pull request that triggers it runs every check, so a red job there may be
 a finding that predates the pull request. To clear a failure, move the
 named lock entry to a fixed version (`uv pip compile … -P <package>`), or
-move the pinned base or service image to a newer digest of the same line,
-then rerun the workflow from the pull request. Dependabot alerts stay empty
-because the repository's dependency graph lists no manifests, so this
-workflow is the alert.
+move the pinned base or service image to a newer digest of the same line
+(or to the next line when the current one has no fixed build), then rerun
+the workflow from the pull request. When no fixed image exists yet and a
+finding cannot be reached in the way Stewardship runs that image, it may
+instead get an ignore entry in `.grype.yaml`, which both grype calls read:
+one advisory, one package name and installed version, with its reason in
+grype's `reason` field and, in its group's comment, the date added, a
+review-by date and the issue that owns it (#2497 for the Caddy entries;
+the analysis is in #2450). Never add a blanket rule. The run summary
+still lists suppressed findings. Dependabot alerts stay empty because the
+repository's dependency graph lists no manifests, so this workflow is the
+alert.
 
 ## Checkout installation
 
