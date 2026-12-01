@@ -167,9 +167,8 @@
         "Your changes to " + stepTitle + " are not saved. Steps you already saved are kept." :
         "Your changes to " + stepTitle + " are not saved.";
       dialog.querySelector("[data-discard-go]").textContent = DIALOG[kind][1];
-      dialog.pkReturnFocus = link;
       dialog.pkHref = link.getAttribute("href");
-      dialog.showModal();
+      sync.openDialog(dialog, link);
     });
     if (dialog) {
       dialog.querySelector("[data-discard-stay]").addEventListener("click", function () {
@@ -180,12 +179,8 @@
         maskSecrets();
         window.location.assign(dialog.pkHref);
       });
-      // Stay, Escape or the browser closing it: focus goes back to the link.
-      dialog.addEventListener("close", function () {
-        if (!leaving && dialog.pkReturnFocus) {
-          dialog.pkReturnFocus.focus();
-        }
-      });
+      // Stay, Escape or the browser closing it: sync.js gives focus back
+      // to the link (openDialog; its focus rule, returnFocus).
     }
 
     // Reloading or closing the tab with changes: the browser's own prompt.

@@ -333,14 +333,13 @@
       event.preventDefault();
       var dialog = document.getElementById(form.getAttribute("data-confirm"));
       dialog.pkOpener = event.submitter ? event.submitter.id : "";
-      dialog.addEventListener("close", function () {
-        // Cancel or Escape: back to the row's button (UI-R-032's dialogs).
-        var opener = document.getElementById(dialog.pkOpener);
-        if (opener && !dialog.pkDone) {
-          opener.focus();
-        }
-      }, { once: true });
-      dialog.showModal();
+      // Cancel or Escape: sync.js gives focus back to the row's button
+      // (UI-R-032's dialogs) by its focus rule (returnFocus), however often
+      // the dialog was closed and opened again meanwhile (a second Escape
+      // while its request is out). Closing also resets the dialog's form,
+      // so the address typed in Add is copied in again as it opens.
+      keepDraft();
+      sync.openDialog(dialog, event.submitter || null);
       return;
     }
     if (!sent(form)) {
@@ -435,7 +434,6 @@
       });
       if (swapped) {
         observer.disconnect();
-        dialog.pkDone = true;
         if (dialog.open) {
           dialog.close();
         }

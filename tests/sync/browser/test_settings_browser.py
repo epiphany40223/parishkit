@@ -48,6 +48,20 @@ def flag(settings, tmp_path):
     settings.SYNC_MAINTENANCE_FILE.write_text("Updating to 1.4.0\n")
 
 
+def barrier_shown(page):
+    """Wait until the page has read the barrier a refusal told it of.
+
+    A 503 refusal shows its words at once, then sync.js reads the state
+    and draws the barrier (banner, locks, the lines' reasons) in one go.
+    A click that straddles that drawing can miss in WebKit: it hit-tests
+    the release against the layout the drawing just invalidated, so the
+    press is on Cancel, the release on its row, and the click goes to the
+    form they share (seen in CI, review r14). A test clicks only once the
+    page is still.
+    """
+    expect(page.locator(".maintenance-notice")).to_be_visible()
+
+
 def hold_posts(page, part):
     """Hold every POST whose address contains ``part`` until the test
     continues it; other requests go through. Returns the held routes.
@@ -238,6 +252,96 @@ def test_remove_asks_first_and_cancel_returns_to_the_row(settings_page, app):
     page.wait_for_timeout(300)
     assert posts == []
     assert AllowlistEntry.objects.filter(address=OTHER).exists()
+
+
+# Resolves after the tasks already queued (a dialog's close event) ran.
+AFTER_A_TASK = "() => new Promise((done) => setTimeout(() => setTimeout(done)))"
+ACTIVE = "document.activeElement === document.body ? 'body' : document.activeElement.id"
+
+
+@pytest.mark.parametrize("redrawn", [False, True], ids=["kept", "redrawn"])
+@pytest.mark.parametrize("how", ["cancel", "escape"])
+def test_cancel_and_escape_put_focus_on_the_rows_button(
+    settings_page, app, how, redrawn
+):
+    """Cancel or Escape closes Remove's dialog with focus ON the row's
+    button, in every engine, whether or not the browser put it back
+    there itself (sync.js's focus rule; review r8), also when the button
+    was drawn again while the dialog was open (the browser's own return
+    then has nowhere to go: the rule finds the new one by its key)."""
+    page = settings_page
+    entry = other()
+    visit(page, app.url("/settings/"))
+    page.locator(f"#remove-{entry.pk}").focus()
+    page.keyboard.press("Enter")
+    dialog = page.locator(f"#remove-dialog-{entry.pk}")
+    expect(dialog).to_be_visible()
+    if redrawn:
+        page.locator(f"#remove-{entry.pk}").evaluate(
+            "el => el.replaceWith(el.cloneNode(true))"
+        )
+    if how == "cancel":
+        dialog.get_by_role("button", name="Cancel").click()
+    else:
+        page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    page.evaluate(AFTER_A_TASK)
+    assert page.evaluate(ACTIVE) == f"remove-{entry.pk}"
+
+
+@pytest.mark.parametrize("when", ["open", "answered"])
+def test_focus_a_script_puts_elsewhere_survives_the_close(settings_page, app, when):
+    """A script that closes a dialog still on the page and puts focus on
+    another live element itself (as settings.js's follow() does after an
+    answer; here the Add field, which had no part in opening it) keeps it
+    there: the close event, a task later, reaches sync.js's close handler,
+    which gives focus back only while it is still adrift (its focus rule;
+    review r8, worker 1). "answered": Remove's request got its answer
+    first, one that swaps nothing (the server failed: said on the
+    dialog's line), so the dialog is still open and on the page when it
+    closes; the old close handler, which focused the row's button on
+    every close, fails it (review r9 L1)."""
+    page = settings_page
+    entry = other()
+    visit(page, app.url("/settings/"))
+    page.locator(f"#remove-{entry.pk}").click()
+    expect(page.locator(f"#remove-dialog-{entry.pk}")).to_be_visible()
+    if when == "answered":
+        held = hold_posts(page, "/settings/")
+        page.locator(f"#remove-confirm-{entry.pk}").click()
+        assert len(held) == 1
+        held[0].fulfill(status=500, content_type="text/html", body="")
+        expect(page.locator(f"#remove-status-{entry.pk}")).to_contain_text(
+            "Sync couldn't finish this."
+        )
+        expect(page.locator(f"#remove-dialog-{entry.pk}")).to_be_visible()
+    page.evaluate(
+        f"""() => {{ document.getElementById("remove-dialog-{entry.pk}").close();
+        document.getElementById("s-admin-address").focus(); }}"""
+    )
+    page.evaluate(AFTER_A_TASK)
+    assert page.evaluate(ACTIVE) == "s-admin-address"
+
+
+def test_a_refused_row_action_keeps_focus_on_its_summary(settings_page, app):
+    """Remove refused as out of date answers with the section redrawn and
+    its error summary focused (settings.js's follow()). The dialog sits
+    in the section the answer replaces, so it goes with it and sync.js's
+    close handler never sees a close: this covers only that focus stays
+    on the summary, also a task later, never the row's button (review
+    r8, worker 1; review r9 L1)."""
+    page = settings_page
+    entry = other()
+    visit(page, app.url("/settings/"))
+    page.locator(f"#remove-{entry.pk}").click()
+    AllowlistEntry.objects.create(address="third@example.org")  # out of date
+    page.locator(f"#remove-confirm-{entry.pk}").click()
+    summary = page.locator("#admins-region .error-summary")
+    expect(summary).to_be_focused()
+    page.evaluate(AFTER_A_TASK)
+    assert page.evaluate("document.activeElement.classList.contains('error-summary')")
+    page.wait_for_timeout(100)
+    expect(summary).to_be_focused()
 
 
 def test_remove_confirmed_saves_in_place(settings_page, app):
@@ -524,6 +628,42 @@ def test_a_dialog_refused_by_an_update_stays_open(
     expect(cancel).not_to_have_attribute("aria-disabled", "true")
     cancel.click()
     expect(dialog).to_be_hidden()
+    assert AllowlistEntry.objects.filter(address=OTHER).exists()
+
+
+def test_cancel_after_a_dialog_closed_twice_mid_request_returns_to_the_row(
+    settings_page, app, settings, tmp_path
+):
+    """Escape twice while Remove's request is out (a browser closes a modal
+    on the second whatever "cancel" said; sync.js opens it again), then a
+    refusal: the dialog stays open, and Cancel still gives focus back to
+    the row's button (UI-R-032; one focus owner, sync.js's, by key)."""
+    page = settings_page
+    entry = other()
+    visit(page, app.url("/settings/"))
+    held = hold_posts(page, "/settings/administrators/")
+    page.locator(f"#remove-{entry.pk}").click()
+    page.locator(f"#remove-confirm-{entry.pk}").click()
+    dialog = page.locator(f"#remove-dialog-{entry.pk}")
+    expect(dialog).to_be_visible()
+    assert len(held) == 1
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    # Where the engine's second Escape didn't close it, close it as that
+    # one does (whatever "cancel" said).
+    page.evaluate(f"document.getElementById('remove-dialog-{entry.pk}').close()")
+    page.wait_for_timeout(100)
+    expect(dialog).to_be_visible()
+    flag(settings, tmp_path)
+    held[0].continue_()
+    expect(page.locator(f"#remove-status-{entry.pk}")).to_contain_text(
+        "Changes are paused"
+    )
+    expect(dialog).to_be_visible()
+    barrier_shown(page)
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+    expect(page.locator(f"#remove-{entry.pk}")).to_be_focused()
     assert AllowlistEntry.objects.filter(address=OTHER).exists()
 
 

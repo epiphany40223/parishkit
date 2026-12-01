@@ -871,7 +871,7 @@
     var shown = showMarkedDialogs(region);
     var summary = (shown || region).querySelector(".error-summary");
     // A dialog shown without a summary keeps the focus showModal gave it.
-    var target = summary || (shown ? null : region.querySelector("[data-inplace-focus]") || (focusId ? document.getElementById(focusId) : null));
+    var target = summary || (shown ? null : region.querySelector("[data-inplace-focus]") || byFocusKey(focusId));
     if (target) {
       if (summary && !summary.hasAttribute("tabindex")) {
         summary.setAttribute("tabindex", "-1");
@@ -959,10 +959,86 @@
     return shown;
   }
 
+  /**
+   * The modal dialog open on the page, or null, found from the page
+   * itself (dialog:modal; dialog[open] where a browser lacks :modal), so
+   * a dialog any script opened with a bare showModal() is found too. The
+   * one answer to "is a modal open?" (module-requests.js pauses reads
+   * while one is).
+   */
+  function modalDialog() {
+    try {
+      return document.querySelector("dialog:modal");
+    } catch (error) {
+      return document.querySelector("dialog[open]");
+    }
+  }
+
   /** Whether a dialog's request is out (its form is busy). */
   function dialogBusy(dialog) {
     var form = dialog.querySelector("form");
     return !!form && hasReason(form, "busy");
+  }
+
+  /* ---- Focus taken away, and given back: one rule ---------------------- */
+
+  /** Whether focus can rest on ``el``: on the page, drawn, not inert, not disabled. */
+  function focusable(el) {
+    return !!el && el.nodeType === 1 && el.isConnected && !el.closest("[inert]") && !el.disabled &&
+      el.getClientRects().length > 0;
+  }
+
+  /**
+   * THE RULE for giving back focus that something of ours took away (Sync
+   * UI spec, "Focus taken away"; UI-R-010). A modal dialog takes it: it
+   * has focus while it is open. Its caller: a dialog closing
+   * (``initDialogs``). Page scripts point here; none gives focus back
+   * from a dialog's close itself.
+   *
+   * - What was taken is recorded as it is taken, never inferred later:
+   *   ``openDialog`` (or a data-dialog-open button) notes the element
+   *   focused just before showModal (``dialog.pkFocusBefore``) next to the
+   *   control to return to (data-opened-by, data-return-focus).
+   * - Focus goes back only while it is still adrift: on nothing (null,
+   *   the body), on something that can't hold it (inert, hidden, gone,
+   *   inside the dialog now closed), or where the browser itself put it
+   *   back (``leftAt``: the element focused before the dialog opened, or
+   *   the opener; engines differ in when and whether they do). Focus on
+   *   any other live element was put there by someone (the person, a
+   *   page script's error summary, an answer's focus target) and stays.
+   * - It goes back to the control with the recorded focus key (by
+   *   ``byFocusKey``, so a control redrawn meanwhile is found), or, with
+   *   no key, to the element recorded, and only if that can take focus
+   *   now (``focusable``); else focus is left alone, with no fallback.
+   *
+   * Returns whether focus moved.
+   */
+  function returnFocus(key, recorded, leftAt) {
+    var active = document.activeElement;
+    var adrift = !active || active === document.body || !focusable(active) ||
+      (leftAt || []).indexOf(active) >= 0;
+    if (!adrift) {
+      return false;
+    }
+    var target = key ? byFocusKey(key) : recorded;
+    if (!focusable(target) || target === active) {
+      return false;
+    }
+    target.focus({ preventScroll: true });
+    return document.activeElement === target;
+  }
+
+  /**
+   * Opens ``dialog`` (showModal) for ``opener``, for a page script that
+   * opens one itself: the dialog will give focus back to ``opener`` (its
+   * focus key, data-return-focus) when it closes, by the rule above, and
+   * the element focused now is recorded for it.
+   */
+  function openDialog(dialog, opener) {
+    dialog.setAttribute("data-return-focus", focusKey(opener));
+    dialog.pkReturnTo = opener || null;
+    dialog.pkFocusBefore = document.activeElement;
+    dialog.showModal();
   }
 
   /**
@@ -971,17 +1047,28 @@
    * that <dialog> with showModal (unless it is unavailable, UI-R-013), and
    * the dialog remembers it (data-opened-by). A data-dialog-close button
    * or Escape closes it, except while its form's request is out (UI-R-010:
-   * the answer is awaited, never abandoned). Closing puts the form back as
-   * the server sent it, so Cancel discards the choice (a choice an answer
-   * kept, see showMarkedDialogs, too), removes what only that showing
-   * needed (data-dialog-transient, such as an out-of-date notice), clears
-   * the outcomes on its status lines (a line showing a control's reason
-   * keeps it), and puts focus back on the opener, so reopening shows what
-   * the server holds. A dialog inside a region that an answer replaces goes
-   * with it; submitInPlace then focuses the opener itself. Listeners are
-   * delegated (and "cancel" and "close", which do not bubble, captured),
-   * so swapped-in dialogs work too. Settings' own dialogs (data-confirm,
-   * settings.js) carry none of these attributes and are left alone.
+   * the answer is awaited, never abandoned: its Cancel is unavailable with
+   * the request's working words, see submitInPlace, and a dialog closed
+   * anyway opens again). Every close of a dialog marked data-opened-by
+   * or data-return-focus puts its forms back as the server sent them, so
+   * Cancel discards the choice (a choice an answer kept, see
+   * showMarkedDialogs, too), removes what only that showing needed
+   * (data-dialog-transient, such as an out-of-date notice) and clears the
+   * outcomes on its status lines (a line showing a control's reason keeps
+   * it), so reopening shows what the server holds. Only the focus step is
+   * conditional: focus goes back to the opener by the focus rule
+   * (``returnFocus``), so focus a script put elsewhere first (settings.js's
+   * follow(), an error summary) stays. A dialog inside a region that an
+   * answer replaces goes with it; submitInPlace then focuses the opener
+   * itself, and says the outcome on its line. A page script that opens a
+   * dialog itself does so with ``openDialog`` (data-return-focus, the
+   * opener's focus key, and what had focus recorded): Settings'
+   * administrator dialogs (data-confirm, settings.js), whose Cancel is
+   * its own, and the wizard's leave dialog, whose Stay closes it. The
+   * opener is named by focus key (``focusKey``), so a control redrawn
+   * meanwhile is found. Listeners are delegated (and "cancel" and
+   * "close", which do not bubble, captured), so swapped-in dialogs work
+   * too.
    */
   function initDialogs() {
     document.addEventListener("click", function (event) {
@@ -992,7 +1079,9 @@
         if (!dialog || dialog.open || reasonsOf(opener).length || opener.getAttribute("aria-disabled") === "true") {
           return;
         }
-        dialog.setAttribute("data-opened-by", opener.id);
+        dialog.setAttribute("data-opened-by", focusKey(opener));
+        dialog.pkReturnTo = opener;
+        dialog.pkFocusBefore = document.activeElement;
         dialog.showModal();
         return;
       }
@@ -1009,7 +1098,23 @@
     }, true);
     document.addEventListener("close", function (event) {
       var dialog = event.target;
-      if (dialog.tagName !== "DIALOG" || !dialog.hasAttribute("data-opened-by")) {
+      if (dialog.tagName !== "DIALOG") {
+        return;
+      }
+      if (dialogBusy(dialog) && dialog.isConnected) {
+        // Closed while its request is out (a browser closes a modal on a
+        // second Escape whatever "cancel" said, or a script did): it
+        // opens again, so the outcome lands where the person sees it.
+        if (!dialog.open) {
+          dialog.showModal();
+        }
+        return;
+      }
+      var key = dialog.getAttribute("data-opened-by");
+      if (key === null) {
+        key = dialog.getAttribute("data-return-focus");
+      }
+      if (key === null) {
         return;
       }
       dialog.querySelectorAll("form").forEach(function (form) {
@@ -1021,10 +1126,12 @@
       dialog.querySelectorAll(".status-line").forEach(function (line) {
         say(line, ""); // its controls' reasons stay drawn
       });
-      var opener = document.getElementById(dialog.getAttribute("data-opened-by"));
-      if (opener) {
-        opener.focus();
-      }
+      // Only the focus step is conditional (``returnFocus``): focus a
+      // script put somewhere since (follow()'s, an error summary's) stays.
+      var before = dialog.pkFocusBefore || null;
+      dialog.pkFocusBefore = null;
+      var opener = key ? byFocusKey(key) : dialog.pkReturnTo;
+      returnFocus(key, dialog.pkReturnTo, [before, opener]);
     }, true);
   }
 
@@ -1561,6 +1668,10 @@
      * line if it draws one.
      */
     function working_(text) {
+      closers.forEach(function (record) {
+        record.el.setAttribute("data-reason-busy", text);
+        addReason(record.el, "busy");
+      });
       if (actor) {
         actor.setAttribute("data-reason-busy", text);
         render(reasonLineOf(actor));
@@ -1571,6 +1682,19 @@
     }
 
     addReason(form, "busy");
+    // A dialog's Cancel (data-dialog-close) waits for its request: busy,
+    // its words the request's working words on the dialog's line, which
+    // describes it meanwhile (UI-R-013). What was added is taken away when
+    // the request ends (``done``).
+    var closers = dialog && line ? Array.prototype.map.call(dialog.querySelectorAll("[data-dialog-close]"), function (closer) {
+      var record = { el: closer, line: closer.getAttribute("data-reason-line"), described: closer.getAttribute("aria-describedby") };
+      closer.setAttribute("data-reason-line", line.id);
+      var ids = (record.described || "").split(" ").filter(Boolean);
+      if (ids.indexOf(line.id) < 0) {
+        closer.setAttribute("aria-describedby", ids.concat(line.id).join(" "));
+      }
+      return record;
+    }) : [];
     var held = dialog || form.hasAttribute("data-inplace-hold-fields") ? holdFields(form, submitter) : [];
     var spinner = null;
     if (actor) {
@@ -1594,6 +1718,17 @@
       }
       removeReason(form, "busy");
       release(held);
+      closers.forEach(function (record) {
+        record.el.removeAttribute("data-reason-busy");
+        removeReason(record.el, "busy");
+        [["data-reason-line", record.line], ["aria-describedby", record.described]].forEach(function (pair) {
+          if (pair[1] === null) {
+            record.el.removeAttribute(pair[0]);
+          } else {
+            record.el.setAttribute(pair[0], pair[1]);
+          }
+        });
+      });
       // The button may have been re-rendered by the swap; only the old
       // one needs restoring.
       if (actor && actor.isConnected) {
@@ -1664,8 +1799,8 @@
               // out-of-date refusal keeping the choice): the outcome goes
               // on the control's own line, inside the dialog.
               control = again;
-            } else if (opener && document.getElementById(opener)) {
-              control = document.getElementById(opener);
+            } else if (opener && byFocusKey(opener)) {
+              control = byFocusKey(opener);
             } else if (!control.isConnected && region.querySelector("[data-inplace-focus]")) {
               control = region.querySelector("[data-inplace-focus]");
             }
@@ -2233,6 +2368,7 @@
     addReason: addReason, removeReason: removeReason, hasReason: hasReason, say: say,
     outcome: outcomeOf, moveOutcome: moveOutcome, lineText: lineText, announce: announce,
     submit: submit, actorOf: actorOf, focusKey: focusKey, byFocusKey: byFocusKey,
+    modalDialog: modalDialog, openDialog: openDialog, focusable: focusable,
     hold: holdFields, release: release, refocus: refocus, read: read,
     enhance: enhance
   };

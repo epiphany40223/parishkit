@@ -610,7 +610,9 @@
       return;
     }
     if (busy(dialog) && dialog.isConnected) {
-      dialog.showModal();
+      if (!dialog.open) {
+        dialog.showModal(); // sync.js may have opened it again already
+      }
       return;
     }
     var opener = document.getElementById(dialog.pkOpener);

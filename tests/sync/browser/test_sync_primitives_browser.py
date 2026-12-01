@@ -154,3 +154,105 @@ def test_a_control_is_found_again_by_its_key(page, app):
         "  again !== link && again.isConnected]; }"
     )
     assert keys == ["row-7-edit", "pgo", True]
+
+
+# ---- Modal dialogs -------------------------------------------------------------
+
+
+def test_any_modal_dialog_is_found_however_it_was_opened(page, app):
+    """modalDialog finds an open modal dialog from the page itself
+    (dialog:modal), whatever opened it: a bare showModal() by a script
+    included. A dialog shown without being modal isn't one."""
+    visit(page, app.url(MODULE))
+    found = page.evaluate(
+        "() => { const sync = window.ParishKitSync;"
+        " const dialog = document.createElement('dialog');"
+        " dialog.id = 'bare'; document.body.appendChild(dialog);"
+        " const before = sync.modalDialog();"
+        " dialog.show(); const shown = sync.modalDialog(); dialog.close();"
+        " dialog.showModal(); const modal = sync.modalDialog();"
+        " dialog.close();"
+        " return [before, shown, modal && modal.id]; }"
+    )
+    assert found == [None, None, "bare"]
+
+
+# A dialog whose form a request is out for: Cancel (data-dialog-close) and
+# the button that sent it share the dialog's line.
+DIALOG = """() => {
+  const dialog = document.createElement("dialog");
+  dialog.id = "pd";
+  dialog.innerHTML =
+    '<form id="pdf" method="get" action="/probe-dialog/" data-inplace' +
+    ' data-inplace-region="pd-region" data-inplace-working="Deleting…">' +
+    '<p class="status-line" id="pdl" role="status"></p>' +
+    '<button type="button" id="pdc" data-dialog-close>Cancel</button>' +
+    '<button id="pdg" aria-describedby="pdl">Delete</button></form>';
+  const region = document.createElement("div");
+  region.id = "pd-region";
+  region.appendChild(dialog);
+  document.body.appendChild(region);
+  dialog.showModal();
+}"""
+
+
+def test_a_dialog_waits_for_its_request_with_cancel_saying_why(page, app):
+    """While a dialog's request is out its Cancel is unavailable with the
+    request's working words (its busy reason, on the dialog's line;
+    UI-R-013), Escape and Cancel leave it open, and a dialog closed anyway
+    (a script, a browser's second Escape) opens again. Once the request
+    ends Cancel is available again and closes it."""
+    visit(page, app.url(MODULE))
+    held = []
+    page.route("**/probe-dialog/**", lambda route: held.append(route))
+    page.evaluate(DIALOG)
+    page.locator("#pdg").click()
+    until(page, lambda: len(held) == 1)
+    cancel = page.locator("#pdc")
+    assert cancel.get_attribute("aria-disabled") == "true"
+    assert cancel.get_attribute("data-unavailable") == "busy"
+    assert "pdl" in cancel.get_attribute("aria-describedby").split()
+    assert page.locator("#pdl").text_content() == "Deleting…"
+    page.keyboard.press("Escape")
+    cancel.click(force=True)
+    assert page.evaluate("document.getElementById('pd').open") is True
+    page.evaluate("document.getElementById('pd').close()")
+    # "close" is queued as a task: the dialog opens again from it.
+    until(page, lambda: page.evaluate("document.getElementById('pd').open"))
+    held[0].fulfill(status=204, headers={"X-ParishKit-Status": "Kept."})
+    until(page, lambda: cancel.get_attribute("aria-disabled") is None)
+    assert cancel.get_attribute("aria-describedby") is None
+    assert page.locator("#pdl").text_content() == "Kept."
+    cancel.click()
+    assert page.evaluate("document.getElementById('pd').open") is False
+
+
+@pytest.mark.parametrize("mark", ["data-opened-by", "data-return-focus"])
+def test_a_closed_dialog_gives_focus_to_its_control_by_key(page, app, mark):
+    """A dialog names the control that opened it by focus key
+    (data-opened-by, from a data-dialog-open button, or data-return-focus,
+    from ParishKitSync.openDialog; either way every close resets the
+    dialog and clears its lines); closing it focuses the control with that
+    key now, also one drawn again while it was open (a row's link, which
+    has no id)."""
+    visit(page, app.url(MODULE))
+    page.evaluate(FOCUSING, True)
+    page.evaluate(
+        "(mark) => { const dialog = document.createElement('dialog');"
+        " dialog.id = 'kd'; dialog.setAttribute(mark, 'row-7-edit');"
+        " dialog.innerHTML ="
+        "  '<button type=button id=kc data-dialog-close>Stay</button>';"
+        " document.body.appendChild(dialog); dialog.showModal();"
+        " const link = document.querySelector('[data-focus-key]');"
+        " link.replaceWith(link.cloneNode(true)); }",
+        mark,
+    )
+    page.locator("#kc").click()
+    until(page, lambda: page.evaluate("!document.getElementById('kd').open"))
+    until(
+        page,
+        lambda: (
+            page.evaluate("document.activeElement.getAttribute('data-focus-key')")
+            == "row-7-edit"
+        ),
+    )

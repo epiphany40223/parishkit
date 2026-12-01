@@ -167,6 +167,31 @@ no dependencies and no build step
     links) has a stable `data-focus-key` to be found by after a redraw.
 - **Saving.** A saving request is never repeated or cancelled. After five
   seconds its status line reads "Still saving…".
+- **Modal dialogs.** One question answers whether a modal dialog is open:
+  the page itself (`dialog:modal`), so a dialog any script opened is
+  seen. While a dialog's request is out, its Cancel (`data-dialog-close`)
+  is unavailable with the request's working words on the dialog's line
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), Escape
+  does nothing, and a dialog a browser closes anyway opens again, so the
+  outcome lands where the person sees it. Every close puts the dialog's
+  forms back as the server sent them and clears its outcomes; focus goes
+  back to the control that opened it, found by its stable key (so one
+  drawn again while the dialog was open still gets it), by the focus
+  rule (below).
+- **Focus taken away.** One rule, in sync.js (`returnFocus`), gives back
+  focus that Sync's own code took: a modal dialog. Page scripts use it
+  and never give focus back themselves from a dialog's `close`.
+  - What was taken is recorded as it is taken (what had focus just
+    before the dialog opened), never inferred later.
+  - Focus goes back only while it is still adrift: on nothing, on
+    something that can't hold it (inert, hidden, gone), or where the
+    browser itself put it back when the dialog closed. Focus on any other
+    live element was put there by someone (the person, a page script's
+    error summary, an answer's focus target) and stays.
+  - It goes back only to the control recorded, by its stable key, and
+    only if that control can take focus then; otherwise focus is left
+    alone, with no fallback.
+  - It applies when a dialog closes (only its focus step is conditional).
 - **Acting controls.** A page script can submit a form for a control that
   acts for it without being its submitter (a button outside the form,
   such as a collection table's Turn on). That control is busy while the
