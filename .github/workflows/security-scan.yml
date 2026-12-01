@@ -82,7 +82,7 @@ jobs:
         run: tools/ci-pip-install.sh "pip-audit==${PIP_AUDIT_VERSION}"
 
       - name: Audit the Python locks
-        # requirements.txt only constrains to requirements/stewardship.txt
+        # requirements.txt only constrains to requirements/dev.txt
         # and installs the project, so the locks under requirements/ cover
         # it. --no-deps audits exactly the pinned set, without resolving
         # anything.

@@ -42,13 +42,13 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   `requirements/sync.txt` and the wheel installed, and no compiler, build
   tools or pip. The lock is compiled from `pyproject.toml`'s base
   dependencies and the `sync` extra alone (never `--all-extras`),
-  constrained to `requirements/stewardship.txt`: Sync's CI installs
+  constrained to `requirements/dev.txt`: Sync's CI installs
   `requirements.txt`, which that lock constrains, so the image ships
   exactly the versions Sync was tested with. The builder's
   `requirements/sync-build.txt` is constrained to
-  `requirements/stewardship-build.txt` the same way. Separating the
-  products' locks is
-  [#2494](https://github.com/epiphany40223/parishkit/issues/2494). It runs as
+  `requirements/stewardship-build.txt` the same way.
+  [#2494](https://github.com/epiphany40223/parishkit/issues/2494) separated
+  that development lock from Stewardship's image lock. It runs as
   a non-root user, by default `parishkit-sync serve`. CI and the release
   build it with Docker (BuildKit): Podman 4.9's builder drops `src/` under
   the ignore file's default-deny. The image paths and Sync's locks are

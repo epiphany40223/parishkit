@@ -1,8 +1,12 @@
 """Credential-free contracts for matching host, CI, and image build tools."""
 
+import ast
+import functools
 import os
 import subprocess
+import sys
 import tomllib
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -26,6 +30,7 @@ BUILD_INPUTS = (
     "pyproject.toml",
     "requirements/stewardship.txt",
     "requirements/stewardship-build.txt",
+    "requirements/dev.txt",
     ".dockerignore",
     "deploy/stewardship/Dockerfile",
     "deploy/stewardship/Dockerfile.dockerignore",
@@ -215,7 +220,7 @@ def test_release_build_uses_installed_locked_tools():
         if step.get("name") == "Build artifacts"
     )
     assert build["run"] == "python -m build --no-isolation"
-    assert "build" in locked_requirements("stewardship.txt")
+    assert "build" in locked_requirements("dev.txt")
 
 
 def release_step(job, name):
@@ -934,10 +939,11 @@ def test_main_check_refuses_a_failed_lookup():
     assert "gh" not in result.stdout.split()
 
 
-def test_build_lock_is_pinned_and_compatible_with_runtime_lock():
+@pytest.mark.parametrize("lock", ["stewardship.txt", "dev.txt"])
+def test_build_lock_is_pinned_and_compatible_with_runtime_lock(lock):
     """Installing runtime tools cannot replace shared build dependencies with drift."""
     build = locked_requirements("stewardship-build.txt")
-    runtime = locked_requirements("stewardship.txt")
+    runtime = locked_requirements(lock)
     assert {"hatchling", "editables"} <= build.keys()
     for name, requirement in build.items():
         pins = list(requirement.specifier)
@@ -945,6 +951,72 @@ def test_build_lock_is_pinned_and_compatible_with_runtime_lock():
         assert "*" not in pins[0].version
         if name in runtime:
             assert requirement.specifier == runtime[name].specifier
+
+
+def lock_command(name):
+    """The ``uv pip compile`` arguments a lock's header records."""
+    return (ROOT / "requirements" / name).read_text().splitlines()[1].split()
+
+
+def test_image_lock_is_compiled_from_stewardships_extra_alone():
+    """The image installs requirements/stewardship.txt, compiled from the base
+    dependencies and the stewardship extra only, never --all-extras (#2494).
+    It is constrained (-c) to the development lock, which has every extra
+    and which requirements.txt constrains CI to (Sync's test_image.py checks
+    that -c line), so the image's pins are versions CI tested."""
+    command = lock_command("stewardship.txt")
+    assert "--all-extras" not in command
+    extras = [command[i + 1] for i, word in enumerate(command) if word == "--extra"]
+    assert extras == ["stewardship"]
+    assert command[command.index("-c") + 1] == "requirements/dev.txt"
+    assert "--all-extras" in lock_command("dev.txt")
+
+
+def test_image_lock_holds_no_package_only_another_extra_needs():
+    """Packages the other extras name (pytest, ruff, pydantic, slack-sdk, the
+    Google API client and so on) stay out of the image unless the base
+    dependencies or the stewardship extra need them too."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+
+    def names(requirements):
+        """Normalized names of requirement strings, skipping parishkit itself."""
+        found = {canonicalize_name(Requirement(text).name) for text in requirements}
+        return found - {"parishkit"}
+
+    extras = project["optional-dependencies"]
+    wanted = names(project["dependencies"] + extras["stewardship"])
+    others = set().union(*(names(extras[name]) for name in extras)) - wanted
+    assert {"pytest", "ruff", "pydantic", "slack-sdk"} <= others
+    assert wanted <= locked_requirements("stewardship.txt").keys()
+    assert not others & locked_requirements("stewardship.txt").keys()
+
+
+def test_image_and_development_locks_pin_shared_packages_alike():
+    """CI tests the development lock's versions, so every package the image
+    lock pins has the same version and marker there; the image lock is a
+    subset of what CI ran."""
+    image = locked_requirements("stewardship.txt")
+    development = locked_requirements("dev.txt")
+    assert image.keys() <= development.keys()
+    for name, requirement in image.items():
+        assert str(requirement) == str(development[name]), name
+
+
+def test_google_auth_specifier_is_shared_with_the_google_extra():
+    """Stewardship lists google-auth itself (Workspace mail and the Drive
+    backup import it); it must not drift from the google extra's range."""
+    extras = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
+        "optional-dependencies"
+    ]
+    specifiers = {
+        name: {
+            str(Requirement(text))
+            for text in extras[name]
+            if canonicalize_name(Requirement(text).name) == "google-auth"
+        }
+        for name in ("stewardship", "google")
+    }
+    assert specifiers["stewardship"] == specifiers["google"] != set()
 
 
 def test_docker_and_checkout_share_build_lock():
@@ -1094,3 +1166,97 @@ def test_ci_service_images_use_the_mirror_with_the_runtime_digests():
     assert images
     for image in images:
         assert image in expected.values(), image
+
+
+# Imports in the image's package code (src/parishkit minus Sync) whose
+# distributions the image lock deliberately lacks (#2494). Each is a CI-host
+# tool or a lazy import inside code Stewardship never runs.
+IMAGE_LOCK_EXEMPT_IMPORTS = {
+    # CI's coverage runner and pytest plugin, run on the host with
+    # requirements.txt installed (and in the tests stage), never in a service.
+    ("stewardship/quality_ci.py", "coverage"),
+    ("stewardship/quality_pytest.py", "pytest"),
+    # Slack logging for the other tools; Stewardship posts to Slack over
+    # HTTPS itself and never configures this handler.
+    ("notify/slack.py", "slack_sdk"),
+    # The Google API client and installed-app OAuth flow, used only by the
+    # other tools; Stewardship needs google-auth's service accounts alone.
+    ("google/auth.py", "googleapiclient"),
+    ("google/auth.py", "google_auth_oauthlib"),
+    ("google/drive.py", "googleapiclient"),
+}
+
+
+def third_party_imports(package):
+    """Map (file, top-level module) to the dotted names each file imports.
+
+    Covers module-level and lazy (function-level) imports alike, skipping
+    the standard library, relative imports and parishkit itself.
+    """
+    found = {}
+    for path in sorted(package.rglob("*.py")):
+        relative = path.relative_to(package).as_posix()
+        if relative.startswith("sync/"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(), relative)):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                modules = [node.module]
+            else:
+                continue
+            for module in modules:
+                top = module.split(".")[0]
+                if top not in sys.stdlib_module_names and top != "parishkit":
+                    found.setdefault((relative, top), set()).add(module)
+    return found
+
+
+@functools.cache
+def top_level_distributions():
+    """``importlib.metadata.packages_distributions()``, read once: it scans
+    every installed distribution's file list."""
+    return metadata.packages_distributions()
+
+
+@functools.cache
+def distributions_of(top, below):
+    """The installed distributions that provide module ``top.below``.
+
+    A namespace package such as ``google`` spans several distributions, so
+    those are narrowed to the ones holding the next name down
+    (``google/auth``).
+    """
+    candidates = top_level_distributions().get(top, [])
+    if len(candidates) > 1 and below:
+        prefix = f"{top}/{below}"
+        candidates = [
+            name
+            for name in candidates
+            if any(
+                str(file).startswith(prefix + "/") or str(file) == prefix + ".py"
+                for file in metadata.distribution(name).files or ()
+            )
+        ]
+    return {canonicalize_name(name) for name in candidates}
+
+
+def test_image_lock_covers_every_import_of_the_shipped_package():
+    """Everything the image's package code imports is in the image lock, so
+    no module fails to import in production for want of a package that only
+    the development lock carried. Needs the development install (CI's), which
+    has every extra and so can name each module's distribution."""
+    image = locked_requirements("stewardship.txt").keys()
+    imports = third_party_imports(ROOT / "src/parishkit")
+    missing = {}
+    for (relative, top), modules in imports.items():
+        if (relative, top) in IMAGE_LOCK_EXEMPT_IMPORTS:
+            continue
+        for module in modules:
+            provided = distributions_of(top, module.partition(".")[2].split(".")[0])
+            assert provided, f"{module} (imported by {relative}) is not installed"
+            if not provided & image:
+                missing.setdefault(relative, set()).add(module)
+    assert not missing, f"imported, but not in requirements/stewardship.txt: {missing}"
+    # Every exemption still matches an import, so none outlives its reason.
+    assert imports.keys() >= IMAGE_LOCK_EXEMPT_IMPORTS

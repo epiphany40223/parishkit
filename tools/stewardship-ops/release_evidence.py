@@ -931,11 +931,12 @@ def recheck_commands(product, others, python):
 def require_pinned_ruff(checkout, commit, python, run):
     """Refuse unless python's ruff is the version the checked tree pins.
 
-    CI's validate installs requirements/stewardship.txt, so another ruff
-    could judge the same tree differently. Checked only when the re-check
-    will run ruff; run is recheck's limited() wrapper.
+    CI's validate installs requirements.txt, constrained to
+    requirements/dev.txt (#2494), so another ruff could judge the same tree
+    differently. Checked only when the re-check will run ruff; run is
+    recheck's limited() wrapper.
     """
-    path = Path(checkout) / "requirements" / "stewardship.txt"
+    path = Path(checkout) / "requirements" / "dev.txt"
     try:
         pinned = re.search(r"^ruff==([0-9][0-9.]*)", path.read_text(), re.MULTILINE)
     except OSError:
@@ -947,7 +948,7 @@ def require_pinned_ruff(checkout, commit, python, run):
     if pinned is None or installed != pinned:
         raise RuntimeError(
             f"{python} has ruff {installed or '(none)'}, but {commit} pins "
-            f"ruff=={pinned or '(no pin in requirements/stewardship.txt)'}; "
+            f"ruff=={pinned or '(no pin in requirements/dev.txt)'}; "
             "reinstall requirements (pip install -r requirements.txt)"
         )
 

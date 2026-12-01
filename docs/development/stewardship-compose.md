@@ -166,9 +166,12 @@ validate the rendered configuration.
 Python, PostgreSQL, Valkey, and Caddy use multi-architecture image digests.
 PostgreSQL 18 persists at `/var/lib/postgresql`, following its
 [version-specific volume layout](https://hub.docker.com/_/postgres).
-Build tools are pinned in `requirements/stewardship-build.txt`; app and test
-dependencies use `requirements/stewardship.txt`. Phase 0 includes test tools
-in the one image for parity. The application image is single-architecture
+Build tools are pinned in `requirements/stewardship-build.txt`; the
+application's dependencies use `requirements/stewardship.txt`, which holds no
+test tools. The Dockerfile's `tests` stage adds `requirements/dev.txt` on top
+of the application image for the in-image baseline below; a build without
+`--target` (every release, scan and deployment build) produces the
+application image, its last stage (#2494). The application image is single-architecture
 (`linux/amd64`) for v1; provenance, SBOM and multi-architecture
 publication were
 [cut from v1](../plans/stewardship/v1-launch.md#cut-from-v1). Provenance
@@ -179,9 +182,11 @@ the images and locks for published vulnerabilities (#2427; see
 ## Validation
 
 Normal `python -m pytest` tests topology contracts without Docker or providers.
-Run the same baseline in the built image:
+Run the same baseline in the built image's `tests` stage (Compose builds it
+when it is missing; rebuild it after changing a build input):
 
 ```sh
+docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml build web tests
 docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml run --rm --no-deps tests
 ```
 
@@ -193,7 +198,7 @@ checkout. Structural and all-profile rendering tests enforce this invariant.
 
 The test service also mounts read-only checkout reference copies of `README.md`,
 `pyproject.toml`, `requirements/stewardship.txt`,
-`requirements/stewardship-build.txt`, `.dockerignore`,
+`requirements/stewardship-build.txt`, `requirements/dev.txt`, `.dockerignore`,
 `deploy/stewardship/Dockerfile`, and its `Dockerfile.dockerignore` under
 `/app/checkout-build-inputs`.
 `PARISHKIT_TEST_CHECKOUT_ROOT` enables a freshness test comparing those copies
@@ -201,7 +206,7 @@ byte-for-byte with immutable copies under `/app/baked-build-inputs`, which no
 test mount overlays. Missing, unreadable, or different inputs
 fail with a request to rebuild the development image; compared contents are not
 printed. The original image metadata and installed dependencies stay intact.
-Rebuild after changing any of these seven inputs, including documentation-only
+Rebuild after changing any of these eight inputs, including documentation-only
 README edits, before running the in-image baseline. Host-only runs have no image
 to compare; synthetic tests exercise both matching and stale/missing inputs.
 

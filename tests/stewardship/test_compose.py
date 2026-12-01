@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import pytest
 import yaml
+from packaging.utils import canonicalize_name
 
 from parishkit.stewardship import runtime_topology
 from parishkit.stewardship.deployment import SECRET_NAMES
@@ -226,6 +227,7 @@ def test_test_fixture_mounts_require_existing_read_only_sources():
         "pyproject.toml",
         "requirements/stewardship.txt",
         "requirements/stewardship-build.txt",
+        "requirements/dev.txt",
     }
     recipe_inputs = {
         ".dockerignore",
@@ -425,6 +427,7 @@ def test_build_context_excludes_synthetic_private_files(tmp_path, ignore_kind):
         "pyproject.toml",
         "requirements/stewardship.txt",
         "requirements/stewardship-build.txt",
+        "requirements/dev.txt",
         "src/parishkit/app.py",
         "src/parishkit/static/logo.svg",
         "src/parishkit/templates/page.html",
@@ -557,6 +560,61 @@ def test_ignore_pattern_translation():
     ):
         with pytest.raises(AssertionError, match="unsupported rule"):
             ignore_pattern(unsupported)
+
+
+@pytest.mark.skipif(
+    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
+    reason="explicit opt-in required for built-image checks",
+)
+def test_built_image_installs_only_the_application_lock():
+    """The application image (the Dockerfile's default stage, which releases
+    ship) has no development, Sync or Slack packages (#2494): nothing only
+    requirements/dev.txt pins is installed, beyond the build lock's tools.
+    The tests stage, used only for the in-image baseline, adds them."""
+    rebuild = "Rebuild the development image"
+    script = (
+        "import importlib.metadata as m, json\n"
+        "print(json.dumps(sorted(d.metadata['Name'] for d in m.distributions())))\n"
+    )
+    result = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--entrypoint",
+            "python",
+            "parishkit-stewardship:development",
+            "-c",
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 0, f"{rebuild} if it is missing: {result.stderr}"
+    installed = {canonicalize_name(name) for name in json.loads(result.stdout)}
+    application = locked_names("stewardship.txt")
+    application |= locked_names("stewardship-build.txt")
+    development_only = locked_names("dev.txt") - application
+    assert {"pytest", "ruff", "pydantic", "slack-sdk"} <= development_only
+    unexpected = sorted(installed & development_only)
+    assert not unexpected, (
+        f"development-only packages in the image; {rebuild}: {unexpected}"
+    )
+    assert {"django", "google-auth", "gunicorn", "parishkit"} <= installed
+
+
+def locked_names(name):
+    """Normalized package names a requirements/ lock pins."""
+    lines = (ROOT / "requirements" / name).read_text().splitlines()
+    return {
+        canonicalize_name(re.match(r"[A-Za-z0-9._-]+", line).group(0))
+        for line in lines
+        if line[:1].isalnum()
+    }
 
 
 @pytest.mark.skipif(

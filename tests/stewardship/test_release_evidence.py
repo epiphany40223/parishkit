@@ -358,8 +358,8 @@ def run_recheck(monkeypatch, paths, failing=(), trees=("t1", "t1"), dirty=""):
             "has ruff 0.16.5, but T pins ruff==0.16.6",
         ),
         ("ruff==0.16.6\n", "", 1, "has ruff (none), but T pins ruff==0.16.6"),
-        ("django==5\n", "ruff 0.16.6\n", 0, "no pin in requirements/stewardship.txt"),
-        (None, "ruff 0.16.6\n", 0, "no pin in requirements/stewardship.txt"),
+        ("django==5\n", "ruff 0.16.6\n", 0, "no pin in requirements/dev.txt"),
+        (None, "ruff 0.16.6\n", 0, "no pin in requirements/dev.txt"),
     ],
 )
 def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, message):
@@ -369,7 +369,7 @@ def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, m
     """
     if pin is not None:
         (tmp_path / "requirements").mkdir()
-        (tmp_path / "requirements" / "stewardship.txt").write_text(pin)
+        (tmp_path / "requirements" / "dev.txt").write_text(pin)
     asked = []
 
     def run(what, limit, command):
@@ -386,8 +386,8 @@ def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, m
 
 
 def test_the_repositorys_ruff_pin_is_readable():
-    """requirements/stewardship.txt holds the ruff pin recheck reads."""
-    text = (ROOT / "requirements/stewardship.txt").read_text()
+    """requirements/dev.txt holds the ruff pin recheck reads."""
+    text = (ROOT / "requirements/dev.txt").read_text()
     assert re.search(r"^ruff==[0-9][0-9.]*", text, re.MULTILINE)
 
 
@@ -510,7 +510,7 @@ def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path)
     budget = []
     probes = []
     (tmp_path / "requirements").mkdir()
-    (tmp_path / "requirements" / "stewardship.txt").write_text("ruff==1.0\n")
+    (tmp_path / "requirements" / "dev.txt").write_text("ruff==1.0\n")
 
     def fake(what, limit, command, cwd=None, stream=False):
         budget.append(limit)

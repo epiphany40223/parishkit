@@ -459,7 +459,9 @@ jobs:
         run: tools/ci-docker-mirror.sh
 
       - name: Build development application image
-        run: docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml build web
+        # web is the application stage; tests adds the in-image baseline's
+        # test tools (#2494).
+        run: docker compose -f deploy/stewardship/compose.yaml -f deploy/stewardship/compose.development.yaml build web tests
 
       - name: Verify real service mount isolation
         env:
