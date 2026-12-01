@@ -7,8 +7,10 @@ leaves this directory out of collection, because the normal Sync run uses
 nothing here may skip: a missing browser, engine or scanner fails with a
 clear message.
 
-The job runs Chromium. ``PARISHKIT_SYNC_BROWSER_ENGINES`` (a comma-separated
-list, such as ``chromium,firefox,webkit``) adds engines for a local run.
+``PARISHKIT_SYNC_BROWSER_ENGINES`` (a comma-separated list, such as
+``chromium,firefox,webkit``; Chromium when unset) picks the engines. The
+``sync-browser-engine`` jobs run one engine each (#2490), in a pytest
+process of its own; a local run that compares with CI does the same.
 
 The pattern (a cached Playwright process per engine, a fresh context per
 test, the pinned axe-core from ``npm ci``) is copied from

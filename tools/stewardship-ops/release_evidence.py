@@ -156,6 +156,7 @@ CI_JOBS = {
     "validate": None,
     "main-tree-evidence": None,
     "sync-tests": "sync",
+    "sync-browser-engine": "sync",
     "sync-browser": "sync",
     "stewardship-compose-core": "stewardship",
     "stewardship-operational": "stewardship",

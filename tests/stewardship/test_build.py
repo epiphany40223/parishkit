@@ -283,6 +283,42 @@ def release_gate():
     return gate
 
 
+def skipped_on_push(condition):
+    """Whether a job's ``if`` (other than main's tree check) provably skips
+    it on a push to main. A prefix proves it only when nothing later can
+    OR the result back to true: ``&&`` binds tighter than ``||``."""
+    return (
+        condition == "${{ github.event_name != 'push' }}"
+        or "github.event_name == 'workflow_dispatch' ||" in condition
+        or condition == "${{ always() && github.event_name != 'push' }}"
+        # A job that also follows a validate output (sync-tests), and the
+        # aggregate that also runs after a failed validate (sync-browser).
+        or (
+            "||" not in condition
+            and condition.startswith(
+                (
+                    "${{ github.event_name != 'push' && ",
+                    "${{ always() && github.event_name != 'push' && ",
+                )
+            )
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "${{ github.event_name != 'push' && x || y }}",
+        "${{ always() && github.event_name != 'push' && x || y }}",
+        "${{ always() }}",
+        "${{ needs.validate.outputs.sync != 'false' }}",
+    ],
+)
+def test_a_condition_that_can_run_on_push_is_refused(condition):
+    """A prefix followed by ``||`` could run the job on push again."""
+    assert not skipped_on_push(condition)
+
+
 def test_release_requires_full_ci_of_the_release_tree_before_build():
     """Releases reuse a full CI run of the tagged tree, apart from docs (#662)."""
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
@@ -300,13 +336,7 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
             assert condition == "${{ github.event_name == 'push' }}"
         else:
             # Every other job is skipped on a push to main.
-            assert (
-                condition == "${{ github.event_name != 'push' }}"
-                or "github.event_name == 'workflow_dispatch' ||" in condition
-                or condition == "${{ always() && github.event_name != 'push' }}"
-                # A job that also follows a validate output (sync-tests).
-                or condition.startswith("${{ github.event_name != 'push' && ")
-            ), name
+            assert skipped_on_push(condition), name
     job = release["jobs"]["validate-build"]
     assert "services" not in job
     assert job["permissions"] == {"actions": "read", "contents": "read"}
