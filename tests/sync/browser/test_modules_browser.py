@@ -1253,6 +1253,48 @@ def test_reset_says_why_it_is_unavailable_during_an_update(
     assert posts == []
 
 
+def test_reset_waits_on_its_own_line_and_the_notice_keeps_its_height(page, app):
+    """Damaged config with Reset offered: a Revert out makes Reset wait,
+    its words on the notice's own reserved line, and refused twice (out
+    of date) leaves no line behind: the notice is as tall as it was and
+    no line was invented (audit H1; UI-R-011, UI-R-013)."""
+    damaged_config()
+    visit(page, app.url(MODULE))
+    notice = page.locator(".cf-damaged")
+    height = notice.evaluate("el => el.getBoundingClientRect().height")
+    lines = page.evaluate("document.querySelectorAll('.status-line').length")
+    revision = storage.newest(NAME)
+    plant_revision(
+        module=NAME,
+        number=revision.number + 1,
+        actor=ADMIN,
+        config_version=revision.config_version,
+        document=revision.document,
+        kind="save",
+        touched={"module": True, "records": []},
+        collections=["rules"],
+    )
+    page.get_by_role("tab", name="History").click()
+    held = hold_posts(page, "/revert/")
+    page.locator("#revert-1").click()
+    for attempt in range(2):
+        page.locator("#revert-go").click()
+        until(page, lambda n=attempt + 1: len(held) == n)
+        expect(page.locator("#reset-open")).to_have_attribute("aria-disabled", "true")
+        expect(page.locator("#reset-open-reason")).to_have_text(
+            "Wait for the current change to finish."
+        )
+        held[attempt].continue_()
+        expect(page.locator("#cf-revert-status")).to_contain_text("out of date")
+        expect(page.locator("#reset-open-reason")).to_have_text("")
+    expect(page.locator("#reset-open")).not_to_have_attribute("aria-disabled", "true")
+    page.locator("#revert-dialog").get_by_role("button", name="Cancel").click()
+    page.get_by_role("tab", name="Settings").click()
+    assert notice.evaluate("el => el.getBoundingClientRect().height") == height
+    assert page.evaluate("document.querySelectorAll('.status-line').length") == lines
+    expect(page.locator("[id^=unavailable-reason-]")).to_have_count(0)
+
+
 def test_damaged_config_has_nothing_to_type_into_and_leaves_freely(page, app):
     """Damaged config is shown as text: typing changes nothing, and
     leaving never asks to discard edits (there can be none). The rules

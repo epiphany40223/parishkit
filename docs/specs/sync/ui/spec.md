@@ -172,6 +172,13 @@ no dependencies and no build step
   - A line a page script draws itself (`data-reason-owner`, such as a
     collection table's bar) shows only what that script says; its
     controls' reasons still make them unavailable.
+  - A control may declare its line (`data-reason-line`). A page that
+    declares its lines (`data-lines-declared`, the module pages) never
+    gets a line made up for a control that has none: the helper says so on
+    the console, and the browser tests fail on it, so no line can appear
+    and stay behind
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Other
+    pages keep a line made after the control.
   - Page scripts say outcomes through the helper, never by writing a
     line's text. An outcome on a line an answer just put on the page is
     announced a moment later through a visually hidden polite region; the

@@ -309,6 +309,18 @@ def context(browser_engine):
 
 @pytest.fixture
 def page(context, app):
-    """A page in a signed-in context."""
+    """A page in a signed-in context. sync.js says on the console when a
+    page's markup breaks one of its rules (a control with no status line
+    to say why it is unavailable, "ParishKitSync: …"); every test fails
+    on such a message."""
     app.sign_in(context)
-    return context.new_page()
+    page = context.new_page()
+    broken = []
+    page.on(
+        "console",
+        lambda message: (
+            message.text.startswith("ParishKitSync:") and broken.append(message.text)
+        ),
+    )
+    yield page
+    assert not broken, broken

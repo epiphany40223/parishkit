@@ -387,6 +387,11 @@
   var ended = false; // True once a request learned the session ended.
   var LINE_ID = "unavailable-reason-";
   var lineCounter = 0;
+  // Each control's invented reason line (``ensureLine``), kept here
+  // rather than only in the aria-describedby id it adds: that description
+  // goes when the control's last reason does, and the line must still be
+  // found then to clear it, and again to reuse it (UI-R-011).
+  var invented = new WeakMap();
 
   /** Returns a sprite icon: <svg class="icon"><use href="icons.svg#i-name">. */
   function icon(name) {
@@ -600,28 +605,67 @@
 
   /**
    * The line a control's reasons are said on: the one it declares
-   * (data-reason-line), else its status line (``statusLineOf``).
+   * (data-reason-line), else its status line (``statusLineOf``), else
+   * the line sync.js invented for it (``ensureLine``), described or not.
    */
   function reasonLineOf(control) {
     var id = control.getAttribute("data-reason-line");
-    return id ? document.getElementById(id) : statusLineOf(control);
+    if (id) {
+      return document.getElementById(id);
+    }
+    var line = statusLineOf(control) || invented.get(control) || null;
+    return line && line.isConnected ? line : null;
   }
 
-  /** The control's reason line, created after it (and described by it) if it has none. */
+  /**
+   * The control's reason line, created after it if it has none, and
+   * describing it while it is unavailable: a description added here goes
+   * again when its last reason does (``recompute``), so a control's
+   * markup is as the page drew it once it is available. A page that declares its lines (data-lines-declared on
+   * an ancestor, the module pages) or a control that names one
+   * (data-reason-line) never gets an invented line: a line that isn't
+   * there is a bug in the page's markup, said on the console (which the
+   * browser tests fail on), and the control is unavailable without words
+   * rather than growing a line nobody removes (UI-R-011).
+   */
   function ensureLine(control) {
     var line = reasonLineOf(control);
+    if (!line && (control.hasAttribute("data-reason-line") || control.closest("[data-lines-declared]"))) {
+      console.error("ParishKitSync: no status line for " + (control.id || control.outerHTML.slice(0, 120)) +
+        " (declare it with data-reason-line)");
+      return null;
+    }
     if (!line) {
       line = document.createElement("p");
       line.className = "status-line";
       line.id = LINE_ID + (lineCounter += 1);
       control.insertAdjacentElement("afterend", line);
+      invented.set(control, line);
     }
     var described = (control.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
     if (described.indexOf(line.id) < 0) {
       described.push(line.id);
       control.setAttribute("aria-describedby", described.join(" "));
+      control.pkDescribed = line.id;
     }
     return line;
+  }
+
+  /** Takes away the description ``ensureLine`` added to ``control``, if any. */
+  function undescribe(control) {
+    if (!control.pkDescribed) {
+      return;
+    }
+    var id = control.pkDescribed;
+    control.pkDescribed = null;
+    var described = (control.getAttribute("aria-describedby") || "").split(" ").filter(function (each) {
+      return each && each !== id;
+    });
+    if (described.length) {
+      control.setAttribute("aria-describedby", described.join(" "));
+    } else {
+      control.removeAttribute("aria-describedby");
+    }
   }
 
   /** The region a control updates: its own data-inplace-region, else its form's. */
@@ -746,6 +790,7 @@
     if (!top) {
       el.removeAttribute("aria-disabled");
       el.removeAttribute("data-shown-reason");
+      undescribe(el);
       render(reasonLineOf(el));
       return;
     }

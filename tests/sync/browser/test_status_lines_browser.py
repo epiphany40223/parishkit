@@ -182,3 +182,84 @@ def test_only_a_change_in_the_shown_reason_clears_the_outcome(page, app):
     run(page, "add", "pa", "held", "Finish the other step first.")
     assert line(page)[0] == "Finish the other step first."
     assert line(page)[2]
+
+
+def test_a_declared_page_never_invents_a_line(context, app):
+    """On a page that declares its lines (data-lines-declared, the module
+    pages), a control with no line to say why it is unavailable gets no
+    invented one: it is unavailable, and the page says on the console
+    that its markup is wrong (which every other test fails on, see
+    conftest's ``page``). Elsewhere, the line is made after the control,
+    as before."""
+    app.sign_in(context)
+    page = context.new_page()  # not the fixture's: this one breaks the rule
+    errors = []
+    page.on("console", lambda message: errors.append(message.text))
+    visit(page, app.url(MODULE))
+    lines = "document.querySelectorAll('.status-line').length"
+    before = page.evaluate(lines)
+    page.evaluate(
+        "() => { const button = document.createElement('button');"
+        " button.id = 'lost'; button.type = 'button';"
+        " document.querySelector('.cf-main').appendChild(button);"
+        " window.ParishKitSync.addReason(button, 'wait'); }"
+    )
+    assert page.evaluate(lines) == before
+    assert page.locator("#lost").get_attribute("aria-disabled") == "true"
+    assert [e for e in errors if e.startswith("ParishKitSync: no status line for lost")]
+    page.evaluate(
+        "() => { const button = document.createElement('button');"
+        " button.id = 'elsewhere'; button.type = 'button';"
+        " document.body.appendChild(button);"
+        " window.ParishKitSync.addReason(button, 'wait'); }"
+    )
+    assert page.evaluate(lines) == before + 1
+    page.close()
+
+
+def test_a_description_added_for_a_reason_goes_with_it(page, app):
+    """A control whose line only its reasons need (a switch's choice) is
+    described by the line while it is unavailable, and not once the last
+    reason goes; a description the page drew stays (UI-R-013)."""
+    probe(page, app)
+    page.evaluate(
+        "() => { const box = document.getElementById('probe');"
+        " box.insertAdjacentHTML('beforeend',"
+        " '<input type=radio id=pr data-inplace-status=pl>');"
+        " document.getElementById('pa').setAttribute('aria-describedby', 'pl'); }"
+    )
+    described = "(id) => document.getElementById(id).getAttribute('aria-describedby')"
+    for control in ("pr", "pa"):
+        run(page, "add", control, "wait")
+        assert page.evaluate(described, control) == "pl"
+        run(page, "remove", control, "wait")
+    assert page.evaluate(described, "pr") is None
+    assert page.evaluate(described, "pa") == "pl"
+
+
+def test_an_invented_line_is_cleared_and_used_again(page, app):
+    """A control outside a page that declares its lines, with no line of
+    its own, gets one made after it (``ensureLine``). When its last reason
+    lifts the line is cleared, though the description that linked it has
+    gone, and the next reason uses the same line again: lifting and adding
+    never leaves a line behind (UI-R-011; review F3)."""
+    visit(page, app.url(MODULE))
+    page.evaluate(
+        "() => { const button = document.createElement('button');"
+        " button.id = 'pi'; button.type = 'button';"
+        " button.setAttribute('data-reason-wait', 'Wait a moment.');"
+        " document.body.appendChild(button); }"
+    )
+    lines = "document.querySelectorAll('.status-line').length"
+    before = page.evaluate(lines)
+    words = "() => document.getElementById('pi').nextElementSibling.textContent"
+    for _ in range(2):
+        run(page, "add", "pi", "wait")
+        assert page.evaluate(lines) == before + 1
+        assert page.evaluate(words) == "Wait a moment."
+        described = page.locator("#pi").get_attribute("aria-describedby")
+        assert described and described.startswith("unavailable-reason-")
+        run(page, "remove", "pi", "wait")
+        assert page.evaluate(lines) == before + 1
+        assert page.evaluate(words) == ""
+        assert page.locator("#pi").get_attribute("aria-describedby") is None

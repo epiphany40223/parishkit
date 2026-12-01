@@ -46,15 +46,15 @@ references (#2216 task 4.1, whose broken(record) hook decides them).
       </div>{% endif %}
     </form>
     {% if table.writable %}<span class="spacer"></span>
-    {% if table.lock %}<button class="btn btn-primary btn-sm" type="button" id="ct-add-{{ table.key }}" aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{{ table.lock }}" aria-describedby="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ table.noun }}</button>
-    {% else %}<a class="btn btn-primary btn-sm" id="ct-add-{{ table.key }}" href="{{ table.add }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ table.noun }}</a>{% endif %}{% endif %}
+    {% if table.lock %}<button class="btn btn-primary btn-sm" type="button" id="ct-add-{{ table.key }}" aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{{ table.lock }}" aria-describedby="ct-reason-{{ table.key }}" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ table.noun }}</button>
+    {% else %}<a class="btn btn-primary btn-sm" id="ct-add-{{ table.key }}" href="{{ table.add }}" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ table.noun }}</a>{% endif %}{% endif %}
   </div>
   <p class="status-line ct-nav-status" id="ct-nav-status-{{ table.key }}" role="status"></p>
   {% if table.writable %}
   <div class="ct-bulk" role="group" aria-label="Selected {{ table.nouns }}">
-    {% if table.has_enabled %}<button class="btn btn-sm" type="button" id="ct-on-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}" data-ct-bulk="on" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-play"/></svg>Turn on</button>
-    <button class="btn btn-sm" type="button" id="ct-off-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}" data-ct-bulk="off" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-pause"/></svg>Turn off</button>
-    {% endif %}<button class="btn btn-sm" type="button" id="ct-delete-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}" data-ct-bulk="delete" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-trash"/></svg>Delete</button>
+    {% if table.has_enabled %}<button class="btn btn-sm" type="button" id="ct-on-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}" data-ct-bulk="on" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-play"/></svg>Turn on</button>
+    <button class="btn btn-sm" type="button" id="ct-off-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}" data-ct-bulk="off" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-pause"/></svg>Turn off</button>
+    {% endif %}<button class="btn btn-sm" type="button" id="ct-delete-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}" data-ct-bulk="delete" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-trash"/></svg>Delete</button>
     <span class="ct-count" id="ct-selected-{{ table.key }}" data-ct-count>0 selected</span>
   </div>
   {% comment %}One reserved line (UI-R-011): the reason the actions are

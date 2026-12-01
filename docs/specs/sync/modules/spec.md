@@ -284,7 +284,10 @@ differently.
     confirmation that says what is lost: the records stored now, counted
     without the items that aren't records, or that they can't be counted.
     Reset is offered, and accepted, only for damaged config whose defaults
-    pass the current checks. When neither repair is possible, the notice
+    pass the current checks; the notice reserves a status line for its
+    button's reason, so another change out (a Revert) makes it wait
+    without moving anything
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). When neither repair is possible, the notice
     says to restore Sync's database from a backup on the server.
   - Turning the module **on** is refused while it is damaged ("This
     module's stored settings are damaged. Revert or reset them before
