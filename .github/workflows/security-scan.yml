@@ -26,12 +26,14 @@ on:
   pull_request:
     paths:
       - ".github/workflows/security-scan.yml"
+      - ".grype.yaml"
       - ".dockerignore"
       - "deploy/stewardship/Dockerfile"
       - "deploy/stewardship/Dockerfile.dockerignore"
       - "pyproject.toml"
       - "requirements.txt"
       - "requirements/*.txt"
+      - "src/parishkit/stewardship/runtime_ingress.py"
       - "src/parishkit/stewardship/runtime_topology.py"
       - "tests/stewardship/browser/package-lock.json"
       - "tools/ci-docker-mirror.sh"
@@ -100,7 +102,10 @@ jobs:
   # or Critical vulnerability that already has a fixed package: that is
   # actionable, by moving the pinned base or service image to a newer digest
   # or bumping a lock. Unfixed findings are listed in the run summary but do
-  # not fail, since no pin can clear them yet.
+  # not fail, since no pin can clear them yet. Both grype calls read
+  # .grype.yaml, whose dated, per-package ignore entries cover only findings
+  # that cannot be reached in the way Stewardship runs the image (#2450);
+  # the summary still lists them, marked suppressed.
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -180,7 +185,8 @@ jobs:
           export GRYPE_DB_AUTO_UPDATE=false
           # One full report for the summary, then the gate on fixable High
           # and Critical findings only.
-          grype "docker:${REFERENCE}" --output table > "${RUNNER_TEMP}/all.txt"
+          grype "docker:${REFERENCE}" --config .grype.yaml --show-suppressed \
+            --output table > "${RUNNER_TEMP}/all.txt"
           {
             echo "### ${IMAGE}: \`${REFERENCE}\`"
             echo
@@ -188,4 +194,5 @@ jobs:
             cat "${RUNNER_TEMP}/all.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          grype "docker:${REFERENCE}" --only-fixed --fail-on high --output table
+          grype "docker:${REFERENCE}" --config .grype.yaml \
+            --only-fixed --fail-on high --output table

@@ -1,0 +1,232 @@
+# grype configuration for the Security scan workflow
+# (.github/workflows/security-scan.yml), which passes it to every grype call.
+#
+# Each ignore entry suppresses ONE advisory for ONE package at ONE installed
+# version, and only for a finding that cannot be reached in the way
+# Stewardship runs that image. A pin bump that changes the package version
+# makes the entry stop matching, so a still-vulnerable newer build is
+# reported again. Never add a blanket rule (no rule without a vulnerability
+# ID and a package name and version). include-aliases keeps an entry
+# matching when grype reports the same advisory under its CVE or GHSA
+# alias; it still matches only that package and version.
+#
+# Every entry records why it is unreachable (its reason field, which grype
+# shows beside the suppressed finding); each group's comment records when
+# its entries were added, the date by which someone must re-check them and
+# the issue that owns them. When the review-by date passes, re-check
+# upstream: drop the entry if a fixed image has shipped (move the pin
+# instead), otherwise re-confirm the reasoning and move the date. The run
+# summary still lists suppressed findings (--show-suppressed), so none of
+# them disappears from view.
+#
+# The Caddy entries depend on how Stewardship configures and runs Caddy:
+# the Caddyfile that runtime_ingress.py renders (no encode, tracing,
+# templates, metrics or acme_server directive; admin off) and the
+# container's command and busybox `nc` healthcheck in runtime_topology.py.
+# tests/stewardship/test_local_topology.py fails if either changes; re-check
+# these entries before changing that test.
+#
+# Not ignored on purpose: GO-2026-6859 (Go stdlib net/http MaxBytesReader
+# header race) in the Caddy binary. Our Caddyfile's request_body limits use
+# MaxBytesReader on the public listener, so it is reachable. It is Medium,
+# so it does not fail the gate, but it stays visible until a Caddy built
+# with Go 1.27.4 or newer ships (#2497).
+#
+# Analysis: https://github.com/epiphany40223/parishkit/issues/2450
+# Owner of these entries and their review-by date:
+# https://github.com/epiphany40223/parishkit/issues/2497
+
+ignore:
+  # --- Caddy image (caddy:2.11.9-alpine): Alpine base packages ----------
+  #
+  # Caddy is a static Go binary (CGO_ENABLED=0) and does its TLS with Go's
+  # crypto, so it loads neither OpenSSL nor zlib. Only apk-tools, curl and
+  # busybox's ssl_client (wget over HTTPS) link them. Stewardship's Caddy
+  # container runs only `caddy run` and a busybox `nc -z` healthcheck. The
+  # local-environment guide's egress check (busybox wget over plain HTTP,
+  # expected to fail) is harmless: it loads no TLS library and inflates
+  # nothing.
+  # Added 2026-12-01; review by 2027-01-31;
+  # https://github.com/epiphany40223/parishkit/issues/2497
+
+  # zlib memory-bounds flaw in the contrib infback9 inflater (Critical).
+  - vulnerability: CVE-2026-4738
+    reason: >-
+      Unreachable: no process in the Caddy container loads zlib (static Go
+      binary; nc healthcheck). #2450, review by 2027-01-31 (#2497).
+    include-aliases: true
+    package:
+      name: zlib
+      version: 1.3.2-r1
+      type: apk
+
+  # OpenSSL AES-GCM-SIV short IV out-of-bounds read (High).
+  - vulnerability: CVE-2026-95692
+    reason: &openssl-unloaded >-
+      Unreachable: no process in the Caddy container loads OpenSSL (Go TLS;
+      nc healthcheck). #2450, review by 2027-01-31 (#2497).
+    include-aliases: true
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-95692
+    reason: *openssl-unloaded
+    include-aliases: true
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+
+  # OpenSSL CMS_encrypt endless loop on an EC group of order 1 (High).
+  - vulnerability: CVE-2026-107496
+    reason: *openssl-unloaded
+    include-aliases: true
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-107496
+    reason: *openssl-unloaded
+    include-aliases: true
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+
+  # OpenSSL QUIC client use-after-free on retransmitted CRYPTO frames
+  # (High).
+  - vulnerability: CVE-2026-95691
+    reason: *openssl-unloaded
+    include-aliases: true
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-95691
+    reason: *openssl-unloaded
+    include-aliases: true
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+
+  # OpenSSL AES-GCM-SIV empty AAD fragment resets the AAD (High).
+  - vulnerability: CVE-2026-88823
+    reason: *openssl-unloaded
+    include-aliases: true
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-88823
+    reason: *openssl-unloaded
+    include-aliases: true
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+
+  # OpenSSL QUIC peer-address detection leaks stack bytes (Medium).
+  - vulnerability: CVE-2026-88822
+    reason: *openssl-unloaded
+    include-aliases: true
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-88822
+    reason: *openssl-unloaded
+    include-aliases: true
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+
+  # --- Caddy image: Go modules inside /usr/bin/caddy --------------------
+  #
+  # Scoped to the Caddy binary's path, so the same module version in any
+  # other image is still reported. Added 2026-12-01; review by 2027-01-31;
+  # https://github.com/epiphany40223/parishkit/issues/2497
+
+  # golang.org/x/net/html quadratic text-node coalescing in Parse (High)
+  # and namespace check in Render (Medium). In Caddy 2.11.9 the only
+  # importer of x/net/html is smallstep's CLI usage-text renderer (pulled in
+  # by the PKI app); no HTTP request reaches it, and our Caddyfile has no
+  # templates or other HTML-processing handler.
+  - vulnerability: GO-2026-6860
+    reason: &xnet-html-unused >-
+      Unreachable: x/net/html is used only by smallstep's CLI usage text;
+      our Caddyfile has no templates. #2450, review by 2027-01-31 (#2497).
+    include-aliases: true
+    package:
+      name: golang.org/x/net
+      version: v0.60.0
+      type: go-module
+      location: /usr/bin/caddy
+  - vulnerability: GO-2026-6866
+    reason: *xnet-html-unused
+    include-aliases: true
+    package:
+      name: golang.org/x/net
+      version: v0.60.0
+      type: go-module
+      location: /usr/bin/caddy
+
+  # klauspost/compress zstd decoder panic on a crafted two-block frame
+  # (High). Caddy never decodes zstd request or upstream bodies, and our
+  # configuration uses no zstd importer at all: no encode directive (its
+  # zstd encoder), no file log with timberjack rotation (our logs go to
+  # stdout) and no acme_server, whose badger storage uses zstd.
+  - vulnerability: GO-2026-6865
+    reason: >-
+      Unreachable: no zstd importer (encode/zstd, timberjack file logs,
+      acme_server badger storage) is configured. #2450, review by
+      2027-01-31 (#2497).
+    include-aliases: true
+    package:
+      name: github.com/klauspost/compress
+      version: v1.20.1
+      type: go-module
+      location: /usr/bin/caddy
+
+  # OpenTelemetry W3C baggage parsing allocation amplification (Medium) and
+  # attribute length limit bypass (Medium). Only Caddy's tracing handler
+  # extracts baggage or records span and log attributes; our Caddyfile
+  # configures no tracing and turns the admin endpoint (and its metrics)
+  # off.
+  - vulnerability: GO-2026-6975
+    reason: &otel-no-tracing >-
+      Unreachable: only Caddy's tracing handler uses OpenTelemetry; our
+      Caddyfile has no tracing, admin off. #2450, review by 2027-01-31
+      (#2497).
+    include-aliases: true
+    package:
+      name: go.opentelemetry.io/otel
+      version: v1.46.0
+      type: go-module
+      location: /usr/bin/caddy
+  - vulnerability: GHSA-q7gw-24fr-5p69
+    reason: *otel-no-tracing
+    include-aliases: true
+    package:
+      name: go.opentelemetry.io/otel/sdk
+      version: v1.46.0
+      type: go-module
+      location: /usr/bin/caddy
+  - vulnerability: GHSA-q7gw-24fr-5p69
+    reason: *otel-no-tracing
+    include-aliases: true
+    package:
+      name: go.opentelemetry.io/otel/sdk/log
+      version: v0.22.0
+      type: go-module
+      location: /usr/bin/caddy
+  - vulnerability: GHSA-q7gw-24fr-5p69
+    reason: *otel-no-tracing
+    include-aliases: true
+    package:
+      name: go.opentelemetry.io/otel/trace
+      version: v1.46.0
+      type: go-module
+      location: /usr/bin/caddy

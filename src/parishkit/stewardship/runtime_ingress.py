@@ -207,6 +207,12 @@ def _caddyfile(configuration, *, site, global_options, tls):
     the global options block (ports, automatic HTTPS and trust, already
     indented), and ``tls`` the site's whole ``tls`` directive; the production
     and local renderers differ only there.
+
+    The Security scan's ``.grype.yaml`` ignores Caddy image findings that
+    this Caddyfile cannot reach (#2450, #2497): it relies on ``admin off``
+    and on there being no ``encode``, ``tracing``, ``templates``,
+    ``metrics`` or ``acme_server`` directive. Adding one means re-checking
+    those entries; test_local_topology fails until then.
     """
     budget = configuration.runtime_budget
     upstreams = " ".join(

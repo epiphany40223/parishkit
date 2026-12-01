@@ -388,6 +388,84 @@ def test_local_caddyfile_renders_only_the_local_profile(profile):
             render_local_caddy(configuration)
 
 
+# Caddy directives that would make an ignored Caddy image finding reachable
+# (.grype.yaml): encode uses klauspost/compress's zstd, tracing and metrics
+# use OpenTelemetry and the metrics stack, templates parses HTML with
+# golang.org/x/net/html, and acme_server stores in badger (zstd).
+SCAN_IGNORE_DIRECTIVES = {"encode", "tracing", "templates", "metrics", "acme_server"}
+
+
+def caddyfile_directives(text):
+    """Each Caddyfile line's words, outside heredoc bodies.
+
+    A directive or option is the first word of its line, at any nesting
+    depth, so matching first words finds ``encode`` inside a site block or
+    ``metrics`` inside ``servers`` while ignoring the words in matcher
+    arguments (``/metrics`` in ``@internal``) and in the maintenance page's
+    heredoc text.
+    """
+    lines, heredoc = [], None
+    for line in text.splitlines():
+        words = line.split()
+        if heredoc:
+            # The heredoc ends at the line whose first word is its marker.
+            if words and words[0] == heredoc:
+                heredoc = None
+            continue
+        if words:
+            lines.append(words)
+            heredoc = next((w[2:] for w in words if w.startswith("<<")), None)
+    return lines
+
+
+def test_caddyfile_directive_parser_finds_nested_directives_only():
+    """The parser sees directives at any depth, not words in arguments or text."""
+    text = """{
+    servers {
+        metrics
+    }
+}
+site {
+    @m path /metrics
+    respond <<HTML
+        encode here
+        HTML 200
+    encode zstd
+}
+"""
+    firsts = " ".join(words[0] for words in caddyfile_directives(text))
+    assert firsts == "{ servers metrics } } site @m respond encode }"
+
+
+@pytest.mark.parametrize(
+    "profile", (DeploymentProfile.PRODUCTION, DeploymentProfile.LOCAL)
+)
+def test_caddy_keeps_the_configuration_the_scan_ignores_rely_on(tmp_path, profile):
+    """The Caddyfile and healthcheck that .grype.yaml's Caddy ignores assume.
+
+    The Security scan ignores Caddy image findings only because this
+    deployment cannot reach them (#2450; the entries and their review-by
+    date are owned by #2497): no zstd encoder, tracing, templates, metrics
+    or ACME server in the rendered Caddyfile, the admin endpoint off, and a
+    healthcheck that is busybox ``nc`` (no OpenSSL or zlib, unlike wget or
+    curl over HTTPS). If this test fails, re-check those entries' reasons
+    in .grype.yaml before changing it.
+    """
+    configuration = configuration_for(profile, tmp_path)
+    compose, documents = render_runtime(configuration, image=IMAGES[profile])
+    caddyfile = documents[RuntimeLayout(configuration).service_directory / "Caddyfile"]
+    lines = caddyfile_directives(caddyfile)
+    assert {words[0] for words in lines}.isdisjoint(SCAN_IGNORE_DIRECTIVES)
+    assert ["admin", "off"] in lines
+    shell, command = compose["services"]["caddy"]["healthcheck"]["test"]
+    assert shell == "CMD-SHELL"
+    for check in command.split(" && "):
+        assert check.startswith("nc -z -w 2 127.0.0.1 "), check
+    assert compose["services"]["caddy"]["command"] == [
+        "exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"
+    ]
+
+
 def test_local_service_documents_reload_as_local(tmp_path):
     """Each rendered service document carries the LOCAL profile and origin."""
     configuration, _, documents, caddyfile = local_rendering(tmp_path)

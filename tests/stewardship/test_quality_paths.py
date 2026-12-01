@@ -554,6 +554,7 @@ TOP_LEVEL = {
     ".dockerignore",
     ".github",
     ".gitignore",
+    ".grype.yaml",
     ".pymarkdown.json",
     "AGENTS.md",
     "CLAUDE.md",

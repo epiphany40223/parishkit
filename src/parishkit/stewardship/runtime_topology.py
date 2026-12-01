@@ -987,6 +987,10 @@ def _caddy(configuration):
     """
     layout = RuntimeLayout(configuration)
     result = _application(CADDY_IMAGE, configuration.runtime_budget)
+    # The healthcheck stays busybox `nc`, which loads no OpenSSL or zlib: the
+    # Security scan's .grype.yaml ignores the image's OpenSSL and zlib
+    # findings because nothing in this container loads them (#2450, #2497).
+    # A wget or curl healthcheck would need those entries re-checked.
     if configuration.profile is DeploymentProfile.LOCAL:
         # The local Caddyfile has no HTTP listener (runtime_ingress), and the
         # one HTTPS port is published on the VM's loopback only; nothing in
