@@ -576,7 +576,7 @@ def test_the_smoke_cleanup_removes_each_container_and_volume_alone(tmp_path):
     tag = re.search(r"--name (pk-sync-smoke-\d+)-version", made[0]).group(1)
     removed = [line for line in made if line.startswith(("rm ", "volume rm "))]
     containers = ["version", "create-key", "migrate", "collectstatic", "sync", "caddy"]
-    volumes = ["data", "static", "keys", "caddy", "caddy-config"]
+    volumes = ["data", "static", "keys", "caddy-data", "caddy-config"]
     assert removed == [f"rm -fv {tag}-{name}" for name in containers] + [
         f"volume rm {tag}-{name}" for name in volumes
     ]

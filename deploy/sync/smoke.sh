@@ -60,7 +60,7 @@ WORK=$(mktemp -d)
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
     "$TAG-sync" "$TAG-caddy")
 # Every volume it creates (named $TAG-<name>).
-VOLUMES=(data static keys caddy caddy-config)
+VOLUMES=(data static keys caddy-data caddy-config)
 
 log() { echo "smoke: $*"; }
 fail() {
@@ -263,7 +263,7 @@ limited "starting Caddy" "$STEP_LIMIT" "$RT" run -d --name "$TAG-caddy" \
     -e SYNC_HOST="$HOST" -e SYNC_UPSTREAM=parishkit-sync:8000 \
     -v "$WORK/Caddyfile:/etc/caddy/Caddyfile:ro" \
     -v "$TAG-static:/srv/static:ro" \
-    -v "$TAG-caddy:/data" -v "$TAG-caddy-config:/config" "$CADDY" >/dev/null
+    -v "$TAG-caddy-data:/data" -v "$TAG-caddy-config:/config" "$CADDY" >/dev/null
 
 # Only Caddy publishes ports; Sync's gunicorn is reachable only on the
 # private network.

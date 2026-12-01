@@ -288,8 +288,8 @@ def test_caddy_mounts_and_upstream_match_the_smoke_test():
     for target in (
         ':/etc/caddy/Caddyfile:ro"',
         ':/srv/static:ro"',
-        ':/data"',
-        ':/config"',
+        '-caddy-data:/data"',
+        '-caddy-config:/config"',
     ):
         assert target in smoke, target
     # Caddy reaches Sync by the unit's container name, and the smoke test
