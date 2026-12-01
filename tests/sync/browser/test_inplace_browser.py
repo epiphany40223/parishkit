@@ -210,6 +210,76 @@ def test_a_regionless_action_answers_in_place(page, app, fixture_urls):
     assert fixture_urls.STATE["pings"] == 1
 
 
+BLURS = """() => {
+  window.pkBlurs = 0;
+  document.getElementById("save").addEventListener("blur", () => {
+    window.pkBlurs += 1;
+  });
+}"""
+
+
+@pytest.mark.parametrize("outcome", ["refused", "saved"])
+def test_after_a_clicked_save_the_keyboard_carries_on_from_it(
+    page, app, fixture_urls, outcome
+):
+    """UI-R-010: after a save clicked with the mouse, focus is back on Save
+    and Shift+Tab reaches the field before it, whether the save was refused
+    (its status line) or saved (the region swapped; Save is outside it). In
+    WebKit focus() on the already-active button did nothing and left
+    Shift+Tab stuck on Save."""
+    visit(page, app.url("/fixture/"))
+    if outcome == "refused":
+        page.route(
+            "**/fixture/",
+            lambda route: (
+                route.fulfill(status=500, body="Server Error")
+                if route.request.method == "POST"
+                else route.continue_()
+            ),
+        )
+    page.locator("#note").fill("kept")
+    page.locator("#save").click()
+    if outcome == "refused":
+        expect(page.locator("#save-status")).to_contain_text("couldn't finish")
+    else:
+        expect(page.locator("#save-status")).to_have_text("Saved.")
+        assert fixture_urls.STATE["notes"] == ["kept"]
+    expect(page.locator("#save")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#note")).to_be_focused()
+
+
+@pytest.mark.parametrize("how", ["enter", "assistive click"])
+def test_a_save_pressed_without_a_pointer_keeps_its_focus(page, app, fixture_urls, how):
+    """Pressed with Enter, or clicked by assistive technology (a click with
+    no pointer press, detail 0), Save is never blurred to put focus back:
+    focus is already there, and a blur and focus would make a screen reader
+    read the button and its status line, the outcome, a second time. The
+    assistive click follows a mouse click on the same Save, which must not
+    linger."""
+    visit(page, app.url("/fixture/"))
+    page.evaluate(BLURS)
+    if how == "assistive click":
+        page.locator("#note").fill("clicked")
+        page.locator("#save").click()
+        expect(page.locator("#save-status")).to_have_text("Saved.")
+        expect(page.locator("#save")).to_be_focused()
+    page.locator("#note").fill("typed")
+    page.locator("#save").focus()
+    # Empty the line, so "Saved." below is this save's outcome.
+    page.evaluate(
+        "window.pkBlurs = 0; document.getElementById('save-status').textContent = ''"
+    )
+    if how == "enter":
+        page.keyboard.press("Enter")
+    else:
+        page.evaluate("document.getElementById('save').click()")
+    expect(page.locator("#save-status")).to_have_text("Saved.")
+    expect(page.locator("#save")).to_be_focused()
+    assert fixture_urls.STATE["notes"][-1] == "typed"
+    assert page.evaluate("window.pkBlurs") == 0
+
+
 def rotate_csrf_cookie(context, app):
     """Give the browser a new CSRF secret, as signing in again does, so the
     token already in the page's forms is stale."""

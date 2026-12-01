@@ -94,6 +94,45 @@ def test_save_is_unavailable_until_something_changes(settings_page, app):
     expect(page.locator("#timezone-status")).to_have_text("No changes to save.")
 
 
+def test_a_clicked_save_refused_keeps_the_changes_and_says_so_once(settings_page, app):
+    """A Save clicked with the mouse and refused: focus comes back to Save
+    (UI-R-010) by really moving there (sync.js ``refocus``: WebKit kept
+    Shift+Tab stuck otherwise), and that has no side effects. The change
+    is still unsaved (Save available, leaving asks first), no field shows
+    an error, and the outcome is on the status line once."""
+    page = settings_page
+    visit(page, app.url("/settings/"))
+    page.locator("#s-tz").select_option("America/Denver")
+    page.route(
+        "**/settings/**",
+        lambda route: (
+            route.fulfill(status=500, body="Server Error")
+            if route.request.method == "POST"
+            else route.continue_()
+        ),
+    )
+    save = page.locator("#timezone-save")
+    save.click()
+    status = page.locator("#timezone-status")
+    expect(status).to_have_text(
+        "Sync couldn't finish this. Reload the page, then try again."
+    )
+    expect(save).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(save).not_to_be_focused()
+    expect(save).not_to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#s-tz")).to_have_value("America/Denver")
+    expect(page.locator(".field-error:not(:empty)")).to_have_count(0)
+    expect(page.get_by_role("status").filter(has_text="couldn't finish")).to_have_count(
+        1
+    )
+    asked = []
+    page.on("dialog", lambda dialog: (asked.append(dialog.type), dialog.dismiss()))
+    page.close(run_before_unload=True)
+    page.wait_for_timeout(300)
+    assert asked == ["beforeunload"]
+
+
 def test_a_section_saves_in_place(settings_page, app):
     """UI-R-010: one request, the section swapped, the outcome on its line,
     focus back on Save, no reload."""

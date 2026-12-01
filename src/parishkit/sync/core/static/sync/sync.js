@@ -626,7 +626,7 @@
       if (summary && !summary.hasAttribute("tabindex")) {
         summary.setAttribute("tabindex", "-1");
       }
-      target.focus({ preventScroll: true });
+      refocus(target); // the control may be outside the region, still focused
     }
   }
 
@@ -1047,6 +1047,45 @@
     });
   }
 
+  // The control a pointer last clicked, until a key or another click
+  // (refocus).
+  var pointerControl = null;
+
+  /**
+   * Puts focus back on ``el`` (UI-R-010: focus stays on or returns to the
+   * control), so that the keyboard carries on from there. A control
+   * clicked with the mouse may already be the active element, and then
+   * focus() does nothing; WebKit at least then leaves the keyboard's
+   * starting point behind (Shift+Tab stays on the button, Tab leaves a
+   * dialog). So when a pointer clicked it, it is blurred first and focus
+   * really arrives. Pressed with the keyboard, or clicked by assistive
+   * technology, it is not blurred: focus is already where the user left
+   * it, and a blur would make a screen reader read the control and its
+   * status line (the outcome) again.
+   */
+  function refocus(el) {
+    if (document.activeElement === el && pointerControl === el) {
+      el.blur();
+    }
+    pointerControl = null;
+    el.focus({ preventScroll: true });
+  }
+
+  /**
+   * Notes which control a pointer clicked, for refocus. A click's detail
+   * counts pointer presses: it is 0 for a click from the keyboard or from
+   * assistive technology, which clears the note, as any key does.
+   */
+  function initPointerControls() {
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      pointerControl = event.detail > 0 && target.closest ? target.closest("button, input, select, a, summary") : null;
+    }, true);
+    document.addEventListener("keydown", function () {
+      pointerControl = null;
+    }, true);
+  }
+
   /**
    * Sends one data-inplace form submission with fetch and shows its result
    * in place (UI-R-010): the form and its submitter are busy (one request
@@ -1189,7 +1228,7 @@
           // Nothing was sent: the session ended before (SIGN_IN_FIRST) or
           // the token refresh found it had ended (SESSION_ENDED_SAVE).
           report(ended && document.querySelector(".session-notice") && !priorEnded ? SESSION_ENDED_SAVE : SIGN_IN_FIRST, "error", true);
-          control.focus({ preventScroll: true });
+          refocus(control);
           return;
         }
         var type = response.headers.get("Content-Type") || "";
@@ -1198,7 +1237,7 @@
             done();
             var words = refusalWords(response.status, data, true);
             report(words.text, words.kind, response.status === 401 && data.error === "signed_out");
-            control.focus({ preventScroll: true });
+            refocus(control);
             if (response.status === 503 && data.error === "maintenance") {
               revalidate(); // the barrier is up: show it and watch for its end
             }
@@ -1228,12 +1267,12 @@
         } else {
           report(UNEXPECTED, "error");
         }
-        control.focus({ preventScroll: true });
+        refocus(control);
       })
       .catch(function () {
         done();
         report(NO_ANSWER, "error");
-        control.focus({ preventScroll: true });
+        refocus(control);
       });
   }
 
@@ -1769,13 +1808,14 @@
   // document order, so a page script that follows sync.js finds it.
   window.ParishKitSync = {
     addReason: addReason, removeReason: removeReason, say: say,
-    hold: holdFields, release: release
+    hold: holdFields, release: release, refocus: refocus
   };
 
   initNavDrawer();
   initAppearance();
   initSignIn();
   initFreshTokenForms();
+  initPointerControls();
   initInplaceForms();
   initMaintenance();
   initGates();
