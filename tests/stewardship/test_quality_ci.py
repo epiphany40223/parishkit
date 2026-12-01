@@ -76,11 +76,12 @@ def test_workflow_partition_count_matches_required_combiner():
     )
     assert workflow_partitions(shard, count) == list(range(1, count + 1))
     # Job one also runs every baseline part beside its partitions (#1205).
-    # Its single, half-share partition needs one cluster, so its runner may
-    # hold one pytest process more than the others, never two (#2065).
+    # Its single, half-share partition needs one cluster rather than three and
+    # ends long before the parts, so its runner may hold two pytest processes
+    # more than the others (#2065, #2508), never three.
     assert ci.job_partitions(1, count) == [1]
     assert len(ci.job_partitions(1, count)) + ci.BASELINE_PARTS <= (
-        ci.PARTITIONS_PER_JOB + 1
+        ci.PARTITIONS_PER_JOB + 2
     ), "job one would run more pytest processes than its runner can hold"
     run = next(
         step["run"]
