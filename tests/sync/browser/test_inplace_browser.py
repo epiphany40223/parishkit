@@ -210,20 +210,100 @@ def test_a_regionless_action_answers_in_place(page, app, fixture_urls):
     assert fixture_urls.STATE["pings"] == 1
 
 
+BLURS = """() => {
+  window.pkBlurs = 0;
+  document.getElementById("save").addEventListener("blur", () => {
+    window.pkBlurs += 1;
+  });
+}"""
+
+
+@pytest.mark.parametrize("outcome", ["refused", "saved"])
+def test_after_a_clicked_save_the_keyboard_carries_on_from_it(
+    page, app, fixture_urls, outcome
+):
+    """UI-R-010: after a save clicked with the mouse, focus is back on Save
+    and Shift+Tab reaches the field before it, whether the save was refused
+    (its status line) or saved (the region swapped; Save is outside it). In
+    WebKit focus() on the already-active button did nothing and left
+    Shift+Tab stuck on Save."""
+    visit(page, app.url("/fixture/"))
+    if outcome == "refused":
+        page.route(
+            "**/fixture/",
+            lambda route: (
+                route.fulfill(status=500, body="Server Error")
+                if route.request.method == "POST"
+                else route.continue_()
+            ),
+        )
+    page.locator("#note").fill("kept")
+    page.locator("#save").click()
+    if outcome == "refused":
+        expect(page.locator("#save-status")).to_contain_text("couldn't finish")
+    else:
+        expect(page.locator("#save-status")).to_have_text("Saved.")
+        assert fixture_urls.STATE["notes"] == ["kept"]
+    expect(page.locator("#save")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#note")).to_be_focused()
+
+
+@pytest.mark.parametrize("how", ["enter", "assistive click"])
+def test_a_save_pressed_without_a_pointer_keeps_its_focus(page, app, fixture_urls, how):
+    """Pressed with Enter, or clicked by assistive technology (a click with
+    no pointer press, detail 0), Save is never blurred to put focus back:
+    focus is already there, and a blur and focus would make a screen reader
+    read the button and its status line, the outcome, a second time. The
+    assistive click follows a mouse click on the same Save, which must not
+    linger."""
+    visit(page, app.url("/fixture/"))
+    page.evaluate(BLURS)
+    if how == "assistive click":
+        page.locator("#note").fill("clicked")
+        page.locator("#save").click()
+        expect(page.locator("#save-status")).to_have_text("Saved.")
+        expect(page.locator("#save")).to_be_focused()
+    page.locator("#note").fill("typed")
+    page.locator("#save").focus()
+    # Empty the line, so "Saved." below is this save's outcome.
+    page.evaluate(
+        "window.pkBlurs = 0; document.getElementById('save-status').textContent = ''"
+    )
+    if how == "enter":
+        page.keyboard.press("Enter")
+    else:
+        page.evaluate("document.getElementById('save').click()")
+    expect(page.locator("#save-status")).to_have_text("Saved.")
+    expect(page.locator("#save")).to_be_focused()
+    assert fixture_urls.STATE["notes"][-1] == "typed"
+    assert page.evaluate("window.pkBlurs") == 0
+
+
 def rotate_csrf_cookie(context, app):
     """Give the browser a new CSRF secret, as signing in again does, so the
-    token already in the page's forms is stale."""
-    import secrets
+    token already in the page's forms is stale.
 
-    from django.conf import settings
-    from django.middleware.csrf import CSRF_ALLOWED_CHARS, CSRF_SECRET_LENGTH
+    The server rotates it and sends the usual ``Set-Cookie`` to a second
+    page in the same context (the other tab). ``context.add_cookies`` would
+    be simpler, but Firefox keeps the server's HttpOnly cookie, and the
+    token never goes stale there. The secret the browser sends is checked
+    before and after, so a rotation that didn't happen fails here.
+    """
+    other = context.new_page()
+    try:
+        before = cookie_sent(other, app)
+        visit(other, app.url("/fixture/rotate-csrf/"))
+        after = cookie_sent(other, app)
+    finally:
+        other.close()
+    assert before and after and after != before, "the CSRF secret didn't rotate"
 
-    secret = "".join(
-        secrets.choice(CSRF_ALLOWED_CHARS) for _ in range(CSRF_SECRET_LENGTH)
-    )
-    context.add_cookies(
-        [{"name": settings.CSRF_COOKIE_NAME, "value": secret, "url": app.origin}]
-    )
+
+def cookie_sent(page, app):
+    """The CSRF secret ``page``'s browser sends, as the server received it."""
+    visit(page, app.url("/fixture/csrf-cookie/"))
+    return page.locator("body").inner_text().strip()
 
 
 def test_edits_are_saved_after_signing_in_again(page, context, app, fixture_urls):
@@ -689,9 +769,16 @@ def test_the_watch_survives_failed_state_reads(page, app, settings, tmp_path):
     second read would never come and the test would fail.
     """
     flag(settings, tmp_path)
-    failures = {"left": 2, "seen": 0}
+    failures = {"left": 2, "seen": 0, "loaded": False, "early": 0, "answered": 0}
 
     def gateway(route):
+        if not failures["loaded"]:
+            # Firefox fires the window's focus event at load, and a page
+            # in maintenance re-checks on focus: let that read answer as
+            # the server does, and count only the watch's own reads.
+            failures["early"] += 1
+            route.continue_()
+            return
         failures["seen"] += 1
         if failures["left"] > 0:
             failures["left"] -= 1
@@ -707,10 +794,26 @@ def test_the_watch_survives_failed_state_reads(page, app, settings, tmp_path):
             page.wait_for_timeout(50)
         assert failures["seen"] == count
 
+    def answered(request):
+        # A load-time read answered (counted until the watch's own reads).
+        if "/session/state" in request.url and not failures["loaded"]:
+            failures["answered"] += 1
+
+    page.on("requestfinished", answered)
     page.clock.install()
     page.route("**/session/state", gateway)
     visit(page, app.url("/fixture/"))
     expect(page.locator(".maintenance-notice")).to_be_visible()
+    # A load-time read (Firefox) re-arms the watch when it answers: wait
+    # until every one sent has been answered, and none more for 300 ms,
+    # before counting. (Route handlers run only while Playwright waits.)
+    deadline, quiet_since = time.monotonic() + 5, time.monotonic()
+    while time.monotonic() - quiet_since < 0.3:
+        assert time.monotonic() < deadline, failures
+        if failures["answered"] < failures["early"]:
+            quiet_since = time.monotonic()
+        page.wait_for_timeout(50)
+    failures["loaded"] = True
     assert failures["seen"] == 0
     # The watch's first read (10 s) fails, and so must re-arm the watch.
     page.clock.run_for(10_000)

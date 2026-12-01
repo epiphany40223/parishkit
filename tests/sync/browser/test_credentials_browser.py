@@ -226,13 +226,16 @@ def test_the_choices_hold_while_save_is_out(page, app, stored):
     assert slots.bindings() == {}
 
 
+@pytest.mark.parametrize("how", ["mouse", "keyboard"])
 def test_a_session_ending_in_the_dialog_offers_sign_in_there(
-    page, context, app, stored
+    page, context, app, stored, how
 ):
     """The session ends while the dialog is open: Save (401) says so on
     the dialog's own line with the sign-in link, which the keyboard
     reaches (the page's own warning is behind the modal dialog), and the
-    dialog stays open with the choice kept."""
+    dialog stays open with the choice kept. Focus comes back to Save the
+    same way whether Save was clicked or pressed with Enter (WebKit left
+    the keyboard stuck after a click, until focus really moved back)."""
     first, _second = stored
     visit(page, app.url("/credentials/"))
     page.locator(OPENER).click()
@@ -240,7 +243,11 @@ def test_a_session_ending_in_the_dialog_offers_sign_in_there(
     dialog.get_by_label("Key two").check()
     app.expire_session(context)
     save = dialog.get_by_role("button", name="Save")
-    save.click()
+    if how == "mouse":
+        save.click()
+    else:
+        save.focus()
+        page.keyboard.press("Enter")
     line = dialog.locator(".cred-dialog-status")
     expect(line).to_contain_text("Not saved: your session ended.")
     link = line.get_by_role("link", name="Sign in again (opens a new tab)")
