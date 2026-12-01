@@ -120,7 +120,9 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 - [x] 2.3 Scan Sync's image and its Caddy pin in `security-scan.yml`, in
   their own matrix entries (`sync`, `sync-caddy`), the Caddy reference read
   from `deploy/sync/caddy-image`, and with no ignore entries: an ignore is
-  a risk acceptance the Administrator decides per finding.
+  a risk acceptance the Administrator decides per finding. Both pass
+  `--config deploy/sync/grype.yaml` (which ignores nothing), since grype
+  otherwise reads any `.grype.yaml` in the checkout root.
 
 ## Phase 3: the release workflow (PR 3, `Closes #2209`)
 

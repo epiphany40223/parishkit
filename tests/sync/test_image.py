@@ -13,6 +13,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "deploy" / "sync"
@@ -20,6 +21,8 @@ DOCKERFILE = DEPLOY / "Dockerfile"
 IGNORE = DEPLOY / "Dockerfile.dockerignore"
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 STEWARDSHIP = "src/parishkit/stewardship/"
+SCAN = ROOT / ".github" / "workflows" / "security-scan.yml"
+GRYPE_CONFIG = "deploy/sync/grype.yaml"
 
 
 def load_affected():
@@ -448,3 +451,50 @@ def test_every_smoke_runtime_call_is_bounded_and_logged():
     assert re.search(
         r"limit \$\{HEALTH_LIMIT\}s, elapsed \$\(\(SECONDS - start\)\)s", text
     )
+
+
+def scan_configuration(script, image):
+    """The grype options the Security scan's step chooses for one matrix
+    entry, by running the step's own selection (its case statement) in bash."""
+    lines = script.splitlines()
+    start = next(
+        i for i, line in enumerate(lines) if line.strip() == 'case "${IMAGE}" in'
+    )
+    end = next(i for i, line in enumerate(lines) if line.strip() == "esac")
+    selection = "\n".join(lines[start : end + 1])
+    result = subprocess.run(
+        ["bash", "-c", selection + '\nprintf "%s\\n" "${config[@]}"'],
+        env={"IMAGE": image, "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return result.stdout.split()
+
+
+def test_syncs_scans_read_only_syncs_grype_configuration():
+    """Every matrix entry passes its product's grype configuration
+    explicitly: Sync's two entries deploy/sync/grype.yaml, which ignores
+    nothing, and every Stewardship entry .grype.yaml, its own justified
+    ignores (#2450). Without --config grype reads any .grype.yaml in the
+    checkout root, so Stewardship's accepted risks would apply to Sync; a
+    Sync acceptance is the Administrator's, in scan-accepted.json."""
+    assert yaml.safe_load((ROOT / GRYPE_CONFIG).read_text()) == {"ignore": []}
+    job = yaml.safe_load(SCAN.read_text())["jobs"]["images"]
+    entries = job["strategy"]["matrix"]["image"]
+    assert {"sync", "sync-caddy"} <= set(entries)
+    (step,) = [step for step in job["steps"] if step.get("name") == "Scan the image"]
+    script = step["run"]
+    for image in ("sync", "sync-caddy"):
+        assert scan_configuration(script, image) == ["--config", GRYPE_CONFIG]
+    for image in set(entries) - {"sync", "sync-caddy"}:
+        assert scan_configuration(script, image) == ["--config", ".grype.yaml"]
+    scans = [
+        line.strip()
+        for line in script.splitlines()
+        if line.strip().startswith("grype ") and line.strip() != "grype db update"
+    ]
+    assert len(scans) == 2
+    for scan in scans:
+        assert scan.startswith('grype "docker:${REFERENCE}" "${config[@]}" ')

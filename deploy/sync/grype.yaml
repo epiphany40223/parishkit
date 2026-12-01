@@ -1,0 +1,11 @@
+# grype configuration for every scan of a Sync image: the Security scan's
+# sync and sync-caddy entries, and sync-release.yml's release gate. Each of
+# those grype calls passes --config with this file. grype otherwise reads a
+# .grype.yaml from its working directory, the checkout root, so Stewardship's
+# accepted risks would silently apply to Sync's images.
+#
+# It ignores nothing, on purpose. A Sync risk acceptance is the
+# Administrator's decision per finding: dated and justified in
+# deploy/sync/scan-accepted.json, which the release gate reads, never here.
+# tests/sync/test_image.py keeps this list empty.
+ignore: []

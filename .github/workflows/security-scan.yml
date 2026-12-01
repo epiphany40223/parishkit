@@ -34,6 +34,7 @@ on:
       - "deploy/sync/Dockerfile"
       - "deploy/sync/Dockerfile.dockerignore"
       - "deploy/sync/caddy-image"
+      - "deploy/sync/grype.yaml"
       - "pyproject.toml"
       - "requirements.txt"
       - "requirements/*.txt"
@@ -108,10 +109,12 @@ jobs:
   # or Critical vulnerability that already has a fixed package: that is
   # actionable, by moving the pinned base or service image to a newer digest
   # or bumping a lock. Unfixed findings are listed in the run summary but do
-  # not fail, since no pin can clear them yet. Both grype calls read
-  # .grype.yaml, whose dated, per-package ignore entries cover only findings
-  # that cannot be reached in the way Stewardship runs the image (#2450);
-  # the summary still lists them, marked suppressed.
+  # not fail, since no pin can clear them yet. For Stewardship's images
+  # both grype calls read .grype.yaml, whose dated, per-package ignore
+  # entries cover only findings that cannot be reached in the way
+  # Stewardship runs the image (#2450); the summary still lists them,
+  # marked suppressed. Sync's two entries read deploy/sync/grype.yaml
+  # instead, which ignores nothing.
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -209,9 +212,17 @@ jobs:
           # Both scans use the database just downloaded, so the summary and
           # the gate agree.
           export GRYPE_DB_AUTO_UPDATE=false
+          # Each product's images read its own configuration: Stewardship's
+          # .grype.yaml (its dated, justified ignores, #2450), and Sync's
+          # deploy/sync/grype.yaml, which ignores nothing (#2209), since no
+          # risk accepted for one product may apply to the other's images.
+          case "${IMAGE}" in
+            sync | sync-caddy) config=(--config deploy/sync/grype.yaml) ;;
+            *) config=(--config .grype.yaml) ;;
+          esac
           # One full report for the summary, then the gate on fixable High
           # and Critical findings only.
-          grype "docker:${REFERENCE}" --config .grype.yaml --show-suppressed \
+          grype "docker:${REFERENCE}" "${config[@]}" --show-suppressed \
             --output table > "${RUNNER_TEMP}/all.txt"
           {
             echo "### ${IMAGE}: \`${REFERENCE}\`"
@@ -220,5 +231,5 @@ jobs:
             cat "${RUNNER_TEMP}/all.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          grype "docker:${REFERENCE}" --config .grype.yaml \
+          grype "docker:${REFERENCE}" "${config[@]}" \
             --only-fixed --fail-on high --output table
