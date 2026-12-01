@@ -90,6 +90,12 @@ def test_stewardship_output_names_quality_paths_groups():
         ("src/parishkit/sync/__init__.py", "sync"),
         ("src/parishkit/sync/templates/sync/a.html", "sync"),
         ("tests/sync/test_smoke.py", "sync"),
+        # Sync's image and the locks only it installs (#2209).
+        ("deploy/sync/Dockerfile", "sync"),
+        ("deploy/sync/caddy-image", "sync"),
+        ("requirements/sync.txt", "sync"),
+        ("requirements/sync-build.in", "sync"),
+        ("requirements/sync-build.txt", "sync"),
         ("src/parishkit/stewardship/cli.py", "stewardship"),
         ("tests/stewardship/test_build.py", "stewardship"),
         ("deploy/stewardship/Dockerfile", "stewardship"),
@@ -119,6 +125,8 @@ def test_stewardship_output_names_quality_paths_groups():
         # A name that merely starts like a product package is not one.
         ("src/parishkit/sync_ps_to_cc.py", "shared"),
         ("src/parishkit/synchronize.py", "shared"),
+        ("deploy/synchronize/a", "infrastructure"),
+        ("requirements/sync-other.txt", "infrastructure"),
     ],
 )
 def test_product_of(path, kind):
