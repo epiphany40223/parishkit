@@ -114,6 +114,10 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   loop as a subcommand for Sync's release workflow, purely additive: each
   poll is one `select`, the total wait is bounded, and a timeout logs what,
   the limit and the time spent (tested with the existing fake `gh`).
+- [x] 2.3 Scan Sync's image and its Caddy pin in `security-scan.yml`, in
+  their own matrix entries (`sync`, `sync-caddy`), the Caddy reference read
+  from `deploy/sync/caddy-image`, and with no ignore entries: an ignore is
+  a risk acceptance the Administrator decides per finding.
 
 ## Phase 3: the release workflow (PR 3, `Closes #2209`)
 
@@ -130,3 +134,10 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   that Stewardship's release tools ignore `sync-v*` tags.
 - [ ] 3.3 Document the verification commands and the Caddy pairing in the
   deployment spec, and add a Sync release guide.
+- [ ] 3.4 Before publishing, scan the built Sync image and the paired
+  Caddy digest with the security scan's grype gate (fixed High or
+  Critical), and refuse the release on any such finding that Sync's own
+  ignore file does not list with a date and a justification (each entry is
+  the Administrator's risk acceptance), naming every finding in the log;
+  test the refusal. A Sync release then never ships a known fixable
+  finding silently: a re-pin clears it, or the Administrator accepts it.

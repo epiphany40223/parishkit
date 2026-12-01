@@ -99,10 +99,11 @@ pins, the Caddyfile renderer or `.grype.yaml`. It runs `pip-audit` on
 every `requirements/*.txt` lock and `npm audit` on the browser tests' lock,
 and fails on any advisory. It runs grype on the application image and on
 the PostgreSQL, Valkey and Caddy images exactly as production pins them
-in `src/parishkit/stewardship/runtime_topology.py`, and fails on a High
-or Critical finding that already has a fixed package; unfixed findings
-are listed in the run summary only. It is not part of CI, so a new
-advisory never blocks unrelated pull requests or release evidence.
+in `src/parishkit/stewardship/runtime_topology.py`, and on Sync's image
+and the Caddy digest it pairs with (`deploy/sync/caddy-image`, #2209). It
+fails on a High or Critical finding that already has a fixed package;
+unfixed findings are listed in the run summary only. It is not part of CI,
+so a new advisory never blocks unrelated pull requests or release evidence.
 A pull request that triggers it runs every check, so a red job there may be
 a finding that predates the pull request. To clear a failure, move the
 named lock entry to a fixed version (`uv pip compile … -P <package>`), or
