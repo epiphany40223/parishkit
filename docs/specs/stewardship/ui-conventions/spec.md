@@ -5575,7 +5575,9 @@ of ParishSoft DUID:
   requests and its Export these requests, the host's join and leave lists,
   the Limitations report, Families the form cannot open, and the
   Users page's ParishSoft Ministry leaders table and its import review
-  (Administrator, 2026-10-12, so staff can find each leader in ParishSoft).
+  (Administrator, 2026-10-12, so staff can find each leader in ParishSoft),
+  and the Ministries page's Leaders tab, which lists the same leaders
+  ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)).
   Elsewhere a Member is named without it.
 
 A Ministry, fund, WorkGroup, role or any other ParishSoft record is
