@@ -256,3 +256,218 @@ def test_a_closed_dialog_gives_focus_to_its_control_by_key(page, app, mark):
             == "row-7-edit"
         ),
     )
+
+
+# ---- Back from the back/forward cache ----------------------------------------
+
+PAGESHOW = (
+    "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
+)
+
+
+def test_a_request_out_when_the_page_comes_back_ends_unanswered(page, app):
+    """A page back from the back/forward cache with a request out never
+    shows its answer: the request ends as failed (its form's
+    "parishkit:ended", not swapped), its acting control is available
+    again, its line says it didn't finish, and an answer that still comes
+    changes nothing. Focus stays where it was."""
+    held = acting(page, app)
+    page.evaluate(
+        "() => { window.ended = []; document.getElementById('pf')"
+        ".addEventListener('parishkit:ended', (event) =>"
+        " window.ended.push(event.detail.swapped)); }"
+    )
+    page.locator("#pact").focus()
+    submit(page)
+    until(page, lambda: len(held) == 1)
+    page.evaluate(PAGESHOW)
+    actor = page.locator("#pact")
+    assert actor.get_attribute("aria-busy") is None
+    assert actor.get_attribute("data-unavailable") is None
+    assert actor.locator(".spinner").count() == 0
+    assert (
+        page.evaluate("document.getElementById('pf').getAttribute('data-unavailable')")
+        is None
+    )
+    assert page.locator("#pl").text_content().startswith("This didn't finish")
+    assert page.evaluate("window.ended") == [False]
+    assert page.evaluate("document.activeElement.id") == "pact"
+    held[0].fulfill(status=204, headers={"X-ParishKit-Status": "Done."})
+    page.wait_for_timeout(200)
+    assert page.locator("#pl").text_content().startswith("This didn't finish")
+    assert page.evaluate("window.ended") == [False]
+    page.evaluate(PAGESHOW)  # nothing out: nothing to end
+    assert page.evaluate("window.ended") == [False]
+
+
+# The acting probe, sending a POST: a change, whose request lose() aborts
+# too, and the page's sends of it (window.posts) and the form's
+# "parishkit:ended" events (window.ended) counted.
+POSTING = """() => {
+  const form = document.getElementById("pf");
+  form.method = "post";
+  form.action = "/probe-post/";
+  window.ended = [];
+  form.addEventListener("parishkit:ended", (event) =>
+    window.ended.push(event.detail.swapped));
+  const send = window.fetch;
+  window.posts = 0;
+  window.fetch = function (url, options) {
+    if (String(url).indexOf("/probe-post/") >= 0) {
+      window.posts += 1;
+    }
+    return send.apply(this, arguments);
+  };
+}"""
+
+# A late body: the probe's answer's body is read at once, but handed to
+# sync.js's callback only when the test says so (window.releaseBody), as
+# when it finishes arriving after the page came back. ``kind`` is "json"
+# or "text".
+LATE_BODY = """(kind) => {
+  const read = Response.prototype[kind];
+  window.releaseBody = null;
+  Response.prototype[kind] = function () {
+    if (this.url.indexOf("/probe-post/") < 0) {
+      return read.call(this); // another read (the maintenance check's)
+    }
+    return read.call(this).then((body) => new Promise((resolve) => {
+      window.releaseBody = () => resolve(body);
+    }));
+  };
+}"""
+
+
+def posting(page, app):
+    """The module's page with the POST probe; its POSTs held (returned)."""
+    visit(page, app.url(MODULE))
+    page.evaluate(ACTING)
+    page.evaluate(POSTING)
+    held = []
+    page.route("**/probe-post/**", lambda route: held.append(route))
+    return held
+
+
+def lost_alone(page):
+    """The probe's request ended once, as lost, and nothing is out now."""
+    assert page.locator("#pl").text_content().startswith("This didn't finish")
+    assert page.evaluate("window.ended") == [False]
+    assert (
+        page.evaluate("document.getElementById('pf').getAttribute('data-unavailable')")
+        is None
+    )
+
+
+@pytest.mark.parametrize("late", ["json", "text", "network"])
+def test_a_late_answer_after_the_page_came_back_leaves_a_newer_request(page, app, late):
+    """A request lost when the page came back stays ended whatever of it
+    still comes: a JSON refusal's body or a region's HTML that finishes
+    arriving later, or the network error its aborted fetch rejects with.
+    None of it ends the form's newer request (its busy state, its working
+    words), says anything on the line, or ends the request again."""
+    held = posting(page, app)
+    if late != "network":
+        page.evaluate(LATE_BODY, late)
+    submit(page)
+    until(page, lambda: len(held) == 1)
+    if late == "json":
+        held[0].fulfill(
+            status=409,
+            headers={"Content-Type": "application/json"},
+            body='{"error": "conflict", "message": "Refused."}',
+        )
+    elif late == "text":
+        held[0].fulfill(
+            status=200,
+            headers={"Content-Type": "text/html", "X-ParishKit-Region": "probe"},
+            body="<p id='swapped'>Swapped.</p>",
+        )
+    if late != "network":
+        until(page, lambda: page.evaluate("window.releaseBody !== null"))
+    page.evaluate(PAGESHOW)
+    page.wait_for_timeout(100)  # the aborted fetch's rejection, if any
+    lost_alone(page)
+    submit(page)
+    until(page, lambda: len(held) == 2)
+    if late != "network":
+        page.evaluate("window.releaseBody()")
+    page.wait_for_timeout(200)
+    assert (
+        page.evaluate("document.getElementById('pf').getAttribute('data-unavailable')")
+        == "busy"
+    )
+    assert page.locator("#pact").get_attribute("aria-busy") == "true"
+    assert page.locator("#pl").text_content() == "Turning on…"
+    assert page.locator("#swapped").count() == 0
+    assert page.evaluate("window.ended") == [False]
+    held[1].fulfill(status=204, headers={"X-ParishKit-Status": "Done."})
+    until(page, lambda: page.locator("#pl").text_content() == "Done.")
+    assert page.evaluate("window.ended") == [False, False]
+
+
+@pytest.mark.parametrize("refresh", ["token", "none"])
+@pytest.mark.parametrize("why", ["ended", "out_of_date"])
+def test_a_token_refresh_after_the_page_came_back_sends_nothing(
+    page, app, why, refresh
+):
+    """A request waiting on a CSRF token refresh when the page comes back
+    (the session had ended, or its first send was refused as out of date)
+    is lost there: when the refresh answers, with a token or without one,
+    nothing is sent (no fetch at all, not only no request on the wire) and
+    nothing more is said or ended."""
+    held = posting(page, app)
+    refreshes = []
+    page.route("**/session/csrf-token**", lambda route: refreshes.append(route))
+    if why == "ended":
+        # A first change finds the session ended; the next one refreshes
+        # its token before sending.
+        submit(page)
+        until(page, lambda: len(held) == 1)
+        held[0].fulfill(
+            status=401,
+            headers={"Content-Type": "application/json"},
+            body='{"error": "signed_out", "message": "Signed out."}',
+        )
+        until(page, lambda: page.evaluate("window.ended") == [False])
+        page.evaluate("window.ended = []")
+    submit(page)
+    if why == "out_of_date":
+        until(page, lambda: len(held) == 1)
+        held[0].fulfill(
+            status=403,
+            headers={"Content-Type": "application/json"},
+            body='{"error": "out_of_date", "message": "Out of date."}',
+        )
+    until(page, lambda: len(refreshes) == 1)
+    posts = page.evaluate("window.posts")
+    page.evaluate(PAGESHOW)
+    lost_alone(page)
+    if refresh == "token":
+        refreshes[0].fulfill(
+            status=200,
+            headers={"Content-Type": "application/json"},
+            body='{"token": "fresh"}',
+        )
+    else:
+        refreshes[0].fulfill(status=500, body="")
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.posts") == posts
+    assert len(held) == 1
+    lost_alone(page)
+
+
+def test_a_change_out_when_the_page_comes_back_is_aborted(page, app):
+    """A change (a POST) still out when the page comes back is aborted
+    there, not only left unanswered: a body not yet sent never goes. Its
+    line says it didn't finish, once."""
+    held = posting(page, app)
+    failed = []
+    page.on(
+        "requestfailed",
+        lambda request: "/probe-post/" in request.url and failed.append(request),
+    )
+    submit(page)
+    until(page, lambda: len(held) == 1)
+    page.evaluate(PAGESHOW)
+    until(page, lambda: len(failed) == 1)
+    lost_alone(page)

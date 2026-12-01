@@ -12,7 +12,15 @@ from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
 from parishkit.sync.accounts.providers import GOOGLE
 from parishkit.sync.core.models import CoreSettings
 
-from .conftest import ENGINES, axe_violations, visit
+from .conftest import (
+    ENGINES,
+    LOST,
+    PAGESHOW,
+    axe_violations,
+    back_from_cache,
+    visit,
+    where,
+)
 
 pytestmark = pytest.mark.parametrize("browser_engine", ENGINES, indirect=True)
 
@@ -230,6 +238,23 @@ def test_the_provider_says_before_saving_who_is_signed_out(settings_page, app):
     expect(page.locator("#s-redirect")).to_have_value(
         app.url("/sign-in/entra/callback/")
     )
+
+
+def test_the_provider_hint_goes_with_nothing_to_save(settings_page, app):
+    """An edit undone leaves nothing to save: Save says why, and the hint
+    about saving goes too, so it never comes back with nothing to save
+    (review r8, settings LOW)."""
+    page = settings_page
+    visit(page, app.url("/settings/"))
+    status = page.locator("#provider-status")
+    client = page.locator("#s-client-id")
+    saved = client.input_value()
+    client.fill("another-client")
+    expect(status).to_have_text("Saving signs every administrator out, you included.")
+    client.fill(saved)
+    expect(page.locator("#provider-save")).to_have_attribute("aria-disabled", "true")
+    expect(status).to_have_attribute("data-hint", "")
+    expect(status).not_to_contain_text("Saving signs")
 
 
 # ---- Administrators ---------------------------------------------------------
@@ -779,3 +804,121 @@ def test_settings_states_have_no_axe_violations(
         assert axe_violations(page, axe_source) == []
     finally:
         context.close()
+
+
+# ---- Back from the back/forward cache (Sync UI spec) -----------------------------
+
+HINT = "Saving signs every administrator out, you included."
+
+
+def save_holding_the_focused_choice(page, app):
+    """Time zone's Save out (held back) while its choice has focus: the
+    section's hold (settings.js, through sync.js's hold) makes the choice
+    inert, so the hold took focus. Returns once the browser has dropped
+    focus to the body."""
+    visit(page, app.url("/settings/"))
+    held = hold_posts(page, "/settings/timezone")
+    choice = page.locator("#s-tz")
+    choice.select_option("America/Denver")
+    choice.focus()
+    # Save sends it (its submitter, so its line says what happens) while
+    # focus stays on the choice, as when a script or assistive technology
+    # presses Save.
+    page.evaluate(
+        "document.getElementById('s-tz').form"
+        ".requestSubmit(document.getElementById('timezone-save'))"
+    )
+    expect(choice).to_have_attribute("inert", "")
+    assert len(held) == 1
+    expect(page.locator("body")).to_be_focused()
+    return choice
+
+
+def lose_the_save(page):
+    """The page comes back from the cache; the save ends lost, and a task
+    later sync.js has applied its focus rule to every hold that was out."""
+    page.evaluate(PAGESHOW)
+    expect(page.locator("#timezone-status")).to_contain_text(LOST)
+    page.evaluate(AFTER_A_TASK)
+
+
+def test_focus_the_sections_hold_took_goes_back(settings_page, app):
+    """Focus a Settings section's hold took goes back to its control, by
+    its key, when the save is lost to the back/forward cache: sync.js's
+    rule for every hold, settings.js giving none back itself (review r9
+    M1 b)."""
+    choice = save_holding_the_focused_choice(settings_page, app)
+    lose_the_save(settings_page)
+    expect(choice).to_be_focused()
+
+
+def test_focus_moved_after_the_sections_hold_stays(settings_page, app):
+    """A press after the hold took focus (on the sidebar's empty space,
+    leaving focus on the body) means the person put focus there: after
+    the lost save it stays (review r9 M1 a)."""
+    page = settings_page
+    save_holding_the_focused_choice(page, app)
+    side = page.locator("aside.sidebar")
+    side.click(position={"x": 4, "y": side.bounding_box()["height"] - 4})
+    before = page.evaluate(ACTIVE)
+    lose_the_save(page)
+    assert page.evaluate(ACTIVE) == before == "body"
+
+
+def test_a_provider_save_out_when_the_page_comes_back_says_so_once(settings_page, app):
+    """The provider's Save is out when the page comes back: after every
+    pageshow listener (sync.js's ends the request; settings.js's own
+    gates Save again and sets the hint) its line says it didn't finish,
+    once: the hint never replaces an outcome. Save is available again,
+    focus stays on it and nothing moves; the person's next edit is their
+    next step, and the hint shows again."""
+    page = settings_page
+    visit(page, app.url("/settings/"))
+    page.locator("#s-client-id").fill("another-client")
+    status = page.locator("#provider-status")
+    expect(status).to_have_text(HINT)
+    held = hold_posts(page, "/settings/")
+    still = ["#provider-save", "#s-client-id", "#timezone-save"]
+    before = where(page, still)
+    page.locator("#provider-save").click()
+    expect(status).to_have_text("Saving…")
+    assert len(held) == 1
+    words = back_from_cache(page, "#provider-status", still, before)
+    assert words.startswith(LOST), words
+    expect(page.locator("#provider-save")).to_be_focused()
+    expect(page.locator("#provider-save")).not_to_have_attribute(
+        "aria-disabled", "true"
+    )
+    # The person's next edit: the outcome goes and the hint shows again.
+    page.locator("#s-client-id").fill("third-client")
+    expect(status).to_have_text(HINT)
+
+
+def test_a_dialog_request_out_when_the_page_comes_back_says_so_once(settings_page, app):
+    """Remove's request is out when the page comes back: its dialog stays
+    open, its line says the request didn't finish, once, after every
+    pageshow listener; Cancel is available again, focus stays on the
+    confirm button and nothing moves."""
+    page = settings_page
+    entry = other()
+    visit(page, app.url("/settings/"))
+    page.locator(f"#remove-{entry.pk}").click()
+    held = hold_posts(page, "/settings/")
+    confirm = page.locator(f"#remove-confirm-{entry.pk}")
+    still = [
+        f"#remove-confirm-{entry.pk}",
+        f"#remove-dialog-{entry.pk} .dialog-footer button[type=button]",
+    ]
+    before = where(page, still)
+    confirm.click()
+    dialog = page.locator(f"#remove-dialog-{entry.pk}")
+    cancel = dialog.get_by_role("button", name="Cancel")
+    expect(cancel).to_have_attribute("aria-disabled", "true")
+    assert len(held) == 1
+    back_from_cache(page, f"#remove-status-{entry.pk}", still, before)
+
+    expect(dialog).to_be_visible()
+    expect(confirm).to_be_focused()
+    expect(cancel).not_to_have_attribute("aria-disabled", "true")
+    cancel.click()
+    expect(dialog).to_be_hidden()

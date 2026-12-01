@@ -23,7 +23,15 @@ from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.logbook import pages, search
 from parishkit.sync.logbook.models import LogRecord
 
-from .conftest import ENGINES, axe_violations, visit
+from .conftest import (
+    ENGINES,
+    LOST,
+    PAGESHOW,
+    axe_violations,
+    back_from_cache,
+    visit,
+    where,
+)
 
 pytestmark = pytest.mark.parametrize("browser_engine", ENGINES, indirect=True)
 
@@ -582,6 +590,95 @@ def test_a_read_out_holds_the_viewer(page, app, read):
     assert not page.locator("#lf-apply").evaluate("el => el.inert")
 
 
+# The focused element, named: its id, else its tag.
+FOCUSED = "() => document.activeElement.id || document.activeElement.tagName"
+# Resolves after the tasks already queued (sync.js's focus rule) ran.
+AFTER_A_TASK = "() => new Promise((done) => setTimeout(() => setTimeout(done)))"
+
+
+def rows_per_page_held(page, app):
+    """Rows per page changed with the keyboard's focus on it: its read is
+    out (held back) and the viewer's hold (logs.js, through sync.js's
+    hold) has made it inert, so the hold took focus. Returns once the
+    browser has dropped focus to the body; the held read is
+    ``page.held[0]``."""
+    for n in range(30):
+        log(f"r{n}")
+    visit(page, app.url("/logs/?size=25"))
+    held = page.held = held_routes(page, lambda url: "size=50" in url)
+    size = page.locator("#logs-size")
+    size.focus()
+    size.select_option("50")
+    wait_until_held(page, held)
+    expect(size).to_have_attribute("inert", "")
+    expect(page.locator("body")).to_be_focused()
+    return size
+
+
+def lose_the_read(page):
+    """Back and Forward (a synthetic pageshow): the read ends lost, and a
+    task later sync.js has applied its focus rule to every hold out."""
+    page.evaluate(PAGESHOW)
+    expect(page.get_by_text(LOST).first).to_be_visible()
+    page.evaluate(AFTER_A_TASK)
+
+
+def test_focus_the_viewers_hold_took_goes_back(page, app):
+    """Focus the viewer's hold took from Rows per page goes back to it, by
+    its key, when the read is lost to the back/forward cache: sync.js's
+    rule for every hold, logs.js giving none back itself (review r9 M1
+    b)."""
+    size = rows_per_page_held(page, app)
+    lose_the_read(page)
+    expect(size).to_be_focused()
+
+
+def test_focus_moved_after_the_viewers_hold_stays(page, app):
+    """Rows per page, then a press elsewhere (the sidebar's empty space,
+    leaving focus on the body), then Back and Forward: focus stays where
+    the person left it, never back on Rows per page (review r9 M1 a)."""
+    rows_per_page_held(page, app)
+    side = page.locator("aside.sidebar")
+    side.click(position={"x": 4, "y": side.bounding_box()["height"] - 4})
+    lose_the_read(page)
+    assert page.evaluate(FOCUSED) == "BODY"
+    assert not page.locator("#logs-size").evaluate("el => el.inert")
+
+
+@pytest.mark.parametrize("end", ["lost", "refused"])
+def test_a_rows_per_page_read_that_never_swapped_asks_for_no_focus(page, app, end):
+    """Rows per page's read ends without replacing the viewer (lost to the
+    back/forward cache, or refused): it asks for no focus any more. The
+    person leaves focus on the body; a later read of the viewer that
+    leaves focus there too (sent by a script, with no control) keeps it
+    there, never sending it to Rows per page (review r10 verification
+    LOW 4)."""
+    size = rows_per_page_held(page, app)
+    if end == "lost":
+        lose_the_read(page)
+    else:
+        page.held[0].fulfill(
+            status=400,
+            content_type="application/json",
+            body=json.dumps({"error": "bad_filters", "message": "Choose a level."}),
+        )
+        expect(page.get_by_text("Choose a level.").first).to_be_visible()
+        expect(size).not_to_have_attribute("inert", "")
+    # Rows per page now shows 50: the next read may carry it, unheld.
+    page.unroute_all(behavior="ignoreErrors")
+    side = page.locator("aside.sidebar")
+    side.click(position={"x": 4, "y": side.bounding_box()["height"] - 4})
+    assert page.evaluate(FOCUSED) == "BODY"
+    page.evaluate(
+        "() => { document.getElementById('lf-form').dataset.pkOld = '';"
+        " document.getElementById('lf-form').requestSubmit(); }"
+    )
+    expect(page.locator("#lf-form[data-pk-old]")).to_have_count(0)
+    expect(page.locator("#lf-form")).to_have_count(1)
+    page.evaluate(AFTER_A_TASK)
+    assert page.evaluate(FOCUSED) == "BODY"
+
+
 # ---- Exports -----------------------------------------------------------------
 
 
@@ -745,3 +842,31 @@ def test_logs_states_have_no_axe_violations(
         assert axe_violations(page, axe_source) == []
     finally:
         context.close()
+
+
+def test_apply_out_when_the_page_comes_back_says_so_once(page, app):
+    """Apply filters reads in place, so its request can be out when the
+    page comes back: after every pageshow listener (sync.js's ends it;
+    logs.js's checks From, To, Step and Clear again) its line says it
+    didn't finish, once, focus stays on Apply and nothing moves; the
+    fields' and Clear's reasons are as their values say."""
+    log("an info")
+    visit(page, app.url("/logs/"))
+    held = []
+    page.route(
+        "**/logs/**",
+        lambda route: (
+            held.append(route)
+            if route.request.headers.get("x-parishkit-region")
+            else route.continue_()
+        ),
+    )
+    page.locator("#lf-level").select_option("warning")
+    still = ["#lf-apply", "#lf-clear", "#lf-from", "#lf-step"]
+    before = where(page, still)
+    page.locator("#lf-apply").click()
+    wait_until_held(page, held)
+    back_from_cache(page, "#lf-status", still, before)
+    expect(page.locator("#lf-apply")).to_be_focused()
+    expect(page.locator("#lf-step-help")).to_have_text("Enter a run first.")
+    expect(page.locator("#lf-clear")).not_to_have_attribute("aria-disabled", "true")

@@ -324,3 +324,59 @@ def page(context, app):
     )
     yield page
     assert not broken, broken
+
+
+# What the browser fires when a page comes back from the back/forward
+# cache, and the words sync.js then says on a request's line (``lose``).
+PAGESHOW = (
+    "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
+)
+LOST = "This didn't finish while you were away."
+# Resolves once the page's scroll position held for five frames running
+# (WebKit and Firefox scroll after a focus or click asynchronously).
+STILL = """() => new Promise((done) => {
+  let last = window.scrollY, still = 0;
+  const frame = () => {
+    still = window.scrollY === last ? still + 1 : 0;
+    last = window.scrollY;
+    if (still >= 5) { done(); } else { requestAnimationFrame(frame); }
+  };
+  requestAnimationFrame(frame);
+})"""
+# Where each of ``selectors`` is on the page.
+# A selector that matches nothing, or only something with no box (not
+# drawn), fails: measuring it would check nothing.
+WHERE = """(selectors) => selectors.map((selector) => {
+  const el = document.querySelector(selector);
+  if (!el || !el.getClientRects().length) {
+    throw new Error("nothing drawn matches " + selector);
+  }
+  const box = el.getBoundingClientRect();
+  return [selector, Math.round(box.left), Math.round(box.top + window.scrollY)];
+})"""
+FOCUSED = "document.activeElement"
+
+
+def where(page, still):
+    """Where each of ``still`` (selectors) is, once the page stopped
+    scrolling."""
+    page.evaluate(STILL)
+    return page.evaluate(WHERE, still)
+
+
+def back_from_cache(page, line, still, before):
+    """The page comes back from the back/forward cache with a request out
+    whose status line is ``line`` (a selector): once every pageshow
+    listener ran (sync.js's, then the page's own), the line says the
+    request didn't finish exactly once, focus is where it was, and each
+    of ``still`` is where it was ``before`` the request was sent
+    (``where``): the request ended, its busy state with it, and nothing
+    moved. Returns the line's words."""
+    page.evaluate(f"window.pkFocused = {FOCUSED}")
+    page.evaluate(PAGESHOW)
+    page.wait_for_timeout(200)
+    words = page.locator(line).text_content()
+    assert words.count(LOST) == 1, words
+    assert page.evaluate(f"window.pkFocused === {FOCUSED}"), "focus moved"
+    assert where(page, still) == before
+    return words

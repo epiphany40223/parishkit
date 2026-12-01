@@ -165,8 +165,19 @@ no dependencies and no build step
     the answer's `data-inplace-focus`, the acting control), and the
     page's one focus owner decides. A control without an `id` (a row's
     links) has a stable `data-focus-key` to be found by after a redraw.
-- **Saving.** A saving request is never repeated or cancelled. After five
-  seconds its status line reads "Still saving…".
+- **Saving.** A saving request is never repeated, and is cancelled only
+  when the page comes back from the back/forward cache (below). After
+  five seconds its status line reads "Still saving…".
+- **Back from the back/forward cache.** A request still out when the
+  page comes back from the browser's back/forward cache is never answered
+  there: it ends as unanswered, its control available again, and its own
+  status line says it didn't finish and to check the page and try again.
+  No line is added and nothing moves; focus moves only by the focus rule
+  (below), back to the control the request's hold took it from. Its
+  request is aborted (a change not yet sent never goes; one that went may
+  still have been done, hence "check the page"), and nothing of it that
+  arrives later (an answer, a token refresh it waited on) sends, says or
+  ends anything.
 - **Modal dialogs.** One question answers whether a modal dialog is open:
   the page itself (`dialog:modal`), so a dialog any script opened is
   seen. While a dialog's request is out, its Cancel (`data-dialog-close`)
@@ -179,19 +190,26 @@ no dependencies and no build step
   drawn again while the dialog was open still gets it), by the focus
   rule (below).
 - **Focus taken away.** One rule, in sync.js (`returnFocus`), gives back
-  focus that Sync's own code took: a modal dialog. Page scripts use it
-  and never give focus back themselves from a dialog's `close`.
-  - What was taken is recorded as it is taken (what had focus just
-    before the dialog opened), never inferred later.
+  focus that Sync's own code took: a hold that made the focused control
+  inert, or a modal dialog. Page scripts use it and never give focus back
+  themselves from a dialog's `close` or a lost request.
+  - What was taken is recorded as it is taken (the control the hold made
+    inert; what had focus just before the dialog opened), never inferred
+    later.
   - Focus goes back only while it is still adrift: on nothing, on
     something that can't hold it (inert, hidden, gone), or where the
     browser itself put it back when the dialog closed. Focus on any other
     live element was put there by someone (the person, a page script's
-    error summary, an answer's focus target) and stays.
+    error summary, an answer's focus target) and stays; after a hold,
+    any move of focus since (a press, focus arriving anywhere) means the
+    same.
   - It goes back only to the control recorded, by its stable key, and
     only if that control can take focus then; otherwise focus is left
     alone, with no fallback.
-  - It applies when a dialog closes (only its focus step is conditional).
+  - It applies when a dialog closes (only its focus step is conditional)
+    and when a request is lost to the back/forward cache, then to every
+    hold out, whichever page script made it (a dialog's, a Settings
+    section's, the Logs viewer's).
 - **Acting controls.** A page script can submit a form for a control that
   acts for it without being its submitter (a button outside the form,
   such as a collection table's Turn on). That control is busy while the
@@ -210,6 +228,12 @@ no dependencies and no build step
   - A line a page script draws itself (`data-reason-owner`, such as a
     collection table's bar) shows only what that script says; its
     controls' reasons still make them unavailable.
+  - A line may have a hint: what it says about its controls as they are
+    now (Settings' "Saving signs every administrator out, you
+    included."), shown only while it has neither an outcome nor a
+    reason's words. A hint is no outcome: setting it never replaces one,
+    so a request that didn't finish while the page was away keeps saying
+    so, and it never makes the line longer than its outcome.
   - A control may declare its line (`data-reason-line`). A page that
     declares its lines (`data-lines-declared`, the module pages) never
     gets a line made up for a control that has none: the helper says so on

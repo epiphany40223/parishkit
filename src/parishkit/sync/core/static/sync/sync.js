@@ -354,6 +354,9 @@
     maintenance: "Changes are paused while Sync installs an update."
   };
   var NO_ANSWER = "The server didn't answer. Check the page, then try again in a moment.";
+  // A request still out when the page came back from the back/forward
+  // cache: its answer will never be shown (``lose``).
+  var LOST = "This didn't finish while you were away. Check the page, then try again.";
   var UNEXPECTED = "Sync couldn't finish this. Reload the page, then try again.";
   var SESSION_ENDED_SAVE = "Not saved: your session ended. Sign in again in the new tab, then select Save.";
   var SIGN_IN_FIRST = "Not saved: sign in again first.";
@@ -385,6 +388,7 @@
   var watchDelay = WATCH_FAST_MS;
 
   var ended = false; // True once a request learned the session ended.
+  var inflight = []; // each in-place request out: the function that ends it (``lose``)
   var LINE_ID = "unavailable-reason-";
   var lineCounter = 0;
   // Each control's invented reason line (``ensureLine``), kept here
@@ -472,10 +476,14 @@
    * A line's last outcome, {text, kind}. A line no script has said
    * anything on yet keeps what the server drew there as its outcome
    * (``initUnavailability`` first marks the lines whose drawn words are a
-   * reason's, which then have none).
+   * reason's, which then have none); a line with a hint (``hint``) has
+   * none: what it drew is its hint or a reason's words.
    */
   function outcomeOf(line) {
-    if (!line.hasAttribute("data-outcome")) {
+    if (!line.hasAttribute("data-outcome") && line.hasAttribute("data-hint")) {
+      line.setAttribute("data-outcome", "");
+      line.setAttribute("data-outcome-kind", "");
+    } else if (!line.hasAttribute("data-outcome")) {
       line.setAttribute("data-outcome", line.textContent.trim());
       line.setAttribute("data-outcome-kind", drawnKind(line));
     }
@@ -495,6 +503,27 @@
     }
     line.setAttribute("data-outcome", text || "");
     line.setAttribute("data-outcome-kind", (text || kind === "signin") && kind ? kind : "");
+    render(line);
+  }
+
+  /**
+   * Sets a line's hint (its words and kind, "warn" or none; "" removes
+   * it): what the line says about its controls as they are now when it
+   * has nothing else to say, no outcome and no reason's words. A hint is
+   * no outcome: setting it replaces nothing said (an outcome stays until
+   * the next one, or a change of the reason shown), and it is never moved
+   * or cleared with one. Drawn only on a line with nothing else, it never
+   * makes the line longer than its outcome, so nothing below it moves.
+   * Settings' provider form says this way whether Save signs everyone
+   * out.
+   */
+  function hint(line, text, kind) {
+    if (!line) {
+      return;
+    }
+    outcomeOf(line); // what the line drew before stays its outcome
+    line.setAttribute("data-hint", text || "");
+    line.setAttribute("data-hint-kind", text && kind ? kind : "");
     render(line);
   }
 
@@ -535,9 +564,10 @@
 
   /**
    * The text and kind ``line`` shows: its outcome, then its controls'
-   * highest reason's words; a request working ("busy") shows only its
-   * working words, and the session-ended outcome only itself. On a line a
-   * page script owns (data-reason-owner), only the outcome.
+   * highest reason's words; when it has neither, its hint (``hint``); a
+   * request working ("busy") shows only its working words,
+   * and the session-ended outcome only itself. On a line a page script
+   * owns (data-reason-owner), only the outcome.
    */
   function lineText(line) {
     var outcome = outcomeOf(line);
@@ -551,6 +581,9 @@
       } else {
         text = text + " " + reason.words;
       }
+    } else if (!text && line.getAttribute("data-hint")) {
+      text = line.getAttribute("data-hint");
+      kind = line.getAttribute("data-hint-kind") || "";
     }
     return { text: text, kind: kind };
   }
@@ -988,14 +1021,26 @@
       el.getClientRects().length > 0;
   }
 
+  // Each move of focus the page sees (focus arriving anywhere, a press
+  // anywhere), counted: a hold that took focus notes the count, and any
+  // move since means focus is no longer what the hold left (``regainFocus``).
+  var focusMoves = 0;
+
   /**
    * THE RULE for giving back focus that something of ours took away (Sync
-   * UI spec, "Focus taken away"; UI-R-010). A modal dialog takes it: it
-   * has focus while it is open. Its caller: a dialog closing
-   * (``initDialogs``). Page scripts point here; none gives focus back
-   * from a dialog's close itself.
+   * UI spec, "Focus taken away"; UI-R-010). Two things take it: a hold
+   * (holdFields) that makes the focused control inert, so the browser
+   * drops focus to the body or leaves it on the inert control; and a
+   * modal dialog, which has focus while it is open. Its callers: a dialog
+   * closing (``initDialogs``) and the page coming back from the
+   * back/forward cache, which loses every request out and then applies
+   * ``regainFocus`` to every hold that was out (``holdsOut``: each hold
+   * through holdFields, ParishKitSync.hold included, whatever page script
+   * made it). Page scripts point here; none gives focus back from a
+   * dialog's close or a lost request itself.
    *
    * - What was taken is recorded as it is taken, never inferred later:
+   *   the hold notes the control it made inert (``held.took``), and
    *   ``openDialog`` (or a data-dialog-open button) notes the element
    *   focused just before showModal (``dialog.pkFocusBefore``) next to the
    *   control to return to (data-opened-by, data-return-focus).
@@ -1026,6 +1071,24 @@
     }
     target.focus({ preventScroll: true });
     return document.activeElement === target;
+  }
+
+  /**
+   * Gives back the focus a hold (``held``, from holdFields) took, after
+   * its request was lost to the back/forward cache and the hold let go
+   * (``returnFocus``): only when the hold took it and nothing moved focus
+   * since (a press, focus arriving anywhere). Applied once per hold.
+   */
+  function regainFocus(held) {
+    var took = held && held.took;
+    if (!took) {
+      return false;
+    }
+    held.took = null;
+    if (took.moves !== focusMoves) {
+      return false;
+    }
+    return returnFocus(took.key, took.el);
   }
 
   /**
@@ -1266,6 +1329,21 @@
   }
 
   /**
+   * Wraps one continuation of a request (building or sending it, or a
+   * callback on its answer) so that it runs only while ``isLive()`` holds:
+   * a request called off, lost when the page came back from the
+   * back/forward cache, or replaced by a newer one is never sent and never
+   * completes, whatever arrives late. Returns ``dead`` otherwise. Every
+   * continuation of submitInPlace's and Reveal's requests goes through it
+   * (tests/sync/test_request_continuations.py holds sync.js to that).
+   */
+  function whileLive(isLive, fn, dead) {
+    return function () {
+      return isLive() ? fn.apply(null, arguments) : dead;
+    };
+  }
+
+  /**
    * Sends a POST (``request``: a function that builds it from its form as
    * it is now and returns fetch's promise), or resolves null when it must
    * not be sent; shared by submitInPlace and Reveal. After the session
@@ -1279,7 +1357,7 @@
   function sendFresh(request) {
     var first = ended
       ? refreshCsrf().then(function (ok) { return ok ? request() : null; })
-      : request();
+      : Promise.resolve(request());
     return first.then(function (response) {
       if (!response || response.status !== 403) {
         return response;
@@ -1342,6 +1420,11 @@
   // and a page of its History) may hold the same field; only the last
   // release clears it.
   var holdCounts = new WeakMap();
+  // Every hold not yet released (holdFields, whoever asked for it): the
+  // page coming back from the back/forward cache gives back the focus
+  // each took, by the focus rule (``regainFocus``), once its request is
+  // lost and its hold let go. One owner for that, on every page.
+  var holdsOut = [];
 
   /**
    * Holds the fields inside ``container`` while a request is out (UI-R-010):
@@ -1390,6 +1473,7 @@
       counts[property] += 1;
       held.push([el, property]);
     }
+    var before = document.activeElement;
     var selector = options.buttons ? "input, select, textarea, button" : "input, select, textarea";
     container.querySelectorAll(selector).forEach(function (el) {
       if (el === submitter || el.type === "hidden" || (options.skipDialogs && el.closest("dialog"))) {
@@ -1404,6 +1488,15 @@
         hold(label, "inert");
       });
     });
+    // The focused control made inert: this hold took focus (the browser
+    // drops it to the body, or leaves it on the inert control), noted now
+    // for ``regainFocus``, with the focus moves seen so far.
+    if (before && before !== document.body && held.some(function (pair) {
+      return pair[1] === "inert" && pair[0].contains(before);
+    })) {
+      held.took = { key: focusKey(before), el: before, moves: focusMoves };
+    }
+    holdsOut.push(held);
     return held;
   }
 
@@ -1418,6 +1511,9 @@
       return;
     }
     held.pkReleased = true;
+    if (holdsOut.indexOf(held) >= 0) {
+      holdsOut.splice(holdsOut.indexOf(held), 1);
+    }
     held.forEach(function (pair) {
       var counts = holdCounts.get(pair[0]);
       if (!counts || !counts[pair[1]]) {
@@ -1466,9 +1562,15 @@
   /**
    * Notes which control a pointer clicked, for refocus. A click's detail
    * counts pointer presses: it is 0 for a click from the keyboard or from
-   * assistive technology, which clears the note, as any key does.
+   * assistive technology, which clears the note, as any key does. Also
+   * counts every move of focus (``focusMoves``, for ``regainFocus``).
    */
   function initPointerControls() {
+    ["focusin", "pointerdown"].forEach(function (type) {
+      document.addEventListener(type, function () {
+        focusMoves += 1;
+      }, true);
+    });
     document.addEventListener("click", function (event) {
       var target = event.target;
       pointerControl = event.detail > 0 && target.closest ? target.closest("button, input, select, a, summary") : null;
@@ -1583,12 +1685,26 @@
     var still = "Still " + working.charAt(0).toLowerCase() + working.slice(1);
     var action = (submitter && submitter.getAttribute("formaction")) || form.getAttribute("action") || window.location.href;
     var method = ((submitter && submitter.getAttribute("formmethod")) || form.getAttribute("method") || "get").toUpperCase();
-    // A read (GET) can be called off while it is out: form.pkAbort is
-    // ``abort`` until it ends.
-    var controller = method === "GET" && window.AbortController ? new AbortController() : null;
-    var aborted = false;
-    if (controller) {
+    // Every request can be aborted: a read (GET) called off while it is
+    // out (form.pkAbort is ``abort`` until it ends), any request lost when
+    // the page comes back from the back/forward cache (``lose``; a POST
+    // whose body hasn't gone yet then never goes).
+    var controller = window.AbortController ? new AbortController() : null;
+    var aborted = false; // called off or lost: nothing of it runs again
+    if (controller && method === "GET") {
       form.pkAbort = abort;
+    }
+
+    /**
+     * This request's continuations (``whileLive``): each runs only while
+     * the request is neither called off nor lost, so an answer, a body or
+     * a token refresh that arrives late does nothing at all (``dead``,
+     * null for ``request``: nothing is sent).
+     */
+    function live(fn, dead) {
+      return whileLive(function () {
+        return !aborted;
+      }, fn, dead);
     }
 
     /**
@@ -1630,9 +1746,11 @@
 
     /**
      * Builds the request from the form as it is now (the CSRF token may
-     * have been refreshed since the last attempt).
+     * have been refreshed since the last attempt) and sends it; a request
+     * called off or lost meanwhile (a token refresh still out) sends
+     * nothing.
      */
-    function request() {
+    var request = live(function () {
       var url = action;
       var body = new FormData(form);
       if (submitter && submitter.name) {
@@ -1660,7 +1778,7 @@
         options.body = body;
       }
       return fetch(url, options);
-    }
+    }, null);
 
     /**
      * Sets the busy words on the submitter (or the form's line) and shows
@@ -1706,13 +1824,43 @@
       addReason(actor, "busy");
     }
     working_(working);
-    var stillTimer = window.setTimeout(function () {
+    var stillTimer = window.setTimeout(live(function () {
       working_(still);
-    }, STILL_SAVING_MS);
+    }), STILL_SAVING_MS);
+
+    /**
+     * Ends this request as unanswered, when the page comes back from the
+     * back/forward cache with it still out (``initInplaceForms``): an
+     * answer that still comes is never shown, as after a call-off, and
+     * the request ends as failed, its control available again with the
+     * outcome on its own line (UI-R-011: no line made, nothing moves).
+     * It moves no focus: the page coming back gives back what each hold
+     * took, by the focus rule (``initInplaceForms``, ``regainFocus``).
+     * Its request is aborted too: a POST whose
+     * body hasn't gone yet never goes, and one that went is never
+     * answered here (it may still have been done: the words say to check
+     * the page).
+     */
+    function lose() {
+      if (aborted) {
+        return;
+      }
+      aborted = true;
+      if (controller) {
+        controller.abort();
+      }
+      done();
+      report(LOST, "error");
+      finished(false);
+    }
+    inflight.push(lose);
 
     /** Ends the busy state; whatever other reasons hold stay shown. */
     function done() {
       window.clearTimeout(stillTimer);
+      if (inflight.indexOf(lose) >= 0) {
+        inflight.splice(inflight.indexOf(lose), 1);
+      }
       if (form.pkAbort === abort) {
         form.pkAbort = null;
       }
@@ -1760,10 +1908,7 @@
     }
 
     sendFresh(request)
-      .then(function (response) {
-        if (aborted) {
-          return; // called off: already ended (pkAbort)
-        }
+      .then(live(function (response) {
         if (!response) {
           done();
           // Nothing was sent: the session ended before (SIGN_IN_FIRST) or
@@ -1775,7 +1920,7 @@
         }
         var type = response.headers.get("Content-Type") || "";
         if (type.indexOf("application/json") === 0) {
-          return response.json().then(function (data) {
+          return response.json().then(live(function (data) {
             done();
             var words = refusalWords(response.status, data, true);
             report(words.text, words.kind, response.status === 401 && data.error === "signed_out");
@@ -1784,13 +1929,10 @@
               revalidate(); // the barrier is up: show it and watch for its end
             }
             finished(false);
-          });
+          }));
         }
         if (region && response.headers.get(REGION_HEADER) === region.id) {
-          return response.text().then(function (html) {
-            if (aborted) {
-              return;
-            }
+          return response.text().then(live(function (html) {
             done();
             var target = swap(region, html, opener || control.id, owned);
             var again = control.id ? document.getElementById(control.id) : null;
@@ -1806,7 +1948,7 @@
             }
             report(statusWords(response), response.ok ? "ok" : "error");
             finished(true, target);
-          });
+          }));
         }
         done();
         if (response.status === 204) {
@@ -1816,16 +1958,13 @@
         }
         giveBack();
         finished(false);
-      })
-      .catch(function () {
-        if (aborted) {
-          return; // called off: already ended (pkAbort)
-        }
+      }))
+      .catch(live(function () {
         done();
         report(NO_ANSWER, "error");
         giveBack();
         finished(false);
-      });
+      }));
   }
 
   /**
@@ -1834,7 +1973,9 @@
    * field cannot leave the page and lose edits. An unavailable submitter or
    * form (any reason, or aria-disabled; UI-R-013) sends nothing, from a
    * click or from the keyboard alike: the submit event is where both
-   * arrive, for ordinary forms too.
+   * arrive, for ordinary forms too. A request still out when the page
+   * comes back from the back/forward cache ends there, unanswered
+   * (``lose``).
    */
   function initInplaceForms() {
     document.addEventListener("submit", function (event) {
@@ -1859,6 +2000,24 @@
       }
       event.preventDefault();
       submitInPlace(form, submitter);
+    });
+    // Back from the back/forward cache: a request out when the page was
+    // left is never answered here; each ends, saying so on its line.
+    // Then the focus rule's lost-request step, its one owner on every
+    // page: each hold out when the page came back (``holdsOut``) gives back
+    // the focus it took (``regainFocus``), a task later, once every page
+    // script has let its holds go (Settings' and Logs' observers release
+    // theirs as their requests end).
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) {
+        var holds = holdsOut.slice();
+        inflight.slice().forEach(function (lose) {
+          lose();
+        });
+        window.setTimeout(function () {
+          holds.forEach(regainFocus);
+        });
+      }
     });
   }
 
@@ -2287,34 +2446,35 @@
       say(line, REVEALING, "working");
       var headers = {};
       headers[INPLACE_HEADER] = "1";
-      /** Whether this request is still the page's latest Reveal. */
-      function current() {
-        return token === reveal.token;
+      /**
+       * This Reveal's continuations (``whileLive``): each runs only while
+       * it is still the page's latest Reveal, so one abandoned meanwhile
+       * (the page left, the value hidden) never sends or shows anything.
+       */
+      function live(fn, dead) {
+        return whileLive(function () {
+          return token === reveal.token;
+        }, fn, dead);
       }
       /**
        * The Reveal POST, built from the form as it is now: sendFresh may
        * have refreshed its CSRF token (a sign-in in another tab, such as
        * the step-up itself, rotates it) before sending it again.
        */
-      function request() {
+      var request = live(function () {
         return fetch(form.getAttribute("action"), { method: "POST", body: new FormData(form), headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store", signal: controller ? controller.signal : undefined });
-      }
+      }, null);
       sendFresh(request)
-        .then(function (response) {
+        .then(live(function (response) {
           if (!response) {
             // Nothing was sent: the session ended (sessionEnded shows how
             // to sign in again).
-            if (current()) {
-              revealIdle(form);
-              reveal.controller = null;
-              say(line, "Your session ended.", "error");
-            }
+            revealIdle(form);
+            reveal.controller = null;
+            say(line, "Your session ended.", "error");
             return;
           }
-          return jsonOf(response).then(function (data) {
-            if (!current()) {
-              return; // The page was left or the value hidden meanwhile.
-            }
+          return jsonOf(response).then(live(function (data) {
             revealIdle(form);
             reveal.controller = null;
             if (response.ok && data && typeof data.value === "string") {
@@ -2338,15 +2498,13 @@
             if (response.status === 503 && data && data.error === "maintenance") {
               revalidate();
             }
-          });
-        })
-        .catch(function () {
-          if (current()) {
-            revealIdle(form);
-            reveal.controller = null;
-            say(line, NO_ANSWER, "error");
-          }
-        });
+          }));
+        }))
+        .catch(live(function () {
+          revealIdle(form);
+          reveal.controller = null;
+          say(line, NO_ANSWER, "error");
+        }));
     });
     window.addEventListener("pagehide", function () {
       hideRevealed(HIDDEN_ON_LEAVING);
@@ -2366,6 +2524,7 @@
   // (enhance).
   window.ParishKitSync = {
     addReason: addReason, removeReason: removeReason, hasReason: hasReason, say: say,
+    hint: hint,
     outcome: outcomeOf, moveOutcome: moveOutcome, lineText: lineText, announce: announce,
     submit: submit, actorOf: actorOf, focusKey: focusKey, byFocusKey: byFocusKey,
     modalDialog: modalDialog, openDialog: openDialog, focusable: focusable,

@@ -64,6 +64,17 @@
     // Apply here. After it: a request sync.js sent holds the viewer.
     view.addEventListener("submit", checkTimes);
     document.addEventListener("submit", onSent);
+    // A read that ends without replacing the viewer (refused, unanswered,
+    // lost when the page came back) asks for no focus any more: the next
+    // swap is another request's, and must not send focus to a field the
+    // person left long ago (``afterSwap``). sync.js's "parishkit:ended"
+    // doesn't bubble (hence capture), and comes before a swap's observer
+    // runs, so a read that swapped still has its focus to give.
+    document.addEventListener("parishkit:ended", function (event) {
+      if (view.contains(event.target) && !event.detail.swapped) {
+        refocus = "";
+      }
+    }, true);
     // UI-R-013: a page shown again from the back/forward cache re-checks
     // what is available, as fields may have been restored without events.
     // It does not redraw the time fields: they hold what the person typed,
@@ -93,7 +104,7 @@
       var target = document.getElementById(refocus);
       refocus = "";
       if (target && (document.activeElement === document.body || !document.activeElement)) {
-        target.focus({ preventScroll: true });
+        sync.refocus(target);
       }
     }
   }
@@ -362,11 +373,11 @@
    *   page's requestSubmit).
    *
    * Letting go undoes exactly this hold; a viewer swapped in meanwhile
-   * starts fresh. Focus that the hold sent to the page (an inert Rows per
-   * page) goes back to where it was when the old control is still there.
+   * starts fresh. Focus the hold took (an inert Rows per page) is sync.js's
+   * to give back (its focus rule; Sync UI spec, "Focus taken away"),
+   * never this script's.
    */
   function holdViewer(acting, form) {
-    var focused = document.activeElement;
     var forms = Array.prototype.filter.call(view.querySelectorAll("form"), function (other) {
       return other !== form;
     });
@@ -379,10 +390,6 @@
         sync.removeReason(other, "held");
       });
       sync.release(held);
-      var now = document.activeElement;
-      if ((!now || now === document.body) && focused && focused !== document.body && focused.isConnected) {
-        focused.focus({ preventScroll: true });
-      }
     };
   }
 

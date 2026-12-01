@@ -81,7 +81,9 @@
       }
     });
     keepDraft();
-    document.querySelectorAll("form[data-settings-form]").forEach(gate);
+    document.querySelectorAll("form[data-settings-form]").forEach(function (form) {
+      gate(form, false);
+    });
   }
 
   /* ---- Changes and Save (UI-R-013) ------------------------------------- */
@@ -127,23 +129,41 @@
   }
 
   /**
-   * Makes the form's submit button available exactly while it has changes.
-   * An out-of-date form keeps its own reason until the page is reloaded.
+   * Makes the form's submit button available exactly while it has changes,
+   * and the provider form's hint follows them; ``edited``: called for the
+   * person's edit (see the hint below). An out-of-date form keeps its own
+   * reason until the page is reloaded.
    */
-  function gate(form) {
+  function gate(form, edited) {
     var save = form.querySelector("button[type=submit][data-reason-prerequisite]");
     if (!save || form.hasAttribute("data-stale")) {
       return;
     }
+    var line = form.hasAttribute("data-saved-kind") ? document.getElementById("provider-status") : null;
     if (!changed(form)) {
       sync.addReason(save, "prerequisite");
+      if (line) {
+        sync.hint(line, ""); // nothing to save: nothing to say about saving
+      }
       return;
     }
     sync.removeReason(save, "prerequisite");
-    if (form.hasAttribute("data-saved-kind") && !save.hasAttribute("data-unavailable")) {
-      sync.say(document.getElementById("provider-status"), signsOut(form) ?
+    if (line) {
+      // A hint, not an outcome (sync.js's ``hint``): it shows while the
+      // line has nothing else to say, so bringing the page in line with
+      // its fields (``restore``, on pageshow too) never replaces an
+      // outcome, such as a save that didn't finish while the page was
+      // away. While Save is unavailable for another reason (its request
+      // out, maintenance), that reason's words take the line and the hint
+      // waits, never sharing it (Sync UI spec, "Status lines"; UI-R-013).
+      // An edit is the person's next step: the last outcome goes, as
+      // before, and the hint shows.
+      sync.hint(line, signsOut(form) ?
         "Saving signs every administrator out, you included." :
         "Saving keeps everyone signed in.", signsOut(form) ? "warn" : "");
+      if (edited && !save.hasAttribute("data-unavailable")) {
+        sync.say(line, "");
+      }
     }
   }
 
@@ -179,7 +199,7 @@
       keepDraft();
     }
     if (form.hasAttribute("data-settings-form")) {
-      gate(form);
+      gate(form, true);
     }
   }
 
@@ -442,7 +462,7 @@
           // Unlink's button goes with the link: then the row's Remove.
           var opener = document.getElementById(dialog.pkOpener) ||
             document.getElementById(dialog.pkOpener.replace(/^unlink-/, "remove-"));
-          (opener || document.getElementById("admins-table")).focus({ preventScroll: true });
+          sync.refocus(opener || document.getElementById("admins-table"));
         }
       } else if (!busy(dialog)) {
         observer.disconnect();
