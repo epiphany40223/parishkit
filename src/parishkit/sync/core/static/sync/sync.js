@@ -1132,11 +1132,24 @@
    * acting control and the button that opened its dialog (a Delete took
    * their row away), the outcome goes on the line of what the answer
    * focuses (data-inplace-focus, with its data-inplace-status).
+   *
+   * A page that coordinates its requests (a module's page,
+   * module-requests.js) follows each one to its end: when it ends, after
+   * its answer is shown, the form gets "parishkit:ended" (not bubbling),
+   * whose detail says whether the answer replaced the region (``swapped``)
+   * or not (a refusal, no answer). Before sending, such a page may give
+   * the form a ``pkTell(line, text, kind)`` that writes the words this
+   * request puts on the form's own status line (working, the outcome, the
+   * line cleared when it is called off) in place of ``say``, to keep a
+   * newer outcome another request left there; it is taken once, for this
+   * request.
    */
   function submitInPlace(form, submitter) {
     if (hasReason(form, "busy")) {
       return;
     }
+    var tell = typeof form.pkTell === "function" ? form.pkTell : say;
+    form.pkTell = null;
     var priorEnded = ended; // Whether the session was already known to be over.
     var control = submitter || form;
     var region = regionOf(control, form);
@@ -1177,7 +1190,12 @@
       controller.abort();
       form.dispatchEvent(new CustomEvent("parishkit:calledoff", { bubbles: true }));
       done();
-      say(line, "");
+      tell(line, "");
+    }
+
+    /** Tells the page this request ended, its answer shown (see above). */
+    function finished(swapped) {
+      form.dispatchEvent(new CustomEvent("parishkit:ended", { detail: { swapped: swapped } }));
     }
 
     /**
@@ -1221,7 +1239,7 @@
         submitter.removeAttribute("data-shown-reason"); // so the new words show
         recompute(submitter);
       } else {
-        say(line, text, "working");
+        tell(line, text, "working");
       }
     }
 
@@ -1285,7 +1303,7 @@
         say(ensureLine(target), text + " " + reasonText(target, top), kind);
         return;
       }
-      say(statusLineOf(target) || line, text, kind);
+      tell(statusLineOf(target) || line, text, kind);
     }
 
     sendFresh(request)
@@ -1299,6 +1317,7 @@
           // the token refresh found it had ended (SESSION_ENDED_SAVE).
           report(ended && document.querySelector(".session-notice") && !priorEnded ? SESSION_ENDED_SAVE : SIGN_IN_FIRST, "error", true);
           refocus(control);
+          finished(false);
           return;
         }
         var type = response.headers.get("Content-Type") || "";
@@ -1311,6 +1330,7 @@
             if (response.status === 503 && data.error === "maintenance") {
               revalidate(); // the barrier is up: show it and watch for its end
             }
+            finished(false);
           });
         }
         if (region && response.headers.get(REGION_HEADER) === region.id) {
@@ -1332,6 +1352,7 @@
               control = region.querySelector("[data-inplace-focus]");
             }
             report(statusWords(response), response.ok ? "ok" : "error");
+            finished(true);
           });
         }
         done();
@@ -1341,6 +1362,7 @@
           report(UNEXPECTED, "error");
         }
         refocus(control);
+        finished(false);
       })
       .catch(function () {
         if (aborted) {
@@ -1349,6 +1371,7 @@
         done();
         report(NO_ANSWER, "error");
         refocus(control);
+        finished(false);
       });
   }
 
