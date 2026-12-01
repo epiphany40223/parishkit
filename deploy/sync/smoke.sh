@@ -197,11 +197,17 @@ log "ok: create-key, migrate and collectstatic"
 limited "starting Sync" "$STEP_LIMIT" "$RT" run -d --name "$TAG-sync" \
     --network "$NET" --network-alias sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
     -v "$TAG-keys:/parishkit/credentials/sync-keys:ro" "$IMAGE" >/dev/null
+# The production Caddyfile with one line added to its global block,
+# local_certs, so Caddy's own CA issues the test host's certificate. Nothing
+# else differs (tests/sync/test_image.py runs this same awk program).
+SMOKE_CADDYFILE_AWK='{ print } $0 == "\tadmin off" { print "\tlocal_certs"; added = 1 } END { exit !added }'
+awk "$SMOKE_CADDYFILE_AWK" "$HERE/Caddyfile" >"$WORK/Caddyfile" ||
+    fail "the Caddyfile has no admin off line to add local_certs after"
+chmod 0644 "$WORK/Caddyfile"
 limited "starting Caddy" "$STEP_LIMIT" "$RT" run -d --name "$TAG-caddy" \
     --network "$NET" -p 127.0.0.1::80 -p 127.0.0.1::443 \
     -e SYNC_HOST="$HOST" -e SYNC_UPSTREAM=sync:8000 \
-    -e SYNC_CADDY_TEST_OPTIONS=local_certs \
-    -v "$HERE/Caddyfile:/etc/caddy/Caddyfile:ro" \
+    -v "$WORK/Caddyfile:/etc/caddy/Caddyfile:ro" \
     -v "$TAG-static:/srv/static:ro" \
     -v "$TAG-caddy:/data" "$CADDY" >/dev/null
 
