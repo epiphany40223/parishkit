@@ -122,8 +122,8 @@ described above. Two more outputs decide the rest:
 - `stewardship` is false only for a Sync-only change, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
   drift check as well as every heavy group.
-- `sync` runs Sync's jobs, `sync-tests`, `sync-browser-engine` and
-  `sync-browser`, for Sync's paths, infrastructure, shared non-Python files,
+- `sync` runs Sync's jobs, `sync-tests`, `sync-browser-engine`,
+  `sync-browser` and `sync-image`, for Sync's paths, infrastructure, shared non-Python files,
   and shared Python inside the static import closure of Sync's test run.
   Stewardship's own paths skip it.
 
@@ -357,16 +357,16 @@ Shared code, top-level tests and anything under `.github/`, `tools/`,
 product's match, even when the name says Stewardship. Second, a run passes
 for a product when every job that is not another product's own passed and
 the product's own aggregate jobs (`REQUIRED_JOBS`: `validate` plus
-`sync-tests` and `sync-browser`, or Stewardship's three gates) ran and
-passed: a red Sync job does not cost Stewardship its evidence, while a red
+`sync-tests`, `sync-browser` and `sync-image`, or Stewardship's three
+gates) ran and passed: a red Sync job does not cost Stewardship its evidence, while a red
 shared job (`validate`) fails both, and a run whose product jobs never ran
 is no evidence for that product. Which product owns each job is an explicit
 table, `CI_JOBS`, pinned to `ci.yml`'s jobs; a job it does not list counts
 as shared, so a new job's failure counts against every product until it is
 listed (a test pins the table to `ci.yml`). A successful run counts for Sync
-only when `sync-tests` and `sync-browser` passed in it, so a full run from
-before Sync had those jobs is not Sync evidence; a Stewardship success is
-taken as it always was. `release_evidence.py select` reads the jobs of a
+only when `sync-tests`, `sync-browser` and `sync-image` passed in it, so a
+full run from before Sync had those jobs is not Sync evidence; a
+Stewardship success is taken as it always was. `release_evidence.py select` reads the jobs of a
 completed run that failed (and, for Sync, one that passed) and prints that
 product's conclusion, so `release.yml` and `release.sh` apply it, and say so
 in a `WARNING:` line (a warning annotation in Actions), since the other

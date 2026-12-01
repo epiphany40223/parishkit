@@ -104,9 +104,12 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 
 ## Phase 2: the image in CI (PR 2, `Refs #2209`)
 
-- [ ] 2.1 Add the Sync-owned `sync-image` job to `ci.yml` (Docker build,
-  then `tests/sync/image` and `smoke.sh` under Podman), list it in `release_evidence.py`'s `CI_JOBS`
-  and `REQUIRED_JOBS["sync"]`, and pin it in the CI tests.
+- [x] 2.1 Add the Sync-owned `sync-image` job to `ci.yml` (Docker build,
+  then `tests/sync/image` and `smoke.sh` under Podman on `ubuntu-24.04`,
+  the VMs' Podman 4.9), list it in `release_evidence.py`'s `CI_JOBS` and
+  `REQUIRED_JOBS["sync"]`, and pin it in the CI tests (Stewardship's
+  conditions: sync-tests' `if`, a time limit, `contents: read`, nothing
+  needs it, a full run under 100 jobs).
 
 ## Phase 3: the release workflow (PR 3, `Closes #2209`)
 

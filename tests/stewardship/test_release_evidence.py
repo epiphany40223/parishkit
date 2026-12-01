@@ -1698,8 +1698,14 @@ def test_ci_jobs_lists_every_ci_job_and_its_product():
                 name,
                 need,
             )
-    # Sync evidence means Sync's UI was checked too (#2458).
-    assert evidence.REQUIRED_JOBS["sync"] == ("validate", "sync-tests", "sync-browser")
+    # Sync evidence means Sync's UI was checked too (#2458), and its image
+    # built and smoke-tested (#2209).
+    assert evidence.REQUIRED_JOBS["sync"] == (
+        "validate",
+        "sync-tests",
+        "sync-browser",
+        "sync-image",
+    )
     for product, required in evidence.REQUIRED_JOBS.items():
         assert required[0] == "validate"
         assert {evidence.job_product(job) for job in required[1:]} == {product}
@@ -1709,6 +1715,26 @@ def test_ci_jobs_lists_every_ci_job_and_its_product():
     )
     # A job CI_JOBS does not know, even one named like a product's, is shared.
     assert evidence.job_product("sync-lint") is None
+
+
+def test_a_full_run_fits_one_page_of_jobs():
+    """product_conclusion reads one page of 100 jobs (and refuses a run with
+    more), so a full run, every matrix entry counted, stays below that."""
+    import itertools
+
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    total = 0
+    for job in workflow["jobs"].values():
+        matrix = job.get("strategy", {}).get("matrix", {})
+        # Only list-valued axes, as every matrix here is; include/exclude or
+        # an expression would need GitHub's expansion rules to count.
+        assert isinstance(matrix, dict)
+        assert not {"include", "exclude"} & set(matrix)
+        assert all(isinstance(axis, list) for axis in matrix.values())
+        total += len(list(itertools.product(*matrix.values())))
+    assert total < 100
 
 
 def test_fake_gh_lists_every_required_job():
@@ -1722,7 +1748,7 @@ def test_foreign_jobs_names_the_other_products_jobs(capsys):
     """release.sh's watch ignores exactly what product_conclusion forgives."""
     assert evidence.main(["foreign-jobs"]) == 0
     assert capsys.readouterr().out == (
-        "sync-tests\nsync-browser-engine\nsync-browser\n"
+        "sync-tests\nsync-browser-engine\nsync-browser\nsync-image\n"
     )
     assert evidence.main(["foreign-jobs", "--product", "sync"]) == 0
     assert capsys.readouterr().out.split() == [

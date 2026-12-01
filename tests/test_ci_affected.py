@@ -562,6 +562,60 @@ def test_sync_browser_requires_every_engine():
     ]
 
 
+def test_sync_image_builds_and_smoke_tests_without_publishing():
+    """sync-image (#2209) builds Sync's image as the release does and runs
+    the built-image tests and the smoke test under Podman on Ubuntu 24.04
+    (the VMs' Podman 4.9; ubuntu-latest is newer).
+
+    Stewardship's conditions: exactly sync-tests' ``if`` (no ``||``), a time
+    limit, contents: read only, and no registry login, push or secret; no
+    other job needs it, so a red image never skips anything else. Its
+    built-image gate is set nowhere else, so no other run collects those
+    tests (they would fail under --require-no-skips without an image).
+    """
+    jobs = workflow_jobs()
+    job = jobs["sync-image"]
+    assert job["needs"] == "validate"
+    assert job["if"] == jobs["sync-tests"]["if"] and "||" not in job["if"]
+    assert job["runs-on"] == "ubuntu-24.04"
+    assert 0 < job["timeout-minutes"] <= 30
+    assert job["permissions"] == {"contents": "read"}
+    # bash (not the implicit bash -e) so each step's pipes fail with pipefail.
+    assert job["defaults"] == {"run": {"shell": "bash"}}
+    assert all("shell" not in step for step in job["steps"])
+    text = yaml.safe_dump(job)
+    for forbidden in ("secrets.", "docker login", "podman login", " push", "GH_TOKEN"):
+        assert forbidden not in text, forbidden
+    assert not [
+        name
+        for name, other in jobs.items()
+        if "sync-image" in str(other.get("needs", ""))
+    ]
+    steps = {step.get("name"): step for step in job["steps"]}
+    names = list(steps)
+    # Docker Hub pulls go through the mirror, and the daemon uses its
+    # classic store (whose image ID podman load keeps), before any pull.
+    mirror = steps["Pull Docker Hub images through a mirror"]["run"]
+    assert "tools/ci-docker-mirror.sh" in mirror
+    assert 'location = "mirror.gcr.io"' in mirror
+    assert names.index("Pull Docker Hub images through a mirror") < names.index(
+        "Build the Sync image"
+    )
+    build = steps["Build the Sync image"]["run"]
+    assert "--file deploy/sync/Dockerfile" in build and "--iidfile" in build
+    assert "docker save" in steps["Load the image into Podman"]["run"]
+    tests = steps["Built-image tests"]
+    assert tests["env"]["PARISHKIT_RUN_SYNC_IMAGE_TESTS"] == "1"
+    assert tests["env"]["SYNC_IMAGE_RUNTIME"] == "podman"
+    assert "--require-no-skips" in tests["run"]
+    smoke = steps["Smoke test behind the paired Caddy"]
+    assert smoke["run"] == 'deploy/sync/smoke.sh "$IMAGE" "$VERSION"'
+    assert smoke["env"]["SYNC_IMAGE_RUNTIME"] == "podman"
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    del workflow["jobs"]["sync-image"]
+    assert "PARISHKIT_RUN_SYNC_IMAGE_TESTS" not in yaml.safe_dump(workflow)
+
+
 def test_sync_tests_never_collect_the_browser_tests():
     """sync-tests runs without the browser gate, so it collects none of them.
 
@@ -582,7 +636,7 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     Django step is skipped when its output is false, as are the heavy jobs
     (their groups are all false for a Sync-only change, as
     test_a_sync_only_change_runs_only_sync shows), which leaves Sync's own
-    jobs, sync-tests and sync-browser.
+    jobs, sync-tests, sync-browser and sync-image.
     """
     steps = validate_steps()
     gated = {
