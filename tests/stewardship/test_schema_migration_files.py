@@ -650,6 +650,9 @@ FROZEN = {
     "0205_setup_final_load_again.sql": (
         "6492777bffdc44bdc10fae1b794db12ff447a29e597c19cd29c33b5fe5556314"
     ),
+    "0206_drop_address_match.sql": (
+        "eb625791b7ccaad1365b9a33d0ed3121dd734c6f55d736956094d4ce8cd1b4b3"
+    ),
 }
 
 
@@ -1057,21 +1060,3 @@ def test_the_pre_setup_load_void_fixture_is_unchanged():
     """The setup load void tests prove 0102's check on exactly the earlier bodies."""
     digest = hashlib.sha256(PRE_SETUP_LOAD_VOID_FIXTURE.read_bytes()).hexdigest()
     assert digest == PRE_SETUP_LOAD_VOID_DIGEST
-
-
-# The pre-0200 update guard the verified-address match tests reinstall
-# (tests/stewardship/database/pre_address_match_functions.sql), copied byte
-# for byte from the fresh-install baseline at 94abae92b, the main commit
-# 0200 (#2343) was written on. Pinned so an edit to the fixture fails here.
-PRE_ADDRESS_MATCH_FIXTURE = (
-    ROOT / "tests/stewardship/database/pre_address_match_functions.sql"
-)
-PRE_ADDRESS_MATCH_DIGEST = (
-    "6f9e2c3c7fe79c6192f14df0feb30aec596491c56f788e829ac07f7175c826e8"
-)
-
-
-def test_the_pre_address_match_fixture_is_unchanged():
-    """The match tests prove 0200's check on exactly the earlier guard."""
-    digest = hashlib.sha256(PRE_ADDRESS_MATCH_FIXTURE.read_bytes()).hexdigest()
-    assert digest == PRE_ADDRESS_MATCH_DIGEST
