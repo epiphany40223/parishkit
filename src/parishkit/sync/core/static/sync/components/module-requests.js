@@ -750,7 +750,11 @@
 
   /**
    * After sync.js's listener: the submission prepared went (the form is
-   * busy now) and its request starts; one sync.js refused never does.
+   * busy now) and its request starts. One sync.js refused never does (it
+   * said why on the line), and a read refused, a waiting one sent from
+   * the queue included, is no silent loss: its form's controls go back to
+   * the view the page shows, as after a read with no answer, so they
+   * never claim a view that will not come.
    */
   function onSent(event) {
     var form = event.target;
@@ -766,14 +770,16 @@
     var already = live.some(function (other) {
       return other.form === form;
     });
-    if (BUSY.test(form.getAttribute("data-unavailable") || "") && !already) {
-      start(request);
-    } else {
+    var started = BUSY.test(form.getAttribute("data-unavailable") || "") && !already && start(request);
+    if (!started && !request.write && !already) {
+      putBackShown(form);
+    }
+    if (!started) {
       releaseCallOff(request.callOff); // refused by sync.js: the reads go again
     }
   }
 
-  /** Starts a request sync.js just sent (see the header, step 2). */
+  /** Starts a request sync.js just sent (see the header, step 2); true. */
   function start(request) {
     var form = request.form;
     counts.sent += 1;
@@ -807,6 +813,7 @@
         hooks.onStart(request);
       }
     });
+    return true;
   }
 
   /**

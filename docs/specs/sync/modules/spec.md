@@ -146,7 +146,8 @@ Its components and their states are in the
       changes to save."), an edit lifting its own reason leaves it
       waiting, and its own show again once the change ends. One tried
       anyway is refused, never queued, so Cancel in a dialog leaves
-      nothing to send later.
+      nothing to send later. Add and Duplicate are links to another page,
+      not changes: they never wait.
     - A change calls off the reads out (their answers are never shown) and
       those waiting; once it is answered each is read again with the
       controls as the person left them, saying its words on the line the
@@ -172,10 +173,12 @@ Its components and their states are in the
     - **One coordinator owns each request's life,** from when it is
       actually sent (a read that waited or is read again included): what
       it holds and locks, its words, where focus goes back and the cleanup
-      of a read that got no answer (its controls go back to what the
-      region shows). A change's end restores every other control exactly
-      as it was, its description too; a read read again never writes over
-      a newer outcome on a shared line (Revert's on History's).
+      of a read that got no answer or was refused (its controls go back to
+      what the region shows; words typed in the search box stay, as the
+      person typed them). A change's end restores every other control
+      exactly as it was, its description too; a read read again never
+      writes over a newer outcome on a shared line (Revert's on
+      History's).
     - **Focus has one owner, the coordinator.** When a request ends, focus
       the person put somewhere stays, on the page's body too after a
       press outside any control. Focus a hold or the answer took away

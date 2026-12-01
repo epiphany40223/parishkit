@@ -1887,6 +1887,65 @@ def test_any_modal_dialog_pauses_the_reads(page, app):
     until(page, lambda: len(sent) == 1)
 
 
+@pytest.mark.parametrize("kind", ["idle", "read", "change"])
+def test_a_page_back_from_the_cache_has_no_request_out(page, app, kind):
+    """Leaving with a read or a change out, then coming back (audit L7):
+    whether the engine kept the page in its back/forward cache or loaded
+    it anew, the page has no request out, nothing locked and Save not
+    waiting."""
+    three()
+    visit(page, app.url(MODULE))
+    held = []
+    if kind == "change":
+        tick(page, "lectors@example.org")
+        held = hold_posts(page, "/bulk/")
+        page.locator("#ct-off-rules").click()
+        until(page, lambda: len(held) == 1)
+    elif kind == "read":
+        held = hold_reads(page, "ct-rules")
+        page.locator("#ct-search-rules").fill("e")
+        until(page, lambda: len(held) == 1)
+    page.goto(app.url("/modules/"))
+    page.go_back()
+    expect(page.locator("#ct-rules")).to_be_visible()
+    page.wait_for_timeout(300)
+    state = page.evaluate("window.ParishKitRequests.state()")
+    assert state["out"] == [] and state["locked"] == 0
+    assert not waiting_for_change(page, "#cf-save")
+
+
+def test_a_waiting_read_refused_when_sent_puts_its_controls_back(page, app):
+    """A read waiting behind a change and refused by sync.js when it is
+    finally sent (its form has a reason; none has one today, so the test
+    gives it one) is no silent loss: nothing is read, and the Show filter
+    goes back to the view the table shows (audit L9)."""
+    three()
+    visit(page, app.url(MODULE))
+    sent = record_reads(page)
+    tick(page, "lectors@example.org")
+    held = hold_posts(page, "/bulk/")
+    page.locator("#ct-off-rules").click()
+    until(page, lambda: len(held) == 1)
+    choose(page, "Off")
+    until(
+        page,
+        lambda: page.evaluate(
+            "window.ParishKitRequests.waiting(document.getElementById('ct-nav-rules'))"
+        ),
+    )
+    page.evaluate(
+        "window.ParishKitSync.addReason("
+        "document.getElementById('ct-nav-rules'), 'prerequisite')"
+    )
+    held[0].continue_()
+    expect(page.locator("#ct-status-rules")).to_contain_text("Turned off 1 rule.")
+    page.wait_for_timeout(300)
+    assert sent == []
+    expect(page.locator("#ct-show-rules-all")).to_be_checked()
+    state = page.evaluate("window.ParishKitRequests.state()")
+    assert (state["queued"], state["called"], state["out"]) == (0, 0, [])
+
+
 # ---- The view in the address (UI-R-012) ----------------------------------------
 
 
