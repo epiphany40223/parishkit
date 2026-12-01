@@ -36,6 +36,7 @@ PINNED = next(
 )
 SYNC_PATHS = ["src/parishkit/sync/views.py", "tests/sync/test_views.py"]
 SKIP_STEWARDSHIP = {**pinned.NONE, "stewardship": False}
+SYNC_OUTPUTS = ("sync", "sync_image")
 
 
 def stewardship_groups(changed, root):
@@ -81,7 +82,7 @@ def test_the_real_wrapper_matches_quality_paths(changed, expected, cached_closur
 def test_stewardship_output_names_quality_paths_groups():
     """The wrapper's copy of the group names matches quality_paths."""
     assert affected.GROUPS == paths.GROUPS
-    assert (*paths.GROUPS, "stewardship", "sync") == affected.OUTPUTS
+    assert (*paths.GROUPS, "stewardship", "sync", "sync_image") == affected.OUTPUTS
 
 
 @pytest.mark.parametrize(
@@ -172,7 +173,7 @@ def test_the_predicate_needs_only_the_standard_library():
 def test_a_sync_only_change_runs_only_sync():
     """No Stewardship group or validate step runs for Sync's own paths."""
     decision = affected.decide_paths(SYNC_PATHS, ROOT)
-    assert decision == {**SKIP_STEWARDSHIP, "sync": True}
+    assert decision == {**SKIP_STEWARDSHIP, "sync": True, "sync_image": True}
 
 
 def test_a_stewardship_only_change_skips_sync(cached_closure):
@@ -188,10 +189,77 @@ def test_a_stewardship_only_change_skips_sync(cached_closure):
     assert decision["sync"] is False
 
 
+# The rules of deploy/sync/Dockerfile.dockerignore, written into a temporary
+# tree by the test below: Stewardship's image (the Compose job's in-image
+# run) ships no deploy/sync, and the test must run there too. In a checkout
+# the copy must equal the file; tests/sync/test_image.py checks the file
+# itself against Docker's semantics and Stewardship's paths.
+SYNC_IMAGE_RULES = """\
+**
+!pyproject.toml
+!README.md
+!requirements/sync.txt
+!requirements/sync-build.txt
+!src/**/*.py
+!src/**/*.html
+!src/**/*.css
+!src/**/*.js
+!src/**/*.svg
+src/parishkit/stewardship/**
+"""
+
+
+def test_the_image_job_also_follows_what_the_image_ships(
+    cached_closure, tmp_path, monkeypatch
+):
+    """sync_image (#2209) is sync's decision plus anything Sync's image
+    ships: shared Python outside Sync's import closure changes the image
+    without changing Sync's tests, so it runs the image job alone, and
+    Stewardship's own paths run neither."""
+    real = ROOT / affected.SYNC_IMAGE_IGNORE
+    if real.is_file():
+        rules = [
+            line
+            for line in real.read_text().splitlines()
+            if line and not line.startswith("#")
+        ]
+        assert rules == SYNC_IMAGE_RULES.splitlines()
+    ignore = tmp_path / affected.SYNC_IMAGE_IGNORE
+    ignore.parent.mkdir(parents=True)
+    ignore.write_text(SYNC_IMAGE_RULES)
+    # The repository's tree decides everything else (the import closure);
+    # only the ignore rules come from the copy.
+    read_rules = affected.image_rules
+    monkeypatch.setattr(affected, "image_rules", lambda root: read_rules(tmp_path))
+    outside = "src/parishkit/pk_print_ps_ministries.py"
+    assert (ROOT / outside).is_file()
+    decision = affected.decide_paths([outside], ROOT)
+    assert decision["sync"] is False
+    assert decision["sync_image"] is True
+    decision = affected.decide_paths([pinned.WORKER], ROOT)
+    assert decision["sync"] is False
+    assert decision["sync_image"] is False
+
+
+def test_the_image_job_runs_when_the_ignore_file_cannot_be_read(tmp_path):
+    """Errs toward running: without readable ignore rules every path counts
+    as shipped (the closure needs no Python here: none changed)."""
+    decision = affected.decide_paths(
+        ["src/parishkit/stewardship/x.html"], tmp_path, lambda *a: pinned.NONE
+    )
+    assert decision["sync"] is False
+    assert decision["sync_image"] is True
+
+
 def test_documentation_runs_both_products_validate_steps():
     """General docs run Stewardship's non-database suite and Sync's tests."""
     decision = affected.decide_paths(["docs/guides/a.md", "CLAUDE.md"], ROOT)
-    assert decision == {**pinned.NONE, "stewardship": True, "sync": True}
+    assert decision == {
+        **pinned.NONE,
+        "stewardship": True,
+        "sync": True,
+        "sync_image": True,
+    }
 
 
 @pytest.mark.parametrize(
@@ -329,6 +397,7 @@ def test_a_pull_request_classifies_its_merge_commit_diff():
     assert affected.decide("pull_request", ROOT, "", git) == {
         **SKIP_STEWARDSHIP,
         "sync": True,
+        "sync_image": True,
     }
     answers["diff"] = None
     assert affected.decide("pull_request", ROOT, "", git) == dict.fromkeys(
@@ -342,7 +411,8 @@ def test_main_writes_step_outputs(tmp_path, monkeypatch, capsys):
     output = tmp_path / "github-output"
     assert affected.main(["--paths", *SYNC_PATHS, "--output", str(output)]) == 0
     expected = [
-        f"{name}={'true' if name == 'sync' else 'false'}" for name in affected.OUTPUTS
+        f"{name}={'true' if name in SYNC_OUTPUTS else 'false'}"
+        for name in affected.OUTPUTS
     ]
     assert output.read_text().splitlines() == expected
     assert capsys.readouterr().out.splitlines() == [
@@ -379,7 +449,7 @@ def test_validate_classifies_with_the_per_product_wrapper():
     [
         ("", set()),
         ("all", set()),
-        ("stewardship", {"sync"}),
+        ("stewardship", {"sync", "sync_image"}),
         ("sync", {*affected.GROUPS, "stewardship"}),
     ],
 )
@@ -402,7 +472,8 @@ def test_main_narrows_a_dispatch_to_one_product(tmp_path, monkeypatch):
     argv += ["--ref", "refs/heads/main"]
     assert affected.main([*argv, "--output", str(output)]) == 0
     assert output.read_text().splitlines() == [
-        f"{name}={'true' if name == 'sync' else 'false'}" for name in affected.OUTPUTS
+        f"{name}={'true' if name in SYNC_OUTPUTS else 'false'}"
+        for name in affected.OUTPUTS
     ]
 
 
@@ -567,16 +638,23 @@ def test_sync_image_builds_and_smoke_tests_without_publishing():
     the built-image tests and the smoke test under Podman on Ubuntu 24.04
     (the VMs' Podman 4.9; ubuntu-latest is newer).
 
-    Stewardship's conditions: exactly sync-tests' ``if`` (no ``||``), a time
-    limit, contents: read only, and no registry login, push or secret; no
-    other job needs it, so a red image never skips anything else. Its
-    built-image gate is set nowhere else, so no other run collects those
-    tests (they would fail under --require-no-skips without an image).
+    Stewardship's conditions: sync-tests' ``if`` shape (no ``||``) over its
+    own output, sync_image, which is sync's plus whatever else the image
+    ships; a time limit; contents: read only; and no registry login, push or
+    secret. No other job needs it, so a red image never skips anything
+    else. Its built-image gate is set nowhere else, so no other run collects
+    those tests (they would fail under --require-no-skips without an image).
     """
     jobs = workflow_jobs()
     job = jobs["sync-image"]
     assert job["needs"] == "validate"
-    assert job["if"] == jobs["sync-tests"]["if"] and "||" not in job["if"]
+    assert job["if"] == jobs["sync-tests"]["if"].replace(
+        "outputs.sync ", "outputs.sync_image "
+    )
+    assert "||" not in job["if"]
+    assert jobs["validate"]["outputs"]["sync_image"] == (
+        "${{ steps.paths.outputs.sync_image }}"
+    )
     assert job["runs-on"] == "ubuntu-24.04"
     assert 0 < job["timeout-minutes"] <= 30
     assert job["permissions"] == {"contents": "read"}

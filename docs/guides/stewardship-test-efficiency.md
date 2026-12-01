@@ -115,17 +115,23 @@ which is why mounted documentation keeps compose-core rather than relying on
 wraps `quality_paths` for the two products. Each path is `stewardship`,
 `sync`, `shared` (`src/parishkit` outside both packages, and the top-level
 `tests/*.py`) or `infrastructure` (everything else). Stewardship's groups come
-from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`
-and `tests/sync/`), so a change without Sync paths gets exactly the groups
-described above. Two more outputs decide the rest:
+from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`,
+`tests/sync/`, `deploy/sync/`, `requirements/sync.txt` and
+`requirements/sync-build.*`), so a change without Sync paths gets exactly the
+groups described above. Three more outputs decide the rest:
 
 - `stewardship` is false only for a Sync-only change, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
   drift check as well as every heavy group.
-- `sync` runs Sync's jobs, `sync-tests`, `sync-browser-engine`,
-  `sync-browser` and `sync-image`, for Sync's paths, infrastructure, shared non-Python files,
-  and shared Python inside the static import closure of Sync's test run.
-  Stewardship's own paths skip it.
+- `sync` runs Sync's test jobs, `sync-tests`, `sync-browser-engine` and
+  `sync-browser`, for Sync's paths, infrastructure, shared non-Python
+  files, and shared Python inside the static import closure of Sync's test
+  run. Stewardship's own paths skip it.
+- `sync_image` runs Sync's image job, `sync-image`, whenever `sync` is
+  true, and also for any other path Sync's image ships, as its ignore file
+  `deploy/sync/Dockerfile.dockerignore` admits it: shared Python outside
+  that closure changes the image but not Sync's tests (#2209).
+  Stewardship's own paths skip it too.
 
 `sync-tests` is a job of its own, after `validate`, because every
 Stewardship heavy job needs `validate`: a failing Sync test inside it would
@@ -347,36 +353,36 @@ Each product's evidence ignores the other product
 ways. First, a path the classifier (`tools/ci/affected.py`, see
 [Products](#products-stewardship-and-sync)) gives to another product alone,
 and which cannot affect this product's jobs, does not break the tree match:
-for Stewardship that is exactly `src/parishkit/sync/` and `tests/sync/`, so
-a Sync-only change merged after a Stewardship run reuses that run. A
-hard-coded ceiling bounds the classifier: only paths under a product's own
-roots (`src/parishkit/<product>/`, `tests/<product>/`,
-`docs/specs/<product>/`, `docs/plans/<product>/`) can ever be ignored.
-Shared code, top-level tests and anything under `.github/`, `tools/`,
-`deploy/`, `requirements/` or `scripts/`, and every root file, break every
-product's match, even when the name says Stewardship. Second, a run passes
-for a product when every job that is not another product's own passed and
-the product's own aggregate jobs (`REQUIRED_JOBS`: `validate` plus
-`sync-tests`, `sync-browser` and `sync-image`, or Stewardship's three
-gates) ran and passed: a red Sync job does not cost Stewardship its evidence, while a red
-shared job (`validate`) fails both, and a run whose product jobs never ran
-is no evidence for that product. Which product owns each job is an explicit
-table, `CI_JOBS`, pinned to `ci.yml`'s jobs; a job it does not list counts
-as shared, so a new job's failure counts against every product until it is
-listed (a test pins the table to `ci.yml`). A successful run counts for Sync
-only when `sync-tests`, `sync-browser` and `sync-image` passed in it, so a
-full run from before Sync had those jobs is not Sync evidence; a
-Stewardship success is taken as it always was. `release_evidence.py select` reads the jobs of a
-completed run that failed (and, for Sync, one that passed) and prints that
-product's conclusion, so `release.yml` and `release.sh` apply it, and say so
-in a `WARNING:` line (a warning annotation in Actions), since the other
-product is broken at that commit. Only a run that failed is forgiven: a
-cancelled or timed-out run still fails (jobs that never started may read as
-skipped), and so does a run with more jobs than one page of the jobs
-listing. `release.sh`'s watch of the CI run ignores the other product's
-failed jobs the same way (`release_evidence.py foreign-jobs` names their job
-ids, and a matrix job's entries share its id), and counts a job that
-completed without a conclusion as failed.
+for Stewardship that is exactly `src/parishkit/sync/` and `tests/sync/`, so a
+Sync-only change merged after a Stewardship run reuses that run. A hard-coded
+ceiling bounds the classifier: only paths under a product's own roots
+(`src/parishkit/<product>/`, `tests/<product>/`, `docs/specs/<product>/`,
+`docs/plans/<product>/`) can ever be ignored. Shared code, top-level tests and
+anything under `.github/`, `tools/`, `deploy/`, `requirements/` or `scripts/`,
+and every root file, break every product's match, even when the name says
+Stewardship. Second, a run passes for a product when every job that is not
+another product's own passed and the product's own aggregate jobs
+(`REQUIRED_JOBS`: `validate` plus `sync-tests`, `sync-browser` and
+`sync-image`, or Stewardship's three gates) ran and passed: a red Sync job
+does not cost Stewardship its evidence, while a red shared job (`validate`)
+fails both, and a run whose product jobs never ran is no evidence for that
+product. Which product owns each job is an explicit table, `CI_JOBS`, pinned
+to `ci.yml`'s jobs; a job it does not list counts as shared, so a new job's
+failure counts against every product until it is listed (a test pins the table
+to `ci.yml`). A successful run counts for Sync only when `sync-tests`,
+`sync-browser` and `sync-image` passed in it, so a full run from before Sync
+had those jobs is not Sync evidence; a Stewardship success is taken as it
+always was. `release_evidence.py select` reads the jobs of a completed run
+that failed (and, for Sync, one that passed) and prints that product's
+conclusion, so `release.yml` and `release.sh` apply it, and say so in a
+`WARNING:` line (a warning annotation in Actions), since the other product is
+broken at that commit. Only a run that failed is forgiven: a cancelled or
+timed-out run still fails (jobs that never started may read as skipped), and
+so does a run with more jobs than one page of the jobs listing. `release.sh`'s
+watch of the CI run ignores the other product's failed jobs the same way
+(`release_evidence.py foreign-jobs` names their job ids, and a matrix job's
+entries share its id), and counts a job that completed without a conclusion as
+failed.
 
 Landing a release train is not a release, so `merge-train.sh` asks
 `select --product all`: every product's paths and jobs count, only

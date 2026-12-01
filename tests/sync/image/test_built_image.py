@@ -8,6 +8,7 @@ else podman, else docker, as for deploy/sync/smoke.sh. Each container runs
 with no network.
 """
 
+import importlib.util
 import json
 import os
 import shutil
@@ -97,11 +98,24 @@ def probe(image):
     return json.loads(out)
 
 
+def image_ships():
+    """tools/ci/affected.py's reading of Sync's ignore file, as a predicate
+    on a path: the one CI's sync_image output uses (#2209)."""
+    spec = importlib.util.spec_from_file_location(
+        "built_image_affected", ROOT / "tools" / "ci" / "affected.py"
+    )
+    affected = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(affected)
+    rules = affected.image_rules(ROOT)
+    assert rules is not None, "the ignore file uses syntax image_rules rejects"
+    return lambda path: affected.image_ships(path, rules)
+
+
 def expected_source():
-    """The checkout's package files the image must hold: everything under
-    src/parishkit except Stewardship's package (tracked or new, not
-    ignored), exactly as the build context admits them (tests/sync/
-    test_image.py checks the ignore file against the same list)."""
+    """The checkout's package files (tracked or new, not ignored) that the
+    ignore file admits, by the same reading CI's sync_image output uses: so
+    what the image holds is what that output treats as shipped."""
+    ships = image_ships()
     out = subprocess.run(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "src"],
         cwd=ROOT,
@@ -112,9 +126,7 @@ def expected_source():
     return {
         path
         for path in out.splitlines()
-        if path.startswith("src/parishkit/")
-        and not path.startswith(STEWARDSHIP)
-        and (ROOT / path).is_file()
+        if path.startswith("src/parishkit/") and ships(path) and (ROOT / path).is_file()
     }
 
 
@@ -122,7 +134,9 @@ def test_built_image_ships_sync_source_without_stewardship(probe):
     """Sync's image holds Sync's and the shared package source and nothing
     of Stewardship's: no file, and ``parishkit.stewardship`` does not import
     (the Administrator's rule, #2208). That proves Docker used Sync's own
-    ignore file: the root one, Stewardship's, denies Sync's source."""
+    ignore file (the root one, Stewardship's, denies Sync's source), and
+    that the image holds exactly the package files CI's sync_image output
+    counts as shipped."""
     shipped = set(probe["files"])
     assert probe["sync"]
     assert not probe["stewardship"]

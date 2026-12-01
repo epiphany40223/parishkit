@@ -91,6 +91,9 @@ jobs:
       operational: ${{ steps.paths.outputs.operational }}
       # Whether sync-tests runs (tools/ci/affected.py, #2207).
       sync: ${{ steps.paths.outputs.sync }}
+      # Whether sync-image runs: as sync, and for anything else Sync's
+      # image ships (its ignore file's admitted paths, #2209).
+      sync_image: ${{ steps.paths.outputs.sync_image }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -120,10 +123,11 @@ jobs:
 
       # Stewardship's heavy groups (postgresql, browser, compose,
       # operational), plus "stewardship" for the Stewardship steps below and
-      # "sync" for Sync's jobs (sync-tests, sync-browser-engine and
-      # sync-browser). Every output is true for any event but a pull request
-      # or an "affected" dispatch, except the other product's outputs in a
-      # one-product dispatch, which are false.
+      # "sync" for Sync's test jobs (sync-tests, sync-browser-engine and
+      # sync-browser), and "sync_image" for sync-image (sync's decision plus
+      # whatever else Sync's image ships). Every output is true for any
+      # event but a pull request or an "affected" dispatch, except the other
+      # product's outputs in a one-product dispatch, which are false.
       - name: Classify changed paths
         id: paths
         env:
@@ -347,7 +351,7 @@ jobs:
   # login, push or secret. Release evidence requires it (REQUIRED_JOBS).
   sync-image:
     needs: validate
-    if: ${{ github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}
+    if: ${{ github.event_name != 'push' && needs.validate.outputs.sync_image != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

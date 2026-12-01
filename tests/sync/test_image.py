@@ -5,6 +5,7 @@ image itself is checked by tests/sync/image (collected only where an image
 was built) and by deploy/sync/smoke.sh.
 """
 
+import importlib.util
 import re
 import stat
 import subprocess
@@ -21,41 +22,43 @@ DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 STEWARDSHIP = "src/parishkit/stewardship/"
 
 
-def ignore_rules():
-    """Return the Sync ignore file's rules as ``(keep, pattern)`` pairs."""
-    rules = []
-    for line in IGNORE.read_text().splitlines():
-        if not line or line.startswith("#"):
-            continue
-        keep = line.startswith("!")
-        pattern = line.removeprefix("!")
-        # Only literal paths, "*" within a segment, "**/" and a trailing "**":
-        # anything else would be read literally here and diverge from Docker.
-        assert re.fullmatch(r"(?!\.?/)[\w.*/-]+", pattern), f"unsupported: {line}"
-        rules.append((keep, pattern))
-    return rules
+def load_affected():
+    """tools/ci/affected.py, loaded by path as CI and release_evidence.py
+    load it: its image_ships is the one reading of the ignore file, which
+    CI's sync_image output and these tests share (#2209)."""
+    spec = importlib.util.spec_from_file_location(
+        "sync_image_affected", ROOT / "tools" / "ci" / "affected.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def pattern_regex(pattern):
-    """Translate one ignore pattern into a regex over a whole path."""
-    text = re.escape(pattern).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*")
-    return re.compile(text.replace(r"\*", "[^/]*"))
+affected = load_affected()
 
 
-def admitted(path, rules):
-    """Whether Docker's build context admits ``path`` under ``rules``.
+def ignore_lines():
+    """The Sync ignore file's rules as written, comments and blanks dropped."""
+    return [
+        line
+        for line in IGNORE.read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
 
-    Docker checks each rule against the path and each of its parent
-    directories, and the last rule that matches decides.
-    """
-    parts = path.split("/")
-    candidates = ["/".join(parts[: i + 1]) for i in range(len(parts))]
-    verdict = False
-    for keep, pattern in rules:
-        regex = pattern_regex(pattern)
-        if any(regex.fullmatch(candidate) for candidate in candidates):
-            verdict = keep
-    return verdict
+
+def admitted(path, rules=None):
+    """Whether Docker's build context admits ``path`` (affected.image_ships
+    under the Sync ignore file's rules, or the given ones)."""
+    if rules is None:
+        rules = affected.image_rules(ROOT)
+    return affected.image_ships(path, rules)
+
+
+def test_the_ignore_file_uses_only_syntax_the_simulation_follows():
+    """Every rule is one image_rules understands; otherwise it would count
+    every path as shipped, and these checks would test nothing."""
+    assert affected.image_rules(ROOT) is not None
+    assert len(affected.image_rules(ROOT)) == len(ignore_lines())
 
 
 @pytest.fixture(scope="module")
@@ -75,16 +78,16 @@ def tracked():
 @pytest.fixture(scope="module")
 def context(tracked):
     """The tracked files Sync's build context admits."""
-    rules = ignore_rules()
+    rules = affected.image_rules(ROOT)
     return {path for path in tracked if admitted(path, rules)}
 
 
 def test_the_ignore_file_denies_by_default_and_stewardship_last():
     """Default-deny first; Stewardship's package excluded after every rule
     that re-includes source, so no later rule can let it back in."""
-    rules = ignore_rules()
-    assert rules[0] == (False, "**")
-    assert rules[-1] == (False, "src/parishkit/stewardship/**")
+    lines = ignore_lines()
+    assert lines[0] == "**"
+    assert lines[-1] == "src/parishkit/stewardship/**"
 
 
 def test_the_context_holds_no_stewardship_file_and_nothing_unexpected(context):
@@ -115,13 +118,45 @@ def test_the_context_holds_every_sync_and_shared_package_file(tracked, context):
     assert not [path for path in package if path not in context]
 
 
-def test_the_ignore_simulation_follows_docker():
-    """The simulation's last-match-wins and parent-directory rules."""
-    rules = [(False, "**"), (True, "src/**/*.py"), (False, "src/a/**")]
+def test_the_ignore_simulation_follows_docker(tmp_path):
+    """The simulation's last-match-wins and parent-directory rules, and
+    Docker's default: a path no rule matches is in the context."""
+
+    def parsed(text):
+        """affected.image_rules with ``text`` as the ignore file."""
+        ignore = tmp_path / affected.SYNC_IMAGE_IGNORE
+        ignore.parent.mkdir(parents=True, exist_ok=True)
+        ignore.write_text(text)
+        return affected.image_rules(tmp_path)
+
+    rules = parsed("**\n!src/**/*.py\nsrc/a/**\n")
     assert admitted("src/b/c.py", rules)
     assert not admitted("src/b/c.pyc", rules)
     assert not admitted("src/a/c.py", rules)
     assert not admitted("README.md", rules)
+    assert admitted("README.md", parsed("src/**\n"))
+    # A rule may match only a parent directory of the path.
+    assert admitted("src/b/c.py", parsed("**\n!src\n"))
+    assert not admitted("src/a/c.py", parsed("**\n!src\nsrc/a\n"))
+    # Syntax beyond the simulation ships everything, as does a missing
+    # ignore file: CI then runs the image job. Docker would clean the
+    # unclean forms first, or read "**" inside a segment differently.
+    for unknown in (
+        "[ab].py",
+        "!src/",
+        "/src",
+        "src//a",
+        "./src",
+        "src/./a",
+        "src/../a",
+        ".",
+        "src/**.pyc",
+        "**a",
+        " src",
+    ):
+        assert parsed(f"**\n{unknown}\n") is None, unknown
+    assert affected.image_rules(tmp_path / "missing") is None
+    assert affected.image_ships("anything", None)
 
 
 def stages():

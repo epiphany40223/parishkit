@@ -33,7 +33,11 @@ so Stewardship's decisions are those it made before Sync existed. A Sync-only
 change has no such path, and skips Stewardship's groups and its ``validate``
 steps (the ``stewardship`` output). The ``sync`` output runs Sync's tests for
 its own paths and infrastructure, and for shared Python only when Sync's
-static import closure (``sync_modules``) reaches the module. As in
+static import closure (``sync_modules``) reaches the module. The
+``sync_image`` output (#2209) runs Sync's image job whenever ``sync`` does
+and also for any path Sync's image ships (``image_ships``, read from
+deploy/sync/Dockerfile.dockerignore itself), such as shared Python outside
+that closure, which changes the image without changing Sync's tests. As in
 quality_paths, every rule errs toward running: an unknown event, a failed
 diff, an empty diff, an unparsable module or a deleted shared module runs
 the group.
@@ -84,9 +88,23 @@ SHARED = ("src/parishkit/*", "tests/*.py")
 # for each product's validate steps. Kept here so this module stays importable
 # without quality_paths and its PyYAML dependency.
 GROUPS = ("postgresql", "browser", "compose", "operational")
-OUTPUTS = (*GROUPS, *PRODUCTS)
+OUTPUTS = (*GROUPS, *PRODUCTS, "sync_image")
 # The outputs each product's CI work follows.
-PRODUCT_OUTPUTS = {"stewardship": ("stewardship", *GROUPS), "sync": ("sync",)}
+PRODUCT_OUTPUTS = {
+    "stewardship": ("stewardship", *GROUPS),
+    "sync": ("sync", "sync_image"),
+}
+
+# The build-context ignore file of Sync's image: what it lists as admitted is
+# what the image can ship, so image_ships reads it rather than a copy here.
+SYNC_IMAGE_IGNORE = "deploy/sync/Dockerfile.dockerignore"
+# The ignore syntax image_rules understands: clean relative paths (no
+# leading or trailing "/", no empty, "." or ".." segment: Docker cleans
+# those first) of word characters, ".", "-" and "*", where "*" matches within
+# a segment and "**" stands only as a whole segment. Anything else could
+# mean something else to Docker, so such a file counts as shipping every
+# path (image_rules returns None).
+IGNORE_SEGMENT = re.compile(r"[\w.*-]+")
 
 # Where Sync's import closure starts: everything its test run can load, which
 # is all of the Sync package (Django may import any of it), Sync's tests, the
@@ -226,6 +244,53 @@ def sync_modules(root):
     return frozenset(path.relative_to(root).as_posix() for path in seen) or None
 
 
+def image_rules(root):
+    """Sync's image ignore rules as ``(keep, regex)`` pairs, in file order.
+
+    ``keep`` is True for a "!" re-include. None when the file cannot be
+    read or uses syntax beyond IGNORE_SEGMENT, so callers run the image job.
+    """
+    try:
+        lines = (root / SYNC_IMAGE_IGNORE).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    rules = []
+    for line in lines:
+        if not line or line.startswith("#"):
+            continue
+        pattern = line.removeprefix("!")
+        # An empty segment is a leading, trailing or doubled "/".
+        if any(
+            not IGNORE_SEGMENT.fullmatch(segment)
+            or segment in (".", "..")
+            or ("**" in segment and segment != "**")
+            for segment in pattern.split("/")
+        ):
+            return None
+        text = re.escape(pattern).replace(r"\*\*/", "(?:.*/)?")
+        text = text.replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+        rules.append((line.startswith("!"), re.compile(text)))
+    return rules
+
+
+def image_ships(path, rules):
+    """Whether Docker's build context for Sync's image admits ``path``.
+
+    As Docker does, each rule is checked against the path and each of its
+    parent directories, the last matching rule decides, and a path no rule
+    matches is admitted. Unknown rules (None) admit everything.
+    """
+    if rules is None:
+        return True
+    parts = path.split("/")
+    candidates = ["/".join(parts[: i + 1]) for i in range(len(parts))]
+    verdict = True
+    for keep, regex in rules:
+        if any(regex.fullmatch(candidate) for candidate in candidates):
+            verdict = keep
+    return verdict
+
+
 def sync_needs(path, reachable):
     """Whether one changed path needs Sync's tests.
 
@@ -269,6 +334,12 @@ def decide_paths(paths, root, stewardship_groups=None):
             # A deleted module's former importers cannot be traced here.
             reachable |= {path for path in paths if not (root / path).exists()}
     decision["sync"] = any(sync_needs(path, reachable) for path in paths)
+    # Sync's image job also runs for what the image ships beyond Sync's
+    # closure (#2209); the ignore file is read only when that can matter.
+    rules = None if decision["sync"] else image_rules(root)
+    decision["sync_image"] = decision["sync"] or any(
+        image_ships(path, rules) for path in paths
+    )
     return {output: decision[output] for output in OUTPUTS}
 
 

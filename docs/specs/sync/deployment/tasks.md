@@ -109,7 +109,10 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   the VMs' Podman 4.9), list it in `release_evidence.py`'s `CI_JOBS` and
   `REQUIRED_JOBS["sync"]`, and pin it in the CI tests (Stewardship's
   conditions: sync-tests' `if`, a time limit, `contents: read`, nothing
-  needs it, a full run under 100 jobs).
+  needs it, a full run under 100 jobs). It follows its own classifier
+  output, `sync_image`: `sync`'s decision plus any path the image ships,
+  read from the image's ignore file, which the static and built-image
+  tests read the same way.
 - [x] 2.2 Add `release_evidence.py wait`, release.yml's evidence polling
   loop as a subcommand for Sync's release workflow, purely additive: each
   poll is one `select`, the total wait is bounded, and a timeout logs what,
