@@ -6,9 +6,10 @@
 #   SYNC_HOST      the portal's DNS name; Caddy gets and renews its
 #                  certificate and redirects HTTP to HTTPS
 #   SYNC_UPSTREAM  Sync's gunicorn on the private network (host:port)
-#   SYNC_CADDY_TEST_OPTIONS
-#                  empty in production; the smoke test (smoke.sh) sets
-#                  "local_certs" so Caddy's own CA issues the certificate
+# No global option comes from the environment. The smoke test (smoke.sh)
+# runs a copy with one line added after "admin off", local_certs, so Caddy's
+# own CA issues the test certificate; tests/sync/test_image.py keeps that
+# the only difference.
 #
 # Static files come from the collected static directory, mounted read-only
 # at /srv/static (parishkit-sync collectstatic fills it; the hashed copies
@@ -16,7 +17,6 @@
 # headers (CSP, COOP, nosniff, referrer policy) on its own responses.
 {
 	admin off
-	{$SYNC_CADDY_TEST_OPTIONS}
 }
 
 {$SYNC_HOST} {

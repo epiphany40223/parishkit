@@ -5,6 +5,7 @@ image itself is checked by tests/sync/image (collected only where an image
 was built) and by deploy/sync/smoke.sh.
 """
 
+import difflib
 import importlib.util
 import re
 import stat
@@ -252,16 +253,63 @@ def test_the_caddy_pin_is_one_digest_reference():
     )
 
 
+def caddy_global_block(text):
+    """The Caddyfile's global options block: the lines from its opening
+    bare ``{`` to the first line that is a bare ``}``."""
+    lines = text.splitlines()
+    start = lines.index("{")
+    return lines[start : lines.index("}", start) + 1]
+
+
+def test_production_caddy_takes_no_global_option_from_the_environment():
+    """The global block is exactly admin off: no {$...} placeholder, so no
+    environment variable can add a global option (metrics, say) to the
+    production configuration."""
+    text = (DEPLOY / "Caddyfile").read_text()
+    assert caddy_global_block(text) == ["{", "\tadmin off", "}"]
+
+
+def test_the_smoke_tests_caddyfile_differs_only_by_local_certs(tmp_path):
+    """smoke.sh runs the production Caddyfile with exactly one line added,
+    local_certs in the global block, and mounts that copy, not the file."""
+    smoke = (DEPLOY / "smoke.sh").read_text()
+    (program,) = re.findall(r"^SMOKE_CADDYFILE_AWK='([^']*)'$", smoke, re.MULTILINE)
+    production = (DEPLOY / "Caddyfile").read_text()
+    copy = subprocess.run(
+        ["awk", program, str(DEPLOY / "Caddyfile")],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    ).stdout
+    added = [
+        line
+        for line in difflib.ndiff(production.splitlines(), copy.splitlines())
+        if not line.startswith("  ") and not line.startswith("? ")
+    ]
+    assert added == ["+ \tlocal_certs"]
+    assert caddy_global_block(copy) == ["{", "\tadmin off", "\tlocal_certs", "}"]
+    assert '-v "$WORK/Caddyfile:/etc/caddy/Caddyfile:ro"' in smoke
+    assert "$HERE/Caddyfile:/etc/caddy" not in smoke
+    assert "SYNC_CADDY_TEST_OPTIONS" not in smoke
+    # Without an admin off line the copy fails rather than run unchanged.
+    plain = tmp_path / "Caddyfile"
+    plain.write_text("{\n}\n")
+    refused = subprocess.run(
+        ["awk", program, str(plain)], capture_output=True, timeout=30
+    )
+    assert refused.returncode != 0
+
+
 def test_the_caddyfile_terminates_tls_and_proxies_to_sync():
-    """Caddy gets real certificates for the portal's name (no internal TLS
-    unless the smoke test asks), sends HSTS, serves static files and proxies
-    everything else to Sync; its admin API is off."""
+    """Caddy gets real certificates for the portal's name (no internal TLS),
+    sends HSTS, serves static files and proxies everything else to Sync; its
+    admin API is off."""
     text = (DEPLOY / "Caddyfile").read_text()
     code = "\n".join(
         line for line in text.splitlines() if not line.lstrip().startswith("#")
     )
     assert "admin off" in code
-    assert "{$SYNC_CADDY_TEST_OPTIONS}" in code
     assert "tls internal" not in code and "local_certs" not in code
     assert "{$SYNC_HOST} {" in code
     assert 'header Strict-Transport-Security "max-age=31536000"' in code

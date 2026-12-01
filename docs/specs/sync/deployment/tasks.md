@@ -126,7 +126,7 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 
 ## Phase 3: the release workflow (PR 3, `Closes #2209`)
 
-- [ ] 3.1 Add `.github/workflows/sync-release.yml`: tag and version
+- [x] 3.1 Add `.github/workflows/sync-release.yml`: tag and version
   checks, a refusal when Sync's locks pin a version Stewardship's locks
   (what Sync's CI installed) do not, with the regenerate command, Sync's
   full-CI evidence, build, push, a smoke test of the image
@@ -134,15 +134,19 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   never a local copy), keyless signature, provenance and SBOM attestations pushed to the registry,
   self-verification, and a GitHub Release (not marked Latest) with
   `release.json`. Its dispatch builds and smoke-tests without publishing;
-  its rehearsal mode needs the Administrator's approval.
-- [ ] 3.2 Name Sync's tag prefix in `tools/release_tags.py`, with a test
+  its rehearsal mode needs the Administrator's approval and runs on `main`
+  only. Publishing waits for a reviewer in its environment (`sync-release`
+  or `sync-rehearsal`) and refuses to start when that environment is
+  missing or has no required reviewer.
+- [x] 3.2 Name Sync's tag prefix in `tools/release_tags.py`, with a test
   that Stewardship's release tools ignore `sync-v*` tags.
-- [ ] 3.3 Document the verification commands and the Caddy pairing in the
+- [x] 3.3 Document the verification commands and the Caddy pairing in the
   deployment spec, and add a Sync release guide.
-- [ ] 3.4 Before publishing, scan the built Sync image and the paired
+- [x] 3.4 Before publishing, scan the built Sync image and the paired
   Caddy digest with the security scan's grype gate (fixed High or
-  Critical), and refuse the release on any such finding that Sync's own
-  ignore file does not list with a date and a justification (each entry is
-  the Administrator's risk acceptance), naming every finding in the log;
-  test the refusal. A Sync release then never ships a known fixable
+  Critical), and refuse the release on any such finding that
+  `deploy/sync/scan-accepted.json` does not list for its installed version
+  with a date, a review-by date and a justification (each entry is the
+  Administrator's risk acceptance; Sync's grype configuration ignores
+  nothing), naming every finding in the log; test the refusal. A Sync release then never ships a known fixable
   finding silently: a re-pin clears it, or the Administrator accepts it.

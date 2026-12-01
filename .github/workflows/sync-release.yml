@@ -1,0 +1,602 @@
+name: Sync release
+
+# Publishes ParishKit Sync's container image (#2209; docs/specs/sync/
+# deployment/spec.md, "Release and image" and "Verification"). Separate from
+# release.yml, Stewardship's release, so a Sync failure never touches it.
+# Shared logic stays shared: Sync's full-CI evidence comes from
+# tools/stewardship-ops/release_evidence.py with --product sync.
+#
+# Three ways in:
+# - a push of an annotated sync-vX.Y.Z tag (tools/release_tags.py's
+#   SYNC_TAG_PREFIX) on a commit of main whose src/parishkit/sync/version.py
+#   says X.Y.Z: the release. Pushing a tag needs a human's approval.
+# - a dispatch in dry-run mode (the default): every check, the build, the
+#   vulnerability gate, the SBOM and the smoke test, with no registry write,
+#   no signature and no GitHub Release. Its jobs hold no packages or
+#   id-token permission.
+# - a dispatch in rehearsal mode, on main only, which publishes to a
+#   separate rehearsal package and signs with main's identity, then runs the
+#   exact verification the installer and updater run.
+# Publishing (a tag or a rehearsal) waits for a reviewer in its environment,
+# sync-release or sync-rehearsal, and refuses to start when that
+# environment is missing or has no required reviewer.
+#
+# Every action is pinned by commit SHA (tests/sync/test_release.py).
+
+on:
+  push:
+    tags: ["sync-v*"]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run: check, build and smoke-test only; rehearsal: publish to the rehearsal package (needs approval)"
+        type: choice
+        options: [dry-run, rehearsal]
+        default: dry-run
+
+# Nothing by default; each job names what it needs.
+permissions: {}
+
+# An explicit bash runs each step with -eo pipefail (the implicit default is
+# bash -e only), so a failed docker save, grype or tee fails its pipe.
+defaults:
+  run:
+    shell: bash
+
+# One release of a ref at a time; a release is never cancelled part-way.
+concurrency:
+  group: sync-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The only image names this workflow builds, pushes, signs or attests.
+  SYNC_IMAGE: ghcr.io/epiphany40223/parishkit-sync
+  SYNC_REHEARSAL_IMAGE: ghcr.io/epiphany40223/parishkit-sync-rehearsal
+  # The keyless signer: this workflow file on the exact ref it ran from.
+  SIGNER: https://github.com/epiphany40223/parishkit/.github/workflows/sync-release.yml
+  OIDC_ISSUER: https://token.actions.githubusercontent.com
+  COSIGN_VERSION: v3.1.6
+  # As security-scan.yml: grype as a pinned release, checked by checksum.
+  GRYPE_VERSION: "0.122.1"
+  GRYPE_SHA256: "f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538"
+
+jobs:
+  # What is being released, and whether it may be: the tag or dispatch, the
+  # version, the locks against what CI installed, and Sync's full-CI
+  # evidence for the commit (with the documentation and other products'
+  # re-checks release.yml also runs when the evidence tree differs).
+  validate:
+    runs-on: ubuntu-24.04
+    # The evidence wait (95), the documentation checks (30), the re-check
+    # (65) and about 15 for setup.
+    timeout-minutes: 210
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      mode: ${{ steps.what.outputs.mode }}
+      commit: ${{ steps.what.outputs.commit }}
+      version: ${{ steps.what.outputs.version }}
+      evidence_run: ${{ steps.evidence.outputs.run }}
+      evidence_commit: ${{ steps.evidence.outputs.commit }}
+      evidence_docs: ${{ steps.evidence.outputs.docs }}
+      evidence_attempt: ${{ steps.evidence.outputs.attempt }}
+      docs_checks: ${{ steps.docs.outputs.checks }}
+      rechecks: ${{ steps.recheck.outputs.checks }}
+      recheck_warning: ${{ steps.recheck.outputs.warning }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          tools/ci-pip-install.sh -r requirements/stewardship-build.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
+
+      - name: Identify the release
+        id: what
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          version="$(python -c 'import runpy; print(runpy.run_path("src/parishkit/sync/version.py")["VERSION"])')"
+          prefix="$(python -c 'import runpy; print(runpy.run_path("tools/release_tags.py")["SYNC_TAG_PREFIX"])')"
+          if test "${GITHUB_EVENT_NAME}" = push; then
+            mode=release
+            # actions/checkout re-fetches the tag as a lightweight one
+            # (actions/checkout#290); fetch the pushed tag object again.
+            git fetch --no-tags --force origin "+refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+            if test "$(git cat-file -t "${GITHUB_REF_NAME}")" != tag; then
+              echo "::error::${GITHUB_REF_NAME} is not an annotated tag"; exit 1
+            fi
+            if test "${GITHUB_REF_NAME}" != "${prefix}${version}"; then
+              echo "::error::${GITHUB_REF_NAME} does not match src/parishkit/sync/version.py (${version}); tag ${prefix}${version}"; exit 1
+            fi
+            commit="$(git rev-list -n 1 "${GITHUB_REF_NAME}")"
+            # The tag must still name the pushed commit, the one checked out
+            # here: a moved tag would have every later job build and publish
+            # files these checks never read.
+            if test "${commit}" != "${GITHUB_SHA}" || test "$(git rev-parse HEAD)" != "${GITHUB_SHA}"; then
+              echo "::error::${GITHUB_REF_NAME} now names ${commit}, not the pushed ${GITHUB_SHA}; push a new tag"; exit 1
+            fi
+          else
+            mode="${MODE}"
+            commit="${GITHUB_SHA}"
+            if test "${mode}" = rehearsal && test "${GITHUB_REF}" != refs/heads/main; then
+              echo "::error::A rehearsal runs on main only, not ${GITHUB_REF}"; exit 1
+            fi
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "${commit}" origin/main && test "${mode}" != dry-run; then
+            echo "::error::${commit} is not on main"; exit 1
+          fi
+          {
+            echo "mode=${mode}"
+            echo "commit=${commit}"
+            echo "version=${version}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Sync ${version} at ${commit} (${mode})"
+
+      - name: Require Sync's locks to match what CI installed
+        # A Stewardship lock bump (a CVE fix, say) may land first; Sync then
+        # regenerates its locks, as the refusal says, before it can release.
+        run: python deploy/sync/release_check.py locks
+
+      - name: Require Sync's full CI evidence
+        id: evidence
+        # wait's own limit (85 minutes) names a stuck wait first.
+        timeout-minutes: 95
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.what.outputs.commit }}
+        run: |
+          # A full CI run ("CI (jobs: all)" or "CI (sync: all)") whose Sync
+          # jobs, sync-image among them, passed on this commit or on one whose
+          # tree differs only in docs-safe paths or another product's own.
+          line="$(python tools/stewardship-ops/release_evidence.py wait \
+            --repo "${GITHUB_REPOSITORY}" --commit "${COMMIT}" --product sync)"
+          read -r run status conclusion head docs attempt <<<"${line}"
+          echo "Sync's full CI run ${run} passed (${status}, ${conclusion}) on ${head}; ${docs} paths differ."
+          if test "${attempt:-1}" -gt 1; then
+            echo "::warning::Full CI run ${run} passed on attempt ${attempt}: failed jobs were re-run before it passed."
+          fi
+          {
+            echo "run=${run}"
+            echo "commit=${head}"
+            echo "docs=${docs}"
+            echo "attempt=${attempt:-1}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check the documentation the evidence run did not see
+        id: docs
+        if: ${{ steps.evidence.outputs.docs != '0' }}
+        timeout-minutes: 30
+        run: |
+          docs_tests="$(python tools/stewardship-ops/release_evidence.py docs-tests | tr '\n' ' ')"
+          python -m pymarkdown --config .pymarkdown.json scan $(git ls-files '*.md')
+          python -m pytest ${docs_tests} --ds=parishkit.stewardship.settings.test -p no:cacheprovider -q
+          echo "checks=pymarkdown on every tracked Markdown file and pytest ${docs_tests}" >> "$GITHUB_OUTPUT"
+
+      - name: Re-check the tree for another product's changes
+        id: recheck
+        if: ${{ steps.evidence.outputs.docs != '0' }}
+        # Above recheck's own limits, as in release.yml.
+        timeout-minutes: 65
+        env:
+          EVIDENCE_COMMIT: ${{ steps.evidence.outputs.commit }}
+          COMMIT: ${{ steps.what.outputs.commit }}
+        run: |
+          # Refuses when Stewardship's own paths differ (they have no fast
+          # re-check); dispatch a Sync full run on the commit instead.
+          out="$(python tools/stewardship-ops/release_evidence.py recheck \
+            --evidence "${EVIDENCE_COMMIT}" --commit "${COMMIT}" --product sync)"
+          { IFS= read -r checks || true; IFS= read -r warning || true; } <<<"${out}"
+          echo "checks=${checks}" >> "$GITHUB_OUTPUT"
+          echo "warning=${warning}" >> "$GITHUB_OUTPUT"
+          if test -n "${warning}"; then
+            echo "::warning::${warning}"
+          fi
+
+  # The image, built once from the validated commit as CI's sync-image job
+  # builds it, then gated, described and smoke-tested before anything is
+  # published. The publish job pushes these exact bytes.
+  build:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      image_id: ${{ steps.build.outputs.image }}
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+
+      - name: Pull Docker Hub images through a mirror
+        # As ci.yml's sync-image job: the mirror (#892), the classic image
+        # store (whose image ID podman load keeps), and Podman's own mirror.
+        run: |
+          tools/ci-docker-mirror.sh
+          sudo install -d -m 0755 /etc/containers/registries.conf.d
+          printf '%s\n' '[[registry]]' 'prefix = "docker.io"' \
+            'location = "docker.io"' '[[registry.mirror]]' \
+            'location = "mirror.gcr.io"' |
+            sudo tee /etc/containers/registries.conf.d/50-docker-hub-mirror.conf
+
+      - name: Build the Sync image
+        id: build
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+        run: |
+          docker build --file deploy/sync/Dockerfile \
+            --build-arg CADDY_IMAGE="$(cat deploy/sync/caddy-image)" \
+            --build-arg VERSION="${VERSION}" --build-arg REVISION="${COMMIT}" \
+            --iidfile "${RUNNER_TEMP}/image-id" .
+          echo "image=$(cat "${RUNNER_TEMP}/image-id")" >> "$GITHUB_OUTPUT"
+
+      - name: Install grype
+        run: |
+          archive="grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/${archive}"
+          echo "${GRYPE_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/grype"
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/grype" grype
+          echo "${RUNNER_TEMP}/grype" >> "$GITHUB_PATH"
+
+      - name: Refuse fixable High or Critical findings
+        # Both images the release names: the Sync image and the Caddy image
+        # it pairs with. Each finding is logged; an unaccepted one refuses
+        # the release (deploy/sync/release_check.py scan). grype reads Sync's
+        # own configuration, which ignores nothing, never a .grype.yaml in
+        # the checkout root: Sync's only acceptances are scan-accepted.json's.
+        timeout-minutes: 20
+        env:
+          IMAGE_ID: ${{ steps.build.outputs.image }}
+        run: |
+          caddy="$(tr -d '[:space:]' < deploy/sync/caddy-image)"
+          docker pull --quiet "${caddy}"
+          grype db update
+          export GRYPE_DB_AUTO_UPDATE=false
+          docker tag "${IMAGE_ID}" parishkit-sync:release-candidate
+          status=0
+          grype docker:parishkit-sync:release-candidate --config deploy/sync/grype.yaml \
+            --only-fixed --output json > "${RUNNER_TEMP}/sync-scan.json"
+          python3 deploy/sync/release_check.py scan --image sync --report "${RUNNER_TEMP}/sync-scan.json" || status=1
+          grype "docker:${caddy}" --config deploy/sync/grype.yaml \
+            --only-fixed --output json > "${RUNNER_TEMP}/caddy-scan.json"
+          python3 deploy/sync/release_check.py scan --image caddy --report "${RUNNER_TEMP}/caddy-scan.json" || status=1
+          exit "${status}"
+
+      - name: Describe the image (SBOM)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: parishkit-sync:release-candidate
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
+
+      - name: Smoke-test the built image under Podman
+        timeout-minutes: 15
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          SYNC_IMAGE_RUNTIME: podman
+        run: |
+          docker save "${IMAGE}" | podman load
+          test "$(podman image inspect --format '{{.Id}}' "${IMAGE}")" = "${IMAGE#sha256:}"
+          deploy/sync/smoke.sh "${IMAGE}" "${VERSION}"
+
+      - name: Save the image
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: docker save --output "${RUNNER_TEMP}/sync-image.tar" "${IMAGE}"
+
+      - name: Upload the image and its SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sync-image
+          path: |
+            ${{ runner.temp }}/sync-image.tar
+            ${{ runner.temp }}/sbom.spdx.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # Publishing waits for a reviewer in its environment: sync-release for a
+  # tag, sync-rehearsal for a rehearsal. An environment that does not exist
+  # is created on first use with no protection, so this job refuses first
+  # unless the one publish will use exists and requires a reviewer.
+  publish-gate:
+    needs: build
+    if: >-
+      ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sync-v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'rehearsal' &&
+      github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # Reading an environment's protection rules needs actions: read.
+      actions: read
+    steps:
+      - name: Require a protected environment for publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT: ${{ github.event_name == 'push' && 'sync-release' || 'sync-rehearsal' }}
+        run: |
+          # Fails closed: an unreadable answer is a refusal too.
+          if ! rule="$(timeout 60 gh api "repos/${GITHUB_REPOSITORY}/environments/${ENVIRONMENT}" \
+              --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers | length] | add // 0')"; then
+            echo "::error::Cannot read the ${ENVIRONMENT} environment (missing, or the read failed within 60 s); create it with a required reviewer before publishing."
+            exit 1
+          fi
+          if test "${rule}" -lt 1; then
+            echo "::error::The ${ENVIRONMENT} environment has no required reviewer; add one before publishing."
+            exit 1
+          fi
+          echo "${ENVIRONMENT} requires ${rule} reviewer(s)."
+
+  # Pushes the built image, runs it back from the registry by digest under
+  # Podman, signs it keylessly, attests its provenance and SBOM in the
+  # registry, and verifies all three exactly as the installer and updater
+  # will. A tag push publishes the release; a rehearsal publishes only the
+  # rehearsal package, with main's identity.
+  publish:
+    needs: [validate, build, publish-gate]
+    if: >-
+      ${{ !cancelled() && needs.validate.result == 'success' && needs.build.result == 'success' &&
+      needs.publish-gate.result == 'success' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sync-v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'rehearsal' &&
+      github.ref == 'refs/heads/main')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: ${{ github.event_name == 'push' && 'sync-release' || 'sync-rehearsal' }}
+    permissions:
+      contents: read
+      packages: write
+      # Keyless signing and the attestations: the OIDC token proves which
+      # workflow, ref and commit built the image.
+      id-token: write
+      attestations: write
+    outputs:
+      reference: ${{ steps.push.outputs.reference }}
+      caddy: ${{ steps.verify.outputs.caddy }}
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+
+      - name: Name the image and its signer
+        id: name
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+        run: |
+          if test "${GITHUB_EVENT_NAME}" = push; then
+            image="${SYNC_IMAGE}"
+            tags="${VERSION} ${COMMIT}"
+            identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"
+            wrong="${SIGNER}@refs/tags/sync-v0.0.0"
+          else
+            image="${SYNC_REHEARSAL_IMAGE}"
+            tags="rehearsal-${COMMIT}"
+            identity="${SIGNER}@refs/heads/main"
+            wrong="${SIGNER}@refs/tags/sync-v${VERSION}"
+          fi
+          {
+            echo "image=${image}"
+            echo "tags=${tags}"
+            echo "identity=${identity}"
+            echo "wrong=${wrong}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Pull Docker Hub images through a mirror
+        run: |
+          tools/ci-docker-mirror.sh
+          sudo install -d -m 0755 /etc/containers/registries.conf.d
+          printf '%s\n' '[[registry]]' 'prefix = "docker.io"' \
+            'location = "docker.io"' '[[registry.mirror]]' \
+            'location = "mirror.gcr.io"' |
+            sudo tee /etc/containers/registries.conf.d/50-docker-hub-mirror.conf
+
+      - name: Download the built image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sync-image
+          path: ${{ runner.temp }}/sync-image
+
+      - name: Load the built image
+        env:
+          IMAGE_ID: ${{ needs.build.outputs.image_id }}
+        run: |
+          docker load --input "${RUNNER_TEMP}/sync-image/sync-image.tar"
+          docker image inspect --format '{{.Id}}' "${IMAGE_ID}"
+
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "${GH_TOKEN}" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          printf '%s' "${GH_TOKEN}" | podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Push the image and record its digest
+        id: push
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          TAGS: ${{ steps.name.outputs.tags }}
+          IMAGE_ID: ${{ needs.build.outputs.image_id }}
+        run: |
+          for tag in ${TAGS}; do
+            docker tag "${IMAGE_ID}" "${IMAGE}:${tag}"
+            docker push "${IMAGE}:${tag}"
+          done
+          first="${TAGS%% *}"
+          reference="$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE}:${first}")"
+          case "${reference}" in
+            "${IMAGE}@sha256:"*) ;;
+            *) echo "::error::Unexpected pushed reference ${reference}"; exit 1 ;;
+          esac
+          echo "Sync image: ${reference}"
+          echo "reference=${reference}" >> "$GITHUB_OUTPUT"
+          echo "digest=${reference#*@}" >> "$GITHUB_OUTPUT"
+
+      # What the VMs run: the registry's bytes, pulled by digest into Podman
+      # (never the local copy), with the same image ID the build produced.
+      - name: Smoke-test the pushed image, pulled by digest under Podman
+        timeout-minutes: 15
+        env:
+          REFERENCE: ${{ steps.push.outputs.reference }}
+          IMAGE_ID: ${{ needs.build.outputs.image_id }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          SYNC_IMAGE_RUNTIME: podman
+        run: |
+          timeout 300 podman pull --quiet "${REFERENCE}"
+          test "$(podman image inspect --format '{{.Id}}' "${REFERENCE}")" = "${IMAGE_ID#sha256:}"
+          deploy/sync/smoke.sh "${REFERENCE}" "${VERSION}"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Sign the image
+        timeout-minutes: 10
+        env:
+          REFERENCE: ${{ steps.push.outputs.reference }}
+        run: cosign sign --yes "${REFERENCE}"
+
+      - name: Attest the image's build provenance
+        timeout-minutes: 10
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.name.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest the image's SBOM
+        timeout-minutes: 10
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ steps.name.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/sync-image/sbom.spdx.json
+          push-to-registry: true
+
+      # The commands the installer and updater run (deployment spec,
+      # "Verification"), against the exact identity, then a signer of
+      # another release, which must be refused.
+      - name: Verify as the installer will
+        id: verify
+        timeout-minutes: 10
+        env:
+          REFERENCE: ${{ steps.push.outputs.reference }}
+          IDENTITY: ${{ steps.name.outputs.identity }}
+          WRONG: ${{ steps.name.outputs.wrong }}
+        run: |
+          cosign verify --certificate-identity "${IDENTITY}" \
+            --certificate-oidc-issuer "${OIDC_ISSUER}" "${REFERENCE}" > /dev/null
+          cosign verify-attestation --type https://slsa.dev/provenance/v1 \
+            --certificate-identity "${IDENTITY}" \
+            --certificate-oidc-issuer "${OIDC_ISSUER}" "${REFERENCE}" > /dev/null
+          cosign verify-attestation --type https://spdx.dev/Document/v2.3 \
+            --certificate-identity "${IDENTITY}" \
+            --certificate-oidc-issuer "${OIDC_ISSUER}" "${REFERENCE}" > /dev/null
+          if cosign verify --certificate-identity "${WRONG}" \
+              --certificate-oidc-issuer "${OIDC_ISSUER}" "${REFERENCE}" > /dev/null 2>&1; then
+            echo "::error::cosign accepted another release's identity"; exit 1
+          fi
+          caddy="$(podman image inspect --format '{{index .Labels "io.parishkit.sync.caddy-image"}}' "${REFERENCE}")"
+          test "${caddy}" = "$(tr -d '[:space:]' < deploy/sync/caddy-image)"
+          echo "caddy=${caddy}" >> "$GITHUB_OUTPUT"
+          echo "Verified ${REFERENCE} for ${IDENTITY}; it pairs with ${caddy}."
+
+  # The GitHub Release for a tag: release.json and notes naming the exact
+  # references. Never marked Latest, which stays Stewardship's.
+  release:
+    needs: [validate, publish]
+    # Name each result that must have passed, with !cancelled(), so the
+    # job never depends on how a skip anywhere in the graph propagates.
+    if: >-
+      ${{ !cancelled() && needs.validate.result == 'success' && needs.publish.result == 'success' &&
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sync-v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          REFERENCE: ${{ needs.publish.outputs.reference }}
+          CADDY: ${{ needs.publish.outputs.caddy }}
+          EVIDENCE_RUN: ${{ needs.validate.outputs.evidence_run }}
+          EVIDENCE_COMMIT: ${{ needs.validate.outputs.evidence_commit }}
+          EVIDENCE_DOCS: ${{ needs.validate.outputs.evidence_docs }}
+          DOCS_CHECKS: ${{ needs.validate.outputs.docs_checks }}
+          RECHECKS: ${{ needs.validate.outputs.rechecks }}
+          RECHECK_WARNING: ${{ needs.validate.outputs.recheck_warning }}
+        run: |
+          python3 - <<'EOF'
+          import json
+          import os
+
+          with open("release.json", "w", encoding="utf-8") as stream:
+              json.dump(
+                  {
+                      "version": os.environ["VERSION"],
+                      "sync_image": os.environ["REFERENCE"],
+                      "caddy_image": os.environ["CADDY"],
+                  },
+                  stream,
+                  indent=2,
+              )
+              stream.write("\n")
+          EOF
+          identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"
+          {
+            printf 'ParishKit Sync %s.\n\n' "${VERSION}"
+            printf 'Sync image: `%s`\n\n' "${REFERENCE}"
+            printf 'Caddy image: `%s`\n\n' "${CADDY}"
+            printf 'Verify before running, by digest:\n\n'
+            printf '```sh\ncosign verify --certificate-identity %s --certificate-oidc-issuer %s %s\n```\n\n' \
+              "${identity}" "${OIDC_ISSUER}" "${REFERENCE}"
+            printf 'Release evidence: full CI run %s/%s/actions/runs/%s on commit `%s` (%s paths differ).\n' \
+              "${GITHUB_SERVER_URL}" "${GITHUB_REPOSITORY}" "${EVIDENCE_RUN}" "${EVIDENCE_COMMIT}" "${EVIDENCE_DOCS}"
+            if test -n "${DOCS_CHECKS}"; then
+              printf 'Documentation checks on the tagged tree: %s.\n' "${DOCS_CHECKS}"
+            fi
+            if test -n "${RECHECKS}"; then
+              printf 'Checks on the tagged tree for paths owned by another product: %s.\n' "${RECHECKS}"
+            fi
+            if test -n "${RECHECK_WARNING}"; then
+              printf 'Warning: %s.\n' "${RECHECK_WARNING}"
+            fi
+          } > release-notes.md
+          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" --latest=false \
+              --title "Sync ${VERSION}" --notes-file release-notes.md
+          else
+            gh release create "${GITHUB_REF_NAME}" --latest=false --verify-tag \
+              --title "Sync ${VERSION}" --notes-file release-notes.md
+          fi
+          gh release upload "${GITHUB_REF_NAME}" release.json --clobber
