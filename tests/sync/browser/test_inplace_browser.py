@@ -282,18 +282,28 @@ def test_a_save_pressed_without_a_pointer_keeps_its_focus(page, app, fixture_url
 
 def rotate_csrf_cookie(context, app):
     """Give the browser a new CSRF secret, as signing in again does, so the
-    token already in the page's forms is stale."""
-    import secrets
+    token already in the page's forms is stale.
 
-    from django.conf import settings
-    from django.middleware.csrf import CSRF_ALLOWED_CHARS, CSRF_SECRET_LENGTH
+    The server rotates it and sends the usual ``Set-Cookie`` to a second
+    page in the same context (the other tab). ``context.add_cookies`` would
+    be simpler, but Firefox keeps the server's HttpOnly cookie, and the
+    token never goes stale there. The secret the browser sends is checked
+    before and after, so a rotation that didn't happen fails here.
+    """
+    other = context.new_page()
+    try:
+        before = cookie_sent(other, app)
+        visit(other, app.url("/fixture/rotate-csrf/"))
+        after = cookie_sent(other, app)
+    finally:
+        other.close()
+    assert before and after and after != before, "the CSRF secret didn't rotate"
 
-    secret = "".join(
-        secrets.choice(CSRF_ALLOWED_CHARS) for _ in range(CSRF_SECRET_LENGTH)
-    )
-    context.add_cookies(
-        [{"name": settings.CSRF_COOKIE_NAME, "value": secret, "url": app.origin}]
-    )
+
+def cookie_sent(page, app):
+    """The CSRF secret ``page``'s browser sends, as the server received it."""
+    visit(page, app.url("/fixture/csrf-cookie/"))
+    return page.locator("body").inner_text().strip()
 
 
 def test_edits_are_saved_after_signing_in_again(page, context, app, fixture_urls):

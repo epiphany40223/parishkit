@@ -129,6 +129,37 @@ def test_production_settings_come_from_the_bootstrap(tmp_path, monkeypatch):
     sys.modules.pop("parishkit.sync.settings.production")
 
 
+def test_fixture_urls_stay_out_of_production(tmp_path, monkeypatch, client, settings):
+    """The test-only routes (``tests/sync/fixture_urls.py``: the in-place
+    fixture page, the CSRF rotation and echo, the failing view) are not in
+    the URLconf the production settings serve, and answer 404 there."""
+    import importlib
+    import sys
+
+    from django.urls import Resolver404, URLPattern, resolve
+
+    from sync import fixture_urls
+
+    boot = runtime.load(
+        overrides={"data_dir": tmp_path / "data"}, environ={"PARISHKIT_ROOT": "/x"}
+    )
+    monkeypatch.setattr(runtime, "_current", boot)
+    monkeypatch.delitem(sys.modules, "parishkit.sync.settings.production", False)
+    production = importlib.import_module("parishkit.sync.settings.production")
+    sys.modules.pop("parishkit.sync.settings.production")
+    settings.ROOT_URLCONF = production.ROOT_URLCONF
+    paths = [
+        "/" + str(route.pattern).replace("<slug:outcome>", "plain")
+        for route in fixture_urls.urlpatterns
+        if isinstance(route, URLPattern)
+    ]
+    assert "/fixture/rotate-csrf/" in paths and "/fixture/csrf-cookie/" in paths
+    for path in paths:
+        with pytest.raises(Resolver404):
+            resolve(path, urlconf=production.ROOT_URLCONF)
+        assert client.get(path).status_code == 404, path
+
+
 @pytest.fixture
 def boot(tmp_path, monkeypatch):
     """Install a bootstrap with a known bind address for gunicorn's config."""

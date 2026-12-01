@@ -11,14 +11,24 @@
 * ``/fixture/sign-in/<outcome>/``: the sign-in page reporting one outcome
   (``accounts.outcomes``), so the browser tests can see each without a
   provider round trip; the flow tests pin that each outcome is reached.
+* ``/fixture/rotate-csrf/``: gives the browser a new CSRF secret through
+  the server's own ``Set-Cookie``, as signing in again does.
+* ``/fixture/csrf-cookie/``: answers with the CSRF secret the browser sent,
+  so a test can prove a rotation reached the browser's cookie jar.
+
+None of these is in Sync's own URLconf (``parishkit.sync.urls``): only the
+``fixture_urls`` fixture serves them, and ``test_process.py`` checks that
+each answers 404 under the production settings.
 
 The unit tests and the browser tests share it (``fixture_urls`` fixture).
 """
 
 import time
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
 from django.http import HttpResponse, HttpResponseRedirect
+from django.middleware.csrf import rotate_token
 from django.urls import include, path
 from django.views.decorators.http import require_http_methods
 
@@ -117,11 +127,34 @@ def sign_in_outcome(request, outcome):
     )
 
 
+@login_not_required
+@require_http_methods(["GET"])
+def rotate_csrf(request):
+    """Rotate the CSRF secret, as a sign-in does (Django's ``login``).
+
+    The new secret reaches the browser as an ordinary ``Set-Cookie``, so
+    the browser's own cookie rules apply: Firefox won't let a test replace
+    the HttpOnly cookie with ``context.add_cookies``.
+    """
+    rotate_token(request)
+    return HttpResponse("Rotated.", content_type="text/plain")
+
+
+@login_not_required
+@require_http_methods(["GET"])
+def csrf_cookie(request):
+    """Answer with the CSRF secret the browser sent (test-only)."""
+    value = request.COOKIES.get(settings.CSRF_COOKIE_NAME, "")
+    return HttpResponse(value, content_type="text/plain")
+
+
 urlpatterns = [
     path("fixture/", fixture, name="fixture"),
     path("fixture/sign-in/<slug:outcome>/", sign_in_outcome, name="sign-in-outcome"),
     path("fixture/ping/", ping, name="ping"),
     path("fixture/plain/", plain, name="plain"),
+    path("fixture/rotate-csrf/", rotate_csrf, name="rotate-csrf"),
+    path("fixture/csrf-cookie/", csrf_cookie, name="csrf-cookie"),
     path("boom/", boom, name="boom"),
     # Sync's root URLconf, so allauth's callback (the setup wizard's
     # redirect address) reverses here too.
