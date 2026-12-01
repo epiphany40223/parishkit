@@ -5,9 +5,12 @@ the short read transaction is checked on a database file
 (``test_logs.database_file``), where no test transaction hides it.
 """
 
+import ast
 import logging
 import random
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from django.db import connections
@@ -22,6 +25,21 @@ from parishkit.sync.logbook.query import AUDIT, LOGS, Filters
 from .test_logs import database_file  # noqa: F401 (a fixture)
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+# The query module's own clock during these tests: well AFTER NOW, so a call
+# that leaves out now= finds none of the records made around NOW and fails
+# on any day, not only once they age out of a preset in real time (three
+# tests here passed until 2026-12-01 12:00 UTC, then failed everywhere).
+# It must be after, not merely far: a preset only bounds a record's time
+# from below (at >= now - reach), so a clock before NOW finds everything.
+STRAY_CLOCK = NOW + timedelta(days=30)
+# The query functions whose answer depends on the time (their presets).
+CLOCKED = {"page", "tail", "export", "records"}
+
+
+@pytest.fixture(autouse=True)
+def stray_clock(monkeypatch):
+    """Sets the query module's clock to STRAY_CLOCK (see there)."""
+    monkeypatch.setattr(query, "timezone", SimpleNamespace(now=lambda: STRAY_CLOCK))
 
 
 def log(message="m", *, ago=timedelta(minutes=1), level=20, using="default", **kw):
@@ -182,18 +200,19 @@ def test_each_audit_filter():
     """Actor, module (and Sync itself), time and search, on the audit table."""
     audit.record("allowlist.add", actor="pat@example.org", target="sam@example.org")
     audit.record("config.save", actor="sam@example.org", module="groups")
+    # audit.record stamps the time itself: the queries' now is the newest
+    # record's, whatever clock that came from.
+    made = query.model(AUDIT).objects.latest("at").at
     every = Filters(kind=AUDIT, range="all")
-    page = query.page(every)
+    page = query.page(every, now=made)
     assert [r.action for r in page.rows] == ["config.save", "allowlist.add"]
-    one = query.page(Filters(kind=AUDIT, actor="pat@example.org"))
+    one = query.page(Filters(kind=AUDIT, actor="pat@example.org"), now=made)
     assert [r.action for r in one.rows] == ["allowlist.add"]
-    assert [r.action for r in query.page(Filters(kind=AUDIT, module="core")).rows] == [
-        "allowlist.add"
-    ]
-    assert [r.action for r in query.page(Filters(kind=AUDIT, q="sam")).rows] == [
-        "allowlist.add"
-    ]
-    later = query.page(Filters(kind=AUDIT), now=datetime.now(UTC) + timedelta(days=8))
+    core = query.page(Filters(kind=AUDIT, module="core"), now=made)
+    assert [r.action for r in core.rows] == ["allowlist.add"]
+    sam = query.page(Filters(kind=AUDIT, q="sam"), now=made)
+    assert [r.action for r in sam.rows] == ["allowlist.add"]
+    later = query.page(Filters(kind=AUDIT), now=made + timedelta(days=8))
     assert later.rows == []
 
 
@@ -205,17 +224,17 @@ def test_keyset_pages_with_the_count_and_position():
     """Newest first; Next and Previous by cursor; "Showing 51–100 of 120"."""
     made = [log(f"r{n}").id for n in range(120)]
     newest = made[::-1]
-    first = query.page(Filters())
+    first = query.page(Filters(), now=NOW)
     assert [r.id for r in first.rows] == newest[:50]
     assert (first.count, first.start, first.end) == (120, 1, 50)
     assert not first.has_previous and first.has_next
-    second = query.page(Filters(), before=first.next_before)
+    second = query.page(Filters(), before=first.next_before, now=NOW)
     assert [r.id for r in second.rows] == newest[50:100]
     assert (second.start, second.end, second.has_previous) == (51, 100, True)
-    last = query.page(Filters(), before=second.next_before)
+    last = query.page(Filters(), before=second.next_before, now=NOW)
     assert [r.id for r in last.rows] == newest[100:]
     assert (last.start, last.end, last.has_next) == (101, 120, False)
-    back = query.page(Filters(), after=last.previous_after)
+    back = query.page(Filters(), after=last.previous_after, now=NOW)
     assert [r.id for r in back.rows] == newest[50:100]
 
 
@@ -223,10 +242,10 @@ def test_keyset_pages_with_the_count_and_position():
 def test_pages_stay_put_while_records_are_added():
     """New records move the count and position, never a page's rows."""
     made = [log(f"r{n}").id for n in range(60)]
-    second = query.page(Filters(size=25), before=made[-25])
+    second = query.page(Filters(size=25), before=made[-25], now=NOW)
     for n in range(10):
         log(f"new {n}")
-    again = query.page(Filters(size=25), before=made[-25])
+    again = query.page(Filters(size=25), before=made[-25], now=NOW)
     assert [r.id for r in again.rows] == [r.id for r in second.rows]
     assert (again.count, again.start) == (second.count + 10, second.start + 10)
 
@@ -235,9 +254,13 @@ def test_pages_stay_put_while_records_are_added():
 def test_a_short_or_empty_cursor_page_gives_the_first_page():
     """Previous with less than a page above, or a cursor past the end."""
     made = [log(f"r{n}").id for n in range(30)]
-    first = [r.id for r in query.page(Filters(size=25)).rows]
-    assert [r.id for r in query.page(Filters(size=25), after=made[10]).rows] == first
-    assert [r.id for r in query.page(Filters(size=25), before=made[0]).rows] == first
+    first = [r.id for r in query.page(Filters(size=25), now=NOW).rows]
+    assert [
+        r.id for r in query.page(Filters(size=25), after=made[10], now=NOW).rows
+    ] == first
+    assert [
+        r.id for r in query.page(Filters(size=25), before=made[0], now=NOW).rows
+    ] == first
 
 
 @pytest.mark.django_db
@@ -245,16 +268,18 @@ def test_the_tail_returns_newer_records_oldest_first():
     """After an id, matching the filters, at most ``limit``."""
     first = log("first")
     later = [log(f"later {n}", level=30 if n % 2 else 20) for n in range(5)]
-    assert [r.id for r in query.tail(Filters(), first.id)] == [r.id for r in later]
-    assert [r.id for r in query.tail(Filters(level="warning"), first.id)] == [
+    assert [r.id for r in query.tail(Filters(), first.id, now=NOW)] == [
+        r.id for r in later
+    ]
+    assert [r.id for r in query.tail(Filters(level="warning"), first.id, now=NOW)] == [
         later[1].id,
         later[3].id,
     ]
-    assert [r.id for r in query.tail(Filters(), first.id, 2)] == [
+    assert [r.id for r in query.tail(Filters(), first.id, 2, now=NOW)] == [
         later[0].id,
         later[1].id,
     ]
-    assert query.tail(Filters(), later[-1].id) == []
+    assert query.tail(Filters(), later[-1].id, now=NOW) == []
 
 
 def test_each_page_is_one_short_read_transaction(database_file):  # noqa: F811
@@ -279,7 +304,7 @@ def test_a_short_read_joins_any_transaction_already_open():
     database = connections["default"]
     with query.short_read():
         with query.short_read():
-            query.page(Filters())
+            query.page(Filters(), now=NOW)
         assert database.connection.in_transaction
     assert not database.connection.in_transaction
     database.set_autocommit(False)
@@ -376,13 +401,13 @@ def test_a_search_sqlite_refuses_is_a_message_and_a_log_record(caplog):
     log("anything")
     broken = Filters(q="x", match='"unterminated')
     with caplog.at_level(logging.WARNING, "parishkit.sync.logbook.query"):
-        found = query.page(broken)
+        found = query.page(broken, now=NOW)
     assert (found.rows, found.error) == ([], search.FAILED)
     assert "SQLite refused a logs search" in caplog.text
     with pytest.raises(query.SearchFailed, match="couldn't search"):
-        query.tail(broken, 0)
+        query.tail(broken, 0, now=NOW)
     with pytest.raises(query.SearchFailed):
-        query.export(broken)
+        query.export(broken, now=NOW)
 
 
 @pytest.mark.parametrize(
@@ -470,5 +495,56 @@ def test_fuzz_no_search_text_raises():
         if filters.errors:
             assert filters.errors["q"] in (search.UNBALANCED, search.NOTHING)
             continue
-        found = query.page(filters)
+        found = query.page(filters, now=NOW)
         assert found.error in ("", search.FAILED), repr(text)
+
+
+@pytest.mark.django_db
+def test_a_query_without_now_meets_the_stray_clock():
+    """The guard behind every test here: the module's clock is away from
+    NOW, so a record made a minute before NOW is found only through
+    now=NOW, and a call that leaves it out fails the day it is written."""
+    assert query.timezone.now() == STRAY_CLOCK
+    record = log("one")
+    assert [r.id for r in query.page(Filters(), now=NOW).rows] == [record.id]
+    assert query.page(Filters()).rows == []
+    assert query.tail(Filters(), 0) == []
+    assert query.export(Filters(), now=NOW)[0] == 1
+    assert query.export(Filters())[0] == 0
+
+
+def test_every_clocked_query_here_names_its_now():
+    """Every page, tail, export or records call in this file passes a real
+    now= (never None), in any function but the guard above, which leaves
+    it out on purpose; so none depends on the day the suite runs."""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    guard = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef)
+        and node.name == test_a_query_without_now_meets_the_stray_clock.__name__
+    )
+    exempt = {id(node) for node in ast.walk(guard)}
+
+    def pinned(call):
+        """Whether ``call`` passes now= with something other than None."""
+        return any(
+            keyword.arg == "now"
+            and not (
+                isinstance(keyword.value, ast.Constant) and keyword.value.value is None
+            )
+            for keyword in call.keywords
+        )
+
+    unpinned = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and id(node) not in exempt
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "query"
+        and node.func.attr in CLOCKED
+        and not pinned(node)
+    ]
+    assert unpinned == []
