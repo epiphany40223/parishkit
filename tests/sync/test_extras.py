@@ -2,7 +2,9 @@
 
 Sync's runtime dependencies (``pyproject.toml``'s ``sync`` extra) repeat the
 specifiers that Stewardship already uses for the packages both products
-need, so that one lock (``requirements/stewardship.txt``) serves both. If a
+need, so that the versions ``requirements/stewardship.txt`` pins serve both:
+Sync's CI installs that lock, and the Sync image's ``requirements/sync.txt``
+is compiled against it (#2209), so the image runs what was tested. If a
 Stewardship bump (say Django ``<5.4``) missed the ``sync`` extra, the
 resolver would silently hold the package at the older range. Any change to
 ``pyproject.toml`` runs the Sync tests, so this catches it.

@@ -22,11 +22,11 @@ import argparse
 import os
 import sys
 from collections.abc import Sequence
-from importlib.metadata import version
 from shlex import quote
 
 from parishkit.config import ConfigError
 from parishkit.sync import runtime
+from parishkit.sync.version import VERSION
 
 SETTINGS_PACKAGE = "parishkit.sync.settings"
 SETTINGS = SETTINGS_PACKAGE + ".production"
@@ -243,7 +243,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"parishkit-sync: {exc}", file=sys.stderr)
         return 2
     if bootstrap is None:
-        print(f"parishkit-sync {version('parishkit')}")
+        print(f"parishkit-sync {VERSION}")
         return 0
     if command == "create-key":
         return create_key(bootstrap, args)

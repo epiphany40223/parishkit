@@ -1,0 +1,16 @@
+# Sync's own build context policy (#2209). Docker reads this file instead of
+# the root .dockerignore, which is Stewardship's image policy and denies
+# Sync's source. Default-deny: only what the image needs, and nothing of
+# Stewardship's (the Administrator's rule, #2208). Never allowlist
+# credentials, local configuration or data.
+**
+!pyproject.toml
+!README.md
+!requirements/sync.txt
+!requirements/sync-build.txt
+!src/**/*.py
+!src/**/*.html
+!src/**/*.css
+!src/**/*.js
+!src/**/*.svg
+src/parishkit/stewardship/**

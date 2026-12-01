@@ -1,0 +1,287 @@
+#!/usr/bin/env bash
+# Smoke-test a built ParishKit Sync image by digest, alone and behind the
+# Caddy image it names (#2209; deployment spec, Release and image, HTTPS).
+#
+#   deploy/sync/smoke.sh IMAGE EXPECTED_VERSION
+#
+# IMAGE is a digest reference (name@sha256:...) or a local image ID
+# (sha256:...), never a tag, so what is tested is exactly what was built.
+# EXPECTED_VERSION is the X.Y.Z that `parishkit-sync --version` must print.
+#
+# The container runtime is $SYNC_IMAGE_RUNTIME, else podman (the VMs'
+# runtime, used in CI), else docker. The Caddy image is the digest the Sync
+# image's io.parishkit.sync.caddy-image label names; it must also equal
+# deploy/sync/caddy-image. Everything the test creates is named after this
+# process and removed on exit, pass or fail. Every wait is bounded, and a
+# wait that runs out says what it waited for, its limit and the time spent.
+set -euo pipefail
+
+usage() {
+    echo "usage: $0 IMAGE EXPECTED_VERSION" >&2
+    exit 2
+}
+[ $# -eq 2 ] || usage
+IMAGE=$1
+EXPECTED_VERSION=$2
+case "$IMAGE" in
+*@sha256:* | sha256:*) ;;
+*)
+    echo "smoke: $IMAGE is not a digest reference or image ID" >&2
+    exit 2
+    ;;
+esac
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+RT=${SYNC_IMAGE_RUNTIME:-}
+if [ -z "$RT" ]; then
+    if command -v podman >/dev/null; then RT=podman; else RT=docker; fi
+fi
+# Bounds, in seconds; CI and slow machines may raise them. Every runtime
+# call has one: STEP_LIMIT for a container run or pull, CALL_LIMIT for a
+# quick call (inspect, create, port, cleanup), HEALTH_LIMIT for the whole
+# wait for /health. A command that ignores the timeout's TERM is killed
+# KILL_GRACE seconds later, so no call can outlive its limit for long.
+HEALTH_LIMIT=${SYNC_SMOKE_HEALTH_LIMIT:-90}
+STEP_LIMIT=${SYNC_SMOKE_STEP_LIMIT:-120}
+CALL_LIMIT=30
+KILL_GRACE=10
+CURL_LIMIT=10
+
+HOST=sync.smoke.test
+TAG=pk-sync-smoke-$$
+NET=$TAG-net
+WORK=$(mktemp -d)
+# Every container this run starts, so cleanup removes each one, even a
+# one-off left running by an interrupted client.
+CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
+    "$TAG-sync" "$TAG-caddy")
+
+log() { echo "smoke: $*"; }
+fail() {
+    echo "smoke: FAIL: $*" >&2
+    exit 1
+}
+
+# Whether a status from `timeout LIMIT` that started at START means the
+# limit ran out: 124, or 137 (killed after the grace) once the limit has
+# passed. A container that dies of SIGKILL early (say the OOM killer) also
+# exits 137, and that is not a timeout.
+timed_out() {
+    local status=$1 limit=$2 start=$3
+    [ "$status" -eq 124 ] ||
+        { [ "$status" -eq 137 ] && [ $((SECONDS - start)) -ge "${limit%.*}" ]; }
+}
+
+# Run a command under a time limit: limited WHAT LIMIT COMMAND...
+# A timeout (or the kill after it) fails the run, saying what timed out,
+# the limit and the time spent; any other failure says its exit status.
+limited() {
+    local what=$1 limit=$2 start=$SECONDS status=0
+    shift 2
+    timeout --kill-after="$KILL_GRACE" "$limit" "$@" || status=$?
+    [ $status -eq 0 ] && return 0
+    if timed_out $status "$limit" $start; then
+        fail "$what timed out (limit ${limit}s, elapsed $((SECONDS - start))s)"
+    fi
+    fail "$what exited with status $status"
+}
+
+# A best-effort call: quietly [--show] WHAT LIMIT COMMAND... runs it
+# bounded, never fails the run and returns the command's status; a timeout
+# is still reported on stderr with what, the limit and the time spent. The
+# command's output is discarded, or sent to stderr with --show.
+quietly() {
+    local out=/dev/null
+    if [ "$1" = --show ]; then
+        out=/dev/stderr
+        shift
+    fi
+    local what=$1 limit=$2 start=$SECONDS status=0
+    shift 2
+    timeout --kill-after="$KILL_GRACE" "$limit" "$@" >"$out" 2>&1 || status=$?
+    if [ $status -ne 0 ] && timed_out $status "$limit" $start; then
+        echo "smoke: $what timed out (limit ${limit}s, elapsed $((SECONDS - start))s)" >&2
+    fi
+    return $status
+}
+
+# Remove everything this run created. On failure, show the end of the
+# servers' logs first (they hold no secrets: the setup token is never
+# logged, and the keys never leave the keyring volume).
+cleanup() {
+    local status=$?
+    if [ $status -ne 0 ]; then
+        for name in "$TAG-sync" "$TAG-caddy"; do
+            quietly "inspecting $name" "$CALL_LIMIT" \
+                "$RT" container inspect "$name" || continue
+            echo "---- last log lines of $name" >&2
+            quietly --show "reading $name's log" "$CALL_LIMIT" \
+                "$RT" logs --tail 40 "$name" || true
+        done
+    fi
+    quietly "removing the containers" "$CALL_LIMIT" "$RT" rm -f "${CONTAINERS[@]}" || true
+    quietly "removing the network" "$CALL_LIMIT" "$RT" network rm "$NET" || true
+    quietly "removing the volumes" "$CALL_LIMIT" "$RT" volume rm "$TAG-data" \
+        "$TAG-static" "$TAG-keys" "$TAG-caddy" || true
+    rm -rf "$WORK"
+    exit $status
+}
+trap cleanup EXIT
+
+# Hardened flags for every Sync container, which the installer's quadlet
+# (#2225) must match: no capabilities, no privilege gain, a read-only root
+# filesystem. SQLite and gunicorn need a writable /tmp (SQLite's temporary
+# files, gunicorn's worker heartbeat), so it is a private tmpfs.
+HARDENED=(--cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp)
+
+# 1. Alone: no network, nothing writable. The image must start and report
+# exactly the version being released.
+log "runtime: $RT; image: $IMAGE"
+got=$(limited "--version" "$STEP_LIMIT" "$RT" run --rm --name "$TAG-version" \
+    --network none "${HARDENED[@]}" "$IMAGE" --version)
+[ "$got" = "parishkit-sync $EXPECTED_VERSION" ] ||
+    fail "--version printed '$got', expected 'parishkit-sync $EXPECTED_VERSION'"
+log "ok: --version is $EXPECTED_VERSION"
+
+# 2. The image pair: the Caddy digest the image names, which must be the
+# repository's pin.
+CADDY=$(limited "reading the image's labels" "$CALL_LIMIT" "$RT" image inspect \
+    --format '{{ index .Config.Labels "io.parishkit.sync.caddy-image" }}' "$IMAGE")
+PINNED=$(tr -d '[:space:]' <"$HERE/caddy-image")
+case "$CADDY" in
+*@sha256:*) ;;
+*) fail "the image's Caddy label is not a digest reference: '$CADDY'" ;;
+esac
+[ "$CADDY" = "$PINNED" ] ||
+    fail "the image names Caddy $CADDY, but deploy/sync/caddy-image pins $PINNED"
+log "ok: paired Caddy image is $CADDY"
+limited "pulling $CADDY" "$STEP_LIMIT" "$RT" pull --quiet "$CADDY" >/dev/null
+
+# 3. Sync behind Caddy on a private network, as the installer runs it. The
+# runtime picks the network's subnet (so runs never collide), which Sync
+# then trusts for forwarded headers.
+limited "creating the network" "$CALL_LIMIT" "$RT" network create "$NET" >/dev/null
+case "$(basename "$RT")" in
+podman) subnets='{{ range .Subnets }}{{ .Subnet }} {{ end }}' ;;
+*) subnets='{{ range .IPAM.Config }}{{ .Subnet }} {{ end }}' ;;
+esac
+SUBNET=$(limited "reading the network's subnet" "$CALL_LIMIT" \
+    "$RT" network inspect --format "$subnets" "$NET" | tr ' ' '\n' | grep -m1 '\.' || true)
+[ -n "$SUBNET" ] || fail "the network $NET has no IPv4 subnet"
+cat >"$WORK/sync.yaml" <<EOF
+allowed_hosts: [$HOST]
+trusted_proxies: [$SUBNET]
+EOF
+chmod 0644 "$WORK/sync.yaml"
+for volume in data static keys caddy; do
+    limited "creating volume $volume" "$CALL_LIMIT" \
+        "$RT" volume create "$TAG-$volume" >/dev/null
+done
+SYNC_MOUNTS=(
+    -v "$TAG-data:/parishkit/sync"
+    -v "$TAG-static:/parishkit/sync/static"
+    -v "$WORK/sync.yaml:/parishkit/config/sync.yaml:ro"
+)
+# One named, hardened, offline run of a parishkit-sync command.
+one_off() {
+    local command=$1
+    shift
+    limited "$command" "$STEP_LIMIT" "$RT" run --rm --name "$TAG-$command" \
+        --network none "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" "$@" "$IMAGE" "$command"
+}
+one_off create-key -v "$TAG-keys:/parishkit/credentials/sync-keys" >/dev/null
+one_off migrate >/dev/null
+one_off collectstatic >/dev/null
+log "ok: create-key, migrate and collectstatic"
+
+limited "starting Sync" "$STEP_LIMIT" "$RT" run -d --name "$TAG-sync" \
+    --network "$NET" --network-alias sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
+    -v "$TAG-keys:/parishkit/credentials/sync-keys:ro" "$IMAGE" >/dev/null
+limited "starting Caddy" "$STEP_LIMIT" "$RT" run -d --name "$TAG-caddy" \
+    --network "$NET" -p 127.0.0.1::80 -p 127.0.0.1::443 \
+    -e SYNC_HOST="$HOST" -e SYNC_UPSTREAM=sync:8000 \
+    -e SYNC_CADDY_TEST_OPTIONS=local_certs \
+    -v "$HERE/Caddyfile:/etc/caddy/Caddyfile:ro" \
+    -v "$TAG-static:/srv/static:ro" \
+    -v "$TAG-caddy:/data" "$CADDY" >/dev/null
+
+# Only Caddy publishes ports; Sync's gunicorn is reachable only on the
+# private network.
+published=$(limited "listing Sync's ports" "$CALL_LIMIT" "$RT" port "$TAG-sync")
+[ -z "$published" ] || fail "the Sync container publishes a port: $published"
+port_of() {
+    limited "reading Caddy's port $1" "$CALL_LIMIT" "$RT" port "$TAG-caddy" "$1" |
+        head -1 | sed 's/.*://'
+}
+HTTP_PORT=$(port_of 80)
+HTTPS_PORT=$(port_of 443)
+[ -n "$HTTP_PORT" ] && [ -n "$HTTPS_PORT" ] || fail "Caddy published no ports"
+
+# curl through Caddy by name, trusting only Caddy's own local CA (fetched
+# below), so the certificate is checked rather than ignored.
+CA=$WORK/caddy-root.crt
+https() {
+    curl --silent --show-error --max-time "$CURL_LIMIT" --cacert "$CA" \
+        --resolve "$HOST:$HTTPS_PORT:127.0.0.1" "$@"
+}
+
+# Whether Caddy's local CA exists yet and /health answers 200 through
+# HTTPS. Each call in it is bounded, so the wait below always gets to check
+# its deadline.
+healthy() {
+    quietly "copying Caddy's local CA" "$CURL_LIMIT" "$RT" cp \
+        "$TAG-caddy:/data/caddy/pki/authorities/local/root.crt" "$CA" &&
+        [ "$(https -o "$WORK/health.json" -w '%{http_code}' \
+            "https://$HOST:$HTTPS_PORT/health" 2>/dev/null)" = 200 ]
+}
+
+# Wait for /health through HTTPS. The limit covers Sync's start (modules,
+# gunicorn) and Caddy issuing its certificate.
+start=$SECONDS
+until healthy; do
+    if [ $((SECONDS - start)) -ge "$HEALTH_LIMIT" ]; then
+        fail "waited for /health through HTTPS: limit ${HEALTH_LIMIT}s, elapsed $((SECONDS - start))s"
+    fi
+    sleep 2
+done
+log "ok: /health answered through HTTPS after $((SECONDS - start))s"
+grep -q '"status": *"ok"' "$WORK/health.json" ||
+    fail "/health did not report ok: $(cat "$WORK/health.json")"
+
+# HSTS on HTTPS responses, and HTTP redirected to HTTPS.
+https -o /dev/null -D "$WORK/headers" "https://$HOST:$HTTPS_PORT/health"
+grep -qi '^strict-transport-security: *max-age=' "$WORK/headers" ||
+    fail "no Strict-Transport-Security header through HTTPS"
+log "ok: HSTS"
+redirect=$(curl --silent --show-error --max-time "$CURL_LIMIT" -o /dev/null \
+    -w '%{http_code} %{redirect_url}' \
+    --resolve "$HOST:$HTTP_PORT:127.0.0.1" "http://$HOST:$HTTP_PORT/health") ||
+    fail "the HTTP request to Caddy's port 80 failed (limit ${CURL_LIMIT}s)"
+case "$redirect" in
+30[178]\ https://$HOST/*) log "ok: HTTP redirects to HTTPS" ;;
+*) fail "HTTP did not redirect to HTTPS: $redirect" ;;
+esac
+
+# A page through Caddy (proxied to Django), then one of the hashed static
+# files it links, served by Caddy from the collected directory and cached
+# for good; its unhashed original is served but never marked immutable,
+# since its content changes with each release.
+https -L -o "$WORK/page.html" "https://$HOST:$HTTPS_PORT/"
+asset=$(grep -o '/static/[^"]*\.[0-9a-f]\{12\}\.css' "$WORK/page.html" | head -1)
+[ -n "$asset" ] || fail "the first page links no hashed stylesheet"
+static() {
+    https -o /dev/null -D "$WORK/static-headers" -w '%{http_code}' \
+        "https://$HOST:$HTTPS_PORT$1"
+}
+[ "$(static "$asset")" = 200 ] || fail "static $asset did not answer 200"
+grep -qi '^cache-control:.*immutable' "$WORK/static-headers" ||
+    fail "static $asset is not served as immutable"
+[[ $asset =~ ^(.*)\.[0-9a-f]{12}\.css$ ]] || fail "unexpected asset name $asset"
+original=${BASH_REMATCH[1]}.css
+[ "$(static "$original")" = 200 ] || fail "static $original did not answer 200"
+if grep -qi '^cache-control:.*immutable' "$WORK/static-headers"; then
+    fail "static $original (unhashed) is served as immutable"
+fi
+log "ok: page proxied; $asset immutable, $original not"
+
+log "PASS"

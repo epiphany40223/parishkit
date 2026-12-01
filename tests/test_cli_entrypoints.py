@@ -1,3 +1,4 @@
+import re
 import tomllib
 from importlib import import_module
 from importlib.metadata import version
@@ -25,7 +26,12 @@ def test_console_entrypoints_are_registered():
 
 
 def test_placeholder_entrypoints_report_versions(capsys):
-    """Each entry point prints "<tool> <version>" for --version and exits 0."""
+    """Each entry point prints "<tool> <version>" for --version and exits 0.
+
+    The version is the distribution's, except Sync's, which releases on its
+    own tags and keeps its own number (#2209); Sync's own run checks that
+    number, so here it only has to be an X.Y.Z.
+    """
     for entrypoint in EXPECTED_ENTRYPOINTS.values():
         module_name, function_name = entrypoint.split(":", maxsplit=1)
         cli_function = getattr(import_module(module_name), function_name)
@@ -33,4 +39,7 @@ def test_placeholder_entrypoints_report_versions(capsys):
 
     output = capsys.readouterr().out
     for tool_name in EXPECTED_ENTRYPOINTS:
-        assert f"{tool_name} {version('parishkit')}" in output
+        if tool_name == "parishkit-sync":
+            assert re.search(r"^parishkit-sync \d+\.\d+\.\d+$", output, re.M)
+        else:
+            assert f"{tool_name} {version('parishkit')}" in output

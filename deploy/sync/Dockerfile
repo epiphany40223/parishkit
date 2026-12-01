@@ -1,0 +1,77 @@
+# The ParishKit Sync image (#2209; deployment spec, Release and image).
+# Build from the repository root with this file's own ignore file:
+#
+#   docker build --file deploy/sync/Dockerfile \
+#     --build-arg CADDY_IMAGE="$(cat deploy/sync/caddy-image)" \
+#     --build-arg VERSION=X.Y.Z --build-arg REVISION="$(git rev-parse HEAD)" .
+#
+# VERSION must equal src/parishkit/sync/version.py's VERSION (the build
+# refuses anything else), so the version label is what --version prints.
+#
+# Docker picks deploy/sync/Dockerfile.dockerignore over the root
+# .dockerignore (Stewardship's), so no Stewardship file is in the context.
+# Build with Docker (BuildKit), as CI and the release do: Podman 4.9's
+# builder drops src/ under the ignore file's default-deny. The VMs only run
+# the image, and the smoke test (smoke.sh) runs it under Podman.
+
+# The builder turns the (Sync and shared) source into a wheel with the
+# hash-locked build backend. Nothing from this stage but the wheel reaches
+# the image.
+FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS build
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PIP_ROOT_USER_ACTION=ignore
+WORKDIR /build
+COPY requirements/sync-build.txt requirements/
+RUN python -m pip install --require-hashes -r requirements/sync-build.txt
+COPY pyproject.toml README.md ./
+COPY src/ src/
+ARG VERSION
+RUN found="$(python -c 'import runpy; print(runpy.run_path("src/parishkit/sync/version.py")["VERSION"])')" \
+    && if [ "${VERSION}" != "${found}" ]; then echo "VERSION=${VERSION} but version.py says ${found}" >&2; exit 1; fi
+RUN python -m pip wheel --no-deps --no-build-isolation --wheel-dir /wheels .
+
+# The image: the slim base, Sync's hash-locked runtime dependencies and the
+# wheel, with no compiler, build backend or pip left behind, and no console
+# script but parishkit-sync (the wheel installs the other tools' too, whose
+# code or dependencies are not here). The runtime paths Sync writes
+# (runtime.py: the data directory, the keyring) exist and belong to the
+# Sync user, so a fresh named volume mounted on one starts with that owner;
+# the keyring directory is mode 0700, as the keyring requires. /parishkit
+# and its config directory stay root's, so the portal cannot rewrite its
+# own bootstrap configuration.
+FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+# The Caddy image (by digest) this Sync image was tested with: the
+# installer and updater run exactly that one beside it (deployment spec,
+# HTTPS). As a label it is part of the signed image.
+ARG CADDY_IMAGE
+ARG VERSION
+ARG REVISION=""
+RUN test -n "${CADDY_IMAGE}" \
+    && case "${CADDY_IMAGE}" in *@sha256:*) ;; *) echo "CADDY_IMAGE must name a digest" >&2; exit 1 ;; esac
+LABEL org.opencontainers.image.title="ParishKit Sync" \
+      org.opencontainers.image.source="https://github.com/epiphany40223/parishkit" \
+      org.opencontainers.image.licenses="BSD-3-Clause" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      io.parishkit.sync.caddy-image="${CADDY_IMAGE}"
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_ROOT_USER_ACTION=ignore \
+    PARISHKIT_ROOT=/parishkit
+COPY requirements/sync.txt /tmp/sync.txt
+COPY --from=build /wheels/ /tmp/wheels/
+RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/sync.txt \
+    && python -m pip install --no-cache-dir --no-deps /tmp/wheels/*.whl \
+    && python -m pip check \
+    && python -m pip uninstall --yes pip \
+    && find /usr/local/bin -name 'pk-*' -delete \
+    && rm -rf /tmp/sync.txt /tmp/wheels \
+    && groupadd --gid 10001 parishkit \
+    && useradd --uid 10001 --gid 10001 --no-create-home parishkit \
+    && install -d -m 0755 /parishkit /parishkit/config /parishkit/credentials \
+    && install -d -o 10001 -g 10001 -m 0755 /parishkit/sync /parishkit/sync/static \
+    && install -d -o 10001 -g 10001 -m 0700 /parishkit/credentials/sync-keys
+USER 10001:10001
+EXPOSE 8000
+ENTRYPOINT ["parishkit-sync"]
+CMD ["serve"]

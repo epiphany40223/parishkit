@@ -54,7 +54,17 @@ KINDS = (*PRODUCTS, "shared", "infrastructure")
 # only spares Sync's tests (Stewardship's own groups come from quality_paths
 # for every non-Sync path), so it names just what Sync's run cannot read.
 OWNED = {
-    "sync": ("src/parishkit/sync/*", "tests/sync/*"),
+    "sync": (
+        "src/parishkit/sync/*",
+        "tests/sync/*",
+        # Sync's image (#2209): its Dockerfile, ignore file, Caddy pin,
+        # Caddyfile and smoke test, and the locks only that image installs.
+        # Stewardship's image and runs read none of them, so a Sync lock or
+        # Caddy bump does not run Stewardship's groups.
+        "deploy/sync/*",
+        "requirements/sync.txt",
+        "requirements/sync-build.*",
+    ),
     "stewardship": (
         "src/parishkit/stewardship/*",
         "tests/stewardship/*",

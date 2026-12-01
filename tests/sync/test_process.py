@@ -1,6 +1,7 @@
 """Settings, the SQLite pragmas, gunicorn's configuration and the CLI."""
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 from django.conf import settings
@@ -439,9 +440,26 @@ def test_main_reports_a_bad_bootstrap(tmp_path, capsys):
     "argv", [["--version"], ["--config", "/missing/sync.yaml", "--version"]]
 )
 def test_version_reads_no_configuration(argv, capsys):
-    """--version answers even when the named bootstrap file is missing."""
+    """--version answers even when the named bootstrap file is missing, with
+    Sync's own version (never the distribution's, which is Stewardship's)."""
+    from parishkit.sync.version import VERSION
+
     assert cli.main(argv) == 0
-    assert capsys.readouterr().out.startswith("parishkit-sync ")
+    assert capsys.readouterr().out == f"parishkit-sync {VERSION}\n"
+
+
+def test_the_version_is_a_release_version_read_without_importing():
+    """A sync-vX.Y.Z tag must equal "sync-v" + VERSION, which the release
+    workflow reads from the file alone (runpy), so the file stays a plain
+    assignment of an X.Y.Z string with no imports."""
+    import re
+    import runpy
+
+    import parishkit.sync.version as module
+
+    found = runpy.run_path(module.__file__)["VERSION"]
+    assert re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", found)
+    assert "import" not in Path(module.__file__).read_text().split('"""')[-1]
 
 
 def test_a_command_is_required(capsys):
