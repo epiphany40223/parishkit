@@ -427,6 +427,24 @@ def test_baseline_parts_split_every_test_once_and_evenly(parts):
     ]
 
 
+def test_baseline_parts_balance_the_slow_baseline_cases():
+    """The slowest baseline cases land in different parts, and the ordinary
+    cases fill the others up to the same estimated seconds (#2508)."""
+    slow = [
+        "tests/stewardship/test_task_creators.py::"
+        "test_each_site_lists_exactly_its_importers",
+        "tests/stewardship/test_participation_rendering.py::"
+        "test_annual_and_multi_year_documents_render_all_observations[3653]",
+    ]
+    nodes = slow + [f"tests/test_{n % 7}.py::test_{n}" for n in range(8000)]
+    shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
+    assert sorted(node for share in shares for node in share) == sorted(nodes)
+    assert [sum(node in share for node in slow) for share in shares] == [1, 1, 0, 0]
+    loads = [sum(map(sharding.baseline_seconds, share)) for share in shares]
+    assert max(loads) - min(loads) <= sharding.BASELINE_DEFAULT_SECONDS
+    assert len(shares[0]) < len(shares[1]) < len(shares[2])
+
+
 def test_nodes_digest_is_order_free_and_unambiguous():
     """The digest names a set of node IDs, however long or ordered."""
     long = "tests/a.py::test[" + "x" * 1_000_000 + "]"
