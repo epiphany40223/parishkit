@@ -302,11 +302,19 @@ case "$*" in
         if [ -n "${{FAKE_HELP_FAIL-}}" ]; then
             echo "unknown command \"attestation\" for \"gh\"" >&2; exit 1
         fi
+        # FAKE_HELP_BOOL lists the boolean flag as gh 2.105+ does, with its
+        # optional value. A gh that lacks the flag mentions it only in
+        # prose; in the new format that mention carries the suffix too.
         for f in --signer-workflow --source-ref --deny-self-hosted-runners; do
+            shown=$f
+            if [ -n "${{FAKE_HELP_BOOL-}}" ] &&
+                [ "$f" = --deny-self-hosted-runners ]; then
+                shown="$f[=true|false]"
+            fi
             if [ "$f" = "${{FAKE_GH_LACKS-}}" ]; then
-                echo "Use $f to pin the signer."
+                echo "Use $shown to pin the signer."
             else
-                echo "      $f   a flag"
+                echo "      $shown   a flag"
             fi
         done ;;
     "attestation verify"*)
@@ -971,8 +979,36 @@ def test_release_refuses_a_log_naming_two_application_images(tmp_path):
     assert not any(c.startswith("gh attestation verify oci:") for c in calls)
 
 
-def test_release_refuses_a_gh_that_cannot_verify_before_tagging(tmp_path):
-    """A gh lacking an attestation verify flag is refused before the tag."""
+@pytest.mark.parametrize("bool_help", ["", "1"])
+def test_release_accepts_either_gh_help_format(tmp_path, bool_help):
+    """Both gh help formats for a boolean flag pass the gh check (#2480).
+
+    gh before 2.105 lists "--deny-self-hosted-runners"; 2.105 and newer
+    list "--deny-self-hosted-runners[=true|false]".
+    """
+    work, remote, sha = release_repo(tmp_path)
+    result, calls = run_release(
+        tmp_path,
+        work,
+        "--yes",
+        "1.2.3",
+        "77",
+        ci_runs="77\n",
+        FAKE_HEAD=sha,
+        FAKE_RELEASE_RUN="99",
+        FAKE_HELP_BOOL=bool_help,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == IMAGE + "\n"
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
+
+
+@pytest.mark.parametrize("bool_help", ["", "1"])
+def test_release_refuses_a_gh_that_cannot_verify_before_tagging(tmp_path, bool_help):
+    """A gh lacking an attestation verify flag is refused before the tag.
+
+    A prose mention never counts, in either gh help format (#2480).
+    """
     work, remote, sha = release_repo(tmp_path)
     for flag in ("--source-ref", "--deny-self-hosted-runners", "--signer-workflow"):
         result, calls = run_release(
@@ -985,6 +1021,7 @@ def test_release_refuses_a_gh_that_cannot_verify_before_tagging(tmp_path):
             FAKE_HEAD=sha,
             FAKE_RELEASE_RUN="99",
             FAKE_GH_LACKS=flag,
+            FAKE_HELP_BOOL=bool_help,
         )
         assert result.returncode == 1
         assert result.stdout == ""

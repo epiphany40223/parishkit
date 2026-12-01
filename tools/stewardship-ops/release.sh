@@ -166,9 +166,12 @@ fi
 if [ "$help_status" = "$OPS_TIMEOUT_STATUS" ]; then
     exit "$OPS_TIMEOUT_STATUS"
 fi
-# Match the flag where the help's flag table lists it, not in prose.
+# Match the flag where the help's flag table lists it, not in prose. The
+# name ends at a space or line end, or at "[" because gh 2.105 and newer
+# list a boolean flag with its optional value, as
+# "--deny-self-hosted-runners[=true|false]" (#2480).
 for flag in --signer-workflow --source-ref --deny-self-hosted-runners; do
-    if [ "$help_status" -ne 0 ] || ! grep -q -E -e "^ +(-[A-Za-z], )?$flag( |\$)" <<<"$gh_help"; then
+    if [ "$help_status" -ne 0 ] || ! grep -q -E -e "^ +(-[A-Za-z], )?$flag( |\[|\$)" <<<"$gh_help"; then
         ops_refuse "This gh ($(command -v gh)) cannot run gh attestation verify $flag; upgrade gh before releasing"
     fi
 done
