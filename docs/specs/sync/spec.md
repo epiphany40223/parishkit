@@ -172,9 +172,11 @@ appears (for example, if the host updater outgrows a short script).
   paths to products (stewardship, sync, shared, infrastructure) and runs only
   the job groups a change can affect. It wraps
   `parishkit.stewardship.quality_paths`, so Stewardship's decisions stay
-  identical; a Sync-only change runs only lint and Sync's `sync-tests` and
-  `sync-browser` jobs (the latter runs Sync's browser and axe checks,
-  [#2458](https://github.com/epiphany40223/parishkit/issues/2458)).
+  identical; a Sync-only change runs only lint and Sync's `sync-tests`,
+  `sync-browser-engine` and `sync-browser` jobs (the browser jobs run Sync's
+  browser and axe checks in Chromium, Firefox and WebKit,
+  [#2458](https://github.com/epiphany40223/parishkit/issues/2458),
+  [#2490](https://github.com/epiphany40223/parishkit/issues/2490)).
   Sync owns the classifier
   ([#2207](https://github.com/epiphany40223/parishkit/issues/2207));
   the [test efficiency guide](../../guides/stewardship-test-efficiency.md#products-stewardship-and-sync)

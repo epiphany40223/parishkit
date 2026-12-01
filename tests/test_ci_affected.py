@@ -466,26 +466,33 @@ SYNC_BROWSER_COMMAND = (
 
 
 def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
-    """sync-browser runs Sync's browser and axe tests, Chromium only (#2458).
+    """sync-browser-engine runs Sync's browser and axe tests in every engine
+    (#2458, #2490), one job per engine.
 
     It follows validate's sync output as sync-tests does, in Stewardship's
-    pinned Playwright image (no second toolchain), and no skip passes. No
-    other job needs it, so a red browser check never skips anything else.
+    pinned Playwright image (no second toolchain), and no skip passes. Each
+    engine has its own job and pytest process. No job but sync-browser
+    needs it, so a red engine never skips anything else.
     """
     jobs = workflow_jobs()
-    job = jobs["sync-browser"]
+    job = jobs["sync-browser-engine"]
     assert job["needs"] == "validate"
     assert job["if"] == jobs["sync-tests"]["if"]
+    assert job["strategy"] == {
+        "fail-fast": False,
+        "matrix": {"engine": ["chromium", "firefox", "webkit"]},
+    }
     engine = jobs["stewardship-browser-engine"]
     for key in ("container", "defaults"):
         assert job[key] == engine[key], key
     assert job["env"] == {"HOME": "/root"}
     steps = {step.get("name"): step for step in job["steps"]}
     names = list(steps)
-    install = steps["Install browser test dependencies"]["run"]
-    assert "-r requirements/stewardship-browser.txt" in install
-    assert "npm ci --ignore-scripts --prefix tests/sync/browser" in install
-    assert "python -m playwright install chromium" in install
+    install = steps["Install browser test dependencies"]
+    assert install["env"] == {"ENGINE": "${{ matrix.engine }}"}
+    assert "-r requirements/stewardship-browser.txt" in install["run"]
+    assert "npm ci --ignore-scripts --prefix tests/sync/browser" in install["run"]
+    assert 'python -m playwright install "$ENGINE"' in install["run"]
     node = next(
         step
         for step in job["steps"]
@@ -495,18 +502,56 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
         node["with"]["cache-dependency-path"] == "tests/sync/browser/package-lock.json"
     )
     run = steps["Sync browser and accessibility tests"]
-    assert run["env"] == {SYNC_BROWSER_GATE: "1"}
+    assert run["env"] == {
+        SYNC_BROWSER_GATE: "1",
+        "PARISHKIT_SYNC_BROWSER_ENGINES": "${{ matrix.engine }}",
+    }
     assert run["run"] == SYNC_BROWSER_COMMAND
     assert names[-1] == "Sync browser and accessibility tests"
     # The fonts are checked before the tests they protect.
     assert names.index("Require the runner's DejaVu fonts") < names.index(
         "Sync browser and accessibility tests"
     )
-    assert not any(
-        "sync-browser" in str(other.get("needs", ""))
+    assert [
+        name
         for name, other in jobs.items()
-        if name != "sync-browser"
+        if "sync-browser" in str(other.get("needs", ""))
+    ] == ["sync-browser"]
+
+
+def test_sync_browser_requires_every_engine():
+    """sync-browser keeps one check name for every engine's result, as
+    stewardship-browser does (release evidence requires it by name), but it
+    can only pass when validate and every engine passed. When no Sync path
+    changed it is skipped by its own if, never green: Sync evidence reads
+    its success as "the engines ran" (#2490). Nothing needs it."""
+    jobs = workflow_jobs()
+    job = jobs["sync-browser"]
+    assert "name" not in job and "name" not in jobs["sync-browser-engine"]
+    assert job["needs"] == ["validate", "sync-browser-engine"]
+    assert job["if"] == (
+        "${{ always() && github.event_name != 'push' && "
+        "needs.validate.outputs.sync != 'false' }}"
     )
+    (step,) = job["steps"]
+    assert step["env"] == {
+        "ENGINE_RESULT": "${{ needs.sync-browser-engine.result }}",
+        "VALIDATE_RESULT": "${{ needs.validate.result }}",
+    }
+    script = step["run"]
+    # One way out but failure: both results success. No skip path.
+    assert "exit 0" not in script
+    assert "skipped" not in script
+    assert (
+        'if test "$VALIDATE_RESULT" != success || '
+        'test "$ENGINE_RESULT" != success; then'
+    ) in script
+    needed = [other.get("needs") for other in jobs.values()]
+    assert not [
+        needs
+        for needs in needed
+        if "sync-browser" in (needs if isinstance(needs, list) else [needs])
+    ]
 
 
 def test_sync_tests_never_collect_the_browser_tests():
@@ -516,9 +561,9 @@ def test_sync_tests_never_collect_the_browser_tests():
     sync-tests; the gate keeps tests/sync/browser out of that run instead.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
-    # Only sync-browser sets the gate: not another job, nor a workflow-level
-    # env that every job (sync-tests among them) would inherit.
-    del workflow["jobs"]["sync-browser"]
+    # Only sync-browser-engine sets the gate: not another job, nor a
+    # workflow-level env that every job (sync-tests among them) would inherit.
+    del workflow["jobs"]["sync-browser-engine"]
     assert SYNC_BROWSER_GATE not in yaml.safe_dump(workflow)
 
 

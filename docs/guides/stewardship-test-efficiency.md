@@ -122,25 +122,31 @@ described above. Two more outputs decide the rest:
 - `stewardship` is false only for a Sync-only change, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
   drift check as well as every heavy group.
-- `sync` runs Sync's jobs, `sync-tests` and `sync-browser`, for Sync's
-  paths, infrastructure, shared non-Python files, and shared Python inside
-  the static import closure of Sync's test run. Stewardship's own paths skip it.
+- `sync` runs Sync's jobs, `sync-tests`, `sync-browser-engine` and
+  `sync-browser`, for Sync's paths, infrastructure, shared non-Python files,
+  and shared Python inside the static import closure of Sync's test run.
+  Stewardship's own paths skip it.
 
 `sync-tests` is a job of its own, after `validate`, because every
 Stewardship heavy job needs `validate`: a failing Sync test inside it would
 skip them all. It is not a required check yet. So a Sync-only change runs
-`validate`'s checkout, installation and lint, then `sync-tests` and
-`sync-browser`, and nothing else. `sync-browser` (#2458) runs Sync's
-Playwright and axe tests, `tests/sync/browser`, in Chromium in
+`validate`'s checkout, installation and lint, then `sync-tests` and the
+browser jobs, and nothing else. `sync-browser-engine` (#2458, #2490) runs
+Sync's Playwright and axe tests, `tests/sync/browser`, once per engine
+(Chromium, Firefox and WebKit, each its own job and pytest process) in
 Stewardship's pinned Playwright image, with the same Python pins
 (`requirements/stewardship-browser.txt`, which is therefore infrastructure
 to the classifier) and an equal `axe-core` pin in Sync's own
 `package.json` (`tests/test_browser_pins.py`, which both products' runs
 collect). It is a separate job so that `sync-tests` needs no browser.
-`tests/sync/browser` is collected only when
-`PARISHKIT_RUN_SYNC_BROWSER_TESTS=1`, which only `sync-browser` sets, so
-`sync-tests` never sees those tests; in `sync-browser`, as in `sync-tests`,
-`--require-no-skips` fails a skip and an empty selection.
+`sync-browser` gives the engines one check name, as `stewardship-browser`
+does for Stewardship's: it passes only when `validate` and every engine
+passed. Unlike `stewardship-browser` it has no "skipped on purpose" pass:
+when no Sync path changed it is skipped too, because Sync evidence reads
+its success as "every engine ran". `tests/sync/browser` is collected only
+when `PARISHKIT_RUN_SYNC_BROWSER_TESTS=1`, which only `sync-browser-engine`
+sets, so `sync-tests` never sees those tests; in the engine jobs, as in
+`sync-tests`, `--require-no-skips` fails a skip and an empty selection.
 
 The import-boundary test (`tests/test_import_boundary.py`) is what makes
 skipping one product for the other's paths safe: neither product imports the
