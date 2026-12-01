@@ -19,6 +19,11 @@ import re
 # preferred in this order when one version carries more than one of them.
 TAG_PREFIX = "stewardship-v"
 PREFIXES = (TAG_PREFIX, "v")
+# Sync's release tags (#2209), sync-vX.Y.Z on Sync's own version
+# (src/parishkit/sync/version.py), pushed to .github/workflows/sync-release.yml.
+# Deliberately not in PREFIXES: Stewardship's tools (TAG_RE, GLOBS,
+# newest_first) never read a Sync tag as a Stewardship release.
+SYNC_TAG_PREFIX = "sync-v"
 # Shell globs for git tag --list, git describe --match and git ls-remote.
 GLOBS = tuple(f"{prefix}*" for prefix in PREFIXES)
 TAG_RE = re.compile(
