@@ -1,0 +1,18 @@
+{% extends "sync/base.html" %}
+{% load static %}
+{% comment %}
+The Logs and Audit pages (#2215; Sync UI spec "Logs and Audit", prototype
+logs.html; logbook/pages.py). One viewer for both: the retention line,
+then the viewer region the in-place helper swaps (filters, results, pager
+and exports), which components/logs.js wires: the custom range in the
+browser's zone (UI-R-018), conditional fields (UI-R-014), the address
+(history.replaceState), expanded rows, Newer records and the exports.
+No inline script or style (UI-S-001).
+{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'sync/components/logs.css' %}">
+<script src="{% static 'sync/components/logs.js' %}" defer></script>{% endblock %}
+{% block data_line %}<p class="data-line">{{ intro }}</p>{% endblock %}
+{% block content %}
+<p class="logs-retention"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-history"/></svg><span>{{ retention }}{% if kind == "logs" %} <a href="{% url 'sync:settings' %}#logs-h">Change this in Settings</a>{% endif %}</span></p>
+<div class="logs-viewer" id="logs-viewer">{% include "sync/logs_viewer.html" %}</div>
+{% endblock %}

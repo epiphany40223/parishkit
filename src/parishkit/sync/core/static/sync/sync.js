@@ -637,7 +637,8 @@
    * time zone and locale (UI-R-018): the server stores and sends UTC
    * (``datetime``) and a fallback text of the same shape, never labelled
    * UTC. "compact" (table cells) adds the year only when it is not this
-   * year; "full" always has it. Run on load and after every swap.
+   * year; "full" always has it; "seconds" is "compact" with the seconds
+   * (the Logs and Audit pages). Run on load and after every swap.
    */
   function localTimes(root) {
     var now = new Date();
@@ -649,6 +650,9 @@
       var options = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
       if (el.getAttribute("data-local-time") === "full" || when.getFullYear() !== now.getFullYear()) {
         options.year = "numeric";
+      }
+      if (el.getAttribute("data-local-time") === "seconds") {
+        options.second = "2-digit";
       }
       el.textContent = new Intl.DateTimeFormat(undefined, options).format(when);
     });
@@ -937,6 +941,34 @@
         });
       });
     });
+  }
+
+  /**
+   * One GET the person asked for that is not a form submission (the Logs
+   * page's Newer records and export check, logs.js): the in-place marker,
+   * so a refusal comes back as JSON, and the region header when
+   * ``regionId`` is given. It is not a passive read (UI-S-003): the person
+   * acted. A 401 signed_out ends the session on the page (sessionEnded)
+   * and resolves null; any other answer resolves the response, for the
+   * caller to show. Rejects on a network error. Form submissions, GETs
+   * included, go through submitInPlace instead.
+   */
+  function read(url, regionId) {
+    var headers = {};
+    headers[INPLACE_HEADER] = "1";
+    if (regionId) {
+      headers[REGION_HEADER] = regionId;
+    }
+    return fetch(url, { headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store" })
+      .then(function (response) {
+        return jsonOf(response).then(function (data) {
+          if (response.status === 401 && data && data.error === "signed_out") {
+            sessionEnded();
+            return null;
+          }
+          return response;
+        });
+      });
   }
 
   /** The words and kind for a refusal the server answered with JSON. */
@@ -1806,9 +1838,12 @@
   // a reason it adds or removes (UI-R-013) and the words it writes on a
   // status line show exactly as this file's own. Scripts load deferred in
   // document order, so a page script that follows sync.js finds it.
+  // logs.js also reads through read() and localizes the rows it adds
+  // (enhance).
   window.ParishKitSync = {
     addReason: addReason, removeReason: removeReason, say: say,
-    hold: holdFields, release: release, refocus: refocus
+    hold: holdFields, release: release, refocus: refocus, read: read,
+    enhance: enhance
   };
 
   initNavDrawer();

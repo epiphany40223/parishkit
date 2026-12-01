@@ -1,0 +1,4 @@
+{% comment %}The Logs page's Newer records (logbook.pages.newer): the rows after the
+newest one shown, newest first, which logs.js adds at the top of the table.
+data-last is the id to ask after next time; data-more says more were
+waiting than one answer holds, and then no rows come.{% endcomment %}<table data-last="{{ last }}"{% if more %} data-more{% endif %}><tbody>{% for row in rows %}{% include "sync/logs_row.html" %}{% endfor %}</tbody></table>

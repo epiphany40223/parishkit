@@ -1,0 +1,14 @@
+{% load static sync_time %}{% comment %}One record's row and its fields, expanded in place by the first column's
+disclosure (logs.js; the Sync UI spec's recorded exception to UI-R-032).
+Every value is escaped; nested values arrive as compact JSON.{% endcomment %}<tr>
+  <td class="logs-toggle-col"><button class="btn btn-icon" type="button" data-logs-toggle aria-expanded="false" aria-controls="lr-{{ row.id }}-d" aria-label="Show fields of record {{ row.id }}" title="Show fields of record {{ row.id }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-chevron-right"/></svg></button></td>
+  <td class="logs-time">{% local_time row.at "seconds" %}</td>
+  {% if kind == "logs" %}<td><span class="logs-level logs-level-{{ row.level_icon }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ row.level_icon }}"/></svg>{{ row.level }}</span></td>
+  <td class="nowrap">{{ row.module }}</td>
+  <td class="nowrap">{{ row.job }}</td>
+  <td class="logs-message">{{ row.message }}</td>{% else %}<td class="logs-actor">{% if row.actor %}{{ row.actor }}{% else %}<span class="subtle">Not recorded</span>{% endif %}</td>
+  <td class="logs-message">{{ row.what }}</td>
+  <td><span class="logs-level logs-level-{{ row.outcome_icon }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ row.outcome_icon }}"/></svg>{{ row.outcome }}</span></td>
+  <td class="nowrap">{{ row.module }}</td>{% endif %}
+</tr>
+<tr class="logs-detail" id="lr-{{ row.id }}-d" hidden><td colspan="6"><dl class="logs-fields">{% for name, value in row.fields %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl></td></tr>

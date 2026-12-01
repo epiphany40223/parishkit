@@ -12,7 +12,7 @@ No inline script or style (UI-S-001).
 {% endcomment %}
 {% block head %}<link rel="stylesheet" href="{% static 'sync/components/settings.css' %}">
 <script src="{% static 'sync/components/settings.js' %}" defer></script>{% endblock %}
-{% block data_line %}<p class="data-line">How administrators sign in, who they are, and the parish time zone. Every module shares these.</p>{% endblock %}
+{% block data_line %}<p class="data-line">How administrators sign in, who they are, the parish time zone and how long logs are kept. Every module shares these.</p>{% endblock %}
 {% block content %}
 <div class="settings">
   <section class="settings-section" aria-labelledby="provider-h">
@@ -36,13 +36,18 @@ No inline script or style (UI-S-001).
     <div id="timezone-region">{% include "sync/settings_timezone.html" %}</div>
   </section>
 
+  <section class="settings-section" aria-labelledby="logs-h">
+    <h2 id="logs-h">Logs</h2>
+    <p class="help settings-intro">How long Sync keeps its logs and its audit records, and how much room it lets its data take. The Logs and Audit pages show what is kept.</p>
+    <div id="logs-region">{% include "sync/settings_logs.html" %}</div>
+  </section>
+
   <section class="settings-section" aria-labelledby="more-h">
     <h2 id="more-h">More settings</h2>
     {% comment %}The rest of the core spec's Settings belongs to later issues:
     the parish name and logo (#2437), the ParishSoft connection (#2219, with
     #2213's credential slots), notifications and mail (#2468, with #2213's
-    secret slots), updates
-    (#2226), log retention (#2215) and concurrent runs (#2214). Until each
+    secret slots), updates (#2226) and concurrent runs (#2214). Until each
     adds its section, the page says so (UI-R-022) instead of offering
     controls that cannot work.{% endcomment %}
     <div class="notice notice-info" data-not-yet>
@@ -55,7 +60,6 @@ No inline script or style (UI-S-001).
           <li>The ParishSoft connection</li>
           <li>Notifications and mail</li>
           <li>Updates</li>
-          <li>How long logs are kept</li>
           <li>How many module runs can happen at once</li>
         </ul>
       </div>

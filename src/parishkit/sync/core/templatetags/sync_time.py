@@ -17,14 +17,16 @@ from django.utils.html import format_html
 register = template.Library()
 
 # "compact" for table cells (the year only when it is not this year);
-# "full" with the year, for a sentence.
-STYLES = ("compact", "full")
+# "full" with the year, for a sentence; "seconds" is "compact" with the
+# seconds, for log records a second apart (the Logs and Audit pages).
+STYLES = ("compact", "full", "seconds")
 
 
 def fallback(value: datetime, style: str, now: datetime) -> str:
     """The server's text for ``value`` (UTC), shaped like the browser's."""
     hour = value.hour % 12 or 12
-    clock = f"{hour}:{value:%M} {'AM' if value.hour < 12 else 'PM'}"
+    seconds = f":{value:%S}" if style == "seconds" else ""
+    clock = f"{hour}:{value:%M}{seconds} {'AM' if value.hour < 12 else 'PM'}"
     day = f"{value:%b} {value.day}"
     if style == "full" or value.year != now.year:
         day += f", {value.year}"

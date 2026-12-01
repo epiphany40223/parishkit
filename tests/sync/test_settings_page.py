@@ -1,4 +1,4 @@
-"""The Settings page: sign-in provider, administrators and time zone.
+"""The Settings page: sign-in provider, administrators, time zone and logs.
 
 Core spec "Settings"; Sync UI spec, "The in-place helper", "Configuration
 form" and "Collection table". Rules cited: UI-R-002 (navigation), UI-R-004
@@ -32,6 +32,7 @@ INPLACE = {"X-ParishKit-Inplace": "1"}
 VERSIONS = {
     "/settings/provider/": settings_page.provider_version,
     "/settings/timezone/": settings_page.timezone_version,
+    "/settings/logs/": settings_page.logs_version,
 }
 
 
@@ -108,6 +109,7 @@ def test_every_section_saves_in_place_with_its_version(configured):
     for action, region, version in (
         ("/settings/provider/", "provider-region", settings_page.provider_version()),
         ("/settings/timezone/", "timezone-region", settings_page.timezone_version()),
+        ("/settings/logs/", "logs-region", settings_page.logs_version()),
         ("/settings/administrators/add/", "admins-region", None),
     ):
         form = page.split(f'action="{action}"')[1].split("</form>")[0]
@@ -122,7 +124,7 @@ def test_save_is_unavailable_until_something_changes(configured):
     """Sync UI spec "Configuration form": Save is unavailable with "No
     changes to save" (UI-R-013), and Add until an address is typed."""
     page = configured.get("/settings/").content.decode()
-    for button in ("provider-save", "timezone-save"):
+    for button in ("provider-save", "timezone-save", "logs-save"):
         tag = re.search(rf'<button[^>]*id="{button}"[^>]*>', page).group(0)
         assert 'aria-disabled="true"' in tag
         assert 'data-unavailable="prerequisite"' in tag
@@ -139,8 +141,9 @@ def test_the_settings_not_built_yet_say_so(configured):
     Each owning issue adds its section and removes its line here (and the
     whole notice goes when the list is empty): the parish name and logo
     #2437, the ParishSoft connection #2219 (with #2213's credential slot),
-    notifications and mail #2468 (with #2213), updates #2226, how long logs
-    are kept #2215, and concurrent module runs #2214."""
+    notifications and mail #2468 (with #2213), updates #2226, and
+    concurrent module runs #2214. How long logs are kept has its own
+    section now (#2215)."""
     page = configured.get("/settings/").content.decode()
     notice = page.split("data-not-yet>")[1].split("</div>\n  </section>")[0]
     assert 'class="notice notice-info"' in page
@@ -150,11 +153,11 @@ def test_the_settings_not_built_yet_say_so(configured):
         "The ParishSoft connection",  # 2219 (+ 2213)
         "Notifications and mail",  # 2468 (+ 2213)
         "Updates",  # 2226
-        "How long logs are kept",  # 2215
         "How many module runs can happen at once",  # 2214
     ):
         assert item in notice
     assert "#i-info" in notice
+    assert "How long logs are kept" not in notice
 
 
 # ---- Saving in place (UI-R-010) --------------------------------------------
@@ -812,3 +815,107 @@ def test_get_of_a_section_returns_to_the_page(configured):
         response = configured.get(url)
         assert (response.status_code, response["Location"]) == (303, "/settings/")
     assert AllowlistEntry.objects.exists()
+
+
+# ---- The Logs section (logging spec, Retention) -----------------------------
+
+LOGS = {"log_max_age_days": "30", "log_size_cap_mb": "200", "audit_max_age_days": "365"}
+
+
+def test_the_logs_section_shows_the_saved_limits_with_help(configured):
+    """The three limits, the size cap in megabytes, each with plain help
+    saying what happens when the limit is reached (UI-R-005)."""
+    page = configured.get("/settings/").content.decode()
+    assert '<h2 id="logs-h">Logs</h2>' in page
+    for field, value in (
+        ("s-log-age", "90"),
+        ("s-log-cap", "1024"),
+        ("s-audit-age", "730"),
+    ):
+        assert re.search(rf'id="{field}"[^>]*value="{value}"', page)
+        assert f'id="{field}-help"' in page and f'id="{field}-error"' in page
+    assert "Logs older than this are deleted." in page
+    assert "its oldest logs are deleted to make room. At least 100 MB" in page
+    assert "nothing else removes them" in page
+
+
+def test_change_the_log_limits_in_place(configured):
+    """UI-R-010, UI-R-016: an explicit save in place; the limits are saved
+    and audited as settings.set with the changed values only."""
+    response = post(
+        configured,
+        "/settings/logs/",
+        {**LOGS, "log_max_age_days": "90", "log_size_cap_mb": "2,048"},
+        region="logs-region",
+    )
+    body = response.content.decode()
+    assert response.status_code == 200
+    assert response["X-ParishKit-Region"] == "logs-region"
+    assert "<html" not in body and 'value="2048"' in body
+    assert status_words(response).startswith("Saved. Retention uses these limits")
+    settings = CoreSettings.load()
+    assert settings.log_size_cap_bytes == 2048 * 1024 * 1024
+    assert settings.audit_max_age_days == 365 and settings.log_max_age_days == 90
+    record = last("settings.set")
+    assert (record.actor, record.details) == (
+        ME,
+        {"log_size_cap_bytes": 2048 * 1024 * 1024, "audit_max_age_days": 365},
+    )
+    assert settings_page.logs_version() in body
+
+
+@pytest.mark.parametrize(
+    "field, value, element, message",
+    [
+        (
+            "log_max_age_days",
+            "0",
+            "s-log-age",
+            "Enter a whole number of days from 1 to 36,500.",
+        ),
+        ("log_max_age_days", "36501", "s-log-age", "from 1 to 36,500."),
+        ("audit_max_age_days", "two", "s-audit-age", "from 1 to 36,500."),
+        (
+            "log_size_cap_mb",
+            "99",
+            "s-log-cap",
+            "Enter a whole number of megabytes, at least 100.",
+        ),
+        ("log_size_cap_mb", "", "s-log-cap", "at least 100."),
+    ],
+)
+def test_a_log_limit_out_of_bounds_is_refused_at_its_field(
+    configured, field, value, element, message
+):
+    """UI-R-015: the model's validators (the 100 MB floor; ages from 1 to
+    36,500 days) mark the field, with a summary entry; nothing is saved."""
+    response = post(
+        configured, "/settings/logs/", {**LOGS, field: value}, region="logs-region"
+    )
+    body = response.content.decode()
+    assert response.status_code == 400
+    assert status_words(response) == settings_page.REFUSED
+    assert re.search(rf'id="{element}"[^>]*aria-invalid="true"', body)
+    assert message in body.split(f'id="{element}-error">')[1].split("</p>")[0]
+    assert f'<a href="#{element}" data-error-for="{element}">' in body
+    assert f'value="{value}"' in body  # what was typed stays
+    assert CoreSettings.load().log_max_age_days == 90
+    assert last("settings.set") is None
+
+
+def test_a_stale_log_limits_save_is_refused(configured):
+    """UI-R-004: someone else changed the limits first: nothing is saved,
+    the edits stay, and Save waits for a reload."""
+    old = settings_page.logs_version()
+    other = Client()
+    other.cookies = configured.cookies
+    post(other, "/settings/logs/", {**LOGS, "log_max_age_days": "45"})
+    response = post(
+        configured, "/settings/logs/", LOGS, region="logs-region", version=old
+    )
+    body = response.content.decode()
+    assert response.status_code == 409
+    assert status_words(response) == settings_page.OUT_OF_DATE
+    assert "This page is out of date" in body and 'value="30"' in body
+    assert "data-stale" in body
+    assert CoreSettings.load().log_max_age_days == 45

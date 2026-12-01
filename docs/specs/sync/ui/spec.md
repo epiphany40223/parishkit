@@ -390,16 +390,91 @@ its module's schema. The example's fields are illustrative; the
 
 ### Logs and Audit
 
-[Prototype](prototypes/logs.html).
+[Prototype](prototypes/logs.html). Built in
+[#2215](https://github.com/epiphany40223/parishkit/issues/2215); what the
+pages read and send is in the logging spec's
+[Search and export](../logging/spec.md#search-and-export).
 
-- **Retention:** a line says how long logs are kept.
+- **Retention:** a line says how long logs are kept, and the size cap,
+  with a link to Settings' Logs section; Audit's says how long audit
+  records are kept and that nothing else removes them.
 - **Filters:** time range (presets, or a custom range in the browser's
   zone), level and above, module, job, run, step and search, with Apply
-  filters and Clear filters.
-- **Results:** time, level (an icon and a word), module, job and message.
-  A disclosure expands a row's fields in place.
-- **Below the table:** the pager, then Export CSV and Export JSON Lines.
-- **Audit** uses the same viewer, with actor, what happened and module.
+  filters and Clear filters. They live in the page address (the
+  [filters](../logging/spec.md#filters)), so a reload or a shared link
+  shows the same view.
+  - From and To stay in place, unavailable with their reason, unless the
+    range is custom, and Step until a run is entered: hiding them would
+    move the fields after them
+    ([UI-R-014](../../ui-conventions/spec.md#controls-and-saving)). Steps
+    are typed until [#2214](https://github.com/epiphany40223/parishkit/issues/2214)
+    lists a run's steps.
+  - Apply, Clear, Previous, Next and Rows per page read the viewer again
+    in place and write the view into the address. One viewer request is
+    out at a time, Newer records and the export check included: the rest
+    of the viewer is held until it is answered, so an older answer never
+    undoes a newer one
+    ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)).
+  - A refused Apply marks each field
+    ([UI-R-015](../../ui-conventions/spec.md#controls-and-saving)) and
+    keeps the results of the last filters that worked. A page opened with a
+    bad value shows the value marked and the results without it, never an
+    error page. The summary sits under Apply and Clear rather than above
+    the filters, so a refusal moves no filter or button
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), a
+    departure from UI-R-015 recorded under [Exceptions](#exceptions).
+  - Clear filters is unavailable, with its reason, while every field and
+    the results shown are at the defaults; it is checked again as the
+    fields are edited
+    ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
+  - A custom range end the clocks skipped (the spring-forward gap) is
+    refused at its field before anything is sent: "That time doesn't exist
+    here: the clocks went forward. Choose a time outside the change." A
+    typed time that happens twice (the fall-back overlap) means the earlier
+    one. An end the page came with is sent unchanged, seconds and all,
+    until its field is edited.
+- **Search help:** "Finds records containing every word. Use "quotes" for
+  a phrase, and end a word with * to match its start. OR, AND, NOT and
+  minus signs have no special meaning." The rule is the logging spec's
+  [search syntax](../logging/spec.md#search-syntax).
+- **Results:** time (with seconds, in the browser's zone), level (an icon
+  and a word), module, job and message. A disclosure expands a row's
+  fields in place; nested values show as compact JSON. An empty table
+  says "No logs yet" or "No records match these filters", the second
+  with Clear filters.
+- **Newer records:** a button above the table, on the first page only
+  (elsewhere unavailable with its reason), adds the records after the
+  newest one shown at the top, in place, and updates the counts. When more
+  are waiting than one read returns (the
+  [tail](../logging/spec.md#pages-and-the-tail)'s limit), it says so and
+  offers the first page instead. It reads only when pressed; the page
+  updates itself once self-updating regions arrive
+  ([#2460](https://github.com/epiphany40223/parishkit/issues/2460)).
+- **Below the table:** the pager ("Showing 1–50 of N records", Previous,
+  Next, and Rows per page: 25, 50 or 100), then Export CSV and Export JSON
+  Lines.
+- **Exports:** the button works ("Preparing export…") while the export's
+  check answers, and the other export waits. Then the browser downloads
+  the file itself, and the line reads "Export ready: (the file name), N records.
+  Your browser is saving it. The export is recorded in Audit." A refusal
+  reads "Export failed:" and its reason; no answer reads "Export failed:
+  Sync stopped responding while preparing the file. Try again." (the
+  [exports](../logging/spec.md#exports)).
+- **Audit** uses the same viewer, with time, actor, what happened (the
+  action in words, then its target, such as "Credential revealed:
+  parishsoft.api_key"), outcome (a word and an icon) and module, and
+  details in the expanded fields. Its filters are the time range, actor,
+  module and search.
+  - Actor offers Everyone and each administrator's address. The
+    prototype's "Sync (on a schedule or the host)" waits for the scheduler
+    ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)); until
+    then the host's own actions show under their actor and are found by
+    searching.
+- **Settings' Logs section** sets how long logs are kept (days), the size
+  cap (in MB, at least 100) and how long audit records are kept (days),
+  each with help saying what happens at its limit. It saves like every
+  Settings section ([core spec](../core/spec.md#settings)); the limits are
+  the logging spec's [Retention](../logging/spec.md#retention).
 
 ### Credentials
 
@@ -492,6 +567,17 @@ Sync departs from these general rules, each with the Administrator's
   [UI-R-032](../../ui-conventions/spec.md#tables). It shows the row's
   detail rather than acting on the row, and readers expect a disclosure at
   the start.
+
+One more has the Administrator's 2026-12-01 approval
+([#2215](https://github.com/epiphany40223/parishkit/issues/2215)):
+
+- **The Logs and Audit filters' error summary sits after Apply and
+  Clear**, against [UI-R-015](../../ui-conventions/spec.md#controls-and-saving)'s
+  "summary at the top of the form". The filters are re-applied in place
+  again and again, and a summary arriving above them would move every
+  filter and button (UI-R-011). Each field still has its own reserved
+  error line, and the summary appears after the control that was used, as
+  UI-R-011 allows.
 
 ## Back-end behaviour the designs assume
 

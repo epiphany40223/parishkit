@@ -1,0 +1,2 @@
+{% load static %}{% comment %}A filter's reserved error line (UI-R-015): ``id`` is the field's, and
+``message`` its error, if any.{% endcomment %}<p class="field-error" id="{{ id }}-error">{% if message %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ message }}{% endif %}</p>

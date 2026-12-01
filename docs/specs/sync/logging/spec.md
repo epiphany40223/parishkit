@@ -106,9 +106,9 @@ stored.
 
 ## Search and export
 
-The Logs and Audit pages (see the [UI spec](../ui/spec.md#logs-and-audit))
-read through `parishkit.sync.logbook.query`; the exports and the tail are
-in `parishkit.sync.logbook.views`.
+The Logs and Audit pages (see the [UI spec](../ui/spec.md#logs-and-audit),
+`parishkit.sync.logbook.pages`) read through `parishkit.sync.logbook.query`;
+the exports and the tail are in `parishkit.sync.logbook.views`.
 
 ### Filters
 
@@ -157,7 +157,10 @@ shared link. These query-string names are used:
   one short read: `{"records": [...], "last": ID, "more": true|false}`.
   `last` is the `id` to ask after next time (`ID` itself when nothing is
   new), and `more` says more than 200 were waiting. Each record is as the
-  JSON Lines export writes it. It is for the Logs page's "Newer records".
+  JSON Lines export writes it. The Logs page's "Newer records" reads the
+  same records through the page itself (the region `logs-newer`, with
+  `after=ID`), as table rows rendered like the page's own, so the rows are
+  built and escaped in one place.
 
 ### Search syntax
 
@@ -200,6 +203,11 @@ closing quote) is a prefix. The query is always a bound parameter.
 - **Formula protection.** A CSV cell that starts with `=`, `+`, `-`, `@`,
   a tab or a carriage return gets a leading `'`, so a spreadsheet does not
   run it as a formula.
+- **The pages' check.** With `check=1`, an export address answers JSON
+  instead: `{"filename": ..., "records": N}`, or the refusal below as JSON
+  (whoever asks). Nothing is streamed or audited. The pages ask this
+  first, then let the browser download the same address without `check`,
+  so a file is never held in the page's memory.
 - **Name and caching.** The filename has the kind and the date in the
   parish time zone, such as `sync-logs-2026-11-30.csv` or
   `sync-audit-2026-11-30.jsonl`, and the answer is `no-store`.

@@ -123,7 +123,9 @@ Core settings are configured once and shared by every module:
 - Mail sender and provider.
 - Updates: on/off, deferral window, maintenance window (see
   [deployment](../deployment/spec.md#updater)).
-- Logging retention (see [logging](../logging/spec.md#retention)).
+- Logging retention (see [logging](../logging/spec.md#retention); the
+  page's Logs section is in the
+  [UI spec](../ui/spec.md#logs-and-audit)).
 - Maximum concurrent module runs (see [jobs](../jobs/spec.md#concurrency)).
 
 These replace the blocks every legacy YAML file repeated (`common`,
@@ -156,10 +158,13 @@ helper, the configuration form and the collection table):
 - **During an update** every save is refused (it is configuration, not an
   exemption), and the page's controls are unavailable with the reason
   until the update ends.
+- **Logs.** How long logs and audit records are kept, and the size cap,
+  each refused at its field outside the limits the
+  [logging spec](../logging/spec.md#retention) sets.
 - **Not yet built.** The settings later issues own (the parish name and
-  logo, the ParishSoft connection, notifications and mail, updates, log
-  retention, concurrent runs) are listed as not available in this version
-  until each adds its section.
+  logo, the ParishSoft connection, notifications and mail, updates,
+  concurrent runs) are listed as not available in this version until each
+  adds its section.
 
 ## Pages
 

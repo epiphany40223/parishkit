@@ -498,6 +498,83 @@ def test_a_record_logged_inside_atomic_is_written_after_it(database_file, monkey
     assert messages_in(database_file) == ["inside the transaction"]
 
 
+def test_request_writes_and_a_flushing_writer_never_hit_a_locked_database(
+    database_file,
+):
+    """Production's concurrency, on a real file: request threads (each its
+    own Django connection, as gunicorn's threads have) read then write in
+    IMMEDIATE transactions, and a reader pages through short DEFERRED
+    reads, while the writer thread flushes bursts of log rows on its own
+    connection. Every write waits its turn for the lock (busy timeout);
+    none sees "database is locked", and nothing is lost."""
+    from parishkit.sync.logbook import query
+
+    made = threaded(database_file)
+    errors, done = [], threading.Event()
+
+    def requests(number: int) -> None:
+        """One request thread: 40 read-then-write transactions."""
+        alias = f"request{number}"
+        connections[alias] = file_wrapper(database_file, alias)
+        try:
+            for _ in range(40):
+                with transaction.atomic(using=alias):
+                    AuditRecord.objects.using(alias).count()
+                    AuditRecord.objects.using(alias).create(action="settings.set")
+        except Exception as error:  # noqa: BLE001 (any failure fails the test)
+            errors.append(repr(error))
+        finally:
+            connections[alias].close()
+
+    def reader() -> None:
+        """Pages of the log, in short reads, until the writes are done."""
+        alias = "reader"
+        connections[alias] = file_wrapper(database_file, alias)
+        try:
+            while not done.is_set():
+                query.page(query.Filters(range="all"), using=alias)
+                # A pause, as between real requests: a loop that never
+                # yields starves the other threads of Python's GIL (not of
+                # SQLite's lock) and only slows the test.
+                time.sleep(0.001)
+        except Exception as error:  # noqa: BLE001
+            errors.append(repr(error))
+        finally:
+            connections[alias].close()
+
+    # Daemon threads, stopped in ``finally``: a failure here must fail the
+    # test, never leave a thread that keeps pytest from exiting.
+    workers = [
+        threading.Thread(target=requests, args=(n,), daemon=True) for n in range(4)
+    ]
+    paging = threading.Thread(target=reader, daemon=True)
+    for thread in [*workers, paging]:
+        thread.start()
+    try:
+        for burst in range(10):
+            for number in range(300):
+                made.put(row(f"burst {burst} record {number}"))
+            time.sleep(0.02)
+        for thread in workers:
+            thread.join(60)
+        assert not any(thread.is_alive() for thread in workers)
+        assert made.flush(30)
+    finally:
+        done.set()
+        paging.join(30)
+    assert not paging.is_alive()
+    assert errors == []
+    assert len(messages_in(database_file)) == 3000
+    reader_db = sqlite3.connect(database_file)
+    try:
+        (audited,) = reader_db.execute(
+            "SELECT count(*) FROM sync_audit_auditrecord"
+        ).fetchone()
+    finally:
+        reader_db.close()
+    assert audited == 160
+
+
 def test_the_thread_writes_in_batches_and_flushes_at_exit(database_file, monkeypatch):
     """Everything queued is written, batch by batch, by the exit flush."""
     made = threaded(database_file)
