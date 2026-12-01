@@ -171,11 +171,22 @@ Its components and their states are in the
       it holds and locks, its words, where focus goes back and the cleanup
       of a read that got no answer (its controls go back to what the
       region shows). A change's end restores every other control exactly
-      as it was, its description too; focus a hold took goes back to the
-      same control or the one that took its place
-      ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)); a
-      read read again never writes over a newer outcome on a shared line
-      (Revert's on History's).
+      as it was, its description too; a read read again never writes over
+      a newer outcome on a shared line (Revert's on History's).
+    - **Focus has one owner, the coordinator.** When a request ends, focus
+      the person put somewhere stays, on the page's body too after a
+      press outside any control. Focus a hold or the answer took away
+      goes, in order, to what the answer asks for (an error summary; the
+      table after a Delete or Undo), to where the action's form says it
+      goes next (History's table after a Revert, the Settings tab after a
+      Reset), or back to the control focused last while the request was
+      out, or the one that took its place, found by its id or, for a
+      row's name, Edit and Duplicate links, by a stable key
+      ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)). A
+      read's answer never moves focus elsewhere: not to the switch, even
+      when it redraws it. A request lost when the page comes back from the
+      back/forward cache is the one exception: its focus follows "Focus
+      taken away" in [the in-place helper](../ui/spec.md#the-in-place-helper).
   - **A table's answer keeps the page in step:** a change also answers with
     History and the Revert and Reset tokens for its revision. A read that
     finds the config damaged, upgraded or repaired since the page was drawn

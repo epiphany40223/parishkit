@@ -4,13 +4,14 @@ confirm dialogs). config-form.js fills in the revision from the row's
 button, says whether unsaved edits on the form are discarded, and keeps the
 dialog open while its request is out (Escape and Cancel do nothing then; a
 sent revert can't be taken back). A refusal is said on its own reserved
-line; success swaps cf-region (closing it) and the outcome moves to the
-History status line. base is the revision token of what the page showed:
+line; success swaps cf-region (closing it), the outcome moves to the History
+status line and focus goes to History's table (data-focus-after, which
+module-requests.js honours). base is the revision token of what the page showed:
 the newest revision for the module, the record's for a record; with the
 next revision's number it is in revert-base, which a collection table's
 answer replaces (views.page_state).
 {% endcomment %}<dialog class="dialog cf-revert" id="revert-dialog" aria-labelledby="revert-title" aria-describedby="revert-body" data-revert-dialog data-subject="{{ subject }}">
-  <form method="post" action="{{ revert.action }}" data-inplace data-inplace-region="cf-region" data-inplace-working="Reverting… A sent revert can't be taken back.">
+  <form method="post" action="{{ revert.action }}" data-inplace data-inplace-region="cf-region" data-focus-after="history-table" data-inplace-working="Reverting… A sent revert can't be taken back.">
     {% csrf_token %}
     <input type="hidden" name="number" value="" data-revert-number>
     <span id="revert-base">{% include "sync/modules/revert_base.html" %}</span>

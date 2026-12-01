@@ -22,7 +22,7 @@ style (UI-S-001).
 <script src="{% static 'sync/components/config-form.js' %}" defer></script>
 <script src="{% static 'sync/components/collection-table.js' %}" defer></script>{% endblock %}
 {% block page %}
-<div class="cf-main" data-lines-declared>
+<div class="cf-main" data-lines-declared data-focus-owned>
   <div id="cf-region" data-cf-region>{% include "sync/modules/region.html" %}</div>
   {% comment %}Leaving with unsaved changes by a link inside Sync asks here;
   reloading or closing the tab gets the browser's own prompt.{% endcomment %}

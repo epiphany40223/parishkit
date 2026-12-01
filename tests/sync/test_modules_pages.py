@@ -600,7 +600,8 @@ def test_items_that_are_not_records_are_left_out_of_the_table(signed_in):
     response = signed_in.get(MODULE)
     assert response.status_code == 200
     links = re.findall(
-        r'<th class="ct-name" scope="row"><a href="([^"]+)">', response.content.decode()
+        r'<th class="ct-name" scope="row"><a href="([^"]+)"[^>]*>',
+        response.content.decode(),
     )
     assert [link for link in links if "/rules/" in link] == [rule_url(good)]
     assert signed_in.get(rule_url(good)).status_code == 200

@@ -1679,6 +1679,78 @@ def test_a_read_finding_the_config_upgraded_locks_the_page(page, app):
     assert actions_unavailable(page)
 
 
+# ---- Focus after an answer (UI-R-010, UI-R-012) --------------------------------
+
+
+def row_link(page, which, row=0):
+    """A row's name, Edit or Duplicate link, by its stable focus key (the
+    links have no id), and that key."""
+    record = page.locator("tr[data-ct-row]").nth(row).get_attribute("data-ct-row")
+    key = f"row-rules-{record}-{which}"
+    return page.locator(f'[data-focus-key="{key}"]'), key
+
+
+@pytest.mark.parametrize("which", ["name", "edit", "duplicate"])
+def test_a_reads_answer_gives_a_row_link_its_focus_back(page, app, which):
+    """Focus on a row's link (Tab into the table while the search's read is
+    out) comes back to the same row's link after the answer redraws the
+    table: the coordinator finds it by its key (audit M5, sequence A)."""
+    three()
+    visit(page, app.url(MODULE))
+    held = hold_reads(page, "ct-rules")
+    page.locator("#ct-search-rules").fill("e")
+    until(page, lambda: len(held) == 1)
+    link, key = row_link(page, which)
+    link.focus()
+    held[0].continue_()
+    expect(page.locator("#ct-showing-rules")).to_contain_text("(3 in all)")
+    assert page.evaluate("document.activeElement.getAttribute('data-focus-key')") == key
+
+
+def test_a_read_that_redraws_the_switch_leaves_focus_on_the_row(page, app):
+    """As above, with the config changed in another session: the answer
+    also redraws the switch (the reload lock), and focus stays on the
+    row's link, never the switch's choice (audit M5, sequence B)."""
+    from parishkit.sync.modules.views import STATE_RELOAD
+
+    three()
+    visit(page, app.url(MODULE))
+    damage_elsewhere()
+    held = hold_reads(page, "ct-rules")
+    page.locator("#ct-search-rules").fill("e")
+    until(page, lambda: len(held) == 1)
+    link, key = row_link(page, "name")
+    link.focus()
+    held[0].continue_()
+    expect(page.locator("#ct-reason-rules")).to_have_text(STATE_RELOAD)
+    assert page.evaluate("document.activeElement.getAttribute('data-focus-key')") == key
+
+
+@pytest.mark.parametrize("elsewhere", [False, True], ids=["read", "switch-redrawn"])
+def test_focus_the_person_moved_away_stays_away(page, app, elsewhere):
+    """Typing in the search, then pressing empty page space while its read
+    is out: the answer leaves focus where the person put it (the body),
+    never back in the search box (audit L8; UI-R-012), nor on the switch's
+    choice when the answer redraws the switch too (the config changed in
+    another session; audit M5)."""
+    three()
+    visit(page, app.url(MODULE))
+    if elsewhere:
+        damage_elsewhere()
+    held = hold_reads(page, "ct-rules")
+    page.locator("#ct-search-rules").fill("e")
+    until(page, lambda: len(held) == 1)
+    # A press on words outside any control; where nothing around them
+    # takes focus (main does here), it goes to the body.
+    page.locator(".page-header h1").click()
+    page.evaluate("document.activeElement.blur()")
+    assert page.evaluate("document.activeElement === document.body")
+    held[0].continue_()
+    expect(page.locator("#ct-showing-rules")).to_contain_text("(3 in all)")
+    page.wait_for_timeout(100)
+    assert page.evaluate("document.activeElement === document.body")
+
+
 # ---- The view in the address (UI-R-012) ----------------------------------------
 
 

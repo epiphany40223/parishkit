@@ -610,20 +610,11 @@
 
   /**
    * A request of the table ended: the bar follows (sync.js stopped the
-   * acting button working), and
-   * a change's button (Turn on, Turn off or Delete, which submit the
-   * table's form themselves, so sync.js has no submitter to give focus
-   * back to) gets focus back if it still has it: through sync.js's
-   * refocus, so after a mouse click it really arrives (WebKit otherwise
-   * leaves Shift+Tab stuck on it; UI-R-010).
+   * acting button working; focus is the coordinator's).
    */
   function ended(request) {
-    var button = request.actor;
     if (request.data.section.isConnected) {
       paint(request.data.section);
-    }
-    if (request.write && button && button.isConnected && document.activeElement === button) {
-      sync.refocus(button);
     }
   }
 
@@ -657,10 +648,10 @@
   /**
    * After a table's region is swapped in: the toolbar follows it; a read's
    * rows that were ticked and are still on the page are ticked again;
-   * search words typed since the last read was sent are read; focus moved to the table (after
-   * a Delete or Undo) is put back if the removed dialog took it away
-   * (WebKit). A swap of the whole page region (a Save) brings new tables,
-   * painted afresh.
+   * search words typed since the last read was sent are read. The
+   * answer's focus (the table, after a Delete or Undo: its
+   * data-inplace-focus) is the coordinator's. A swap of the whole page
+   * region (a Save) brings new tables, painted afresh.
    */
   function swapped(record) {
     var target = record.target;
@@ -696,14 +687,6 @@
     var search = part(section, "search");
     if (search && !(section.getAttribute("data-ct") in pauses) && section.pkSent !== undefined && search.value !== section.pkSent) {
       pause(section);
-    }
-    var focus = target.querySelector("[data-inplace-focus]");
-    if (focus) {
-      window.setTimeout(function () {
-        if (focus.isConnected && (!document.activeElement || document.activeElement === document.body)) {
-          focus.focus({ preventScroll: true });
-        }
-      }, 50);
     }
   }
 

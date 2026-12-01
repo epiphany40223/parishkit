@@ -37,17 +37,20 @@
  *    one that took its place (its id; UI-R-010); then the reads waiting
  *    go on (``next``).
  *
- *    Focus, by who gives it back: the control that sent a request gets
- *    focus back through ParishKitSync.refocus, which first blurs a
- *    control a pointer clicked and still active, so WebKit's keyboard
- *    starting point really moves there (never after a key or an
- *    assistive click): sync.js does it for a submitter (submitInPlace
- *    and swap), and collection-table.js for a table's Turn on, Turn off
- *    and Delete, which submit its form themselves. Everything else
- *    focused after an outcome (``giveFocusBack``, a table's frame after
- *    Delete or Undo, History's table after a Revert, the switch's
- *    choice) is another element, or one focus left (the body has it),
- *    so it is never the active element and a plain focus() is the same.
+ *    Focus has one owner, this script (the page is data-focus-owned,
+ *    so sync.js moves none after a request; config-form.js and
+ *    collection-table.js move none either). When a request ends
+ *    (``giveFocusBack``), focus the person put somewhere stays (the body
+ *    too, after a press outside any control while it was out); only the
+ *    acting control, still focused, is focused again through
+ *    ParishKitSync.refocus (after a pointer click WebKit's keyboard
+ *    starting point must really move there). Focus the hold or the answer
+ *    took away goes to the first that takes it: the answer's own target
+ *    (sync.js's: an error summary, or the data-inplace-focus a table's
+ *    Delete or Undo marks), the form's data-focus-after (Revert's
+ *    History table, Reset's Settings tab), the control focused last
+ *    while the request was out, or the one with its stable key now (its id, or a row
+ *    link's data-focus-key; UI-R-010). Components only declare targets.
  *
  * Rules, and the invariants they keep:
  *
@@ -275,7 +278,7 @@
    * A read waiting (queued, or called off to read again): its form, the
    * values of the controls the form owns (data-owns) as the person left
    * them, to put back if an answer redraws them first (``resolve``), the
-   * control to give focus back to (an id), and its status line with the
+   * control to give focus back to (its focus key), and its status line with the
    * words it showed when the read was asked (``teller``).
    */
   function entryOf(form, focus, line, said) {
@@ -294,7 +297,7 @@
 
   /** A read out, as an entry to read again (after it was called off). */
   function entryAgain(request) {
-    return entryOf(request.form, request.focus ? request.focus.id : "", request.line, request.said);
+    return entryOf(request.form, request.focus ? request.focus.key : "", request.line, request.said);
   }
 
   /** Adds ``entry`` to ``list`` once per form: a newer one replaces its values. */
@@ -569,17 +572,19 @@
   /* ---- A request's life ---------------------------------------------------- */
 
   /**
-   * The control to give focus back to when ``request`` ends: the one
+   * The control to give focus back to when a request ends: the one
    * focused as it is sent (a hold may make it inert, an answer replace
-   * it), else the button that asked for it (``focus``, an id).
+   * it), else the button that asked for it (``key``): the element and its
+   * stable key (sync.js's focusKey), which finds the one that took its
+   * place after a redraw.
    */
-  function focusOf(focus) {
+  function focusOf(key) {
     var active = document.activeElement;
     var main = document.querySelector(".cf-main");
     if (active && active !== document.body && main && main.contains(active)) {
-      return { el: active, id: active.id || "" };
+      return { el: active, key: sync.focusKey(active) };
     }
-    return focus ? { el: null, id: focus } : null;
+    return key ? { el: null, key: key } : null;
   }
 
   /** Whether focus can rest on ``el``: on the page, shown, not inert. */
@@ -588,21 +593,89 @@
   }
 
   /**
-   * After a request ends: focus that a hold or the answer took away
-   * (none, or on something gone, hidden or inert) goes back to the
-   * control noted, or to the one that took its place (UI-R-010). Focus
-   * the person or the answer put elsewhere stays.
+   * Focuses ``el`` if it can take focus, through sync.js's ``refocus``;
+   * returns whether it did.
+   */
+  function take(el) {
+    if (!focusable(el)) {
+      return false;
+    }
+    sync.refocus(el);
+    return document.activeElement === el;
+  }
+
+  /**
+   * After a request ends (the header, "Focus has one owner"): the acting
+   * control still focused is focused again for real; focus the hold or
+   * the answer took away (none, or on something removed, hidden or
+   * inert) goes to the answer's target, the form's data-focus-after, the
+   * control noted, or the one with its key now. Focus the person put
+   * elsewhere stays, the body too: a press outside any control while the
+   * request was out (``onPointer``) means focus is where they left it.
    */
   function giveFocusBack(request) {
     var active = document.activeElement;
-    if (!request.focus || (active && active !== document.body && focusable(active))) {
+    if (active && active !== document.body && focusable(active)) {
+      if (active === request.actor) {
+        sync.refocus(active);
+      }
       return;
     }
-    var el = request.focus.el;
-    var target = focusable(el) ? el : document.getElementById(request.focus.id || "");
-    if (focusable(target)) {
-      target.focus({ preventScroll: true });
+    if (request.moved) {
+      return; // the person pressed somewhere since: focus is where they put it
     }
+    var noted = request.focus || { el: null, key: "" };
+    var chosen = null;
+    [request.target, document.getElementById(request.after), noted.el, sync.byFocusKey(noted.key)].some(function (el) {
+      chosen = take(el) ? el : null;
+      return !!chosen; // the first that takes it
+    });
+    if (chosen && request.dialog) {
+      // WebKit moves focus to the body a moment after a modal dialog an
+      // answer removed is gone (a confirm dialog's): once, shortly after,
+      // focus left on the body goes back. The page's only focus timer.
+      window.setTimeout(function () {
+        if (!document.activeElement || document.activeElement === document.body) {
+          take(chosen);
+        }
+      }, 50);
+    }
+  }
+
+  // What a press lands on when it is on a control (focus follows it, and
+  // ``onFocusIn`` notes it), rather than on the page around them.
+  var PRESSABLE = "a[href], button, input, select, textarea, summary, label, [tabindex]:not([tabindex='-1'])";
+
+  /**
+   * A press on the page around the controls (empty space, words): focus
+   * is the person's now, wherever it went (the body), for every request
+   * out. A press on a control, unavailable ones too, is not: focus went
+   * to the control, which is given back like any other.
+   */
+  function onPointer(event) {
+    if (event.target.closest && event.target.closest(PRESSABLE)) {
+      return;
+    }
+    live.forEach(function (request) {
+      request.moved = true;
+    });
+  }
+
+  /**
+   * Focus moved on the page while requests are out (the person tabbed
+   * into the table while its read was out): that is the control each
+   * gives focus back to, by its key, when the answer replaces it, also
+   * after a press away from the controls before it.
+   */
+  function onFocusIn(event) {
+    var main = document.querySelector(".cf-main");
+    if (!main || !main.contains(event.target)) {
+      return;
+    }
+    live.forEach(function (request) {
+      request.focus = { el: event.target, key: sync.focusKey(event.target) };
+      request.moved = false; // focus is on a control again
+    });
   }
 
   /**
@@ -646,6 +719,10 @@
       line: line,
       said: entry ? entry.said : line ? line.textContent : "",
       focus: focusOf(entry ? entry.focus : form.pkFocus),
+      target: null, // the answer's focus target (sync.js's "parishkit:ended")
+      after: form.getAttribute("data-focus-after") || "",
+      dialog: !!form.closest("dialog"),
+      moved: false, // a press since it was sent (``onPointer``)
       held: [],
       hooks: [],
       data: {},
@@ -707,6 +784,7 @@
       lock(request);
     }
     function onEnded(event) {
+      request.target = (event.detail && event.detail.focus) || null;
       end(request, event.detail && event.detail.swapped ? "answer" : "fail");
     }
     function onCalledOff() {
@@ -800,7 +878,7 @@
     (button.getAttribute("data-inplace-resets") || "").split(" ").filter(Boolean).forEach(function (name) {
       choose(form, name, "");
     });
-    form.pkFocus = button.id || "";
+    form.pkFocus = sync.focusKey(button);
     read(form);
   }
 
@@ -827,9 +905,11 @@
     if (writes(form) && (other || (open && !open.contains(form)))) {
       stop(event);
       refuse(form);
+      form.pkFocus = "";
       return;
     }
     if (refused(form, submitter || sync.actorOf(form))) {
+      form.pkFocus = ""; // nothing goes: a later read is asked anew
       return; // sync.js refuses it and says why
     }
     if (writes(form)) {
@@ -946,6 +1026,8 @@
     }
     window.addEventListener("click", onClick, true);
     window.addEventListener("submit", onSubmit, true);
+    document.addEventListener("pointerdown", onPointer, true);
+    document.addEventListener("focusin", onFocusIn, true);
     // After sync.js's own listener (it was added first).
     document.addEventListener("submit", onSent);
     new MutationObserver(onMutations).observe(document.body, {

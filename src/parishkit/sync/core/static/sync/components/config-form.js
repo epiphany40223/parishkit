@@ -317,9 +317,8 @@
 
   /**
    * After a region is swapped in: its times are localized, its address and
-   * title go in the bar, and a switch's choice is focused if focus was
-   * lost and nothing gave it back (the coordinator gives back the control
-   * focused when the request went). Save follows the new form.
+   * title go in the bar, and Save follows the new form. Focus is the
+   * coordinator's (module-requests.js) alone.
    */
   function onSwap(records) {
     records.forEach(function (record) {
@@ -354,12 +353,6 @@
       announce(region);
       if (region.id === "cf-region") {
         reverted(region);
-      }
-      if (!document.activeElement || document.activeElement === document.body) {
-        var target = region.querySelector("input[type=radio]:checked");
-        if (target) {
-          target.focus({ preventScroll: true });
-        }
       }
     });
   }
@@ -697,26 +690,9 @@
       // settings are repaired): the outcome goes on the form's line.
       var target = region.querySelector("#cf-status");
       if (target) {
-        later(old, target);
-        // Focus goes to the Settings tab, beside the outcome: now, and
-        // again after the dialog's removal settles (WebKit moves focus
-        // to the body once a removed modal dialog is gone).
-        settle(region.querySelector("#tab-settings"));
+        later(old, target); // focus: the Reset form's data-focus-after
       }
     }
-  }
-
-  /** Focuses ``el`` now, and again a moment later if focus was lost. */
-  function settle(el) {
-    if (!el) {
-      return;
-    }
-    el.focus({ preventScroll: true });
-    window.setTimeout(function () {
-      if (el.isConnected && (!document.activeElement || document.activeElement === document.body)) {
-        el.focus({ preventScroll: true });
-      }
-    }, 50);
   }
 
   /**
@@ -751,7 +727,7 @@
    * After cf-region is swapped in: if a revert's outcome is on the new
    * dialog's line (sync.js writes it there after the swap, before this
    * runs), it moves to the History status line, which a screen reader then
-   * announces, and focus goes to the revision table.
+   * announces (focus: the Revert form's data-focus-after, History's table).
    */
   function reverted(region) {
     var line = region.querySelector("#cf-revert-status");
@@ -760,10 +736,6 @@
       return;
     }
     later(line, target);
-    var table = region.querySelector("#history-table");
-    if (table) {
-      table.focus({ preventScroll: true });
-    }
   }
 
   /* ---- Leaving with unsaved changes -------------------------------------- */

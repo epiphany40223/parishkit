@@ -2,12 +2,12 @@
 The Reset to defaults dialog, for damaged config (damaged.html; UI-R-032's
 confirm dialogs). It names what is replaced: every record and setting. It
 stays open while its request is out, like Revert's (config-form.js), with a
-refusal on its own line; success swaps cf-region, and the outcome moves to
-the form's status line. base is the newest revision the page showed; it
+refusal on its own line; success swaps cf-region, the outcome moves to
+the form's status line and focus to the Settings tab (data-focus-after). base is the newest revision the page showed; it
 and the words naming what goes are in reset-base and reset-body, which a
 collection table's answer replaces (views.page_state).
 {% endcomment %}<dialog class="dialog cf-reset" id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-body" data-reset-dialog>
-  <form method="post" action="{{ repair.action }}" data-inplace data-inplace-region="cf-region" data-inplace-working="Resetting… A sent reset can't be taken back.">
+  <form method="post" action="{{ repair.action }}" data-inplace data-inplace-region="cf-region" data-focus-after="tab-settings" data-inplace-working="Resetting… A sent reset can't be taken back.">
     {% csrf_token %}
     <span id="reset-base"><input type="hidden" name="base" value="{{ repair.base }}"></span>
     <div class="dialog-header"><h2 id="reset-title">Reset {{ subject }} to its defaults?</h2></div>

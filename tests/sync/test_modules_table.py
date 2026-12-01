@@ -56,7 +56,7 @@ def body(response):
 def names(html):
     """The rules the table lists, in order (their row headers)."""
     return re.findall(
-        r'<th class="ct-name" scope="row"><a href="[^"]+">([^<]+)</a>', html
+        r'<th class="ct-name" scope="row"><a href="[^"]+"[^>]*>([^<]+)</a>', html
     )
 
 
