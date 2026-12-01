@@ -36,7 +36,9 @@ checked as it goes and once each sequence settles:
    start of a sequence that is still the same element at its end has the
    same description, inert, disabled and (unless a standing reason came or
    went, or it follows the ticks) aria-disabled; while a change is out
-   every change control outside its form (the switch's choices included)
+   every change control outside its form (the one sync.js has busy, found
+   without an id, so Revert's and a Delete's are checked too; not found
+   fails) (the switch's choices included)
    has the wait reason, whatever reasons of its own it has (an edit lifting
    Save's own never makes it available), and while one other than Save is
    out none is inert (it waits with its reason instead); once no change is
@@ -175,33 +177,46 @@ CONTROLS = """(token) => {
   return found;
 }"""
 
+# The form of the change out: the one POST form sync.js has busy (Revert's
+# and a row's Delete have no id). Put in UNLOCKED and INERT_CHANGES.
+ACTING = """const busy = [...document.querySelectorAll("form")].filter((form) =>
+    (form.getAttribute("method") || "").toLowerCase() === "post" &&
+    (form.getAttribute("data-unavailable") || "").split(" ").includes("busy"));"""
+
 # While a change is out, the change controls outside its form without
-# the wait reason (invariant 7), read in one step with what is out (an
-# answer may end the change between two); null when none is out.
+# the wait reason, or the busy one of the change's acting control (a
+# table's Turn on, outside the table's form; UI-R-023) (invariant 7),
+# read in one step with what is out (an answer may end the change
+# between two); null when none is out. A change out whose form isn't
+# found fails, never skips the check.
 UNLOCKED = """() => {
   const out = window.ParishKitRequests.state().out.filter((each) => each.write)[0];
-  const acting = out && document.getElementById(out.form);
-  if (!acting) return null;
+  if (!out) return null;
+  /* ACTING */
+  if (busy.length !== 1) return [`the change's form: ${busy.length} busy POST forms`];
+  const acting = busy[0];
   return [...document.querySelectorAll(
-    "[data-cf-action], form[data-cf-switch] input[type=radio]")]
+    "button[data-cf-action], form[data-cf-switch] input[type=radio]")]
     .filter((el) => !acting.contains(el) && !el.contains(acting))
     .filter((el) => el.getAttribute("aria-disabled") !== "true"
-      || !(el.getAttribute("data-unavailable") || "").split(" ").includes("wait"))
+      || !(el.getAttribute("data-unavailable") || "").split(" ")
+        .some((reason) => reason === "wait" || reason === "busy"))
     .map((el) => el.id || el.tagName);
-}"""
+}""".replace("/* ACTING */", ACTING)
 
 WAIT = "Wait for the current change to finish."
 
-# Change controls outside the acting form (its id) made inert while a
-# change is out (invariant 7); the acting form's own are its to hold.
-INERT_CHANGES = """(form) => {
-  const acting = document.getElementById(form);
+# Change controls outside the acting form made inert while a change is
+# out (invariant 7); the acting form's own are its to hold.
+INERT_CHANGES = """() => {
+  /* ACTING */
+  const acting = busy[0];
   return [...document.querySelectorAll(
-    "[data-cf-action], form[data-cf-switch] input[type=radio]")]
+    "button[data-cf-action], form[data-cf-switch] input[type=radio]")]
     .filter((el) => !(acting && acting.contains(el)))
     .filter((el) => el.inert || el.closest("[inert]") !== null)
     .map((el) => el.id || el.tagName);
-}"""
+}""".replace("/* ACTING */", ACTING)
 
 # Where focus is left, if it is somewhere it can't be (invariant 8).
 FOCUS = """() => {
@@ -464,7 +479,7 @@ class Fuzz:
         assert not unlocked, f"7: available while a change is out: {unlocked}"
         writing = [out for out in state["out"] if out["write"]]
         if writing and writing[0]["form"] != "cf-form":
-            inert = self.page.evaluate(INERT_CHANGES, writing[0]["form"])
+            inert = self.page.evaluate(INERT_CHANGES)
             assert not inert, f"7: inert while a change is out: {inert}"
         self.page.wait_for_timeout(self.rng.choice([0, 10, 40]))
         return True

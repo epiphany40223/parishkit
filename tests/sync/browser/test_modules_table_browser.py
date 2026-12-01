@@ -581,8 +581,10 @@ def test_a_change_out_holds_the_table_and_its_other_changes(page, app):
     assert available(page) == [False, False, False]
     assert page.locator("#ct-page-rules").evaluate(HELD)
     assert not page.locator("#ct-sort-rules-priority").evaluate(HELD)
-    for control in ("#cf-save", "#ct-add-rules", "[data-ct-delete]"):
+    for control in ("#cf-save", "[data-ct-delete]"):
         expect(page.locator(control).first).to_have_attribute("aria-disabled", "true")
+    # Add is a link to another page: it changes nothing, so it never waits.
+    expect(page.locator("#ct-add-rules")).not_to_have_attribute("aria-disabled", "true")
     expect(page.locator("#cf-status")).to_have_text(WAIT)
     page.locator("#ct-delete-rules").click(force=True)
     expect(page.locator("#ct-dialog-rules")).to_be_hidden()
@@ -1175,8 +1177,8 @@ CONTROLS = """() => Object.fromEntries(
 def test_a_change_leaves_every_other_control_as_it_was(page, app):
     """While Turn off is out every other change waits with the reason on
     its line, none of them inert (one layer: the coordinator's lock); its
-    end restores each exactly: Add, which has no description of its own,
-    has none again (UI-R-013)."""
+    end restores each exactly. Add, a link that changes nothing, never
+    waits and keeps no description of its own (UI-R-013)."""
     three()
     visit(page, app.url(MODULE))
     page.locator("#f-retries").fill("4")  # Save has a change to save
@@ -1186,12 +1188,91 @@ def test_a_change_leaves_every_other_control_as_it_was(page, app):
     held = hold_posts(page, "/bulk/")
     page.locator("#ct-off-rules").click()
     expect(page.locator("#ct-status-rules")).to_contain_text("Turning off")
-    for selector in ("#cf-save", "#revert-1", "#ct-add-rules"):
+    for selector in ("#cf-save", "#revert-1"):
         assert waiting_for_change(page, selector), selector
+    assert not waiting_for_change(page, "#ct-add-rules")  # a link: no change
     held[0].continue_()
     expect(page.locator("#ct-status-rules")).to_contain_text("Turned off 1 rule.")
     after = page.evaluate(CONTROLS)
     assert {key: after.get(key) for key in before} == before
+
+
+def test_saves_outcome_waits_with_a_table_change_and_stays(page, app):
+    """Save's outcome stays on its line through a table change: the line
+    says the outcome and to wait while Turn off is out, then the outcome
+    and its own reason again; the change never erases it (audit M1,
+    sequence A; UI-R-010, UI-R-013)."""
+    three()
+    visit(page, app.url(MODULE))
+    status = page.locator("#cf-status")
+    page.locator("#f-retries").fill("4")
+    page.locator("#cf-save").click()
+    expect(status).to_contain_text("Saved as revision")
+    saved = status.text_content()
+    assert saved.endswith(" No changes to save.")
+    outcome = saved.removesuffix(" No changes to save.")
+    tick(page, "lectors@example.org")
+    held = hold_posts(page, "/bulk/")
+    page.locator("#ct-off-rules").click()
+    expect(status).to_have_text(f"{outcome} {WAIT}")
+    held[0].continue_()
+    expect(page.locator("#ct-status-rules")).to_contain_text("Turned off 1 rule.")
+    expect(status).to_have_text(saved)
+
+
+def test_the_switchs_outcome_survives_another_change(page, app):
+    """The switch's "Saved: … is off." stays through a table change: its
+    line says it and to wait while Turn on is out, then it alone again
+    (audit M1, sequence B)."""
+    three()
+    visit(page, app.url(MODULE))
+    switch = page.locator(f"#switch-status-{NAME}")
+    page.locator(f"#switch-{NAME}-on").focus()
+    page.keyboard.press("Space")
+    expect(switch).to_have_text("Saved: Fake module is on.")
+    page.locator(f"#switch-{NAME}-off").focus()
+    page.keyboard.press("Space")
+    expect(switch).to_have_text("Saved: Fake module is off.")
+    tick(page, "readers@example.org")
+    held = hold_posts(page, "/bulk/")
+    page.locator("#ct-on-rules").click()
+    expect(switch).to_have_text(f"Saved: Fake module is off. {WAIT}")
+    held[0].continue_()
+    expect(page.locator("#ct-status-rules")).to_contain_text("Turned on 1 rule.")
+    expect(switch).to_have_text("Saved: Fake module is off.")
+
+
+def test_the_acting_button_is_busy_never_waiting(page, app):
+    """Turn on pressed with the keyboard: the button is busy for its own
+    change (aria-busy, the spinner, the busy reason alone) and described
+    by its working words, never by "Wait…"; the other actions wait
+    (audit M3; UI-R-023)."""
+    three()
+    visit(page, app.url(MODULE))
+    tick(page, "readers@example.org")
+    held = hold_posts(page, "/bulk/")
+    on = page.locator("#ct-on-rules")
+    on.focus()
+    page.keyboard.press("Enter")
+    until(page, lambda: len(held) == 1)
+    expect(on).to_have_attribute("aria-busy", "true")
+    expect(on).to_have_attribute("data-unavailable", "busy")
+    assert on.locator(".spinner").count() == 1
+    described = on.get_attribute("aria-describedby")
+    words = page.evaluate(
+        "(ids) => ids.split(' ').map((id) => document.getElementById(id).textContent)"
+        ".join(' ')",
+        described,
+    )
+    assert words == "Turning on 1 rule…"
+    assert WAIT not in words
+    expect(page.locator("#ct-off-rules")).to_have_attribute(
+        "data-unavailable", re.compile("wait")
+    )
+    expect(on).to_be_focused()
+    held[0].continue_()
+    expect(page.locator("#ct-status-rules")).to_contain_text("Turned on 1 rule.")
+    expect(on).not_to_have_attribute("aria-busy", "true")
 
 
 @pytest.mark.parametrize("edited", [False, True], ids=["unchanged", "edited"])

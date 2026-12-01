@@ -56,26 +56,31 @@
  *   confirm dialog is open. So at most one change is out, and none is
  *   ever sent after the action that asked for it (a Cancel leaves
  *   nothing behind). While a change is out every other change control
- *   (data-cf-action, and each switch's choices) has the "wait" reason,
- *   whatever reasons of its own it has, its words "Wait for the current
- *   change to finish." on the line it names (UI-R-013, UI-R-011), never
- *   inert; its end takes exactly that reason away (``lock``,
- *   ``unlock``: words and aria-describedby as they were). No words are
- *   written outside those records: a refused change's control already
- *   shows the reason.
- * - Availability has one owner, sync.js's reason set: every reason a
- *   control is unavailable for (its own prerequisite, such as Save's "No
- *   changes to save." or a table's ticks; an update installing; a change
- *   out; the reload lock) is added and taken away on its own, and the
- *   control is available only once none is left, so one reason lifting
- *   never makes it available while another holds. Its line shows the
- *   highest (sync.js's REASONS order): its own request out ("busy"), then
- *   an update installing, a request this one's answer would undo
- *   ("held"), a change out ("wait"), the reload lock, and its own
- *   prerequisite last. So Save during a table's change says to wait, not
- *   "No changes to save.", and says that again once the change ends. A
- *   table's bar shares one line, which collection-table.js writes the
- *   same way.
+ *   (a button marked data-cf-action, and each switch's choices; never
+ *   the Add and Duplicate links, which change nothing) has the "wait"
+ *   reason, whatever reasons of its own it has, its words "Wait for the
+ *   current change to finish." on the line it declares
+ *   (data-reason-line; UI-R-013, UI-R-011), never inert. The change's
+ *   acting control is not among them: its submitter, or the control a
+ *   page script submitted the form for (``request.actor``), is busy
+ *   (UI-R-023). The change's end takes exactly that reason away
+ *   (``lock``, ``unlock``); the line's outcome, the control's own
+ *   reasons and its description are never touched. A refused change
+ *   writes nothing: its control already shows the reason.
+ * - Availability and status lines have one owner, sync.js: every reason
+ *   a control is unavailable for (its own prerequisite, such as Save's
+ *   "No changes to save." or a table's ticks; an update installing; a
+ *   change out; the reload lock) is added and taken away on its own, and
+ *   the control is available only once none is left, so one reason
+ *   lifting never makes it available while another holds. Its line
+ *   shows the last outcome said there, then the highest reason
+ *   (sync.js's REASONS order): its own request out ("busy", alone), then
+ *   an update installing, a change out ("wait"), the reload lock, and
+ *   its own prerequisite last ("held" is another page's). So Save during
+ *   a table's change says its outcome and to wait, not "No changes to
+ *   save.", and its outcome and that again once the change ends. A
+ *   table's bar shares one line, which collection-table.js draws itself
+ *   (data-reason-owner).
  * - A change calls off every read out and every read waiting; once it is
  *   answered (and no confirm dialog is open) each is read again once,
  *   from its form's controls as the person left them (``resolve`` puts
@@ -118,19 +123,21 @@
 
   var sync = null;
   var BUSY = /(^|\s)busy(\s|$)/;
-  var WAIT = "Wait for the current change to finish.";
+  var WAIT = "Wait for the current change to finish."; // sync.js's words for "wait"
   var CONFIRM = "dialog[open][data-revert-dialog], dialog[open][data-reset-dialog], dialog[open][data-ct-dialog]";
-  // What a change makes unavailable while it is out: every action
-  // (data-cf-action, which names its reason line) and each switch's
-  // choices (their line is the switch's, data-inplace-status).
-  var CHANGES = "[data-cf-action], form[data-cf-switch] input[type=radio]";
+  // What a change makes unavailable while it is out: every other change
+  // (a button marked data-cf-action, which declares its reason line,
+  // data-reason-line) and each switch's choices (their line is the
+  // switch's, data-inplace-status). Add and Duplicate are links: they go
+  // to another page and change nothing, so they never wait.
+  var CHANGES = "button[data-cf-action], form[data-cf-switch] input[type=radio]";
   var watchers = []; // each component's hooks (``watch``)
   var live = []; // the requests out now (``start`` to ``end``)
   var queue = []; // entries (``entryOf``) whose read waits, in the order asked
   var called = []; // entries whose read was called off, to read again
   var holds = []; // the call-offs (``callOff``) not yet released
   var dialogHold = null; // the open modal dialog's call-off
-  var locked = []; // what ``lock`` changed: {el, described, words}
+  var locked = []; // the controls ``lock`` gave the wait reason
   var pumping = false;
   var going = null; // a form let go to sync.js, its request not yet started
   var counts = { sent: 0, writes: 0, most: 0 }; // for tests (``state``)
@@ -508,65 +515,34 @@
   /* ---- Changes ------------------------------------------------------------- */
 
   /**
-   * Makes every change control unavailable while a change is out, the
-   * acting form's own excepted: each gets the wait reason whatever other
-   * reasons it has, so one whose own reason lifts while the change is out
-   * (Save once a field is edited) stays unavailable. sync.js shows the
-   * highest of its reasons (``lockOne``).
+   * Makes every change control unavailable while a change is out, except
+   * the request's own: its form's controls and the control acting for it
+   * (``request.actor``: its submitter, or the control a page submitted
+   * the form for, sync.js's ``submit``; it is busy, never waiting). Each
+   * gets the wait reason whatever other reasons it has, so one whose own
+   * reason lifts while the change is out (Save once a field is edited)
+   * stays unavailable; sync.js shows the highest on the line the control
+   * declares. A control already waiting is left.
    */
-  function lock(acting) {
+  function lock(request) {
     document.querySelectorAll(CHANGES).forEach(function (el) {
-      if (!acting.contains(el) && !el.contains(acting)) {
-        lockOne(el);
+      if (el === request.actor || request.form.contains(el) || el.contains(request.form) || sync.hasReason(el, "wait")) {
+        return;
       }
+      locked.push(el);
+      sync.addReason(el, "wait");
     });
   }
 
   /**
-   * Gives one control the wait reason, its words WAIT on the line it names
-   * (data-cf-action; a switch's choice, its switch's), and records what
-   * it changed for ``unlock``, once: a control already waiting is left.
-   */
-  function lockOne(el) {
-    if (sync.hasReason(el, "wait")) {
-      return;
-    }
-    locked.push({
-      el: el,
-      described: el.getAttribute("aria-describedby"),
-      words: el.getAttribute("data-reason-wait")
-    });
-    var line = el.getAttribute("data-cf-action");
-    var described = (el.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
-    if (line && described[0] !== line) {
-      el.setAttribute("aria-describedby", [line].concat(described.filter(function (id) {
-        return id !== line;
-      })).join(" "));
-    }
-    el.setAttribute("data-reason-wait", WAIT);
-    sync.addReason(el, "wait");
-  }
-
-  /** Sets an attribute back to ``value``, or removes it when it had none. */
-  function restore(el, name, value) {
-    if (value === null) {
-      el.removeAttribute(name);
-    } else {
-      el.setAttribute(name, value);
-    }
-  }
-
-  /**
-   * Undoes ``lock`` exactly: each control still on the page loses the
-   * wait reason (its words leave the line) and gets back its own words
-   * and description, as they were before the change.
+   * Undoes ``lock`` exactly: each control still on the page loses the wait
+   * reason and nothing else, so its own reasons, its description and the
+   * outcome on its line are as they were (sync.js draws the line again).
    */
   function unlock() {
-    locked.forEach(function (record) {
-      if (record.el.isConnected) {
-        sync.removeReason(record.el, "wait");
-        restore(record.el, "data-reason-wait", record.words);
-        restore(record.el, "aria-describedby", record.described);
+    locked.forEach(function (el) {
+      if (el.isConnected) {
+        sync.removeReason(el, "wait");
       }
     });
     locked = [];
@@ -663,6 +639,9 @@
       id: 0,
       form: form,
       submitter: write ? submitter || null : null,
+      // The control acting for a change: its submitter, else the one a
+      // page script submitted the form for (sync.js's ``submit``).
+      actor: write ? submitter || sync.actorOf(form) : null,
       write: write,
       line: line,
       said: entry ? entry.said : line ? line.textContent : "",
@@ -725,7 +704,7 @@
       counts.most = Math.max(counts.most, live.filter(function (each) {
         return each.write;
       }).length);
-      lock(form);
+      lock(request);
     }
     function onEnded(event) {
       end(request, event.detail && event.detail.swapped ? "answer" : "fail");
@@ -783,7 +762,8 @@
   /**
    * Whether sync.js will refuse the submission: a reason on the form (an
    * update installing refuses no read, nor its own read out: the latest
-   * wins) or on its button.
+   * wins) or on its acting control (its submitter, or the control it was
+   * submitted for).
    */
   function refused(form, submitter) {
     var reasons = (form.getAttribute("data-unavailable") || "").split(" ").filter(function (reason) {
@@ -849,7 +829,7 @@
       refuse(form);
       return;
     }
-    if (refused(form, submitter)) {
+    if (refused(form, submitter || sync.actorOf(form))) {
       return; // sync.js refuses it and says why
     }
     if (writes(form)) {

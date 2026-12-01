@@ -346,6 +346,13 @@
     available(on, !own && turnOn, words);
     available(part(section, "off"), !own && turnOff, words);
     available(part(section, "delete"), !own && rows.length > 0, words);
+    // A bar button working for its change is described by its working
+    // words (the outcome line), never by the bar's reasons (UI-R-023).
+    [on, part(section, "off"), part(section, "delete")].forEach(function (button) {
+      if (button) {
+        describe(button, [button.getAttribute("aria-busy") === "true" ? part(section, "status").id : reason.id]);
+      }
+    });
     section.querySelectorAll("[data-ct-delete], [data-ct-undo]").forEach(function (button) {
       var others = (button.getAttribute("aria-describedby") || "").split(" ").filter(function (id) {
         return id && id !== reason.id;
@@ -392,26 +399,6 @@
     root.querySelectorAll("[data-ct]").forEach(paint);
   }
 
-  /** Shows a bar button as working (UI-R-023), or no longer. */
-  function working(button, on) {
-    if (!button) {
-      return;
-    }
-    var spinner = button.querySelector(".spinner");
-    if (on && !spinner) {
-      button.setAttribute("aria-busy", "true");
-      spinner = document.createElement("span");
-      spinner.className = "spinner";
-      spinner.setAttribute("aria-hidden", "true");
-      button.insertBefore(spinner, button.firstChild);
-    } else if (!on) {
-      button.removeAttribute("aria-busy");
-      if (spinner) {
-        spinner.remove();
-      }
-    }
-  }
-
   /**
    * Turns the ticked rows on or off: one request, one revision (the bulk
    * form; each row's token goes with its tickbox). Its working words name
@@ -429,8 +416,7 @@
     form.querySelector("[data-ct-action]").value = on ? "on" : "off";
     form.setAttribute("data-inplace-working",
       (on ? "Turning on " : "Turning off ") + rows.length + " " + noun + "…");
-    section.pkButton = button;
-    form.requestSubmit();
+    sync.submit(form, button); // the request carries the button: busy, never waiting
   }
 
   /* ---- Delete (UI-R-032) -------------------------------------------------- */
@@ -552,8 +538,7 @@
     } else if (button.hasAttribute("data-ct-delete") && !off) {
       askDelete(section, [button.closest("tr")], button);
     } else if (button.hasAttribute("data-ct-undo") && !off) {
-      section.pkButton = button;
-      button.form.requestSubmit();
+      sync.submit(button.form, button);
     } else if (button.hasAttribute("data-ct-clear")) {
       clear(section, button.getAttribute("data-ct-clear"));
     }
@@ -599,9 +584,6 @@
       request.hold({ querySelectorAll: function () { return boxes; } });
       if (request.write) {
         section.pkTicked = null;
-        request.data.button = section.pkButton || null;
-        section.pkButton = null;
-        working(request.data.button, true);
       } else {
         unpause(section); // Enter in the search box, or any newer read
         var search = part(section, "search");
@@ -627,7 +609,8 @@
   };
 
   /**
-   * A request of the table ended: its button stops, the bar follows, and
+   * A request of the table ended: the bar follows (sync.js stopped the
+   * acting button working), and
    * a change's button (Turn on, Turn off or Delete, which submit the
    * table's form themselves, so sync.js has no submitter to give focus
    * back to) gets focus back if it still has it: through sync.js's
@@ -635,8 +618,7 @@
    * leaves Shift+Tab stuck on it; UI-R-010).
    */
   function ended(request) {
-    var button = request.data.button;
-    working(button, false);
+    var button = request.actor;
     if (request.data.section.isConnected) {
       paint(request.data.section);
     }
