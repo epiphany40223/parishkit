@@ -1365,6 +1365,31 @@
   }
 
   /**
+   * Submits ``form`` for ``actor``: a control that acts for the form
+   * without being its submitter (a button outside it, such as a
+   * collection table's Turn on, which works on the ticked rows' form).
+   * The request carries it, through the submit event's whole dispatch:
+   * the actor is busy while the request is out exactly as a submitter is
+   * (its busy reason, aria-busy and the spinner; UI-R-023), an
+   * unavailable actor sends nothing, and a page script that follows its
+   * requests finds it (``actorOf``, during the event). Afterwards no
+   * trace of it is left on the form.
+   */
+  function submit(form, actor) {
+    form.pkActor = actor || null;
+    try {
+      form.requestSubmit();
+    } finally {
+      form.pkActor = null;
+    }
+  }
+
+  /** The control a submission of ``form`` is being made for (``submit``), or null. */
+  function actorOf(form) {
+    return form.pkActor || null;
+  }
+
+  /**
    * Sends one data-inplace form submission with fetch and shows its result
    * in place (UI-R-010): the form and its submitter are busy (one request
    * at a time, never re-sent), the status line reads "Saving…" and, after
@@ -1398,6 +1423,9 @@
     form.pkTell = null;
     var priorEnded = ended; // Whether the session was already known to be over.
     var control = submitter || form;
+    // The control acting for the request (see ``submit``): the submitter,
+    // else a control the page named, busy while it is out (UI-R-023).
+    var actor = submitter || actorOf(form);
     var region = regionOf(control, form);
     // A control in a dialog that the answer replaces (the dialog is inside
     // the region it updates) hands the outcome and focus to the control
@@ -1478,12 +1506,17 @@
       return fetch(url, options);
     }
 
-    /** Sets the busy words on the submitter (or the form's line) and shows them. */
+    /**
+     * Sets the busy words on the submitter (or the form's line) and shows
+     * them; an actor that isn't the submitter has them too, for its own
+     * line if it draws one.
+     */
     function working_(text) {
-      if (submitter) {
-        submitter.setAttribute("data-reason-busy", text);
-        render(reasonLineOf(submitter));
-      } else {
+      if (actor) {
+        actor.setAttribute("data-reason-busy", text);
+        render(reasonLineOf(actor));
+      }
+      if (!submitter) {
         tell(line, text, "working");
       }
     }
@@ -1491,13 +1524,13 @@
     addReason(form, "busy");
     var held = dialog || form.hasAttribute("data-inplace-hold-fields") ? holdFields(form, submitter) : [];
     var spinner = null;
-    if (submitter) {
-      submitter.setAttribute("aria-busy", "true");
+    if (actor) {
+      actor.setAttribute("aria-busy", "true");
       spinner = document.createElement("span");
       spinner.className = "spinner";
       spinner.setAttribute("aria-hidden", "true");
-      submitter.insertBefore(spinner, submitter.firstChild);
-      addReason(submitter, "busy");
+      actor.insertBefore(spinner, actor.firstChild);
+      addReason(actor, "busy");
     }
     working_(working);
     var stillTimer = window.setTimeout(function () {
@@ -1514,13 +1547,13 @@
       release(held);
       // The button may have been re-rendered by the swap; only the old
       // one needs restoring.
-      if (submitter && submitter.isConnected) {
-        submitter.removeAttribute("aria-busy");
-        if (spinner && spinner.parentNode === submitter) {
-          submitter.removeChild(spinner);
+      if (actor && actor.isConnected) {
+        actor.removeAttribute("aria-busy");
+        if (spinner && spinner.parentNode === actor) {
+          actor.removeChild(spinner);
         }
-        submitter.removeAttribute("data-reason-busy");
-        removeReason(submitter, "busy");
+        actor.removeAttribute("data-reason-busy");
+        removeReason(actor, "busy");
       }
     }
 
@@ -1629,8 +1662,9 @@
       var formReasons = reasonsOf(form).filter(function (reason) {
         return !(reason === "maintenance" && submitter && methodOf(submitter, form) === "get");
       });
+      var actor = submitter || actorOf(form);
       var unavailable = formReasons.length > 0 ||
-        (!!submitter && (reasonsOf(submitter).length > 0 || submitter.getAttribute("aria-disabled") === "true"));
+        (!!actor && (reasonsOf(actor).length > 0 || actor.getAttribute("aria-disabled") === "true"));
       if (unavailable) {
         event.preventDefault();
         return;
@@ -2149,6 +2183,7 @@
   window.ParishKitSync = {
     addReason: addReason, removeReason: removeReason, hasReason: hasReason, say: say,
     outcome: outcomeOf, moveOutcome: moveOutcome, lineText: lineText, announce: announce,
+    submit: submit, actorOf: actorOf,
     hold: holdFields, release: release, refocus: refocus, read: read,
     enhance: enhance
   };

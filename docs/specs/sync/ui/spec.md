@@ -161,6 +161,13 @@ no dependencies and no build step
     line is filled.
 - **Saving.** A saving request is never repeated or cancelled. After five
   seconds its status line reads "Still saving…".
+- **Acting controls.** A page script can submit a form for a control that
+  acts for it without being its submitter (a button outside the form,
+  such as a collection table's Turn on). That control is busy while the
+  request is out, exactly as a submitter is (its busy reason, `aria-busy`
+  and the spinner;
+  [UI-R-023](../../ui-conventions/spec.md#buttons-and-status)), and an
+  unavailable one sends nothing.
 - **Status lines.** A status line shows the last outcome said on it,
   then the highest reason its controls are unavailable for
   ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), drawn by
