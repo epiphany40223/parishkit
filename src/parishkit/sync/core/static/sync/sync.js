@@ -1150,6 +1150,35 @@
     var still = "Still " + working.charAt(0).toLowerCase() + working.slice(1);
     var action = (submitter && submitter.getAttribute("formaction")) || form.getAttribute("action") || window.location.href;
     var method = ((submitter && submitter.getAttribute("formmethod")) || form.getAttribute("method") || "get").toUpperCase();
+    // A read (GET) can be called off while it is out: form.pkAbort is
+    // ``abort`` until it ends.
+    var controller = method === "GET" && window.AbortController ? new AbortController() : null;
+    var aborted = false;
+    if (controller) {
+      form.pkAbort = abort;
+    }
+
+    /**
+     * Calls this read off, for a page that coordinates its requests (a
+     * module's page, module-requests.js: a change goes first, a newer
+     * read of the same form goes instead). The request is aborted and its
+     * answer, if one still comes, is never shown; it ends at once, so the
+     * form may send again in the same turn. Nothing is said: its line is
+     * cleared. First the form gets a "parishkit:calledoff" event, as a
+     * call-off is not a refusal: a script that puts controls back after a
+     * refused or unanswered request leaves them as they are, since they
+     * already ask for the view that will be read instead.
+     */
+    function abort() {
+      if (aborted) {
+        return;
+      }
+      aborted = true;
+      controller.abort();
+      form.dispatchEvent(new CustomEvent("parishkit:calledoff", { bubbles: true }));
+      done();
+      say(line, "");
+    }
 
     /**
      * Builds the request from the form as it is now (the CSRF token may
@@ -1162,6 +1191,9 @@
         body.append(submitter.name, submitter.value);
       }
       var options = { method: method, credentials: "same-origin", redirect: "manual", headers: {} };
+      if (controller) {
+        options.signal = controller.signal;
+      }
       // The marker goes on every submission, region or not, so the server
       // answers a refusal (session ended, maintenance, out of date) with
       // JSON rather than a redirect or a page.
@@ -1212,6 +1244,9 @@
     /** Ends the busy state; whatever other reasons hold stay shown. */
     function done() {
       window.clearTimeout(stillTimer);
+      if (form.pkAbort === abort) {
+        form.pkAbort = null;
+      }
       removeReason(form, "busy");
       release(held);
       // The button may have been re-rendered by the swap; only the old
@@ -1255,6 +1290,9 @@
 
     sendFresh(request)
       .then(function (response) {
+        if (aborted) {
+          return; // called off: already ended (pkAbort)
+        }
         if (!response) {
           done();
           // Nothing was sent: the session ended before (SIGN_IN_FIRST) or
@@ -1277,6 +1315,9 @@
         }
         if (region && response.headers.get(REGION_HEADER) === region.id) {
           return response.text().then(function (html) {
+            if (aborted) {
+              return;
+            }
             done();
             swap(region, html, opener || control.id);
             var again = control.id ? document.getElementById(control.id) : null;
@@ -1302,6 +1343,9 @@
         refocus(control);
       })
       .catch(function () {
+        if (aborted) {
+          return; // called off: already ended (pkAbort)
+        }
         done();
         report(NO_ANSWER, "error");
         refocus(control);
