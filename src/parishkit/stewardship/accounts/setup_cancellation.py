@@ -59,8 +59,12 @@ class _CancellationAuthority:
         return self.base.version_id, self.base.digest
 
 
-def _owned(request, service, attempt_id=None):
-    """Resolve original session binding before considering predecessor authority."""
+def _owned(request, service, attempt_id=None, *, activity=False):
+    """Resolve original session binding before considering predecessor authority.
+
+    ``activity`` records the request as the Administrator's activity, as a
+    form does (Load again, #2506); reads and Cancel setup leave it false.
+    """
     if service.configured():
         raise PermissionError("Completed setup cannot be cancelled.")
     session = PortalSession.objects.filter(
@@ -94,7 +98,7 @@ def _owned(request, service, attempt_id=None):
         intent.request.candidate_version_id,
         intent.request.candidate_digest,
     )
-    actor = authenticated_admin(request, store=authority)
+    actor = authenticated_admin(request, store=authority, activity=activity)
     if (
         not allows(actor, Capability.CONFIGURE)
         or actor.identity != intent.attempt.owner_id

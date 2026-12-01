@@ -10459,6 +10459,15 @@ BEGIN
             RAISE EXCEPTION 'This login cannot create this task type'
                 USING ERRCODE='42501';
         END IF;
+        -- Web creates a final setup load only as Load again (#2506): a
+        -- retry of the newest failed run of the preparation's chain, for
+        -- the frozen setup's owning live Administrator, within its limit.
+        IF current_user = 'pk_stewardship_web' AND NEW.task_type = 'setup_finalize'
+           AND public.stewardship_setup_final_retry_v1(NEW.root_id, NEW.parent_id,
+               NEW.retry_sequence, NEW.initiated_by_id) IS NOT TRUE THEN
+            RAISE EXCEPTION 'This login cannot create this final setup load'
+                USING ERRCODE='42501';
+        END IF;
         RETURN NEW;
     END IF;
     -- The service whose compiled registry executes this type may claim,

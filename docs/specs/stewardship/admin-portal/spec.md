@@ -645,7 +645,7 @@ one that did not finish in time asks the operator to check the credential
 installers, and each says to cancel and start a new setup (#456). No step
 shows a background task's reference
 ([#1969](https://github.com/epiphany40223/parishkit/issues/1969)). A failed
-final parish data load says what went wrong, as
+final parish data load says what went wrong and offers Load again, as
 [A final load that fails](#a-final-load-that-fails) describes. Before the marker,
 normal routes remain unconfigured/fail-closed and cancel cleanup removes sealed
 staging and any wizard-only files without exposing a partial product setup.
@@ -1051,11 +1051,80 @@ no reason, gets the last words):
 - Anything else, another ParishSoft error status included: "The final
   parish data load did not finish."
 
-Each then gives the way back to the ParishSoft connection: "Cancel this
-setup, then start a new setup. At its ParishSoft connection step, check the
-key and the organization, then check the parish data again before you
-finish. If it keeps failing, ask the operator to check the service logs for
-the failed final parish data load." Cancel setup stays on the page.
+Each then says what to do, Load again first
+([#2506](https://github.com/epiphany40223/parishkit/issues/2506)): "Load
+again to run the final parish data load once more. If it keeps failing,
+cancel this setup, then start a new setup. At its ParishSoft connection
+step, check the key and the organization, then check the parish data again
+before you finish. If it still fails, ask the operator to check the service
+logs for the failed final parish data load." Where Load again is not
+available (below), the advice starts at "Cancel this setup". Cancel setup
+stays on the page as the fallback.
+
+**Load again.** A failed final load is often passing: records edited in
+ParishSoft while the load paged through them, or ParishSoft busy for a
+moment. So the failed final parish data load step, and no other step, ends
+with **Load again**, which runs the same final load once more. It reads
+ParishSoft afresh for the same frozen setup: the same preparation,
+readiness binding, configuration version, key and organization. Nothing
+is edited and setup does not return to collecting, since the frozen
+setup's configuration and credentials are already installed. The new run
+stages its own data under new source and task fences, and setup completes
+only as after a first load, through the atomic completion transaction
+and its completion marker.
+
+- **Who and when.** Only the setup's own Administrator, on the sign-in
+  that started setup while it is still live, and only while the setup is
+  frozen and its prepared configuration is the one the load runs with:
+  not cancelled, expired, aborted or activated, and its ParishSoft
+  credential still installed as prepared. Load again acts only on the
+  final load's newest run, once that run has failed for good (a
+  permanent failure, or a crashed run that recovery failed). A run
+  waiting to retry by itself, or still running, offers no Load again.
+  Of the credentials, only ParishSoft's is checked, since the load reads
+  it. The other prepared credentials (Google Workspace and Slack) must
+  still be current for setup to complete, but checking them takes a lock
+  that task creation must not take. So a Load again started while one of
+  them is not current cannot complete, and it still uses one of the 3
+  tries.
+- **How often.** At most 3 times per setup. After that, and whenever Load
+  again would be refused for any other reason, Load again stays in its
+  place, unavailable, with its reason on the line after it ("The final
+  parish data load has already run again 3 times, the most one setup
+  allows." or "This setup can no longer load again."), and only Cancel setup
+  remains; the step's own text already says to cancel and start a new setup.
+- **In place.** Load again posts in place
+  ([in-place controls](../ui-conventions/spec.md#in-place-controls)): the
+  page neither reloads nor moves. Its answer turns the step back to
+  running (Start the load In progress until a worker takes the new run,
+  then the final load In progress), and the page updates itself again.
+  Focus moves to the step's own line, where the button was. A line
+  reserved above the boxes says "The final parish data load failed. It is
+  running again." in place of the failure notice, the boxes keep their
+  natural row heights, and the step's box keeps its height, since it
+  reserves every failure it can show with Load again (each kind of
+  failure, with the button available or not). So nothing moves under the
+  pointer when Load again answers, or when the new run fails again
+  ([no layout shift](../ui-conventions/spec.md#no-layout-shift)).
+- **Request keys.** Each Load again carries a request key drawn with the
+  page. The same key again returns the run it queued; a key already used
+  for an earlier run of the load is refused as out of date. A run that is
+  no longer the newest failed run is refused as out of date too (HTTP
+  409); another sign-in, or a setup that no longer holds, is refused
+  (HTTP 403). Each refusal carries its stable error code.
+- **Records.** The new run is an explicit retry in the final load's own
+  task chain: its parent is the failed run and its retry command is the
+  request key, as for the Background work page's Retry. Its task history
+  and its `task_explicit_retry` audit event name the Administrator; no
+  key, record or ParishSoft text is recorded or logged. The failed run's
+  staging stays rejected and unused, and the setup source cleanup
+  disposes of every run's staging when setup ends, also after a cancel.
+- **Schema.** SQL lets the web login create a final load only as such a
+  retry: of the newest failed run of the chain, by the setup's owning live
+  Administrator, for the unchanged prepared setup, within the limit, one
+  at a time. Nothing else becomes creatable by the web login. The change
+  is a forward migration under the
+  [post-launch schema policy](../operations/spec.md#post-launch-schema-policy).
 
 ### Turning Slack off during setup
 

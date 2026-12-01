@@ -252,6 +252,11 @@ SITES = {
     # Send a test to me (#2036): Report emails' row action, the editor's
     # button and ``report-email send-test``, through request_test.
     "reports/report_email_test.py::_queue": site("report_email_test", WEB),
+    # Finishing setup's Load again (#2506): a retry of the failed final load,
+    # which SQL admits from web only as that retry (frozen file 0205).
+    "source/setup_final_tasks.py::retry_finalization": site(
+        "setup_finalize", WEB, {"accounts/setup_load_again.py"}
+    ),
     "responses/receipts.py::create_submission_receipt": site(
         # A Family's submission receipt.
         "outbox_delivery",

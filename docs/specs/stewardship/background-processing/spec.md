@@ -144,6 +144,10 @@ explicit retry, only if its own code creates that type.
 - Web, including the Admin command line, creates the types for Admin and Family
   requests and Admin retries.
 - The scheduler creates the types its producers queue.
+- Web also creates the final setup load, which the scheduler queues, but
+  only as Finishing setup's Load again: a retry of the load's newest failed
+  run that SQL admits for the setup's own live Administrator alone
+  ([a final load that fails](../admin-portal/spec.md#a-final-load-that-fails)).
 - The worker creates three types: delivery messages its preparation and fan-out
   handlers build, the export an exact export hands to its renderer, and the
   full source refresh that replaces a retired quick update (see

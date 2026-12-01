@@ -9,7 +9,7 @@ from functools import partial
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.jobs.dispatch import RecoveryPlan
 from parishkit.stewardship.jobs.models import TaskRun
-from parishkit.stewardship.jobs.storage import TaskStatus, enqueue
+from parishkit.stewardship.jobs.storage import TaskStatus, enqueue, retry_failed
 
 from .models import SourceMutationLease
 from .outcomes import MAX_AUTOMATIC_ATTEMPTS, retry_delay
@@ -17,6 +17,11 @@ from .setup_admission import source_available
 from .setup_final_scope import require_prepared_setup
 
 TASK_TYPE = "setup_finalize"
+# How many times Finishing setup's Load again may run a failed final load
+# again (#2506), so four final loads in all. The SQL predicate that admits
+# the web login's retry (stewardship_setup_final_retry_v1, frozen file
+# 0205) allows the same number.
+MAX_MANUAL_RETRIES = 3
 
 
 def bound_preparation(status):
@@ -70,6 +75,38 @@ def enqueue_finalization(store, preparation_id, *, correlation_id):
         actor_id=scope.owner_id,
         correlation_id=correlation_id,
         idempotency_key=preparation_id,
+        admit=admit,
+    )
+
+
+def retry_finalization(store, run_id, *, request_key, actor_id, correlation_id):
+    """Load again (#2506): queue a retry of the final load's newest failed run.
+
+    The caller holds the work transaction and has checked that ``run_id``
+    is a final load of the setup it owns. The retry joins the run's own
+    chain (``jobs.storage.retry_failed``): a run that is not the chain's
+    newest failed one raises ``TaskRetryConflict``, and the same
+    ``request_key`` again returns the retry it queued. The admission repeats
+    the prepared setup's exact scope (``require_final_task``, whose changes
+    raise), requires the setup's owner as ``actor_id`` and allows at most
+    ``MAX_MANUAL_RETRIES`` retries; the SQL predicate checks the same. The
+    worker then runs the retry like the first final load. Returns its
+    ``TaskStatus``.
+    """
+
+    def admit(action, status):
+        """Only the owner's retry of the unchanged setup, within the limit."""
+        if require_final_task(status, store=store).owner_id != actor_id:
+            return False
+        if action == "explicit_retry":
+            return status.retry_sequence < MAX_MANUAL_RETRIES
+        return action == "explicit_retry_replay"
+
+    return retry_failed(
+        run_id=run_id,
+        command_id=request_key,
+        actor_id=actor_id,
+        correlation_id=correlation_id,
         admit=admit,
     )
 
