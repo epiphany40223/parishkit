@@ -81,6 +81,12 @@ class Mount:
     filesystem: str = ""
     root: str = field(default="", repr=False, compare=False)
     source: str = field(default="", repr=False, compare=False)
+    # The mounted filesystem's device (mountinfo's major:minor) and whether
+    # the filesystem itself, not just this mount of it, is read-only. A bind
+    # keeps its origin's filesystem type and source, so these are what tell a
+    # runtime's kernel mask from a bind of some other tmpfs or proc (#2503).
+    device: str = field(default="", repr=False, compare=False)
+    super_read_only: bool = field(default=False, repr=False, compare=False)
 
 
 def parse_mounts(value):
@@ -90,13 +96,15 @@ def parse_mounts(value):
     result = []
     for line in value.splitlines():
         columns = line.split()
-        if len(columns) < 10 or "-" not in columns:
+        if len(columns) < 10 or "-" not in columns[6:]:
             raise ConfigError("Service mount inventory is invalid.")
         target = re.sub(
             r"\\(040|011|012|134)", lambda match: chr(int(match[1], 8)), columns[4]
         )
         flags = set(columns[5].split(","))
-        separator = columns.index("-")
+        # The optional fields end at the first lone "-" after the six fixed
+        # columns; a "-" earlier would be a root or target, never the end.
+        separator = columns.index("-", 6)
         if (
             not target.startswith("/")
             or ("ro" in flags) == ("rw" in flags)
@@ -110,6 +118,8 @@ def parse_mounts(value):
                 columns[separator + 1],
                 columns[3],
                 columns[separator + 2],
+                columns[2],
+                "ro" in columns[separator + 3].split(","),
             )
         )
     if not result or len(result) > 4096:
@@ -216,12 +226,14 @@ def validate_mounts(configuration, mounts):
         raise ConfigError("Configuration authority mount has incorrect access.")
     for mount in mounts:
         _check_extra(
-            configuration, mount, files, authority, target_directory, installer
+            configuration, mount, files, authority, target_directory, installer, mounts
         )
     return role
 
 
-def _check_extra(configuration, mount, files, authority, target_directory, installer):
+def _check_extra(
+    configuration, mount, files, authority, target_directory, installer, mounts
+):
     """Unexpected mounts outside the configured credential root are forbidden too."""
     path, role = mount.target, configuration.service_role
     from .runtime_paths import RuntimeLayout
@@ -252,7 +264,7 @@ def _check_extra(configuration, mount, files, authority, target_directory, insta
         raise ConfigError("Service has a broad or unrelated privileged mount.")
     if path in {Path("/etc/hosts"), Path("/etc/hostname"), Path("/etc/resolv.conf")}:
         return
-    if _kernel_pseudo_mount(mount):
+    if _kernel_pseudo_mount(mount, mounts):
         return
     if (
         configuration.profile is DeploymentProfile.DEVELOPMENT
@@ -283,8 +295,23 @@ def _check_extra(configuration, mount, files, authority, target_directory, insta
     raise ConfigError("Service contains an unrecognized mount.")
 
 
-def _kernel_pseudo_mount(mount):
-    """Admit exact container infrastructure, never broad /proc or /dev binds.
+def _empty_directory(path):
+    """Whether path is a directory with no entries right now (False if it
+    cannot be read). Paired with a read-only filesystem, empty now means
+    empty for good: nothing can be added to it."""
+    try:
+        with os.scandir(path) as entries:
+            return next(entries, None) is None
+    except OSError:
+        return False
+
+
+def _kernel_pseudo_mount(mount, mounts, is_empty=_empty_directory):
+    """Admit container infrastructure, never broad /proc or /dev binds.
+
+    Exact paths for the runtime's own mounts; the runtime's kernel masks by
+    shape (``_kernel_mask``), checked against ``mounts``, the whole inventory
+    the mount came from.
 
     Kernel evidence detects accidental excess mounts, not a malicious host root
     capable of replacing both this program and its mountinfo view. Sources/roots
@@ -323,42 +350,64 @@ def _kernel_pseudo_mount(mount):
                 else {mount.filesystem}
             )
         )
-    if path in {
-        "/proc/bus",
-        "/proc/fs",
-        "/proc/irq",
-        "/proc/sys",
-        "/proc/sysrq-trigger",
-    }:
+    return _kernel_mask(mount, path, mounts, is_empty)
+
+
+def _kernel_mask(mount, path, mounts, is_empty):
+    """Admit the container runtime's masks under /proc and /sys by shape.
+
+    Docker hides or freezes kernel paths in every container, and which paths
+    it touches depends on the host: /proc/asound exists only with a sound
+    driver, the thermal_throttle directories only with CPU thermal support,
+    and each Docker release changes the lists (#2503). Listing paths would
+    break installs on hardware nobody predicted, so a mask is recognized by
+    its shape, strictly below /proc or /sys:
+
+    - a masked directory: a tmpfs whose filesystem (not just this mount)
+      is read-only and which is empty when checked, source tmpfs, root
+      ``/``; a filled tmpfs can be switched to read-only afterwards, so the
+      read-only flag alone does not prove it empty, but read-only and empty
+      now means nothing can ever appear in it (``is_empty`` checks the live
+      directory; tests substitute it);
+    - a masked file: the container's own /dev/null bound over the file, on
+      the same device as the inventory's /dev tmpfs, root ``/null``; writes
+      to it are discarded, so its read-write flag does not matter;
+    - a read-only proc path: a read-only bind of the container's own proc
+      (the same device as the inventory's /proc) whose root is the path
+      below /proc.
+
+    Each can only hide or freeze kernel information. A bind of some other
+    tmpfs or proc keeps the same type and source, so the device and the
+    filesystem's own read-only flag are what refuse a read-only bind of a
+    host tmpfs such as /run (whose filesystem is writable and holds the
+    Docker socket), a ``null`` file from another tmpfs, or another proc.
+    Anything else there (writable, a host bind, another filesystem or shape)
+    is refused. Hiding /proc/self/mountinfo itself fails closed: admission
+    then reads no mounts and refuses.
+    """
+    if not any(Path(tree) in mount.target.parents for tree in ("/proc", "/sys")):
+        return False
+    anchors = {other.target: other for other in mounts}
+    dev, proc = anchors.get(Path("/dev")), anchors.get(Path("/proc"))
+    if mount.filesystem == "tmpfs" and mount.source == "tmpfs":
+        if mount.root == "/":
+            return mount.read_only and mount.super_read_only and is_empty(mount.target)
         return (
-            mount.filesystem == "proc"
-            and mount.source == "proc"
+            mount.root == "/null"
+            and dev is not None
+            and dev.filesystem == "tmpfs"
+            and bool(mount.device)
+            and mount.device == dev.device
+        )
+    if mount.filesystem == "proc" and mount.source == "proc":
+        return (
+            path.startswith("/proc/")
             and mount.root == path.removeprefix("/proc")
             and mount.read_only
-        )
-    masked_files = {
-        "/proc/interrupts",
-        "/proc/kcore",
-        "/proc/keys",
-        "/proc/latency_stats",
-        "/proc/timer_list",
-    }
-    masked_dirs = {
-        "/proc/acpi",
-        "/proc/scsi",
-        "/sys/firmware",
-        "/sys/devices/virtual/powercap",
-    }
-    if (
-        path in masked_files
-        or path in masked_dirs
-        or re.fullmatch(r"/sys/devices/system/cpu/cpu[0-9]+/thermal_throttle", path)
-    ):
-        return (
-            mount.filesystem == "tmpfs"
-            and mount.source == "tmpfs"
-            and mount.root == ("/null" if path in masked_files else "/")
-            and (path in masked_files or mount.read_only)
+            and proc is not None
+            and proc.filesystem == "proc"
+            and bool(mount.device)
+            and mount.device == proc.device
         )
     return False
 

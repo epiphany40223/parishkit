@@ -102,7 +102,7 @@ def validate_uploader_mounts(configuration, mounts):
             Path("/etc/resolv.conf"),
         }:
             continue
-        if _kernel_pseudo_mount(mount):
+        if _kernel_pseudo_mount(mount, mounts):
             continue
         if (
             configuration.profile == "development"
