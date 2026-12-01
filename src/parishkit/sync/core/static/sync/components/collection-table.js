@@ -631,11 +631,22 @@
     }
   };
 
-  /** A request of the table ended: its button stops, the bar follows. */
+  /**
+   * A request of the table ended: its button stops, the bar follows, and
+   * a change's button (Turn on, Turn off or Delete, which submit the
+   * table's form themselves, so sync.js has no submitter to give focus
+   * back to) gets focus back if it still has it: through sync.js's
+   * refocus, so after a mouse click it really arrives (WebKit otherwise
+   * leaves Shift+Tab stuck on it; UI-R-010).
+   */
   function ended(request) {
-    working(request.data.button, false);
+    var button = request.data.button;
+    working(button, false);
     if (request.data.section.isConnected) {
       paint(request.data.section);
+    }
+    if (request.write && button && button.isConnected && document.activeElement === button) {
+      sync.refocus(button);
     }
   }
 

@@ -1081,8 +1081,11 @@
     });
   }
 
-  // The control a pointer last clicked, until a key or another click
-  // (refocus).
+  // The control a pointer last clicked (refocus), until a key, another
+  // click, or refocus of that control uses it up. Refocusing another
+  // element (a form a page script submitted for the button) leaves it: the
+  // script gives its button focus back itself afterwards, and the note
+  // is what lets that refocus blur the button first.
   var pointerControl = null;
 
   /**
@@ -1095,13 +1098,18 @@
    * really arrives. Pressed with the keyboard, or clicked by assistive
    * technology, it is not blurred: focus is already where the user left
    * it, and a blur would make a screen reader read the control and its
-   * status line (the outcome) again.
+   * status line (the outcome) again. Only that control's note is used up:
+   * refocusing something else (a form a page script submitted for a
+   * button, which gives the button focus back itself when the request
+   * ends) leaves it for the control.
    */
   function refocus(el) {
     if (document.activeElement === el && pointerControl === el) {
       el.blur();
     }
-    pointerControl = null;
+    if (pointerControl === el) {
+      pointerControl = null;
+    }
     el.focus({ preventScroll: true });
   }
 

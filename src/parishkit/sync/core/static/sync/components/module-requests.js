@@ -37,6 +37,18 @@
  *    one that took its place (its id; UI-R-010); then the reads waiting
  *    go on (``next``).
  *
+ *    Focus, by who gives it back: the control that sent a request gets
+ *    focus back through ParishKitSync.refocus, which first blurs a
+ *    control a pointer clicked and still active, so WebKit's keyboard
+ *    starting point really moves there (never after a key or an
+ *    assistive click): sync.js does it for a submitter (submitInPlace
+ *    and swap), and collection-table.js for a table's Turn on, Turn off
+ *    and Delete, which submit its form themselves. Everything else
+ *    focused after an outcome (``giveFocusBack``, a table's frame after
+ *    Delete or Undo, History's table after a Revert, the switch's
+ *    choice) is another element, or one focus left (the body has it),
+ *    so it is never the active element and a plain focus() is the same.
+ *
  * Rules, and the invariants they keep:
  *
  * - A change goes first and never waits: it is refused (nothing sent or

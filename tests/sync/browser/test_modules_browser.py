@@ -555,6 +555,88 @@ def test_the_switch_and_a_page_of_history(page, app, first):
     assert not page.locator("#cf-form").get_attribute("data-unavailable")
 
 
+# Counts blur events on the control with ``id`` (on the document, so a
+# control an answer drew again counts too), from now.
+BLURS = """(id) => {
+  window.pkBlurs = 0;
+  document.addEventListener("blur", (event) => {
+    if (event.target.id === id) window.pkBlurs += 1;
+  }, true);
+}"""
+
+
+def refuse_posts(page):
+    """Answer every POST to the module's page with a server error."""
+    page.route(
+        f"**{MODULE}",
+        lambda route: (
+            route.fulfill(status=500, body="Server Error")
+            if route.request.method == "POST"
+            else route.continue_()
+        ),
+    )
+
+
+@pytest.mark.parametrize("outcome", ["refused", "saved"])
+def test_after_a_clicked_save_the_keyboard_carries_on_from_it(page, app, outcome):
+    """UI-R-010, as sync.js's refocus gives it: after Save clicked with the
+    mouse, refused or saved (the page region drawn again), focus is on Save
+    and Shift+Tab reaches the field before it. In WebKit focus() on the
+    already-active button did nothing and Shift+Tab stayed on Save."""
+    visit(page, app.url(MODULE))
+    if outcome == "refused":
+        refuse_posts(page)
+    page.locator("#f-retries").fill("4")
+    page.locator("#cf-save").click()
+    words = "couldn't finish" if outcome == "refused" else "Saved as revision"
+    expect(page.locator("#cf-status")).to_contain_text(words)
+    expect(page.locator("#cf-save")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#f-options--tone")).to_be_focused()
+
+
+@pytest.mark.parametrize("how", ["enter", "assistive click"])
+def test_a_save_pressed_without_a_pointer_keeps_its_focus(page, app, how):
+    """Pressed with Enter, or clicked by assistive technology (no pointer
+    press, detail 0), Save is never blurred to put focus back: a blur and
+    focus would make a screen reader read it and its outcome again. The
+    assistive click follows a mouse click on Save, which must not linger.
+    The saves are refused, so Save stays the same element (an answer
+    drawing it again would blur it by removing it)."""
+    visit(page, app.url(MODULE))
+    refuse_posts(page)
+    page.locator("#f-retries").fill("4")
+    if how == "assistive click":
+        page.locator("#cf-save").click()
+        expect(page.locator("#cf-status")).to_contain_text("couldn't finish")
+        expect(page.locator("#cf-save")).to_be_focused()
+    page.locator("#cf-save").focus()
+    # Empty the line, so the outcome below is this save's.
+    page.evaluate("document.getElementById('cf-status').textContent = ''")
+    page.evaluate(BLURS, "cf-save")
+    if how == "enter":
+        page.keyboard.press("Enter")
+    else:
+        page.evaluate("document.getElementById('cf-save').click()")
+    expect(page.locator("#cf-status")).to_contain_text("couldn't finish")
+    expect(page.locator("#cf-save")).to_be_focused()
+    assert page.evaluate("window.pkBlurs") == 0
+
+
+def test_after_a_clicked_revert_the_keyboard_carries_on_from_history(page, app):
+    """A Revert confirmed with the mouse in History: its outcome focuses
+    the revision table (its dialog is gone), and Shift+Tab reaches the
+    control before it."""
+    save(retries=6)
+    visit(page, app.url(f"{MODULE}?tab=history"))
+    page.locator("#revert-1").click()
+    page.locator("#revert-go").click()
+    expect(page.locator("#cf-history-status")).to_contain_text("Reverted to revision 1")
+    expect(page.locator("#history-table")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#tab-history")).to_be_focused()
+
+
 def test_a_page_of_history_read_again_keeps_reverts_outcome(page, app):
     """Compare out when Revert's dialog opens is called off and read again
     once Revert is answered; it lands, but says nothing on History's

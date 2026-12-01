@@ -19,6 +19,7 @@ from parishkit.sync.modules.views import UPGRADED_RELOAD as RELOAD
 from ..test_modules_table import plant_rules
 from .conftest import ENGINES, axe_violations, visit
 from .test_modules_browser import (
+    BLURS,
     HELD,
     SCHEMES,
     WATCH_NEW_LINE,
@@ -459,6 +460,49 @@ def test_turning_on_saves_one_revision_and_undo_puts_it_back(page, app):
     expect(undo).to_have_count(0)
     expect(page.locator("#ct-count-off-rules")).to_have_text("1")
     assert page.evaluate(MARKED) == "kept"
+
+
+def test_after_a_clicked_change_and_undo_the_keyboard_carries_on(page, app):
+    """UI-R-010 with a mouse: after Turn off clicked, focus is on Turn off
+    and Shift+Tab reaches Turn on; after Undo clicked (its button gone),
+    focus is on the table and Shift+Tab reaches the bar's Delete. In WebKit
+    focus() on the already-active button left Shift+Tab stuck."""
+    three()
+    visit(page, app.url(MODULE))
+    tick(page, "lectors@example.org")
+    page.locator("#ct-off-rules").click()
+    expect(page.locator("#ct-status-rules")).to_contain_text("Turned off 1 rule.")
+    expect(page.locator("#ct-off-rules")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#ct-on-rules")).to_be_focused()
+    page.locator("#ct-undo-button-rules").click()
+    expect(page.locator("#ct-undo-button-rules")).to_have_count(0)
+    expect(page.locator("#ct-frame-rules")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#ct-delete-rules")).to_be_focused()
+
+
+@pytest.mark.parametrize("how", ["enter", "assistive click"])
+def test_a_change_pressed_without_a_pointer_keeps_its_focus(page, app, how):
+    """Turn off pressed with Enter, or clicked by assistive technology
+    (detail 0), after a mouse click on it: never blurred to put focus
+    back, so a screen reader doesn't read it and its outcome again."""
+    rules = three()
+    visit(page, app.url(MODULE))
+    tick(page, "lectors@example.org")
+    page.locator("#ct-off-rules").click()
+    expect(page.locator("#ct-status-rules")).to_contain_text("Turned off 1 rule.")
+    tick(page, "ushers@example.org")
+    page.locator("#ct-off-rules").focus()
+    page.evaluate(BLURS, "ct-off-rules")
+    if how == "enter":
+        page.keyboard.press("Enter")
+    else:
+        page.evaluate("document.getElementById('ct-off-rules').click()")
+    expect(page.locator("#ct-status-rules")).to_contain_text("Turned off 1 rule.")
+    expect(page.locator("#ct-off-rules")).to_be_focused()
+    until(page, lambda: stored(rules["ushers"])["enabled"] is False)
+    assert page.evaluate("window.pkBlurs") == 0
 
 
 def test_a_rows_delete_asks_then_deletes_and_focuses_the_table(page, app):
