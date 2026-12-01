@@ -1,0 +1,4 @@
+# Sync image build tools (deploy/sync/Dockerfile builder stage only): the
+# wheel build backend, hash-locked in sync-build.txt. Nothing here reaches
+# the final image.
+hatchling>=1.25
