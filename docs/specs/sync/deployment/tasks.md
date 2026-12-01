@@ -1,15 +1,21 @@
-# ParishKit Sync — Release and image tasks
+# ParishKit Sync — Release, image and installer tasks
 
-Implementation tasks for the [deployment spec](spec.md)'s
-[Release and image](spec.md#release-and-image) and
-[Verification](spec.md#verification), tracked in
-[#2209](https://github.com/epiphany40223/parishkit/issues/2209) (epic
-[#2205](https://github.com/epiphany40223/parishkit/issues/2205)). The work
-lands as three pull requests, one per phase. Every pull request but the last
-says `Refs #2209`; the last says `Closes #2209`. The installer
-([#2225](https://github.com/epiphany40223/parishkit/issues/2225)) and the
-updater ([#2226](https://github.com/epiphany40223/parishkit/issues/2226))
-consume what this publishes.
+Implementation tasks for the [deployment spec](spec.md), in two parts
+under epic [#2205](https://github.com/epiphany40223/parishkit/issues/2205):
+
+- **Release and image** (phases 1–3), for the spec's
+  [Release and image](spec.md#release-and-image) and
+  [Verification](spec.md#verification), tracked in
+  [#2209](https://github.com/epiphany40223/parishkit/issues/2209). It
+  landed as three pull requests, one per phase; the last said
+  `Closes #2209`.
+- **[Installer and host runtime](#installer-and-host-runtime-2225)**
+  (phases 4–7), tracked in
+  [#2225](https://github.com/epiphany40223/parishkit/issues/2225), which
+  consumes what the first part publishes; its own section says how it
+  lands. The updater
+  ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)) comes
+  after it.
 
 Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 `[-]` skipped.
@@ -150,3 +156,98 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   Administrator's risk acceptance; Sync's grype configuration ignores
   nothing), naming every finding in the log; test the refusal. A Sync release then never ships a known fixable
   finding silently: a re-pin clears it, or the Administrator accepts it.
+
+## Installer and host runtime (#2225)
+
+The [Installer](spec.md#installer) and [HTTPS](spec.md#https), tracked in
+[#2225](https://github.com/epiphany40223/parishkit/issues/2225). The work
+lands as four pull requests, one per phase below. Every pull request but
+the last says `Refs #2225`; the last says `Closes #2225`. The updater
+([#2226](https://github.com/epiphany40223/parishkit/issues/2226)) reads
+what these lay down.
+
+### Installer design decisions
+
+- **The host files ship in the signed image.** The quadlets
+  (`deploy/sync/host/`) and the Caddyfile are copied into the image at
+  `/usr/local/share/parishkit-sync/host/`. The installer and updater copy
+  them out only after verifying the image, so the units that run a
+  release are signed with it, and `install.sh` is only a bootstrapper.
+- **The units match the smoke test.** The Sync and Caddy containers run
+  with exactly smoke.sh's `HARDENED` and `CADDY_HARDENED` flags, with the
+  same mounts, and only Caddy publishes ports (TCP 80 and 443; HTTP/3 is
+  off). A test keeps the units and smoke.sh the same.
+- **Health checks that cannot loop or widen what Caddy runs.** Sync's is a
+  liveness check that never imports Django, so a 503 from `/health` (which
+  a restart cannot fix) does not restart it. Caddy's is a plain HTTP
+  request to port 80 with busybox `nc`, which a hung Caddy fails (smoke.sh
+  checks that against a stopped Caddy); the check runs no curl, wget or
+  TLS client (the image has them; nothing Sync configures runs them),
+  which the Administrator's acceptance of Caddy findings may rely on.
+  Failures
+  restart the container with a delay that grows from 10 seconds to 2
+  minutes with each automatic restart since the unit was last started by
+  hand.
+- **`release.json` is untrusted input.** The Sync digest is used only
+  after `cosign` verifies it against the exact tag's identity, and the
+  Caddy digest comes only from the verified image's label, which must
+  equal `release.json`'s.
+- **State for the updater** is `/var/lib/parishkit-sync/state.json`: the
+  release, both digests, the DNS name and an install ID for the update
+  jitter. The configuration and the keyring live in `/etc/parishkit-sync/`.
+- **Proved without a release:** unit tests drive `install.sh` with
+  stubbed host commands. An end-to-end run in CI's `sync-image` job (and
+  locally in an Ubuntu 24.04 VM) installs a locally built image from a
+  local registry, signed with a key generated for the run. That test mode
+  needs both an environment variable and a flag, prints a banner, and
+  refuses the real registry. A `--rehearsal` mode verifies the rehearsal
+  package against `main`'s identity, for a human run before the first
+  release.
+
+### Phase 4: host files in the image (PR 1, `Refs #2225`)
+
+- [x] 4.1 Add the quadlets in `deploy/sync/host/` (the network, the data,
+  static and two Caddy volumes, and the Sync and Caddy containers), and
+  ship them with the Caddyfile in the image.
+- [x] 4.2 Turn HTTP/3 off in the Caddyfile, harden Caddy in smoke.sh as
+  its quadlet does, and check in the smoke test that no `Alt-Svc` is
+  sent.
+- [x] 4.3 Add `parishkit.sync.healthcheck`, the container's liveness
+  check.
+- [x] 4.4 Tests: the units against smoke.sh (hardening, mounts, ports),
+  the placeholders, the health checks and restart limits, and the built
+  image's copies of the host files.
+
+### Phase 5: the installer (PR 2, `Refs #2225`)
+
+- [ ] 5.1 `deploy/sync/install.sh`: preflight, Podman and the pinned
+  `cosign`, verification, the swapfile and `multipathd`, the host files,
+  the keyring and `create-key`, `migrate` and `collectstatic`, the units,
+  the HTTPS check and the setup code. Every step is safe to run again;
+  every run re-reads the network's subnet into `trusted_proxies`.
+- [ ] 5.2 The host command `parishkit-sync` (one-off containers for the
+  key, recovery and backup commands), shipped as a host file.
+- [ ] 5.3 Unit tests with stubbed host commands, including a tampered
+  `release.json`, a different tag's identity, the test mode's refusals
+  and the setup code never reaching the log.
+- [ ] 5.4 `deploy/sync/install-e2e.sh`: a local registry, a run-time key,
+  the real installer under systemd, a second run and a refused wrong key.
+  It first runs Podman's quadlet generator (`--dryrun`) over the filled-in
+  units and fails on any warning, so a key or value Podman 4.9.3 rejects
+  fails CI rather than a VM, and runs `podman healthcheck run` on both
+  units, so the health checks pass through quadlet, systemd and Podman as
+  on a VM.
+
+### Phase 6: CI and the release asset (PR 3, `Refs #2225`)
+
+- [ ] 6.1 Run `install-e2e.sh` in the `sync-image` job (its own time
+  limit; the job's goes to 30 minutes).
+- [ ] 6.2 Publish `install.sh`, stamped with the release's version, and
+  `SHA256SUMS` with each Sync release; the dry run builds and checks
+  them.
+
+### Phase 7: documentation (PR 4, `Closes #2225`)
+
+- [ ] 7.1 The Sync install guide: prerequisites, the download and its
+  checksum, what the installer changes, running it again, backup (the
+  data volume and every key in escrow), recovery and the key commands.

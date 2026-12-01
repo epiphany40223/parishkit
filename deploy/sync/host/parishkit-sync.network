@@ -1,0 +1,15 @@
+# ParishKit Sync's private network (#2225; deployment spec, HTTPS): Caddy
+# reaches Sync's gunicorn here by container name, and nothing else can.
+# Podman picks the subnet, so it never collides with the host's networks;
+# the installer reads it into sync.yaml's trusted_proxies on every run. A
+# re-created network can get another subnet, so the updater (#2226)
+# re-reads it too: a stale one would make Sync ignore Caddy's forwarded
+# headers. Not internal: Sync calls Google and ParishSoft, and Caddy calls
+# Let's Encrypt.
+#
+# One of the host files every Sync image ships in
+# /usr/local/share/parishkit-sync/host/. The installer and the updater
+# (#2226) copy them out of the verified image: the quadlets into
+# /etc/containers/systemd/, the Caddyfile into /etc/parishkit-sync/.
+[Network]
+NetworkName=parishkit-sync

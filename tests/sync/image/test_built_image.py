@@ -181,3 +181,49 @@ def test_built_image_names_its_caddy_pair_and_version(image):
         labels["org.opencontainers.image.source"]
         == "https://github.com/epiphany40223/parishkit"
     )
+
+
+HOST_FILES = "/usr/local/share/parishkit-sync/host"
+# Lists each host file in the image: name, owner uid, mode and content.
+HOST_PROBE = f"""
+import json, os
+top = os.stat({HOST_FILES!r})
+out = {{".": [top.st_uid, top.st_mode & 0o777, ""]}}
+for name in sorted(os.listdir({HOST_FILES!r})):
+    path = os.path.join({HOST_FILES!r}, name)
+    info = os.stat(path)
+    out[name] = [info.st_uid, info.st_mode & 0o777, open(path).read()]
+print(json.dumps(out))
+"""
+
+
+def test_built_image_ships_the_host_files_as_roots(image):
+    """The quadlets and the Caddyfile the installer and updater copy out of
+    the verified image (#2225) are exactly the checkout's tracked ones (a
+    stray local file in host/ fails here), owned by root, mode 0644."""
+    shipped = json.loads(
+        run(
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--entrypoint",
+            "python",
+            image,
+            "-c",
+            HOST_PROBE,
+        )  # fmt: skip
+    )
+    tracked = subprocess.run(
+        ["git", "ls-files", "deploy/sync/host"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    expected = {Path(path).name: (ROOT / path).read_text() for path in tracked}
+    expected["Caddyfile"] = (ROOT / "deploy" / "sync" / "Caddyfile").read_text()
+    assert shipped.pop(".")[:2] == [0, 0o755]
+    assert {name: content for name, (_, _, content) in shipped.items()} == expected
+    for uid, mode, _ in shipped.values():
+        assert uid == 0 and mode == 0o644

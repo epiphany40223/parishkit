@@ -112,7 +112,13 @@ documentation gives a version-pinned URL, never `main`. It:
 4. Adds a 1 GB swapfile and disables `multipathd`.
 5. Verifies the image (see [Verification](#verification)), installs the
    systemd units (Podman quadlets for Sync and for Caddy, see
-   [HTTPS](#https)) and starts them by digest.
+   [HTTPS](#https)) and starts them by digest. The units and the
+   Caddyfile are **host files the Sync image ships** in
+   `/usr/local/share/parishkit-sync/host/` (from `deploy/sync/host/` and
+   `deploy/sync/Caddyfile`). They are copied out only after verification,
+   so they are signed with the release, and the updater installs each
+   release's own the same way. The installer fills in the verified Sync
+   digest, the Caddy digest from its label and the DNS name.
 6. Runs a health check through HTTPS, then prints the one-time setup URL and
    token (see [core](../core/spec.md#first-run-setup)).
 
@@ -121,9 +127,30 @@ documentation gives a version-pinned URL, never `main`. It:
 - A **Caddy** container in front of Sync terminates TLS. It obtains and
   renews Let's Encrypt certificates automatically for the parish's DNS name,
   redirects HTTP to HTTPS, and adds security headers (HSTS among them).
-- Only Caddy publishes ports (80 and 443). Sync's gunicorn listens on a
-  private Podman network that only Caddy can reach.
-- Certificates and Caddy's state live on their own small volume.
+- Only Caddy publishes ports: 80 and 443, over TCP. HTTP/3 is off in the
+  Caddyfile, so Caddy advertises no `Alt-Svc` and nothing listens on UDP.
+  Sync's gunicorn listens on a private Podman network that only Caddy can
+  reach.
+- Both containers run hardened exactly as the smoke test runs them: no
+  capabilities (Caddy keeps only binding ports 80 and 443), no privilege
+  gain, a read-only root filesystem and a private `/tmp`.
+- **Health checks and restarts:** Sync's container checks that gunicorn
+  answers HTTP inside the container (`parishkit.sync.healthcheck`, a
+  liveness check: a restart cannot fix what `/health` reports). Caddy's
+  sends a plain HTTP request to its port 80 with busybox `nc` and needs
+  an HTTP answer, so a hung Caddy fails it. The check runs no curl, no
+  wget and no TLS client; the Caddy image contains curl, busybox `wget`
+  and `ssl_client`, but nothing Sync configures runs them. After a start
+  period and three
+  failed checks a minute apart, Podman kills the container. systemd
+  restarts it after 10 seconds, waiting longer after each automatic
+  restart, up to 2 minutes. systemd counts those restarts until the unit
+  is next started by hand, which the installer and the updater do, so the
+  ceiling is kept short.
+- Certificates and Caddy's state (its ACME account and locks) live on
+  their own small volume, `parishkit-sync-caddy-data`. Caddy's autosaved
+  configuration is on `parishkit-sync-caddy-config`, which needs no
+  backup.
 - Each Sync release names the Caddy image **digest** it was tested with; the
   installer and updater run exactly that digest and update it together with
   Sync, so there is one version to track.

@@ -1,0 +1,4 @@
+# Caddy's autosaved configuration (/config); nothing in it needs a backup.
+# A host file of the Sync image (see parishkit-sync.network).
+[Volume]
+VolumeName=parishkit-sync-caddy-config

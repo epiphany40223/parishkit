@@ -15,6 +15,10 @@
 # process and removed on exit, pass or fail. Every wait is bounded, and a
 # wait that runs out says what it waited for, its limit and the time spent.
 set -euo pipefail
+# The script's own stderr, kept as fd 3, so a failure or timeout is always
+# reported there, even from a call whose stderr is redirected into a file
+# (the log read below), which cleanup then deletes.
+exec 3>&2
 
 usage() {
     echo "usage: $0 IMAGE EXPECTED_VERSION" >&2
@@ -55,10 +59,12 @@ WORK=$(mktemp -d)
 # one-off left running by an interrupted client.
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
     "$TAG-sync" "$TAG-caddy")
+# Every volume it creates (named $TAG-<name>).
+VOLUMES=(data static keys caddy-data caddy-config)
 
 log() { echo "smoke: $*"; }
 fail() {
-    echo "smoke: FAIL: $*" >&2
+    echo "smoke: FAIL: $*" >&3
     exit 1
 }
 
@@ -86,6 +92,42 @@ limited() {
     fail "$what exited with status $status"
 }
 
+# A unit's own value for KEY (HealthCmd, HealthTimeout, ...), read from its
+# quadlet in host/; fails the run if the unit has none.
+unit_value() {
+    local value
+    value=$(sed -n "s/^$2=//p" "$HERE/host/$1")
+    [ -n "$value" ] || fail "$1 has no $2"
+    echo "$value"
+}
+
+# Caddy's health check must see a hung Caddy, not only a listening socket:
+# the kernel still accepts connections for a stopped process. Stop Caddy
+# from outside (its PID 1 ignores a SIGSTOP from inside), run the check,
+# resume Caddy, and require the check's own failure (status 1, grep
+# finding no HTTP answer, with nothing on stderr): any other status means
+# the runtime could not run it (Podman's own errors are 125-127), or it
+# timed out, and proves nothing. Docker reports its own errors with status
+# 1, but on stderr, where the check itself (grep -q, nc) prints nothing.
+# Podman's non-fatal warnings there are ignored, in both its forms: WARN[...]
+# on a terminal, time="..." level=warning msg="..." otherwise.
+caddy_check_fails_when_stopped() {
+    local check limit status=0
+    check=$(unit_value parishkit-sync-caddy.container HealthCmd)
+    limit=$(unit_value parishkit-sync-caddy.container HealthTimeout)
+    limit=${limit%s}
+    limited "stopping Caddy" "$CALL_LIMIT" "$RT" kill --signal STOP "$TAG-caddy" >/dev/null
+    quietly "Caddy's health check against a stopped Caddy" "$limit" \
+        sh -c '"$@" 2>"$0"' "$WORK/stopped-caddy.err" \
+        "$RT" exec "$TAG-caddy" sh -c "$check" || status=$?
+    limited "resuming Caddy" "$CALL_LIMIT" "$RT" kill --signal CONT "$TAG-caddy" >/dev/null
+    [ $status -ne 0 ] || fail "Caddy's health check passed with Caddy stopped"
+    [ $status -eq 1 ] ||
+        fail "Caddy's health check against a stopped Caddy exited with status $status, not the check's own failure (1)"
+    ! grep -qv -e '^WARN\[' -e '^time="[^"]*" level=warning ' "$WORK/stopped-caddy.err" ||
+        fail "Caddy's health check against a stopped Caddy did not run: $(cat "$WORK/stopped-caddy.err")"
+}
+
 # A best-effort call: quietly [--show] WHAT LIMIT COMMAND... runs it
 # bounded, never fails the run and returns the command's status; a timeout
 # is still reported on stderr with what, the limit and the time spent. The
@@ -100,7 +142,7 @@ quietly() {
     shift 2
     timeout --kill-after="$KILL_GRACE" "$limit" "$@" >"$out" 2>&1 || status=$?
     if [ $status -ne 0 ] && timed_out $status "$limit" $start; then
-        echo "smoke: $what timed out (limit ${limit}s, elapsed $((SECONDS - start))s)" >&2
+        echo "smoke: $what timed out (limit ${limit}s, elapsed $((SECONDS - start))s)" >&3
     fi
     return $status
 }
@@ -119,10 +161,18 @@ cleanup() {
                 "$RT" logs --tail 40 "$name" || true
         done
     fi
-    quietly "removing the containers" "$CALL_LIMIT" "$RT" rm -f "${CONTAINERS[@]}" || true
+    # One call per object: Podman 4.9 refuses a whole rm when any name in
+    # it is missing (the one-off containers are gone already, --rm) and
+    # then removes none of them, which left the servers, and the network
+    # and volumes they hold, running.
+    local name
+    for name in "${CONTAINERS[@]}"; do
+        quietly "removing container $name" "$CALL_LIMIT" "$RT" rm -fv "$name" || true
+    done
     quietly "removing the network" "$CALL_LIMIT" "$RT" network rm "$NET" || true
-    quietly "removing the volumes" "$CALL_LIMIT" "$RT" volume rm "$TAG-data" \
-        "$TAG-static" "$TAG-keys" "$TAG-caddy" || true
+    for name in "${VOLUMES[@]}"; do
+        quietly "removing volume $TAG-$name" "$CALL_LIMIT" "$RT" volume rm "$TAG-$name" || true
+    done
     rm -rf "$WORK"
     exit $status
 }
@@ -133,6 +183,10 @@ trap cleanup EXIT
 # filesystem. SQLite and gunicorn need a writable /tmp (SQLite's temporary
 # files, gunicorn's worker heartbeat), so it is a private tmpfs.
 HARDENED=(--cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp)
+# Caddy's, which its quadlet matches too: the same, but it may bind ports
+# 80 and 443. It writes only its /data and /config volumes.
+CADDY_HARDENED=(--cap-drop ALL --cap-add NET_BIND_SERVICE
+    --security-opt no-new-privileges --read-only --tmpfs /tmp)
 
 # 1. Alone: no network, nothing writable. The image must start and report
 # exactly the version being released.
@@ -173,7 +227,7 @@ allowed_hosts: [$HOST]
 trusted_proxies: [$SUBNET]
 EOF
 chmod 0644 "$WORK/sync.yaml"
-for volume in data static keys caddy; do
+for volume in "${VOLUMES[@]}"; do
     limited "creating volume $volume" "$CALL_LIMIT" \
         "$RT" volume create "$TAG-$volume" >/dev/null
 done
@@ -195,7 +249,7 @@ one_off collectstatic >/dev/null
 log "ok: create-key, migrate and collectstatic"
 
 limited "starting Sync" "$STEP_LIMIT" "$RT" run -d --name "$TAG-sync" \
-    --network "$NET" --network-alias sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
+    --network "$NET" --network-alias parishkit-sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
     -v "$TAG-keys:/parishkit/credentials/sync-keys:ro" "$IMAGE" >/dev/null
 # The production Caddyfile with one line added to its global block,
 # local_certs, so Caddy's own CA issues the test host's certificate. Nothing
@@ -205,11 +259,11 @@ awk "$SMOKE_CADDYFILE_AWK" "$HERE/Caddyfile" >"$WORK/Caddyfile" ||
     fail "the Caddyfile has no admin off line to add local_certs after"
 chmod 0644 "$WORK/Caddyfile"
 limited "starting Caddy" "$STEP_LIMIT" "$RT" run -d --name "$TAG-caddy" \
-    --network "$NET" -p 127.0.0.1::80 -p 127.0.0.1::443 \
-    -e SYNC_HOST="$HOST" -e SYNC_UPSTREAM=sync:8000 \
+    --network "$NET" -p 127.0.0.1::80 -p 127.0.0.1::443 "${CADDY_HARDENED[@]}" \
+    -e SYNC_HOST="$HOST" -e SYNC_UPSTREAM=parishkit-sync:8000 \
     -v "$WORK/Caddyfile:/etc/caddy/Caddyfile:ro" \
     -v "$TAG-static:/srv/static:ro" \
-    -v "$TAG-caddy:/data" "$CADDY" >/dev/null
+    -v "$TAG-caddy-data:/data" -v "$TAG-caddy-config:/config" "$CADDY" >/dev/null
 
 # Only Caddy publishes ports; Sync's gunicorn is reachable only on the
 # private network.
@@ -254,11 +308,36 @@ log "ok: /health answered through HTTPS after $((SECONDS - start))s"
 grep -q '"status": *"ok"' "$WORK/health.json" ||
     fail "/health did not report ok: $(cat "$WORK/health.json")"
 
+# The installer's units' own health checks (#2225), read from the quadlets
+# and run as Podman runs them (a shell command) in the running containers,
+# each within its unit's HealthTimeout, as Podman enforces: each must
+# pass, and Sync's must not make Django log a refused host.
+for pair in "parishkit-sync.container:$TAG-sync" "parishkit-sync-caddy.container:$TAG-caddy"; do
+    unit=${pair%%:*}
+    check=$(unit_value "$unit" HealthCmd)
+    limit=$(unit_value "$unit" HealthTimeout)
+    limited "$unit's health check ($check)" "${limit%s}" \
+        "$RT" exec "${pair#*:}" sh -c "$check"
+done
+caddy_check_fails_when_stopped
+# Read the log on its own first: a read that fails must fail the run, not
+# leave nothing for the check below to find (fail reports on fd 3).
+limited "reading Sync's log" "$CALL_LIMIT" "$RT" logs "$TAG-sync" >"$WORK/sync.log" 2>&1
+if grep -i 'DisallowedHost\|Invalid HTTP_HOST' "$WORK/sync.log"; then
+    fail "Sync logged a refused host during the health checks"
+fi
+log "ok: the units' health checks pass, Caddy's fails for a stopped Caddy, and Sync logged no refused host"
+
 # HSTS on HTTPS responses, and HTTP redirected to HTTPS.
 https -o /dev/null -D "$WORK/headers" "https://$HOST:$HTTPS_PORT/health"
 grep -qi '^strict-transport-security: *max-age=' "$WORK/headers" ||
     fail "no Strict-Transport-Security header through HTTPS"
 log "ok: HSTS"
+# HTTP/3 is off: no Alt-Svc offers a UDP endpoint nothing publishes.
+if grep -qi '^alt-svc:' "$WORK/headers"; then
+    fail "Caddy advertises Alt-Svc (HTTP/3 should be off): $(grep -i '^alt-svc:' "$WORK/headers")"
+fi
+log "ok: no Alt-Svc (HTTP/3 off)"
 redirect=$(curl --silent --show-error --max-time "$CURL_LIMIT" -o /dev/null \
     -w '%{http_code} %{redirect_url}' \
     --resolve "$HOST:$HTTP_PORT:127.0.0.1" "http://$HOST:$HTTP_PORT/health") ||

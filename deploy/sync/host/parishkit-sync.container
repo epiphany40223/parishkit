@@ -1,0 +1,52 @@
+# ParishKit Sync (#2225; deployment spec, Installer and HTTPS): gunicorn on
+# the private network only, behind parishkit-sync-caddy. A host file of the
+# Sync image (see parishkit-sync.network); the installer and the updater
+# (#2226) fill in @SYNC_IMAGE@, the verified Sync image by digest.
+#
+# The hardening is exactly smoke.sh's HARDENED, which the release and CI
+# test (tests/sync/test_host_files.py keeps the two the same): no
+# capabilities, no privilege gain, a read-only root filesystem and a
+# private /tmp (SQLite's temporary files, gunicorn's heartbeat).
+#
+# The health check is a liveness check (parishkit.sync.healthcheck): after
+# three failures a minute apart, once the start period is over, Podman
+# kills the container. systemd then restarts it, waiting 10 seconds at
+# first and longer after each automatic restart, up to 2 minutes, so a
+# permanent failure can never restart in a tight loop. systemd counts
+# those restarts until the unit is next started by hand (the installer
+# and the updater do), not per incident, so after six every automatic
+# restart waits the 2 minutes; the ceiling is short for that reason.
+[Unit]
+Description=ParishKit Sync
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=parishkit-sync
+Image=@SYNC_IMAGE@
+Pull=never
+Network=parishkit-sync.network
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+Tmpfs=/tmp
+Volume=parishkit-sync-data.volume:/parishkit/sync
+Volume=parishkit-sync-static.volume:/parishkit/sync/static
+Volume=/etc/parishkit-sync/sync.yaml:/parishkit/config/sync.yaml:ro
+Volume=/etc/parishkit-sync/keys:/parishkit/credentials/sync-keys:ro
+HealthCmd=python3 -m parishkit.sync.healthcheck
+HealthInterval=60s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=120s
+HealthOnFailure=kill
+
+[Service]
+Restart=always
+RestartSec=10s
+RestartSteps=6
+RestartMaxDelaySec=2min
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

@@ -205,6 +205,11 @@ SYNC_IMAGE_RULES = """\
 !src/**/*.css
 !src/**/*.js
 !src/**/*.svg
+!deploy/sync/Caddyfile
+!deploy/sync/host/*.container
+!deploy/sync/host/*.volume
+!deploy/sync/host/*.network
+deploy/sync/host/*/**
 src/parishkit/stewardship/**
 """
 

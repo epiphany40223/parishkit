@@ -1,0 +1,59 @@
+# Caddy in front of ParishKit Sync (#2225; deployment spec, HTTPS): TLS for
+# @SYNC_HOST@ with Let's Encrypt, HTTP to HTTPS, and the only published
+# ports, 80 and 443 over TCP (HTTP/3 is off in the Caddyfile, so nothing
+# listens on UDP). A host file of the Sync image (see
+# parishkit-sync.network); the installer and the updater (#2226) fill in
+# @CADDY_IMAGE@, the digest the verified Sync image's
+# io.parishkit.sync.caddy-image label names, and @SYNC_HOST@.
+#
+# The hardening is smoke.sh's CADDY_HARDENED (tests/sync/test_host_files.py
+# keeps the two the same): no capabilities but binding ports 80 and 443,
+# no privilege gain, a read-only root filesystem and a private /tmp.
+#
+# The health check sends a plain HTTP request to port 80 with busybox nc
+# and needs an HTTP answer (Caddy's redirect to HTTPS), so a hung Caddy
+# fails it; a bare TCP connect would not, since the kernel accepts it for
+# a process that never reads. The check itself runs no curl, no wget and
+# no TLS client (the Caddy image does contain curl, busybox wget and
+# ssl_client; nothing Sync configures runs them), which the
+# Administrator's acceptance of Caddy findings may rely on. Restarts back
+# off as Sync's do (see parishkit-sync.container).
+[Unit]
+Description=Caddy in front of ParishKit Sync
+Wants=network-online.target parishkit-sync.service
+After=network-online.target parishkit-sync.service
+
+[Container]
+ContainerName=parishkit-sync-caddy
+Image=@CADDY_IMAGE@
+Pull=never
+Network=parishkit-sync.network
+PublishPort=80:80
+PublishPort=443:443
+DropCapability=all
+AddCapability=NET_BIND_SERVICE
+NoNewPrivileges=true
+ReadOnly=true
+Tmpfs=/tmp
+Environment=SYNC_HOST=@SYNC_HOST@
+Environment=SYNC_UPSTREAM=parishkit-sync:8000
+Volume=/etc/parishkit-sync/Caddyfile:/etc/caddy/Caddyfile:ro
+Volume=parishkit-sync-static.volume:/srv/static:ro
+Volume=parishkit-sync-caddy-data.volume:/data
+Volume=parishkit-sync-caddy-config.volume:/config
+HealthCmd=(echo GET / HTTP/1.0; echo) | nc -w 3 127.0.0.1 80 | grep -q ^HTTP/
+HealthInterval=60s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=60s
+HealthOnFailure=kill
+
+[Service]
+Restart=always
+RestartSec=10s
+RestartSteps=6
+RestartMaxDelaySec=2min
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

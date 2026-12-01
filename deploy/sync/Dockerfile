@@ -71,6 +71,13 @@ RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/sync.txt \
     && install -d -m 0755 /parishkit /parishkit/config /parishkit/credentials \
     && install -d -o 10001 -g 10001 -m 0755 /parishkit/sync /parishkit/sync/static \
     && install -d -o 10001 -g 10001 -m 0700 /parishkit/credentials/sync-keys
+# The host files (#2225): the Podman quadlets and the Caddyfile that the
+# installer and the updater copy out of this image once they have verified
+# it, so the units that run a release are signed with it. Root's, and
+# files 0644 and directories 0755 whatever the checkout's umask (COPY
+# --chmod would give the directory the files' mode too).
+COPY deploy/sync/Caddyfile deploy/sync/host/ /usr/local/share/parishkit-sync/host/
+RUN chmod -R u=rwX,go=rX /usr/local/share/parishkit-sync
 USER 10001:10001
 EXPOSE 8000
 ENTRYPOINT ["parishkit-sync"]
