@@ -280,7 +280,13 @@ no dependencies and no build step
     (found by its id, by the helper's line lookups, or held in a variable
     named like a line or set from one), set or remove `aria-disabled`, or
     touch `data-shown-reason`, which the helper derives. No script is
-    excepted.
+    excepted. The browser tests also watch what pages do: every page they
+    open runs a trip-wire first that wraps the DOM's writers, so a write a
+    script other than the helper makes to a line, or to `aria-disabled`,
+    fails the test however the script reached the element. Another test
+    reads every template so that no control's reasons can be drawn in a
+    live region, and the helper says on the console, failing the browser
+    tests, if it would draw them there.
 - **Self-updating regions.** A region marked `data-poll` re-reads itself:
   about every 2 s while work runs, backing off to 10 s, and slower when
   idle. Each read is a GET with `X-ParishKit-Read: passive`. Polling

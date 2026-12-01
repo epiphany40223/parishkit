@@ -98,9 +98,45 @@ LAUNCH_OPTIONS = {
 }
 
 
+# The runtime trip-wire (tripwire.js): every context runs it before any
+# page script, and it says on the console when a script other than
+# sync.js writes a status line or makes a control unavailable.
+TRIPWIRE = (HERE / "tripwire.js").read_text()
+
+
+def watch(context, problems):
+    """Watches every page ``context`` opens: the trip-wire runs first in
+    each, and each "ParishKitSync: …" console message (sync.js's word that
+    a page's markup breaks its rules, or the trip-wire's) is a problem,
+    unless the test said it expects it (``expect_console``). Watching the
+    context, not one page, covers pages a test opens itself."""
+    context.add_init_script(TRIPWIRE)
+    context.pk_expected = []
+
+    def on_console(message):
+        """Records a rule broken, unless expected."""
+        text = message.text
+        if text.startswith("ParishKitSync:") and not any(
+            text.startswith(expected) for expected in context.pk_expected
+        ):
+            problems.append(text)
+
+    context.on("console", on_console)
+
+
+def expect_console(context, prefix):
+    """Lets a test that breaks a rule on purpose see its message: one that
+    starts with ``prefix`` is not a problem in ``context``."""
+    context.pk_expected.append(prefix)
+
+
 @pytest.fixture
 def browser_engine(request, browser_processes):
-    """The engine a test is parametrized with (indirect), launched once."""
+    """The engine a test is parametrized with (indirect), launched once.
+
+    Every context made from it during the test, by a fixture or the test
+    itself (``context.browser`` is the same object), is watched
+    (``watch``); the test fails on any problem seen."""
     runner, browsers = browser_processes
     if request.param not in KNOWN_ENGINES:
         pytest.fail(f"Unsupported test browser: {request.param}")
@@ -115,11 +151,25 @@ def browser_engine(request, browser_processes):
                 f"python -m playwright install {request.param}: {error}"
             )
     browser = browsers[request.param]
-    yield browser
+    problems = []
+    new_context = browser.new_context
+
+    def watched_context(*args, **kwargs):
+        """A new context, watched."""
+        context = new_context(*args, **kwargs)
+        watch(context, problems)
+        return context
+
+    browser.new_context = watched_context
+    try:
+        yield browser
+    finally:
+        del browser.new_context
     leaked = list(browser.contexts)
     for context in leaked:
         context.close()
     assert not leaked, "a test left a browser context open"
+    assert not problems, problems
 
 
 @pytest.fixture(scope="session")
@@ -309,21 +359,10 @@ def context(browser_engine):
 
 @pytest.fixture
 def page(context, app):
-    """A page in a signed-in context. sync.js says on the console when a
-    page's markup breaks one of its rules (a control with no status line
-    to say why it is unavailable, "ParishKitSync: …"); every test fails
-    on such a message."""
+    """A page in a signed-in context (watched as every context is, see
+    ``watch``)."""
     app.sign_in(context)
-    page = context.new_page()
-    broken = []
-    page.on(
-        "console",
-        lambda message: (
-            message.text.startswith("ParishKitSync:") and broken.append(message.text)
-        ),
-    )
-    yield page
-    assert not broken, broken
+    return context.new_page()
 
 
 # What the browser fires when a page comes back from the back/forward

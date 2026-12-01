@@ -10,7 +10,7 @@ module pages' and the other pages' own tests check them in use.
 import pytest
 from playwright.sync_api import expect
 
-from .conftest import ENGINES, description, line_html, visit, where
+from .conftest import ENGINES, description, expect_console, line_html, visit, where
 from .test_axe import WIDTHS
 from .test_modules_table_browser import three
 
@@ -202,10 +202,11 @@ def test_a_declared_page_never_invents_a_line(context, app):
     pages), a control with no line to say why it is unavailable gets no
     invented one: it is unavailable, and the page says on the console
     that its markup is wrong (which every other test fails on, see
-    conftest's ``page``). Elsewhere, the line is made after the control,
+    conftest's ``watch``). Elsewhere, the line is made after the control,
     as before."""
+    expect_console(context, "ParishKitSync: no status line for lost")
     app.sign_in(context)
-    page = context.new_page()  # not the fixture's: this one breaks the rule
+    page = context.new_page()
     errors = []
     page.on("console", lambda message: errors.append(message.text))
     visit(page, app.url(MODULE))
@@ -460,6 +461,7 @@ def test_reason_words_in_a_live_region_are_said_on_the_console(context, app):
     made live) gets a control's reason: sync.js still draws it, and says
     on the console that the page's markup is wrong (which every other
     browser test fails on)."""
+    expect_console(context, "ParishKitSync: reason words in a live region on plive")
     app.sign_in(context)
     page = context.new_page()
     errors = []
@@ -482,8 +484,9 @@ def test_a_line_without_its_parts_is_never_drawn(context, app):
     never drawn: its words are nowhere, rather than in a live region or
     over what the page drew, and sync.js says on the console that the
     page's markup is wrong (which every other browser test fails on)."""
+    expect_console(context, "ParishKitSync: a status line without its two parts: plone")
     app.sign_in(context)
-    page = context.new_page()  # not the fixture's: this one breaks the rule
+    page = context.new_page()
     errors = []
     page.on("console", lambda message: errors.append(message.text))
     visit(page, app.url(MODULE))

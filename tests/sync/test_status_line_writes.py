@@ -40,6 +40,10 @@ any text. The check reads every Sync script but sync.js, and fails on:
   variable set from one of those, whatever it is called (``var el =
   document.getElementById("cf-status")``).
 
+Being read, the check can be got round (a line reached some way it
+doesn't follow); the browser tests' runtime trip-wire
+(``tests/sync/browser/conftest.py``) catches what a page actually does.
+
 So a variable for something else (a field's error message) is named for
 what it is (``error``), and a line is only ever reached through sync.js.
 """
