@@ -110,6 +110,10 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   `REQUIRED_JOBS["sync"]`, and pin it in the CI tests (Stewardship's
   conditions: sync-tests' `if`, a time limit, `contents: read`, nothing
   needs it, a full run under 100 jobs).
+- [x] 2.2 Add `release_evidence.py wait`, release.yml's evidence polling
+  loop as a subcommand for Sync's release workflow, purely additive: each
+  poll is one `select`, the total wait is bounded, and a timeout logs what,
+  the limit and the time spent (tested with the existing fake `gh`).
 
 ## Phase 3: the release workflow (PR 3, `Closes #2209`)
 

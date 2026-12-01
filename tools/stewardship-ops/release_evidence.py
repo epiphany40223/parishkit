@@ -64,6 +64,10 @@ Usage:
         [--product stewardship|sync|all]
         [--checkout DIR] [--remote NAME] [--limit N]
         [--run ID [--retry-seconds N]]
+    release_evidence.py wait --repo OWNER/NAME --commit SHA
+        [--product stewardship|sync|all] [--checkout DIR] [--remote NAME]
+        [--limit N] [--interval SECONDS] [--total-seconds SECONDS]
+        [--appear-polls N]
     release_evidence.py docs-tests
     release_evidence.py foreign-jobs [--product stewardship|sync]
     release_evidence.py release-order --commit SHA [--checkout DIR]
@@ -80,6 +84,13 @@ latest attempt, more than 1 when failed jobs were re-run, #158)
 for the deciding run, or nothing when no full run qualifies. Progress and
 failures go to stderr. Exit status 3 means a git or gh call passed its time
 limit; 1 means gh failed every attempt.
+
+wait (#2209) polls select until its deciding run completes, as release.yml's
+evidence step does in shell: it prints select's line and exits 0 when that
+run passed; exits 1, saying why, when it failed, is unreadable, or no
+qualifying run appeared within --appear-polls polls; and exits 3 when a git
+or gh call or --total-seconds runs out, logging what, the limit and the
+time spent.
 
 foreign-jobs prints the job ids of every other product's own jobs, one per
 line, so release.sh's ci-watch.sh can ignore them (#2208).
@@ -99,6 +110,7 @@ import argparse
 import contextlib
 import importlib.util
 import json
+import math
 import os
 import re
 import signal
@@ -223,9 +235,10 @@ PRODUCT_SETTINGS = {
 # before --ds, of the CI job that runs them (test_release_evidence.py pins
 # Sync's to ci.yml's sync-tests). recheck runs them on a tagged tree whose
 # reused evidence never saw that product's changed paths. A product missing
-# here makes recheck refuse: Stewardship's own suite has no fast equivalent
-# yet, so a Sync release reusing evidence across Stewardship paths is
-# refused until #2209 defines one.
+# here makes recheck refuse: Stewardship's own suite has no fast equivalent,
+# so a Sync release reusing evidence across Stewardship paths is refused, and
+# the releaser dispatches a Sync full run on the commit to tag instead (#2209
+# kept that rather than defining one).
 FAST_TESTS = {
     "sync": ("tests", "-p", "no:cacheprovider", "--require-no-skips", "-q"),
 }
@@ -246,6 +259,10 @@ RECHECK = (
 RUNNING = None
 STARTING = False
 PENDING = None
+# wait's overall deadline (time.monotonic()), None otherwise: while it is
+# set, limited() and nap() cap each call and retry pause by the time left,
+# so a wait ends at its limit however its polls spend the time (#2209).
+DEADLINE = None
 # The limit of each recheck command; each finishes in well under a minute.
 # release.sh and release.yml's step bound the whole recheck at more than
 # all of these plus its git calls (test_release_evidence.py computes that
@@ -341,6 +358,15 @@ def limited(what, limit, command, cwd=None, stream=False):
     """
     global RUNNING, STARTING
     start = time.monotonic()
+    if DEADLINE is not None:
+        # Whole seconds, rounded up: the message stays readable. Past the
+        # deadline, start nothing (as nap() does).
+        left = math.ceil(DEADLINE - start)
+        if left <= 0:
+            message = f"wait's deadline, before {what}"
+            log(f"timed out: {message}")
+            raise TimedOut(message)
+        limit = min(limit, left)
     output = sys.stderr.fileno() if stream else subprocess.PIPE
     # Popen forks before it returns: a signal in between must not let the
     # new session's command outlive this process, so stop() defers to here.
@@ -376,6 +402,22 @@ def limited(what, limit, command, cwd=None, stream=False):
     finally:
         RUNNING = None
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def nap(seconds):
+    """time.sleep between retries, cut short at wait's DEADLINE.
+
+    Past the deadline it logs and raises TimedOut instead of sleeping.
+    """
+    if DEADLINE is None:
+        time.sleep(seconds)
+        return
+    left = DEADLINE - time.monotonic()
+    if left <= 0:
+        message = "wait's deadline, before a retry"
+        log(f"timed out: {message}")
+        raise TimedOut(message)
+    time.sleep(min(seconds, left))
 
 
 def stop(signum, _frame):
@@ -447,7 +489,7 @@ def differing_paths(checkout, remote, base, target):
         reason = probe.stderr.strip()
         log(f"cannot fetch {base} from {remote} (attempt {attempt}): {reason}")
         if attempt < PROBE_ATTEMPTS:
-            time.sleep(PROBE_RETRY_SECONDS)
+            nap(PROBE_RETRY_SECONDS)
     else:
         return None
     if git("git cat-file", "cat-file", "-e", f"{base}^{{commit}}").returncode:
@@ -505,7 +547,7 @@ def gh_json(what, command):
             return json.loads(result.stdout)
         log(f"{what} failed (attempt {attempt}): {result.stderr.strip()}")
         if attempt < GH_ATTEMPTS:
-            time.sleep(5 * attempt)
+            nap(5 * attempt)
     raise RuntimeError(f"{what} failed")
 
 
@@ -720,7 +762,7 @@ def choose(
             f"re-reading the run listing: {doubt} "
             f"(listing {attempt} of {LIST_ATTEMPTS}, elapsed {elapsed:.0f} s)"
         )
-        time.sleep(pause * attempt)
+        nap(pause * attempt)
     return chosen, runs
 
 
@@ -994,19 +1036,39 @@ def recheck(checkout, remote, evidence, commit, product, python):
     return ran, failed
 
 
+def positive(text):
+    """argparse type: a whole number of at least 1 (wait's bounds: a zero
+    interval would poll gh in a tight loop)."""
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, not {value}")
+    return value
+
+
 def main(argv=None):
     """Run one subcommand; the module docstring describes each."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     pick = sub.add_parser("select")
-    pick.add_argument("--repo", required=True)
-    pick.add_argument("--commit", required=True)
-    pick.add_argument("--product", choices=(*PRODUCTS, ALL), default=DEFAULT_PRODUCT)
-    pick.add_argument("--checkout", default=".")
-    pick.add_argument("--remote", default="origin")
-    pick.add_argument("--limit", type=int, default=100)
+    poll = sub.add_parser("wait")
+    for command in (pick, poll):
+        command.add_argument("--repo", required=True)
+        command.add_argument("--commit", required=True)
+        command.add_argument(
+            "--product", choices=(*PRODUCTS, ALL), default=DEFAULT_PRODUCT
+        )
+        command.add_argument("--checkout", default=".")
+        command.add_argument("--remote", default="origin")
+        command.add_argument("--limit", type=int, default=100)
     pick.add_argument("--run", type=int)
     pick.add_argument("--retry-seconds", type=int, default=LIST_RETRY_SECONDS)
+    # wait takes no --run: a named run's lagging listing would read as "no
+    # run yet" and end in the wrong refusal. release.yml's loop: a poll a
+    # minute, up to about 85 minutes, and a new run gets five polls to show.
+    poll.set_defaults(run=None, retry_seconds=LIST_RETRY_SECONDS)
+    poll.add_argument("--interval", type=positive, default=60)
+    poll.add_argument("--total-seconds", type=positive, default=85 * 60)
+    poll.add_argument("--appear-polls", type=positive, default=5)
     sub.add_parser("docs-tests")
     foreign = sub.add_parser("foreign-jobs")
     foreign.add_argument("--product", choices=PRODUCTS, default=DEFAULT_PRODUCT)
@@ -1066,39 +1128,10 @@ def main(argv=None):
         for refusal in refusals:
             log(refusal)
         return 1 if refusals else 0
+    if args.command == "wait":
+        return wait(args)
     try:
-        chosen, runs = choose(
-            args.repo,
-            args.limit,
-            args.commit,
-            lambda base, target: differing_paths(
-                args.checkout, args.remote, base, target
-            ),
-            args.run,
-            args.retry_seconds,
-            args.product,
-        )
-        line = None
-        if chosen is not None:
-            run, paths = chosen
-            # An unreadable run (no paths) keeps its listed conclusion.
-            if paths is None:
-                status, conclusion, count = "unreadable", run["conclusion"], 0
-            else:
-                status, count = run["status"], len(paths)
-                conclusion = product_conclusion(args.repo, run, args.product)
-            # A run that passed only after its failed jobs were re-run is
-            # still evidence, but callers name the attempt so the rerun
-            # stays visible.
-            attempt = run.get("attempt") or 1
-            line = (
-                run["databaseId"],
-                status,
-                conclusion or "-",
-                run["headSha"],
-                count,
-                attempt,
-            )
+        line, runs = selection(args)
     except TimedOut:
         return TIMEOUT_STATUS
     except RuntimeError as error:
@@ -1107,6 +1140,141 @@ def main(argv=None):
     log(f"scanned {len(runs)} dispatched CI runs for {args.product} at {args.commit}")
     if line is not None:
         print(*line, sep="\t")
+    return 0
+
+
+def selection(args):
+    """select's deciding run for args, as (line, runs scanned).
+
+    ``line`` is the tuple select prints (see the module docstring), or None
+    when no full run qualifies. Raises TimedOut past a git or gh limit and
+    RuntimeError when gh fails every attempt.
+    """
+    chosen, runs = choose(
+        args.repo,
+        args.limit,
+        args.commit,
+        lambda base, target: differing_paths(args.checkout, args.remote, base, target),
+        args.run,
+        args.retry_seconds,
+        args.product,
+    )
+    if chosen is None:
+        return None, runs
+    run, paths = chosen
+    # An unreadable run (no paths) keeps its listed conclusion.
+    if paths is None:
+        status, conclusion, count = "unreadable", run["conclusion"], 0
+    else:
+        status, count = run["status"], len(paths)
+        conclusion = product_conclusion(args.repo, run, args.product)
+    # A run that passed only after its failed jobs were re-run is still
+    # evidence, but callers name the attempt so the rerun stays visible.
+    attempt = run.get("attempt") or 1
+    line = (
+        run["databaseId"],
+        status,
+        conclusion or "-",
+        run["headSha"],
+        count,
+        attempt,
+    )
+    return line, runs
+
+
+def wait(args):
+    """Poll select until its deciding run completes (the ``wait`` command).
+
+    The loop release.yml runs in shell, for workflows that would otherwise
+    copy it (Sync's release, #2209). Each poll is one select, its git and gh
+    calls bounded as select's are. It prints select's line and exits 0 once
+    that run has passed; exits 1, saying why, when the run failed, its
+    commit cannot be fetched, or no qualifying run has appeared after
+    ``--appear-polls`` polls; and exits 3 (TIMEOUT_STATUS) when a git or gh
+    call passes its limit or ``--total-seconds`` runs out.
+
+    ``--total-seconds`` holds to within about a second (a call's limit is the
+    time left rounded up to whole seconds): DEADLINE caps every call and
+    retry pause inside a poll by the time left, the last pause is cut to the
+    time left, and a result that arrives after the deadline is not accepted,
+    though it is logged. Past it, wait logs what it waited for, the limit and
+    the time spent.
+    """
+    global DEADLINE
+    # time is looked up at each call, so tests can stand in for the clock.
+    started = time.monotonic()
+    DEADLINE = started + args.total_seconds
+    polls = 0
+
+    def timed_out(late=None):
+        """Log the overall timeout, and any select line it discards, so a
+        late failure is still named; the TIMEOUT_STATUS to exit with."""
+        if late is not None:
+            run, status, conclusion, head = late[:4]
+            log(
+                f"discarded a result that arrived after the deadline: full CI "
+                f"run {run} on {head}: {status}, {conclusion}"
+            )
+        log(
+            f"timed out waiting for full CI evidence for {args.product} at "
+            f"{args.commit}: limit {args.total_seconds}s, elapsed "
+            f"{time.monotonic() - started:.0f}s, {polls} polls"
+        )
+        return TIMEOUT_STATUS
+
+    try:
+        while True:
+            polls += 1
+            try:
+                line, _ = selection(args)
+            except TimedOut:
+                if time.monotonic() >= DEADLINE:
+                    return timed_out()
+                return TIMEOUT_STATUS
+            except RuntimeError as error:
+                log(str(error))
+                return 1
+            if time.monotonic() >= DEADLINE:
+                return timed_out(line)
+            outcome = judge(args, line, polls)
+            if outcome is not None:
+                return outcome
+            left = DEADLINE - time.monotonic()
+            if left <= 0:
+                return timed_out()
+            time.sleep(min(args.interval, left))
+            if time.monotonic() >= DEADLINE:
+                return timed_out()
+    finally:
+        DEADLINE = None
+
+
+def judge(args, line, polls):
+    """wait's verdict on one poll's select line: an exit status, or None to
+    keep waiting. Prints the line when the run passed."""
+    if line is None:
+        if polls < args.appear_polls:
+            return None
+        log(
+            f"no full CI run for {args.product} exists on {args.commit} or on a "
+            "commit whose tree differs from it only in docs-safe paths or "
+            f"another product's own, after {polls} polls; dispatch one and re-run"
+        )
+        return 1
+    run, status, conclusion, head = line[:4]
+    if status == "unreadable":
+        log(
+            f"full CI run {run} is newer than any qualifying run, but its "
+            f"commit {head} cannot be fetched"
+        )
+        return 1
+    if status != "completed":
+        log(f"full CI run {run} on {head}: {status}; waiting")
+        return None
+    if conclusion != "success":
+        log(f"full CI run {run} on {head} did not pass ({conclusion})")
+        return 1
+    print(*line, sep="\t")
     return 0
 
 
