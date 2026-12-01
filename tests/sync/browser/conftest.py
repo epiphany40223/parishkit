@@ -79,6 +79,23 @@ def browser_processes():
         runner.stop()
 
 
+# Firefox is told not to move pages to a new process for
+# Cross-Origin-Opener-Policy, which Sync sends on every response (checked
+# in test_csp.py). Playwright before 1.64 loses
+# a new page's first navigation to such a page now and then
+# (microsoft/playwright#42731): Firefox moves the page to a new process,
+# and Playwright misses the commit, so goto waits out its 30 seconds on a
+# page the server answered in milliseconds (page.url stays about:blank)
+# and the context's color_scheme is lost with it. This changes only the
+# test browser's process isolation, nothing Sync sends or users get.
+# Remove it when the Playwright pin reaches 1.64 or later (#2473).
+LAUNCH_OPTIONS = {
+    "firefox": {
+        "firefox_user_prefs": {"browser.tabs.remote.useCrossOriginOpenerPolicy": False}
+    },
+}
+
+
 @pytest.fixture
 def browser_engine(request, browser_processes):
     """The engine a test is parametrized with (indirect), launched once."""
@@ -87,7 +104,9 @@ def browser_engine(request, browser_processes):
         pytest.fail(f"Unsupported test browser: {request.param}")
     if request.param not in browsers:
         try:
-            browsers[request.param] = getattr(runner, request.param).launch()
+            browsers[request.param] = getattr(runner, request.param).launch(
+                **LAUNCH_OPTIONS.get(request.param, {})
+            )
         except Exception as error:
             pytest.fail(
                 f"The {request.param} engine could not start; run "

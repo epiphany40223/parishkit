@@ -145,7 +145,10 @@ def test_the_scheme_follows_the_device_without_script(
     browser_engine, app, scheme, expected
 ):
     """UI-V-001: with no saved choice the page matches the device, from the
-    stylesheet alone (light-dark()), so the first paint is right."""
+    stylesheet alone (light-dark()), so the first paint is right. A new
+    context's first page, as every dark axe scan opens: in Firefox this
+    also checks the launch option for microsoft/playwright#42731 (see
+    conftest), which otherwise loses the scheme there."""
     context = browser_engine.new_context(color_scheme=scheme, reduced_motion="reduce")
     app.sign_in(context)
     try:
