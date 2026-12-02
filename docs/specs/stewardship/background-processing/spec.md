@@ -2093,7 +2093,9 @@ lease expiry.
   consumer runs the hinted Task on the per-task path if no batch took it.
   Any other hint, such as a receipt, report email, Family test send or
   alert, is handled at once on the per-task path, as non-bulk mail always
-  is. The process heartbeat is beaten between batches and between sends.
+  is; a Ministry leader email starts its own
+  [leader email drain](#leader-email-batches) instead. The process
+  heartbeat is beaten between batches and between sends.
 - **Mailbox key changes.** While the Workspace mailbox key is being
   replaced, or the key a batch would use does not match, a send batch leaves
   every message to the per-task path.
@@ -2565,7 +2567,9 @@ under its own compiled owner:
   deployment's public address for the two links. The recipient row keeps
   that compiled subject and bodies, so every attempt sends exactly what
   preparation compiled.
-- Mail dispatch sends each message alone. Before each submission it checks
+- Mail dispatch sends a request's messages in batches over one SMTP
+  connection, as [below](#leader-email-batches); each message is still its
+  own Task and its own submission. Before each submission it checks
   again that the address is still a user whose role is Ministry leader,
   that the deployment mode is still the request's and, in Testing, that the
   Testing recipient is still the one the request recorded; if any changed,
@@ -2598,6 +2602,66 @@ Production transition never select it.
 email ([#1562](https://github.com/epiphany40223/parishkit/issues/1562)), and
 the section's Last emailed column shows each address's latest outcome. Unlike an Administrator notice's, a failed or
 uncertain leader email writes no System logs error; Last emailed shows it.
+
+### Leader email batches
+
+Until [#2417](https://github.com/epiphany40223/parishkit/issues/2417)
+mail dispatch sent each leader email alone, the way it sends an
+Administrator notice: about six turns on the work-order lock, and a new
+private helper, sign-in token and SMTP connection, for every message.
+Production sent about 15 a minute, so 66 leaders took more than four
+minutes, the rate the [bulk Family send](#bulk-family-send) had before it
+batched. Leader emails now use the bulk Family send's batches, with the
+same limits, under the leader email owner:
+
+- **Who drains.** Only a hint for a Ministry leader email starts a leader
+  drain, with the hinted email first. It takes only due leader emails,
+  never Family mail, and a Family drain never takes a leader email. Every
+  email of a request is prepared at once, so a drain that finds nothing due
+  returns to its queue at once instead of waiting for more. After the drain
+  the hinted Task runs on the per-task path if no batch took it, as for
+  Family mail.
+- **Batches.** In one work-order transaction, a mail consumer claims up to B
+  leader emails (`bulk_send_batch`, the bulk Family send's setting) and
+  commits each as `submitting`, ending early at the same 0.75-second
+  lock-hold budget. Each email gets the per-task path's claim admission and
+  submission checks, unchanged: still a Ministry leader user, the request's
+  mode and, in Testing, its Testing recipient, a complete cohort, no
+  restore under review and, for a Production email, no
+  [pause](../admin-portal/spec.md#live-delivery-pause). It is sent with
+  exactly the content preparation kept. An email any check refuses, holds
+  or would cancel rolls back to its savepoint untouched; the per-task path
+  then cancels, holds or sends it as it always has.
+- **Sending.** The consumer then sends the batch one email after another,
+  outside any transaction, over one private helper with one sign-in token
+  and one SMTP connection: the weekly report helper in the batched helper's
+  session mode, with the same certainty rules (a helper that ends before it
+  starts an email leaves it definitely unsent, and one that ends after
+  leaves it uncertain). Provider deadlines, the launch cutoff and the
+  lease margin are the bulk Family send's, and the cutoff, a deadline
+  shortfall and a helper stopped at the lease margin are logged as
+  timeouts.
+- **Checks before each send.** Just before each email the consumer checks
+  the leader mail circuit and, without the lock, the per-task path's
+  submission checks again: restore review, pause, mode, Testing recipient,
+  role and the active configuration. Once one email of a batch meets
+  Google's daily or rate limit, the batch launches no more. An email not
+  launched is recorded as definitely unsent, as a hold: it spends none of
+  its attempt budget, and its Task retries it on the per-task path, which
+  cancels it if it can no longer be sent.
+- **Outcomes.** Every outcome is recorded, and every Task settled, in
+  budget-bounded transactions before the next batch, with the per-task
+  path's outcome rules: a limit or outage defers it as a hold, a lost answer
+  leaves it "Not sure it arrived" and it is never resent automatically. A
+  consumer that dies after the `submitting` commit leaves at most one batch
+  uncertain; recovery records each `delivery_unknown` once its lease and
+  deadline pass.
+- **Unchanged.** Replaying an Apply queues nothing more. Testing routing,
+  Last emailed, Outgoing mail, Sent mail and the audit read the same rows.
+  Leader emails count toward the daily sending limit's last-24-hour total
+  as before, and, like Administrator notices, Stewardship's own Family cap
+  does not hold them. With the per-message transport fallback there is no
+  session to batch over, and each leader email is sent alone, as before.
 
 ## Exports and graph rendering
 
