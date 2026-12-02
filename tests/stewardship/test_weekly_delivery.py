@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 import subprocess
 import sys
 from dataclasses import replace
@@ -443,7 +444,12 @@ def test_the_weekly_helper_runs_the_session_loop(monkeypatch):
     output = object()
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(fileno=lambda: 7))
     monkeypatch.setattr(sys, "stdout", SimpleNamespace(buffer=output))
-    assert weekly_delivery_worker.main() == 0
+    try:
+        assert weekly_delivery_worker.main() == 0
+    finally:
+        # main() silences all logging for the isolated helper process; in
+        # this one, later tests (and their log capture) need it back.
+        logging.disable(logging.NOTSET)
     assert seen["fd"] == 7 and seen["output"] is output
     assert seen["mail_class"] is WeeklyDeliveryMail
     assert seen["limit"] == MAX_WEEKLY_INPUT
