@@ -2139,7 +2139,30 @@ the campaign wizard in #1404 PR 4).
   Apply clears it) or a reload. The second step is never opened when the
   first change was saved but not applied yet, or when the page could not
   be redrawn in place and is reloaded instead; a refusal of the second
-  step says first that the first change was made.
+  step says first that the first change was made. Three cases end the
+  flow without the action:
+  - **An unknown outcome.** When the second step's Apply may have
+    reached the server but its answer was lost ("The server could not be
+    reached. Reload the page to check whether this was done."), closing
+    writes a neutral kept line that says so and where to check ("3 leaders
+    imported at 3:42 PM; the email may have been sent. Check Last
+    emailed."), and offers no action, so the second change is never made
+    twice by mistake. The server's second review warns again whenever the
+    second change may already have been made for any of the same people.
+  - **Nothing left to do.** A second step with nothing left to apply
+    ([nothing left to do](#review-dialog), below) offers no action again.
+  - **A second step that never answers.** Reading the second review is
+    given 30 seconds. Past that it is abandoned and ends as an unreachable
+    server, said in the dialog, with Cancel and Escape working again; the
+    browser's console records what was abandoned, its limit and how long
+    it ran. Any failure while the second step is prepared ends the same
+    way, never in a dialog left busy.
+
+  While the second review is read (between the steps, or from the
+  action), no other review or confirmation opens on the page: the page's
+  review forms and confirmation openers do nothing until it is shown. An
+  answer that arrives while another dialog is open anyway is dropped, and
+  the action is offered again.
 - **An accept label that names a send.** The accept button reads
   **Apply**, except in a review whose Apply sends email to people outside
   the Admin portal: there it names the action and its count, **Send 3
@@ -2150,12 +2173,20 @@ the campaign wizard in #1404 PR 4).
   Everything else about Apply (the signed preview, the busy state, the
   status line) is unchanged. **Precedent.** Email Ministry leaders
   ([email Ministry leaders](../admin-portal/spec.md#email-ministry-leaders);
-  Administrator decision, 2026-12-02, on PR #2547).
-- **Nothing left to do.** A review with nobody or nothing left to apply
-  (every chosen leader became a user meanwhile) offers no Apply and says
-  so; it marks itself `data-review-refresh`, and closing it redraws the
-  page's regions in place, so the reader sees the current lists without
-  being asked to reload.
+  Administrator decision, 2026-12-02, on PR #2547). **Not yet
+  everywhere.** The other reviews whose Apply sends such email, for
+  example Sent mail's bulk **Send again**, still say Apply until
+  [#2549](https://github.com/epiphany40223/parishkit/issues/2549) converts
+  them; a new review of that kind names its send from the start.
+- **Nothing left to do.** Users' Ministry leader reviews (Import Ministry
+  leaders and Email Ministry leaders, #2419), when nobody is left to
+  import or email (every chosen leader became a user, or was removed,
+  meanwhile), offer no Apply and say so. The answer marks itself
+  `data-review-refresh`, and closing it redraws the page's regions in
+  place, so the reader sees the current lists without being asked to
+  reload; should that read fail, the page is loaded instead, as after any
+  applied change. Other reviews with nothing to apply keep their own words
+  until they adopt the same mark.
 - **Refusals stay in the dialog.** A Review or Apply refused because the
   settings changed elsewhere (another tab or another Administrator), an
   out-of-date or expired preview, a change that failed to apply or was

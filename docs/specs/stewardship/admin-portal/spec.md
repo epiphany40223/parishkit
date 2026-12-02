@@ -8898,7 +8898,10 @@ decision, 2026-12-02, adopting a design critique of PR #2547 in full).
    the Testing notice, anyone skipped, and the **See the email** sample.
    Its last line is "Nothing is sent until you choose Send 3 emails.",
    without the email table's "check Last emailed first", since these
-   leaders were never emailed. Its accept button says what it does,
+   leaders have not been emailed yet. The warning stays when any of them
+   has had an Email Ministry leaders request since the import (from
+   another tab, or a Send whose answer was lost): "Each one sends again,
+   so check Last emailed first." Its accept button says what it does,
    **Send 3 emails** (**Send 1 email**), and its dismiss button is **Not
    now**.
 4. **The outcome.** Send ends on the import's status line, which takes
@@ -8912,11 +8915,23 @@ decision, 2026-12-02, adopting a design critique of PR #2547 in full).
    review's or table action's Apply redraws the page and clears it) or the
    page is reloaded: by then the Email Ministry leaders table is the place
    to email them. The page never jumps to the email table at its foot.
+   While the step is read again, the page's other reviews (Import selected,
+   Email selected) and confirmations do nothing.
+   When Send's answer was lost ("The server could not be reached. Reload
+   the page to check whether this was done."), the emails may have been
+   queued, so closing the step says "3 leaders imported at 3:42 PM; the
+   email may have been sent. Check Last emailed." and offers no Email them
+   now. When the step finds nobody left to email (each imported user has
+   been removed since), it offers no Email them now either, and closing it
+   brings the lists up to date.
 5. **Refusals.** An email step refused after the import was applied (mail
    paused in between, the campaign archived, a change since the review, an
    expired review) is shown in the dialog and starts "The leaders were
    imported."; its fix never asks to pick the leaders again, but to choose
    Not now and then Email them now (once mail is resumed, when paused).
+   A step whose review never answers is abandoned after 30 seconds and
+   said as an unreachable server ("The server could not be reached, so
+   nothing was reviewed."), with Not now working again.
 
 The email step's review is posted with `follow_on=import` and the import's
 own request key, never with addresses. The server reads that request (the
@@ -8925,8 +8940,10 @@ applied change added: the applied result, not the review's plan. A change
 applies only onto the configuration it was reviewed against, so a leader
 another Administrator imported between the review and Apply makes the
 import's Apply refused, and no email step follows. A request that is not
-this Administrator's, not applied or added no Ministry leader user is
-refused, and nothing is sent. The marker changes only the review's wording
+this Administrator's, not an import of ParishSoft leaders (Users' Apply
+records it with its `user_leaders_import_requested` audit event), not
+applied or added no Ministry leader user is refused, and nothing is sent.
+The marker changes only the review's wording
 (its title, first line, dismiss label, done line and refusals), never what
 may be sent: the email review, its 100-row limit, its skipped rows, its
 Testing notice, its pause refusal, its guard and its audit are unchanged,
