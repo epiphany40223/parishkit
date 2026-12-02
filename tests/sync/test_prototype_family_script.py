@@ -74,3 +74,18 @@ def test_pages_load_the_family_script_first():
             continue
         family = html.find('src="static/parishkit.js"')
         assert 0 <= family < product, page.name
+
+
+def test_shipped_family_layer_matches_the_prototype():
+    """The shipped family files are byte-identical to the prototype's.
+
+    The prototype is the family layer's reference (ui-conventions, "family
+    layer"); a fix made to one copy alone would leave production with the
+    bug. The family script is compared too once it ships.
+    """
+    shipped = ROOT / "src" / "parishkit" / "sync" / "core" / "static" / "sync"
+    assert (shipped / "parishkit.css").read_bytes() == (
+        STATIC / "parishkit.css"
+    ).read_bytes()
+    if (shipped / "parishkit.js").exists():
+        assert (shipped / "parishkit.js").read_bytes() == FAMILY.read_bytes()
