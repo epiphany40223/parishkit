@@ -138,8 +138,8 @@ Each is added to the spec in the pull request that implements it.
   - [x] **2.5a** Browser and axe tests (`tests/sync/browser/test_modules_browser.py`) for every state of 2.1 to 2.3 against the fake module, including two sessions editing the same settings (out of date).
     _Spec: ../ui/spec.md#common-states_
 
-- [ ] **2b** Generated pages: collection tables (`pr/sync-modules-table`, Refs #2216)
-  - [ ] **2.4** The collection table (`table.html`, UI-R-030 to UI-R-032), replacing 2.1's plain record list:
+- [x] **2b** Generated pages: collection tables (`pr/sync-modules-table`, Refs #2216)
+  - [x] **2.4** The collection table (`table.html`, UI-R-030 to UI-R-032), replacing 2.1's plain record list:
     - search;
     - the Show filter (All, Off), kept in the address (`?status=off`);
     - sortable headings and paging (25, 50, 100 or All);
@@ -148,9 +148,9 @@ Each is added to the spec in the pull request that implements it.
     - row Edit, Duplicate (2.2's record page, copied from the row) and Delete (in a confirm dialog);
     - Add.
 
-    The Broken filter and notice wait for references (4.1).
-    _Spec: ../ui/spec.md#collection-table_
-  - [ ] **2.5b** Browser and axe tests for every state of 2.4, including two sessions editing one record (out of date) and different records (both saved).
+    The Broken filter and notice wait for references (4.1): `table.FILTERS` and `collection.html` mark where they join.
+    _Spec: ../ui/spec.md#collection-table, spec.md#generated-ui_
+  - [x] **2.5b** Browser and axe tests (`tests/sync/browser/test_modules_table_browser.py`) for every state of 2.4, including two sessions editing one record (out of date) and different records (both saved).
     _Spec: ../ui/spec.md#common-states_
 
 - [ ] **3** Discriminated unions: variant pickers (`pr/sync-modules-unions`, Refs #2216)

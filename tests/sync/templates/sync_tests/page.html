@@ -8,8 +8,8 @@
     <p class="field-error"></p>
   </div>
   <div class="inline-status">
-    <button class="btn btn-primary" id="save" type="submit" aria-describedby="save-status">Save</button>
-    <p class="status-line" id="save-status" role="status"></p>
+    <button class="btn btn-primary" id="save" type="submit" aria-describedby="save-status-reason">Save</button>
+    <p class="status-line" id="save-status" data-line-parts><span class="status-words"><span id="save-status-outcome" data-line-part="outcome" role="status"></span><span id="save-status-reason" data-line-part="reason"></span></span></p>
   </div>
 </form>
 <div id="saved">{% include "sync_tests/saved.html" %}</div>
@@ -20,8 +20,8 @@
     <p class="field-error"></p>
   </div>
   <div class="inline-status">
-    <button class="btn" id="search" type="submit" aria-describedby="search-status">Search</button>
-    <p class="status-line" id="search-status" role="status"></p>
+    <button class="btn" id="search" type="submit" aria-describedby="search-status-reason">Search</button>
+    <p class="status-line" id="search-status" data-line-parts><span class="status-words"><span id="search-status-outcome" data-line-part="outcome" role="status"></span><span id="search-status-reason" data-line-part="reason"></span></span></p>
   </div>
 </form>
 <form method="post" action="/fixture/plain/">
@@ -31,26 +31,26 @@
 <form method="post" action="/fixture/ping/" data-inplace id="ping-form">
   {% csrf_token %}
   <div class="inline-status">
-    <button class="btn" id="ping" type="submit" aria-describedby="ping-status">Ping</button>
-    <p class="status-line" id="ping-status" role="status"></p>
-    <button class="btn" id="ping-look" type="submit" formmethod="get" formaction="/fixture/" data-inplace-region="saved" aria-describedby="ping-look-status">Look</button>
-    <p class="status-line" id="ping-look-status" role="status"></p>
+    <button class="btn" id="ping" type="submit" aria-describedby="ping-status-reason">Ping</button>
+    <p class="status-line" id="ping-status" data-line-parts><span class="status-words"><span id="ping-status-outcome" data-line-part="outcome" role="status"></span><span id="ping-status-reason" data-line-part="reason"></span></span></p>
+    <button class="btn" id="ping-look" type="submit" formmethod="get" formaction="/fixture/" data-inplace-region="saved" aria-describedby="ping-look-status-reason">Look</button>
+    <p class="status-line" id="ping-look-status" data-line-parts><span class="status-words"><span id="ping-look-status-outcome" data-line-part="outcome" role="status"></span><span id="ping-look-status-reason" data-line-part="reason"></span></span></p>
   </div>
   <div class="inline-status">
-    <button class="btn" id="locked" type="submit" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="locked-status">Locked</button>
-    <p class="status-line" id="locked-status" role="status">Add a note first.</p>
+    <button class="btn" id="locked" type="submit" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="locked-status-reason">Locked</button>
+    <p class="status-line" id="locked-status" data-line-parts><span class="status-words"><span id="locked-status-outcome" data-line-part="outcome" role="status"></span><span id="locked-status-reason" data-line-part="reason">Add a note first.</span></span></p>
   </div>
 </form>
 <form id="prereq-form" method="post" action="/fixture/ping/" data-inplace data-unavailable="prerequisite">
   {% csrf_token %}
   <div class="inline-status">
-    <button class="btn" id="prereq" type="submit" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="prereq-status">Prereq ping</button>
-    <p class="status-line" id="prereq-status" role="status">Add a note first.</p>
+    <button class="btn" id="prereq" type="submit" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="prereq-status-reason">Prereq ping</button>
+    <p class="status-line" id="prereq-status" data-line-parts><span class="status-words"><span id="prereq-status-outcome" data-line-part="outcome" role="status"></span><span id="prereq-status-reason" data-line-part="reason">Add a note first.</span></span></p>
   </div>
 </form>
 <div class="inline-status">
-  <button class="btn" id="external" type="submit" form="ping-form" aria-describedby="external-status">External ping</button>
-  <p class="status-line" id="external-status" role="status"></p>
+  <button class="btn" id="external" type="submit" form="ping-form" aria-describedby="external-status-reason">External ping</button>
+  <p class="status-line" id="external-status" data-line-parts><span class="status-words"><span id="external-status-outcome" data-line-part="outcome" role="status"></span><span id="external-status-reason" data-line-part="reason"></span></span></p>
   <button class="btn" id="external-search" type="submit" form="search-form">External search</button>
 </div>
 <section aria-labelledby="clock-h">

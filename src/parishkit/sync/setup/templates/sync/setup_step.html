@@ -80,9 +80,9 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
           <p class="help" id="w-redirect-help">Paste this into the OAuth client when you create it. It tells your provider where to send people after they sign in.</p>
           <div class="wizard-inline">
             <input class="input input-mono" id="w-redirect" type="text" readonly value="{{ redirect_uri }}" data-redirect-google="{{ redirect_uris.google }}" data-redirect-entra="{{ redirect_uris.entra }}" aria-describedby="w-redirect-help">
-            <button class="btn" type="button" data-copy="w-redirect" aria-describedby="w-redirect-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy<span class="visually-hidden"> redirect URI</span></button>
+            <button class="btn" type="button" data-copy="w-redirect" aria-describedby="w-redirect-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy<span class="visually-hidden"> redirect URI</span></button>
           </div>
-          <p class="status-line" id="w-redirect-status" role="status"></p>
+          <p class="status-line" id="w-redirect-status" data-line-parts><span class="status-words"><span id="w-redirect-status-outcome" data-line-part="outcome" role="status"></span><span id="w-redirect-status-reason" data-line-part="reason"></span></span></p>
         </div>
         <div class="field">
           <label class="label" for="w-client-id"><span data-provider="{{ google }}"{% if kind != google %} hidden{% endif %}>Client ID</span><span data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>Application (client) ID</span></label>
@@ -142,9 +142,9 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
           <p class="small muted" id="w-cmd-help-{{ forloop.counter }}">Print the key on the server with this command, then paste it into your password manager. This page never shows the key itself.</p>
           <div class="wizard-command">
             <code id="w-cmd-{{ forloop.counter }}">{{ key.command }}</code>
-            <button class="btn" type="button" data-copy="w-cmd-{{ forloop.counter }}" aria-describedby="w-cmd-help-{{ forloop.counter }} w-cmd-status-{{ forloop.counter }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy command<span class="visually-hidden"> for key {{ key.key_id }}</span></button>
+            <button class="btn" type="button" data-copy="w-cmd-{{ forloop.counter }}" aria-describedby="w-cmd-help-{{ forloop.counter }} w-cmd-status-{{ forloop.counter }}-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy command<span class="visually-hidden"> for key {{ key.key_id }}</span></button>
           </div>
-          <p class="status-line" id="w-cmd-status-{{ forloop.counter }}" role="status"></p>
+          <p class="status-line" id="w-cmd-status-{{ forloop.counter }}" data-line-parts><span class="status-words"><span id="w-cmd-status-{{ forloop.counter }}-outcome" data-line-part="outcome" role="status"></span><span id="w-cmd-status-{{ forloop.counter }}-reason" data-line-part="reason"></span></span></p>
         </div>
         {% endfor %}
         <div class="field">
@@ -211,13 +211,13 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
             {% comment %}Both labels share one grid cell, so switching them
             moves nothing (UI-R-011). Continue is unavailable, with the reason
             on the status line, until the master key's box is ticked.{% endcomment %}
-            <button class="btn btn-primary wizard-next" type="submit" aria-describedby="wizard-status" data-next{% if keyring_problem or step == "escrow" and keys and not key_saved or step == "finish" and not secret_set %} data-unavailable="prerequisite"{% endif %}>
+            <button class="btn btn-primary wizard-next" type="submit" aria-describedby="wizard-status-reason" data-next{% if keyring_problem or step == "escrow" and keys and not key_saved or step == "finish" and not secret_set %} data-unavailable="prerequisite"{% endif %}>
               <span data-label="continue">{{ primary }}</span>
               {% if step != "finish" %}<span data-label="save" data-inactive>Save and continue</span>{% endif %}
             </button>
           </div>
         </div>
-        <p class="status-line wizard-status" id="wizard-status" role="status">{% if keyring_problem %}Fix the master key problem above to {% if step == "finish" %}finish{% else %}continue{% endif %}.{% elif step == "finish" and not secret_set %}Change the sign-in provider and enter its client secret again to finish.{% elif step == "escrow" and keys and not key_saved %}Tick “{{ key_saved_label }}” to continue.{% endif %}</p>
+        <p class="status-line wizard-status" id="wizard-status" data-line-parts><span class="status-words"><span id="wizard-status-outcome" data-line-part="outcome" role="status"></span><span id="wizard-status-reason" data-line-part="reason">{% if keyring_problem %}Fix the master key problem above to {% if step == "finish" %}finish{% else %}continue{% endif %}.{% elif step == "finish" and not secret_set %}Change the sign-in provider and enter its client secret again to finish.{% elif step == "escrow" and keys and not key_saved %}Tick “{{ key_saved_label }}” to continue.{% endif %}</span></span></p>
       </form>
     </div>
   </div>

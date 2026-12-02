@@ -443,7 +443,9 @@ def rewrite_in_place(revision):
 class Inputs(HTMLParser):
     """The editable controls (input, select, textarea) of a page outside
     the forms that only repair, read or switch: the switch, History's
-    paging (history-nav), and the Revert and Reset dialogs."""
+    paging (history-nav), a collection table's reads (ct-nav-<name>:
+    search, the Show filter, rows per page), and the Revert and Reset
+    dialogs."""
 
     ALLOWED = {"history-nav", "revert-dialog", "reset-dialog"}
 
@@ -458,12 +460,15 @@ class Inputs(HTMLParser):
         attrs = dict(attrs)
         if tag in ("form", "dialog"):
             allowed = attrs.get("id", "") in self.ALLOWED or (
-                attrs.get("id", "").startswith("switch-form-")
+                attrs.get("id", "").startswith(("switch-form-", "ct-nav-"))
             )
             self.stack.append(allowed)
             self.depth += allowed
         elif tag in ("input", "select", "textarea") and not self.depth:
-            if attrs.get("form") != "history-nav" and attrs.get("type") != "hidden":
+            reads = attrs.get("form", "") == "history-nav" or attrs.get(
+                "form", ""
+            ).startswith("ct-nav-")
+            if not reads and attrs.get("type") != "hidden":
                 self.found.append(attrs.get("id") or attrs.get("name"))
 
     def handle_endtag(self, tag):
@@ -501,7 +506,11 @@ def test_every_page_shows_damaged_config_and_its_repair(signed_in, damaged):
     assert 'id="reset-open"' in body and 'id="reset-dialog"' in body
     assert 'id="cf-form"' not in body and 'id="cf-view"' in body
     assert editable(content(signed_in, MODULE)) == []
-    assert re.search(r'id="add-rules" aria-disabled="true"', body)
+    # No table action at all but the repair (no Add, bulk bar, selection
+    # or row actions); the table's reads stay.
+    for action in ('id="ct-add-rules"', "data-ct-bulk", "data-ct-delete", "ct-check"):
+        assert action not in body, action
+    assert 'id="ct-nav-rules"' in body
     assert f'href="{MODULE}rules/new/"' not in body
     assert editable(content(signed_in, f"{MODULE}?tab=history")) == []
     new = signed_in.get(f"{MODULE}rules/new/").content.decode()
@@ -1230,8 +1239,11 @@ def test_reverting_waits_for_the_upgrade_on_the_page_too(signed_in):
     body = content(signed_in, f"{MODULE}?tab=history")
     button = re.search(r'<button[^>]*id="revert-1"[^>]*>', body).group(0)
     assert 'aria-disabled="true"' in button and "data-revert" not in button
-    assert 'aria-describedby="rev-revert-reason"' in button
-    reason = re.search(r'<span id="rev-revert-reason">([^<]*)</span>', body)
+    assert 'aria-describedby="rev-revert-reason-reason"' in button
+    reason = re.search(
+        r'<span id="rev-revert-reason-reason" data-line-part="reason">([^<]*)</span>',
+        body,
+    )
     assert reason.group(1).replace("&#x27;", "'") == storage.NOT_UPGRADED
     response = signed_in.post(
         f"{MODULE}revert/", {"number": "1", "base": "2"}, headers=region("cf-region")
@@ -1258,6 +1270,9 @@ def test_damaged_config_cant_be_turned_on_but_can_be_turned_off(signed_in, damag
         body = signed_in.get(url).content.decode()
         radio = on_radio(body)
         assert 'aria-disabled="true"' in radio and "data-cf-unavailable" in radio
+        # A reason sync.js keeps (UI-R-013), so a change's wait lifting
+        # never makes On available.
+        assert 'data-unavailable="prerequisite"' in radio
         assert storage.DAMAGED_ON.replace("'", "&#x27;") in body
     assert storage.can_enable(NAME).message == storage.DAMAGED_ON
     off = signed_in.post(

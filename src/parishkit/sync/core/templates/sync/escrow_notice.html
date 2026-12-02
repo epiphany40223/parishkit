@@ -43,8 +43,8 @@ focus (data-inplace-focus) once nothing is left to confirm.
         <label class="check"><input type="checkbox" id="escrow-saved" name="key_saved" value="yes" autocomplete="off" aria-describedby="escrow-saved-error"{% if escrow_errors.key_saved %} aria-invalid="true"{% endif %} data-gates="escrow-confirm">{% if escrow_keys|length > 1 %}I saved these keys in our password manager{% else %}I saved this key in our password manager{% endif %}</label>
         <p class="field-error" id="escrow-saved-error">{% if escrow_errors.key_saved %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ escrow_errors.key_saved }}{% endif %}</p>
       </div>
-      <button class="btn btn-primary" id="escrow-confirm" type="submit" aria-describedby="escrow-status" data-unavailable="prerequisite" data-reason-prerequisite="Tick “{% if escrow_keys|length > 1 %}I saved these keys in our password manager{% else %}I saved this key in our password manager{% endif %}” to confirm.">{% if escrow_keys|length > 1 %}Confirm keys saved{% else %}Confirm key saved{% endif %}</button>
-      <p class="status-line" id="escrow-status" role="status"></p>
+      <button class="btn btn-primary" id="escrow-confirm" type="submit" aria-describedby="escrow-status-reason" data-unavailable="prerequisite" data-reason-prerequisite="Tick “{% if escrow_keys|length > 1 %}I saved these keys in our password manager{% else %}I saved this key in our password manager{% endif %}” to confirm.">{% if escrow_keys|length > 1 %}Confirm keys saved{% else %}Confirm key saved{% endif %}</button>
+      <p class="status-line" id="escrow-status" data-line-parts><span class="status-words"><span id="escrow-status-outcome" data-line-part="outcome" role="status"></span><span id="escrow-status-reason" data-line-part="reason"></span></span></p>
     </form>
   </div>
 </div>
