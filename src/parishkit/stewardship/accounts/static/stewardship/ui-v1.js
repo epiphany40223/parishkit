@@ -1947,14 +1947,22 @@
   // navigation that never leaves (a download, a cancelled prompt) clears it
   // again after a moment, since this page then keeps running.
   let unloading = false;
+  // When the reader last started to leave (0: never, or brought back from
+  // the back/forward cache). Unlike ``unloading`` it is not cleared after a
+  // moment, so a slow navigation still counts as leaving (see afterPageLoad).
+  let leftAt = 0;
   window.addEventListener("beforeunload", () => {
     unloading = true;
+    leftAt = Date.now();
     pendingFallback = null;
     window.setTimeout(() => { unloading = false; }, 2000);
   });
   // A page brought back from the back/forward cache is running again.
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted) unloading = false;
+    if (event.persisted) {
+      unloading = false;
+      leftAt = 0;
+    }
   });
   // How long a fallback waits for the page's load. An image or other
   // resource that never arrives would otherwise hold it forever, leaving
@@ -1963,11 +1971,14 @@
   const LOAD_WAIT_MS = 10000;
   // Run ``act`` now if the page has finished loading, else once it has (or
   // after LOAD_WAIT_MS), unless something newer cancelled it meanwhile.
-  // Nothing runs while the reader is leaving: an error answer can arrive
-  // after their click, and a fallback set then would load over their
-  // navigation once it has taken longer than the leave flag lasts.
+  // Nothing runs within LOAD_WAIT_MS of the reader starting to leave: a
+  // read can fail after their click, and a fallback then would load over
+  // their navigation, even one slower than the 2 s ``unloading`` flag. A
+  // download or cancelled prompt in that window leaves the page on its
+  // current state instead, which stays usable.
+  const recentlyLeft = () => leftAt !== 0 && Date.now() - leftAt < LOAD_WAIT_MS;
   const afterPageLoad = (act) => {
-    if (unloading) return;
+    if (unloading || recentlyLeft()) return;
     if (document.readyState === "complete") {
       act();
       return;
@@ -1978,7 +1989,7 @@
     const run = () => {
       window.removeEventListener("load", run);
       window.clearTimeout(timer);
-      if (pendingFallback !== token || unloading) return;
+      if (pendingFallback !== token || unloading || recentlyLeft()) return;
       pendingFallback = null;
       act();
     };
