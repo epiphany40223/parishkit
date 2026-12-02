@@ -5,6 +5,7 @@
 !README.md
 !requirements/stewardship.txt
 !requirements/stewardship-build.txt
+!requirements/dev.txt
 !.dockerignore
 !deploy/stewardship/Dockerfile
 !deploy/stewardship/Dockerfile.dockerignore

@@ -290,4 +290,5 @@ Google integration follows the maintained
 [django-allauth Google provider](https://docs.allauth.org/en/latest/socialaccount/providers/google.html).
 Content safety uses [nh3's allowlist sanitizer](https://nh3.readthedocs.io/en/stable/index.html)
 and [Pillow's image validation/decompression protections](https://pillow.readthedocs.io/en/stable/reference/Image.html).
-Pinned installation inputs are recorded in `requirements/stewardship.txt`.
+Pinned installation inputs are recorded in `requirements/stewardship.txt` (the
+application image) and `requirements/dev.txt` (development and CI).

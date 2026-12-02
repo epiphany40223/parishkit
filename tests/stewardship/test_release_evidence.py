@@ -69,6 +69,7 @@ def test_docs_safe_paths(path):
         ".github/workflows/notes.md",
         "pyproject.toml",
         "requirements/stewardship.txt",
+        "requirements/dev.txt",
         "deploy/stewardship/Dockerfile",
         "src/parishkit/stewardship/schema/migrations/0008_x.sql",
         "RELEASE_NOTES.md",
@@ -358,8 +359,8 @@ def run_recheck(monkeypatch, paths, failing=(), trees=("t1", "t1"), dirty=""):
             "has ruff 0.16.5, but T pins ruff==0.16.6",
         ),
         ("ruff==0.16.6\n", "", 1, "has ruff (none), but T pins ruff==0.16.6"),
-        ("django==5\n", "ruff 0.16.6\n", 0, "no pin in requirements/stewardship.txt"),
-        (None, "ruff 0.16.6\n", 0, "no pin in requirements/stewardship.txt"),
+        ("django==5\n", "ruff 0.16.6\n", 0, "no pin in requirements/dev.txt"),
+        (None, "ruff 0.16.6\n", 0, "no pin in requirements/dev.txt"),
     ],
 )
 def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, message):
@@ -367,9 +368,10 @@ def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, m
 
     Another version may format the same tree differently.
     """
+    (tmp_path / "requirements.txt").write_text("-c requirements/dev.txt\n")
     if pin is not None:
         (tmp_path / "requirements").mkdir()
-        (tmp_path / "requirements" / "stewardship.txt").write_text(pin)
+        (tmp_path / "requirements" / "dev.txt").write_text(pin)
     asked = []
 
     def run(what, limit, command):
@@ -385,10 +387,97 @@ def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, m
     assert asked == [["py", "-m", "ruff", "--version"]]
 
 
+@pytest.mark.parametrize(
+    ("files", "message"),
+    [
+        # Two pins: which one validate installed cannot be known.
+        (
+            {
+                "requirements.txt": "-c requirements/dev.txt\n",
+                "requirements/dev.txt": "ruff==0.16.6\nruff==0.16.5\n",
+            },
+            "pins ruff==(2 pins in requirements/dev.txt)",
+        ),
+        # requirements.txt's constraint names the lock, whichever it is.
+        (
+            {
+                "requirements.txt": "-c requirements/stewardship.txt\n-e .[dev]\n",
+                "requirements/stewardship.txt": "ruff==0.16.6\n",
+                "requirements/dev.txt": "ruff==0.16.5\n",
+            },
+            None,
+        ),
+        (
+            {
+                "requirements.txt": "-c requirements/dev.txt\n-e .[dev]\n",
+                "requirements/stewardship.txt": "ruff==0.16.6\n",
+                "requirements/dev.txt": "ruff==0.16.5\n",
+            },
+            "T pins ruff==0.16.5",
+        ),
+        (
+            {"requirements.txt": "-c requirements/other.txt\n"},
+            "pins ruff==(no pin in requirements/other.txt)",
+        ),
+        # No requirements.txt: refused, never guessed.
+        (
+            {"requirements/dev.txt": "ruff==0.16.6\n"},
+            "cannot read requirements.txt",
+        ),
+    ],
+)
+def test_recheck_reads_ruff_from_the_trees_constraint_lock(tmp_path, files, message):
+    """The pin comes from the lock requirements.txt constrains CI to, and
+    must be the only one there."""
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+
+    def run(what, limit, command):
+        return subprocess.CompletedProcess(command, 0, "ruff 0.16.6\n", "")
+
+    if message is None:
+        evidence.require_pinned_ruff(str(tmp_path), "T", "py", run)
+    else:
+        with pytest.raises(RuntimeError, match=re.escape(message)):
+            evidence.require_pinned_ruff(str(tmp_path), "T", "py", run)
+
+
+@pytest.mark.parametrize(
+    ("text", "lock"),
+    [
+        ("# CI's lock\n-c requirements/dev.txt\n-e .[dev]\n", "requirements/dev.txt"),
+        ("--constraint requirements/dev.txt\n", "requirements/dev.txt"),
+        ("--constraint=requirements/dev.txt\n", "requirements/dev.txt"),
+        ("-c=requirements/dev.txt\n", "requirements/dev.txt"),
+        ("-c\trequirements/dev.txt\n", "requirements/dev.txt"),
+        ("-c requirements/dev.txt  # the dev lock\n", "requirements/dev.txt"),
+        ("-c requirements/dev.txt\n-c requirements/stewardship.txt\n", None),
+        ("-c requirements/dev.txt\n--constraint other.txt\n", None),
+        ("-c\n", None),
+        ("-c \n", None),
+        ("--constraint=\n", None),
+        ("-c # no path\n", None),
+        ("-c two words.txt\n", None),
+        ("-e .[dev]\n", None),
+    ],
+)
+def test_ruff_lock_needs_exactly_one_constraint(tmp_path, text, lock):
+    """Every spelling of one constraint is read; none, two or an empty or
+    unreadable path is refused with a RuntimeError, never a fallback."""
+    (tmp_path / "requirements.txt").write_text(text)
+    if lock is not None:
+        assert evidence.ruff_lock(str(tmp_path)) == lock
+    else:
+        with pytest.raises(RuntimeError, match="exactly one constraint lock"):
+            evidence.ruff_lock(str(tmp_path))
+
+
 def test_the_repositorys_ruff_pin_is_readable():
-    """requirements/stewardship.txt holds the ruff pin recheck reads."""
-    text = (ROOT / "requirements/stewardship.txt").read_text()
-    assert re.search(r"^ruff==[0-9][0-9.]*", text, re.MULTILINE)
+    """The lock requirements.txt names holds the one ruff pin recheck reads."""
+    assert evidence.ruff_lock(ROOT) == "requirements/dev.txt"
+    text = (ROOT / "requirements/dev.txt").read_text()
+    assert len(re.findall(r"^ruff==[0-9][0-9.]*", text, re.MULTILINE)) == 1
 
 
 def test_recheck_runs_nothing_without_another_products_paths(monkeypatch):
@@ -509,8 +598,9 @@ def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path)
 
     budget = []
     probes = []
+    (tmp_path / "requirements.txt").write_text("-c requirements/dev.txt\n")
     (tmp_path / "requirements").mkdir()
-    (tmp_path / "requirements" / "stewardship.txt").write_text("ruff==1.0\n")
+    (tmp_path / "requirements" / "dev.txt").write_text("ruff==1.0\n")
 
     def fake(what, limit, command, cwd=None, stream=False):
         budget.append(limit)
@@ -1503,6 +1593,7 @@ SHARED_PATHS = [
     "deploy/stewardship/Dockerfile",
     ".github/workflows/ci.yml",
     "requirements/stewardship.txt",
+    "requirements/dev.txt",
     "pyproject.toml",
     "README.md",
 ]

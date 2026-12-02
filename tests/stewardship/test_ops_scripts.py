@@ -578,10 +578,10 @@ def git(*args, cwd):
     ).stdout.strip()
 
 
-# The ruff version requirements/stewardship.txt pins, which release.sh
-# requires of STEWARDSHIP_PYTHON before a re-check.
+# The ruff version requirements/dev.txt pins, which release.sh requires of
+# STEWARDSHIP_PYTHON before a re-check.
 RUFF_PIN = re.search(
-    r"^ruff==([0-9.]+)", (ROOT / "requirements/stewardship.txt").read_text(), re.M
+    r"^ruff==([0-9.]+)", (ROOT / "requirements/dev.txt").read_text(), re.M
 ).group(1)
 
 
@@ -602,8 +602,11 @@ def release_repo(tmp_path, version="1.2.3"):
     (ops.parent / "ci").mkdir()
     shutil.copy(OPS.parent / "ci" / "affected.py", ops.parent / "ci" / "affected.py")
     (work / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
+    # Like the real tree, requirements.txt names the one constraint lock that
+    # pins ruff; the re-check refuses a tree without it (ruff_lock).
+    (work / "requirements.txt").write_text("-c requirements/dev.txt\n-e .[dev]\n")
     (work / "requirements").mkdir()
-    (work / "requirements" / "stewardship.txt").write_text(f"ruff=={RUFF_PIN} \\\n")
+    (work / "requirements" / "dev.txt").write_text(f"ruff=={RUFF_PIN} \\\n")
     git("add", "-A", cwd=work)
     git("commit", "-q", "-m", "release", cwd=work)
     git("remote", "add", "origin", GITHUB_URL, cwd=work)
