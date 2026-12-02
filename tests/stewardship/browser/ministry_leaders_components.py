@@ -82,6 +82,11 @@ USERS = [
     _user(2, "staff@example.org", "staff", "Sam"),
     _user(3, "idle@example.org", "ministry_leader", "Idle Ida"),
 ]
+# Their ``user_reads.policy_identities`` rows: Bo's signed in, Sam's never.
+IDENTITIES = [
+    {"email": "bo@example.org", "disabled": False, "last_login": SIGNED_IN},
+    {"email": "staff@example.org", "disabled": False, "last_login": None},
+]
 
 
 def leaders():
@@ -91,7 +96,7 @@ def leaders():
         "ministry_names",
         lambda duids: {duid: NAMES[duid] for duid in duids},
     ):
-        return ministry_leaders.leader_rows(LISTED, USERS)
+        return ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES)
 
 
 def leaders_table(parameters):

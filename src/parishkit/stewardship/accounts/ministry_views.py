@@ -61,8 +61,9 @@ from .ministry_leaders import (
     read_leader_list,
 )
 from .policy import Capability, allows
+from .role_refusal import role_denied
 from .sessions import authenticated_admin, passive_read
-from .user_reads import policy_identities, user_list
+from .user_reads import applied_users, policy_identities, user_list
 
 
 def current_catalog(document, current):
@@ -240,7 +241,7 @@ def _catalog_context(selected, catalog):
     }
 
 
-def _leaders_context(request, chosen, selected, catalog, campaign, users):
+def _leaders_context(request, chosen, selected, catalog, campaign, people):
     """A leaders tab's part of the context (#2418).
 
     With no current campaign that asks about Ministries nobody leads one,
@@ -250,7 +251,8 @@ def _leaders_context(request, chosen, selected, catalog, campaign, users):
     raises (a ``PermissionError``), so the page fails closed; any other
     database failure shows the tab's notice instead of its table, which
     brings the leaders in by itself, as the Users page's import table does.
-    An unknown sort is refused before anything is read.
+    An unknown sort is refused before anything is read. ``people`` is the
+    page's users and their identities, as ``leader_rows`` takes them.
     """
     prefix = LEADERS_PREFIX if chosen == "leaders" else BY_MINISTRY_PREFIX
     sorting = LEADER_SORTING if chosen == "leaders" else MINISTRY_SORTING
@@ -271,7 +273,7 @@ def _leaders_context(request, chosen, selected, catalog, campaign, users):
                 PARTS[chosen], shown=shown, retry=not passive_read(request)
             )
         }
-    leaders = leader_rows(listed, users)
+    leaders = leader_rows(listed, *people)
     carry = (("tab", chosen),)
     if chosen == "leaders":
         return {
@@ -314,7 +316,10 @@ def ministries(request):
         tabs = ministry_tabs(request.path, selected)
         leaders_tab = tabs.selected != "catalog"
         if leaders_tab and not allows(actor, Capability.MANAGE_USERS):
-            raise PermissionError("Ministry leaders need user management.")
+            # Both leaders tabs are Administrator-only: the refusal
+            # ``admin_principal(..., capability=MANAGE_USERS)`` raises, without
+            # reading the session a second time.
+            raise role_denied(Capability.MANAGE_USERS)
         with read_transaction():
             configuration, _, catalog, campaign = _state(service)
             context = {
@@ -323,16 +328,15 @@ def ministries(request):
                 "campaign_link": campaign_ministries_link(configuration),
             }
             if leaders_tab:
-                from .user_views import _users
-
-                records = _users(service)[1]
-                users = user_list(records, policy_identities(records))
+                records = applied_users(service)[1]
+                identities = policy_identities(records)
+                people = (user_list(records, identities), identities)
                 request._stewardship_display_configuration = configuration
             else:
                 context |= _catalog_context(selected, catalog)
         if leaders_tab:
             context |= _leaders_context(
-                request, tabs.selected, selected, catalog, campaign, users
+                request, tabs.selected, selected, catalog, campaign, people
             )
         response = render(request, "stewardship/ministries.html", context)
         fresh = authenticated_admin(request, store=service.store, read_only=True)
@@ -366,9 +370,9 @@ def ministry_leaders_status(request):
     """
     try:
         service = runtime()
-        actor = admin_principal(request, service, read_only=True)
-        if not allows(actor, Capability.MANAGE_USERS):
-            raise PermissionError("Ministry leaders need user management.")
+        admin_principal(
+            request, service, read_only=True, capability=Capability.MANAGE_USERS
+        )
         editable_configuration(service)
         parameters = request.GET.copy()
         tab = parameters.pop("tab", [""])

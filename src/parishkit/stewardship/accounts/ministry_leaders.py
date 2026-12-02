@@ -12,8 +12,9 @@ later command could read through the same functions:
   its own count-only audit event. SQL alone decides who leads what (it
   reads the one leaders definition whole); nothing here restates that rule.
 - ``leader_rows`` joins those rows to the users the page already reads
-  (Name, role, last sign-in) and adds each Ministry leader user who leads
-  nothing; ``ministry_rows`` turns the same rows around, per Ministry.
+  (Name, role, last sign-in, and whether an identity that can still sign in
+  has signed in) and adds each Ministry leader user who leads nothing;
+  ``ministry_rows`` turns the same rows around, per Ministry.
 """
 
 import json
@@ -79,27 +80,43 @@ def read_leader_list(session_key):
     return rows
 
 
-def _status(user):
-    """How Leaders by Ministry describes one leader's access."""
+def _status(user, signed_in):
+    """How Leaders by Ministry describes one leader's access.
+
+    "Signed in" means as Ministry requests' Leaders column counts it
+    (#1594, migration 0169): a Google identity of the address that is not
+    disabled has signed in. A user whose only sign-ins are by a disabled
+    identity cannot sign in now, so is not yet signed in.
+    """
     if user is None:
         return _("not a user")
-    if user["last_login"]:
+    if user["email"] in signed_in:
         return _("user, signed in")
-    return _("user, never signed in")
+    return _("user, not signed in yet")
 
 
-def leader_rows(listed, users):
+def leader_rows(listed, users, identities):
     """The Leaders tab's rows: each leader, matched to their user if any.
 
-    ``listed`` is ``read_leader_list``'s answer and ``users`` the
-    ``user_reads.user_list`` rows the page already read. A leader who is a
-    user takes that user's Name (falling back to the Member's), role, last
+    ``listed`` is ``read_leader_list``'s answer, ``users`` the
+    ``user_reads.user_list`` rows the page already read and ``identities``
+    the ``user_reads.policy_identities`` rows those users came from. A
+    leader who is a user takes the leader Member's name (falling back to
+    the user's Name when the Member has none), and that user's role, last
     sign-in and Edit address; one who is not links to the Users page's
     import table instead. Each user whose role is Ministry leader and who
-    leads nothing is added with no Ministries (Staff and Administrators see
-    every Ministry, so they are not). ``ministry_names`` lists the Ministries
-    by name, alphabetically, as the import table's column does.
+    leads nothing is added with no Ministries and their Name (Staff and
+    Administrators see every Ministry, so they are not). ``ministry_names``
+    lists the Ministries by name, alphabetically, as the import table's
+    column does.
     """
+    # The addresses with an identity that is not disabled and has signed
+    # in: Leaders by Ministry's "user, signed in" (see ``_status``).
+    signed_in = {
+        identity["email"]
+        for identity in identities
+        if not identity["disabled"] and identity["last_login"]
+    }
     by_email = {user["email"]: user for user in users}
     leaders = [(item, by_email.get(item["email"])) for item in listed]
     led = {item["email"] for item in listed}
@@ -132,7 +149,7 @@ def leader_rows(listed, users):
                 "url": reverse("admin:user_edit", args=[user["id"]])
                 if user
                 else import_url,
-                "status": _status(user),
+                "status": _status(user, signed_in),
             }
         )
     return rows

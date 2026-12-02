@@ -106,9 +106,9 @@ from .user_changes import (
     refuse_own_demotion,
     saved_users,
 )
-from .user_reads import USER_SORTING, policy_identities, user_list
+from .user_reads import USER_SORTING, applied_users, policy_identities, user_list
 from .user_rows import ROLE_HELP, ROLE_LABELS
-from .users_schema import NAME_LIMIT, uses_users
+from .users_schema import NAME_LIMIT
 
 SALT = "stewardship-users-preview-v1"
 # The users table's query-string prefix, so the ParishSoft Ministry leaders
@@ -212,14 +212,10 @@ class UserForm(AdminForm):
 def _users(service):
     """The applied users, and the configuration they come from.
 
-    The page exists only for a configuration in the users form, which every
-    deployment past setup is once the users release starts (#952 slice 4).
+    ``user_reads.applied_users``, named here so this page's callers (and
+    their tests) reach it through one module attribute.
     """
-    configuration = editable_configuration(service)
-    document = configuration.active_configuration.canonical_document
-    if not uses_users(document):
-        raise ConfigError("Configuration is unavailable.")
-    return configuration, document["sections"]["login_rules"]
+    return applied_users(service)
 
 
 def _scope(service):

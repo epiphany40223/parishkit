@@ -3,8 +3,10 @@
   admin-portal spec "Ministry leaders tabs"): each ParishSoft Ministry leader
   with the Ministries they lead, and each Ministry leader user who leads
   none. A user's Name opens their Edit page; Not a user opens the Users
-  page's import table. If the leaders cannot be read, the part-status notice
-  stands in for the table and brings them in by itself.
+  page's import table. The line under the table, counting the leaders who
+  are not users, is drawn only when the table has rows. If the leaders
+  cannot be read, the part-status notice stands in for the table and brings
+  them in by itself.
 {% endcomment %}{% if no_campaign %}<p id="ministry-leaders-none">{% translate "Nobody leads a Ministry now, because there is no current campaign that asks about Ministries." %}</p>{% elif leaders_status %}{% include "stewardship/components/part-status.html" with part_status=leaders_status %}{% else %}
 {% translate "Leader pages" as navigator_label %}
 <div id="{{ leaders.anchor }}" data-table-region>
@@ -34,4 +36,4 @@
   </div>
 {% include "stewardship/table-navigator.html" with table=leaders label=navigator_label %}
 </div>
-<p class="help" id="ministry-leaders-not-users">{% if not_users %}{% blocktranslate count count=not_users %}{{ count }} leader isn't a user yet, so can't sign in. Import leaders on Users.{% plural %}{{ count }} leaders aren't users yet, so can't sign in. Import leaders on Users.{% endblocktranslate %}{% else %}{% translate "Every leader listed is a user." %}{% endif %}</p>{% endif %}
+{% if leaders.rows %}<p class="help" id="ministry-leaders-not-users">{% if not_users %}{% blocktranslate count count=not_users %}{{ count }} leader isn't a user yet, so can't sign in. Import leaders on Users.{% plural %}{{ count }} leaders aren't users yet, so can't sign in. Import leaders on Users.{% endblocktranslate %}{% else %}{% translate "Every leader listed is a user." %}{% endif %}</p>{% endif %}{% endif %}

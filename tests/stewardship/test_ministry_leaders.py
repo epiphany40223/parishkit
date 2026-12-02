@@ -20,7 +20,8 @@ from parishkit.stewardship.accounts import (
     ministry_leaders,
     ministry_views,
 )
-from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.accounts.policy import Capability, Principal, allows
+from parishkit.stewardship.accounts.role_refusal import role_denied
 from parishkit.stewardship.admin_parity import LEDGER
 from parishkit.stewardship.web import part_status as part_status_module
 from parishkit.stewardship.web.tables import paginate
@@ -60,6 +61,20 @@ USERS = [
 ]
 
 
+def identity(email, last_login=None, disabled=False):
+    """One ``user_reads.policy_identities`` row."""
+    return {
+        "id": uuid4(),
+        "email": email,
+        "hosted_domain": None,
+        "disabled": disabled,
+        "last_login": last_login,
+    }
+
+
+IDENTITIES = [identity("bo@example.org", SIGNED_IN), identity("staff@example.org")]
+
+
 @pytest.fixture(autouse=True)
 def names(monkeypatch):
     """Ministry names without the snapshot tables."""
@@ -79,7 +94,7 @@ def test_each_leader_is_matched_to_their_user():
     """A user shows their role, sign-in and Edit page; a leader who is not a
     user links to the import table; a Ministry leader user who leads nothing
     is listed with no Ministries; an Administrator who leads nothing is not."""
-    rows = by_email(ministry_leaders.leader_rows(LISTED, USERS))
+    rows = by_email(ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES))
     assert set(rows) == {
         "ann@example.org",
         "bo@example.org",
@@ -105,7 +120,7 @@ def test_each_leader_is_matched_to_their_user():
     )
     assert bo["url"].startswith("/admin/users/") and bo["url"].endswith("/edit/")
     assert str(bo["status"]) == "user, signed in"
-    assert str(rows["staff@example.org"]["status"]) == "user, never signed in"
+    assert str(rows["staff@example.org"]["status"]) == "user, not signed in yet"
     idle = rows["idle@example.org"]
     assert (idle["name"], idle["member_duid"], idle["ministry_names"]) == (
         "Idle Ida",
@@ -114,9 +129,32 @@ def test_each_leader_is_matched_to_their_user():
     )
 
 
+def test_signed_in_needs_an_identity_that_can_still_sign_in():
+    """As Ministry requests' Leaders column counts it (#1594): a user whose
+    only sign-in is by a disabled identity is not signed in yet, though Last
+    successful sign-in still shows it, as the Users table does; one enabled
+    identity that signed in is enough."""
+    users = [user("bo@example.org", "ministry_leader", "Bo B.", SIGNED_IN)]
+
+    def status(*identities):
+        """Bo's status with these identities."""
+        (row,) = ministry_leaders.leader_rows(LISTED[1:2], users, identities)
+        return str(row["status"]), row["last_login"]
+
+    disabled = identity("bo@example.org", SIGNED_IN, disabled=True)
+    assert status(disabled) == ("user, not signed in yet", SIGNED_IN)
+    assert status(disabled, identity("bo@example.org")) == (
+        "user, not signed in yet",
+        SIGNED_IN,
+    )
+    assert status(disabled, identity("bo@example.org", SIGNED_IN))[0] == (
+        "user, signed in"
+    )
+
+
 def test_each_ministry_lists_its_leaders_and_counts_the_users():
     """One Ministry with several leaders, in name order; one with no user."""
-    leaders = ministry_leaders.leader_rows(LISTED, USERS)
+    leaders = ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES)
     ministries = [
         {"duid": 4, "name": "Choir"},
         {"duid": 12, "name": "altar servers"},
@@ -140,7 +178,7 @@ def test_each_ministry_lists_its_leaders_and_counts_the_users():
 def test_the_tables_sort_on_the_server():
     """Name by default; User puts Administrator first and Not a user last;
     sign-in newest first; a raw field is refused."""
-    leaders = ministry_leaders.leader_rows(LISTED, USERS)
+    leaders = ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES)
 
     def emails(token):
         """Addresses in the order one sort token shows them."""
@@ -285,7 +323,7 @@ def leaders_table(rows):
 
 def test_only_the_chosen_tab_is_drawn():
     """Three tabs, Catalog first; the others' panels are empty until chosen."""
-    leaders = ministry_leaders.leader_rows(LISTED, USERS)
+    leaders = ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES)
     html = page({"leaders": leaders_table(leaders), "not_users": 1}, "leaders")
     for label in (">Catalog<", ">Leaders<", ">Leaders by Ministry<"):
         assert label in html
@@ -300,7 +338,7 @@ def test_the_leaders_tab_draws_each_column():
     """Member, Member DUID, Email, User, Last successful sign-in (browser-local),
     Ministries led; Not a user links to the import table; a user leading
     nothing says so; the line under the table counts who is not a user."""
-    leaders = ministry_leaders.leader_rows(LISTED, USERS)
+    leaders = ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES)
     html = page({"leaders": leaders_table(leaders), "not_users": 1}, "leaders")
     region = html[html.index('id="ministry-tabs-panel-leaders"') :]
     for heading in (
@@ -325,7 +363,7 @@ def test_the_leaders_tab_draws_each_column():
 def test_the_by_ministry_tab_marks_a_ministry_with_no_user():
     """Each leader says whether they are a user; a Ministry with leaders but
     no user is marked, one with none says so."""
-    leaders = ministry_leaders.leader_rows(LISTED, USERS)
+    leaders = ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES)
     rows = ministry_leaders.ministry_rows(
         [{"duid": 12, "name": "altar servers"}, {"duid": 7, "name": "Ushers"}],
         leaders,
@@ -338,8 +376,56 @@ def test_the_by_ministry_tab_marks_a_ministry_with_no_user():
         sorting=ministry_leaders.MINISTRY_SORTING,
     )
     html = page({"coverage": coverage}, "by-ministry")
-    assert "Garcia, Ana</a>: not a user" in html
-    assert "No leader is a user" in html and "No leader in ParishSoft" in html
+    # A leader who is not a user is named without a link; their "not a
+    # user" links to the import table, named as the Leaders tab's link is.
+    assert (
+        'Garcia, Ana: <a href="/admin/users/#leaders-table" '
+        'aria-label="Not a user: import on Users">not a user</a>'
+    ) in html
+    assert ">Garcia, Ana</a>" not in html
+    assert "No leader is a user" in html
+    assert "No leader with a usable email in ParishSoft" in html
+
+
+def test_a_leader_without_a_usable_email_leaves_the_ministry_without_one(cursor):
+    """The definer lists only leader addresses the users schema accepts, so a
+    Ministry whose one leader has no usable email has no leader here, and
+    says so in Ministry requests' "No leader" sense."""
+    cursor["cursor"] = Cursor(
+        value='{"leaders": [{"email": "not an address", "name": "Nobody, N",'
+        ' "member_duid": 5, "ministries": [7]}]}'
+    )
+    listed = ministry_leaders.read_leader_list("key")
+    assert listed == []
+    rows = ministry_leaders.ministry_rows(
+        [{"duid": 7, "name": "Ushers"}], ministry_leaders.leader_rows(listed, [], [])
+    )
+    coverage = paginate(
+        rows,
+        {},
+        prefix=ministry_views.BY_MINISTRY_PREFIX,
+        carry=(("tab", "by-ministry"),),
+        sorting=ministry_leaders.MINISTRY_SORTING,
+    )
+    html = page({"coverage": coverage}, "by-ministry")
+    assert "No leader with a usable email in ParishSoft" in html
+    assert "Nobody, N" not in html
+
+
+def test_an_empty_leaders_table_has_no_line_under_it():
+    """With no rows the line under the table is not drawn, so it never says
+    every leader is a user of an empty list."""
+    html = page({"leaders": leaders_table([]), "not_users": 0}, "leaders")
+    assert "Nobody leads this campaign" in html
+    assert "ministry-leaders-not-users" not in html
+    assert "Every leader listed is a user" not in html
+    leaders = [
+        row
+        for row in ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES)
+        if row["user"]
+    ]
+    html = page({"leaders": leaders_table(leaders), "not_users": 0}, "leaders")
+    assert "Every leader listed is a user." in html
 
 
 def test_no_campaign_says_why_nobody_leads():
@@ -375,9 +461,11 @@ def status(monkeypatch, actor, text="shown=1&retry=1&tab=leaders"):
     """Call the leaders tabs' status as ``actor``, recording its admission."""
     seen = []
 
-    def admit(*args, **kwargs):
-        """Record the admission's options; admit ``actor``."""
-        seen.append(kwargs)
+    def admit(*args, capability=Capability.CONFIGURE, **kwargs):
+        """Record the admission's options; admit ``actor`` if it may."""
+        seen.append(kwargs | {"capability": capability})
+        if not allows(actor, capability):
+            raise role_denied(capability)
         return actor
 
     monkeypatch.setattr(ministry_views, "runtime", lambda: SimpleNamespace(store=None))
@@ -396,7 +484,7 @@ def test_the_status_is_read_only_for_administrators_and_names_its_tab(monkeypatc
     assert response["Cache-Control"] == "no-store"
     text = response.content.decode()
     assert 'data-reread href="#ministry-tabs-panel-leaders"' in text
-    assert seen == [{"read_only": True}]
+    assert seen == [{"read_only": True, "capability": Capability.MANAGE_USERS}]
     assert status(monkeypatch, STAFF)[0].status_code == 403
     for text in ("shown=1&retry=1", "shown=1&tab=catalog", "shown=1&tab=leaders&x=1"):
         assert status(monkeypatch, ADMIN, text)[0].status_code == 400

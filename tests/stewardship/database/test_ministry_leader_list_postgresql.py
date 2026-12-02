@@ -28,7 +28,7 @@ from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 
 from .auth_builders import signed_in
-from .leader_builders import grant_role
+from .leader_builders import grant_role, leader
 from .test_background_grants_postgresql import task_login
 from .test_leader_import_postgresql import (  # noqa: F401
     LISTED,
@@ -251,8 +251,31 @@ def test_the_by_ministry_tab_marks_a_ministry_without_a_user(deployment):  # noq
     assert "No leader is a user" in choir and "not a user" in choir
     pantry = row(region, ">Ministry 9<")
     assert "No leader is a user" not in pantry
-    assert "Example 3, Leader</a>: user, never signed in" in pantry
+    assert "Example 3, Leader</a>: user, not signed in yet" in pantry
+    # A leader who is not a user is named without a link; their "not a
+    # user" is the link to the import table.
+    assert (
+        'Example 0, Leader: <a href="/admin/users/#leaders-table" '
+        'aria-label="Not a user: import on Users">not a user</a>'
+    ) in pantry
     assert listed().count() == 1
+
+
+def test_a_ministry_whose_leaders_lack_a_usable_email_has_none(auth_service, google):
+    """Ministry 9's only leader lists no usable address, so neither tab lists
+    them and Ministry 9 has no leader, in Ministry requests' "No leader"
+    sense; Choir keeps its own leader."""
+    store = auth_service.store
+    convert(store)
+    leaders_source(store, [leader("not an address", 9)])
+    browser, login = signed_in()
+    assert login.status_code == 302
+    region = panel(page(browser, "?tab=by-ministry"), "by-ministry")
+    assert "No leader with a usable email in ParishSoft" in row(region, ">Ministry 9<")
+    assert "No leader with a usable email" not in row(region, ">Choir<")
+    assert "Example 0, Leader" not in region
+    region = panel(page(browser, "?tab=leaders"), "leaders")
+    assert "Example, Member" in region and "Example 0, Leader" not in region
 
 
 def test_unreadable_leaders_come_in_by_themselves(deployment, monkeypatch):  # noqa: F811
