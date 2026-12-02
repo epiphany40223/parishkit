@@ -68,9 +68,12 @@
 -- the trigger and readers read the private stop and work rows for logins
 -- that have no grant on them. The predicate is an invoker: the recovery
 -- view depends on it rather than on the table, so the users-swap tests can
--- drop and remake the table under the view. No function here is executable
--- by PUBLIC; the web login, which reads the resume plan's summary, is
--- granted the predicate (runtime_grants). CREATE OR REPLACE VIEW keeps
+-- drop and remake the table under the view. No definer here is executable
+-- by PUBLIC. The predicate is: a view checks EXECUTE on the functions it
+-- calls against the login querying it, so every login granted the resume
+-- plan or its summary (web, the inspection login) must be able to call
+-- it, and as an invoker it reads only what that login's own grants on the
+-- stop and credentials tables allow. CREATE OR REPLACE VIEW keeps
 -- the recovery view's columns, owner and grants and the summary built on
 -- it. The table, its indexes and the triggers are made only if missing, so
 -- those tests can run the file again once they drop its functions. The
@@ -327,9 +330,11 @@ CREATE TRIGGER family_send_stop_effect AFTER INSERT
 -- schedule again; a Production stop always is (its send is one cycle's).
 -- An invoker with no table dependency, so the plan's view depends on this
 -- function and not on the stop table; the fresh-install baseline
--- (delivery_recovery.sql) creates the same text before the view. Its
--- callers hold SELECT on the stop and credentials tables, and only the web
--- login (which reads the plan's summary) may execute it.
+-- (delivery_recovery.sql) creates the same text before the view. PUBLIC
+-- keeps EXECUTE: a view checks a function's EXECUTE against the login
+-- querying it, and every login granted the plan or its summary (web, the
+-- inspection login) must be able to call it. As an invoker it reads only
+-- what the caller's own grants on the stop and credentials tables allow.
 CREATE OR REPLACE FUNCTION public.stewardship_family_send_stopped_v1(
     definition uuid, revision uuid, send_mode text, cycle bigint
 ) RETURNS boolean LANGUAGE sql STABLE
@@ -341,8 +346,6 @@ SET search_path TO pg_catalog, public, pg_temp AS $$
               (SELECT k.rehearsal_epoch_id FROM public.stewardship_campaign_credentials k
                WHERE k.campaign_id=s.campaign_id ORDER BY k.id LIMIT 1) END))
 $$;
-REVOKE ALL ON FUNCTION public.stewardship_family_send_stopped_v1(uuid,uuid,text,bigint)
-    FROM PUBLIC;
 
 -- Beneath every planner: no new occurrence of a stopped send, and no claim
 -- of one of its occurrences (a move to running, which preparation and every
@@ -534,7 +537,6 @@ BEGIN
     IF NOT EXISTS(SELECT 1 FROM pg_proc p
         WHERE p.oid=to_regprocedure('public.stewardship_family_send_stopped_v1(uuid,uuid,text,bigint)')
           AND NOT p.prosecdef AND p.proconfig=pinned
-          AND NOT has_function_privilege('public',p.oid,'EXECUTE')
           AND position('rehearsal_epoch_id' IN p.prosrc)>0) THEN
         RAISE EXCEPTION 'Migration 0208: stewardship_family_send_stopped_v1 is not installed as declared';
     END IF;

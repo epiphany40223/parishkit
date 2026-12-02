@@ -116,7 +116,6 @@ def test_only_the_config_installer_may_read_the_catalog_function():
         EDITS_IN_FORCE_FUNCTION,
         REVIEW_WATERMARK_FUNCTION,
         "stewardship_family_send_stop_impact_v1(uuid, uuid, text, bigint)",
-        "stewardship_family_send_stopped_v1(uuid, uuid, text, bigint)",
     }
     # The worker's definer routines purge ended Admin sessions (ADM-11),
     # count an export's read-guard stops (#386) and read a user's

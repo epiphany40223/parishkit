@@ -1143,3 +1143,58 @@ def test_a_stopped_sends_email_is_not_sent_again(
     first.refresh_from_db()
     assert first.state == "permanent_failure"
     assert not DeliveryResolution.objects.exists()
+
+
+def test_the_inspection_login_reads_the_resume_plan_with_a_stop(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+):
+    """The inspection login (#2148) reads the paused-delivery resume plan and
+    its summary, both granted to it, while a stopped Production send is in
+    them. A view checks EXECUTE on the stop predicate it calls against the
+    login querying it, so PUBLIC keeps EXECUTE on that invoker (#531
+    review); the stop and credentials tables' own grants decide what it
+    reads."""
+    from parishkit.stewardship import inspect_login
+
+    harness = production(families[0])
+    signed_in()
+    login = inspect_login.INSPECT_LOGIN
+    with campaign_clock(due()):
+        plan()
+        recorded = stop(harness.campaign)
+        with unguarded(), connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE stewardship_campaign SET delivery_paused=true,"
+                "pause_version=pause_version+1,paused_at=now(),pause_actor_id=%s "
+                "WHERE id=%s",
+                [recorded.actor_id, harness.campaign.pk],
+            )
+        with connection.cursor() as cursor:
+            cursor.execute("RESET SESSION AUTHORIZATION")
+            inspect_login.ensure_inspect_login(
+                cursor, "test inspection login", connection.settings_dict["NAME"]
+            )
+            inspect_login.grant_inspect(cursor)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(f"SET SESSION AUTHORIZATION {login}")
+                cursor.execute(
+                    "SELECT reason,disposition "
+                    "FROM stewardship_delivery_family_recovery"
+                )
+                rows = cursor.fetchall()
+                cursor.execute(
+                    "SELECT count(*) FROM stewardship_delivery_family_recovery_summary"
+                )
+                summaries = cursor.fetchone()[0]
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute("RESET SESSION AUTHORIZATION")
+                cursor.execute(f"DROP OWNED BY {login}")
+                cursor.execute(f"DROP ROLE {login}")
+    # Every Family's invitation is in the plan: the stop already skipped
+    # it, so the plan leaves it unchanged, as stopped.
+    assert rows and set(rows) == {(STOPPED, "unchanged")}
+    assert summaries == 1

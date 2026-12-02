@@ -651,7 +651,7 @@ FROZEN = {
         "6492777bffdc44bdc10fae1b794db12ff447a29e597c19cd29c33b5fe5556314"
     ),
     "0208_family_send_stop.sql": (
-        "0b3b4068bc9e7e6c8e102f49a089bddfb12e8458d8d372b24942644ddd3513c1"
+        "bfcf2b3406d485c0e5044025fa71340d41cb48ac9638ef7379f12cd8494195e5"
     ),
 }
 

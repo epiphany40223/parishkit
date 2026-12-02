@@ -563,12 +563,6 @@ ADDRESS_IN_USE_FUNCTION = "stewardship_address_in_use_v1(text, uuid)"
 SEND_STOP_IMPACT_FUNCTION = (
     "stewardship_family_send_stop_impact_v1(uuid, uuid, text, bigint)"
 )
-# Whether one Family send is stopped (0208, #531): an invoker the
-# paused-delivery resume plan reads, so web, which reads that plan's
-# summary, executes it; no other login does (it is not PUBLIC's). The
-# baseline (delivery_recovery.sql) defines it too, so it is installed
-# before the users swap's closure and is not in CLOSURE_FUNCTIONS.
-SEND_STOPPED_FUNCTION = "stewardship_family_send_stopped_v1(uuid, uuid, text, bigint)"
 # The table a stop of one Family send is recorded in (0208, #531).
 SEND_STOP_TABLE = "stewardship_family_send_stop"
 # What web may change on a verified-address match (0200, #2343): its
@@ -1181,7 +1175,6 @@ def runtime_functions(role, *, target=None):
                 REVIEW_WATERMARK_FUNCTION,
                 ADDRESS_IN_USE_FUNCTION,
                 SEND_STOP_IMPACT_FUNCTION,
-                SEND_STOPPED_FUNCTION,
             },
             ServiceRole.CONFIG_INSTALLER: {
                 MINISTRY_CATALOG_FUNCTION,
