@@ -1678,7 +1678,7 @@ CLOSURE_REPLACED_ONLY = {
     # holds every other earlier key, runs alone.
     "stewardship_safe_context_v1": (
         ("stewardship_accounts", "0045_drop_address_match"),
-        "(#2387)",
+        "were retired with that sign-in (#2387)",
     ),
     # 0109 also lets each capture trigger, the export history trigger and
     # the request guard admit the discard; the reruns of the files that made

@@ -232,7 +232,10 @@ def test_the_file_installs_over_the_earlier_state():
 def test_the_file_refuses_while_a_trace_of_a_match_exists(trace):
     """Nothing is dropped while a match, its account or its audit remains."""
     with (
-        pytest.raises(DatabaseError, match="Migration 0206: .* this release cannot"),
+        pytest.raises(
+            DatabaseError,
+            match="Migration 0206: .* this release cannot .*Nothing was changed",
+        ),
         transaction.atomic(),
         connection.cursor() as cursor,
     ):

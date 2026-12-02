@@ -5757,7 +5757,9 @@ BEGIN
             -- The setup wizard's ParishSoft organization choice (#1554;
             -- audit.schemas): the chosen organization ID and how many
             -- organizations the key reached, held no Families or were
-            -- unknown, integers as every unlisted key.
+            -- unknown, integers as every unlisted key. The verified-address
+            -- check's two action keys (#2343), which followed these, were
+            -- retired with that sign-in (#2387).
             'organization','organizations_reached','organizations_without_families',
             'organizations_unknown']
         WHEN 'boundary' THEN ARRAY['occurrence_id','kind','intended_unix_microseconds','actual_unix_microseconds','lag_microseconds','before_state','after_state']
@@ -5902,8 +5904,6 @@ BEGIN
         -- load had ended (audit.schemas.VOID_REASONS, VOIDED_TASK_STATES).
         ELSIF key='void_reason' THEN
             IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('key_changed','organization_changed','reload') THEN RETURN false; END IF;
-        -- The verified-address check's two action keys (#2343) were
-        -- retired with that sign-in (#2387).
         ELSIF key='task_state' THEN
             IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('succeeded','failed') THEN RETURN false; END IF;
         -- An export's report kind and file format (#1398): the closed sets
