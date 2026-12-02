@@ -3607,20 +3607,28 @@ the campaign's Ministries. Its columns, in the
 Member (the default), Member DUID, Email, User (Administrator first, Not a
 user last) and Last successful sign-in (newest first) sort. A Staff or
 Administrator user who leads nothing is not listed, since they see every
-Ministry anyway. A line under the table counts the leaders who are not
-users yet. A leader whose ParishSoft contact record lists no usable email
-address cannot sign in and is not listed; the import table counts them.
+Ministry anyway. When the table has rows, a line under it counts the
+leaders who are not users yet. A leader whose ParishSoft contact record
+lists no usable email address cannot sign in and is not listed on either
+tab; the import table counts them.
 
 **Leaders by Ministry** has one row for each Ministry of the current
 campaign that the current ParishSoft data lists. Its columns are
 **Ministry** (the row header), **Leaders** and **Leaders who are users**.
 Leaders names each leader as the Leaders tab does, in name order, with
-"user, signed in", "user, never signed in" or "not a user"; a user's name
-links to their Edit page
-and a leader who is not a user links to the import table. A Ministry with
-no leader says "No leader in ParishSoft", and one with leaders but none who
-is a user also says "No leader is a user", since only Staff and
-Administrators can review its requests. Ministry (the default) and Leaders
+"user, signed in", "user, not signed in yet" or "not a user". "Signed in"
+means what Ministry requests' Leaders column
+([#1594](https://github.com/epiphany40223/parishkit/issues/1594)) counts:
+a Google identity of the user's address that is not disabled has signed
+in, so a user who signed in only through an identity since disabled is not
+signed in yet. A user's name links to their Edit page; a leader who is not
+a user is named without a link, and their "not a user" links to the import
+table, as the Leaders tab's **Not a user** does. A Ministry with no leader
+who has a usable email address (none in ParishSoft, or none whose contact
+record lists one, as Ministry requests' "No leader" means) says "No leader
+with a usable email in ParishSoft", and one with leaders but none who is a
+user also says "No leader is a user", since only Staff and Administrators
+can review its requests. Ministry (the default) and Leaders
 who are users (largest first) sort.
 
 With no current campaign, or one that does not ask about Ministries, both
@@ -3642,11 +3650,13 @@ session whose user is an Administrator now, as the import table's
 `stewardship_leaders_without_user_v1` does, takes no address, and records
 its own `ministry_leaders_listed` audit event with the number of rows and
 never an address. The page joins those rows to the users it already reads
-(role, last sign-in and Edit page); it never decides who leads what. A PostgreSQL
+(role, last sign-in, Edit page, and whether an identity that is not
+disabled has signed in); it never decides who leads what. A PostgreSQL
 test pins each user's row to `stewardship_address_leader_scope_v1`, which
 is what that user sees once signed in, and the rows that are not users to
 the import table's read. The tabs need user management as well as the
-page's configuration access; both are Administrator-only.
+page's configuration access; both are Administrator-only, so Staff get
+the standard Administrators-only refusal.
 
 If the leaders cannot be read, the tab says so in place of its table, and
 it never asks for a reload: like the import table, it
