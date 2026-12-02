@@ -61,7 +61,11 @@ def submit_family(value, settings, mail, *, seconds, check, session=None):
     long-lived helper (#284); without it, to a one-message helper.
     """
     if not isinstance(mail, FamilyDeliveryMail) or not (
-        session is None or isinstance(session, FamilyMailSession)
+        session is None
+        or (
+            isinstance(session, FamilyMailSession)
+            and session.helper == "family_delivery_worker"
+        )
     ):
         raise ValueError("Invalid private Family submission invocation.")
     return _submit_mail(
@@ -93,11 +97,22 @@ def submit_digest(value, settings, mail, *, seconds, check):
     )
 
 
-def submit_weekly(value, settings, mail, *, seconds, check):
-    """Only the separately validated no-attachment weekly type gets this budget."""
+def submit_weekly(value, settings, mail, *, seconds, check, session=None):
+    """Only the separately validated no-attachment weekly type gets this budget.
+
+    With ``session`` (a ``weekly_session()``) the message goes to that
+    batch's long-lived weekly helper (Ministry leader email batches, #2417);
+    without it, to a one-message helper.
+    """
     from .weekly_delivery import WeeklyDeliveryMail
 
-    if not isinstance(mail, WeeklyDeliveryMail):
+    if not isinstance(mail, WeeklyDeliveryMail) or not (
+        session is None
+        or (
+            isinstance(session, FamilyMailSession)
+            and session.helper == "weekly_delivery_worker"
+        )
+    ):
         raise ValueError("Invalid private weekly submission invocation.")
     return _submit_mail(
         value,
@@ -107,6 +122,7 @@ def submit_weekly(value, settings, mail, *, seconds, check):
         check=check,
         helper="weekly_delivery_worker",
         limit=MAX_WEEKLY_INPUT,
+        session=session,
     )
 
 
@@ -242,14 +258,21 @@ REAP_SECONDS = 5
 _RESTART = object()
 
 
-def _spawn_helper():
-    """Start one batched Family helper: isolated, no environment, no stderr."""
+# The helpers that have a session mode, each admitting its own closed mail
+# type: Family mail, and the weekly report type Ministry leader emails use.
+SESSION_HELPERS = ("family_delivery_worker", "weekly_delivery_worker")
+
+
+def _spawn_helper(helper="family_delivery_worker"):
+    """Start one batched helper: isolated, no environment, no stderr."""
+    if helper not in SESSION_HELPERS:
+        raise ValueError("Unknown batched mail helper.")
     return subprocess.Popen(
         [
             sys.executable,
             "-I",
             "-m",
-            "parishkit.stewardship.family_delivery_worker",
+            f"parishkit.stewardship.{helper}",
             "--session",
         ],
         stdin=subprocess.PIPE,
@@ -300,9 +323,19 @@ class FamilyMailSession:
     own, so neither a key-holding idle helper nor a zombie lingers.
     """
 
-    def __init__(self, *, spawn=_spawn_helper, clock=time.monotonic):
-        """Start no helper until the first message needs one."""
-        self.spawn = spawn
+    def __init__(
+        self, *, spawn=None, clock=time.monotonic, helper="family_delivery_worker"
+    ):
+        """Start no helper until the first message needs one.
+
+        ``helper`` names the helper module (``SESSION_HELPERS``): it decides
+        which closed mail type the session's helper admits, and names the
+        helper in its timeout log entries.
+        """
+        if helper not in SESSION_HELPERS:
+            raise ValueError("Unknown batched mail helper.")
+        self.helper = helper
+        self.spawn = spawn or (lambda: _spawn_helper(helper))
         self.clock = clock
         self.lock = Lock()
         self.process = None
@@ -419,7 +452,7 @@ class FamilyMailSession:
         if self.ended is not None:
             stats["prev_helper_end"], self.ended = self.ended, None
         on_timeout = helper_timeout_recorder(
-            "family_delivery_worker", what="mail_helper", seconds=seconds
+            self.helper, what="mail_helper", seconds=seconds
         )
         for _ in range(2):
             # After a restart the dead helper was retired: spawn anew.
@@ -517,7 +550,7 @@ class FamilyMailSession:
                 process,
                 time.monotonic(),
                 helper_timeout_recorder(
-                    "family_delivery_worker",
+                    self.helper,
                     what="mail_helper",
                     seconds=RETIRE_SECONDS,
                 ),
@@ -694,6 +727,11 @@ class FamilyMailSession:
         with self.lock:
             self._retire("close")
             self._reap(wait=True)
+
+
+def weekly_session():
+    """A batched session of the weekly helper, for Ministry leader emails (#2417)."""
+    return FamilyMailSession(helper="weekly_delivery_worker")
 
 
 def _line(value):

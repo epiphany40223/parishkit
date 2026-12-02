@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 from dataclasses import replace
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -342,3 +343,165 @@ def test_weekly_settings_mismatch_is_rejected_before_delivery():
         )
     with pytest.raises(ValueError):
         decode_request(request(mail))
+
+
+# --- The weekly helper's session mode (Ministry leader email batches, #2417) --
+
+
+def serve_lines(lines, *, mail_class):
+    """Run the session loop in process over ``lines``; return what it sent."""
+    import tempfile
+
+    from parishkit.stewardship.family_delivery_process import MAX_WEEKLY_INPUT
+    from parishkit.stewardship.family_delivery_worker import serve
+
+    sent, output = [], bytearray()
+
+    class Recorder:
+        """The SMTP session: record each mail, accept it."""
+
+        def __init__(self, value, settings, **options):
+            assert value == b"synthetic" and settings == SETTINGS
+
+        def deliver(self, mail):
+            sent.append(mail)
+            return FamilyDeliveryResult(Status.ACCEPTED, len(mail.recipients))
+
+        def close(self):
+            pass
+
+    class Output:
+        def write(self, value):
+            output.extend(value)
+
+        def flush(self):
+            pass
+
+    header = {
+        "candidate": base64.b64encode(b"synthetic").decode(),
+        "settings": SETTINGS,
+        "profile": "production",
+        "ehlo_name": "stewardship.example.org",
+    }
+    # A file, not a pipe: a full-budget request is larger than a pipe's
+    # buffer, and nothing would read it while this thread writes.
+    with tempfile.TemporaryFile() as source:
+        source.write(
+            b"".join(json.dumps(line).encode() + b"\n" for line in [header, *lines])
+        )
+        source.seek(0)
+        serve(
+            source.fileno(),
+            Output(),
+            open_session=Recorder,
+            mail_class=mail_class,
+            limit=MAX_WEEKLY_INPUT,
+        )
+    return sent, bytes(output)
+
+
+def test_the_weekly_session_sends_only_weekly_mail():
+    """The weekly helper's session admits its own closed type, and the Family
+    helper's admits only Family mail: neither can carry the other's."""
+    weekly, family = sample(), family_sample()
+    sent, output = serve_lines(
+        [{"seq": seq, "mail": weekly.payload()} for seq in (1, 2)],
+        mail_class=WeeklyDeliveryMail,
+    )
+    assert sent == [weekly, weekly]
+    assert output.splitlines()[0::2] == [b"started 1", b"started 2"]
+    for mail, cls in ((family, WeeklyDeliveryMail), (weekly, FamilyDeliveryMail)):
+        with pytest.raises(ValueError):
+            serve_lines([{"seq": 1, "mail": mail.payload()}], mail_class=cls)
+
+
+def test_the_weekly_session_takes_the_full_weekly_budget():
+    """A request up to the weekly bound fits the session's line limit."""
+    from parishkit.stewardship.web.weekly_digest_content import MAX_WEEKLY_BODY_BYTES
+
+    mail = replace(sample(), text="\x01" * MAX_WEEKLY_BODY_BYTES)
+    sent, _ = serve_lines(
+        [{"seq": 1, "mail": mail.payload()}], mail_class=WeeklyDeliveryMail
+    )
+    assert sent == [mail]
+
+
+def test_the_weekly_helper_runs_the_session_loop(monkeypatch):
+    """``--session`` serves weekly mail over stdin and stdout."""
+    from parishkit.stewardship import weekly_delivery_worker
+    from parishkit.stewardship.family_delivery_process import MAX_WEEKLY_INPUT
+
+    seen = {}
+
+    def serve(fd, output, **options):
+        seen.update(options, fd=fd, output=output)
+        return 0
+
+    monkeypatch.setattr(weekly_delivery_worker, "serve", serve)
+    monkeypatch.setattr(sys, "argv", ["weekly_delivery_worker", "--session"])
+    # The helper's own descriptors, which pytest's capture replaces.
+    output = object()
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(fileno=lambda: 7))
+    monkeypatch.setattr(sys, "stdout", SimpleNamespace(buffer=output))
+    assert weekly_delivery_worker.main() == 0
+    assert seen["fd"] == 7 and seen["output"] is output
+    assert seen["mail_class"] is WeeklyDeliveryMail
+    assert seen["limit"] == MAX_WEEKLY_INPUT
+
+
+def test_a_session_carries_only_its_own_helpers_mail(monkeypatch):
+    """Weekly mail goes only to a weekly session, Family mail only to a
+    Family one; the weekly session spawns the isolated weekly helper."""
+    from parishkit.stewardship import family_delivery_process
+    from parishkit.stewardship.family_delivery_process import (
+        FamilyMailSession,
+        weekly_session,
+    )
+
+    weekly = weekly_session()
+    family = FamilyMailSession()
+    assert weekly.helper == "weekly_delivery_worker"
+    for submit, mail, session in (
+        (submit_weekly, sample(), family),
+        (submit_family, family_sample(), weekly),
+        (submit_weekly, sample(), object()),
+    ):
+        with pytest.raises(ValueError):
+            submit(
+                b"synthetic",
+                SETTINGS,
+                mail,
+                seconds=5,
+                check=lambda: None,
+                session=session,
+            )
+    with pytest.raises(ValueError):
+        FamilyMailSession(helper="digest_delivery_worker")
+    seen = {}
+
+    def popen(args, **kwargs):
+        seen.update(kwargs, args=args)
+        raise OSError("not started")
+
+    monkeypatch.setattr(family_delivery_process.subprocess, "Popen", popen)
+    monkeypatch.setattr(
+        family_delivery_process,
+        "recorded_profile",
+        lambda: DeploymentProfile.PRODUCTION,
+    )
+    monkeypatch.setattr(
+        family_delivery_process, "recorded_ehlo_name", lambda: "stewardship.example.org"
+    )
+    result = submit_weekly(
+        b"synthetic", SETTINGS, sample(), seconds=5, check=lambda: None, session=weekly
+    )
+    # A helper that cannot start never saw the email: definitely unsent.
+    assert result.status is Status.UNAVAILABLE
+    assert seen["args"][1:] == [
+        "-I",
+        "-m",
+        "parishkit.stewardship.weekly_delivery_worker",
+        "--session",
+    ]
+    assert seen["env"] == {} and seen["stderr"] is subprocess.DEVNULL
+    weekly.close()
