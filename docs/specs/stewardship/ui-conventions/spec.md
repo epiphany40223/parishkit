@@ -1553,8 +1553,10 @@ required, as the server requires it. The code from the backup key's
 `openssl` command carries a `pattern` the server's rule also admits (read as
 leniently as the server reads it). The new public key is a text area, which
 has no `pattern`: its gate needs it filled in and refuses, in the browser,
-a text that contains `PRIVATE KEY`, so a pasted private key is never sent
-([#2548](https://github.com/epiphany40223/parishkit/issues/2548)). A
+a text that contains `PRIVATE KEY`, so a pasted private key is never sent;
+the server checks the rest
+([admitted public keys](../operations/spec.md#admitted-public-keys),
+[#2548](https://github.com/epiphany40223/parishkit/issues/2548)). A
 refusal of either, or of a
 missing Slack token or a new ParishSoft key sent with a refresh schedule
 change, is shown at that field rather than as a notice or an error page
