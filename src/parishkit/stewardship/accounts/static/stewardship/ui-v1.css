@@ -236,6 +236,14 @@ a:hover { text-decoration-thickness: .15em; }
 .find-family-detail { display: block; color: var(--muted); font-size: .85rem; }
 .find-family-more { margin: .5rem .5rem .25rem; }
 @media (max-width: 40rem) { .find-family { flex: 1 0 100%; } }
+/* Send this email to chosen Families' Find a Family to add box (#531): a panel
+   of its own, its results the same overlay as the header's, each row a name
+   and an Add button. The Add status line keeps two lines' height on a phone,
+   where its words may wrap, so nothing below moves when it fills. */
+.find-family-pick { max-width: 36rem; }
+.find-family-pick-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.find-family-added { min-height: 1.5em; margin-block: .25rem 0; }
+@media (max-width: 40rem) { .find-family-added { min-height: 3em; } }
 /* The Appearance switch (#1264, admin-appearance.html): three 36px icon
    segments at the top right of every Admin header, sign-in and setup too.
    Each native radio covers its segment, invisible, as in the Basic /

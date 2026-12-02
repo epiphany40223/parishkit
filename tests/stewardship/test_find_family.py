@@ -277,3 +277,123 @@ def test_a_broad_number_search_reads_a_bounded_number_of_statements(monkeypatch)
     assert found["rows"][0]["family_duid"] == 4022
     assert [row["family_duid"] for row in found["rows"]].count(4022) == 1
     assert len(statements) == 2
+
+
+def _picks(rows, total):
+    """The Add answer (#531) for ``rows`` out of ``total`` matches."""
+    return render_to_string(
+        "stewardship/find-family-pick-results.html",
+        {"rows": rows, "total": total, "more": total > len(rows), "search": "ex"},
+    )
+
+
+def test_pick_results_add_a_duid_and_open_nothing():
+    """Each campaign Family has Add with its DUID and name; nothing is a link.
+
+    A Family with no campaign record cannot be tested, so it has no Add and
+    says why. No "See all" leaves the page; more matches ask for more of
+    the name instead.
+    """
+    rows = [
+        {
+            "family_id": str(FAMILY),
+            "display_name": "Example, <b>Anna</b>",
+            "family_duid": 12,
+            "envelope": "345",
+        },
+        {
+            "family_id": None,
+            "display_name": "Newcomer",
+            "family_duid": 13,
+            "envelope": None,
+        },
+    ]
+    html = _picks(rows, 9)
+    assert "<a " not in html and "<form" not in html and "See all" not in html
+    assert "9 Families found. The first 2 are listed; type more of the name" in html
+    assert html.count("data-family-pick=") == 1
+    assert 'data-find-family-result data-family-pick="12"' in html
+    assert 'data-family-name="Example, &lt;b&gt;Anna&lt;/b&gt;"' in html
+    assert '>Add<span class="visually-hidden"> Example, &lt;b&gt;Anna' in html
+    assert "DUID 13 · Not in this campaign, so it can't be sent a test" in html
+    one = _picks(rows[:1], 1)
+    assert "1 Family found" in one and "type more" not in one
+    none = _picks([], 0)
+    assert "No Family matches." in none and "<ul" not in none
+
+
+def test_the_script_sets_up_every_box_and_adds_without_repeats():
+    """Each box on a page is its own; Add never repeats a DUID or overfills."""
+    script = (
+        Path(admin_context.__file__).parent
+        / "static"
+        / "stewardship"
+        / "find-family-v1.js"
+    ).read_text(encoding="utf-8")
+    assert 'document.querySelectorAll("[data-find-family]").forEach(setup);' in script
+    assert 'document.querySelector("[data-find-family]")' not in script
+    assert "box.dataset.findFamilyPick" in script
+    assert "is already in the list." in script
+    assert "the most one check takes." in script
+    assert 'field.dispatchEvent(new Event("input", { bubbles: true }));' in script
+
+
+def _chosen_families(find_family):
+    """Send this email to chosen Families with (or without) the header's box."""
+    from parishkit.stewardship.accounts.campaign_family_test_views import (
+        FamilyTestForm,
+    )
+
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    chrome = {
+        "sections": [],
+        "breadcrumbs": [],
+        "find_family": find_family,
+        "server_now": now,
+        "idle_deadline": now,
+        "absolute_deadline": now,
+    }
+    return render_to_string(
+        "stewardship/campaign-mail-families.html",
+        {
+            "admin_chrome": chrome,
+            "campaign": SimpleNamespace(
+                active_configuration=SimpleNamespace(name="Annual campaign")
+            ),
+            "subject": "Welcome",
+            "testing_recipient": "testing@example.org",
+            "epoch_ready": True,
+            "available": 10,
+            "form": FamilyTestForm(),
+            "families": [],
+            "items": [],
+            "refresh_url": "/admin/campaign/content/test/x/families/",
+        },
+        request=RequestFactory().get("/admin/"),
+    )
+
+
+def test_chosen_families_offers_its_own_box_outside_the_checked_region():
+    """Find a Family to add posts pick=1 and names the Family IDs box (#531).
+
+    It is drawn only when the header's box is offered (the same route and
+    checks), and before the region Check replaces, so a review never clears
+    it; its Add status line is reserved, so nothing moves when it fills.
+    """
+    url = reverse("admin:find_family")
+    html = _chosen_families({"url": url})
+    start = html.index('data-find-family data-find-family-pick="id_families"')
+    region = html.index('<div id="family-test-review" data-in-place-region>')
+    assert start < region
+    box = html[start:region]
+    assert f'<form method="post" action="{url}" role="search"' in box
+    assert '<input type="hidden" name="pick" value="1">' in box
+    assert '<label for="family-test-search">Find a Family to add</label>' in box
+    assert 'aria-controls="family-test-search-results"' in box
+    assert 'class="help find-family-added" role="status" data-find-family-added' in box
+    assert 'id="family-test-search-results"' in box
+    assert "add Families with Find a Family to add above" in html
+    without = _chosen_families(None)
+    assert "data-find-family-pick" not in without
+    assert "Find a Family to add" not in without
+    assert "Find a Family's DUID in the" in without

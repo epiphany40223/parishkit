@@ -1,0 +1,14 @@
+{% load i18n stewardship %}{% comment %}
+  The find_family route's Add answer (#531): the header search's first few
+  matches (find-family-results.html), asked for with pick=1 by the Find a
+  Family to add box on Send this email to chosen Families. Each Family with
+  a campaign record has an Add button whose data-family-pick DUID
+  find-family-v1.js puts in that page's Family IDs box; its hidden words name
+  the Family, so a screen reader hears which one Add adds. A Family without a
+  campaign record cannot be tested, so it has no Add and says why. There is
+  no "See all": leaving the page would lose the Families chosen so far, so
+  the summary asks for more of the name instead.
+{% endcomment %}<p class="find-family-summary" data-find-family-summary>{% if total %}{% blocktranslate count counter=total with shown=total|number %}{{ shown }} Family found{% plural %}{{ shown }} Families found{% endblocktranslate %}{% if more %}. {% blocktranslate count counter=rows|length %}The first {{ counter }} is listed; type more of the name to narrow the search.{% plural %}The first {{ counter }} are listed; type more of the name to narrow the search.{% endblocktranslate %}{% endif %}{% else %}{% translate "No Family matches. Try part of the Family name or any Member's name, the DUID, the envelope number or the street." %}{% endif %}</p>
+{% if rows %}<ul class="find-family-list">
+  {% for row in rows %}<li class="find-family-pick-row"><span><span class="find-family-name">{{ row.display_name }}</span> <span class="find-family-detail">{% translate "DUID" %} {{ row.family_duid }}{% if row.envelope %} · {% translate "Envelope" %} {{ row.envelope }}{% endif %}{% if not row.family_id %} · {% translate "Not in this campaign, so it can't be sent a test" %}{% endif %}</span></span>{% if row.family_id %}{% button type="button" variant="secondary" data-find-family-result data-family-pick=row.family_duid data-family-name=row.display_name %}{% translate "Add" %}<span class="visually-hidden"> {{ row.display_name }}, {% translate "DUID" %} {{ row.family_duid }}</span>{% endbutton %}{% endif %}</li>{% endfor %}
+</ul>{% endif %}

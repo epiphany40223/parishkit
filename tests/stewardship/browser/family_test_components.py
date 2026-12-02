@@ -36,6 +36,11 @@ DENIED = reverse("admin:campaign_mail_families", args=[UUID(int=706)])
 PENDING = reverse("admin:campaign_mail_families", args=[UUID(int=707)])
 PENDING_SETTLED = "/family-test-settled"
 # Routed answers to CHECK, fetched by GET from these addresses.
+# A page whose header offers Find a Family, so it has its own Find a Family
+# to add box (#531); both boxes post to PICK_FIND, which each test answers
+# with a Playwright route (PICK_ANSWER for the add box's pick=1 search).
+PICK = reverse("admin:campaign_mail_families", args=[UUID(int=708)])
+PICK_FIND = "/family-test-pick/find"
 REVIEW = "/family-test-review"
 REFUSED = "/family-test-refused"
 FAMILIES = [{"name": "Sample Family", "duid": 1234, "label": "Eligible"}]
@@ -137,6 +142,31 @@ def _review(context, admin, address, **values):
     )
 
 
+def pick_answer():
+    """The Add answer for "examp": two campaign Families and one without a
+    campaign record, out of 12 matches, so it asks for more of the name."""
+    rows = [
+        {
+            "family_id": str(UUID(int=index)),
+            "display_name": f"Example {index}, Anna and Ben",
+            "family_duid": 100 + index,
+            "envelope": str(500 + index),
+        }
+        for index in (1, 2)
+    ] + [
+        {
+            "family_id": None,
+            "display_name": "Newcomer",
+            "family_duid": 199,
+            "envelope": None,
+        }
+    ]
+    return render_to_string(
+        "stewardship/find-family-pick-results.html",
+        {"rows": rows, "total": 12, "more": True, "search": "examp"},
+    )
+
+
 def components(context, admin):
     """Each page as first shown, and the answers the tests route to it."""
     refused = FamilyTestForm({"families": "not-a-duid"})
@@ -157,6 +187,7 @@ def components(context, admin):
         DENIED: _review(context, admin, DENIED),
         PENDING: _page(context, admin, PENDING, refresh=True),
         PENDING_SETTLED: _page(context, admin, PENDING),
+        PICK: _page(context, admin | {"find_family": {"url": PICK_FIND}}, PICK),
     }
     return {path: ("text/html", body) for path, body in pages.items()}
 
