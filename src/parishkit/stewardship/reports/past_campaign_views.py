@@ -76,7 +76,8 @@ from .archive_models import MAX_ARCHIVE_BYTES
 from .comparison import money_text
 
 # The Review route's body limit: one 20 MB file plus form overhead. Caddy
-# admits the same bound on this route only (runtime_ingress).
+# admits a larger body on this route only, up to one MiB more
+# (runtime_ingress, #2435), so this view is the one that refuses and explains.
 MAX_REVIEW_REQUEST = 21 * 1024 * 1024
 REVIEW_FIELDS = {"keep_family_rows", "csrfmiddlewaretoken"}
 APPLY_FIELDS = {"action", "preview", "replace", "csrfmiddlewaretoken"}
