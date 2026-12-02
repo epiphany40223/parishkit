@@ -69,6 +69,7 @@ def test_docs_safe_paths(path):
         ".github/workflows/notes.md",
         "pyproject.toml",
         "requirements/stewardship.txt",
+        "requirements/dev.txt",
         "deploy/stewardship/Dockerfile",
         "src/parishkit/stewardship/schema/migrations/0008_x.sql",
         "RELEASE_NOTES.md",
@@ -385,10 +386,63 @@ def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, m
     assert asked == [["py", "-m", "ruff", "--version"]]
 
 
+@pytest.mark.parametrize(
+    ("files", "message"),
+    [
+        # Two pins: which one validate installed cannot be known.
+        (
+            {"requirements/dev.txt": "ruff==0.16.6\nruff==0.16.5\n"},
+            "pins ruff==(2 pins in requirements/dev.txt)",
+        ),
+        # A tree from before #2494 has no dev.txt.
+        ({"requirements/stewardship.txt": "ruff==0.16.6\n"}, None),
+        ({"requirements/stewardship.txt": "ruff==0.16.5\n"}, "T pins ruff==0.16.5"),
+        # requirements.txt's single -c line names the lock.
+        (
+            {
+                "requirements.txt": "-c requirements/stewardship.txt\n-e .[dev]\n",
+                "requirements/stewardship.txt": "ruff==0.16.6\n",
+                "requirements/dev.txt": "ruff==0.16.5\n",
+            },
+            None,
+        ),
+        (
+            {
+                "requirements.txt": "-c requirements/dev.txt\n-e .[dev]\n",
+                "requirements/stewardship.txt": "ruff==0.16.6\n",
+                "requirements/dev.txt": "ruff==0.16.5\n",
+            },
+            "T pins ruff==0.16.5",
+        ),
+        (
+            {"requirements.txt": "-c requirements/other.txt\n"},
+            "pins ruff==(no pin in requirements/other.txt)",
+        ),
+    ],
+)
+def test_recheck_reads_ruff_from_the_trees_constraint_lock(tmp_path, files, message):
+    """The pin comes from the lock requirements.txt constrains CI to, else
+    dev.txt, else (an older tree) stewardship.txt, and must be the only one.
+    """
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+
+    def run(what, limit, command):
+        return subprocess.CompletedProcess(command, 0, "ruff 0.16.6\n", "")
+
+    if message is None:
+        evidence.require_pinned_ruff(str(tmp_path), "T", "py", run)
+    else:
+        with pytest.raises(RuntimeError, match=re.escape(message)):
+            evidence.require_pinned_ruff(str(tmp_path), "T", "py", run)
+
+
 def test_the_repositorys_ruff_pin_is_readable():
-    """requirements/dev.txt holds the ruff pin recheck reads."""
+    """The lock requirements.txt names holds the one ruff pin recheck reads."""
+    assert evidence.ruff_lock(ROOT) == "requirements/dev.txt"
     text = (ROOT / "requirements/dev.txt").read_text()
-    assert re.search(r"^ruff==[0-9][0-9.]*", text, re.MULTILINE)
+    assert len(re.findall(r"^ruff==[0-9][0-9.]*", text, re.MULTILINE)) == 1
 
 
 def test_recheck_runs_nothing_without_another_products_paths(monkeypatch):
@@ -1503,6 +1557,7 @@ SHARED_PATHS = [
     "deploy/stewardship/Dockerfile",
     ".github/workflows/ci.yml",
     "requirements/stewardship.txt",
+    "requirements/dev.txt",
     "pyproject.toml",
     "README.md",
 ]

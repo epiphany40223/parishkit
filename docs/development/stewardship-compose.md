@@ -170,11 +170,10 @@ Build tools are pinned in `requirements/stewardship-build.txt`; the
 application's dependencies use `requirements/stewardship.txt`, which holds no
 test tools. The Dockerfile's `tests` stage adds `requirements/dev.txt` on top
 of the application image for the in-image baseline below; a build without
-`--target` (every release, scan and deployment build) produces the
-application image, its last stage (#2494). The application image is single-architecture
-(`linux/amd64`) for v1; provenance, SBOM and multi-architecture
-publication were
-[cut from v1](../plans/stewardship/v1-launch.md#cut-from-v1). Provenance
+`--target` (every release, scan and deployment build) produces the application
+image, its last stage (#2494). The application image is single-architecture
+(`linux/amd64`) for v1; provenance, SBOM and multi-architecture publication
+were [cut from v1](../plans/stewardship/v1-launch.md#cut-from-v1). Provenance
 was added after launch (#392), and the weekly Security scan workflow checks
 the images and locks for published vulnerabilities (#2427; see
 [Supported dependency lines](stewardship.md#supported-dependency-lines)).

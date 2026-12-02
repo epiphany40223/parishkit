@@ -607,6 +607,76 @@ def test_built_image_installs_only_the_application_lock():
     assert {"django", "google-auth", "gunicorn", "parishkit"} <= installed
 
 
+# Imports every non-Sync parishkit module in the image after django.setup()
+# and prints how many imported and which failed, with why. __main__ modules
+# would run a command, so they are left out.
+IMAGE_IMPORT_SWEEP = """\
+import importlib, json, os, pathlib
+os.environ["DJANGO_SETTINGS_MODULE"] = "parishkit.stewardship.settings.test"
+import django
+django.setup()
+import parishkit
+root = pathlib.Path(parishkit.__file__).parent
+names, failed = [], {}
+for path in sorted(root.rglob("*.py")):
+    parts = path.relative_to(root.parent).with_suffix("").parts
+    if parts[1:2] == ("sync",) or parts[-1] == "__main__":
+        continue
+    name = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+    names.append(name)
+    try:
+        importlib.import_module(name)
+    except BaseException as error:
+        failed[name] = f"{type(error).__name__}: {error}"
+print(json.dumps({"imported": len(names) - len(failed), "failed": failed}))
+"""
+
+
+@pytest.mark.skipif(
+    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
+    reason="explicit opt-in required for built-image checks",
+)
+def test_built_image_imports_every_shipped_module():
+    """Every parishkit module the application image ships imports there.
+
+    test_build.py proves statically that Stewardship never reaches a package
+    the image lock leaves out (#2494); this proves it in the built image,
+    shared helpers included. Only the CI-host modules (coverage and pytest
+    tools) and settings.production, which refuses standalone use, may fail.
+    """
+    from .test_build import CI_HOST_MODULES
+
+    rebuild = "Rebuild the development image"
+    result = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--entrypoint",
+            "python",
+            "parishkit-stewardship:development",
+            "-c",
+            IMAGE_IMPORT_SWEEP,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+    assert result.returncode == 0, f"{rebuild} if it is missing: {result.stderr}"
+    sweep = json.loads(result.stdout.splitlines()[-1])
+    expected = CI_HOST_MODULES | {"parishkit.stewardship.settings.production"}
+    assert sweep["failed"].keys() == expected, sweep["failed"]
+    assert (
+        "Standalone production settings"
+        in (sweep["failed"]["parishkit.stewardship.settings.production"])
+    )
+    # A real sweep, not an empty package.
+    assert sweep["imported"] > 1000
+
+
 def locked_names(name):
     """Normalized package names a requirements/ lock pins."""
     lines = (ROOT / "requirements" / name).read_text().splitlines()

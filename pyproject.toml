@@ -45,6 +45,9 @@ stewardship = [
   # Google Workspace mail (service-account XOAUTH2) and the Drive backup
   # upload use google-auth directly; Stewardship needs nothing else from the
   # google extra. Keep this specifier identical to the google extra's.
+  # google.auth.transport.requests needs requests, which the base
+  # dependencies (and django-allauth[socialaccount]) already bring, so this
+  # is not google-auth[requests], which the google extra would have to match.
   "google-auth>=2.33.0",
 ]
 sync = [

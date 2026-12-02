@@ -43,24 +43,25 @@ not a replacement for the [architecture specification](../specs/stewardship/arch
 ## Supported dependency lines
 
 The initial baseline was resolved on September 7, 2026. Python package ranges
-live in `pyproject.toml`. Exact transitive versions live in two locks
-(#2494): `requirements/dev.txt`, compiled from every extra, is what local
-development and CI install (`requirements.txt` constrains to it), and
+live in `pyproject.toml`. Exact transitive versions live in two locks (#2494):
+`requirements/dev.txt`, compiled from every extra, is what local development and
+CI install (`requirements.txt` constrains to it), and
 `requirements/stewardship.txt`, compiled from the base dependencies and the
-`stewardship` extra alone and constrained to the development lock, is what
-the application image installs. So the image runs only versions CI tested,
-but never the `dev`, `sync`, `slack` or `google` extras' packages (pytest,
-ruff, pydantic, the Google API client and so on); `test_build.py` checks
-both. The `stewardship` extra lists `google-auth` itself, with the `google`
-extra's range, because Google Workspace mail and the Drive backup import it.
-Stewardship remains an optional package extra for users of other ParishKit
-tools. The repository development install includes it so normal CI exercises the new code without provider credentials. The `dev`
-extra includes the existing `google` and `stewardship` extras: installing `.[dev]`
-also installs Django, the stewardship runtime dependencies, and the Google client
-libraries used by credential-free tests. Their version ranges remain defined
-once, in the owning extras; the base package still does not require them. No
-credentials or live provider access are needed for the tests. Use the locked
-checkout installation below for reproducible local/CI validation.
+`stewardship` extra alone and constrained to the development lock, is what the
+application image installs. So the image runs only versions CI tested, but never
+the `dev`, `sync`, `slack` or `google` extras' packages (pytest, ruff, pydantic,
+the Google API client and so on); `test_build.py` checks both. The `stewardship`
+extra lists `google-auth` itself, with the `google` extra's range, because
+Google Workspace mail and the Drive backup import it. Stewardship remains an
+optional package extra for users of other ParishKit tools. The repository
+development install includes it so normal CI exercises the new code without
+provider credentials. The `dev` extra includes the existing `google` and
+`stewardship` extras: installing `.[dev]` also installs Django, the stewardship
+runtime dependencies, and the Google client libraries used by credential-free
+tests. Their version ranges remain defined once, in the owning extras; the base
+package still does not require them. No credentials or live provider access are
+needed for the tests. Use the locked checkout installation below for
+reproducible local/CI validation.
 
 | Component | Selected line / initial pin | Upstream authority |
 | --- | --- | --- |
