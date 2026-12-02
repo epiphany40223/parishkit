@@ -602,6 +602,9 @@ def release_repo(tmp_path, version="1.2.3"):
     (ops.parent / "ci").mkdir()
     shutil.copy(OPS.parent / "ci" / "affected.py", ops.parent / "ci" / "affected.py")
     (work / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
+    # Like the real tree, requirements.txt names the one constraint lock that
+    # pins ruff; the re-check refuses a tree without it (ruff_lock).
+    (work / "requirements.txt").write_text("-c requirements/dev.txt\n-e .[dev]\n")
     (work / "requirements").mkdir()
     (work / "requirements" / "dev.txt").write_text(f"ruff=={RUFF_PIN} \\\n")
     git("add", "-A", cwd=work)
