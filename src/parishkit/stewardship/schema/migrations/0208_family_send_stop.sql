@@ -16,7 +16,8 @@
 --   stewardship_family_send_stop                 new: the immutable stop
 --                                                record (model
 --                                                FamilySendStop), unique
---                                                per send
+--                                                per send and, in Testing,
+--                                                per rehearsal
 --   stewardship_family_send_stop_rows_v1         new: each occurrence of a
 --                                                send and what a stop does
 --                                                with it now (private)
@@ -67,7 +68,9 @@
 -- the trigger and readers read the private stop and work rows for logins
 -- that have no grant on them. The predicate is an invoker: the recovery
 -- view depends on it rather than on the table, so the users-swap tests can
--- drop and remake the table under the view. CREATE OR REPLACE VIEW keeps
+-- drop and remake the table under the view. No function here is executable
+-- by PUBLIC; the web login, which reads the resume plan's summary, is
+-- granted the predicate (runtime_grants). CREATE OR REPLACE VIEW keeps
 -- the recovery view's columns, owner and grants and the summary built on
 -- it. The table, its indexes and the triggers are made only if missing, so
 -- those tests can run the file again once they drop its functions. The
@@ -78,18 +81,21 @@ SET LOCAL search_path = public;
 
 -- Django's DDL for the model (FamilySendStop), in PostgreSQL's deparsed
 -- form, with its foreign keys inline so the file runs again whole.
-CREATE TABLE IF NOT EXISTS "stewardship_family_send_stop" ("id" uuid NOT NULL PRIMARY KEY, "created_at" timestamp with time zone DEFAULT (STATEMENT_TIMESTAMP()) NOT NULL, "actor_id" uuid NULL, "correlation_id" uuid NOT NULL, "campaign_id" uuid NOT NULL, "definition_id" uuid NOT NULL, "revision_id" uuid NOT NULL, "mode" varchar(16) NOT NULL, "production_cycle" bigint NOT NULL CHECK ((production_cycle >= 0)), "session_id" uuid NOT NULL, "authenticated_at" timestamp with time zone NOT NULL, "preview_at" timestamp with time zone NOT NULL, "expires_at" timestamp with time zone NOT NULL, "expected_runtime_version" bigint NOT NULL CHECK ((expected_runtime_version >= 0)), "impact" jsonb NOT NULL,
-    CONSTRAINT "family_send_stop_once" UNIQUE ("definition_id", "revision_id", "mode", "production_cycle"),
+CREATE TABLE IF NOT EXISTS "stewardship_family_send_stop" ("id" uuid NOT NULL PRIMARY KEY, "created_at" timestamp with time zone DEFAULT (STATEMENT_TIMESTAMP()) NOT NULL, "actor_id" uuid NULL, "correlation_id" uuid NOT NULL, "campaign_id" uuid NOT NULL, "definition_id" uuid NOT NULL, "revision_id" uuid NOT NULL, "mode" varchar(16) NOT NULL, "production_cycle" bigint NOT NULL CHECK ((production_cycle >= 0)), "rehearsal_epoch_id" uuid NULL, "session_id" uuid NOT NULL, "authenticated_at" timestamp with time zone NOT NULL, "preview_at" timestamp with time zone NOT NULL, "expires_at" timestamp with time zone NOT NULL, "expected_runtime_version" bigint NOT NULL CHECK ((expected_runtime_version >= 0)), "impact" jsonb NOT NULL,
+    CONSTRAINT "family_send_stop_once" UNIQUE NULLS NOT DISTINCT ("definition_id", "revision_id", "mode", "production_cycle", "rehearsal_epoch_id"),
     CONSTRAINT "family_send_stop_mode" CHECK (((mode)::text = ANY ((ARRAY['testing'::character varying, 'production'::character varying])::text[]))),
     CONSTRAINT "family_send_stop_cycle" CHECK ((((mode)::text = 'production'::text) OR (production_cycle = 0))),
     CONSTRAINT "family_send_stop_version" CHECK ((expected_runtime_version >= 1)),
+    CONSTRAINT "family_send_stop_epoch" CHECK ((((mode)::text = 'testing'::text) OR (rehearsal_epoch_id IS NULL))),
     CONSTRAINT "stewardship_family_s_campaign_id_1fa4ae05_fk_stewardsh" FOREIGN KEY ("campaign_id") REFERENCES "stewardship_campaign" ("id") DEFERRABLE INITIALLY DEFERRED,
     CONSTRAINT "stewardship_family_s_definition_id_abfedd19_fk_stewardsh" FOREIGN KEY ("definition_id") REFERENCES "stewardship_schedule_definition" ("id") DEFERRABLE INITIALLY DEFERRED,
-    CONSTRAINT "stewardship_family_s_revision_id_1cec77bc_fk_stewardsh" FOREIGN KEY ("revision_id") REFERENCES "stewardship_schedule_revision" ("id") DEFERRABLE INITIALLY DEFERRED);
+    CONSTRAINT "stewardship_family_s_revision_id_1cec77bc_fk_stewardsh" FOREIGN KEY ("revision_id") REFERENCES "stewardship_schedule_revision" ("id") DEFERRABLE INITIALLY DEFERRED,
+    CONSTRAINT "stewardship_family_s_rehearsal_epoch_id_c6e30988_fk_stewardsh" FOREIGN KEY ("rehearsal_epoch_id") REFERENCES "stewardship_rehearsal_epoch" ("id") DEFERRABLE INITIALLY DEFERRED);
 CREATE INDEX IF NOT EXISTS "stewardship_family_send_stop_correlation_id_db775713" ON "stewardship_family_send_stop" ("correlation_id");
 CREATE INDEX IF NOT EXISTS "stewardship_family_send_stop_campaign_id_1fa4ae05" ON "stewardship_family_send_stop" ("campaign_id");
 CREATE INDEX IF NOT EXISTS "stewardship_family_send_stop_definition_id_abfedd19" ON "stewardship_family_send_stop" ("definition_id");
 CREATE INDEX IF NOT EXISTS "stewardship_family_send_stop_revision_id_1cec77bc" ON "stewardship_family_send_stop" ("revision_id");
+CREATE INDEX IF NOT EXISTS "stewardship_family_send_stop_rehearsal_epoch_id_c6e30988" ON "stewardship_family_send_stop" ("rehearsal_epoch_id");
 REVOKE ALL ON public.stewardship_family_send_stop FROM PUBLIC;
 
 -- Each occurrence of one send and what a stop does with it right now:
@@ -151,7 +157,9 @@ REVOKE ALL ON FUNCTION public.stewardship_family_send_stop_impact_v1(uuid,uuid,t
 -- campaign's current revision of an invitation or reminder, in the current
 -- mode and cycle, due or planned ahead, in a campaign that sends in that
 -- mode, with no restore review, go-live gate or unreleased work gate, from
--- an unexpired preview, naming exactly the counts the effect applies.
+-- an unexpired preview, naming exactly the counts the effect applies. A
+-- Testing stop names the campaign's current rehearsal (none when there is
+-- none), and a Production stop none.
 CREATE FUNCTION public.stewardship_family_send_stop_guard_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path TO pg_catalog, public, pg_temp AS $$
@@ -201,6 +209,9 @@ BEGIN
             (CASE WHEN NEW.mode='production' THEN campaign.production_cycle ELSE 0 END)
        OR (NEW.mode='testing' AND campaign.state<>'draft')
        OR (NEW.mode='production' AND campaign.state NOT IN ('scheduled','active','closed'))
+       OR NEW.rehearsal_epoch_id IS DISTINCT FROM (CASE WHEN NEW.mode='testing' THEN
+            (SELECT k.rehearsal_epoch_id FROM public.stewardship_campaign_credentials k
+             WHERE k.campaign_id=campaign.id ORDER BY k.id LIMIT 1) END)
        OR NOT (EXISTS(SELECT 1 FROM public.stewardship_schedule_revision v
                 WHERE v.id=NEW.revision_id AND v.due_at<=instant)
             OR EXISTS(SELECT 1 FROM public.stewardship_schedule_occurrence o
@@ -215,9 +226,12 @@ BEGIN
         RAISE EXCEPTION 'A Family send stop has stale or blocked inputs' USING ERRCODE='23514';
     END IF;
     -- The counts the effect applies, plus the Families planning had not
-    -- reached (read by the caller under these same locks; informational).
-    IF jsonb_typeof(NEW.impact->'unreached') IS DISTINCT FROM 'number'
-       OR (NEW.impact->>'unreached')::numeric<0
+    -- reached (read by the caller under these same locks; informational,
+    -- and null when the Family population was being refreshed, so that
+    -- count could not be known).
+    IF coalesce(jsonb_typeof(NEW.impact->'unreached'),'') NOT IN ('number','null')
+       OR (CASE WHEN jsonb_typeof(NEW.impact->'unreached')='number'
+           THEN (NEW.impact->>'unreached')::numeric<0 ELSE false END)
        OR (NEW.impact - 'unreached') IS DISTINCT FROM public.stewardship_family_send_stop_impact_v1(
             NEW.definition_id,NEW.revision_id,NEW.mode,NEW.production_cycle) THEN
         RAISE EXCEPTION 'The Family send changed; review a new preview' USING ERRCODE='23514';
@@ -307,18 +321,28 @@ CREATE TRIGGER family_send_stop_effect AFTER INSERT
     EXECUTE FUNCTION public.stewardship_family_send_stop_effect_v1();
 
 -- Whether one send is stopped: the one predicate the resume plan and the
--- occurrence trigger read. An invoker with no table dependency, so the
--- plan's view depends on this function and not on the stop table; the
--- fresh-install baseline (delivery_recovery.sql) creates the same text
--- before the view, and its callers hold the table's SELECT.
+-- occurrence trigger read. A Testing stop is in force only while the
+-- rehearsal it was made in is the campaign's current one, so a rehearsal
+-- started after a go-live is cancelled or withdrawn may send the same
+-- schedule again; a Production stop always is (its send is one cycle's).
+-- An invoker with no table dependency, so the plan's view depends on this
+-- function and not on the stop table; the fresh-install baseline
+-- (delivery_recovery.sql) creates the same text before the view. Its
+-- callers hold SELECT on the stop and credentials tables, and only the web
+-- login (which reads the plan's summary) may execute it.
 CREATE OR REPLACE FUNCTION public.stewardship_family_send_stopped_v1(
     definition uuid, revision uuid, send_mode text, cycle bigint
 ) RETURNS boolean LANGUAGE sql STABLE
 SET search_path TO pg_catalog, public, pg_temp AS $$
     SELECT EXISTS(SELECT 1 FROM public.stewardship_family_send_stop s
         WHERE s.definition_id=$1 AND s.revision_id=$2 AND s.mode=$3
-          AND s.production_cycle=$4)
+          AND s.production_cycle=$4
+          AND s.rehearsal_epoch_id IS NOT DISTINCT FROM (CASE WHEN $3='testing' THEN
+              (SELECT k.rehearsal_epoch_id FROM public.stewardship_campaign_credentials k
+               WHERE k.campaign_id=s.campaign_id ORDER BY k.id LIMIT 1) END))
 $$;
+REVOKE ALL ON FUNCTION public.stewardship_family_send_stopped_v1(uuid,uuid,text,bigint)
+    FROM PUBLIC;
 
 -- Beneath every planner: no new occurrence of a stopped send, and no claim
 -- of one of its occurrences (a move to running, which preparation and every
@@ -486,9 +510,13 @@ DECLARE
     definition text := pg_get_viewdef('public.stewardship_delivery_family_recovery'::regclass);
 BEGIN
     IF to_regclass('public.stewardship_family_send_stop') IS NULL
+       OR NOT EXISTS(SELECT 1 FROM pg_constraint c JOIN pg_index i ON i.indexrelid=c.conindid
+            WHERE c.conrelid='public.stewardship_family_send_stop'::regclass
+              AND c.conname='family_send_stop_once' AND c.contype='u'
+              AND i.indnullsnotdistinct AND i.indnatts=5)
        OR NOT EXISTS(SELECT 1 FROM pg_constraint
             WHERE conrelid='public.stewardship_family_send_stop'::regclass
-              AND conname='family_send_stop_once' AND contype='u') THEN
+              AND conname='family_send_stop_epoch' AND contype='c') THEN
         RAISE EXCEPTION 'Migration 0208: the Family send stop table is not installed';
     END IF;
     -- Five definers, each pinning its search_path, none executable by PUBLIC.
@@ -505,21 +533,32 @@ BEGIN
     END IF;
     IF NOT EXISTS(SELECT 1 FROM pg_proc p
         WHERE p.oid=to_regprocedure('public.stewardship_family_send_stopped_v1(uuid,uuid,text,bigint)')
-          AND NOT p.prosecdef AND p.proconfig=pinned) THEN
+          AND NOT p.prosecdef AND p.proconfig=pinned
+          AND NOT has_function_privilege('public',p.oid,'EXECUTE')
+          AND position('rehearsal_epoch_id' IN p.prosrc)>0) THEN
         RAISE EXCEPTION 'Migration 0208: stewardship_family_send_stopped_v1 is not installed as declared';
     END IF;
-    -- The three triggers are attached to their functions.
+    -- The three triggers are attached to their functions, row by row, on
+    -- their events (tgtype bits: 1 row, 2 before, 4 insert, 8 delete,
+    -- 16 update): the guard before every insert, update and delete of a
+    -- stop, the effect after its insert, and the occurrence check before
+    -- each insert and each update of an occurrence's state column only.
     IF (SELECT count(*) FROM pg_trigger t
         WHERE NOT t.tgisinternal AND t.tgenabled='O' AND (
             (t.tgrelid='public.stewardship_family_send_stop'::regclass
                 AND t.tgname='family_send_stop_guard'
-                AND t.tgfoid='public.stewardship_family_send_stop_guard_v1()'::regprocedure)
+                AND t.tgfoid='public.stewardship_family_send_stop_guard_v1()'::regprocedure
+                AND t.tgtype=31 AND t.tgattr::text='')
             OR (t.tgrelid='public.stewardship_family_send_stop'::regclass
                 AND t.tgname='family_send_stop_effect'
-                AND t.tgfoid='public.stewardship_family_send_stop_effect_v1()'::regprocedure)
+                AND t.tgfoid='public.stewardship_family_send_stop_effect_v1()'::regprocedure
+                AND t.tgtype=5 AND t.tgattr::text='')
             OR (t.tgrelid='public.stewardship_schedule_occurrence'::regclass
                 AND t.tgname='family_send_stop_occurrence'
-                AND t.tgfoid='public.stewardship_family_send_stop_occurrence_v1()'::regprocedure)))<>3 THEN
+                AND t.tgfoid='public.stewardship_family_send_stop_occurrence_v1()'::regprocedure
+                AND t.tgtype=23 AND t.tgattr::text=(SELECT a.attnum::text FROM pg_attribute a
+                    WHERE a.attrelid='public.stewardship_schedule_occurrence'::regclass
+                      AND a.attname='state'))))<>3 THEN
         RAISE EXCEPTION 'Migration 0208: a Family send stop trigger is not attached';
     END IF;
     -- The resume plan reads the stops, still reads the WorkGroup, and the

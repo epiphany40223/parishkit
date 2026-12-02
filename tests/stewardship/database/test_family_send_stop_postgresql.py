@@ -11,17 +11,26 @@ one. See the background-processing spec, "Stopping a Family send".
 
 import json
 import re
+from dataclasses import replace
 from datetime import timedelta
 from threading import Event, Thread
-from uuid import uuid4
+from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 import pytest
 from django.db import DatabaseError, connection, connections, transaction
+from django.db.models import F
+from django.utils.html import escape
 
 from parishkit.stewardship.accounts import family_send_stop_commands as stops
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.campaigns.credential_models import (
+    CampaignCredentialState,
+    RehearsalEpoch,
+)
 from parishkit.stewardship.campaigns.delivery_control_models import FamilySendStop
+from parishkit.stewardship.campaigns.family_send_stop import current_epoch
 from parishkit.stewardship.campaigns.runtime import _now, campaign_transaction
 from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
@@ -60,6 +69,7 @@ from .test_family_mail_bulk_postgresql import (
 )
 from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
 from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
+from .test_family_schedule_planning_postgresql import add_reminders
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -101,6 +111,7 @@ def stop(campaign, *, definition=None, unreached=0, changed=None):
             revision_id=definition.current_revision_id,
             mode=mode,
             production_cycle=cycle,
+            rehearsal_epoch_id=current_epoch(current.pk, mode),
             session_id=login.pk,
             authenticated_at=login.authenticated_at,
             preview_at=now,
@@ -575,6 +586,7 @@ def test_the_stop_guard_admits_only_an_exact_live_administrator_stop(
             ({"production_cycle": 1, "mode": "production"}, "stale or blocked"),
             ({"expected_runtime_version": 999}, "stale or blocked"),
             ({"revision_id": uuid4()}, "stale or blocked"),
+            ({"rehearsal_epoch_id": None}, "stale or blocked"),
         ):
             with pytest.raises(DatabaseError, match=message):
                 stop(harness.campaign, changed=changed)
@@ -639,6 +651,8 @@ def test_the_mail_queue_previews_and_stops_a_send_in_place(
         assert preview.status_code == 200
         body = preview.content.decode()
         assert "data-stop-preview" in body and str(stops.CAUTION) in body
+        # An invitation's reminders wait too (#531 review).
+        assert escape(str(stops.REMINDERS_WAIT)) in body
         token = token_of(preview)
         counted = stops.binding(token)["impact"]
         assert counted == {
@@ -802,6 +816,7 @@ def test_the_command_line_stops_a_send_as_the_page_does(
             )
             assert code == 4 and refused["error"]["code"] == "confirmation_required"
             assert "Stop the invitation email send in testing" in errors
+            assert str(stops.REMINDERS_WAIT) in errors
             assert f"Emails to cancel now: {EXTRA + 1}." in errors
         code, refused, _ = command(
             "send", "stop-confirm", "--token", token + "x", "--yes", secret=secret
@@ -831,3 +846,231 @@ def test_the_command_line_stops_a_send_as_the_page_does(
         )
         code, document, _ = command("send", "stop-preview", secret=secret)
         assert code == 1 and document["error"]["code"] == "stale_version", document
+
+
+def stop_after_first_send(harness, monkeypatch):
+    """A provider whose first send lands, then the invitation is stopped."""
+    _one_batch(monkeypatch)
+
+    def stop_after_first(count):
+        """Stop the send as soon as the first message is sent."""
+        if count == 1:
+            stop_as_admin(harness.campaign)
+
+    provider = Provider(on_call=stop_after_first)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    return provider
+
+
+def first_reminder(harness):
+    """Add three reminders; return the first one's due time."""
+    rows = add_reminders(harness.service.store, harness.campaign, uuid4())
+    return ScheduleDefinition.objects.get(
+        pk=UUID(rows[0]["id"])
+    ).current_revision.due_at
+
+
+def test_reminders_behind_an_invitation_stopped_before_planning_wait(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """A stopped invitation that never reached a Family holds its reminders.
+
+    In Production, the invitation is stopped before any Family is planned.
+    At the first reminder's due time planning holds every Family's reminder
+    (the invitation was never delivered), so the reminder send counts them
+    as waiting, not remaining, and is not in progress (#531 review).
+    """
+    harness, path = families
+    harness = production(harness)
+    signed_in()
+    provider = Provider()
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    invitation = due()
+    reminder = first_reminder(harness)
+    cycle = harness.campaign.production_cycle
+    with campaign_clock(invitation):
+        before = read_send(harness.campaign.pk, "production", cycle, _now())
+        stop(harness.campaign, unreached=before.unplanned)
+    with campaign_clock(reminder):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+        counts = read_send(harness.campaign.pk, "production", cycle, _now())
+    assert provider.calls == []
+    assert counts.kind == "reminder"
+    assert (counts.remaining, counts.waiting) == (0, EXTRA + 1)
+    assert not counts.in_progress
+
+
+def test_reminders_behind_an_invitation_stopped_mid_send_wait(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """Stopped after one Family was emailed: only that Family's reminder is
+    owed.
+
+    The other Families' invitations were cancelled as send_stopped, so
+    planning holds their reminders; the reminder send counts them as
+    waiting, and only the reached Family's reminder as remaining.
+    """
+    harness, path = families
+    signed_in()
+    invitation = due()
+    reminder = first_reminder(harness)
+    provider = stop_after_first_send(harness, monkeypatch)
+    with campaign_clock(invitation):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+    held = list(OutboxMessage.objects.exclude(state="delivered"))
+    retry_now(held)
+    with campaign_clock(invitation + timedelta(hours=1)):
+        for message in held:
+            single(harness, path, message.task_id)
+    for message in held:
+        assert_stopped(message)
+    provider.on_call = None
+    with campaign_clock(reminder):
+        plan()
+        counts = read_send(harness.campaign.pk, "testing", 0, _now())
+        assert counts.kind == "reminder"
+    # Planning made every Family's reminder, and holds the five whose
+    # invitation the stop cancelled: only the reached Family's is
+    # remaining, so the send finishes once that one is sent.
+    assert (counts.remaining, counts.unprepared, counts.waiting) == (1, 1, EXTRA)
+    assert counts.in_progress
+    reminders = ScheduleOccurrence.objects.filter(definition__kind="reminder")
+    assert reminders.count() == EXTRA + 1
+    assert len(provider.calls) == 1
+
+
+def test_a_testing_stop_ends_with_its_rehearsal(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """A Testing stop holds only during the rehearsal it was made in.
+
+    Stopped before planning, the rehearsal plans nothing. A go-live that is
+    cancelled or withdrawn starts a new rehearsal (the go-live clears the
+    old one, and its cleanup deletes the old rehearsal's occurrences, never
+    a stop): planning then owes the send again, the old stop is kept as a
+    record, and the new rehearsal can be stopped on its own (#531 review).
+    """
+    from parishkit.stewardship.campaigns.rehearsals import (
+        invalidate_rehearsal,
+        release_rehearsal_gate,
+    )
+
+    harness, _ = families
+    signed_in()
+    campaign = harness.campaign
+    with campaign_clock(due()):
+        old = stop(campaign)
+        assert old.rehearsal_epoch_id is not None
+        plan()
+        assert not ScheduleOccurrence.objects.exists()
+        invalidate_rehearsal(campaign_id=campaign.pk, admit=lambda _: True)
+        release_rehearsal_gate(campaign_id=campaign.pk, admit=lambda _: True)
+        epoch = RehearsalEpoch.objects.create(campaign=campaign)
+        CampaignCredentialState.objects.update(
+            rehearsal_epoch=epoch, version=F("version") + 1
+        )
+        # The new rehearsal owes the send again; it is not stopped.
+        owed = read_send(campaign.pk, "testing", 0, _now())
+        assert owed.stopped_at is None and owed.unplanned == EXTRA + 1
+        plan()
+        assert ScheduleOccurrence.objects.count() == EXTRA + 1
+        assert FamilySendStop.objects.get() == old
+        again = stop(campaign)
+        assert again.rehearsal_epoch_id == epoch.pk
+        assert (again.impact["skipped"], again.impact["unreached"]) == (EXTRA + 1, 0)
+    # A Production stop never names a rehearsal, whatever the credentials do.
+    assert current_epoch(campaign.pk, "production") is None
+
+
+def test_an_unknown_count_of_families_not_reached_is_not_known_yet(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """While the Family list is refreshed, the page and the command line say
+    "not known yet" for the Families not reached, never 0, and the stop
+    records that count as null (#531 review)."""
+    from parishkit.stewardship import admin_delivery_control
+
+    harness, _ = families
+    admin, _ = signed_in()
+    for name in ("read_send", "count_send"):
+        real = getattr(stops, name)
+
+        def unknown(*args, _real=real, **kwargs):
+            """The real counts, with the Families planning owes unknown."""
+            counts = _real(*args, **kwargs)
+            return None if counts is None else replace(counts, unplanned=None)
+
+        monkeypatch.setattr(stops, name, unknown)
+    with campaign_clock(due()):
+        plan()
+        preview = post(admin, action="stop_preview")
+        body = preview.content.decode()
+        assert "Families not reached yet: not known yet" in body
+        assert "Families not reached yet: 0" not in body
+        token = token_of(preview)
+        assert stops.binding(token)["impact"]["unreached"] is None
+        lines = "\n".join(admin_delivery_control.stop_prompt_lines(token))
+        assert "Families not reached yet: not known yet." in lines
+        done = post(admin, action="stop_confirm", token=token)
+        assert done.status_code == 200 and "data-stop-done" in done.content.decode()
+    assert FamilySendStop.objects.get().impact["unreached"] is None
+
+
+def test_a_stop_refusal_names_another_administrator_only_for_their_preview(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """Only another Administrator's preview is "belongs to another
+    Administrator"; any other permission refusal is the closed refusal; a
+    session the guard finds ended mid-way is the signed-out refusal (#531
+    review). Nothing is stopped by any of them."""
+    harness, _ = families
+    admin, _ = signed_in()
+    with campaign_clock(due()):
+        plan()
+        token = token_of(post(admin, action="stop_preview"))
+        real = stops.principal
+        monkeypatch.setattr(
+            stops, "principal", lambda *_: SimpleNamespace(identity=uuid4())
+        )
+        foreign = post(admin, action="stop_confirm", token=token)
+        assert foreign.status_code == 403
+        assert 'data-stop-refused="denied"' in foreign.content.decode()
+
+        def refused(*_):
+            """A permission refusal that is not about the preview's owner."""
+            raise PermissionError("Not this one.")
+
+        monkeypatch.setattr(stops, "principal", refused)
+        closed = post(admin, action="stop_confirm", token=token)
+        assert closed.status_code == 403
+        assert "data-stop-refused" not in closed.content.decode()
+        monkeypatch.setattr(stops, "principal", real)
+        # The guard's own live-session check: the sign-in it is given is not
+        # the session's, as after a sign-in ended between check and write.
+        monkeypatch.setattr(
+            stops, "sign_in_instant", lambda caller: _now() - timedelta(days=1)
+        )
+        ended = post(admin, action="stop_confirm", token=token)
+        assert ended.status_code == 403
+        assert 'data-stop-refused="signed_out"' in ended.content.decode()
+    assert not FamilySendStop.objects.exists()
+    assert not AuditEvent.objects.filter(event_type="family_send_stopped").exists()

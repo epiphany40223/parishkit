@@ -533,7 +533,8 @@ class SendStopPreview(ReadModel):
     stop cancels now (``cancelled`` of them already prepared), ``sending``
     being handed to the mail service, ``unknown`` not sure they arrived,
     ``busy`` being prepared, and ``unreached`` Families planning has not
-    reached yet. ``expires_at`` is when the token stops being accepted.
+    reached yet (null while that cannot be known). ``expires_at`` is when
+    the token stops being accepted.
     """
 
     campaign_id: UUID
@@ -597,8 +598,10 @@ def preview_stop(caller, service):
 def stop_prompt_lines(token):
     """The confirmation prompt's summary, from the token's signed binding.
 
-    The page's preview panel in words: the send, the counts it bound and
-    the panel's own caution (``CAUTION``). A token that is not one of the
+    The page's preview panel in words: the send, the counts it bound (the
+    Families not reached yet "not known yet" while that count cannot be
+    known) and the panel's own caution (``caution``: for an invitation, also
+    that its Families' reminders wait). A token that is not one of the
     page's is ``invalid`` before the prompt; its expiry and the send are
     checked when it is confirmed.
     """
@@ -607,14 +610,16 @@ def stop_prompt_lines(token):
     binding = _page_refusals(lambda: stops.binding(token))
     impact = binding["impact"]
     name = "invitation" if binding["kind"] == "initial" else "reminder"
+    unreached = impact["unreached"]
+    unreached = stops.NOT_KNOWN if unreached is None else unreached
     return (
         f"Stop the {name} email send in {binding['mode']}: no email of it that "
         "has not gone out when you confirm is sent.",
         f"Emails to cancel now: {impact['skipped']}. Families not reached yet: "
-        f"{impact['unreached']}. Being handed to the mail service: "
+        f"{unreached}. Being handed to the mail service: "
         f"{impact['sending']}. Not sure it arrived: {impact['unknown']}. Being "
         f"prepared: {impact['busy']}.",
-        str(stops.CAUTION),
+        stops.caution(binding["kind"]),
     )
 
 

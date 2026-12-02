@@ -76,6 +76,11 @@ class FamilySendStop(ImmutableRecord):
 
     One send is one revision of one invitation or reminder schedule in one
     mode and Production cycle (0 in Testing); a stop is unique per send.
+    A Testing stop also names the rehearsal it was made in
+    (``rehearsal_epoch``, None while there is none, and always None in
+    Production): it is in force only while that rehearsal is the campaign's
+    current one, so a rehearsal started after a go-live is cancelled or
+    withdrawn may send the same schedule again (``family_send_stop``).
     Its guard (frozen file 0208) admits it only from a live Administrator
     session for the current send, and its effect skips the send's unused
     work in the same transaction. ``impact`` holds the counts it applied.
@@ -86,6 +91,9 @@ class FamilySendStop(ImmutableRecord):
     revision = models.ForeignKey("ScheduleRevision", on_delete=models.PROTECT)
     mode = models.CharField(max_length=16)
     production_cycle = models.PositiveBigIntegerField()
+    rehearsal_epoch = models.ForeignKey(
+        "RehearsalEpoch", null=True, on_delete=models.PROTECT
+    )
     session_id = models.UUIDField()
     authenticated_at = UTCDateTimeField()
     preview_at = UTCDateTimeField()
@@ -97,8 +105,15 @@ class FamilySendStop(ImmutableRecord):
         db_table = "stewardship_family_send_stop"
         constraints = [
             models.UniqueConstraint(
-                fields=("definition", "revision", "mode", "production_cycle"),
+                fields=(
+                    "definition",
+                    "revision",
+                    "mode",
+                    "production_cycle",
+                    "rehearsal_epoch",
+                ),
                 name="family_send_stop_once",
+                nulls_distinct=False,
             ),
             models.CheckConstraint(
                 condition=models.Q(mode__in=["testing", "production"]),
@@ -107,6 +122,11 @@ class FamilySendStop(ImmutableRecord):
             models.CheckConstraint(
                 condition=models.Q(mode="production") | models.Q(production_cycle=0),
                 name="family_send_stop_cycle",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(mode="testing")
+                | models.Q(rehearsal_epoch__isnull=True),
+                name="family_send_stop_epoch",
             ),
             models.CheckConstraint(
                 condition=models.Q(expected_runtime_version__gte=1),

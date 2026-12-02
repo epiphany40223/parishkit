@@ -220,7 +220,8 @@ def _stop_step(action, request, service):
     from parishkit.stewardship.accounts.admin_editing import principal
 
     if action == "stop_preview":
-        return {"preview": stops.preview(request, service), "caution": stops.CAUTION}
+        preview = stops.preview(request, service)
+        return {"preview": preview, "caution": stops.caution(preview.kind)}
     if action == "stop_confirm":
         try:
             stop, created = stops.confirm(
@@ -237,6 +238,11 @@ def _stop_step(action, request, service):
     return None
 
 
+def _signed_out(error):
+    """The stop guard's 42501: the session ended between check and write."""
+    return getattr(error.__cause__, "sqlstate", None) == "42501"
+
+
 def _act(request):
     """A Stop this send step, posted to the Mail queue page itself (#531).
 
@@ -247,11 +253,14 @@ def _act(request):
     ended, a preview that expired or a send that changed or was already
     stopped, another Administrator's preview, a malformed form) is answered
     the same way, the region saying why, with a status ui-v1.js treats as
-    refused. Anything else (not an Administrator, the system unavailable)
-    is the usual closed refusal. No step records a page view; confirming
-    records ``family_send_stopped``.
+    refused. A session the stop's SQL guard finds ended (SQLSTATE 42501,
+    after the checks in Python passed) is the signed-out refusal too.
+    Anything else (not an Administrator, any other permission refusal, the
+    system unavailable) is the usual closed refusal. No step records a page
+    view; confirming records ``family_send_stopped``.
     """
     from parishkit.config import ConfigError
+    from parishkit.stewardship.accounts import family_send_stop_commands as stops
     from parishkit.stewardship.accounts.admin_editing import error_response
     from parishkit.stewardship.accounts.integration_views import ERRORS
     from parishkit.stewardship.accounts.sessions import SignInEnded
@@ -276,14 +285,21 @@ def _act(request):
             raise
         except StaleRecordError as error:
             result = {"refused": "busy", "refusal_text": str(error)}
-        except PermissionError:
-            # Another Administrator's preview.
+        except stops.ForeignPreview:
+            # Another Administrator's preview; any other PermissionError is
+            # the closed refusal below.
             result = {"refused": "denied"}
         except ConfigError:
             raise
         except (ValueError, signing.BadSignature) as error:
             result = {"refused": "invalid", "refusal_text": refusal_text(error)}
             refused_error = error
+        except DatabaseError as error:
+            # The guard's live-session check failed after the Python checks
+            # passed: the session ended in between. Nothing was stopped.
+            if not _signed_out(error):
+                raise
+            result = {"refused": "signed_out"}
         if result and "refused" in result:
             status = _STOP_REFUSALS[result["refused"]]
             # The page itself is still only for an Administrator.

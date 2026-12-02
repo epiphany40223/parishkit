@@ -25,7 +25,7 @@
 <dt>{% translate "Remaining" %}</dt><dd>{{ send.counts.remaining|number }}{% if send.total is None %} {% translate "so far" %}{% endif %}{% if send.counts.unprepared %} ({% blocktranslate with count=send.counts.unprepared|number %}of these, {{ count }} not prepared yet{% endblocktranslate %}){% endif %}</dd>
 <dt>{% translate "Failed" %}</dt><dd>{{ send.counts.failed|number }}</dd>
 <dt>{% translate "Not sure it arrived" %}</dt><dd>{{ send.counts.uncertain|number }}</dd>
-{% if send.counts.waiting %}<dt>{% translate "Held: invitation failed or not sure it arrived" %}</dt><dd>{{ send.counts.waiting|number }}</dd>{% endif %}
+{% if send.counts.waiting %}<dt>{% translate "Held: invitation failed, stopped or not sure it arrived" %}</dt><dd>{{ send.counts.waiting|number }}</dd>{% endif %}
 <dt>{% translate "Couldn't be emailed (no deliverable address or not in this campaign)" %}</dt><dd>{{ send.counts.unreachable|number }}</dd>
 {% if send.counts.stopped %}<dt>{% translate "Stopped" %}</dt><dd>{{ send.counts.stopped|number }}</dd>{% endif %}
 {% if send.counts.not_needed %}<dt>{% translate "Not needed (already responded or replaced)" %}</dt><dd>{{ send.counts.not_needed|number }}</dd>{% endif %}

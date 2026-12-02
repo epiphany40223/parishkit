@@ -25,6 +25,7 @@ from django.utils.translation import gettext_lazy as _
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.delivery_control_models import FamilySendStop
+from parishkit.stewardship.campaigns.family_send_stop import current_epoch
 from parishkit.stewardship.campaigns.runtime import _now, campaign_transaction
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import work_transaction
@@ -42,13 +43,23 @@ from .sessions import sign_in_instant
 
 SALT = "stewardship-family-send-stop-v1"
 # The preview's caution. The panel draws it and ``pk-admin send
-# stop-confirm`` prints it at its prompt, so the two say the same thing.
+# stop-confirm`` prints it at its prompt, so the two say the same thing
+# (``caution``).
 CAUTION = _(
     "Email may keep going out while you read this. Confirming stops every "
     "email of this send that has not gone out at that moment and records "
     "the counts. The Families it skips get nothing from this send unless "
     "you edit the schedule afterwards."
 )
+# Its added line for an invitation: planning holds the reminders of a
+# Family whose invitation a stop skipped (initial_unfulfilled) until a
+# schedule edit makes a new invitation send.
+REMINDERS_WAIT = _(
+    "Their reminders also wait until you edit this invitation's schedule."
+)
+# How a count that cannot be known yet reads (Families not reached yet,
+# while the Family population is being refreshed).
+NOT_KNOWN = _("not known yet")
 # Why a stop is refused, in plain words; each is a stale_version refusal.
 NOTHING_TO_STOP = _("There is no Family email send to stop right now.")
 SEND_CHANGED = _(
@@ -74,6 +85,22 @@ _FIELDS = {
 IMPACT_KEYS = ("skipped", "cancelled", "sending", "unknown", "busy", "unreached")
 
 
+class ForeignPreview(PermissionError):
+    """A stop preview made by another Administrator (or for another send).
+
+    Its own type, so the Mail queue answers only this refusal as "belongs
+    to another Administrator"; any other ``PermissionError`` keeps its
+    usual answer.
+    """
+
+
+def caution(kind):
+    """The preview's caution for a send of ``kind`` (``initial`` or
+    ``reminder``), as one paragraph."""
+    lines = (CAUTION, REMINDERS_WAIT) if kind == "initial" else (CAUTION,)
+    return " ".join(str(line) for line in lines)
+
+
 @dataclass(frozen=True)
 class StopPreview:
     """What a stop of one send would do now, and the signed binding.
@@ -82,7 +109,7 @@ class StopPreview:
     now (``cancelled`` of them already prepared), ``sending`` emails being
     handed to the mail service, ``unknown`` emails not sure they arrived,
     ``busy`` emails a worker is preparing, and ``unreached`` Families
-    planning has not reached yet.
+    planning has not reached yet (None while that cannot be known).
     """
 
     campaign_id: UUID
@@ -99,7 +126,8 @@ class StopPreview:
 
 def _impact(definition, revision, mode, cycle, unreached):
     """The counts a stop applies now (the SQL guard's own definition), plus
-    the Families planning still owes the send."""
+    the Families planning still owes the send (``unreached``, None while
+    the Family population is being refreshed, so it cannot be known)."""
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT stewardship_family_send_stop_impact_v1(%s,%s,%s,%s)",
@@ -108,7 +136,7 @@ def _impact(definition, revision, mode, cycle, unreached):
         value = cursor.fetchone()[0]
     counts = value if isinstance(value, dict) else json.loads(value)
     return {key: int(counts[key]) for key in IMPACT_KEYS[:-1]} | {
-        "unreached": int(unreached or 0)
+        "unreached": None if unreached is None else int(unreached)
     }
 
 
@@ -196,7 +224,12 @@ def binding(token):
     if (
         type(impact) is not dict
         or set(impact) != set(IMPACT_KEYS)
-        or any(type(item) is not int or item < 0 for item in impact.values())
+        # Only the Families not reached yet may be unknown (None).
+        or any(
+            (type(item) is not int or item < 0)
+            and not (key == "unreached" and item is None)
+            for key, item in impact.items()
+        )
         or type(value["cycle"]) is not int
         or type(value["runtime_version"]) is not int
         or value["kind"] not in {"initial", "reminder"}
@@ -215,7 +248,7 @@ def confirm(caller, service, *, token, record=None):
     the preview's while the send moves). An exact replay of the same
     preview returns the stop it made (``created`` False). Refused with
     ``StaleRecordError`` when the preview expired, the send changed or
-    finished, or it was already stopped; ``PermissionError`` when the
+    finished, or it was already stopped; ``ForeignPreview`` when the
     preview is another Administrator's. ``record(stop)``, when given, runs
     in the same transaction right after a new stop is recorded, so
     ``pk-admin send stop-confirm`` records its command event with it.
@@ -228,7 +261,7 @@ def confirm(caller, service, *, token, record=None):
     ):
         actor = principal(caller, service)
         if value["actor"] != str(actor.identity):
-            raise PermissionError("The send stop preview belongs to another scope.")
+            raise ForeignPreview("The send stop preview belongs to another scope.")
         key = UUID(value["key"])
         previous = FamilySendStop.objects.filter(pk=key).first()
         if previous is not None:
@@ -236,7 +269,7 @@ def confirm(caller, service, *, token, record=None):
                 value["definition"],
                 value["revision"],
             ):
-                raise PermissionError("The send stop belongs to another intent.")
+                raise ForeignPreview("The send stop belongs to another intent.")
             return previous, False
         load_preview(
             token,
@@ -249,11 +282,14 @@ def confirm(caller, service, *, token, record=None):
         mode, cycle = value["mode"], value["cycle"]
         expires = datetime.fromisoformat(value["expires"])
         now = _now()
+        # A Testing stop names the campaign's current rehearsal (#531).
+        epoch = current_epoch(campaign.pk, mode)
         if FamilySendStop.objects.filter(
             definition_id=definition.pk,
             revision_id=revision,
             mode=mode,
             production_cycle=cycle,
+            rehearsal_epoch_id=epoch,
         ).exists():
             raise StaleRecordError(ALREADY_STOPPED)
         current_cycle = campaign.production_cycle if mode == "production" else 0
@@ -280,6 +316,7 @@ def confirm(caller, service, *, token, record=None):
             revision_id=revision,
             mode=mode,
             production_cycle=cycle,
+            rehearsal_epoch_id=epoch,
             session_id=caller.portal_session.pk,
             authenticated_at=sign_in_instant(caller),
             preview_at=datetime.fromisoformat(value["observed"]),

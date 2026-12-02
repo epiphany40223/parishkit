@@ -13,7 +13,7 @@ message pending, waiting to retry or being submitted), or a Family planning
 still owes it (its revision is the schedule's current one and is due, and
 planning can still create it), or a total that cannot be known yet. Settled
 emails (sent, failed or uncertain), Families not emailed and reminders held
-behind a failed or uncertain invitation are not work to do, so a send whose
+behind a failed, uncertain or stopped invitation are not work to do, so a send whose
 remaining emails were cancelled, or which finished, is not in progress. The
 panel shows the in-progress send that fell due most recently; with none, it
 summarises the send whose occurrences fell due most recently.
@@ -23,8 +23,10 @@ deliverability recovery replaces a failed invitation with a new occurrence of
 the same revision). An occurrence's email is the outbox message it points
 to; before preparation there is none yet, and the email still counts as
 remaining, except for a reminder whose Family's invitation failed or is
-uncertain: planning holds that reminder until the invitation is resolved, so
-it waits in a bucket of its own instead of keeping the send in progress. A
+uncertain, or never reached the Family because an Administrator stopped it
+(#531): planning holds that reminder until the invitation is resolved or
+the invitation's schedule is edited, so it waits in a bucket of its own
+instead of keeping the send in progress. A
 preparation that failed for good also leaves its occurrence pending with no
 email; its failed preparation task (``_PREPARATION_FAILED``) makes it count
 as failed instead (#482).
@@ -57,6 +59,8 @@ from uuid import UUID
 
 from django.db import connection
 from django.db.models import Exists, OuterRef
+
+from parishkit.stewardship.campaigns.family_send_stop import IN_FORCE_SQL
 
 FAMILY_KINDS = ("initial", "reminder")
 # The current rate counts emails settled within this recent window.
@@ -195,12 +199,52 @@ _COUNTS = (
     "AND updated_at>=%(since)s) "
     "FROM emails"
 )
+# A Family's invitation was delivered (or a restore review assumed so), as
+# planning's ``initial_delivered`` reads it; ``{target}`` is the Family's
+# target. Like planning, only a selected (not removed) invitation counts.
+_INVITATION_DELIVERED = (
+    "(EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
+    "JOIN stewardship_schedule_fulfillment c ON c.definition_id=i.id "
+    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
+    "AND i.current_revision_id IS NOT NULL AND c.mode=%(mode)s "
+    "AND c.target={target} AND c.slot='once' AND c.disposition='delivered') "
+    "OR EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
+    "JOIN stewardship_restore_delivery_hold h ON h.definition_id=i.id "
+    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
+    "AND i.current_revision_id IS NOT NULL AND h.mode=%(mode)s "
+    "AND h.target={target} AND h.slot='once' "
+    "AND h.state='assumed_delivered'))"
+)
+# A Family's invitation is held because an Administrator stopped it before
+# it reached them (#531), as planning's ``initial_stopped`` reads it: the
+# current revision of an invitation schedule is stopped in this mode and
+# cycle (and, in Testing, this rehearsal), its slot is neither fulfilled
+# nor restore-held for the Family, and no invitation reached the Family.
+# Planning then holds the Family's reminders (initial_unfulfilled) until a
+# schedule edit makes a new send. ``{target}`` is the Family's target.
+_INVITATION_STOPPED = (
+    "(EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
+    "JOIN stewardship_family_send_stop x ON x.definition_id=i.id "
+    "AND x.revision_id=i.current_revision_id "
+    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
+    "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
+    "AND " + IN_FORCE_SQL.format(x="x") + " "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_schedule_fulfillment c "
+    "WHERE c.definition_id=i.id AND c.mode=%(mode)s AND c.target={target} "
+    "AND c.slot='once') "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_restore_delivery_hold h "
+    "WHERE h.definition_id=i.id AND h.mode=%(mode)s AND h.target={target} "
+    "AND h.slot='once' AND h.state IN ('unreviewed','assumed_delivered'))) "
+    "AND NOT " + _INVITATION_DELIVERED + ")"
+)
 # For a reminder only: how many of its not-yet-prepared emails wait behind
-# the Family's newest invitation, because that invitation failed or is
-# uncertain (schedule_recovery's initial_unfulfilled and
-# delivery_unresolved). Planning holds those reminders until the invitation
-# is resolved, so they would otherwise stay "remaining" forever. Only the
-# unprepared reminders' Families' invitations are read. A reminder whose own
+# the Family's invitation, because the Family's newest invitation failed or
+# is uncertain (schedule_recovery's initial_unfulfilled and
+# delivery_unresolved), or because an Administrator stopped the invitation
+# before it reached the Family (``_INVITATION_STOPPED``). Planning holds
+# those reminders until the invitation is resolved or its schedule edited,
+# so they would otherwise stay "remaining" forever. Only the unprepared
+# reminders' Families' invitations are read. A reminder whose own
 # preparation failed is already counted as failed, not remaining, so it is
 # not counted here as well.
 _WAITING = (
@@ -210,7 +254,7 @@ _WAITING = (
     "WHERE l.outbox_id IS NULL AND l.state IN ('pending','running') "
     "AND f.failed IS NOT TRUE"
     "), invitation AS ("
-    "SELECT DISTINCT ON (o.target) "
+    "SELECT DISTINCT ON (o.target) o.target, "
     "(o.state IN ('failed','delivery_unknown') "
     "OR m.state IN ('permanent_failure','delivery_unknown')) AS undelivered "
     "FROM stewardship_schedule_definition d "
@@ -220,7 +264,9 @@ _WAITING = (
     "AND o.mode=%(mode)s AND o.production_cycle=%(cycle)s "
     "AND o.target IN (SELECT target FROM unprepared) "
     "ORDER BY o.target, o.recovery_generation DESC, o.created_at DESC, o.id DESC"
-    ") SELECT count(*) FILTER (WHERE undelivered) FROM invitation"
+    ") SELECT count(*) FROM unprepared u "
+    "LEFT JOIN invitation v ON v.target=u.target "
+    "WHERE v.undelivered OR " + _INVITATION_STOPPED.format(target="u.target")
 )
 # What decides whether planning still owes Families this send, read on the
 # campaign clock as planning reads it (``_planning_scope``):
@@ -245,7 +291,8 @@ _SCOPE = (
     # A stopped send (#531): planning creates none of its emails.
     "AND NOT EXISTS (SELECT 1 FROM stewardship_family_send_stop x "
     "WHERE x.definition_id=d.id AND x.revision_id=%(revision)s "
-    "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s), "
+    "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
+    "AND " + IN_FORCE_SQL.format(x="x") + "), "
     "s.restore_review_required OR k.campaign_id IS NULL "
     "OR public.stewardship_campaign_now_v1()<cc.starts_at "
     "OR (%(mode)s='testing' AND c.state<>'draft') "
@@ -307,26 +354,16 @@ _RESPONDED = {
 # restore review assumed so); otherwise planning sends the invitation
 # instead, or holds the reminder behind a failed or uncertain invitation.
 # Like planning, only a selected (not removed) invitation schedule counts.
-_INVITED = (
-    " AND (EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
-    "JOIN stewardship_schedule_fulfillment c ON c.definition_id=i.id "
-    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
-    "AND i.current_revision_id IS NOT NULL AND c.mode=%(mode)s "
-    "AND c.target=" + _TARGET + " AND c.slot='once' AND c.disposition='delivered') "
-    "OR EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
-    "JOIN stewardship_restore_delivery_hold h ON h.definition_id=i.id "
-    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
-    "AND i.current_revision_id IS NOT NULL AND h.mode=%(mode)s "
-    "AND h.target=" + _TARGET + " AND h.slot='once' "
-    "AND h.state='assumed_delivered'))"
-)
+_INVITED = " AND " + _INVITATION_DELIVERED.format(target=_TARGET)
 
 
-# Whether an Administrator stopped the send (#531), when and who.
+# Whether an Administrator stopped the send (#531), when and who. A Testing
+# stop counts only during the rehearsal it was made in.
 _STOP = (
-    "SELECT created_at, actor_id FROM stewardship_family_send_stop "
-    "WHERE definition_id=%(definition)s AND revision_id=%(revision)s "
-    "AND mode=%(mode)s AND production_cycle=%(cycle)s"
+    "SELECT x.created_at, x.actor_id FROM stewardship_family_send_stop x "
+    "WHERE x.definition_id=%(definition)s AND x.revision_id=%(revision)s "
+    "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
+    "AND " + IN_FORCE_SQL.format(x="x")
 )
 
 
@@ -344,7 +381,9 @@ class SendCounts:
 
     ``prepare_failed`` is the part of ``failed`` that failed before an email
     existed (so Sent mail cannot show it). ``waiting`` counts reminders
-    held until the Family's failed or uncertain invitation is resolved;
+    held until the Family's failed or uncertain invitation is resolved, or
+    until a schedule edit replaces an invitation stopped before it reached
+    the Family;
     ``unreachable`` Families could not be emailed (no deliverable address, or
     no longer eligible); ``not_needed`` emails were dropped because the
     Family responded, a later email replaced them or the campaign closed.

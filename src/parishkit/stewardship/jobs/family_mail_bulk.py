@@ -1042,9 +1042,13 @@ SELECT CASE
         OR k.rehearsal_epoch_id IS DISTINCT FROM m.rehearsal_epoch_id)) THEN 'scope'
   -- An Administrator stopped this send (#531): held, so it is recorded as
   -- definitely unsent and the single path then cancels it (send_stopped).
+  -- A Testing stop applies only to the rehearsal it was made in, the
+  -- current one here (checked just above); family_send_stop.IN_FORCE_SQL.
   WHEN EXISTS (SELECT 1 FROM stewardship_family_send_stop x
         WHERE x.definition_id=o.definition_id AND x.revision_id=o.revision_id
-          AND x.mode=m.mode AND x.production_cycle=o.production_cycle)
+          AND x.mode=m.mode AND x.production_cycle=o.production_cycle
+          AND x.rehearsal_epoch_id IS NOT DISTINCT FROM
+            (CASE WHEN m.mode='testing' THEN k.rehearsal_epoch_id END))
     THEN 'send_stopped'
   WHEN c.state IN ('closed','archived')
     OR stewardship_campaign_now_v1() >= p.ends_at THEN 'closed'

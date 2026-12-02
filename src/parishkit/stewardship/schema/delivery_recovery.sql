@@ -1,14 +1,21 @@
 -- Whether one Family send is stopped (#531): created here, before the view
 -- that reads it, although its table comes from frozen file 0208, which
--- carries the same text. An invoker; its callers hold the table's SELECT.
+-- carries the same text. A Testing stop is in force only during the
+-- rehearsal it was made in. An invoker; its callers hold SELECT on the
+-- stop and credentials tables, and only the web login may execute it.
 CREATE FUNCTION public.stewardship_family_send_stopped_v1(
     definition uuid, revision uuid, send_mode text, cycle bigint
 ) RETURNS boolean LANGUAGE sql STABLE
 SET search_path TO pg_catalog, public, pg_temp AS $$
     SELECT EXISTS(SELECT 1 FROM public.stewardship_family_send_stop s
         WHERE s.definition_id=$1 AND s.revision_id=$2 AND s.mode=$3
-          AND s.production_cycle=$4)
+          AND s.production_cycle=$4
+          AND s.rehearsal_epoch_id IS NOT DISTINCT FROM (CASE WHEN $3='testing' THEN
+              (SELECT k.rehearsal_epoch_id FROM public.stewardship_campaign_credentials k
+               WHERE k.campaign_id=s.campaign_id ORDER BY k.id LIMIT 1) END))
 $$;
+REVOKE ALL ON FUNCTION public.stewardship_family_send_stopped_v1(uuid,uuid,text,bigint)
+    FROM PUBLIC;
 
 -- Complete Family groups for paused-delivery recovery. Include due definitions
 -- which have not yet acquired an occurrence: counting only outboxes can select

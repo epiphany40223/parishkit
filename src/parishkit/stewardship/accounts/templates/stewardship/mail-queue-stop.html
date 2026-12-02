@@ -9,21 +9,36 @@
   this page; ui-v1.js swaps this region in place, and a confirmation also
   redraws the panel (#mail-queue), so its Stopped line shows at once.
 
+  The region is a data-live-hover-hold ancestor, so the button's polled
+  copy (data-live-mirror-hold) is not swapped in or out while the pointer
+  is over it (no layout shift). The confirmation's redraw of the panel above
+  can change the panel's height (its running line becomes the Stopped line,
+  and a Stopped count appears), which moves this region. The no-layout-shift
+  rule (ui-conventions spec) is about a control moving as the reader
+  reaches for it; here the confirmation has just replaced both of the
+  preview's buttons with its outcome, which takes focus, so no control is
+  left under the pointer to move, and the panel's change is the confirmed
+  action's own report. The panel's height also follows its polls, so
+  reserving it is not possible.
+
   ``stop`` holds the step's result: ``preview`` (a
   family_send_stop_commands.StopPreview: the send's kind and due time, its
-  counts and the signed binding), ``stopped`` (the stop just recorded, or
-  the first one when Confirm was repeated) or ``refused`` (``busy``: the
+  counts, None for the Families not reached yet while that count cannot
+  be known, and the signed binding) with its ``caution`` (one more line
+  for an invitation: its Families' reminders wait too), ``stopped`` (the
+  stop just recorded, or the first one when Confirm was repeated) or
+  ``refused`` (``busy``: the
   preview expired, the send changed or was already stopped, in the service
   function's words ``refusal_text``; ``signed_out``; ``denied``: another
   Administrator's preview; ``invalid``).
-{% endcomment %}<div id="send-stop" data-in-place-region>{% if not stop %}<div data-live-mirror-target="send-stop-offer" data-live-mirror-hold>{% include 'stewardship/mail-queue-stop-offer.html' %}</div>
+{% endcomment %}<div id="send-stop" data-in-place-region data-live-hover-hold>{% if not stop %}<div data-live-mirror-target="send-stop-offer" data-live-mirror-hold>{% include 'stewardship/mail-queue-stop-offer.html' %}</div>
 {% else %}<section class="panel" aria-labelledby="send-stop-heading">
 <h2 id="send-stop-heading" tabindex="-1" data-in-place-focus>{% translate "Stop this send" %}</h2>
 {% if stop.preview %}{% with preview=stop.preview impact=stop.preview.impact %}<div data-stop-preview>
 <p>{% if preview.kind == 'initial' %}{% translate "Invitation email" %}{% else %}{% translate "Reminder email" %}{% endif %}, {% translate "scheduled for" %} <time datetime="{{ preview.due_at|instant }}" data-local-instant>{{ preview.due_at|instant }}</time>{% if preview.mode == 'testing' %} ({% translate "Testing" %}){% endif %}.</p>
 <ul>
 <li data-stop-count="skipped">{% blocktranslate count count=impact.skipped trimmed %}Cancelled now: {{ count }} email that is planned or prepared and that no worker is using.{% plural %}Cancelled now: {{ count }} emails that are planned or prepared and that no worker is using.{% endblocktranslate %}</li>
-<li data-stop-count="unreached">{% blocktranslate with count=impact.unreached|number trimmed %}Families not reached yet: {{ count }}. They get nothing from this send.{% endblocktranslate %}</li>
+<li data-stop-count="unreached">{% if impact.unreached is None %}{% translate "Families not reached yet: not known yet, because the Family list is being refreshed. They get nothing from this send." %}{% else %}{% blocktranslate with count=impact.unreached|number trimmed %}Families not reached yet: {{ count }}. They get nothing from this send.{% endblocktranslate %}{% endif %}</li>
 {% if impact.sending %}<li data-stop-count="sending">{% blocktranslate count count=impact.sending trimmed %}Being handed to the mail service now: {{ count }} email. It either goes out, with its outcome recorded, or is stopped before it is sent.{% plural %}Being handed to the mail service now: {{ count }} emails. Each one either goes out, with its outcome recorded, or is stopped before it is sent.{% endblocktranslate %}</li>{% endif %}
 {% if impact.unknown %}<li data-stop-count="unknown">{% url 'admin:deliveries' as outgoing_url %}{% blocktranslate count count=impact.unknown trimmed %}Not sure it arrived: {{ count }} email. It stays for you to resolve on <a href="{{ outgoing_url }}?state=delivery_unknown">Sent mail</a>.{% plural %}Not sure it arrived: {{ count }} emails. They stay for you to resolve on <a href="{{ outgoing_url }}?state=delivery_unknown">Sent mail</a>.{% endblocktranslate %}</li>{% endif %}
 {% if impact.busy %}<li data-stop-count="busy">{% blocktranslate count count=impact.busy trimmed %}Being prepared: {{ count }} email. The worker stops it when it next checks.{% plural %}Being prepared: {{ count }} emails. The worker stops them when it next checks.{% endblocktranslate %}</li>{% endif %}

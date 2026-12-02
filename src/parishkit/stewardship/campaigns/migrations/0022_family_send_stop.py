@@ -3,7 +3,8 @@
 Its SQL is the frozen file ``schema/migrations/0208_family_send_stop.sql``
 (prefix 0208 in the repository-wide file sequence), read whole and never
 parsed. It creates ``stewardship_family_send_stop`` (model
-``FamilySendStop``, an Administrator's stop of one Family send) with its
+``FamilySendStop``, an Administrator's stop of one Family send, keyed in
+Testing by the rehearsal it was made in) with its
 guard and effect triggers, the private readers of a send's work and the
 predicate whether a send is stopped, a trigger that refuses any new
 occurrence or claim of a stopped send, and replaces the paused-delivery
@@ -121,6 +122,14 @@ class Migration(migrations.Migration):
                                 to="stewardship_campaigns.schedulerevision",
                             ),
                         ),
+                        (
+                            "rehearsal_epoch",
+                            models.ForeignKey(
+                                null=True,
+                                on_delete=django.db.models.deletion.PROTECT,
+                                to="stewardship_campaigns.rehearsalepoch",
+                            ),
+                        ),
                     ],
                     options={
                         "db_table": "stewardship_family_send_stop",
@@ -131,8 +140,10 @@ class Migration(migrations.Migration):
                                     "revision",
                                     "mode",
                                     "production_cycle",
+                                    "rehearsal_epoch",
                                 ),
                                 name="family_send_stop_once",
+                                nulls_distinct=False,
                             ),
                             models.CheckConstraint(
                                 condition=models.Q(
@@ -147,6 +158,14 @@ class Migration(migrations.Migration):
                                     _connector="OR",
                                 ),
                                 name="family_send_stop_cycle",
+                            ),
+                            models.CheckConstraint(
+                                condition=models.Q(
+                                    ("mode", "testing"),
+                                    ("rehearsal_epoch__isnull", True),
+                                    _connector="OR",
+                                ),
+                                name="family_send_stop_epoch",
                             ),
                             models.CheckConstraint(
                                 condition=models.Q(

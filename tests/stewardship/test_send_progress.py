@@ -334,7 +334,8 @@ def test_reminder_buckets_and_preparation_failures_are_named():
         )
     )
     assert "Reminder email" in html
-    assert "<dt>Held: invitation failed or not sure it arrived</dt><dd>3</dd>" in html
+    held = "Held: invitation failed, stopped or not sure it arrived"
+    assert f"<dt>{held}</dt><dd>3</dd>" in html
     assert "<dd>4</dd>" in html and "<dd>5</dd>" in html
     assert "Not needed (already responded or replaced)" in html
     # Held reminders point at the invitations that hold them.
