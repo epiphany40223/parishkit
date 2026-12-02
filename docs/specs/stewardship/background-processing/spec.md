@@ -2466,7 +2466,7 @@ owner, never cancelled under it:
   not sent. The bulk send's check just before each launch (see
   [Bulk Family send](#bulk-family-send)) reads the stop, records the email
   as definitely unsent (a hold, which spends no attempt), and the
-  one-at-a-time path then cancels it as `send_stopped`. So a stop takes
+  per-task path then cancels it as `send_stopped`. So a stop takes
   effect no later than the next email, even within a batch. The one email
   already being sent at that moment finishes, and its outcome is recorded.
 - A preparation or delivery claim that is under way finds the stop when it

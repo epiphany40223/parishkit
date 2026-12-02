@@ -205,7 +205,7 @@ def test_a_stop_mid_batch_sends_nothing_more(
 
     The batch committed every message "submitting" before the first send.
     The pre-launch check reads the stop, so each later message is recorded
-    definitely unsent (a hold that spends no attempt), and the single path
+    definitely unsent (a hold that spends no attempt), and the per-task path
     then cancels it as send_stopped. The sent one keeps its outcome. In
     Testing every email went to the Testing recipient only.
     """
@@ -236,7 +236,7 @@ def test_a_stop_mid_batch_sends_nothing_more(
         recorded = FamilySendStop.objects.get()
         assert recorded.impact["sending"] == EXTRA + 1
         assert recorded.impact["skipped"] == recorded.impact["cancelled"] == 0
-    # The single path, once each hold is due, cancels them; another bulk
+    # The per-task path, once each hold is due, cancels them; another bulk
     # pass and the hold retries send nothing.
     retry_now(held)
     with campaign_clock(due() + timedelta(hours=1)):
