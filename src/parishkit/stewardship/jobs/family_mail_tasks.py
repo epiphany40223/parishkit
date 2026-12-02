@@ -310,8 +310,11 @@ def preparation_handler(
 ):
     """Only the general worker may prepare content and decrypt manual codes.
 
-    ``bulk`` (a family_mail_bulk.BulkSettings) turns on batched preparation
-    for the worker (#430); the scheduler's registration never has it.
+    ``bulk`` (a family_mail_bulk.BulkSettings) attaches batched preparation
+    (#430). The worker's registration always passes it, since the bulk
+    Family send is the only path (#2520); the scheduler's never has it, and
+    a direct caller without it gets only the per-task path the batches fall
+    back to.
     """
     if type(scheduler) is not bool:
         raise TypeError("Preparation requires a compiled service role.")

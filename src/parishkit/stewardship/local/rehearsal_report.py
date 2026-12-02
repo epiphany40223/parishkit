@@ -371,7 +371,6 @@ def summarize(meta, measure, timing_lines, sample_lines):
                 "label",
                 "image",
                 "families",
-                "bulk",
                 "smtp_latency_ms",
                 "mail_consumers",
                 "send_only",
@@ -410,7 +409,7 @@ def render(summary):
     correct = send["correctness"]
     lines = [
         f"Rehearsal {run.get('label') or ''} ({run.get('image')})",
-        f"  Families {run.get('families')}, bulk {run.get('bulk')}, SMTP latency "
+        f"  Families {run.get('families')}, SMTP latency "
         f"{run.get('smtp_latency_ms')} ms, mail consumers {run.get('mail_consumers')}, "
         f"send-only {run.get('send_only')}",
         f"  Kinds {', '.join(send['kinds']) or '-'}, modes "
@@ -429,7 +428,7 @@ def render(summary):
     lines += [f"  {name:<11} {_p(values)}" for name, values in send["phases"].items()]
     lines += ["", "Work-order lock holds (bulk path; ms)"]
     if not summary["holds"]:
-        lines.append("  none logged (one-at-a-time path, or debug logging off)")
+        lines.append("  none logged (debug logging off)")
     for kind, values in summary["holds"].items():
         lines += [
             f"  {kind}: {values['batches']} batches, {values['items']} items "

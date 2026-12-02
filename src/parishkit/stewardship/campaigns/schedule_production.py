@@ -1,7 +1,7 @@
 """Fair bounded Family sweeps with PostgreSQL-owned outcomes, not broker state."""
 
 import logging
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 from datetime import datetime, time, timedelta
 from itertools import islice
 from time import monotonic
@@ -85,7 +85,6 @@ class FamilyScheduleProducer:
         *,
         limit=FAMILY_SWEEP_LIMIT,
         seconds=FAMILY_SWEEP_SECONDS,
-        bulk=False,
     ):
         """Bound each sweep and attribute effects to the actual scheduler process.
 
@@ -93,11 +92,11 @@ class FamilyScheduleProducer:
         its wall time; whichever comes first ends the call, and the next call
         continues with the Families still queued. A call after one that found
         nothing to prepare visits at most IDLE_FAMILY_SWEEP_LIMIT Families.
-        ``bulk`` (the bulk Family send, #430) plans several Families per
-        work-order transaction, each in its own savepoint, until the bulk
-        lock-hold budget, and plans Production reminders up to
-        ``PREPARE_AHEAD`` before their due time (BG-12); off, each Family
-        has its own transaction and planning looks up to the current time.
+        The sweep is the bulk Family send's (#430, the only path since
+        #2520): it plans several Families per work-order transaction, each
+        in its own savepoint, until the bulk lock-hold budget, and plans
+        Production reminders up to ``PREPARE_AHEAD`` before their due time
+        (BG-12).
         """
         if (
             not isinstance(worker_id, UUID)
@@ -109,10 +108,7 @@ class FamilyScheduleProducer:
             raise ValueError(
                 "Family schedule sweeps require a bounded process identity."
             )
-        if type(bulk) is not bool:
-            raise ValueError("The bulk sweep switch must be a boolean.")
         self.worker_id, self.limit, self.seconds = worker_id, limit, seconds
-        self.bulk = bulk
         self.campaign_id = None
         # (campaign, configuration) pairs whose refresh-time check has run
         # in this process (see _warn_refresh_in_lead_window).
@@ -137,14 +133,16 @@ class FamilyScheduleProducer:
         # planned since that check.
         self.checked_at = self.last = None
         self.recent = set()
+        # Families whose last plan failed unexpectedly; see __call__.
+        self.failed = set()
         # Whether the last page created new preparation work.
         self.busy = True
 
     def __call__(self, guard):
         """Plan the queued Families without retaining locks across them.
 
-        Each Family is planned in its own transaction (or, in bulk, its own
-        savepoint), so no lock is held from one Family to the next. At least
+        Each Family is planned in its own savepoint of a bulk chunk (see
+        _Chunks), so no lock is held longer than the bulk hold budget. At least
         one queued Family is visited per call; the time budget is checked
         only before each later one. ``plan_family`` checks scheduler
         ownership itself, so the sweep checks it only at its own start and
@@ -167,11 +165,10 @@ class FamilyScheduleProducer:
             self._reset()
         if current is None:
             return ()
-        if self.bulk:
-            key = (current, runtime["active_configuration_id"])
-            if key not in self.checked:
-                self.checked.add(key)
-                _warn_refresh_in_lead_window(current)
+        key = (current, runtime["active_configuration_id"])
+        if key not in self.checked:
+            self.checked.add(key)
+            _warn_refresh_in_lead_window(current)
         if runtime["mode"] == "testing":
             # Production never needs a rehearsal epoch; the helper rereads
             # the mode under the lock before creating one.
@@ -191,15 +188,22 @@ class FamilyScheduleProducer:
             # Idle: nothing changed since every Family was last planned.
             return ()
         results, started, finished, found = [], monotonic(), True, False
-        # In bulk mode one work-order transaction (a "chunk") covers several
-        # Families until the bulk hold budget, then commits; see _Chunks.
-        chunks = _Chunks(self.bulk, self._dequeue)
+        # One work-order transaction (a "chunk") covers several Families
+        # until the bulk hold budget, then commits; see _Chunks.
+        chunks = _Chunks(self._dequeue)
         try:
             for index, identifier in enumerate(identifiers):
                 if index and monotonic() - started >= self.seconds:
                     # Out of time: the rest stay queued for the next loop.
                     finished = False
                     break
+                if identifier in self.failed:
+                    # A Family that failed unexpectedly last time is planned
+                    # in a chunk of its own: committing the open chunk first
+                    # keeps a Family that keeps failing from rolling back
+                    # the Families planned before it, which would otherwise
+                    # share its chunk on every loop and never commit.
+                    chunks.close()
                 chunks.next()
                 try:
                     with chunks.item():
@@ -207,10 +211,11 @@ class FamilyScheduleProducer:
                             guard,
                             family_id=identifier,
                             worker_id=self.worker_id,
-                            # Off, the call is exactly the one before #430.
-                            # On, Production reminders are also planned a
-                            # lead window ahead (BG-12, #447).
-                            **({"nested": True, "ahead": True} if self.bulk else {}),
+                            # Several Families per chunk (#430); Production
+                            # reminders are also planned a lead window ahead
+                            # (BG-12, #447).
+                            nested=True,
+                            ahead=True,
                         )
                         results.append(result)
                         if result.selected is not None and not result.held:
@@ -230,9 +235,10 @@ class FamilyScheduleProducer:
                     # transient failure is still retried within seconds.
                     del self.pending[identifier]
                     self.pending[identifier] = None
+                    self.failed.add(identifier)
                     raise
-                # Dequeued once its outcome is durable: at once on the
-                # one-at-a-time path, at its chunk's commit in bulk.
+                self.failed.discard(identifier)
+                # Dequeued once its outcome is durable: at its chunk's commit.
                 chunks.handled(identifier)
                 self.last = identifier
         except BaseException:
@@ -277,8 +283,8 @@ class FamilyScheduleProducer:
         ):
             return
         self.checked_at = clock
-        # Lead windows only exist on the bulk path in Production (BG-12).
-        ahead = self.bulk and runtime["mode"] == "production"
+        # Lead windows only exist in Production (BG-12).
+        ahead = runtime["mode"] == "production"
         now, inputs, edges = _campaign_inputs(campaign_id, ahead=ahead)
         if now is None:
             return
@@ -325,7 +331,7 @@ class FamilyScheduleProducer:
 
 
 class _Chunks:
-    """The bulk sweep's work-order transactions (#430); a no-op when off.
+    """The bulk sweep's work-order transactions (#430).
 
     ``next()`` before each Family commits the open chunk once it has held
     the lock for the bulk hold budget and opens a new one; ``item()`` wraps
@@ -333,22 +339,19 @@ class _Chunks:
     alone; ``close()`` commits the last chunk (or rolls it back on error).
     """
 
-    def __init__(self, bulk, committed):
-        """Remember whether chunks are on and whom to tell of a commit.
+    def __init__(self, committed):
+        """Remember whom to tell of a commit.
 
         ``committed`` receives each handled Family once its outcome is
-        committed: at once when chunks are off, and at the chunk's commit
-        when they are on. A rolled-back chunk's Families are never passed.
+        committed, at its chunk's commit. A rolled-back chunk's Families are
+        never passed.
         """
-        self.bulk, self.stack, self.pace = bulk, None, None
+        self.stack, self.pace = None, None
         self.committed, self.items = committed, []
 
     def handled(self, identifier):
         """Record a Family whose plan finished; see ``committed``."""
-        if self.bulk:
-            self.items.append(identifier)
-        else:
-            self.committed(identifier)
+        self.items.append(identifier)
 
     def next(self):
         """Commit the chunk before a Family that would take it past budget.
@@ -361,8 +364,6 @@ class _Chunks:
 
         from .work_locks import work_transaction
 
-        if not self.bulk:
-            return
         if self.stack is not None and not self.pace.fits():
             self.close()
         if self.stack is None:
@@ -371,9 +372,7 @@ class _Chunks:
             self.pace = _Pace()
 
     def item(self):
-        """A savepoint with remembered scopes in bulk mode; nothing otherwise."""
-        if not self.bulk:
-            return nullcontext()
+        """A savepoint with remembered scopes for one Family."""
         from parishkit.stewardship.jobs.admission import remembered_scopes
 
         stack, pace = ExitStack(), self.pace
@@ -593,7 +592,7 @@ def _campaign_inputs(campaign_id, *, ahead):
 
     The edges are the instants at which planning's answer can change with
     no row changing: the configuration's start and end, each current
-    initial or reminder revision's due time and, when ``ahead`` (the bulk
+    initial or reminder revision's due time and, when ``ahead`` (the
     sweep in Production, BG-12), each reminder's lead-window start. All are
     absolute UTC instants compared with the same campaign clock planning
     uses, so a daylight-saving change needs no special case.
