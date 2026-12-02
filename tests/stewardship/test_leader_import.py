@@ -11,7 +11,7 @@ from django.http import QueryDict
 from parishkit.stewardship.accounts import leader_import, leader_import_views
 from parishkit.stewardship.accounts.leader_import import (
     Leaders,
-    _row,
+    definer_row,
     imported_ids,
     plan_import,
 )
@@ -108,9 +108,9 @@ def test_one_change_adds_at_most_the_entry_limit():
 
 def test_rows_the_users_schema_refuses_are_shaped_or_dropped():
     """A bad address is dropped; a bad Name falls back to the local part."""
-    assert _row({"email": "not an address", "name": "X"}) is None
-    assert _row({"name": "X"}) is None
-    shaped = _row(
+    assert definer_row({"email": "not an address", "name": "X"}) is None
+    assert definer_row({"name": "X"}) is None
+    shaped = definer_row(
         {
             "email": " Ann@Example.org ",
             "name": "",
@@ -124,7 +124,7 @@ def test_rows_the_users_schema_refuses_are_shaped_or_dropped():
         "member_duid": 7,
         "ministries": [4, 9],
     }
-    assert _row({"email": "a@example.org", "name": "x" * 201})["name"] == "a"
+    assert definer_row({"email": "a@example.org", "name": "x" * 201})["name"] == "a"
 
 
 def test_table_rows_list_every_ministry_in_order(monkeypatch):

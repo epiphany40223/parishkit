@@ -1,0 +1,30 @@
+{% load i18n stewardship %}{% comment %}
+  The Ministries page's Catalog tab (ministry_views._catalog_context): the
+  ParishSoft Ministry catalog, searched by name, in the shared Admin table.
+{% endcomment %}<p>{% if campaign_link %}{% translate "Choose this campaign's Ministries in" %} <a href="{{ campaign_link.url }}">{{ campaign_link.label }}</a>.{% else %}{% translate "Choose a campaign's Ministries in Campaign settings → Ministry selections." %}{% endif %}</p>
+<form id="table-filters" data-table-sync method="get" class="filter-bar">
+  <div><label for="ministry-query">{% translate "Search by name" %}</label>
+  <input id="ministry-query" name="q" value="{{ query }}" maxlength="200"></div>
+  {% for name, value in table.view_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  {% include "stewardship/components/filter-actions.html" %}
+</form>
+{% translate "Ministry pages" as navigator_label %}
+<div id="{{ table.anchor }}" data-table-region>
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
+  <div class="table-scroll" tabindex="0" role="region" aria-labelledby="ministry-table-caption">
+  <table class="data-table">
+    <caption id="ministry-table-caption">{% translate "Ministries from the parish source" %}</caption>
+    <thead><tr>
+      {% translate "Ministry" as heading %}{% sort_heading table "name" heading %}
+      {% translate "In current campaign" as heading %}{% sort_heading table "included" heading %}
+    </tr></thead>
+    <tbody>
+    {% for ministry in table.rows %}<tr>
+      <th scope="row">{{ ministry.name }}</th>
+      <td>{% if campaign_link %}<a href="{{ campaign_link.url }}">{% if ministry.included %}{% translate "Included" %}{% else %}{% translate "Not included" %}{% endif %}</a>{% elif ministry.included %}{% translate "Included" %}{% else %}{% translate "Not included" %}{% endif %}</td>
+    </tr>{% empty %}<tr><td colspan="2">{% if query %}{% translate "No Ministries match these filters. Clear Search by name." %}{% else %}{% translate "No Ministries yet. They come from ParishSoft with each data load; to load them now, use Refresh from ParishSoft." %}{% endif %}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
+</div>

@@ -221,6 +221,9 @@ LEDGER = {
     "parish_settings": command("parish show", "parish preview", "parish confirm"),
     # A read-only catalog since #1267, so nothing is owed.
     "ministries": command("ministries list"),
+    # The Leaders tabs' passive status (#2418): no data of its own. The
+    # tabs show no more than ``users list`` and the import read give.
+    "ministry_leaders_status": command("users import-leaders"),
     "hosted_files": command("files list"),
     "hosted_file_delete": command("files delete"),
     "hosted_file_rename": command("files rename"),

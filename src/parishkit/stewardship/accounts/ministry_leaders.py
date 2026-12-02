@@ -1,0 +1,187 @@
+"""Who leads which Ministry, for the Ministries page's Leaders tabs (#2418).
+
+admin-portal specification, "Ministry leaders tabs": the Leaders tab lists
+each ParishSoft Ministry leader with the Ministries they lead, and the
+Leaders by Ministry tab lists each of the campaign's Ministries with its
+leaders and whether each is a user. Nothing here takes a request, so a
+later command could read through the same functions:
+
+- ``read_leader_list`` reads one row per leader address through the
+  ``stewardship_ministry_leader_list_v1`` definer (migration 0207), which
+  answers only a live Administrator session, takes no address and records
+  its own count-only audit event. SQL alone decides who leads what (it
+  reads the one leaders definition whole); nothing here restates that rule.
+- ``leader_rows`` joins those rows to the users the page already reads
+  (Name, role, last sign-in) and adds each Ministry leader user who leads
+  nothing; ``ministry_rows`` turns the same rows around, per Ministry.
+"""
+
+import json
+
+from django.db import DatabaseError, connection, transaction
+from django.urls import reverse
+from django.utils.translation import gettext_lazy as _
+
+from parishkit.stewardship.observability import current_correlation
+from parishkit.stewardship.web.tables import Sorting, fold, name_order
+
+from .leader_import import definer_row, ministry_names
+from .user_changes import LOOKUP_REFUSED
+from .user_rows import ROLE_LABELS
+
+
+class LeaderListRefused(PermissionError):
+    """The definer refused the session: not a live Administrator's."""
+
+
+# How the definer words its session refusal (SQLSTATE 42501, which a login
+# without EXECUTE also gets, so the words tell the two apart).
+REFUSAL = "Ministry leader list requires a live Administrator session"
+
+# The User column's order: Administrator first, then Staff, then Ministry
+# leader, and a leader who is not a user last.
+USER_ORDER = {"administrator": 0, "staff": 1, "ministry_leader": 2, None: 3}
+# Where a leader who is not a user is imported: the Users page's table of
+# ParishSoft Ministry leaders without a user (its region's fixed anchor).
+IMPORT_ANCHOR = "leaders-table"
+
+
+def read_leader_list(session_key):
+    """Every ParishSoft Ministry leader address, for this Admin session.
+
+    Calls the definer in its own savepoint (it writes its audit event) and
+    returns its rows as the users schema would accept them
+    (``leader_import.definer_row``), each ``{"email", "name", "member_duid",
+    "ministries"}``. A session the definer refuses raises
+    ``LeaderListRefused``; any other database failure, a login without
+    EXECUTE included, propagates.
+    """
+    try:
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT public.stewardship_ministry_leader_list_v1(%s, %s)::text",
+                [session_key, current_correlation()],
+            )
+            (value,) = cursor.fetchone()
+    except DatabaseError as error:
+        cause = error.__cause__
+        if getattr(cause, "sqlstate", None) == LOOKUP_REFUSED and (
+            getattr(getattr(cause, "diag", None), "message_primary", None) == REFUSAL
+        ):
+            raise LeaderListRefused("Ministry leader list refused.") from None
+        raise
+    rows, seen = [], set()
+    for item in json.loads(value).get("leaders", []):
+        row = definer_row(item)
+        if row is not None and row["email"] not in seen:
+            seen.add(row["email"])
+            rows.append(row)
+    return rows
+
+
+def _status(user):
+    """How Leaders by Ministry describes one leader's access."""
+    if user is None:
+        return _("not a user")
+    if user["last_login"]:
+        return _("user, signed in")
+    return _("user, never signed in")
+
+
+def leader_rows(listed, users):
+    """The Leaders tab's rows: each leader, matched to their user if any.
+
+    ``listed`` is ``read_leader_list``'s answer and ``users`` the
+    ``user_reads.user_list`` rows the page already read. A leader who is a
+    user takes that user's Name (falling back to the Member's), role, last
+    sign-in and Edit address; one who is not links to the Users page's
+    import table instead. Each user whose role is Ministry leader and who
+    leads nothing is added with no Ministries (Staff and Administrators see
+    every Ministry, so they are not). ``ministry_names`` lists the Ministries
+    by name, alphabetically, as the import table's column does.
+    """
+    by_email = {user["email"]: user for user in users}
+    leaders = [(item, by_email.get(item["email"])) for item in listed]
+    led = {item["email"] for item in listed}
+    unled = {"name": "", "member_duid": None, "ministries": []}
+    leaders += [
+        (unled | {"email": user["email"]}, user)
+        for user in users
+        if user["role"] == "ministry_leader" and user["email"] not in led
+    ]
+    names = ministry_names({duid for item, _ in leaders for duid in item["ministries"]})
+    import_url = reverse("admin:users") + f"#{IMPORT_ANCHOR}"
+    rows = []
+    for item, user in leaders:
+        role = user["role"] if user else None
+        rows.append(
+            {
+                "email": item["email"],
+                # The leader Member's name, as the import table words it; a
+                # user who leads nothing has no Member, so their Name.
+                "name": item["name"] or (user and user["name"]) or item["email"],
+                "member_duid": item["member_duid"],
+                "ministries": item["ministries"],
+                "ministry_names": sorted(
+                    (names[duid] for duid in item["ministries"]), key=fold
+                ),
+                "role": role,
+                "role_label": ROLE_LABELS[role] if role else _("Not a user"),
+                "last_login": user["last_login"] if user else None,
+                "user": user is not None,
+                "url": reverse("admin:user_edit", args=[user["id"]])
+                if user
+                else import_url,
+                "status": _status(user),
+            }
+        )
+    return rows
+
+
+def ministry_rows(ministries, leaders):
+    """The Leaders by Ministry tab's rows, from the same leaders.
+
+    ``ministries`` are the campaign's Ministries the current ParishSoft data
+    lists, each ``{"duid", "name"}``; ``leaders`` are ``leader_rows``'
+    rows. Each row lists its leaders in name order and counts those who
+    are users.
+    """
+    rows = []
+    for ministry in ministries:
+        led_by = sorted(
+            (row for row in leaders if ministry["duid"] in row["ministries"]),
+            key=lambda row: name_order(row["name"], row["member_duid"], row["email"]),
+        )
+        rows.append(
+            ministry
+            | {"leaders": led_by, "users": sum(1 for row in led_by if row["user"])}
+        )
+    return rows
+
+
+# The Leaders tab's sort: Name by default, then Member DUID, Email, User
+# (Administrator first) or Last successful sign-in (newest first); ties keep
+# the name order, so equal rows never move between pages.
+LEADER_SORTING = Sorting.by_column(
+    {
+        "name": lambda row: fold(row["name"]),
+        "member_duid": lambda row: row["member_duid"],
+        "email": lambda row: row["email"],
+        "user": lambda row: USER_ORDER[row["role"]],
+        "last_login": lambda row: row["last_login"],
+    },
+    default="name",
+    descending_first={"last_login"},
+    then=lambda row: name_order(row["name"], row["member_duid"], row["email"]),
+)
+# The Leaders by Ministry tab's sort: Ministry by default, or Leaders who
+# are users (largest first); ties keep the Ministry name order.
+MINISTRY_SORTING = Sorting.by_column(
+    {
+        "name": lambda row: fold(row["name"]),
+        "users": lambda row: row["users"],
+    },
+    default="name",
+    descending_first={"users"},
+    then=lambda row: (fold(row["name"]), row["duid"]),
+)

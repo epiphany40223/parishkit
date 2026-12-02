@@ -1,26 +1,45 @@
 """The Admin Ministries page: the ParishSoft Ministry catalog, read only.
 
-It lists the promoted catalog's Ministries in the shared Admin table, with
-whether each is in the current campaign, and points to Campaign settings,
-where a campaign's Ministries are chosen. There is no local active/inactive
-override any more (#1267): every Ministry ParishSoft lists can be chosen.
-This module also holds Change status, the shared configuration request page.
+Its Catalog tab lists the promoted catalog's Ministries in the shared Admin
+table, with whether each is in the current campaign, and points to Campaign
+settings, where a campaign's Ministries are chosen. There is no local
+active/inactive override any more (#1267): every Ministry ParishSoft lists
+can be chosen. Its Leaders and Leaders by Ministry tabs (#2418) list who
+leads which of the campaign's Ministries, read through
+``ministry_leaders``; only the chosen tab is drawn, so the Catalog never
+reads a leader. This module also holds Change status, the shared
+configuration request page.
 """
+
+from dataclasses import replace
 
 from django.core.paginator import InvalidPage
 from django.db import DatabaseError, transaction
+from django.http import HttpResponse
 from django.shortcuts import render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_safe
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.work_locks import read_transaction
+from parishkit.stewardship.observability import debug_swallowed
 from parishkit.stewardship.source.catalog_names import ministry_display_name
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.source.version_models import SnapshotMinistry
 from parishkit.stewardship.web.contracts import filters
+from parishkit.stewardship.web.part_status import (
+    Part,
+    current_generation,
+    is_ready,
+    parse_status,
+    part_status,
+)
+from parishkit.stewardship.web.refusals import unexpected_fields
 from parishkit.stewardship.web.tables import Sorting, paginate, table_parameters
+from parishkit.stewardship.web.tabs import Tab, tab_set
 
 from . import admin_navigation, campaign_wizard
 from .admin_editing import (
@@ -34,8 +53,16 @@ from .authentication import runtime
 from .campaign_create_views import created_campaign_refresh
 from .configuration_request_reads import receipt as configuration_receipt
 from .limiting import LimiterUnavailable
+from .ministry_leaders import (
+    LEADER_SORTING,
+    MINISTRY_SORTING,
+    leader_rows,
+    ministry_rows,
+    read_leader_list,
+)
 from .policy import Capability, allows
-from .sessions import authenticated_admin
+from .sessions import authenticated_admin, passive_read
+from .user_reads import policy_identities, user_list
 
 
 def current_catalog(document, current):
@@ -67,10 +94,11 @@ def _state(service):
     """One coherent configuration and its catalog, from one snapshot.
 
     Returns the editable configuration, the promoted source current row
-    (``SourceCurrent``) and the catalog rows, each
+    (``SourceCurrent``), the catalog rows, each
     ``{"duid", "name", "included"}`` (in the current campaign), sorted by
-    name. Without a promoted catalog for the configured organization the
-    page has nothing to show and says so.
+    name, and the current campaign's settings (None without one). Without a
+    promoted catalog for the configured organization the page has nothing
+    to show and says so.
     """
     configuration = editable_configuration(service)
     document = configuration.active_configuration.canonical_document
@@ -103,7 +131,7 @@ def _state(service):
         for row in records
     ]
     catalog.sort(key=lambda row: (row["name"].casefold(), row["duid"]))
-    return configuration, current, catalog
+    return configuration, current, catalog, campaign
 
 
 def campaign_ministries_link(configuration):
@@ -132,44 +160,185 @@ CATALOG_SORTING = Sorting.by_column(
     },
     default="name",
 )
-# The page's view: its name search, sort and page. Anything else, such as
-# the retired activity filter or a change's ``request``, is refused.
-VIEW_FIELDS = frozenset({"q", *table_parameters()})
+# The two leaders tables' query-string prefixes (#2418): each tab's table
+# keeps its own place, and their regions' ids differ when both are drawn.
+LEADERS_PREFIX = "leaders_"
+BY_MINISTRY_PREFIX = "by_ministry_"
+# The page's view: its tab, the Catalog's name search, and each table's
+# sort and page. Anything else, such as the retired activity filter or a
+# change's ``request``, is refused.
+VIEW_FIELDS = frozenset(
+    {
+        "q",
+        "tab",
+        *table_parameters(),
+        *table_parameters(LEADERS_PREFIX),
+        *table_parameters(BY_MINISTRY_PREFIX),
+    }
+)
+# The tab row's id, which names each panel (``<id>-panel-<key>``).
+TABS_ID = "ministry-tabs"
+# Each leaders tab's notice when the leaders could not be read: tried again
+# a minute on, then only once newer ParishSoft data is in use (#1863). The
+# follow-up re-read redraws that tab's own panel.
+LEADERS_PART = Part(
+    name="ministry-leaders",
+    route="ministry_leaders_status",
+    region=f"{TABS_ID}-panel-leaders",
+    notice=gettext_lazy(
+        "The ParishSoft Ministry leaders could not be read just now. They "
+        "appear here by themselves once they can be read."
+    ),
+    notice_id="ministry-leaders-unavailable",
+    notice_class="notice notice-error",
+    interval=60000,
+    view="tab=leaders",
+)
+PARTS = {
+    "leaders": LEADERS_PART,
+    "by-ministry": replace(
+        LEADERS_PART,
+        name="ministry-leaders-by-ministry",
+        region=f"{TABS_ID}-panel-by-ministry",
+        notice_id="ministry-coverage-unavailable",
+        view="tab=by-ministry",
+    ),
+}
+
+
+def ministry_tabs(path, parameters):
+    """The page's tabs (#2418): Catalog (the default), Leaders, Leaders by Ministry.
+
+    ``path`` is the page's own path and ``parameters`` its validated query;
+    no tab carries another tab's view.
+    """
+    return tab_set(
+        path,
+        parameters,
+        [
+            Tab(key, label, template=f"stewardship/ministries-{key}.html")
+            for key, label in (
+                ("catalog", _("Catalog")),
+                ("leaders", _("Leaders")),
+                ("by-ministry", _("Leaders by Ministry")),
+            )
+        ],
+    )
+
+
+def _catalog_context(selected, catalog):
+    """The Catalog tab's table, searched by name, sorted and paged."""
+    query = selected.get("q", "")
+    if len(query) > 200:
+        raise ValueError("Invalid catalog filter.")
+    rows = [row for row in catalog if query.casefold() in row["name"].casefold()]
+    return {
+        "table": paginate(
+            rows, selected, carry=(("q", query),), sorting=CATALOG_SORTING
+        ),
+        "query": query,
+    }
+
+
+def _leaders_context(request, chosen, selected, catalog, campaign, users):
+    """A leaders tab's part of the context (#2418).
+
+    With no current campaign that asks about Ministries nobody leads one,
+    so nothing is read and the tab says why (``no_campaign``). Otherwise
+    the leaders are read through the definer, which records its own audit
+    event, so call this outside any read-only snapshot. A refused session
+    raises (a ``PermissionError``), so the page fails closed; any other
+    database failure shows the tab's notice instead of its table, which
+    brings the leaders in by itself, as the Users page's import table does.
+    An unknown sort is refused before anything is read.
+    """
+    prefix = LEADERS_PREFIX if chosen == "leaders" else BY_MINISTRY_PREFIX
+    sorting = LEADER_SORTING if chosen == "leaders" else MINISTRY_SORTING
+    sorting.parse(selected, prefix)
+    if campaign is None or "ministry" not in campaign["modules"]:
+        return {"no_campaign": True}
+    try:
+        listed = read_leader_list(request.session.session_key)
+    except DatabaseError:
+        debug_swallowed("Ministry leader list unavailable")
+        try:
+            shown = current_generation()
+        except DatabaseError:
+            debug_swallowed("Ministry leader list generation unavailable")
+            shown = 0
+        return {
+            "leaders_status": part_status(
+                PARTS[chosen], shown=shown, retry=not passive_read(request)
+            )
+        }
+    leaders = leader_rows(listed, users)
+    carry = (("tab", chosen),)
+    if chosen == "leaders":
+        return {
+            "leaders": paginate(
+                leaders, selected, prefix=prefix, carry=carry, sorting=sorting
+            ),
+            "not_users": sum(1 for row in leaders if not row["user"]),
+        }
+    ministries = [
+        {"duid": row["duid"], "name": row["name"]} for row in catalog if row["included"]
+    ]
+    return {
+        "coverage": paginate(
+            ministry_rows(ministries, leaders),
+            selected,
+            prefix=prefix,
+            carry=carry,
+            sorting=sorting,
+        )
+    }
 
 
 @require_safe
 def ministries(request):
-    """List and search the Ministry catalog; this page changes nothing.
+    """Draw the Ministries page's chosen tab; this page changes nothing.
 
-    The view (search, sort and page) is validated like any other address;
-    the access recheck after rendering refuses a page whose Administrator
-    lost configuration access meanwhile.
+    The view (tab, search, sort and page) is validated like any other
+    address. A leaders tab also needs user management (both are
+    Administrator-only) and reads the users in the same snapshot as the
+    catalog, then the leaders through their definer. The access recheck
+    after rendering refuses a page whose Administrator lost access
+    meanwhile. A leaders tab's automatic re-read, once its leaders can be
+    read again, is passive: it never extends the sign-in.
     """
     try:
         service = runtime()
-        admin_principal(request, service)
+        automatic = passive_read(request)
+        actor = admin_principal(request, service, passive=automatic)
         selected = filters(request.GET, allowed=VIEW_FIELDS)
-        query = selected.get("q", "")
-        if len(query) > 200:
-            raise ValueError("Invalid catalog filter.")
+        tabs = ministry_tabs(request.path, selected)
+        leaders_tab = tabs.selected != "catalog"
+        if leaders_tab and not allows(actor, Capability.MANAGE_USERS):
+            raise PermissionError("Ministry leaders need user management.")
         with read_transaction():
-            configuration, _, catalog = _state(service)
-            rows = [
-                row for row in catalog if query.casefold() in row["name"].casefold()
-            ]
-            response = render(
-                request,
-                "stewardship/ministries.html",
-                {
-                    "table": paginate(
-                        rows, selected, carry=(("q", query),), sorting=CATALOG_SORTING
-                    ),
-                    "query": query,
-                    "campaign_link": campaign_ministries_link(configuration),
-                },
+            configuration, _, catalog, campaign = _state(service)
+            context = {
+                "tabs": tabs,
+                "tabs_id": TABS_ID,
+                "campaign_link": campaign_ministries_link(configuration),
+            }
+            if leaders_tab:
+                from .user_views import _users
+
+                records = _users(service)[1]
+                users = user_list(records, policy_identities(records))
+                request._stewardship_display_configuration = configuration
+            else:
+                context |= _catalog_context(selected, catalog)
+        if leaders_tab:
+            context |= _leaders_context(
+                request, tabs.selected, selected, catalog, campaign, users
             )
+        response = render(request, "stewardship/ministries.html", context)
         fresh = authenticated_admin(request, store=service.store, read_only=True)
-        if not allows(fresh, Capability.CONFIGURE):
+        if not allows(fresh, Capability.CONFIGURE) or (
+            leaders_tab and not allows(fresh, Capability.MANAGE_USERS)
+        ):
             raise PermissionError("Configuration access was revoked.")
         response["Cache-Control"] = "no-store"
         return response
@@ -183,6 +352,50 @@ def ministries(request):
         InvalidPage,
     ) as error:
         return error_response(error)
+
+
+@require_safe
+def ministry_leaders_status(request):
+    """A leaders tab's passive status, polled while the leaders are unreadable.
+
+    Never reads a leader (the definer audits every read): it says only
+    whether the page should re-read its tab now, as ``web.part_status``
+    decides from ``shown`` and ``retry``; ``tab`` names which leaders tab
+    asks, whose panel the re-read redraws. Administrators only, like the
+    tabs; never audited and never extends the sign-in (#2418, #1863).
+    """
+    try:
+        service = runtime()
+        actor = admin_principal(request, service, read_only=True)
+        if not allows(actor, Capability.MANAGE_USERS):
+            raise PermissionError("Ministry leaders need user management.")
+        editable_configuration(service)
+        parameters = request.GET.copy()
+        tab = parameters.pop("tab", [""])
+        try:
+            if len(tab) != 1 or tab[0] not in PARTS:
+                raise ValueError("Unknown leaders tab.")
+            shown, retry = parse_status(parameters, retry=True)
+        except ValueError:
+            raise unexpected_fields(
+                request.GET, allowed={"shown", "retry", "tab"}
+            ) from None
+        part = PARTS[tab[0]]
+        ready = is_ready(shown, retry)
+    except (
+        ConfigError,
+        DatabaseError,
+        LimiterUnavailable,
+        PermissionError,
+        ValueError,
+        LookupError,
+    ) as error:
+        return error_response(error)
+    html = render_to_string(
+        "stewardship/components/part-status.html",
+        {"part_status": part_status(part, shown=shown, retry=retry, ready=ready)},
+    )
+    return HttpResponse(html, headers={"Cache-Control": "no-store"})
 
 
 @require_safe

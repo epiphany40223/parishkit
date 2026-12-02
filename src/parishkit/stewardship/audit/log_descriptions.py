@@ -931,6 +931,10 @@ DESCRIPTIONS = {
         "Someone opened Ministry requests (formerly Ministry follow-up) or one "
         "of its follow-up requests."
     ),
+    "ministry_leaders_listed": _(
+        "Someone read who leads each Ministry in ParishSoft, for the Leaders "
+        "tabs on Ministries."
+    ),
     "ministry_leader_coverage_viewed": _(
         "Someone read which Ministries have a leader who can sign in, for the "
         "Leaders column on Ministry requests."

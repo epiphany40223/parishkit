@@ -115,6 +115,9 @@ def test_csp_blocks_an_unrelated_form_destination(page, component_origin):
         "/denied-unavailable",
         "/family-ended",
         "/ministries",
+        # The Ministries page's Leaders tabs (#2418).
+        "/ministries-leaders?tab=leaders",
+        "/ministries-leaders?tab=by-ministry",
         "/parish-settings",
         "/configuration-request",
         "/go-live-steps",
