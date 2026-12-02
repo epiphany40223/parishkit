@@ -219,6 +219,44 @@ def test_the_tables_sort_on_the_server():
     assert [row["name"] for row in table.rows] == ["Choir", "Food pantry"]
 
 
+def test_rows_without_a_sign_in_sort_last_never_before_not_a_user():
+    """Last successful sign-in lists the signed-in users by time, then the
+    users who never signed in ("Never"), then the leaders who are not users
+    (empty), in either direction, each group in name order (the Admin
+    tables' missing-values rule, ui-conventions spec "Admin tables")."""
+    listed = LISTED + [leader("cy@example.org", "Adams, Cy", 903, [4])]
+    users = USERS + [user("old@example.org", "ministry_leader", "Old", SIGNED_IN)]
+    users[-1]["last_login"] = datetime(2026, 1, 1, tzinfo=UTC)
+    leaders = ministry_leaders.leader_rows(listed, users, IDENTITIES)
+
+    def emails(token):
+        """Addresses in the order one sort token shows them."""
+        table = paginate(
+            leaders,
+            {"leaders_sort": token},
+            prefix="leaders_",
+            sorting=ministry_leaders.LEADER_SORTING,
+        )
+        return [row["email"] for row in table.rows]
+
+    never = ["idle@example.org", "staff@example.org"]
+    not_users = ["cy@example.org", "ann@example.org"]
+    assert emails("-last_login") == [
+        "bo@example.org",
+        "old@example.org",
+        *never,
+        *not_users,
+    ]
+    assert emails("last_login") == [
+        "old@example.org",
+        "bo@example.org",
+        *never,
+        *not_users,
+    ]
+    # Every other column keeps the one missing-values group.
+    assert emails("member_duid")[-2:] == ["idle@example.org", "old@example.org"]
+
+
 class Refusal(Exception):
     """A psycopg error stand-in carrying a SQLSTATE and its message."""
 

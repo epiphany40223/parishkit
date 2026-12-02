@@ -206,10 +206,34 @@ def ministry_rows(ministries, leaders, no_email=frozenset()):
     return rows
 
 
+class LeaderSorting(Sorting):
+    """The Leaders tab's sort, with two groups of rows without a sign-in.
+
+    Every Admin table lists rows with no value in the sorted column last in
+    either direction (ui-conventions spec, "Admin tables"). Last successful
+    sign-in has two kinds of empty: a user who never signed in ("Never")
+    and a leader who is not a user (an empty cell), so the users come
+    first, then the leaders who are not users, each group in the table's
+    default order.
+    """
+
+    def sort_rows(self, rows, token):
+        """Sort as every table does, then group the rows without a sign-in."""
+        rows = super().sort_rows(rows, token)
+        if self.tokens[token][0] != "last_login":
+            return rows
+        # Python's sort is stable: the signed-in users keep their time order
+        # and each group of rows without a sign-in keeps the default order.
+        return sorted(
+            rows, key=lambda row: (row["last_login"] is None) + (not row["user"])
+        )
+
+
 # The Leaders tab's sort: Name by default, then Member DUID, Email, User
-# (Administrator first) or Last successful sign-in (newest first); ties keep
-# the name order, so equal rows never move between pages.
-LEADER_SORTING = Sorting.by_column(
+# (Administrator first) or Last successful sign-in (newest first, "Never"
+# and then the leaders who are not users last); ties keep the name order,
+# so equal rows never move between pages.
+LEADER_SORTING = LeaderSorting.by_column(
     {
         "name": lambda row: fold(row["name"]),
         "member_duid": lambda row: row["member_duid"],
