@@ -770,15 +770,20 @@ So each job migrates once, and every partition gets an exact copy
 
 - `quality_ci job` starts its partitions first, so their collection overlaps
   the migrate. Each session waits for a file the job writes once every
-  cluster is up (`PARISHKIT_TEST_DATABASE_READY`) before it touches its
-  database.
+  cluster is up (`PARISHKIT_TEST_DATABASE_READY`). It waits after
+  collection and before its first test (the database conftest's
+  `pytest_collection_finish`), so no test runs before its cluster exists,
+  whether or not it uses a database fixture, and the wait is outside every
+  test's stack-dump timer.
 - Meanwhile the job starts a template cluster on a fresh Docker volume and,
   in a child process, calls the same `setup_databases` that pytest-django's
   `django_db_setup` calls, so the template is migrated from an empty cluster
   in every job. It labels the migrated database with a digest of every
   migration input: every file in the imported `parishkit` package (frozen
   SQL, Django migration modules, the schema baseline, models, settings) and
-  every installed distribution's version. It then stops the cluster cleanly.
+  every installed distribution's version. It then stops the cluster and
+  checks that PostgreSQL shut down cleanly (the container's exit code is 0);
+  a cluster docker had to kill is never copied.
 - Each partition's cluster starts in its own 2 GiB tmpfs from a byte-for-byte
   copy of the template's data directory. The job checks that each copy
   carries the label.
@@ -800,11 +805,24 @@ and every installed version, and only the job that built a template releases
 its sessions; local runs and the in-image run never take this path. Any
 mismatch, a missing label or any error leaves pytest-django's normal path,
 which drops the database and migrates from scratch. If the template cannot be
-pulled, started, migrated or stopped, or a copy does not start or lacks the
-label, that partition's cluster starts empty, as the workflow's service
-containers did, and migrates itself. Only a cluster that cannot start even
-empty fails the job, after its partitions are stopped. A failed partition's
-cluster log ends the job log, as the services' logs did.
+pulled, started, migrated or cleanly stopped, or a copy does not start or
+lacks the label, that partition's cluster starts empty, as the workflow's
+service containers did, and migrates itself; an unusable template's last
+log lines are printed first. The whole template path, every copy's start
+included, has six minutes (`TEMPLATE_SECONDS`); past that the template is
+dropped and the remaining clusters start empty. Every step has its own
+limit too, so `provide` has a worst case below the partitions' wait for it
+(`READY_WAIT_SECONDS`), which is below the shard deadline and the job's
+`timeout-minutes`; `test_quality_template.py` pins that order. Only a
+cluster that cannot start even empty fails the job, after its partitions
+are stopped. A failed partition's cluster log ends the job log, as the
+services' logs did.
+
+Every container and the template volume carry the job's run id in their
+names and a label: the workflow run, matrix job and attempt in GitHub
+Actions, a random token in a local `quality_ci job`. The job removes only
+containers with its own label, so two runs on one host never remove each
+other's clusters.
 
 Locally, the first test's setup took 1.3 s with coverage on a copied
 template, against 46 s for a migrate; the template's own migrate took about
