@@ -1494,10 +1494,12 @@ migration 0207, [#2418](https://github.com/epiphany40223/parishkit/issues/2418))
 is a definer the web login may execute that reads this definition whole for
 an Administrator: one row per leader address, with the Name and Member DUID
 of the leader Member the Name default order puts first and the ascending
-DUIDs of the Ministries the address leads. It answers only a live
-Administrator Admin session, takes no address and audits each read
-(`ministry_leaders_listed`, a count only). The Ministries page's
-[Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs) show it.
+DUIDs of the Ministries the address leads, plus the ascending DUIDs of the
+Ministries with a leader Member whose contact record lists no usable
+address (the leaders `stewardship_leaders_without_user_v1` counts as
+unreachable). It answers only a live Administrator Admin session, takes no
+address and audits each read (`ministry_leaders_listed`, a count only).
+The Ministries page's [Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs) show it.
 
 #### Ministry leader changes
 

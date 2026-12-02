@@ -3605,7 +3605,11 @@ the campaign's Ministries. Its columns, in the
   or **None in ParishSoft** for a Ministry leader user who leads none.
 
 Member (the default), Member DUID, Email, User (Administrator first, Not a
-user last) and Last successful sign-in (newest first) sort. A Staff or
+user last) and Last successful sign-in (newest first) sort. Last successful
+sign-in lists rows without a sign-in last in either direction, as
+[every Admin table](../ui-conventions/spec.md#admin-tables) does: first
+the users who never signed in ("Never"), then the leaders who are not
+users (empty), each group in the default order. A Staff or
 Administrator user who leads nothing is not listed, since they see every
 Ministry anyway. When the table has rows, a line under it counts the
 leaders who are not users yet. A leader whose ParishSoft contact record
@@ -3624,11 +3628,14 @@ in, so a user who signed in only through an identity since disabled is not
 signed in yet. A user's name links to their Edit page; a leader who is not
 a user is named without a link, and their "not a user" links to the import
 table, as the Leaders tab's **Not a user** does. A Ministry with no leader
-who has a usable email address (none in ParishSoft, or none whose contact
-record lists one, as Ministry requests' "No leader" means) says "No leader
-with a usable email in ParishSoft", and one with leaders but none who is a
-user also says "No leader is a user", since only Staff and Administrators
-can review its requests. Ministry (the default) and Leaders
+who has a usable email address (Ministry requests' "No leader") says which
+case it is: "No leader in ParishSoft" when ParishSoft lists nobody in the
+campaign's [Ministry leader roles](#ministry-leader-roles) on it, and "No
+leader with a usable email in ParishSoft" when it lists leaders but none
+has a usable email address (the leaders the import table counts as having
+none, or an address the users schema refuses). One with leaders but none
+who is a user also says "No leader is a user", since only Staff and
+Administrators can review its requests. Ministry (the default) and Leaders
 who are users (largest first) sort.
 
 With no current campaign, or one that does not ask about Ministries, both
@@ -3645,8 +3652,13 @@ them once, through one SECURITY DEFINER function,
 `stewardship_ministry_leader_list_v1(session, correlation)` (frozen
 migration 0207). It reads the one leaders definition whole, never
 restating it, plus each leader Member's name and Member DUID, and returns
-one row per address with its Ministries. It answers only a live Admin
-session whose user is an Administrator now, as the import table's
+one row per address with its Ministries. It also returns the Ministries
+with a leader Member whose contact record lists no usable address, read
+exactly as the import table's no-email count reads them (0054's leader
+Members, contact record optional), so Leaders by Ministry can tell a
+Ministry with no leader from one whose leaders have no usable email; a
+PostgreSQL test pins the two reads to the same Members. It answers only a
+live Admin session whose user is an Administrator now, as the import table's
 `stewardship_leaders_without_user_v1` does, takes no address, and records
 its own `ministry_leaders_listed` audit event with the number of rows and
 never an address. The page joins those rows to the users it already reads
