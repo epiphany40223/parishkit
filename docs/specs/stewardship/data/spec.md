@@ -725,7 +725,9 @@ left in flight to their owners) and the Families planning had not reached.
 A stopped send's skipped occurrences carry the reason `send_stopped`, and its
 cancelled emails the same reason. A stop covers no semantic slot: it writes
 no `ScheduleFulfillment`, so a later revision of the schedule is owed to the
-Families it skipped.
+Families it skipped: the one
+[Send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)
+makes, or any schedule edit's.
 
 `ScheduleFulfillment` records that a semantic slot is covered independently of
 revision. Its disposition is `delivered`, `coalesced`, or `empty`. An `empty`

@@ -2911,7 +2911,7 @@ action's own transaction, so nothing is recorded when the action is not.
 
 | URL names | Command or exemption |
 | --- | --- |
-| `mail_queue`, `mail_queue_status` | `mail queue --watch` ([#1562](https://github.com/epiphany40223/parishkit/issues/1562); replaced `send progress`, PR 3a; see below); the page's Stop this send posts, `send stop-preview` and `send stop-confirm --token …` ([#531](https://github.com/epiphany40223/parishkit/issues/531); see below) |
+| `mail_queue`, `mail_queue_status` | `mail queue --watch` ([#1562](https://github.com/epiphany40223/parishkit/issues/1562); replaced `send progress`, PR 3a; see below); the page's Stop this send posts, `send stop-preview` and `send stop-confirm --token …` ([#531](https://github.com/epiphany40223/parishkit/issues/531); see below); its Send to the rest posts, `send rest-preview` and `send rest-confirm --token …` ([#2546](https://github.com/epiphany40223/parishkit/issues/2546); see below) |
 | `family_email_sends` | `send history` (PR 3a) |
 | `delivery_control` | `send controls` ([#463](https://github.com/epiphany40223/parishkit/issues/463)), the page's read (any session; no event, as the page's read records none; see below); `send pause-preview`, `send resume-preview`, `send resolve-preview` and `send confirm --token …` (PR 7b; see below) |
 | `family_portal` | `portal maintenance show` (any session; no event, as the page's read records none), `portal maintenance set --state closed\|open [--message TEXT\|-]` (PR 7a; see below) |
@@ -2995,6 +2995,42 @@ prompt). The page's `confirm` records the stop and the page's own
 `admin_cmd_send_stop_confirm` beside it in that transaction. It prints the
 applied counts. An expired or out of date token, or a send already
 stopped, is `stale_version`, and another Administrator's is `denied`.
+
+The Mail queue's [Send to the rest](../admin-portal/spec.md#send-to-the-rest)
+control is `send rest-preview` and `send rest-confirm --token TOKEN|-`
+([#2546](https://github.com/epiphany40223/parishkit/issues/2546)), for the
+stopped send the Family send progress panel shows. They run the page's own
+functions in `family_send_rest_commands` (`preview` and `confirm`) with the
+command's caller, so every check the page makes applies unchanged, and the
+schedule change they record is the one `schedule preview` and `schedule
+confirm` would record (see
+[Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)).
+They need the role that may stop a send. `send rest-preview` needs a
+full-scope session, as the page's preview post records activity, records no
+event, and prints `campaign_id`, `definition_id`, `revision_id`, `kind`,
+`mode`, `due_at`, `stopped_at`, `send_at` (the new send time), `families`
+(the Families who get it now, `null` while the Family list is being
+refreshed), `blocking` (the stopped send's work that blocks the change),
+`problems` (the schedule rules' refusals, in the page's words),
+`expires_at` and `preview` (`{"token"}`, or `null` when there is nothing to
+confirm: no Family left, blocking work or a refusal). With no stopped send
+to send (none shown, its schedule already changed, a change to it still
+being applied, or a campaign that no longer sends it) it is
+`stale_version`. `send rest-confirm` is
+[fresh-gated](#fresh-gated-actions-from-the-command-line) and always asks
+at the [prompt](#command-line-confirmation) (`--yes` answers it), naming the
+send, its new send time and the Families who get it (or "not known yet"),
+after the role check and the token's signature check (an altered token is
+`invalid` before the prompt). The page's `confirm` records the
+configuration request and the page's own `family_send_rest_requested`
+event, and its `attach` hook records the command's
+`admin_cmd_send_rest_confirm` beside them in that transaction. It prints
+`created`, `definition_id`, `revision_id`, `send_at`, `families` and
+`request`, the configuration request's status as `config request show`
+reads it. An expired or out of date token, or a send already sent to the
+rest, is `stale_version`, and another Administrator's is `denied`. Repeating
+a confirmed token returns the same request with `created` false and records
+nothing.
 
 The page's controls are `send pause-preview --reason TEXT|-`,
 `send resume-preview --reason TEXT|-`,

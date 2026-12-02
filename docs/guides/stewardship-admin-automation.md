@@ -1045,7 +1045,49 @@ expired or out-of-date token, or a send already stopped, is exit 1
 (`stale_version`); another Administrator's is `denied`. Repeating a
 confirmed token returns the same stop with `created` false and records
 nothing. The Families a stop skipped get nothing more from that send; to
-email them, edit the schedule, which makes a new send.
+email them, use `send rest-preview` and `send rest-confirm` (below).
+
+## Send to the rest
+
+`send rest-preview` and `send rest-confirm` are the Mail queue's
+[Send to the rest](../specs/stewardship/admin-portal/spec.md#send-to-the-rest):
+they send a stopped Family send to the Families it skipped, in Testing or
+Production, by moving its schedule's send time to now. That is a schedule
+change like any other, so it makes a new send, owed to every Family whose
+email of that schedule has not gone out; Families who already got it are
+not emailed again. Like the page, they need an Administrator. The preview
+needs a full-scope session and records nothing; with no stopped send to
+send (none shown, its schedule already changed, a change to it still being
+applied, or a campaign that no longer sends it) it is exit 1
+(`stale_version`).
+
+```sh
+pk-admin send rest-preview > rest.json
+jq -r .result.preview.token rest.json | pk-admin send rest-confirm --token - --yes
+```
+
+The preview prints `campaign_id`, `definition_id`, `revision_id`, `kind`
+(`initial` or `reminder`), `mode`, `due_at`, `stopped_at`, `send_at` (the
+new send time), `families` (the Families who get it now; `null` while the
+Family list is being refreshed), `blocking` (emails of the stopped send
+still going out or not sure they arrived: resolve them on Sent mail
+first), `problems` (the schedule's rules refusing the new time, in the
+page's words), `expires_at` and `preview`. `preview` is `null` when there
+is nothing to confirm: no Family left, blocking work, or a problem.
+
+`send rest-confirm --token TOKEN` is the preview's Send to N Families
+button. The token is the page's own and lasts five minutes. It is a
+privileged action and always asks, naming the send, its new send time and
+the Families who get it; `--yes` answers, and `--token -` needs it. It
+records the schedule change as `schedule confirm` would, and the
+configuration installer applies it, usually within a minute. The result is
+`created`, `definition_id`, `revision_id`, `send_at`, `families` and
+`request` (follow it with `config request show`). System logs show
+`family_send_rest_requested` with `automation_fresh_gate` and
+`admin_cmd_send_rest_confirm` beside it. An expired or out-of-date token,
+or a send already sent to the rest, is exit 1 (`stale_version`); another
+Administrator's is `denied`. Repeating a confirmed token returns the same
+request with `created` false and records nothing.
 
 ## Hosted files
 
@@ -2321,8 +2363,8 @@ running web's (a key rotation in progress), it is exit 2
 key rotation is being applied it is exit 3 (`unavailable`): retry shortly.
 A retry never changes a Family's code or link. An invitation or reminder
 of a send an Administrator stopped is not sent again: it is exit 1
-(`stale_version`) with the reason `send_stopped`; edit the schedule to
-email the Family again. The result has `created`,
+(`stale_version`) with the reason `send_stopped`; `send rest-preview` and
+`send rest-confirm` email the Families a stop skipped. The result has `created`,
 `request_key` and `resolution` (`id`, `message_id`, `action`,
 `expected_version`, `previous_task_id`, `retry_task_id`, `created_at`).
 System logs show it as `admin_cmd_delivery_resolve`.
@@ -3917,6 +3959,10 @@ Each change is recorded in System logs as on the page
 
 ## Output changelog
 
+- `pk-admin/1` (#2546): additive. `send rest-preview` (full scope, no
+  event) and `send rest-confirm --token TOKEN|-` (full scope, fresh-gated
+  and prompting, recording `admin_cmd_send_rest_confirm`), the Mail
+  queue's Send to the rest. The `send_stopped` refusal's message names it.
 - `pk-admin/1` (ADM-11 PR 2): the first version, with the session commands.
 - `pk-admin/1` (#531): additive. `send stop-preview` (full scope, no
   event) and `send stop-confirm --token TOKEN|-` (full scope, fresh-gated

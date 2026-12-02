@@ -728,6 +728,8 @@ cancellation.
 A [stopped send](#stopping-a-family-send) is edited the same way. Its new
 revision is a new send, not stopped, so the Families the stop skipped are
 owed it, as is every Family whose slot is not fulfilled.
+[Send to the rest](#sending-a-stopped-send-to-the-rest) makes exactly such
+an edit, due now.
 
 A report email's revision may carry `skip_dates`
 ([#1658](https://github.com/epiphany40223/parishkit/issues/1658), the
@@ -2498,11 +2500,93 @@ would move one of its occurrences to `running`
 prepare or submit an email of a stopped send, whatever it planned.
 
 **The Families a stop skipped get nothing from that send.** A stop never
-sends again by itself. Only a deliberate schedule edit afterwards emails
-them: the edit makes a new revision, which is a new send and is not
+sends again by itself. Only a deliberate action afterwards emails them:
+[Send to the rest](#sending-a-stopped-send-to-the-rest), or a schedule
+edit. Either makes a new revision, which is a new send and is not
 stopped, and it is owed to every Family whose slot is not fulfilled, exactly
 as after any edit. Families the stopped revision reached keep their
 fulfillment and are not emailed again.
+
+### Sending a stopped send to the rest
+
+The Mail queue's
+[Send to the rest](../admin-portal/spec.md#send-to-the-rest) and
+`pk-admin send rest-confirm` send a stopped Family send to the Families it
+skipped ([#2546](https://github.com/epiphany40223/parishkit/issues/2546)).
+They do not reopen the stopped revision: a stop is permanent, and the
+database refuses new work of a stopped send. Instead they make a new
+revision of the same schedule, due now, through the ordinary
+[schedule replacement](#schedule-replacement-and-removal). So the same
+locks, audit, counts and guards apply as to any schedule edit. The
+Administrator capability that may stop a send may do this, and nobody else.
+
+**Which send.** The send the Family send panel shows, when it is stopped
+(the stop is in force: in Testing, in the current rehearsal), its
+schedule's current revision is still the stopped one, the campaign still
+sends that email (a draft in Testing; scheduled or active in Production)
+and no configuration request naming that schedule is unfinished (not yet
+applied, failed or cancelled). A send can be stopped only once it is due,
+since the panel follows only due sends, so the stopped revision's own time
+has always passed: there is no later time to keep, for a reminder as for an
+invitation, and the new revision is always due now.
+
+**The new time.** The change sets the schedule's date and time to now on
+the campaign clock (`stewardship_campaign_now_v1()`), in the campaign's
+time zone, to the minute (the seconds dropped, so it is never in the
+future). When that is the schedule's saved date and time already (the send
+was stopped and sent to the rest in the minute it fell due), it is one
+minute earlier, so the change always makes a new revision. Nothing else of
+the schedule changes: its email and kind stay. A reminder that belongs to
+a remembered series leaves it, as any reminder moved off its rule's dates
+does.
+
+**One schedule change.** The preview builds the same change document as
+`pk-admin schedule preview` (`{"schedules": [{"id", "date", "time"}]}`),
+through the same forms, review and signed intent, and the confirmation
+records it as `schedule confirm` does (`admin_editing.confirm_intent`):
+
+- it is refused, with the review's own counts, while work of the stopped
+  revision blocks a replacement (an email being handed over or not sure it
+  arrived, an email waiting to be resent after a resolution, running
+  preparation), as for any edit;
+- the candidate must keep the campaign's rules: one invitation before
+  every reminder, distinct times and every email inside the campaign. An
+  invitation moved to now after a reminder's time is refused with the
+  rule's words; Dates and mail schedules is then the way;
+- the confirmation rechecks the applied configuration and the campaign's
+  work fingerprint under the work lock, as `schedule confirm` does, and,
+  in the request's own transaction, that the schedule's current revision
+  is still the stopped one, the stop is still in force, the mode and
+  campaign are unchanged and no other unfinished request names the
+  schedule. Otherwise nothing is recorded and the preview must be
+  requested again.
+
+The configuration installer then applies the request like any schedule
+edit: `schedule_selected` records the old and new revisions, and
+`stewardship_schedule_reconcile_v1` settles what is left of the stopped
+revision with `schedule_replaced`. The stop stays as history.
+
+**The new send.** The new revision is not stopped, since a stop names its
+revision. Family planning owes it to every Family whose slot is not
+fulfilled, exactly as after an edit: the Families the stop skipped, those
+the stopped send never reached, and those whose email of it failed and
+can still be emailed. Families who got the stopped send keep their
+fulfillment and are not emailed again. For an invitation, the reminders
+held behind it (`initial_unfulfilled`) follow by the normal rules once
+each Family's invitation is delivered; the campaign's rules keep every
+reminder after the new invitation time. Everything that governs any send
+still applies: the live-delivery pause, the mail halt, the rolling daily
+limit, Testing routing to the Testing recipient, and the Production cycle.
+Sent mail still refuses a per-Family resend of the stopped send's emails
+(`send_stopped`): this action is the deliberate, whole-send way to reach
+the Families it skipped, so a stop is never undone one Family at a time by
+accident.
+
+Confirming records `family_send_rest_requested` (subject: the
+configuration request; `count`: the Families the new send was owed at
+that moment, left out while it cannot be known), and, from the command
+line, `admin_cmd_send_rest_confirm` beside it, in the request's own
+transaction.
 
 ## Submission confirmation
 
