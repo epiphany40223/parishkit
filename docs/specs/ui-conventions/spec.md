@@ -258,6 +258,10 @@ disagree on a number.
   at [`docs/specs/sync/ui/prototypes/static/parishkit.css`](../sync/ui/prototypes/static/parishkit.css)
   and moved into shared code under `src/parishkit/` by
   [#2420](https://github.com/epiphany40223/parishkit/issues/2420).
+- **Behaviour:** A family component's behaviour ships in the family script
+  beside the family stylesheet, so every product gets it. The prototype's
+  is [`parishkit.js`](../sync/ui/prototypes/static/parishkit.js); a
+  product's own script holds only its shell and its own components.
 - **The family layer is product-neutral.** It declares no hue of its own;
   every accent comes from the [product layer](#the-product-layer-contract).
 - **Strict CSP.** No inline script, inline style, `style` attribute or
