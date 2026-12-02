@@ -75,7 +75,7 @@ from .archive_exports import archive_offer, create_archive_export
 from .archive_models import MAX_ARCHIVE_BYTES
 from .comparison import money_text
 
-# The Review route's body limit: one 20 MB file plus form overhead. Caddy
+# The Review route's body limit: one 20 MiB file plus form overhead. Caddy
 # admits a larger body on this route only, up to one MiB more
 # (runtime_ingress, #2435), so this view is the one that refuses and explains.
 MAX_REVIEW_REQUEST = 21 * 1024 * 1024

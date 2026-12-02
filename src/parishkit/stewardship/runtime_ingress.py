@@ -90,7 +90,7 @@ MAINTENANCE_PAGE = _caddy_page(
 # Served when a request body is over Caddy's own limit (#2435). Since Caddy
 # 2.11.8, request_body refuses an over-limit Content-Length at once with
 # 413, before anything reads the body. Caddy's limits sit above the views'
-# own, so this page answers only a body far larger than any form here sends;
+# own, so this page answers only a body over Caddy's own limit;
 # it names no route or limit, since the 6 MB default reaches it too. It does
 # not reload: sending the same body again would fail the same way.
 TOO_LARGE_PAGE = _caddy_page(
@@ -180,7 +180,7 @@ ARCHIVE_REVIEW = "/admin/parish/past-campaigns/review/"
 # (11 MiB) and the archive Review's MAX_REVIEW_REQUEST (21 MiB). Since Caddy
 # 2.11.8 refuses an over-limit Content-Length before anything reads the
 # body, a limit at or below the view's would answer with Caddy's 413 where
-# the view explains the limit; Caddy stays a backstop for far larger bodies.
+# the view explains the limit; Caddy stays a backstop for a body over its own limit.
 # A unit test holds each limit above its view's.
 HOSTED_FILE_UPLOAD_LIMIT = "12MiB"
 ARCHIVE_REVIEW_LIMIT = "22MiB"
