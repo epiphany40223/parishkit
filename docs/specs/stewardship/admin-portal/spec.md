@@ -6000,8 +6000,16 @@ checks, audit, pause in typing, 2-character minimum and keyboard use) and
 lists its first 8 matches in place, each with its name, DUID and envelope
 number and an **Add** button. Add puts that Family's DUID on a new line of the
 Family IDs box, which the page then checks as if it were typed, and the box's
-status line says so; a DUID already in the box, or a box already holding ten,
-is left as it is and the status line says why. A Family with no campaign
+status line says so ("Added DUID 1234."); a DUID already in the box, or a box
+already holding ten DUIDs, is left as it is and the status line says why. Add
+reads the box as the page's own DUID check does, so an entry that is no DUID
+(such as "0x66") is neither a match nor counted toward the ten. The status
+line names only the DUID and keeps a reserved height (two lines, three on a
+phone), so filling it moves nothing
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)); a repeated
+sentence is announced again. The results open under the search field and end
+above the Family IDs box, so the list being built stays in view: they are at
+least about two results tall and scroll inside. A Family with no campaign
 record is listed without Add, saying so, since it cannot be tested. The list
 offers no "See all" (leaving the page would lose the Families chosen so far);
 when more match, it says to type more of the name. Adding never checks or
