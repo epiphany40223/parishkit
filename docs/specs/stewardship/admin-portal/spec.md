@@ -11837,7 +11837,8 @@ time: waiting or running, and less than two
 minutes old. Requests are made only while a halt is current. The
 `mail-dispatch` main process claims a waiting request in its idle loop
 (about every 30 seconds) and runs it through its private provider-check
-helper (`provider_check_worker`): it signs in to Gmail with the current
+helper (`provider_check_worker`): it signs in to the Google Workspace SMTP
+relay with the current
 credential as the integration's delegated user (`delegated_email`), sends
 no mail, stops at its 20-second time limit (logged as every time limit is),
 and stores the helper's outcome, which is one of three:

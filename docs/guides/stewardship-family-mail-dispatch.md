@@ -72,9 +72,11 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   own sign-in service failing, so it is a shared outage like any other
   temporary handshake reply, not a limit, and it counts toward the outage
   pause below (#382). The relay's wording also covers too many sign-in
-  attempts, which is unlikely because Stewardship signs in once per
-  connection and reuses each connection for many emails, so the reply is
-  read as an outage either way. Other `4.7.x` refusals, for example to one RCPT, stay
+  attempts. Batched Family sending signs in once per connection, but the
+  one-email fallback, receipts, digests and alerts sign in for every email,
+  so a real attempt limit would also pause sending and raise the outage
+  alert. Nothing is lost or sent twice, and sending resumes when the check
+  passes, so the reply is read as an outage either way. Other `4.7.x` refusals, for example to one RCPT, stay
   ordinary per-address or per-message temporary refusals. A limit refusal
   blames no address and trips no outage circuit. The helper reports the
   limit on its output line only; the stored attempt is an ordinary definitive

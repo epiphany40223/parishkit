@@ -199,7 +199,8 @@ def check_workspace(configuration, *, delegated_email, send_to=None):
     if send_to is not None and result["credential"] == "valid":
         if is_mail_catcher(value):
             # Valid only in LOCAL, where the check reached Mailpit; the send
-            # goes over Gmail and needs a real key (#1878 review B3).
+            # goes over the Google Workspace SMTP relay and needs a real key
+            # (#1878 review B3).
             raise ConfigError(
                 "The smoke message needs a Google service account; the mail "
                 "catcher is installed."

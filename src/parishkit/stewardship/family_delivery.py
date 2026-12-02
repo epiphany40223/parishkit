@@ -93,9 +93,12 @@ _PROVIDER_TROUBLE = re.compile(rb"(?m)^[ \t]*4\.[34]\.[0-9]{1,3}(?=\s|$)")
 # that pauses sending and raises mail_provider_failed. The SMTP relay
 # (#2541) words its sign-in outage "454 4.7.0 Cannot sign in due to a
 # temporary problem or too many sign-in attempts" (Google's "SMTP relay
-# service error messages" page). It names the attempt limit too, but each
-# connection signs in once and is reused for many messages, so it is read
-# as the outage. If Google ever rewords either, the reply falls back to
+# service error messages" page). It names the attempt limit too. The
+# batched Family transport signs in once per connection, but the per-message
+# fallback and the other mail helpers sign in for every email, so a genuine
+# attempt-limit reply also pauses sending and raises the outage alert. That
+# is the safe side: nothing is lost or sent twice, and sending resumes once
+# the probe passes. If Google ever rewords either, the reply falls back to
 # being read as the login-rate limit, as before.
 _AUTH_TROUBLE = re.compile(
     rb"(?i)temporary system problem|cannot sign in due to a temporary problem"
