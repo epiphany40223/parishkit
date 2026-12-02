@@ -368,6 +368,7 @@ def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, m
 
     Another version may format the same tree differently.
     """
+    (tmp_path / "requirements.txt").write_text("-c requirements/dev.txt\n")
     if pin is not None:
         (tmp_path / "requirements").mkdir()
         (tmp_path / "requirements" / "dev.txt").write_text(pin)
@@ -391,13 +392,13 @@ def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, m
     [
         # Two pins: which one validate installed cannot be known.
         (
-            {"requirements/dev.txt": "ruff==0.16.6\nruff==0.16.5\n"},
+            {
+                "requirements.txt": "-c requirements/dev.txt\n",
+                "requirements/dev.txt": "ruff==0.16.6\nruff==0.16.5\n",
+            },
             "pins ruff==(2 pins in requirements/dev.txt)",
         ),
-        # A tree from before #2494 has no dev.txt.
-        ({"requirements/stewardship.txt": "ruff==0.16.6\n"}, None),
-        ({"requirements/stewardship.txt": "ruff==0.16.5\n"}, "T pins ruff==0.16.5"),
-        # requirements.txt's single -c line names the lock.
+        # requirements.txt's constraint names the lock, whichever it is.
         (
             {
                 "requirements.txt": "-c requirements/stewardship.txt\n-e .[dev]\n",
@@ -418,12 +419,16 @@ def test_recheck_requires_the_trees_pinned_ruff(tmp_path, pin, answer, status, m
             {"requirements.txt": "-c requirements/other.txt\n"},
             "pins ruff==(no pin in requirements/other.txt)",
         ),
+        # No requirements.txt: refused, never guessed.
+        (
+            {"requirements/dev.txt": "ruff==0.16.6\n"},
+            "cannot read requirements.txt",
+        ),
     ],
 )
 def test_recheck_reads_ruff_from_the_trees_constraint_lock(tmp_path, files, message):
-    """The pin comes from the lock requirements.txt constrains CI to, else
-    dev.txt, else (an older tree) stewardship.txt, and must be the only one.
-    """
+    """The pin comes from the lock requirements.txt constrains CI to, and
+    must be the only one there."""
     for name, text in files.items():
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_text(text)
@@ -436,6 +441,36 @@ def test_recheck_reads_ruff_from_the_trees_constraint_lock(tmp_path, files, mess
     else:
         with pytest.raises(RuntimeError, match=re.escape(message)):
             evidence.require_pinned_ruff(str(tmp_path), "T", "py", run)
+
+
+@pytest.mark.parametrize(
+    ("text", "lock"),
+    [
+        ("# CI's lock\n-c requirements/dev.txt\n-e .[dev]\n", "requirements/dev.txt"),
+        ("--constraint requirements/dev.txt\n", "requirements/dev.txt"),
+        ("--constraint=requirements/dev.txt\n", "requirements/dev.txt"),
+        ("-c=requirements/dev.txt\n", "requirements/dev.txt"),
+        ("-c\trequirements/dev.txt\n", "requirements/dev.txt"),
+        ("-c requirements/dev.txt  # the dev lock\n", "requirements/dev.txt"),
+        ("-c requirements/dev.txt\n-c requirements/stewardship.txt\n", None),
+        ("-c requirements/dev.txt\n--constraint other.txt\n", None),
+        ("-c\n", None),
+        ("-c \n", None),
+        ("--constraint=\n", None),
+        ("-c # no path\n", None),
+        ("-c two words.txt\n", None),
+        ("-e .[dev]\n", None),
+    ],
+)
+def test_ruff_lock_needs_exactly_one_constraint(tmp_path, text, lock):
+    """Every spelling of one constraint is read; none, two or an empty or
+    unreadable path is refused with a RuntimeError, never a fallback."""
+    (tmp_path / "requirements.txt").write_text(text)
+    if lock is not None:
+        assert evidence.ruff_lock(str(tmp_path)) == lock
+    else:
+        with pytest.raises(RuntimeError, match="exactly one constraint lock"):
+            evidence.ruff_lock(str(tmp_path))
 
 
 def test_the_repositorys_ruff_pin_is_readable():
@@ -563,6 +598,7 @@ def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path)
 
     budget = []
     probes = []
+    (tmp_path / "requirements.txt").write_text("-c requirements/dev.txt\n")
     (tmp_path / "requirements").mkdir()
     (tmp_path / "requirements" / "dev.txt").write_text("ruff==1.0\n")
 

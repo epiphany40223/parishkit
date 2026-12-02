@@ -931,24 +931,29 @@ def recheck_commands(product, others, python):
 def ruff_lock(checkout):
     """The lock that pins the checked tree's ruff, relative to checkout.
 
-    That is the lock requirements.txt's single ``-c`` line names (as
-    deploy/sync/release_check.py reads it), so the two cannot drift. A tree
-    without such a line falls back to requirements/dev.txt, or, for a tree
-    from before #2494 split the locks, requirements/stewardship.txt.
+    That is the one constraint file requirements.txt names (``-c PATH``,
+    ``--constraint PATH``, or either with ``=PATH``), which CI's validate
+    installs against. Every tree has named exactly one since the first
+    commit, so anything else (no requirements.txt, no constraint, two, an
+    empty path) is refused rather than guessed. A trailing `` # comment`` is
+    not part of the path.
     """
-    root = Path(checkout)
     try:
-        lines = (root / "requirements.txt").read_text().splitlines()
-    except OSError:
-        lines = []
-    named = [line.split(None, 1)[1].strip() for line in lines if line.startswith("-c ")]
-    if len(named) == 1:
-        return named[0]
-    if (root / "requirements/dev.txt").exists():
-        return "requirements/dev.txt"
-    if (root / "requirements/stewardship.txt").exists():
-        return "requirements/stewardship.txt"
-    return "requirements/dev.txt"
+        lines = (Path(checkout) / "requirements.txt").read_text().splitlines()
+    except OSError as error:
+        raise RuntimeError(f"cannot read requirements.txt: {error}") from error
+    named = []
+    for line in lines:
+        option = re.match(r"(?:-c|--constraint)(?=\s|=|$)(.*)", line)
+        if option:
+            path = re.sub(r"(?:^|\s+)#.*", "", option.group(1)).strip()
+            named.append(path.removeprefix("=").strip())
+    if len(named) != 1 or not named[0] or re.search(r"\s", named[0]):
+        raise RuntimeError(
+            "requirements.txt must name exactly one constraint lock "
+            f"(-c PATH), but names {named or 'none'}"
+        )
+    return named[0]
 
 
 def require_pinned_ruff(checkout, commit, python, run):

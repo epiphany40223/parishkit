@@ -1613,6 +1613,12 @@ def test_stewardship_never_reaches_a_package_the_image_lacks():
     from each exempt import (and the Drive helper modules, and any Slack
     argument to setup_logging), this follows every reference back up, and
     refuses any path that ends in Stewardship code outside CI_HOST_MODULES.
+
+    Known blind spots, all uncommon and none present today: a module
+    aliased through a local variable (``google = parishkit.google``, then
+    ``google.auth.build_service``), ``getattr`` with a string name, and
+    names re-exported by ``from x import *``. The built image's import
+    sweep (test_compose.py) still catches an import-time failure.
     """
     paths = missing_package_paths(repository_units())
     assert not stewardship_reaches(paths)
