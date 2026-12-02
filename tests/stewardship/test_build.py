@@ -1241,6 +1241,13 @@ CI_HOST_MODULES = {
     "parishkit.stewardship.quality_ci",
     "parishkit.stewardship.quality_pytest",
 }
+# CI-host tools that still import in the image, because they reach a
+# development-only package only through a lazy import inside a function: the
+# migrated-template builder (#2534) imports quality_ci inside run_build, and
+# only `quality_ci job` on the CI host ever runs it. Paths that end here are
+# not service code; a service path through them is still refused, since the
+# walk continues up to whatever calls them.
+CI_HOST_LAZY_MODULES = {"parishkit.stewardship.quality_template"}
 # Shared functions that need a missing package only for some arguments: each
 # call is checked for keywords with this prefix instead. setup_logging builds
 # its Slack handler, and so imports slack_sdk, only when given Slack settings.
@@ -1537,7 +1544,8 @@ def stewardship_reaches(paths):
     return sorted(
         describe_path(paths, key)
         for key in paths
-        if is_stewardship(key[0]) and key[0] not in CI_HOST_MODULES
+        if is_stewardship(key[0])
+        and key[0] not in CI_HOST_MODULES | CI_HOST_LAZY_MODULES
     )
 
 
