@@ -216,6 +216,9 @@ configured ([#142](https://github.com/epiphany40223/parishkit/issues/142)):
    and US main phone.
 2. Google Workspace email service-account/delegated mailbox, sender/reply
    address, optional From name, Testing recipient, and test delivery.
+   The test, like all mail, goes through the Workspace SMTP relay, which
+   must already be turned on
+   ([sending through the relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)).
 3. Optional Slack channel and bot token, on one step, and test notification.
    The channel ID and token fields are shown only while Slack notifications
    are enabled.
@@ -393,7 +396,11 @@ it is Continue to the next step, with sending another test kept as a
 secondary button. When the newest test of the current settings was not sent,
 the test page says so after its action row, in plain language, with the
 same advice about a rejected key as the provider's
-[integration settings](#parish-and-integration-configuration), and links the
+[integration settings](#parish-and-integration-configuration) (for Google
+Workspace that advice also names the likely relay causes: the relay is not
+turned on, the server's public IP address is not listed, the delegated
+mailbox is not a registered user, or a change has not applied yet, which
+can take up to 24 hours), and links the
 steps that fix it: Outgoing email settings, Testing recipient and Google
 Workspace connection for the email test, and Slack notifications for the
 Slack test, which also offers
@@ -11831,8 +11838,11 @@ no mail, stops at its 20-second time limit (logged as every time limit is),
 and stores the helper's outcome, which is one of three:
 
 - **Passed:** Google accepted the credential and the delegation.
-- **Refused:** Google refused the credential or its delegation. A revoked
-  delegation, a suspended mailbox and a mistyped address all look the same,
+- **Refused:** Google refused the credential or its delegation, or the
+  [SMTP relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  refused the sign-in. A revoked
+  delegation, a suspended mailbox, a mistyped address and a relay that is
+  not set up for this server all look the same,
   and replacing the key fixes none of them, so the page links the
   [mail-provider outage runbook](../../../guides/stewardship-launch-runbooks.md#mail-provider-outage)'s
   diagnosis steps instead of suggesting a fix.

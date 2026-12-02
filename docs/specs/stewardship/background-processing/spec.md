@@ -1906,6 +1906,62 @@ stay queued for the next loop (#394). Each such page logs
 logging on, every page also logs how many Families it visited. A loop with
 nothing queued plans nothing and takes no work-order lock.
 
+### Sending through the Workspace SMTP relay
+
+Every email Stewardship sends goes through Google Workspace's SMTP relay
+service, `smtp-relay.gmail.com`
+([#2541](https://github.com/epiphany40223/parishkit/issues/2541)). This
+covers Family invitations, reminders and receipts, Family tests, report
+emails, operational and security notices, setup and readiness tests, the
+mailbox check that clears a halt, and the `smoke` command. There is no
+second path: Stewardship never connects to `smtp.gmail.com`. The shared
+ParishKit email provider keeps `smtp.gmail.com` as its default for other
+tools (see the [intro spec](../../intro/spec.md)).
+
+- **Connection.** Port 465, TLS from the first byte, certificate checked,
+  10-second connect limit; one constant names the host, port and limit
+  for every caller (`smtp_relay`).
+- **Greeting.** `EHLO` carries the deployment's public host name, the
+  host of `public_origin`, as Google recommends, never `localhost`. A
+  loopback origin (the local, development and test profiles) greets as
+  `stewardship.parishkit.invalid` instead. The parent process records the
+  name and passes it to each environment-free mail helper in its request.
+- **Sign-in.** `AUTH XOAUTH2` as the delegated mailbox, with a token the
+  service account obtains through domain-wide delegation, exactly as
+  before the relay; no password is stored.
+- **Admin console setup.** The relay must be turned on for the parish's
+  domain before any email can go out. The
+  [Google setup guide](../../../guides/stewardship-google-setup.md#turn-on-the-smtp-relay-service)
+  gives the steps: allowed senders "Only registered Apps users in my
+  domains", both "Only accept mail from the specified IP addresses" (the
+  server's fixed public IP address) and "Require SMTP Authentication", and
+  "Require TLS encryption". Google says a change can take up to 24 hours
+  to apply. Comprehensive mail storage must also be on, or relayed mail is
+  not kept in the delegated mailbox's Sent folder, which the runbooks use
+  to settle uncertain deliveries.
+- **Limits.** The relay lets one sending user reach 10,000 recipients per
+  rolling 24 hours and takes at most 100 recipients in one SMTP
+  transaction. Each message is its own transaction, and a message has at
+  most 100 recipients (`smtp_relay.MAX_RECIPIENTS`, checked when the
+  message is admitted), so no transaction can pass the relay's limit.
+  Stewardship's own daily limit (below, under
+  [Bulk Family send](#bulk-family-send)) stays well inside the relay's.
+- **Refusals.** A relay refusal ("Mail relay denied" or "Invalid
+  credentials for relay", with a 5xx reply) is a configuration fault, not
+  a verdict on an address. Before `DATA` it is a systemic failure that
+  halts sending, and a refused `RCPT` never marks a Family's address
+  refused. The mailbox check reads such a refusal of its sign-in as
+  Refused. The Administrator sees the likely causes in plain words: the
+  relay is not turned on, the server's public IP address is not listed,
+  the delegated mailbox is not a registered user, or the change has not
+  applied yet (up to 24 hours). Google's daily and rate limits on the
+  relay keep the existing limit handling below.
+- **Local profile.** The mail catcher (Mailpit) and the
+  `mail_catcher` transport are unchanged, and tests never reach the relay.
+  A real key beside a [mail redirect](../local-environment/spec.md#safety-guarantees)
+  goes through the relay like Production, so the relay must list the
+  public IP address the local machine sends from.
+
 ### Send statistics
 
 Every outcome the mail consumers record (Family mail, receipts, Family tests
@@ -2071,10 +2127,11 @@ failure for one Family records an error and does not block others.
 
 Mail dispatch respects the sending mailbox's daily limits. It sends nothing
 more once the recipients of the last 24 hours' accepted or uncertain
-submissions reach a fixed 1,800 (a little under Google Workspace's 2,000
-unique external recipients), stopping invitations, reminders and Family test
+submissions reach a fixed 1,800, well inside the
+[relay's](#sending-through-the-workspace-smtp-relay) 10,000 recipients per
+user, stopping invitations, reminders and Family test
 mail 200 earlier so receipts, report emails and alerts keep a reserve; capped mail
-waits as a hold, not a failed attempt. A provider refusal at Gmail's own
+waits as a hold, not a failed attempt. A provider refusal at Google's own
 daily or rate limit defers the message without spending its attempt budget,
 suppressing an address, or counting as a provider outage; a rate limit in
 reply to one message's DATA holds only that message, not all sending. It

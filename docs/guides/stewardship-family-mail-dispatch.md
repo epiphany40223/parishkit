@@ -112,9 +112,11 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   That phase is written in the transaction that records the outcome, so a
   crash before the Task's retry transition keeps it (#382); recovery then
   retries the Task as a hold.
-- Stewardship also stops before Google does. Google limits a mailbox per
-  rolling 24 hours to about 2,000 messages and 2,000 unique external
-  recipients (see Google's Gmail sending limits), so Stewardship counts the
+- Stewardship also stops before Google does. All mail goes through the
+  Workspace SMTP relay, which limits a sending user to 10,000 unique
+  recipients per rolling 24 hours (see
+  [Sending through the Workspace SMTP relay](../specs/stewardship/background-processing/spec.md#sending-through-the-workspace-smtp-relay)),
+  and Stewardship counts the
   RECIPIENTS of accepted and uncertain submissions in the last 24 hours and
   sends nothing more at 1,800 (`DAILY_SEND_LIMIT`). Invitations, reminders and
   Family tests stop 200 earlier (`RESERVED_SENDS`), keeping room for receipts,

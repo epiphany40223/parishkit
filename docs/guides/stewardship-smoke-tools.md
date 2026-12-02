@@ -66,7 +66,8 @@ say what each check can reach.
 
 The credential installers already validate each provider credential in an
 endpoint-restricted session: exact-tenant organization validation for
-ParishSoft, a token refresh and an SMTP `AUTH XOAUTH2` for Google Workspace,
+ParishSoft, a token refresh and an SMTP `AUTH XOAUTH2` to the Workspace
+SMTP relay for Google Workspace,
 and `auth.test` for Slack, and one classification turns each check's result
 or exception into `valid`, `invalid`, `mismatch` or `unavailable` (a
 rejected key or a malformed credential file is invalid; a ParishSoft key that
