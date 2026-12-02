@@ -1,5 +1,5 @@
 {
-  "_comment": "grype v0.122.1 --config deploy/sync/grype.yaml --only-fixed --platform linux/amd64 -o json of the pinned Caddy image, as sync-release.yml runs it, trimmed by hand to grype's own source and descriptor identity fields and the match fields release_check.py reads. Scanned 2026-12-01. Trimming is by hand, so a re-pin must come with a fresh scan trimmed the same way.",
+  "_comment": "grype v0.122.1 --config deploy/sync/grype.yaml --only-fixed --platform linux/amd64 -o json of the pinned Caddy image, as sync-release.yml runs it, trimmed by hand to grype's own source and descriptor identity fields and the match fields release_check.py reads. Scanned 2026-12-01; rescanned 2026-12-02, which found the earlier matches unchanged and added the ones after them (appended, so this is not grype's own order; release_check.py does not depend on order). Trimming is by hand, so a re-pin must come with a fresh scan trimmed the same way.",
   "source": {
     "type": "image",
     "target": {
@@ -15,7 +15,7 @@
       "only-fixed": true,
       "platform": "linux/amd64"
     },
-    "timestamp": "2026-12-01T11:19:15.467794542Z"
+    "timestamp": "2026-12-02T12:06:27.478199014Z"
   },
   "matches": [
     {
@@ -429,6 +429,380 @@
       "artifact": {
         "name": "zlib",
         "version": "1.3.2-r1",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-124709",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.9-r2"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libcrypto3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-124709",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.9-r2"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libssl3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-84785",
+        "severity": "Medium",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.10-r0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libcrypto3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-84785",
+        "severity": "Medium",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.10-r0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libssl3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-107494",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.10-r0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libcrypto3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-107494",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.10-r0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libssl3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-121482",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.10-r0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libcrypto3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-121482",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.10-r0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libssl3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-84786",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.10-r0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libcrypto3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-84786",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.10-r0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libssl3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-107493",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.9-r2"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libcrypto3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-107493",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.9-r2"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libssl3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-140044",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r32"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "busybox",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-140044",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r32"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "busybox-binsh",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-140044",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r32"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "ssl_client",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-120666",
+        "severity": "Unknown",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.10-r0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libcrypto3",
+        "version": "3.5.9-r0",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-120666",
+        "severity": "Unknown",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "3.5.10-r0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "libssl3",
+        "version": "3.5.9-r0",
         "type": "apk",
         "locations": [
           {

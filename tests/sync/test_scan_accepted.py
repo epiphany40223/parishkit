@@ -1,6 +1,7 @@
 """The Administrator's acceptances of Caddy findings for Sync's release gate
-(deploy/sync/scan-accepted.json, #2209, review by 2027-01-31 under #2497;
-each entry goes when Sync re-pins to a fixed Caddy image, #2516).
+(deploy/sync/scan-accepted.json, #2209, each reviewed by its own review_by
+date under #2497: 2026-12-16 or 2027-01-31; each entry goes when Sync
+re-pins to a fixed Caddy image, #2516).
 
 Each acceptance's reason rests on how Sync configures and runs Caddy, not on
 Stewardship's configuration: Sync's own Caddyfile (admin off; no encode,
