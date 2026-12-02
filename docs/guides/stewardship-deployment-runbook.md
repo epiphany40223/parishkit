@@ -774,10 +774,10 @@ sequence with the commands that exist.
    raised the worker's SQL connection limit, which needs the one-time step
    in [worker connection limit](#worker-connection-limit-339).
 
-   The new image recreates `mail-dispatch`, which returns it to batched
-   Family mail; if the one-helper-per-message fallback is in use, put
-   `PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message` before this
-   `up --detach` as well
+   The new image recreates `mail-dispatch` and the scheduler, which returns
+   them to batched Family mail; if the one-helper-per-message fallback is in
+   use, put `PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message` before
+   this `up --detach` as well
    ([Falling back to one helper per message](stewardship-family-mail-dispatch.md#falling-back-to-one-helper-per-message)).
    Likewise it returns to two mail consumer processes; if the one-process
    fallback is in use, put `PARISHKIT_STEWARDSHIP_MAIL_CONSUMERS=1` before it
@@ -840,9 +840,11 @@ that does not carry the named digest; and, unless
 `STEWARDSHIP_SCHEMA_CHANGE=1`, an advisory upgrade check that answers
 anything but `t`, which is step 1's cue to read the release notes. The
 1.33.0 bulk send quick-stop (`PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND` set in
-a container) is no longer such a fallback, since no release since #2520 has
-the switch: the script only notes that it was set and continues on the bulk
-send.
+a container) is no longer such a fallback: the upgrade recreates the
+services anyway, the new Compose file passes no such variable, and no
+release since #2520 has the switch. The script only notes that it was set
+and continues on the bulk send. To clear the note first, recreate the
+services without the prefix.
 From the off-site uploader's contract release on it also refuses a backup
 profile with a route out, and on Production a host without the uploader's
 cron line, a fixed Docker Engine or the one-shot networks' `INPUT` drop
@@ -1900,9 +1902,10 @@ online service again, since nothing was retargeted.
 `STEWARDSHIP_SCHEMA_CHANGE` is refused rather than ignored. It then runs
 `retarget-image` with the previous digest in the previous image, passing no
 bulk send setting at all (not even the batch), so the previous release
-renders its own bulk defaults: a rollback to a release that still had the
-bulk switch (1.33.0 or earlier) renders it off, as the script prints, and
-that release then sends one at a time. It skips step 4, puts the previous
+renders its own bulk settings from the deployment YAML: a rollback to a
+release that still had the bulk switch (1.33.0 or earlier) renders it off
+unless the deployment YAML sets `bulk_family_send: true`, as the script
+prints, and with it off that release sends one at a time. It skips step 4, puts the previous
 release's static tree back in place from the copy the upgrade kept at
 `cache/static.PREVIOUS_DIGEST` (collecting it again in the previous image
 when that copy is missing or empty, as above), keeps the replaced tree

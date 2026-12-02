@@ -198,39 +198,39 @@ The [bulk Family send](#the-bulk-family-send-and-its-batch-size) still
 plans and prepares in batches under `per_message`. Its send batches need the
 batched helper's one SMTP session, though, so the mail consumers do not
 drain: each Family message is sent on the per-task path with its own helper,
-as this fallback always did. How fast that goes depends on where the
-fallback is set:
+as this fallback always did. The scheduler reads the same setting, so under
+`per_message` it hints every due Family message, as for any other task,
+instead of only waking consumers that find their own due mail. Set the
+fallback in the deployment YAML (below) or, for the running deployment, on
+the scheduler and the mail worker together.
 
-- **In the deployment YAML** (below), every service renders it, and the
-  scheduler hints every due Family message, as for any other task.
-- **Only for one `mail-dispatch` recreation** (the prefix form below), the
-  scheduler still expects consumers that find their own due mail, and wakes
-  them with only a couple of hints per scan. Sending is then slower than
-  with the YAML setting.
-
-To switch the running deployment, recreate only the mail worker with the
-variable set for that one command. The rendered Compose file passes it to
-`mail-dispatch` only, and leaves it empty otherwise:
+To switch the running deployment, recreate the scheduler and the mail
+worker with the variable set for that one command. The rendered Compose
+file passes it to `scheduler` and `mail-dispatch` only, and leaves it empty
+otherwise:
 
 ```text
-PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message docker compose ... up --detach --force-recreate mail-dispatch
+PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message docker compose ... up --detach --force-recreate scheduler mail-dispatch
 ```
 
-To return to batched sending, recreate it again without the variable:
+To return to batched sending, recreate both again without the variable:
 
 ```text
-docker compose ... up --detach --force-recreate mail-dispatch
+docker compose ... up --detach --force-recreate scheduler mail-dispatch
 ```
 
 Recreating stops the worker gracefully: its in-flight message is settled,
 or, if it cannot be, recovered like any other interrupted submission (never
 resent blindly).
 
-The choice lasts only as long as that container. `restart mail-dispatch`
-keeps it, but **any recreation of `mail-dispatch` without the variable
-returns to batched sending**: an upgrade's `up --detach`, or any other `up`
-that recreates it. To stay on the fallback, put the same prefix on that
-command too, and check the startup log line afterwards. Replacing the
+The choice lasts only as long as those containers. A `restart` keeps it,
+but **any recreation of `mail-dispatch` without the variable returns to
+batched sending**: an upgrade's `up --detach`, or any other `up` that
+recreates it. A scheduler recreated without it goes back to waking draining
+consumers, which the fallback's mail worker does not have, so Family mail
+then goes out only a few messages per scan. To stay on the fallback, put
+the same prefix on every such command and recreate both services together,
+then check the mail worker's startup log line. Replacing the
 mailbox key from the web recreates nothing: every message rereads the key,
 and a new key simply starts a fresh helper.
 
@@ -433,7 +433,8 @@ queued are the same Task types and rows, so the new release's batches and
 its per-task path finish them; anything running when the services stopped
 is recovered by lease expiry, as always. No cleanup is needed. A
 [scripted rollback](stewardship-deployment-runbook.md#scripted-rollback) to a
-release that still had the switch renders that release's default, off.
+release that still had the switch renders that release's own setting: off,
+unless the deployment YAML still sets `bulk_family_send: true`.
 
 ### Reminders prepared ahead of their due time
 

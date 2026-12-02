@@ -44,9 +44,9 @@ scheduler admits and hints every due row again. The
 [bulk Family send](#bulk-family-send)'s consumers find their own due rows,
 so a scan admits at most two of its rows per task type and page (one
 wakeup per consumer process) and skips the rest the same way. The exception
-is Family delivery when the deployment YAML sets the per-message transport
-fallback: its mail consumers do not drain, so every due delivery row is
-hinted, as for any other task.
+is Family delivery under the per-message transport fallback, which the
+scheduler reads like the mail consumers do: those consumers do not drain,
+so every due delivery row is hinted, as for any other task.
 
 The scheduler holds a session advisory lock on its one database connection
 so that only one scheduler runs. Before and after each producer and scan
