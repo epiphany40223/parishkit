@@ -1059,8 +1059,8 @@ SELECT CASE
         OR k.rehearsal_epoch_id IS DISTINCT FROM m.rehearsal_epoch_id)) THEN 'scope'
   WHEN c.state IN ('closed','archived')
     OR stewardship_campaign_now_v1() >= p.ends_at THEN 'closed'
-  WHEN m.mode='production' AND (c.delivery_paused
-    OR c.state NOT IN ('scheduled','active')) THEN 'paused'
+  WHEN c.delivery_paused
+    OR (m.mode='production' AND c.state NOT IN ('scheduled','active')) THEN 'paused'
   WHEN k.go_live_gate THEN 'go_live'
   WHEN k.population_dirty OR s.snapshot_id IS NULL
     OR k.source_snapshot_id IS DISTINCT FROM s.snapshot_id

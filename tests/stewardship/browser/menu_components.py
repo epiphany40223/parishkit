@@ -1,9 +1,12 @@
 """The Admin menu built by the real navigation code (ADM-12.02 to .04).
 
 An Administrator's menu for a Testing draft, on the Pages and emails page:
-the Campaign setup group holds the current page, and two entries are greyed
-out with their reasons (Production activation in the current group, Delivery
-controls in Mail and Family portal). The menu's links are real Admin paths.
+the Campaign setup group holds the current page, and Production activation
+is greyed out with its reason. ``ARCHIVED_PATH`` is the menu of an archived
+Testing campaign on System logs, where Pause and resume mail (which works on
+a Testing draft too, #531) is greyed out as the first entry of Mail and
+Family portal, so a tip opened above it covers no other entry. The menu's
+links are real Admin paths.
 Two of them are served too, so the scroll-position tests (#620) can follow
 them: Pages and emails (near the menu's top) as the same page as ``PATH``,
 and System logs (near its end) as the menu on System logs. The other links
@@ -32,6 +35,7 @@ from parishkit.stewardship.accounts.branding_context import header_logo_size
 from parishkit.stewardship.accounts.policy import Principal
 
 PATH = "/admin-menu"
+ARCHIVED_PATH = "/admin-menu-archived"
 LINKS_PATH = "/admin-menu-links"
 LOGO_PATH = "/admin-menu-logo"
 LOGO = "/branding/admin-menu-logo.png"
@@ -121,6 +125,29 @@ def components(context, admin):
         return sections, html
 
     sections, html = render("content_catalog", {"campaign_id": CAMPAIGN.pk})
+    # The archived campaign's menu (#531): Pause and resume mail greyed out.
+    archived_items = admin_context._navigation_items(
+        actor,
+        True,
+        SimpleNamespace(**vars(CAMPAIGN) | {"state": "archived"}),
+        SimpleNamespace(mode="testing"),
+        parishsoft_data=True,
+    )
+    archived_sections, archived_trail = admin_navigation.build(
+        SimpleNamespace(
+            url_name="logs", namespace=admin_navigation.NAMESPACE, kwargs={}
+        ),
+        archived_items,
+    )
+    archived = render_to_string(
+        "stewardship/home.html",
+        context
+        | {
+            "configuration": {"mode": "testing"},
+            "admin_chrome": admin
+            | {"sections": archived_sections, "breadcrumbs": archived_trail},
+        },
+    )
     _sections, logs = render("logs", {})
     _sections, branded = render(
         "content_catalog",
@@ -164,6 +191,7 @@ def components(context, admin):
     )
     return {
         PATH: ("text/html", html),
+        ARCHIVED_PATH: ("text/html", archived),
         LINKS_PATH: ("text/html", links),
         url["content_catalog"]: ("text/html", html),
         url["logs"]: ("text/html", logs),

@@ -42,10 +42,11 @@ DIGEST_RECOVERY = ("selected", "slots", "unmaterialized", "prepared", "blocked")
 
 @dataclass(frozen=True)
 class DeliveryControls(ReadModel):
-    """The current campaign's live mail, as Pause and resume mail shows it.
+    """The current campaign's mail, as Pause and resume mail shows it.
 
     ``available`` is the page's own check (a current Production campaign
-    that is scheduled, active or closed). The page draws its controls only
+    that is scheduled, active or closed, or in Testing the current draft
+    before go-live starts, #531). The page draws its controls only
     then, so ``pause_available`` (not paused: the page's Preview pause),
     ``resume_available``, ``resolve_available``, ``resolution`` (the
     Resolve held messages choices) and the recovery impacts are false or
@@ -223,15 +224,17 @@ class ControlPreview(ReadModel):
 
     ``action`` is ``pause``, ``resume`` or ``resolve``; ``reason`` the
     Administrator's own reason; ``expires_at`` when the token stops being
-    accepted. ``inventory`` is the live mail the preview bound, as ``send
+    accepted. ``inventory`` is the mail the preview bound, as ``send
     controls`` prints it. A resume's ``plan`` is ``before_start`` (nothing
-    is overdue yet: held mail keeps its time) or ``family`` (the overdue
+    is overdue yet: held mail keeps its time), ``family`` (the overdue
     recovery, with ``family_recovery`` and ``report_recovery``, as ``send
-    controls`` prints them). A resolution's ``resolution`` is its
-    ``decision``, the selected ``types`` and, per type, the follow-up
-    ``coverage`` the page lists. Members a preview does not have are null.
-    The binding's fingerprints never print; ``preview.token`` carries them,
-    signed, as the page's hidden form field does.
+    controls`` prints them) or ``testing`` (a Testing resume, #531: every
+    held Testing message goes to the Testing recipient). A resolution's
+    ``resolution`` is its ``decision``, the selected ``types`` and, per
+    type, the follow-up ``coverage`` the page lists. Members a preview does
+    not have are null. The binding's fingerprints never print;
+    ``preview.token`` carries them, signed, as the page's hidden form field
+    does.
     """
 
     action: str
@@ -382,6 +385,17 @@ def preview_control(caller, service, action, *, reason, decision=None, types=Non
     return preview_model(binding, token)
 
 
+def _testing_campaign(campaign_id):
+    """Whether a pause token's campaign is a Testing draft (#531).
+
+    A pause binding names no mode, and a draft is current only in Testing,
+    so the prompt says Testing email for one; confirmation rechecks the mode.
+    """
+    from .campaigns.models import Campaign
+
+    return Campaign.objects.filter(pk=campaign_id, state="draft").exists()
+
+
 def confirm_prompt_lines(token):
     """The confirmation prompt's summary, from the token's signed binding.
 
@@ -398,6 +412,23 @@ def confirm_prompt_lines(token):
     model = preview_model(binding)
     counts = model.inventory
     reason = f"Reason: {model.reason}"
+    if model.action == "pause" and _testing_campaign(model.campaign_id):
+        return (
+            "Pause Testing email for the current campaign: every unsent "
+            "Testing email is held when you confirm.",
+            reason,
+            f"Unsent messages to hold: {counts['queued']}. Still sending: "
+            f"{counts['submitting']}. Not sure it arrived: {counts['unknown']}.",
+            str(commands.CAUTIONS["testing_pause"]),
+        )
+    if model.action == "resume" and model.plan == "testing":
+        return (
+            "Resume Testing email for the current campaign.",
+            reason,
+            "Held Testing messages to release to the Testing recipient: "
+            f"{counts['held']}.",
+            str(commands.CAUTIONS["testing_resume"]),
+        )
     if model.action == "pause":
         return (
             "Pause live Family email for the current campaign: every unsent "

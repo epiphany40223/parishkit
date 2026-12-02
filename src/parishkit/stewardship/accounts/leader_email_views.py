@@ -127,16 +127,18 @@ def unavailable():
 def refuse_while_paused(key=None):
     """Refuse a review or Apply while the current campaign's mail is paused.
 
-    Pause and resume mail holds every Production message not yet handed to
-    the provider (admin-portal specification, "Live delivery pause"), so
-    nothing new is queued meanwhile; the request's guard refuses it in SQL
-    too, and a prepared email waits for Resume. Testing mail is never held,
-    as for campaign mail. ``key`` is an Apply's request key: when that
+    Pause and resume mail holds every message not yet handed to the
+    provider, in Production and in Testing (admin-portal specification,
+    "Live delivery pause" and "Pause and resume in Testing", #531), so
+    nothing new is queued meanwhile; in Production the request's guard
+    refuses it in SQL too, and a prepared email waits for Resume (in
+    Testing, the outbox guard refuses to submit it). ``key`` is an Apply's
+    request key: when that
     request was recorded before the pause (a replayed Apply), the refusal
     says its emails are queued and held rather than that nothing was sent.
     """
     if SystemConfiguration.objects.filter(
-        mode="production", current_campaign__delivery_paused=True
+        current_campaign__delivery_paused=True
     ).exists():
         if key is not None and LeaderEmailRequest.objects.filter(pk=key).exists():
             raise UserFacingError(PAUSED_QUEUED, fix=PAUSED_QUEUED_FIX)

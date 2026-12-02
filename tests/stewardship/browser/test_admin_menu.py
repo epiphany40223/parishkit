@@ -1,8 +1,9 @@
 """The Admin menu's greyed-out entries and collapsible groups (ADM-12.02 to .04).
 
-The page is ``menu_components.py``: an Administrator's real menu for a Testing
-draft, on Pages and emails. Production activation (in the current Campaign
-setup group) and Pause and resume mail (in Mail and Family portal) are greyed out.
+The page is ``menu_components.py``: an Administrator's real menu for an
+archived Testing campaign (``ARCHIVED_PATH``), where Production activation
+and Pause and resume mail (first in Mail and Family portal) are greyed out;
+the groups' tests use a Testing draft's menu on Pages and emails (``PATH``).
 An unavailable entry's reason shows on hover, keyboard focus and tap, and
 Escape or a tap elsewhere hides it (admin-portal spec, "Stable menu shape").
 Groups collapse, each browser remembers the collapsed ones, and the current
@@ -12,14 +13,16 @@ ARIA are also checked without a browser in ``test_admin_navigation.py``.
 
 import pytest
 
-from .menu_components import PATH
+from .menu_components import ARCHIVED_PATH, PATH
 from .waits import eventually, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
 )
 
-REASON = "Available in Production mode"
+# Pause and resume mail works on a Testing draft too (#531), so the greyed
+# entry is an archived campaign's.
+REASON = "The campaign is archived"
 
 
 def _sidebar(page):
@@ -32,7 +35,7 @@ def _sidebar(page):
 
 
 def _greyed(page):
-    """Pause and resume mail, greyed out in Testing mode, and its tip."""
+    """Pause and resume mail, greyed out for an archived campaign, and its tip."""
     entry = _sidebar(page).get_by_role("link", name="Pause and resume mail")
     return entry, page.locator("#" + entry.get_attribute("aria-describedby"))
 
@@ -42,7 +45,7 @@ def test_greyed_entry_is_a_described_link_that_goes_nowhere(page, component_orig
     from playwright.sync_api import expect
 
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + PATH)
+    page.goto(component_origin + ARCHIVED_PATH)
     entry, tip = _greyed(page)
     assert entry.get_attribute("href") is None
     expect(entry).to_have_attribute("aria-disabled", "true")
@@ -54,7 +57,7 @@ def test_greyed_entry_is_a_described_link_that_goes_nowhere(page, component_orig
     entry.focus()
     entry.press("Enter")
     entry.click(force=True)
-    assert page.url == component_origin + PATH
+    assert page.url == component_origin + ARCHIVED_PATH
     # Its grey still reads clearly, and it does not look like a link.
     assert entry.evaluate("node => getComputedStyle(node).cursor") == "not-allowed"
 
@@ -88,7 +91,7 @@ def test_tip_shows_on_hover_beside_the_entry_after_a_short_delay(
     from playwright.sync_api import expect
 
     page.set_viewport_size({"width": width, "height": 900})
-    page.goto(component_origin + PATH)
+    page.goto(component_origin + ARCHIVED_PATH)
     entry, tip = _greyed(page)
     entry.hover()
     # Passing over an entry pops nothing: the tip waits about a third of a
@@ -128,7 +131,7 @@ def test_tip_shows_on_hover_beside_the_entry_after_a_short_delay(
 def test_tip_shows_on_keyboard_focus_and_escape_dismisses_it(page, component_origin):
     """Tabbing onto the entry shows the reason; Escape hides it, focus stays."""
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.goto(component_origin + PATH)
+    page.goto(component_origin + ARCHIVED_PATH)
     entry, tip = _greyed(page)
     # Its group's title comes just before it, so the next Tab reaches it.
     _sidebar(page).locator('details[data-menu-group="mail"] > summary').focus()
@@ -154,12 +157,12 @@ def test_tip_shows_on_tap_and_a_tap_elsewhere_dismisses_it(
     )
     try:
         page = context.new_page()
-        page.goto(component_origin + PATH)
+        page.goto(component_origin + ARCHIVED_PATH)
         entry, tip = _greyed(page)
         # Playwright treats aria-disabled as disabled, so taps are forced.
         entry.tap(force=True)
         visible(tip)
-        assert page.url == component_origin + PATH
+        assert page.url == component_origin + ARCHIVED_PATH
         page.locator("main h1").tap()
         hidden(tip)
         # Tapping one greyed entry, then another, shows only the second tip.

@@ -116,15 +116,13 @@ def _superseded(request_id):
 def _held(message):
     """Whether Pause and resume mail holds this unsent email now.
 
-    Only a Production email is held, as for campaign mail (admin-portal
-    specification, "Live delivery pause"); admission then takes no claim.
+    The current campaign's pause holds it in either mode, as for campaign
+    mail (admin-portal specification, "Live delivery pause" and "Pause and
+    resume in Testing", #531); admission then takes no claim.
     """
-    return (
-        message.mode == "production"
-        and SystemConfiguration.objects.filter(
-            current_campaign__delivery_paused=True
-        ).exists()
-    )
+    return SystemConfiguration.objects.filter(
+        current_campaign__delivery_paused=True
+    ).exists()
 
 
 def _route(store):
@@ -242,7 +240,7 @@ def _current_mail(store, cohort, address, semantic_key):
     ).get()
     if runtime["restore_review_required"]:
         raise FamilyDeliveryHeld("A restore is under review.")
-    if cohort.mode == "production" and runtime["current_campaign__delivery_paused"]:
+    if runtime["current_campaign__delivery_paused"]:  # Testing too (#531)
         raise FamilyDeliveryHeld("Mail is paused.")
     if route.mode.value != cohort.mode:
         raise PermissionError("Ministry leader email mode changed.")

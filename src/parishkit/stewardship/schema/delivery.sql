@@ -536,9 +536,11 @@ BEGIN
                    (OLD.pause_hold_id IS NULL OR NEW.pause_hold_id IS NOT NULL)) THEN
                 RAISE EXCEPTION 'Invalid delivery hold operation' USING ERRCODE='23514';
             END IF;
+            -- Any campaign routing: a Testing pause holds Testing mail too
+            -- (#531); the pause holds only the current mode's mail.
             IF NOT EXISTS (
                 SELECT 1 FROM public.stewardship_campaign c
-                WHERE c.id=NEW.campaign_id AND NEW.routing='production'
+                WHERE c.id=NEW.campaign_id
                   AND ((NEW.action='hold' AND c.delivery_paused AND c.pause_version=NEW.pause_version)
                     OR (NEW.action='release_hold' AND NOT c.delivery_paused
                         AND c.pause_version>OLD.pause_version)
@@ -607,6 +609,19 @@ BEGIN
             ) THEN
                 RAISE EXCEPTION 'Production delivery is not currently admitted' USING ERRCODE='23514';
             END IF;
+            -- A Testing pause (#531) holds the same Testing email as a
+            -- Production pause holds live email, Ministry leader emails
+            -- included. The pause hold above usually stops it first; this
+            -- also stops one written unheld just as the pause began.
+            IF NEW.routing='testing_override' AND EXISTS (
+                SELECT 1 FROM public.stewardship_system_configuration s
+                JOIN public.stewardship_campaign paused ON paused.id=s.current_campaign_id
+                WHERE paused.delivery_paused AND (NEW.purpose='leader_email'
+                    OR (paused.id=NEW.campaign_id AND NEW.purpose IN
+                        ('initial','reminder','receipt','daily_digest','weekly_digest','admin_report'))))
+            THEN
+                RAISE EXCEPTION 'Testing delivery is paused' USING ERRCODE='23514';
+            END IF;
             IF OLD.not_before > statement_timestamp() THEN
                 RAISE EXCEPTION 'Delivery retry is not yet due' USING ERRCODE='23514';
             END IF;
@@ -673,7 +688,7 @@ BEGIN
        AND NEW.pause_hold_id IS NOT NULL AND EXISTS(
         SELECT 1 FROM public.stewardship_campaign c
         WHERE c.id=NEW.campaign_id AND c.delivery_paused
-            AND c.pause_version=NEW.pause_version AND NEW.routing='production') THEN
+            AND c.pause_version=NEW.pause_version) THEN
         allowed:=allowed||ARRAY['pause_hold_id','pause_version'];
     END IF;
     IF (to_jsonb(NEW) - allowed) IS DISTINCT FROM (to_jsonb(OLD) - allowed) THEN

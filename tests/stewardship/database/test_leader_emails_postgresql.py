@@ -912,14 +912,16 @@ def test_a_replayed_apply_during_a_pause_says_its_emails_are_held(production):
     assert LeaderEmailRequest.objects.count() == 1
 
 
-def test_a_testing_pause_flag_does_not_refuse(testing):
-    """Pause holds only Production mail, so a Testing review and request are
-    not refused by it, in Python or in SQL."""
+def test_a_testing_pause_refuses_the_review(testing):
+    """A Testing pause holds Testing mail too (#531): the review is refused
+    in plain words. The request guard in SQL stays Production's; a Testing
+    email written meanwhile is held at submission instead."""
     _store, browser = testing
     seed(PAUSE)
     with web():
         review = post(browser, EMAILS, EVERYONE_PRODUCTION)
-    assert review.status_code == 200
+    assert review.status_code == 400
+    assert "Mail is paused" in review.content.decode()
     request, created = recorded(["ann@example.org"])
     assert created and request.mode == "testing"
 

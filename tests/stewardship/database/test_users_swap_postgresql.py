@@ -645,6 +645,14 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # compiler, which no closure file installs again, and 0203's safe context,
 # so its ``CLOSURE_REPLACED_ONLY`` entry takes the place of 0203's and
 # restores 0206's body instead.
+# 0213 (#531) creates nothing: it widens the outbox pause-hold check and
+# replaces in place the delivery-control inventory view and guard, effect
+# and new-message hold (0161's and 0179's), the outbox state guard (0120's)
+# and two baseline guards no closure file installs again. 0120's and 0161's
+# whole reruns bring the older bodies and view back, and every statement of
+# 0213's file can run again, so ``CLOSURE_REPLACED_LAST`` runs it whole
+# after them; 0179's ``CLOSURE_REPLACED_ONLY`` entry then finds 0213's guard
+# (its operators are qualified too) and leaves it.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1532,6 +1540,16 @@ CLOSURE_REPLACED_LAST = {
     "public.stewardship_pledge_review_states_v1(uuid,uuid)": (
         ("stewardship_reports", "0049_pledge_share_methods"),
         "coalesce(v.reviewed_shares,b.answer->'shares')",
+    ),
+    # 0213 (#531), after the reruns of 0120's and 0161's files: see the note
+    # above CLOSURE_CREATED. Each key's phrase is only in 0213's body.
+    "public.stewardship_delivery_control_effect_v1()": (
+        ("stewardship_jobs", "0044_testing_pause"),
+        "m.mode=current_mode",
+    ),
+    "public.stewardship_outbox_state_v1()": (
+        ("stewardship_jobs", "0044_testing_pause"),
+        "Testing delivery is paused",
     ),
 }
 

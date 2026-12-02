@@ -90,12 +90,8 @@ def receipt_disposition(message, *, paused_ok=False):
         raise FamilyDeliveryHeld("Receipt delivery awaits current campaign authority.")
     from .delivery_pause import message_released
 
-    if (
-        message.mode == "production"
-        and campaign.delivery_paused
-        and not paused_ok
-        and not message_released(message)
-    ):
+    # A Testing pause holds Testing receipts too (#531).
+    if campaign.delivery_paused and not paused_ok and not message_released(message):
         return "delivery_paused"
     if (
         population.population_dirty

@@ -405,7 +405,6 @@ ALREADY_LIVE = _("Only a draft campaign can go live; this one already has")
 NOT_CONFIRMED = _(
     "Production has not been confirmed for this campaign; start at Go live"
 )
-PRODUCTION_ONLY = _("Available in Production mode")
 NO_SOURCE_DATA = _("ParishSoft data has not been downloaded yet")
 
 
@@ -506,13 +505,6 @@ def _confirmed(state):
     return None
 
 
-def _production(state):
-    """Pause and resume mail acts on real mail, so Production only."""
-    if not state.campaign:
-        return NO_CAMPAIGN
-    return None if state.mode == "production" else PRODUCTION_ONLY
-
-
 @dataclass(frozen=True)
 class Entry:
     """One menu entry: the page it opens, who may see it and when it is unavailable.
@@ -561,7 +553,8 @@ MENU = (
     Entry("go_live", _ADMIN, _draft),
     Entry("production_progress", _ADMIN, _confirmed),
     # Mail and Family portal
-    Entry("delivery_control", _ADMIN, _production),
+    # Both modes: a Testing pause holds Testing email (#531).
+    Entry("delivery_control", _ADMIN, _unarchived),
     # Always available: notices and Ministry leader emails need no campaign.
     Entry("mail_queue", _ADMIN),
     Entry("family_email_sends", _ADMIN, _campaign),
@@ -635,7 +628,6 @@ FORWARD = (
     (MINISTRY_MISSING, "campaign_settings"),
     (CENSUS_MISSING, "campaign_settings"),
     (NOT_CONFIRMED, "go_live"),
-    (PRODUCTION_ONLY, "go_live"),
     (ALREADY_LIVE, "production_progress"),
     (NO_SOURCE_DATA, "source_refresh"),
 )

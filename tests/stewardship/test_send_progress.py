@@ -462,9 +462,11 @@ def test_queue_tiles_sum_every_kind_and_say_whether_delivery_is_paused():
     assert tiles["paused"].details == ("Live delivery is paused",)
     running = {item.key: item for item in _tiles(queued, False)}
     assert running["paused"].details == ("Live delivery is not paused",)
-    # Only Production mail can be paused.
+    # A Testing pause holds Testing email (#531), and the tile says so.
     testing = {item.key: item for item in _tiles(queue("testing"), False)}
-    assert testing["paused"].details == ("Testing email is never paused",)
+    assert testing["paused"].details == ("Testing email is not paused",)
+    held = {item.key: item for item in _tiles(queue("testing"), True)}
+    assert held["paused"].details == ("Testing email is paused",)
 
 
 def test_queue_table_draws_every_kind_and_links_only_kinds_with_mail():

@@ -93,6 +93,20 @@ def earlier_statement(name):
     return statement.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1)
 
 
+def later_replaced(text):
+    """0179's statements of the functions a later frozen file replaces again."""
+    later = "".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted((SCHEMA / "migrations").glob("*.sql"))
+        if path.name > FROZEN.name
+    )
+    return [
+        statement
+        for name, statement in statements(text).items()
+        if re.search(rf"^CREATE OR REPLACE FUNCTION public\.{name}\(", later, re.M)
+    ]
+
+
 def test_no_operator_exists_outside_pg_catalog_but_the_trigram_extensions():
     """Nothing but pg_trgm adds an operator any search path could find."""
     found = rows(
@@ -188,6 +202,12 @@ def test_the_do_block_passes_installed_and_refuses_each_old_definition():
     """
     text = FROZEN.read_text(encoding="utf-8")
     block = text[text.index("DO $check$") :]
+    # A later frozen file replaced some of 0179's functions again (0213,
+    # #531); put 0179's own bodies back for this test (its transaction
+    # rolls them back), so the block checks the state 0179 left.
+    with connection.cursor() as cursor:
+        for statement in later_replaced(text):
+            cursor.execute(statement)
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(block)
     undo = [

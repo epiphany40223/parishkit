@@ -79,16 +79,26 @@ def components(context, admin):
         current = variant.get("inventory", inventory)
         proof = variant.get("health", values["health"])
         variant["resolution"] = resolution_choices(current, proof)
+    # A Testing pause and resume (#531): no sender check (ready exactly while
+    # paused), no recovery panels, and a Resume that releases everything.
+    testing = {"testing": True, "health": {"ready": True, "required": False}}
+    variants["testing-pause"] = testing | {"health": {"ready": False}}
+    variants["testing-resume"] = testing
     for action in ("pause", "resolve", *variants):
         campaign = Value(
             pk=UUID(int=62),
             active_configuration=Value(name="Annual campaign"),
-            delivery_paused=action != "pause",
+            delivery_paused=not action.endswith("pause"),
             pause_reason="Review sender settings",
             paused_at=context["server_now"],
         )
+        resumes = action.endswith("resume") or action.startswith("resume")
         selection = {
-            "plan": "before_start" if action.startswith("resume") else "closed",
+            "plan": "testing"
+            if action == "testing-resume"
+            else "before_start"
+            if resumes
+            else "closed",
             "decision": "cancel",
             "types": ["receipt", "weekly_digest"],
             "coverage": {"receipt": {"items": 1234, "daily_ranges": 0}},
@@ -101,10 +111,12 @@ def components(context, admin):
                 | variants.get(action, {})
                 | {
                     "campaign": campaign,
-                    "resume_available": action.startswith("resume"),
+                    "resume_available": resumes,
                     "resolve_available": action.startswith("resolve"),
                     "preview": {
-                        "action": "resolve" if action.startswith("resolve") else action,
+                        "action": "resolve"
+                        if action.startswith("resolve")
+                        else action.removeprefix("testing-"),
                         "reason": "Inspect delivery",
                         "selection": selection,
                         "inventory": inventory,

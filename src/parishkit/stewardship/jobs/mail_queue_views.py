@@ -62,14 +62,16 @@ def _announcement(sent):
 
 
 def _paused_line(queue, paused):
-    """Paused's explanation: whether live delivery is paused now.
+    """Paused's explanation: whether the current mode's email is paused now.
 
-    Only Production mail can be paused, so in Testing it says so instead.
-    It is drawn on every read, so the tile never changes height when the
-    pause starts or ends.
+    ``paused`` is the current campaign's pause, which holds Testing email in
+    Testing (#531) and live email in Production. It is drawn on every read,
+    so the tile never changes height when the pause starts or ends.
     """
     if queue.mode != "production":
-        return _("Testing email is never paused")
+        return (
+            _("Testing email is paused") if paused else _("Testing email is not paused")
+        )
     return _("Live delivery is paused") if paused else _("Live delivery is not paused")
 
 
@@ -103,7 +105,10 @@ def _load():
         return None
     queue = data["queue"]
     return data | {
-        "tiles": _tiles(queue, data["paused"]),
+        # The pause itself, in either mode (#531); ``paused`` is Production's.
+        "tiles": _tiles(
+            queue, bool(data["campaign"] and data["campaign"].delivery_paused)
+        ),
         "other_mode": other_mode(queue.mode),
         "follow": True,
         "announcement": _announcement(data["send"]),

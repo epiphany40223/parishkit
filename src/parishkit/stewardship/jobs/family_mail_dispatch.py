@@ -544,7 +544,7 @@ def disposition(message, *, check_recipient=False):
         _planning_scope(message.campaign_id, share=True)
     except PermissionError:
         raise FamilyDeliveryHeld("Family delivery awaits current scope.") from None
-    if message.mode == "production" and scope.campaign.delivery_paused:
+    if scope.campaign.delivery_paused:  # Testing too (#531)
         return "delivery_paused"
     if population is None or population.population_dirty:
         raise FamilyDeliveryHeld("Family delivery awaits source reconciliation.")
