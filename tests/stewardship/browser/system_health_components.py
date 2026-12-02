@@ -309,8 +309,8 @@ def health(
         retry_waiting=4 if troubled else 0,
         retry_waiting_other=0,
         next_retry_at=now + timedelta(minutes=3) if troubled else None,
-        daily_sent=1612 if troubled else 240,
-        daily_limit=1600,
+        daily_sent=8812 if troubled else 240,
+        daily_limit=8800,
         daily_resume_at=now + timedelta(hours=5, minutes=10) if troubled else None,
         incidents=incidents,
         refresh=refresh,
@@ -424,7 +424,7 @@ def mail_state(model, now, state):
     values = {
         "sending": {"send_active": True},
         "paused": {"delivery_paused": True, "paused_at": now - timedelta(minutes=30)},
-        "daily": {"daily_sent": 1612, "daily_resume_at": now + timedelta(hours=5)},
+        "daily": {"daily_sent": 8812, "daily_resume_at": now + timedelta(hours=5)},
         "stopped": {},
         "halted": {},
     }[state]

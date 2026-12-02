@@ -81,15 +81,23 @@ RECIPIENT_RETRY_SECONDS = (900, 3600, 14400, 43200)
 DAY = timedelta(hours=24)
 
 
-# Google Workspace limits one mailbox, per rolling 24 hours, to about 2,000
-# messages, 10,000 recipients in total, 3,000 external recipients and 2,000
-# unique external recipients (support.google.com/a/answer/166852). Recipients
-# are always at least messages, so Stewardship counts RECIPIENTS and stops a
-# little short of the tightest (2,000 unique external), leaving staff some
-# headroom. RESERVED_SENDS of that is held back for receipts, digests and
-# alerts, so a large bulk send (invitations, reminders, Family tests) can never
-# crowd out a Family's submission receipt.
-DAILY_SEND_LIMIT = 1800
+# All Stewardship mail goes through the Google Workspace SMTP relay (#2541),
+# which limits one sending user, per rolling 24 hours, to 10,000 messages and
+# 10,000 unique recipients (Google Workspace Admin Help, "Route outgoing SMTP
+# relay messages through Google"). Recipients are always at least messages,
+# and every recipient counts here even when repeated, so Stewardship counts
+# RECIPIENTS and stops at 9,000. The 1,000 left over covers what this count
+# cannot see: an address retry more than 24 hours after its message (see
+# address_retry), the other mail consumer's one message in flight (at most
+# 100 recipients past the limit), and timing differences between this
+# count's window and Google's. RESERVED_SENDS of that is held back for
+# receipts, digests and alerts, so a large bulk send (invitations,
+# reminders, Family tests) can never crowd out a Family's submission
+# receipt; 200 still covers the same at most 100-recipient overshoot of a
+# bulk send that it did at the old Gmail limit. Frozen migration 0209
+# (0076's resume time) holds DAILY_SEND_LIMIT - RESERVED_SENDS in its body;
+# tests keep the two equal.
+DAILY_SEND_LIMIT = 9000
 RESERVED_SENDS = 200
 BULK_PURPOSES = frozenset({"initial", "reminder", "family_test"})
 # How long a Gmail sending-limit refusal holds the refused message: the daily
@@ -208,7 +216,8 @@ def daily_resume():
     """When ``daily_sends`` falls below the Family limit, or None if it is below.
 
     Read for the web through the SECURITY DEFINER function of
-    ``schema/migrations/0076_daily_send_resume.sql``, which walks the same
+    ``schema/migrations/0076_daily_send_resume.sql`` (its limit replaced by
+    ``0209_relay_daily_resume.sql``), which walks the same
     counted submissions oldest first and returns the instant the first one
     whose leaving the 24-hour window brings the count under
     ``DAILY_SEND_LIMIT - RESERVED_SENDS`` (fixed in its body; a test keeps the

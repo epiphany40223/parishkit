@@ -89,16 +89,16 @@ def last_retry(task_id):
 @pytest.mark.parametrize(
     "purpose,sent,recipients,over",
     [
-        # Bulk mail stops at 1,600 recipients (1,800 less the reserve).
-        ("initial", 1599, 1, False),
-        ("initial", 1600, 1, True),
-        ("reminder", 1599, 2, True),
-        ("family_test", 1599, 1, False),
-        # Receipts and alerts may use the reserve, up to 1,800.
-        ("receipt", 1799, 1, False),
-        ("receipt", 1800, 1, True),
-        ("operational", 1799, 1, False),
-        ("daily_digest", 1798, 3, True),
+        # Bulk mail stops at 8,800 recipients (9,000 less the reserve).
+        ("initial", 8799, 1, False),
+        ("initial", 8800, 1, True),
+        ("reminder", 8799, 2, True),
+        ("family_test", 8799, 1, False),
+        # Receipts and alerts may use the reserve, up to 9,000.
+        ("receipt", 8999, 1, False),
+        ("receipt", 9000, 1, True),
+        ("operational", 8999, 1, False),
+        ("daily_digest", 8998, 3, True),
     ],
 )
 def test_the_limit_counts_recipients_with_a_reserve(purpose, sent, recipients, over):
@@ -392,17 +392,17 @@ COPY_EVENT = (
     [
         # Exactly at the limit a one-recipient message still waits, so
         # sending resumes when the oldest send leaves the window.
-        (800, (20 * 60, 2 * 60), 0, False),
+        (4400, (20 * 60, 2 * 60), 0, False),
         # The same with a refused send and one older than 24 hours, which
         # neither count: were either counted, the answer would differ.
-        (800, (20 * 60, 2 * 60), 0, True),
+        (4400, (20 * 60, 2 * 60), 0, True),
         # Below the limit nothing waits.
-        (799, (20 * 60, 2 * 60), None, False),
-        (799, (20 * 60, 2 * 60), None, True),
-        # Over it, the oldest send leaving is not enough: 1,800 stay.
-        (900, (20 * 60, 10 * 60, 60), 1, False),
-        (600, (20 * 60, 10 * 60, 60), 0, False),
-        (1600, (60,), 0, False),
+        (4399, (20 * 60, 2 * 60), None, False),
+        (4399, (20 * 60, 2 * 60), None, True),
+        # Over it, the oldest send leaving is not enough: 8,800 stay.
+        (4400, (20 * 60, 10 * 60, 60), 1, False),
+        (3000, (20 * 60, 10 * 60, 60), 0, False),
+        (8800, (60,), 0, False),
     ],
 )
 def test_sending_resumes_when_the_count_falls_below_the_family_limit(
