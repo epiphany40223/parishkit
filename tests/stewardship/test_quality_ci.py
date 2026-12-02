@@ -76,11 +76,12 @@ def test_workflow_partition_count_matches_required_combiner():
     )
     assert workflow_partitions(shard, count) == list(range(1, count + 1))
     # Job one also runs every baseline part beside its partitions (#1205).
-    # Its single, half-share partition needs one cluster, so its runner may
-    # hold one pytest process more than the others, never two (#2065).
+    # Its single, half-share partition needs one cluster rather than three and
+    # ends long before the parts, so its runner may hold two pytest processes
+    # more than the others (#2065, #2508), never three.
     assert ci.job_partitions(1, count) == [1]
     assert len(ci.job_partitions(1, count)) + ci.BASELINE_PARTS <= (
-        ci.PARTITIONS_PER_JOB + 1
+        ci.PARTITIONS_PER_JOB + 2
     ), "job one would run more pytest processes than its runner can hold"
     run = next(
         step["run"]
@@ -425,6 +426,41 @@ def test_baseline_parts_split_every_test_once_and_evenly(parts):
     assert shares == [
         baseline_partition(nodes[::-1], part, parts) for part in range(1, parts + 1)
     ]
+
+
+def test_every_baseline_hint_names_a_real_test():
+    """A stale ``BASELINE_CASE_SECONDS`` key (renamed or reparametrized test)
+    silently stops balancing, so each key must still name a test function
+    and, where it gives one, a parametrize id somewhere in the tests tree.
+    """
+    sources = [
+        path.read_text(encoding="utf-8") for path in (ROOT / "tests").rglob("test_*.py")
+    ]
+    for key in sharding.BASELINE_CASE_SECONDS:
+        name, _, rest = key.partition("[")
+        defined = [text for text in sources if f"def {name}(" in text]
+        assert defined, f"{key}: no test function named {name}"
+        if rest:
+            case = rest.rstrip("]")
+            assert any(case in text for text in defined), f"{key}: no id {case}"
+
+
+def test_baseline_parts_balance_the_slow_baseline_cases():
+    """The slowest baseline cases land in different parts, and the ordinary
+    cases fill the others up to the same estimated seconds (#2508)."""
+    slow = [
+        "tests/stewardship/test_task_creators.py::"
+        "test_each_site_lists_exactly_its_importers",
+        "tests/stewardship/test_participation_rendering.py::"
+        "test_annual_and_multi_year_documents_render_all_observations[3653]",
+    ]
+    nodes = slow + [f"tests/test_{n % 7}.py::test_{n}" for n in range(8000)]
+    shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
+    assert sorted(node for share in shares for node in share) == sorted(nodes)
+    assert [sum(node in share for node in slow) for share in shares] == [1, 1, 0, 0]
+    loads = [sum(map(sharding.baseline_seconds, share)) for share in shares]
+    assert max(loads) - min(loads) <= sharding.BASELINE_DEFAULT_SECONDS
+    assert len(shares[0]) < len(shares[1]) < len(shares[2])
 
 
 def test_nodes_digest_is_order_free_and_unambiguous():
