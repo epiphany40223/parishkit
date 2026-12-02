@@ -381,7 +381,7 @@ def test_a_stop_before_planning_owes_nothing(
     # Nothing is in progress and no Family was emailed, but the panel still
     # shows the stopped send, so it can be sent to the rest (#2546).
     assert after is not None and not after.in_progress
-    assert after.stopped_at is not None and after.restartable
+    assert after.stopped_at is not None
     assert (after.sent, after.remaining) == (0, 0)
 
 

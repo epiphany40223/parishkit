@@ -1882,6 +1882,11 @@ details.inline-help[open] { padding-bottom: 0; }
 .content-sample, pre { overflow-wrap: anywhere; white-space: pre-wrap; }
 .light-card { background: var(--paper); color: var(--ink); }
 .content-sample { padding: 1rem; border: 1px dashed var(--control-border); border-radius: var(--radius-small); background: var(--paper); }
+/* Send to the rest's offer line (#2546): its space is always one button high,
+   so it never moves the page when it comes or goes (UI-R-011). */
+.send-rest-slot { min-height: calc(var(--button-min-height) + 1.5rem); }
+.send-rest-slot p { margin: 0; }
+.rest-sample { margin-top: 1rem; }
 /* A report email's saved copy keeps the email as it was sent (#1946). The
    page's style policy drops the email's inline styles, so its closing button
    (a bgcolor cell holding a link) takes the portal button's colours, which

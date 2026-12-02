@@ -1,28 +1,33 @@
 """Send to the rest (#2546): an Administrator's preview and confirm.
 
-The Mail queue's Family send panel and ``pk-admin send rest-preview`` /
-``send rest-confirm`` call these functions with their caller, so both
-channels check and record the same way. A stopped send (#531) is never
-reopened: the stop is permanent and the database refuses new work of it.
-Instead the preview builds the schedule change that moves the stopped
-schedule's send time to now, through the Dates and mail schedules page's
-own review (``admin_changes.review_change``), and confirm records it as
-that page's confirmation does (``admin_editing.confirm_intent``). The
-configuration installer then applies it like any schedule edit: a new
-revision, which is a new and unstopped send, owed to every Family whose
-slot is not fulfilled; the Families the stopped send reached are not
-emailed again. See the background-processing spec, "Sending a stopped send
-to the rest".
+The Mail queue's offer line below its Family send panel and ``pk-admin send
+rest-preview`` / ``send rest-confirm`` call these functions with their
+caller, so both channels check and record the same way. They act on the
+most recent stopped send not yet sent to the rest
+(``jobs.send_rest_offer``), whatever send the panel shows. A stopped send
+(#531) is never reopened: the stop is permanent and the database refuses
+new work of it. Instead the preview builds the schedule change that moves
+the stopped schedule's send time to now, through the Dates and mail
+schedules page's own review (``admin_changes.review_change``), and confirm
+records it as that page's confirmation does (``admin_editing.confirm_intent``,
+privileged, so the command line is fresh-gated). The configuration
+installer then applies it like any schedule edit: a new revision, which is
+a new and unstopped send, owed to every Family whose slot is not fulfilled;
+the Families the stopped send reached are not emailed again. See the
+background-processing spec, "Sending a stopped send to the rest", and the
+admin-portal spec, "Send to the rest", for the words.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 from django.core import signing
+from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.delivery_control_models import FamilySendStop
@@ -30,7 +35,14 @@ from parishkit.stewardship.campaigns.family_send_stop import current_epoch
 from parishkit.stewardship.campaigns.runtime import _now
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import work_transaction
-from parishkit.stewardship.jobs.send_progress import owed_afresh, read_send
+from parishkit.stewardship.jobs.send_progress import count_send, owed_afresh
+from parishkit.stewardship.jobs.send_rest_offer import (
+    REST_EVENT,
+    SENDING_STATES,
+    instant,
+    read_offer,
+    send_time,
+)
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.refusals import (
     CONTROL_PREVIEW_MAX_AGE,
@@ -38,10 +50,13 @@ from parishkit.stewardship.web.refusals import (
     return_link,
 )
 
+from .actor_names import actor_names, actor_of
 from .admin_editing import confirm_intent, editable_configuration, principal
 from .family_send_stop_commands import ForeignPreview
-from .request_models import ConfigurationChangeRequest
+from .request_models import ConfigurationChangeRequest, ConfigurationRequestCheckpoint
 from .schedule_changes import confirm_scope, preview_salt
+
+__all__ = ["SENDING_STATES", "send_time"]
 
 SALT = "stewardship-family-send-rest-v1"
 # Why there is nothing to send to the rest; each is a stale_version refusal.
@@ -50,7 +65,21 @@ NOTHING_TO_SEND = _(
 )
 SEND_CHANGED = _(
     "This send changed since you looked (its schedule was changed, the mode "
-    "changed or it was already sent to the rest). Review it again."
+    "changed, a Testing rehearsal ended or it was already sent to the rest). "
+    "Review it again."
+)
+ALREADY_APPLYING = _("Send to the rest is already being applied for this send.")
+NOT_DUE = _("This send's time has not come yet, so it can't be sent to the rest.")
+NOT_SETTLED = _(
+    "Emails of this send are still going out or not sure they arrived. "
+    "Review it again once they are settled."
+)
+# Another unfinished change names the schedule, such as a Pages and emails
+# change to the email it sends: once applied, that change is itself a new
+# send of the email (background-processing spec, "Stopping a Family send").
+CHANGE_WAITING = _(
+    "A change to this email is waiting to be applied. Applying it makes a new "
+    "send of this email, owed to the Families the stop skipped."
 )
 # The preview's lines (the panel draws them and ``pk-admin send
 # rest-confirm`` prints them at its prompt).
@@ -60,9 +89,10 @@ REMINDERS_FOLLOW = _(
     "Their reminders then go out at their own times, once the invitation reaches them."
 )
 NOT_KNOWN = _("not known yet")
-# The campaign states in which each mode sends Family email, as planning
-# reads them (send_progress._SCOPE).
-SENDING_STATES = {"testing": {"draft"}, "production": {"scheduled", "active"}}
+# A sample's link addresses, removed so nothing is followed from the page.
+_HREF = re.compile(r'\s+href="[^"]*"')
+# A sample Family's address: never a real one (the reserved .invalid domain).
+SAMPLE_ADDRESS = "sample.family@example.invalid"
 # The binding's fields.
 _FIELDS = {
     "key",
@@ -83,12 +113,21 @@ _FIELDS = {
 class RestPreview:
     """What Send to the rest would do now, and the signed binding.
 
-    ``send_at`` is the new send time. ``families`` is how many Families the
-    new send is owed now (None while that cannot be known). ``blocking``
-    counts the stopped send's work that blocks the schedule change, and
-    ``problems`` the schedule rules' refusals of the new time, in the
-    page's words. ``token`` is None when there is nothing to confirm: no
-    Family left, blocking work or a problem.
+    The send is ``revision_id`` of ``definition_id`` (``kind``, ``mode``),
+    due at ``due_at`` and stopped at ``stopped_at`` by ``stopped_by`` (an
+    ``Actor``); ``sent`` Families got it. ``send_at`` is the new send time.
+    ``families`` is how many Families the new send is owed now (None while
+    that cannot be known), ``failed`` how many of them had their email of
+    the stopped send fail. ``reason`` says why there is nothing to confirm
+    (None, ``changing``, ``sending``, ``unknown``, ``nobody`` or ``rule``):
+    ``blocking`` counts the stopped send's work that blocks the change
+    (``sending`` of it still going out, ``unknown`` not sure it arrived),
+    ``problems`` the schedule rules' refusals in the page's words and
+    ``request_id`` the waiting change. ``leaves_series`` is a reminder
+    leaving its series; ``content_at`` and ``content_by`` when and by whom
+    the email's text last changed (None when not known); ``sample`` the See
+    the email sample (``{"subject", "html"}``, or None). ``token`` is None
+    when there is nothing to confirm.
     """
 
     campaign_id: UUID
@@ -105,13 +144,30 @@ class RestPreview:
     paused: bool
     expires_at: datetime
     token: str | None
+    stopped_by: object = None
+    sent: int = 0
+    failed: int = 0
+    reason: str | None = None
+    sending: int = 0
+    unknown: int = 0
+    request_id: UUID | None = None
+    leaves_series: bool = False
+    content_at: datetime | None = None
+    content_by: object = None
+    sample: dict | None = None
+
+    @property
+    def skipped(self):
+        """The Families who get it other than those whose email failed."""
+        return None if self.families is None else self.families - self.failed
 
 
 @dataclass(frozen=True)
 class RestRequest:
     """The schedule change Send to the rest recorded (``receipt``, the
     configuration request's status), with what its binding named.
-    ``created`` is False for a repeated confirmation."""
+    ``created`` is False for a repeated confirmation. ``families`` is the
+    count the confirmation recounted under the work lock (its event's)."""
 
     receipt: object
     created: bool
@@ -120,53 +176,29 @@ class RestRequest:
     kind: str
     send_at: datetime
     families: int | None
+    paused: bool = False
 
 
-def offer(send, campaign, mode):
-    """Whether the panel offers Send to the rest: None, "ready" or "wait".
+def _stopped(runtime, campaign, now):
+    """The stopped send the offer line names, if it can be sent on now.
 
-    Offered while the send ``send`` (a ``SendProgress``) the panel shows is
-    stopped and still its schedule's current revision, with no change to it
-    being applied (``SendCounts.restartable``), in a ``campaign`` that still
-    sends that email in ``mode``. "wait" shows it unavailable, with its
-    reason, while emails of the stopped send are still going out or not
-    sure they arrived (they would block the schedule change).
+    Refused (``StaleRecordError``) with no current campaign or no stopped
+    send left to send, while its own Send to the rest is being applied,
+    and for a stopped revision not yet due on the campaign clock, so a
+    reminder is never sent early.
     """
-    if send is None or campaign is None or not send.counts.restartable:
-        return None
-    if campaign.state not in SENDING_STATES.get(mode, ()):
-        return None
-    return "ready" if send.counts.rest_ready else "wait"
-
-
-def send_time(now, zone, saved):
-    """The new send time's civil date and time for a schedule saved as
-    ``saved``: ``now`` in the campaign's ``zone``, to the minute.
-
-    The seconds are dropped, so the time is never in the future. When that
-    is the schedule's saved date and time already (stopped and sent to the
-    rest in the minute it fell due), it is one minute earlier, so the change
-    always makes a new revision. Returns ``(date, time)`` as ISO strings.
-    """
-    local = now.astimezone(ZoneInfo(zone)).replace(second=0, microsecond=0)
-    if (local.date().isoformat(), local.time().isoformat()) == (
-        saved.get("date"),
-        saved.get("time"),
-    ):
-        local -= timedelta(minutes=1)
-    return local.date().isoformat(), local.time().isoformat(timespec="seconds")
-
-
-def _send(runtime, campaign, now):
-    """The stopped send the Family send panel shows, if it can be sent on."""
+    if campaign is None:
+        raise StaleRecordError(NOTHING_TO_SEND)
     mode = runtime.mode
     cycle = campaign.production_cycle if mode == "production" else 0
-    counts = read_send(campaign.pk, mode, cycle, now)
-    if counts is None or not counts.restartable:
+    offer = read_offer(campaign, mode, cycle, now)
+    if offer is None:
         raise StaleRecordError(NOTHING_TO_SEND)
-    if campaign.state not in SENDING_STATES[mode]:
-        raise StaleRecordError(NOTHING_TO_SEND)
-    return counts
+    if offer.state == "pending":
+        raise StaleRecordError(ALREADY_APPLYING)
+    if offer.due_at > now:
+        raise StaleRecordError(NOT_DUE)
+    return offer
 
 
 def _problems(error):
@@ -174,14 +206,164 @@ def _problems(error):
     return tuple(dict.fromkeys(problem["message"] for problem in error.fields))
 
 
+def _reason(offer, context, problems):
+    """Why the preview has nothing to confirm, or None: the offer line's
+    own state first (another change waits, still going out, not sure they
+    arrived, nobody left, the invitation rule), then what the schedule
+    review adds (work the panel does not count, such as running
+    preparation; any rule it refuses)."""
+    if offer.state != "ready":
+        return offer.state
+    if context is not None and context["blocking"]:
+        return "sending"
+    if problems or context is None or context["preview"] is None:
+        return "rule"
+    return None
+
+
+def _leaves_series(runtime, campaign, offer, day):
+    """Whether a reminder moved to ``day`` leaves its remembered series:
+    the series holds it and its rule does not give that date, the test
+    ``series_schema.upkeep`` takes it out by (#1521)."""
+    from parishkit.stewardship.campaigns.recurrence import expand
+
+    from .series_schema import SECTION
+
+    if offer.kind != "reminder":
+        return False
+    sections = runtime.active_configuration.canonical_document["sections"]
+    for row in sections.get(SECTION, []):
+        values = row["values"]
+        if (
+            values["campaign_id"] == str(campaign.pk)
+            and str(offer.definition_id) in values["schedules"]
+        ):
+            return day not in expand(values["rule"]).get("dates", ())
+    return False
+
+
+def content_change(template_id):
+    """When the email ``template_id``'s current text was applied, and by
+    whom: ``(applied_at, actor_id)`` of the applied configuration request
+    that added that email record, or None when there is none to name (the
+    campaign's first content, or an operator's recovery)."""
+    if not template_id:
+        return None
+    row = (
+        ConfigurationRequestCheckpoint.objects.filter(
+            state="applied",
+            request__actor_id__isnull=False,
+            request__patch__contains=[
+                {"operation": "add", "section": "content", "id": str(template_id)}
+            ],
+        )
+        .order_by("-created_at")
+        .values_list("created_at", "request__actor_id")
+        .first()
+    )
+    return row
+
+
+def sample_email(runtime, campaign, offer):
+    """The See the email sample: ``{"subject", "html"}``, or None.
+
+    One email of the new send, compiled by the real send's own renderer
+    (``render_family_mail``) from the applied email the schedule sends,
+    with the campaign banner and, in Testing, the TEST banner routed to the
+    Testing recipient. Every Family value is a made-up sample
+    (``content_forms.SAMPLE_FAMILY``): no real Family's name, code or link.
+    Its link addresses are removed, so nothing is followed from the page.
+    None when the email cannot be compiled now (no such email applied, or
+    Testing without a Testing recipient), which the send would refuse too.
+    """
+    from parishkit.stewardship.jobs.campaign_mail_values import (
+        campaign_values,
+        document_parish,
+    )
+    from parishkit.stewardship.jobs.family_mail_content import (
+        CODE_PLACEHOLDER,
+        LINK_PLACEHOLDER,
+        PRIVATE_NAMES,
+        FamilyMailTemplate,
+        render_family_mail,
+    )
+    from parishkit.stewardship.jobs.outbox_validation import DeliveryIdentity
+    from parishkit.stewardship.web.content import FAMILY_NAME_PLACEHOLDERS, email_banner
+
+    from .branding_context import banner_for_email
+    from .configuration_models import AppliedIntegration
+    from .content_forms import SAMPLE_FAMILY, SAMPLE_ORIGIN
+    from .content_models import ContentVersion
+    from .hosted_file_content import links_for
+    from .hosted_files import public_origin
+
+    version = runtime.active_configuration
+    template = ContentVersion.objects.filter(
+        configuration=version,
+        campaign_id=campaign.pk,
+        kind="email",
+        record_id=offer.template_id,
+    ).first()
+    email = AppliedIntegration.objects.filter(
+        configuration=version, kind="email"
+    ).first()
+    testing = offer.mode == "testing"
+    if template is None or email is None:
+        return None
+    values = campaign.active_configuration.values
+    origin = public_origin()
+    try:
+        render = render_family_mail(
+            identity=DeliveryIdentity(
+                scope_id=campaign.pk,
+                campaign_id=campaign.pk,
+                semantic_key=uuid4(),
+                family_id=uuid4(),
+                mode=offer.mode,
+                routing="testing_override" if testing else "production",
+                purpose=offer.kind,
+                credential_namespace="rehearsal" if testing else "production",
+                rehearsal_epoch_id=uuid4() if testing else None,
+            ),
+            configuration_id=version.pk,
+            template_id=template.pk,
+            template=FamilyMailTemplate(template.subject, template.html, template.text),
+            values=campaign_values(
+                parish=document_parish(version.canonical_document), campaign=values
+            )
+            | {
+                name: value
+                for name, value in SAMPLE_FAMILY.items()
+                if name in FAMILY_NAME_PLACEHOLDERS and name not in PRIVATE_NAMES
+            }
+            | {"generic_family_url": SAMPLE_ORIGIN + "/", "pronoun": "We"},
+            sender=email.settings["sender"],
+            reply_to=email.settings["reply_to"],
+            intended_recipients=(SAMPLE_ADDRESS,),
+            testing_recipient=runtime.testing_recipient if testing else None,
+            banner=email_banner(
+                banner_for_email(values, template.slot, origin=origin), values["name"]
+            ),
+            files=links_for(origin, template.html, template.text),
+        )
+    except ValueError:
+        return None
+    # The redacted code and link slots get the sample's made-up values.
+    html = render.html.replace(CODE_PLACEHOLDER, SAMPLE_FAMILY["family_code"])
+    html = html.replace(LINK_PLACEHOLDER, SAMPLE_FAMILY["family_url"])
+    # The markup is sanitized content plus server-built banners, so safe to
+    # draw; only its link addresses are dropped.
+    return {"subject": render.subject, "html": mark_safe(_HREF.sub("", html))}
+
+
 def preview(caller, service):
-    """Build Send to the rest's review of the panel's stopped send; change
-    nothing.
+    """Build Send to the rest's review of the offer line's stopped send;
+    change nothing.
 
     Who may send it is who may stop a send (``principal``'s ``configure``).
-    Refused (``StaleRecordError``) when there is no stopped send to send:
-    none shown, its schedule already changed, a change to it still being
-    applied, or a campaign that no longer sends that email.
+    Refused (``StaleRecordError``) when there is no stopped send to send
+    (``_stopped``). A preview with nothing to confirm says why
+    (``RestPreview.reason``) and carries no token.
     """
     from parishkit.stewardship.admin_changes import InvalidChange, review_change
 
@@ -189,83 +371,92 @@ def preview(caller, service):
         actor = principal(caller, service)
         runtime = editable_configuration(service)
         campaign = runtime.current_campaign
-        if campaign is None:
-            raise StaleRecordError(NOTHING_TO_SEND)
         now = _now()
-        counts = _send(runtime, campaign, now)
-        definition = ScheduleDefinition.objects.select_related("current_revision").get(
-            pk=counts.definition_id
-        )
-        saved = definition.current_revision.values
+        offer = _stopped(runtime, campaign, now)
         zone = campaign.active_configuration.values["timezone"]
-        day, clock = send_time(now, zone, saved)
+        day, clock = send_time(now, zone, offer.values)
         change = {
             "window": {},
-            "schedules": [{"id": str(definition.pk), "date": day, "time": clock}],
+            "schedules": [{"id": str(offer.definition_id), "date": day, "time": clock}],
             "series": [],
             "edits": [],
         }
+        context, problems = None, ()
         try:
-            context = review_change(
-                service,
-                actor,
-                campaign.pk,
-                change,
-                expected_version=runtime.active_configuration.digest,
-            )
+            # Another change still waiting is reason enough; the review
+            # would read the configuration that change has yet to replace.
+            if offer.state != "changing":
+                context = review_change(
+                    service,
+                    actor,
+                    campaign.pk,
+                    change,
+                    expected_version=runtime.active_configuration.digest,
+                )
         except InvalidChange as error:
-            context, problems = None, _problems(error)
-        else:
-            problems = ()
-        families = owed_afresh(
-            campaign.pk, definition.pk, counts.kind, counts.mode, counts.cycle
-        )
-        blocking = 0 if context is None else context["blocking"]
-        if not counts.rest_ready:
-            # Emails of the stopped send still going out or not sure they
-            # arrived: the panel shows the button unavailable until they
-            # finish, so its preview offers no confirmation either, even
-            # where the schedule review alone would admit the change.
-            blocking = max(blocking, counts.remaining + counts.uncertain)
-        intent = None if context is None else context["preview"]
-        send_at = (
-            datetime.fromisoformat(f"{day}T{clock}")
-            .replace(tzinfo=ZoneInfo(zone))
-            .astimezone(now.tzinfo)
-        )
-        expires = now + timedelta(seconds=CONTROL_PREVIEW_MAX_AGE)
+            problems = _problems(error)
+        reason = _reason(offer, context, problems)
+        counts = offer.counts
+        blocking = counts.remaining + counts.uncertain
+        if context is not None:
+            blocking = max(blocking, context["blocking"])
+        families = offer.families
+        failed = 0
+        if families and counts.failed:
+            failed = owed_afresh(
+                campaign.pk,
+                offer.definition_id,
+                offer.kind,
+                offer.mode,
+                offer.cycle,
+                failed_of=offer.revision_id,
+            )
+        send_at = instant(day, clock, zone, now)
         token = None
-        if intent is not None and families != 0 and not blocking:
+        if reason is None:
             token = signing.dumps(
                 {
                     "key": str(uuid4()),
                     "actor": str(actor.identity),
                     "campaign": str(campaign.pk),
-                    "definition": str(definition.pk),
-                    "revision": str(counts.revision_id),
-                    "kind": counts.kind,
-                    "mode": counts.mode,
-                    "cycle": counts.cycle,
+                    "definition": str(offer.definition_id),
+                    "revision": str(offer.revision_id),
+                    "kind": offer.kind,
+                    "mode": offer.mode,
+                    "cycle": offer.cycle,
                     "families": families,
                     "send_at": send_at.isoformat(),
-                    "intent": intent,
+                    "intent": context["preview"],
                 },
                 salt=SALT,
             )
+        changed = content_change(offer.template_id)
+        names = actor_names([offer.stopped_by, changed[1] if changed else None])
         return RestPreview(
             campaign_id=campaign.pk,
-            definition_id=definition.pk,
-            revision_id=counts.revision_id,
-            kind=counts.kind,
-            mode=counts.mode,
-            due_at=definition.current_revision.due_at,
-            stopped_at=counts.stopped_at,
+            definition_id=offer.definition_id,
+            revision_id=offer.revision_id,
+            kind=offer.kind,
+            mode=offer.mode,
+            due_at=offer.due_at,
+            stopped_at=offer.stopped_at,
+            stopped_by=actor_of(names, offer.stopped_by),
             send_at=send_at,
+            sent=counts.sent,
             families=families,
-            blocking=blocking,
+            failed=failed or 0,
+            blocking=blocking if reason in ("sending", "unknown") else 0,
+            reason=reason,
+            sending=max(counts.remaining, blocking - counts.uncertain),
+            unknown=counts.uncertain,
+            request_id=offer.request_id,
             problems=problems,
-            paused=counts.mode == "production" and campaign.delivery_paused,
-            expires_at=expires,
+            leaves_series=_leaves_series(runtime, campaign, offer, day),
+            paused=offer.mode == "production" and campaign.delivery_paused,
+            content_at=changed[0] if changed else None,
+            content_by=actor_of(names, changed[1]) if changed else None,
+            sample=sample_email(runtime, campaign, offer),
+            expires_at=now + timedelta(seconds=CONTROL_PREVIEW_MAX_AGE),
             token=token,
         )
 
@@ -297,18 +488,27 @@ def binding(token):
     return value
 
 
-def _recheck(service, value, campaign_id):
-    """Refuse a confirmation whose send changed since its preview.
+def _recheck(service, value, campaign_id, request_id):
+    """Refuse a confirmation whose send changed since its preview; return
+    the Families the new send would be owed now.
 
     Runs in the request's own transaction, under the work lock
     ``confirm_intent`` holds: the campaign and mode are unchanged, the
-    schedule's current revision is still the stopped one and its stop is
-    still in force.
+    schedule's current revision is still the stopped one and due, its stop
+    is still in force, none of its emails is still going out or not sure it
+    arrived, and no other unfinished request names the schedule
+    (``_pending``). The Families are then recounted with the preview's own
+    rules, so the recorded count is the one this moment holds; none left is
+    refused.
     """
     runtime = editable_configuration(service)
     mode, cycle = value["mode"], value["cycle"]
     campaign = runtime.current_campaign
-    definition = ScheduleDefinition.objects.filter(pk=value["definition"]).first()
+    definition = (
+        ScheduleDefinition.objects.select_related("current_revision")
+        .filter(pk=value["definition"])
+        .first()
+    )
     if (
         campaign is None
         or campaign.pk != campaign_id
@@ -326,35 +526,82 @@ def _recheck(service, value, campaign_id):
         ).exists()
     ):
         raise StaleRecordError(SEND_CHANGED)
+    now = _now()
+    if definition.current_revision.due_at > now:
+        raise StaleRecordError(NOT_DUE)
+    # An email of the stopped send still going out or not sure it arrived
+    # since the preview: the schedule change would be refused underneath.
+    counts = count_send(
+        campaign.pk,
+        definition.pk,
+        definition.current_revision_id,
+        value["kind"],
+        mode,
+        cycle,
+        now,
+    )
+    if counts.remaining or counts.uncertain:
+        raise StaleRecordError(NOT_SETTLED)
+    pending = _pending(definition.pk, request_id)
+    if pending is not None:
+        raise StaleRecordError(SEND_CHANGED if pending else CHANGE_WAITING)
+    families = owed_afresh(campaign.pk, definition.pk, value["kind"], mode, cycle)
+    if families == 0:
+        raise StaleRecordError(NO_FAMILY)
+    return families, campaign
 
 
 def _pending(definition_id, request_id):
-    """Whether a configuration request other than ``request_id`` naming the
-    schedule ``definition_id`` is still unfinished."""
+    """Another unfinished configuration request naming the schedule
+    ``definition_id``: None when there is none, True when it is a Send to
+    the rest's, False for any other change (such as a Pages and emails
+    change to the email it sends)."""
     finished = ("applied", "failed", "cancelled")
-    return (
+    others = (
         ConfigurationChangeRequest.objects.filter(
             patch__contains=[{"section": "schedules", "id": str(definition_id)}]
         )
         .exclude(pk=request_id)
         .exclude(checkpoints__state__in=finished)
-        .exists()
+        .values_list("pk", flat=True)
     )
+    found = list(others)
+    if not found:
+        return None
+    return AuditEvent.objects.filter(
+        event_type=REST_EVENT, subject_id__in=found
+    ).exists()
+
+
+def _recorded_count(request_id):
+    """The Families a recorded Send to the rest counted (its event's
+    ``count``), or None while not known."""
+    event = (
+        AuditEvent.objects.filter(event_type=REST_EVENT, subject_id=request_id)
+        .select_related("auditcontext")
+        .first()
+    )
+    if event is None:
+        return None
+    return event.auditcontext.context.get("count")
 
 
 def confirm(caller, service, *, token, record=None):
     """Record the schedule change the preview names; return a RestRequest.
 
     The change is recorded as the Dates and mail schedules page's
-    confirmation records one (``confirm_intent``), which rechecks the
-    Administrator, the applied configuration and the campaign's work under
-    the work lock. In the request's own transaction this also rechecks the
-    send (``_recheck``) and records ``family_send_rest_requested``; then
-    ``record(request)``, when given, records the command's own event (``pk-admin
-    send rest-confirm``). An exact replay of the same preview returns the
-    request it made (``created`` False). Refused with ``StaleRecordError``
-    when the preview expired or the send changed, ``ForeignPreview`` when
-    the preview is another Administrator's.
+    confirmation records one (``confirm_intent``, privileged), which
+    rechecks the Administrator, holds a command-line session ``FOR SHARE``
+    (recording ``automation_fresh_gate`` once), and rechecks the applied
+    configuration and the campaign's work under the work lock. In the
+    request's own transaction this also rechecks the send and recounts its
+    Families (``_recheck``) and records ``family_send_rest_requested`` with
+    that count; then ``record(request)``, when given, records the command's
+    own event (``pk-admin send rest-confirm``). An exact replay of the same
+    preview returns the request it made (``created`` False) with the count
+    its event recorded. Refused with ``StaleRecordError`` when the preview
+    expired, the send changed, another change waits or no Family is left,
+    ``ForeignPreview`` when the preview is another Administrator's.
     """
     value = binding(token)
     actor = principal(caller, service)
@@ -378,14 +625,12 @@ def confirm(caller, service, *, token, record=None):
     created = []
 
     def attach(request, extra):
-        """Recheck the send and record the event, in the request's
-        transaction."""
-        _recheck(service, value, campaign_id)
-        if _pending(value["definition"], request.pk):
-            raise StaleRecordError(SEND_CHANGED)
+        """Recheck the send, recount it and record the event, in the
+        request's transaction."""
+        families, campaign = _recheck(service, value, campaign_id, request.pk)
         context = {"outcome": Outcome.SUCCEEDED}
-        if value["families"] is not None:
-            context["count"] = value["families"]
+        if families is not None:
+            context["count"] = families
         record_action(
             Action.FAMILY_SEND_REST_REQUESTED,
             actor_kind=ActorKind.PORTAL_USER,
@@ -395,7 +640,9 @@ def confirm(caller, service, *, token, record=None):
         )
         if record is not None:
             record(request)
-        created.append(request.pk)
+        created.append(
+            (families, value["mode"] == "production" and campaign.delivery_paused)
+        )
 
     receipt = confirm_intent(
         caller,
@@ -406,7 +653,16 @@ def confirm(caller, service, *, token, record=None):
         link=return_link(caller),
         current_scope=lambda service: confirm_scope(service, campaign_id),
         attach=attach,
+        # Fresh-gated, as the command's catalog declares: a command-line
+        # session is held FOR SHARE under the work lock and
+        # automation_fresh_gate recorded; a repeat is checked again but
+        # records none (as Stop this send's confirm, sign_in_instant).
+        privileged=True,
     )
+    if created:
+        families, paused = created[0]
+    else:
+        families, paused = _recorded_count(receipt.request_id), False
     return RestRequest(
         receipt=receipt,
         created=bool(created),
@@ -414,5 +670,6 @@ def confirm(caller, service, *, token, record=None):
         revision_id=UUID(value["revision"]),
         kind=value["kind"],
         send_at=datetime.fromisoformat(value["send_at"]),
-        families=value["families"],
+        families=families,
+        paused=paused,
     )

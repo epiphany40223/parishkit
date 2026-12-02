@@ -7,11 +7,13 @@ Send to the rest's (#2546): the page each step's POST answers with, which
 test_send_progress.py serves for the POST.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
 from django.template.loader import render_to_string
+from django.utils.safestring import mark_safe
 
 from parishkit.stewardship.accounts.actor_names import Actor
 from parishkit.stewardship.accounts.family_send_rest_commands import (
@@ -35,6 +37,7 @@ from parishkit.stewardship.jobs.mail_queue_views import (
     _tiles,
 )
 from parishkit.stewardship.jobs.send_progress import RATE_WINDOW, SendCounts, progress
+from parishkit.stewardship.jobs.send_rest_offer import RestOffer
 
 PAGE = "/mail-queue"
 FINISHED = "/mail-queue-finished"
@@ -54,13 +57,23 @@ STOP_PREVIEW = "/mail-queue-stop/preview"
 STOP_DONE = "/mail-queue-stop/done"
 # Send to the rest (#2546): the page with a stopped send, its polls before
 # and after the confirmation (the change then waits for the installer, so
-# the button is gone), and the answers to the preview and its confirm.
-# Cancel is answered with REST_PAGE itself.
+# the offer line says it is being applied, with no button), and the answers
+# to the preview and its confirm. Keep it stopped is answered with
+# REST_PAGE itself. REST_OFFERS holds the page with the offer line in each
+# of its other states, REST_BLOCKED a preview with nothing to confirm for
+# each reason, and REST_REFUSED a refused confirmation.
 REST_PAGE = "/mail-queue-rest"
 REST_STATUS = "/mail-queue-rest/status"
 REST_PENDING_STATUS = "/mail-queue-rest/pending-status"
 REST_PREVIEW = "/mail-queue-rest/preview"
 REST_DONE = "/mail-queue-rest/done"
+REST_REFUSED = "/mail-queue-rest/refused"
+REST_STATES = ("pending", "changing", "sending", "unknown", "nobody", "rule")
+REST_OFFERS = {state: f"/mail-queue-rest/offer-{state}" for state in REST_STATES}
+REST_REASONS = ("changing", "sending", "unknown", "nobody", "rule")
+REST_BLOCKED = {reason: f"/mail-queue-rest/blocked-{reason}" for reason in REST_REASONS}
+# A page with no stopped send to offer: the offer line's space is empty.
+REST_NONE = "/mail-queue-rest/none"
 STOPPER = Actor("Administrator, IT", "itadmin@example.org")
 # A launch in flight: invitations queued, sending and retrying, one daily
 # report waiting, and a Testing email left over in the other mode.
@@ -238,6 +251,44 @@ def components(context, admin):
         stopped_at=now - timedelta(minutes=30),
         last_settled_at=now - timedelta(minutes=29),
     )
+    by = {"stopped": STOPPER, "requested": STOPPER}
+
+    def offer(**extra):
+        """The offer line's stopped send, ready unless ``extra`` says not."""
+        counts = SimpleNamespace(
+            remaining=extra.pop("remaining", 0),
+            uncertain=extra.pop("uncertain", 0),
+        )
+        return RestOffer(
+            **{
+                "definition_id": UUID(int=531),
+                "revision_id": UUID(int=532),
+                "kind": "initial",
+                "mode": "production",
+                "cycle": 1,
+                "due_at": now - timedelta(hours=1),
+                "values": {},
+                "stopped_at": now - timedelta(minutes=30),
+                "stopped_by": None,
+                "counts": counts,
+                "families": 590,
+                "send_at": now.replace(second=0, microsecond=0),
+            }
+            | extra
+        )
+
+    ready = offer()
+    pending = offer(
+        request_id=UUID(int=2546), own=True, requested_at=now - timedelta(minutes=1)
+    )
+    offers = {
+        "pending": pending,
+        "changing": offer(request_id=UUID(int=2547)),
+        "sending": offer(remaining=3),
+        "unknown": offer(uncertain=2),
+        "nobody": offer(families=0),
+        "rule": offer(rule=True),
+    }
     rest = RestPreview(
         campaign_id=UUID(int=413),
         definition_id=UUID(int=531),
@@ -246,14 +297,40 @@ def components(context, admin):
         mode="production",
         due_at=now - timedelta(hours=1),
         stopped_at=now - timedelta(minutes=30),
+        stopped_by=STOPPER,
+        sent=412,
         send_at=now.replace(second=0, microsecond=0),
         families=590,
+        failed=2,
         blocking=0,
         problems=(),
         paused=False,
+        content_at=now - timedelta(days=2),
+        content_by=STOPPER,
+        sample={
+            "subject": "Our stewardship campaign",
+            "html": mark_safe(
+                "<p>Dear Alex and Sam Sample,</p><p>Your code is ABCDEFGH. "
+                "Open https://stewardship.example.invalid/access/sample-household-"
+                "link to respond.</p>"
+            ),
+        },
         expires_at=now + timedelta(minutes=5),
         token="synthetic-token",
     )
+    blocked = {
+        "changing": {"reason": "changing", "request_id": UUID(int=2547)},
+        "sending": {"reason": "sending", "sending": 3},
+        "unknown": {"reason": "unknown", "unknown": 2},
+        "nobody": {"reason": "nobody", "families": 0, "failed": 0},
+        "rule": {
+            "reason": "rule",
+            "problems": (
+                "Every reminder must be sent after the initial invitation. "
+                "Choose a later date or time.",
+            ),
+        },
+    }
     sent = RestRequest(
         receipt=SimpleNamespace(request_id=UUID(int=2546)),
         created=True,
@@ -263,39 +340,59 @@ def components(context, admin):
         send_at=rest.send_at,
         families=590,
     )
+
+    def rest_page(path, rest_offer=ready, **extra):
+        """The stopped send's page polling ``path``, its offer ``rest_offer``."""
+        return stop_page(
+            settled, path, stopped_by=STOPPER, rest=rest_offer, rest_by=by, **extra
+        )
+
+    def rest_status(rest_offer):
+        """The polled fragment with the offer line ``rest_offer``."""
+        return (
+            "text/html",
+            render_to_string(
+                "stewardship/mail-queue-status.html",
+                values(settled, stopped_by=STOPPER, rest=rest_offer, rest_by=by),
+            ),
+        )
+
     rest_pages = {
-        REST_PAGE: stop_page(
-            settled, REST_STATUS, stopped_by=STOPPER, rest_offer="ready"
-        ),
-        REST_PREVIEW: stop_page(
-            settled,
-            REST_STATUS,
-            stopped_by=STOPPER,
-            rest_offer="ready",
-            stop={"flow": "rest", "rest_preview": rest},
+        REST_PAGE: rest_page(REST_STATUS),
+        REST_PREVIEW: rest_page(
+            REST_STATUS, stop={"flow": "rest", "rest_preview": rest}
         ),
         # The same status address: the test answers it with
         # REST_PENDING_STATUS once confirmed.
-        REST_DONE: stop_page(
-            settled,
+        REST_DONE: rest_page(
+            REST_STATUS, pending, stop={"flow": "rest", "rest_sent": sent}
+        ),
+        REST_REFUSED: rest_page(
             REST_STATUS,
-            stopped_by=STOPPER,
-            stop={"flow": "rest", "rest_sent": sent},
+            stop={
+                "flow": "rest",
+                "refused": "busy",
+                "refusal_text": "This send changed since you looked. Review it again.",
+            },
         ),
-        REST_STATUS: (
-            "text/html",
-            render_to_string(
-                "stewardship/mail-queue-status.html",
-                values(settled, stopped_by=STOPPER, rest_offer="ready"),
-            ),
-        ),
-        REST_PENDING_STATUS: (
-            "text/html",
-            render_to_string(
-                "stewardship/mail-queue-status.html",
-                values(settled, stopped_by=STOPPER),
-            ),
-        ),
+        REST_NONE: rest_page(REST_STATUS, None),
+        REST_STATUS: rest_status(ready),
+        REST_PENDING_STATUS: rest_status(pending),
+    }
+    rest_pages |= {
+        path: rest_page(REST_STATUS, offers[state])
+        for state, path in REST_OFFERS.items()
+    }
+    rest_pages |= {
+        path: rest_page(
+            REST_STATUS,
+            offers[reason],
+            stop={
+                "flow": "rest",
+                "rest_preview": replace(rest, token=None, **blocked[reason]),
+            },
+        )
+        for reason, path in REST_BLOCKED.items()
     }
     return (
         stop_pages

@@ -870,8 +870,9 @@ NOTICE_QUESTIONS = {
 # Why a Family email of a stopped send is not sent again (#531): its page's
 # reason, and resolve_delivery's refusal of a resend.
 SEND_STOPPED_TEXT = _(
-    "This send was stopped, so this email is not sent again. Send to the "
-    "rest, on the Mail queue, emails the Families it skipped."
+    "This send was stopped, so this email is not sent again. “Send to "
+    "the rest”, below the Mail queue's Family send panel, emails the "
+    "Families a stopped send skipped."
 )
 # The actions that send the email again, whose refusal the page explains by
 # the admission condition that failed (retry_refusal).

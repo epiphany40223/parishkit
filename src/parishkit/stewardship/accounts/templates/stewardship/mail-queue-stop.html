@@ -33,13 +33,15 @@
   function's words ``refusal_text``; ``signed_out``; ``denied``: another
   Administrator's preview; ``invalid``).
 
-  The region also holds Send to the rest (#2546), offered in Stop this
-  send's place under a stopped send's panel: its steps' results carry
-  ``flow`` "rest", and mail-queue-rest.html draws them under the region's
-  heading, with the same hover hold, focus and mirrored offer.
+  The region also holds Send to the rest (#2546), whose offer line
+  follows Stop this send's button (mail-queue-stop-offer.html): its steps'
+  results carry ``flow`` "rest", and mail-queue-rest.html draws them under
+  the region's heading ("Send to the rest", or "Send to the rest recorded"
+  for the outcome, so the two differ), with the same hover hold, focus and
+  mirrored offer.
 {% endcomment %}<div id="send-stop" data-in-place-region data-live-hover-hold="mail-queue">{% if not stop %}<div data-live-mirror-target="send-stop-offer" data-live-mirror-hold>{% include 'stewardship/mail-queue-stop-offer.html' %}</div>
 {% else %}<section class="panel" aria-labelledby="send-stop-heading">
-<h2 id="send-stop-heading" tabindex="-1" data-in-place-focus>{% if stop.flow == "rest" %}{% translate "Send to the rest" %}{% else %}{% translate "Stop this send" %}{% endif %}</h2>
+<h2 id="send-stop-heading" tabindex="-1" data-in-place-focus>{% if stop.flow == "rest" %}{% if stop.rest_sent %}{% translate "Send to the rest recorded" %}{% else %}{% translate "Send to the rest" %}{% endif %}{% else %}{% translate "Stop this send" %}{% endif %}</h2>
 {% if stop.flow == "rest" %}{% include 'stewardship/mail-queue-rest.html' %}
 {% elif stop.preview %}{% with preview=stop.preview impact=stop.preview.impact %}<div data-stop-preview data-live-hold-open>
 <p>{% if preview.kind == 'initial' %}{% translate "Invitation email" %}{% else %}{% translate "Reminder email" %}{% endif %}, {% translate "scheduled for" %} <time datetime="{{ preview.due_at|instant }}" data-local-instant>{{ preview.due_at|instant }}</time>{% if preview.mode == 'testing' %} ({% translate "Testing" %}){% endif %}.</p>

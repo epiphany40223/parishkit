@@ -698,10 +698,13 @@ class SendRestPreview(ReadModel):
 
     The stopped send is one revision (``revision_id``) of one invitation or
     reminder schedule (``definition_id``, ``kind``) in ``mode``, due at
-    ``due_at`` and stopped at ``stopped_at``. ``send_at`` is the new send
-    time; ``families`` the Families who get it now (null while that cannot
-    be known); ``blocking`` the stopped send's work that blocks the change;
-    ``problems`` the schedule rules' refusals, in the page's words.
+    ``due_at`` and stopped at ``stopped_at``; ``sent`` Families got it.
+    ``send_at`` is the new send time; ``families`` the Families who get it
+    (null while that cannot be known), ``failed`` how many of them had their
+    email of the stopped send fail; ``blocking`` the stopped send's work
+    that blocks the change; ``reason`` why there is nothing to confirm
+    (``changing``, ``sending``, ``unknown``, ``nobody``, ``rule``, or
+    null); ``problems`` the schedule rules' refusals, in the page's words.
     ``preview`` is ``{"token"}``, or null when there is nothing to confirm.
     """
 
@@ -713,8 +716,11 @@ class SendRestPreview(ReadModel):
     due_at: str
     stopped_at: str
     send_at: str
+    sent: int
     families: int | None
+    failed: int
     blocking: int
+    reason: str | None
     problems: list
     expires_at: str
     preview: dict | None
@@ -763,8 +769,11 @@ def preview_rest(caller, service):
         due_at=_instant(result.due_at),
         stopped_at=_instant(result.stopped_at),
         send_at=_instant(result.send_at),
+        sent=result.sent,
         families=result.families,
+        failed=result.failed,
         blocking=result.blocking,
+        reason=result.reason,
         problems=[str(problem) for problem in result.problems],
         expires_at=_instant(result.expires_at),
         preview=None if result.token is None else {"token": result.token},
@@ -790,7 +799,7 @@ def rest_prompt_lines(token):
         f"Send the stopped {name} email in {binding['mode']} to the Families it "
         f"skipped: its send time becomes now ({binding['send_at']}), as a new "
         "send.",
-        f"Families who get it now: {families}. {rests.NOT_AGAIN}",
+        f"Families who get it: {families}. {rests.NOT_AGAIN}",
     ]
     if binding["kind"] == "initial":
         lines.append(str(rests.REMINDERS_FOLLOW))

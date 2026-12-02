@@ -50,7 +50,8 @@ CAUTION = _(
     "Email may keep going out while you read this. Confirming stops every "
     "email of this send that has not gone out at that moment and records "
     "the counts. The Families it skips get nothing from this send until "
-    "you choose Send to the rest."
+    "you choose “Send to the rest”, which the line below the panel "
+    "then offers."
 )
 # Its added line for an invitation: planning holds the reminders of a
 # Family whose invitation a stop skipped (initial_unfulfilled) until Send

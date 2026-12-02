@@ -103,18 +103,14 @@ def _load():
     keeps an open page checking whenever the system is available, whether
     or not anything is queued or a send is in progress, so a page left open
     shows the next emails by itself. ``upcoming`` (a Production send about
-    to start) only changes what the idle Family send panel says.
+    to start) only changes what the idle Family send panel says. ``rest``
+    is Send to the rest's offer line (#2546), read in the same snapshot.
     """
-    from parishkit.stewardship.accounts.family_send_rest_commands import offer
-
     data = read_mail_queue()
     if data is None:
         return None
     queue = data["queue"]
     return data | {
-        # Send to the rest (#2546) under a stopped send's panel: None,
-        # "ready" or "wait" (shown unavailable, with its reason).
-        "rest_offer": offer(data["send"], data["campaign"], queue.mode),
         "tiles": _tiles(queue, data["paused"]),
         "other_mode": other_mode(queue.mode),
         "follow": True,
@@ -204,7 +200,7 @@ def mail_queue(request):
 
 # The form fields each Stop this send step (#531) and Send to the rest step
 # (#2546) accepts: the preview, the confirmation, which carries the
-# preview's signed binding, and Cancel.
+# preview's signed binding, and Cancel (Send to the rest's Keep it stopped).
 _STOP_FIELDS = {
     "stop_preview": {"action"},
     "stop_confirm": {"action", "token"},
@@ -223,8 +219,10 @@ def _stop_step(action, request, service):
 
     The preview and the confirmation are ``family_send_stop_commands``'
     (which ``pk-admin send stop-preview`` and ``send stop-confirm`` share),
-    and check the Administrator themselves. Cancel only closes the preview,
-    so it only rechecks the Administrator.
+    and check the Administrator themselves; Send to the rest's are
+    ``family_send_rest_commands``'. Cancel (and Send to the rest's Keep it
+    stopped) only closes the preview, so it only rechecks the
+    Administrator.
     """
     from parishkit.stewardship.accounts import family_send_rest_commands as rests
     from parishkit.stewardship.accounts import family_send_stop_commands as stops

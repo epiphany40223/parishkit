@@ -359,23 +359,9 @@ _INVITED = " AND " + _INVITATION_DELIVERED.format(target=_TARGET)
 
 # Whether an Administrator stopped the send (#531), when and who. A Testing
 # stop counts only during the rehearsal it was made in. Send to the rest
-# (#2546) also needs to know whether the stopped revision is still its
-# schedule's current one (a schedule edit or an earlier Send to the rest
-# replaces it), and whether a configuration request naming the schedule is
-# still unfinished (recorded, not yet applied, failed or cancelled), so
-# the panel never offers it twice while a change is being applied. That
-# request scan runs only for a stopped send, and reads the few requests a
-# deployment makes; the web login reads both tables (Change status).
+# (#2546) reads its own offer apart (send_rest_offer).
 _STOP = (
-    "SELECT x.created_at, x.actor_id, "
-    "d.current_revision_id IS NOT DISTINCT FROM x.revision_id, "
-    "EXISTS (SELECT 1 FROM stewardship_config_request q "
-    "WHERE q.patch @> jsonb_build_array(jsonb_build_object("
-    "'section','schedules','id',x.definition_id::text)) "
-    "AND NOT EXISTS (SELECT 1 FROM stewardship_config_checkpoint c "
-    "WHERE c.request_id=q.id AND c.state IN ('applied','failed','cancelled'))) "
-    "FROM stewardship_family_send_stop x "
-    "JOIN stewardship_schedule_definition d ON d.id=x.definition_id "
+    "SELECT x.created_at, x.actor_id FROM stewardship_family_send_stop x "
     "WHERE x.definition_id=%(definition)s AND x.revision_id=%(revision)s "
     "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
     "AND " + IN_FORCE_SQL.format(x="x")
@@ -432,10 +418,6 @@ class SendCounts:
     ``cycle`` complete. ``stopped`` counts emails not sent because an
     Administrator stopped the send (#531), and ``stopped_at`` and
     ``stopped_by`` say when and who, or are None while it is not stopped.
-    For a stopped send, ``stop_current`` says whether its revision is still
-    its schedule's current one, and ``change_pending`` whether a
-    configuration request naming the schedule is still unfinished (Send to
-    the rest, #2546).
     """
 
     kind: str
@@ -463,8 +445,6 @@ class SendCounts:
     stopped: int = 0
     stopped_at: datetime | None = None
     stopped_by: UUID | None = None
-    stop_current: bool = False
-    change_pending: bool = False
 
     @property
     def outbox_failed(self):
@@ -486,27 +466,6 @@ class SendCounts:
     def stoppable(self):
         """Whether Stop this send applies: work left and not stopped (#531)."""
         return self.in_progress and self.stopped_at is None
-
-    @property
-    def restartable(self):
-        """Whether Send to the rest applies to this send (#2546).
-
-        It is stopped, its revision is still its schedule's current one, and
-        no change to that schedule is still being applied. The campaign's
-        own phase is checked by the caller.
-        """
-        return (
-            self.stopped_at is not None
-            and self.stop_current
-            and not self.change_pending
-        )
-
-    @property
-    def rest_ready(self):
-        """Whether Send to the rest can be confirmed now, as far as the panel
-        sees: no email of the stopped send is still going out or not sure it
-        arrived, which would block the schedule change underneath."""
-        return self.restartable and self.remaining == 0 and self.uncertain == 0
 
 
 def read_send(campaign_id, mode, cycle, now):
@@ -618,7 +577,7 @@ def _count(cursor, values, kind, now):
         waiting = cursor.fetchone()[0]
     unplanned, held = _owed(cursor, values, kind)
     cursor.execute(_STOP, values)
-    stop = cursor.fetchone() or (None, None, False, False)
+    stop = cursor.fetchone() or (None, None)
     return SendCounts(
         kind=kind,
         sent=sent,
@@ -645,8 +604,6 @@ def _count(cursor, values, kind, now):
         stopped=stopped,
         stopped_at=stop[0],
         stopped_by=stop[1],
-        stop_current=stop[2],
-        change_pending=stop[3],
     )
 
 
@@ -668,8 +625,12 @@ def _owed(cursor, values, kind):
     return _owed_count(cursor, values, kind, epoch), held
 
 
-def _owed_count(cursor, values, kind, epoch):
-    """Run the ``_OWED`` count for ``values`` and the rehearsal ``epoch``."""
+def _owed_count(cursor, values, kind, epoch, also=""):
+    """Run the ``_OWED`` count for ``values`` and the rehearsal ``epoch``.
+
+    ``also`` is one more SQL condition on the Family row ``f`` (with its
+    own parameters in ``values``), for a part of the count.
+    """
     extra = {"epoch": epoch}
     if kind == "reminder":
         from parishkit.stewardship.campaigns.models import Campaign
@@ -681,11 +642,24 @@ def _owed_count(cursor, values, kind, epoch):
             .first()
         )
         extra["workgroup"] = sorted(excluded_duids(settings or {}))
-    cursor.execute(owed_statement(values["mode"], kind), values | extra)
+    cursor.execute(owed_statement(values["mode"], kind) + also, values | extra)
     return cursor.fetchone()[0]
 
 
-def owed_afresh(campaign_id, definition_id, kind, mode, cycle):
+# Of the Families a new revision is owed, those whose email of the
+# revision %(failed_of)s failed (its occurrence failed, or its email failed
+# for good): Send to the rest's preview names them apart (#2546).
+_FAILED_OF = (
+    " AND EXISTS (SELECT 1 FROM stewardship_schedule_occurrence o "
+    "LEFT JOIN LATERAL (" + _EMAIL.format("o") + ") m ON true "
+    "WHERE o.definition_id=%(definition)s AND o.revision_id=%(failed_of)s "
+    "AND o.mode=%(mode)s AND o.production_cycle=%(cycle)s "
+    "AND o.target=" + _TARGET + " "
+    "AND (o.state='failed' OR m.state='permanent_failure'))"
+)
+
+
+def owed_afresh(campaign_id, definition_id, kind, mode, cycle, failed_of=None):
     """The Families a new revision of one schedule would be owed now (#2546).
 
     Send to the rest's count: the panel's own count of Families not reached
@@ -693,6 +667,8 @@ def owed_afresh(campaign_id, definition_id, kind, mode, cycle):
     occurrence yet, so every Family whose slot of the schedule is not
     fulfilled (or restore-held) and that planning would email counts. None
     while the Family population is being refreshed, when it cannot be known.
+    With ``failed_of`` (a revision), only those whose email of that revision
+    failed are counted.
     """
     values = {
         "campaign": campaign_id,
@@ -701,6 +677,7 @@ def owed_afresh(campaign_id, definition_id, kind, mode, cycle):
         "revision": None,
         "mode": mode,
         "cycle": cycle,
+        "failed_of": failed_of,
     }
     with connection.cursor() as cursor:
         cursor.execute(_AFRESH_SCOPE, values)
@@ -710,7 +687,8 @@ def owed_afresh(campaign_id, definition_id, kind, mode, cycle):
         dirty, epoch = row
         if dirty:
             return None
-        return _owed_count(cursor, values, kind, epoch)
+        also = "" if failed_of is None else _FAILED_OF
+        return _owed_count(cursor, values, kind, epoch, also)
 
 
 def upcoming(campaign, mode, cycle, now):

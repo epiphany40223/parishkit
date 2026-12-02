@@ -9,10 +9,14 @@ import pytest
 from .send_progress_components import (
     FINISHED,
     PAGE,
+    REST_BLOCKED,
     REST_DONE,
+    REST_NONE,
+    REST_OFFERS,
     REST_PAGE,
     REST_PENDING_STATUS,
     REST_PREVIEW,
+    REST_REFUSED,
     REST_STATUS,
     STATUS,
     STOP_DONE,
@@ -433,21 +437,23 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
 
 
 REST_OFFER = STOP_REGION + " form.send-rest-offer button[type=submit]"
+REST_BUTTON = "#send-rest-button"
 
 
 @pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
-def test_send_to_the_rest_previews_cancels_and_confirms_in_place(
+def test_send_to_the_rest_previews_keeps_it_stopped_and_confirms_in_place(
     page, component_origin
 ):
-    """Send to the rest, Cancel, Send to the rest again and confirm (#2546).
+    """Send to the rest, Keep it stopped, Send to the rest again and confirm
+    (#2546, #2551).
 
     As Stop this send's steps: each answer is swapped in place, the page is
-    never reloaded, the reader's place is kept, and the preview and the
-    outcome take focus at the region's heading. The preview counts the
-    Families who get it now and promises no repeat to those who already got
-    it; its confirm button names the count. Cancel brings the button back,
-    and polls keep it; after the confirmation the change waits for the
-    installer, so the polled copy of the button is gone.
+    never reloaded and the reader's place is kept. The preview takes focus
+    at its heading and gives its context and count; See the email opens
+    after the buttons without moving them. Keep it stopped returns focus to
+    the offer line's button, and polls keep it. The confirmation's outcome
+    has its own heading, which takes focus, and says it is recorded; then
+    the offer line says Send to the rest is being applied, with no button.
     """
     from playwright.sync_api import expect
 
@@ -501,10 +507,10 @@ def test_send_to_the_rest_previews_cancels_and_confirms_in_place(
         assert page.evaluate(MARKED) == "kept"
         assert abs(page.evaluate("window.scrollY") - offset) < 40
 
-    def focused_heading():
+    def focused_heading(name="Send to the rest"):
         """The region's heading takes focus once the answer is swapped in."""
         expect(page.locator(FOCUSED_HEADING)).to_be_focused(timeout=3000)
-        expect(page.locator(FOCUSED_HEADING)).to_have_text("Send to the rest")
+        expect(page.locator(FOCUSED_HEADING)).to_have_text(name)
 
     def next_poll():
         """Wait for the page's next poll (every 5 s), and for its swap."""
@@ -516,20 +522,40 @@ def test_send_to_the_rest_previews_cancels_and_confirms_in_place(
         page.wait_for_timeout(500)
 
     expect(page.locator(OFFER)).to_have_count(0)
+    visible(region.get_by_text("590 Families not reached.", exact=False))
     page.locator(REST_OFFER).click()
     preview = region.locator("[data-rest-preview]")
     visible(preview)
-    visible(preview.get_by_text("Families who get it now: 590.", exact=False))
+    visible(preview.get_by_text("412 Families got it before the stop.", exact=False))
+    visible(
+        preview.get_by_text(
+            "Families who get it: 590 (the 588 the stop skipped and 2 whose "
+            "email failed).",
+            exact=False,
+        )
+    )
     visible(
         preview.get_by_text(
             "Families who already got it are not emailed again.", exact=False
         )
     )
+    visible(preview.get_by_text("Nothing is sent until you choose", exact=False))
     focused_heading()
     kept_place()
-    preview.get_by_role("button", name="Cancel").click()
+    # See the email opens below the buttons, so they stay where they were.
+    confirm = preview.get_by_role("button", name="Send to 590 Families")
+    # In page coordinates: clicking the disclosure may scroll it into view.
+    where = "node => { const box = node.getBoundingClientRect();" + (
+        " return [box.left + scrollX, box.top + scrollY]; }"
+    )
+    before = confirm.evaluate(where)
+    preview.get_by_text("See the email", exact=True).click()
+    visible(preview.get_by_text("A sample with made-up Family details.", exact=False))
+    assert confirm.evaluate(where) == before
+    preview.get_by_role("button", name="Keep it stopped").click()
     expect(preview).to_have_count(0)
     visible(page.locator(REST_OFFER))
+    expect(page.locator(REST_BUTTON)).to_be_focused(timeout=3000)
     kept_place()
     # A poll keeps the button: the send can still be sent to the rest.
     page.mouse.move(1, 1)
@@ -540,8 +566,11 @@ def test_send_to_the_rest_previews_cancels_and_confirms_in_place(
     preview.get_by_role("button", name="Send to 590 Families").click()
     done = region.locator("[data-rest-done]")
     visible(done)
-    focused_heading()
+    focused_heading("Send to the rest recorded")
     assert page.evaluate(MARKED) == "kept"
+    visible(
+        done.get_by_text("Send to the rest recorded for 590 Families.", exact=False)
+    )
     visible(done.get_by_role("link", name="See the change's status"))
     assert done.evaluate(
         "node => { const box = node.getBoundingClientRect();"
@@ -549,9 +578,12 @@ def test_send_to_the_rest_previews_cancels_and_confirms_in_place(
     )
     assert posts == ["rest_preview", "rest_cancel", "rest_preview", "rest_confirm"]
     expect(page.locator(REST_OFFER)).to_have_count(0)
-    # The polled copy of the button is empty while the change waits.
+    # While the change waits the line says so, with no button, poll or not.
+    pending = region.get_by_text("Send to the rest is being applied", exact=False)
+    visible(pending)
     next_poll()
     expect(page.locator(REST_OFFER)).to_have_count(0)
+    visible(pending)
     visible(done)
 
 
@@ -560,10 +592,20 @@ def test_send_to_the_rest_previews_cancels_and_confirms_in_place(
 def test_send_to_the_rest_passes_axe_and_fits_the_phone(
     page, component_origin, axe_source, width
 ):
-    """The offer, the preview and the outcome of Send to the rest (#2546)
-    pass axe and fit a phone's width."""
+    """The offer line in every state, the preview, each preview with nothing
+    to confirm, the outcome and a refusal of Send to the rest (#2546) pass
+    axe and fit a phone's width; an unavailable button names its reason."""
     page.set_viewport_size({"width": width, "height": 900})
-    for path in (REST_PAGE, REST_PREVIEW, REST_DONE):
+    paths = (
+        REST_PAGE,
+        REST_PREVIEW,
+        REST_DONE,
+        REST_REFUSED,
+        REST_NONE,
+        *REST_OFFERS.values(),
+        *REST_BLOCKED.values(),
+    )
+    for path in paths:
         page.goto(component_origin + path)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.evaluate(axe_source)
@@ -573,3 +615,32 @@ def test_send_to_the_rest_passes_axe_and_fits_the_phone(
         })).violations.map(({id,impact}) => ({id,impact}))""")
             == []
         ), path
+    for state, path in REST_OFFERS.items():
+        page.goto(component_origin + path)
+        button = page.locator(REST_BUTTON)
+        if state == "pending":
+            assert button.count() == 0
+            continue
+        assert button.get_attribute("aria-disabled") == "true"
+        assert button.get_attribute("aria-describedby") == "send-rest-reason"
+    for path in REST_BLOCKED.values():
+        page.goto(component_origin + path)
+        preview = page.locator("[data-rest-preview]")
+        assert preview.locator("input[name=token]").count() == 0
+        visible(preview.get_by_role("button", name="Keep it stopped"))
+
+
+@pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
+def test_the_offer_lines_space_is_kept_whether_or_not_it_offers(page, component_origin):
+    """No layout shift (UI-R-011): the offer line's space is one button high
+    with no stopped send, with the button, and while Send to the rest is
+    being applied (no button), so nothing below moves when it comes or
+    goes."""
+    page.set_viewport_size({"width": 1280, "height": 900})
+    heights = {}
+    for path in (REST_NONE, REST_PAGE, REST_OFFERS["pending"], REST_OFFERS["nobody"]):
+        page.goto(component_origin + path)
+        heights[path] = page.locator("#send-stop [data-rest-slot]").evaluate(
+            "node => Math.round(node.getBoundingClientRect().height)"
+        )
+    assert len(set(heights.values())) == 1, heights
