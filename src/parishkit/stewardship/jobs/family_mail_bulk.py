@@ -358,17 +358,20 @@ def _beat(pulse):
         pulse()
 
 
-def _drain(step, stop, pulse):
+def _drain(step, stop, pulse, *, idle_seconds=None):
     """Repeat ``step`` (one batch) while it finds work, for DRAIN_SECONDS.
 
     ``step(exclude)`` returns how many items it finished and the ids it
     tried, which later batches of this drain skip. A step that finishes
     nothing (no due work, or its items were just taken by the other
     consumer) starts an idle wait: the drain polls again every
-    IDLE_POLL_SECONDS and ends once IDLE_SECONDS pass with nothing finished,
-    or at DRAIN_SECONDS. The heartbeat is beaten after every batch and poll,
-    as the lease renewal thread does during one task.
+    IDLE_POLL_SECONDS and ends once IDLE_SECONDS (or ``idle_seconds``) pass
+    with nothing finished, or at DRAIN_SECONDS. The heartbeat is beaten
+    after every batch and poll, as the lease renewal thread does during one
+    task. A Ministry leader email drain (#2417) passes 0: a request's
+    emails are all prepared at once, so none is coming.
     """
+    wait = IDLE_SECONDS if idle_seconds is None else idle_seconds
     started, tried, total, idle = monotonic(), set(), 0, None
     while monotonic() - started < DRAIN_SECONDS:
         if stop is not None and stop.is_set():
@@ -381,7 +384,7 @@ def _drain(step, stop, pulse):
             idle = None
             continue
         idle = monotonic() if idle is None else idle
-        if monotonic() - idle >= IDLE_SECONDS:
+        if monotonic() - idle >= wait:
             break
         if stop is not None:
             stop.wait(IDLE_POLL_SECONDS)
@@ -890,43 +893,6 @@ def delivery_bulk(
                 else "permanent_failure",
             )
 
-    def finish(items, current):
-        """Record every outcome, in lock-budget chunks, one savepoint each.
-
-        An outcome that cannot be recorded leaves its message "submitting"
-        under a live claim; once the lease and provider deadline pass,
-        recovery records it delivery_unknown, as after a crash. If a chunk's
-        transaction itself fails, each of its outcomes is tried in its own.
-        """
-        left = list(items)
-        # A PostgreSQL restart during the sends ends the drain's session:
-        # replace it before recording outcomes (#365).
-        drop_unusable()
-        while left:
-            chunk = []
-            try:
-                with work_transaction():
-                    pace = _Pace()
-                    while left and pace.fits():
-                        item = left.pop(0)
-                        chunk.append(item)
-                        begun = monotonic()
-                        try:
-                            with transaction.atomic():
-                                finish_item(item, current)
-                        except Exception as error:
-                            _unrecorded(error)
-                        pace.ran(begun)
-            except Exception:
-                for item in chunk:
-                    try:
-                        with work_transaction():
-                            finish_item(item, current)
-                    except Exception as error:
-                        _unrecorded(error)
-            else:
-                _timing("outcome", pace, items=len(chunk), tried=len(chunk))
-
     def hinted_bulk(run_id):
         """Whether a hint is for scheduled Family mail (the only drain trigger)."""
         message = (
@@ -972,7 +938,7 @@ def delivery_bulk(
                 for item in items:
                     if item.result is None:
                         item.result, item.held = _unsent(item), "stopped"
-                finish(items, current)
+                record_outcomes(items, lambda item: finish_item(item, current))
             return len(items), tried
 
         try:
@@ -983,6 +949,46 @@ def delivery_bulk(
             release()
 
     return run
+
+
+def record_outcomes(items, finish_item):
+    """Record every outcome, in lock-budget chunks, one savepoint each.
+
+    ``finish_item(item)`` records one outcome and settles its Task. An
+    outcome that cannot be recorded leaves its message "submitting" under a
+    live claim; once the lease and provider deadline pass, recovery records
+    it delivery_unknown, as after a crash. If a chunk's transaction itself
+    fails, each of its outcomes is tried in its own. Shared by the bulk
+    Family send and Ministry leader email batches (#2417).
+    """
+    left = list(items)
+    # A PostgreSQL restart during the sends ends the drain's session:
+    # replace it before recording outcomes (#365).
+    drop_unusable()
+    while left:
+        chunk = []
+        try:
+            with work_transaction():
+                pace = _Pace()
+                while left and pace.fits():
+                    item = left.pop(0)
+                    chunk.append(item)
+                    begun = monotonic()
+                    try:
+                        with transaction.atomic():
+                            finish_item(item)
+                    except Exception as error:
+                        _unrecorded(error)
+                    pace.ran(begun)
+        except Exception:
+            for item in chunk:
+                try:
+                    with work_transaction():
+                        finish_item(item)
+                except Exception as error:
+                    _unrecorded(error)
+        else:
+            _timing("outcome", pace, items=len(chunk), tried=len(chunk))
 
 
 def _unsent(item):

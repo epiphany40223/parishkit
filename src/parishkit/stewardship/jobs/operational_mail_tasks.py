@@ -151,9 +151,22 @@ def _channels_configured(runtime):
 
 
 def delivery_handler(
-    store, *, credential_path=None, scheduler=False, owner=OPERATIONAL
+    store,
+    *,
+    credential_path=None,
+    scheduler=False,
+    owner=OPERATIONAL,
+    session=None,
+    bulk=None,
 ):
-    """Only MAIL owns a mounted credential; schedulers receive metadata callbacks."""
+    """Only MAIL owns a mounted credential; schedulers receive metadata callbacks.
+
+    For the Ministry leader email owner, ``session`` (a weekly helper
+    session) and ``bulk`` (the bulk send's BulkSettings) attach its batched
+    drain (#2417, jobs/leader_email_bulk.py), which shares this handler's
+    circuit. Other owners, schedulers and a call without both keep only the
+    per-task path.
+    """
     if type(scheduler) is not bool or (
         not scheduler and not isinstance(credential_path, Path)
     ):
@@ -166,7 +179,7 @@ def delivery_handler(
         """No scheduler callback can be used to open a private provider pipe."""
         raise PermissionError(f"Schedulers cannot submit {owner.label.lower()} mail.")
 
-    return Handler(
+    handler = Handler(
         WorkQueue.MAIL,
         partial(admit_task, store=store, circuit=circuit, owner=owner),
         unavailable
@@ -180,6 +193,23 @@ def delivery_handler(
         ),
         recover=partial(recovery_plan, owner=owner),
         scope=work_transaction,
+    )
+    if scheduler or owner.purpose != "leader_email":
+        return handler
+    from .family_mail_bulk import with_bulk
+    from .leader_email_bulk import leader_bulk
+
+    return with_bulk(
+        handler,
+        leader_bulk(
+            handler,
+            leader=owner,
+            store=store,
+            credential_path=credential_path,
+            circuit=circuit,
+            session=session,
+            settings=bulk,
+        ),
     )
 
 

@@ -107,9 +107,27 @@ def recipient_current(message, owner=OPERATIONAL):
     return owner.recipient_current(message)
 
 
-def begin_submission(identifier, claim, *, store, configuration_id, owner=OPERATIONAL):
-    """Commit current recipient/content and attempt before returning provider input."""
-    if connection.in_atomic_block:
+def begin_submission(
+    identifier,
+    claim,
+    *,
+    store,
+    configuration_id,
+    owner=OPERATIONAL,
+    nested=False,
+    provider_seconds=None,
+):
+    """Commit current recipient/content and attempt before returning provider input.
+
+    ``nested`` lets a Ministry leader email batch (#2417,
+    jobs/leader_email_bulk.py) run this inside its own lock transaction, which
+    commits several submissions at once before any is sent;
+    ``provider_seconds`` is then this message's deadline, later for messages
+    further back in the batch (PROVIDER_SECONDS when None). A cancellation
+    is returned as None either way; a batch rolls it back and leaves it to
+    the per-task path.
+    """
+    if connection.in_atomic_block and not nested:
         raise StorageInvariantError(
             f"{owner.label} submission must commit independently."
         )
@@ -166,7 +184,9 @@ def begin_submission(identifier, claim, *, store, configuration_id, owner=OPERAT
             correlation_id=claim.run_id,
             run_id=claim.run_id,
             task_fence=claim.fence,
-            provider_seconds=PROVIDER_SECONDS,
+            provider_seconds=PROVIDER_SECONDS
+            if provider_seconds is None
+            else provider_seconds,
             admit=admit,
         )
         message.refresh_from_db()
@@ -204,8 +224,14 @@ def cancel_unsent(message, claim, *, reason="recipient_revoked", owner=OPERATION
     )
 
 
-def finish_submission(identifier, claim, result, owner=OPERATIONAL):
-    """Record exact observed outcomes even after config, mode or Admin grants change."""
+def finish_submission(identifier, claim, result, owner=OPERATIONAL, *, hold=False):
+    """Record exact observed outcomes even after config, mode or Admin grants change.
+
+    ``hold`` is for a Ministry leader email a batch (#2417) committed as
+    submitting but released before launching it (a pause, a changed
+    recipient, a limit, its deadline): it was definitely never sent, so,
+    like a hold before submission, it does not spend the attempt budget.
+    """
     if not isinstance(result, FamilyDeliveryResult) or result.recipient_count != 1:
         raise TypeError(
             f"{owner.label} delivery requires one explicit provider outcome."
@@ -231,7 +257,11 @@ def finish_submission(identifier, claim, result, owner=OPERATIONAL):
         }[result.status]
         # A Gmail sending limit is not the alert's fault: it waits for the
         # limit instead of spending the attempt budget.
-        if action is DeliveryAction.RETRY_UNACCEPTED and budget_spent(message, result):
+        if (
+            action is DeliveryAction.RETRY_UNACCEPTED
+            and not hold
+            and budget_spent(message, result)
+        ):
             action = DeliveryAction.FAIL_UNACCEPTED
 
         def admit(candidate, identity, status, proposal):
