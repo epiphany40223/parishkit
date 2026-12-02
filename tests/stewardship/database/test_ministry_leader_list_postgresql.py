@@ -222,6 +222,39 @@ def row(region, text):
     return region[region.rindex("<tr>", 0, at) : region.index("</tr>", at)]
 
 
+def users_link(browser):
+    """The Users page's line that leads to the Leaders tab, under web."""
+    with web():
+        response = browser.get("/admin/users/")
+    assert response.status_code == 200, response.content
+    body = response.content.decode()
+    start = body.index('<p id="leaders-all-link">')
+    return body[start : body.index("</p>", start)]
+
+
+def test_users_links_the_leaders_tab_once_ministries_opens(deployment):  # noqa: F811
+    """With ParishSoft data downloaded the menu offers Ministries, so the
+    Users page's line links its Leaders tab, which opens."""
+    assert f'href="{URL}?tab=leaders"' in users_link(deployment[1])
+    assert page(deployment[1], "?tab=leaders")
+
+
+def test_users_greys_the_leaders_tab_link_before_the_first_download(
+    auth_service, google
+):
+    """Navigation rule 6: before the first ParishSoft download (no campaign
+    either) the menu greys Ministries out and the page refuses, so the Users
+    page's line is greyed out with the menu's reason and links nowhere."""
+    convert(auth_service.store)
+    browser, login = signed_in()
+    assert login.status_code == 302
+    greyed = users_link(browser)
+    assert "href=" not in greyed and 'aria-disabled="true"' in greyed
+    assert "ParishSoft data has not been downloaded yet" in greyed
+    with web():
+        assert browser.get(URL + "?tab=leaders").status_code == 409
+
+
 def test_the_catalog_tab_reads_no_leader(deployment):  # noqa: F811
     """The default tab is the catalog, and only its panel is drawn."""
     body = page(deployment[1])

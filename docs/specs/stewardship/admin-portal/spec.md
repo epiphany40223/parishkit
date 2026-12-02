@@ -8780,7 +8780,11 @@ counts them, since they cannot sign in.
 
 A line under the section's heading links to the Ministries page's
 [Leaders tab](#ministry-leaders-tabs), which lists every leader, users
-included, with the Ministries each leads (#2418).
+included, with the Ministries each leads (#2418). The link follows the
+menu's Ministries entry: while the menu greys Ministries out (before the
+first ParishSoft download), the line is greyed out the same way, with the
+menu's reason
+([navigation rule 6](../ui-conventions/spec.md#navigation-rules)).
 
 The columns, in the [shared order](../ui-conventions/spec.md#table-column-order),
 are the selection checkbox, Member (the Member's name, worded as the
