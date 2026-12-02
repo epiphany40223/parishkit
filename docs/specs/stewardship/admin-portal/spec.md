@@ -7047,9 +7047,9 @@ stopped it, and shows its Stopped count.
 
 **Preview, then confirm, in place.** The button asks for a preview and
 changes nothing. The preview opens in its own region just below the panel,
-which the panel's polling never replaces, so an open preview is not lost
-while the counts keep moving. Nothing above it moves. The preview names
-the send (its kind and due time) and how many emails will not go out:
+which the panel's polling never replaces, so an open preview is not lost.
+The preview names the send (its kind and due time) and how many emails
+will not go out:
 
 - **Cancelled now**: emails of the send that are planned or prepared and
   that no worker is using. These are the emails the stop cancels when it is
@@ -7084,15 +7084,19 @@ in place as theirs; any other permission refusal is the usual closed
 refusal. A sign-in that ended before the stop was recorded, including one
 the database's own check finds ended after the page's checks passed, is
 the signed-out refusal. None of these stops anything. No page reload and no
-jump: both forms post in place, and focus moves to the outcome. While the
-pointer is over the button, the copy of it the panel's polls keep current
-is not swapped in or out. Confirming also redraws the panel above at once,
-with its Stopped line and count, so the panel can change height and move
-the outcome. The [no layout shift](../ui-conventions/spec.md#no-layout-shift)
-rule allows this one: the confirmation has replaced both of the preview's
-buttons with its outcome, which has focus, so no control is left under the
-pointer to move, and the change is the confirmed action's own report. The
-panel's height follows its polls, so it cannot be reserved.
+jump: both forms post in place, and focus moves to the outcome.
+
+**Nothing moves under the pointer.** A poll can change the panel's height
+(the "not prepared yet" part going, a Held line coming, the send
+finishing), which would move the button or the preview below it. So, by
+the [no layout shift](../ui-conventions/spec.md#no-layout-shift) rule, the
+panel's polls wait while the pointer is over the button or the preview,
+and while a preview is open, and the copy of the button the polls keep
+current is not swapped in or out. The panel catches up at once when the
+pointer leaves and no preview is open, or when Cancel closes the preview.
+Confirming redraws the panel at once, with its Stopped line and count; by
+then the outcome, which has focus, has replaced both of the preview's
+buttons, so no control is left under the pointer to move.
 
 **Recorded.** A stop records one `family_send_stopped` audit event naming the
 Administrator, the stop record (which keeps the schedule definition and
