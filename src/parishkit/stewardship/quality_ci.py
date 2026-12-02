@@ -23,6 +23,7 @@ from pathlib import Path
 from coverage import Coverage, CoverageData
 from coverage.exceptions import CoverageException
 
+from . import quality_template as template
 from .arguments import StewardshipArgumentParser
 from .quality import FLOOR, coverage_percentages, load_scope
 from .quality_pytest import baseline_receipt
@@ -625,7 +626,35 @@ def terminated(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def run_job(root, output, job, count, *, coverage=True, select=None):
+def start_clusters(clusters, slots, ready, job):
+    """Start a job's PostgreSQL clusters, then let its waiting sessions run.
+
+    ``slots`` are the ``(container, port)`` pairs, one per partition. Once
+    every cluster is up, template copy or not, the file ``ready`` is
+    written; each partition's session waits for it (``quality_template``).
+    Return False, after saying why, when a cluster cannot start at all.
+    """
+    started = time.monotonic()
+    try:
+        kinds = clusters.provide(
+            slots,
+            int(slot_ports(0)["PARISHKIT_TEST_VALKEY_PORT"]),
+            template.migration_digest(),
+        )
+    except RuntimeError as error:
+        print(f"ERROR: {error}; stopping this job's partitions", flush=True)
+        return False
+    described = ", ".join(f"port {port}: {kind}" for port, kind in kinds.items())
+    print(
+        f"CI job {job}: PostgreSQL clusters ready in "
+        f"{time.monotonic() - started:.0f}s ({described})",
+        flush=True,
+    )
+    ready.write_text("ready\n", encoding="utf-8")
+    return True
+
+
+def run_job(root, output, job, count, *, coverage=True, select=None, clusters=None):
     """Run one CI job's partitions concurrently and require every one to pass.
 
     Each partition is an ordinary `shard` child with its own deadline,
@@ -636,6 +665,14 @@ def run_job(root, output, job, count, *, coverage=True, select=None):
     and ``select`` pass through to every partition (see ``run_shard``). If
     starting a child fails, or the job is interrupted or terminated,
     children already started are stopped rather than orphaned.
+
+    The job starts its own PostgreSQL clusters (``quality_template``, #2534;
+    ``clusters`` replaces ``quality_template.Clusters`` in tests): it
+    migrates one template and gives each partition a copy, or an empty
+    cluster that migrates itself. The children start first, so collection
+    overlaps that work; each session waits for the file named in
+    ``READY_ENV`` before it touches its database. If a cluster cannot start
+    at all, the children are stopped and the job fails.
     """
     indexes = job_partitions(job, count)
     output = outside(root, output)
@@ -643,6 +680,16 @@ def run_job(root, output, job, count, *, coverage=True, select=None):
     # Beside, not inside, output: the artifact uploads output in full.
     temporary = outside(root, output.with_name(output.name + "-tmp"))
     temporary.mkdir(mode=0o700, exist_ok=False)
+    ready = temporary / "databases-ready"
+    clusters = clusters or template.Clusters(root)
+    slots = [
+        (
+            f"{template.PREFIX}-{slot + 1}",
+            int(slot_ports(slot)["PARISHKIT_TEST_POSTGRES_PORT"]),
+        )
+        for slot in range(len(indexes))
+    ]
+    failed = set()
     lock = threading.Lock()
     children = []
     previous = signal.signal(signal.SIGTERM, terminated)
@@ -650,6 +697,7 @@ def run_job(root, output, job, count, *, coverage=True, select=None):
         for slot, index in enumerate(indexes):
             env = environment()
             env.update(slot_ports(slot))
+            env[template.READY_ENV] = str(ready)
             process = subprocess.Popen(
                 [
                     sys.executable,
@@ -681,21 +729,28 @@ def run_job(root, output, job, count, *, coverage=True, select=None):
             )
             thread.start()
             children.append((index, process, thread))
+        if not start_clusters(clusters, slots, ready, job):
+            failed.update(port for _, port in slots)
+            stop_children(children)
+            return 1
         status = 0
-        for index, process, thread in children:
+        for (index, process, thread), (_, port) in zip(children, slots, strict=True):
             # Each child enforces its own partition deadline; the job's
             # timeout-minutes is the backstop for a child that never returns.
             code = process.wait()
             thread.join(timeout=RELAY_DRAIN_SECONDS)
             if code:
                 status = 1
+                failed.add(port)
                 reason = f"signal {-code}" if code < 0 else f"status {code}"
                 print(f"CI partition {index}/{count} failed ({reason})", flush=True)
     except BaseException:
         stop_children(children)
+        failed.update(port for _, port in slots)
         raise
     finally:
         signal.signal(signal.SIGTERM, previous)
+        clusters.finish(slots, failed)
     if not status:
         print(f"CI job {job}: partitions {indexes} passed", flush=True)
     return status

@@ -34,12 +34,40 @@ def sql_plan_mode(request):
 
 
 @pytest.fixture(scope="session")
+def django_db_keepdb(request):
+    """Keep the test database only when it is this tree's untouched template.
+
+    pytest-django's own fixture returns ``--reuse-db``. In a CI job that
+    migrated one template and copied it to every partition's cluster
+    (``quality_template``, #2534), this first waits for this partition's
+    cluster, then keeps the database only if its label matches the digest
+    of every migration input and clears that label. Otherwise pytest-django
+    drops any existing test database and migrates from scratch.
+    """
+    from parishkit.stewardship.quality_template import keep_database
+
+    keep, reason = keep_database(
+        request.config.getvalue("reuse_db"), settings.DATABASES["default"]
+    )
+    plugins = request.config.pluginmanager
+    reporter = plugins.get_plugin("terminalreporter")
+    if reason and reporter is not None:
+        # Fixture setup runs with output captured; say which path the
+        # session took in the job log, not in a discarded capture.
+        with plugins.get_plugin("capturemanager").global_and_fixture_disabled():
+            reporter.write_line(f"Test database: {reason}")
+    return keep
+
+
+@pytest.fixture(scope="session")
 def django_db_setup(django_db_setup, django_db_blocker):
     """Verify fresh-install sentinels before any test flush or repair fixture.
 
     Override pytest-django's setup fixture while depending on its parent setup;
     assertions therefore inspect the actual migration result, not get_or_create
     helpers that individual tests use after their disposable database flushes.
+    When the session kept a copied template (``django_db_keepdb``), they
+    inspect that template's fresh migration, copied byte for byte.
     """
     from django.db import connection
 
