@@ -379,9 +379,9 @@ def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
 
     The database hints above would misweight the database tests, which the
     baseline collects and only skips, so the baseline has its own
-    (``baseline_seconds``): a few slow cases are placed first, one per part,
-    and the stable digest order then deals the rest out evenly, whatever
-    order pytest collected them in.
+    (``baseline_seconds``): the hinted slow cases go first, heaviest first,
+    each into the least-loaded part, and the stable digest order then deals
+    the rest out evenly, whatever order pytest collected them in.
     """
     return partition(nodeids, index, count, cost=baseline_seconds, first_share=1)
 

@@ -428,6 +428,23 @@ def test_baseline_parts_split_every_test_once_and_evenly(parts):
     ]
 
 
+def test_every_baseline_hint_names_a_real_test():
+    """A stale ``BASELINE_CASE_SECONDS`` key (renamed or reparametrized test)
+    silently stops balancing, so each key must still name a test function
+    and, where it gives one, a parametrize id somewhere in the tests tree.
+    """
+    sources = [
+        path.read_text(encoding="utf-8") for path in (ROOT / "tests").rglob("test_*.py")
+    ]
+    for key in sharding.BASELINE_CASE_SECONDS:
+        name, _, rest = key.partition("[")
+        defined = [text for text in sources if f"def {name}(" in text]
+        assert defined, f"{key}: no test function named {name}"
+        if rest:
+            case = rest.rstrip("]")
+            assert any(case in text for text in defined), f"{key}: no id {case}"
+
+
 def test_baseline_parts_balance_the_slow_baseline_cases():
     """The slowest baseline cases land in different parts, and the ordinary
     cases fill the others up to the same estimated seconds (#2508)."""

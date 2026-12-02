@@ -701,12 +701,12 @@ test's schema). Three changes followed:
 
 - Partition one carries half an ordinary database share
   (`quality_sharding.FIRST_SHARE`): `partition()` gives it a head start of
-  half a share before the heaviest-first assignment. The baseline split keeps
-  equal parts.
-- The baseline has three parts, about 1,060 s each projected before any
-  extra CPU contention. Job one then
-  runs four pytest processes but only one PostgreSQL cluster, and less work
-  than before; the contract test allows job one one process beyond
+  half a share before the heaviest-first assignment. The baseline split kept
+  equal parts (since changed; see below).
+- The baseline had three parts (since changed; see below), about 1,060 s
+  each projected before any extra CPU contention. Job one then ran four
+  pytest processes but only one PostgreSQL cluster, and less work than
+  before; the contract test allowed job one one process beyond
   `PARTITIONS_PER_JOB`, never two.
 - The count is twenty-eight, on ten jobs, which projects the slowest
   slow-runner partition of that day to about 232 + (1,722 - 232) x 22/27.5,
