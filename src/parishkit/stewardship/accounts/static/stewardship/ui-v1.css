@@ -1882,8 +1882,10 @@ details.inline-help[open] { padding-bottom: 0; }
 .content-sample, pre { overflow-wrap: anywhere; white-space: pre-wrap; }
 .light-card { background: var(--paper); color: var(--ink); }
 .content-sample { padding: 1rem; border: 1px dashed var(--control-border); border-radius: var(--radius-small); background: var(--paper); }
-/* Send to the rest's offer line (#2546): its space is always one button high,
-   so it never moves the page when it comes or goes (UI-R-011). */
+/* Send to the rest's offer line (#2546): its space is always at least one
+   button high, so its coming or going never moves what is above it
+   (UI-R-011). It is last on the page, and a longer state's words that wrap
+   at phone width only grow it downward, under the region's hover hold. */
 .send-rest-slot { min-height: calc(var(--button-min-height) + 1.5rem); }
 .send-rest-slot p { margin: 0; }
 .rest-sample { margin-top: 1rem; }

@@ -3,8 +3,9 @@
 The Mail queue's offer line below its Family send panel and ``pk-admin send
 rest-preview`` / ``send rest-confirm`` call these functions with their
 caller, so both channels check and record the same way. They act on the
-most recent stopped send not yet sent to the rest
-(``jobs.send_rest_offer``), whatever send the panel shows. A stopped send
+stopped send the offer line names (``jobs.send_rest_offer.read_offer``,
+the same choice in both), whatever send the panel shows; the preview names
+it and its signed binding names its revision. A stopped send
 (#531) is never reopened: the stop is permanent and the database refuses
 new work of it. Instead the preview builds the schedule change that moves
 the stopped schedule's send time to now, through the Dates and mail
@@ -74,12 +75,16 @@ NOT_SETTLED = _(
     "Emails of this send are still going out or not sure they arrived. "
     "Review it again once they are settled."
 )
-# Another unfinished change names the schedule, such as a Pages and emails
-# change to the email it sends: once applied, that change is itself a new
-# send of the email (background-processing spec, "Stopping a Family send").
+# Another unfinished change names the schedule. A Pages and emails change
+# to the email it sends is, once applied, itself a new send of the email
+# (background-processing spec, "Stopping a Family send"); any other is
+# worded neutrally, since it may move or remove the schedule.
 CHANGE_WAITING = _(
     "A change to this email is waiting to be applied. Applying it makes a new "
     "send of this email, owed to the Families the stop skipped."
+)
+SCHEDULE_CHANGE_WAITING = _(
+    "A change to this send's schedule is waiting to be applied."
 )
 # The preview's lines (the panel draws them and ``pk-admin send
 # rest-confirm`` prints them at its prompt).
@@ -119,12 +124,14 @@ class RestPreview:
     ``families`` is how many Families the new send is owed now (None while
     that cannot be known), ``failed`` how many of them had their email of
     the stopped send fail. ``reason`` says why there is nothing to confirm
-    (None, ``changing``, ``sending``, ``unknown``, ``nobody`` or ``rule``):
-    ``blocking`` counts the stopped send's work that blocks the change
-    (``sending`` of it still going out, ``unknown`` not sure it arrived),
-    ``problems`` the schedule rules' refusals in the page's words and
-    ``request_id`` the waiting change. ``leaves_series`` is a reminder
-    leaving its series; ``content_at`` and ``content_by`` when and by whom
+    (None, ``changing``, ``notdue``, ``sending``, ``unknown``, ``nobody`` or
+    ``rule``): ``blocking`` counts the stopped send's work that blocks the
+    change (``sending`` of it still going out, ``unknown`` not sure it
+    arrived), ``problems`` the schedule rules' refusals in the page's
+    words, ``request_id`` the waiting change and ``changes_email`` whether
+    it changes the email's text; ``notdue`` is a stopped revision whose
+    ``due_at`` is still to come. ``leaves_series`` is a reminder leaving
+    its series; ``content_at`` and ``content_by`` when and by whom
     the email's text last changed (None when not known); ``sample`` the See
     the email sample (``{"subject", "html"}``, or None). ``token`` is None
     when there is nothing to confirm.
@@ -151,6 +158,7 @@ class RestPreview:
     sending: int = 0
     unknown: int = 0
     request_id: UUID | None = None
+    changes_email: bool = False
     leaves_series: bool = False
     content_at: datetime | None = None
     content_by: object = None
@@ -180,24 +188,24 @@ class RestRequest:
 
 
 def _stopped(runtime, campaign, now):
-    """The stopped send the offer line names, if it can be sent on now.
+    """The stopped send the offer line names, read in full.
 
-    Refused (``StaleRecordError``) with no current campaign or no stopped
-    send left to send, while its own Send to the rest is being applied,
-    and for a stopped revision not yet due on the campaign clock, so a
-    reminder is never sent early.
+    The offer's own choice (``read_offer``), so the preview and ``pk-admin
+    send rest-preview`` name the send the line names. Refused
+    (``StaleRecordError``) with no current campaign or no stopped send
+    left to send, and while its own Send to the rest is being applied. A
+    revision not yet due is previewed with nothing to confirm (``notdue``),
+    and refused at confirmation, so a reminder is never sent early.
     """
     if campaign is None:
         raise StaleRecordError(NOTHING_TO_SEND)
     mode = runtime.mode
     cycle = campaign.production_cycle if mode == "production" else 0
-    offer = read_offer(campaign, mode, cycle, now)
+    offer = read_offer(campaign, mode, cycle, now, full=True)
     if offer is None:
         raise StaleRecordError(NOTHING_TO_SEND)
     if offer.state == "pending":
         raise StaleRecordError(ALREADY_APPLYING)
-    if offer.due_at > now:
-        raise StaleRecordError(NOT_DUE)
     return offer
 
 
@@ -208,10 +216,10 @@ def _problems(error):
 
 def _reason(offer, context, problems):
     """Why the preview has nothing to confirm, or None: the offer line's
-    own state first (another change waits, still going out, not sure they
-    arrived, nobody left, the invitation rule), then what the schedule
-    review adds (work the panel does not count, such as running
-    preparation; any rule it refuses)."""
+    own state first (another change waits, not due yet, still going out,
+    not sure they arrived, nobody left, the invitation rule), then what
+    the schedule review adds (work the panel does not count, such as
+    running preparation; any rule it refuses)."""
     if offer.state != "ready":
         return offer.state
     if context is not None and context["blocking"]:
@@ -346,7 +354,9 @@ def sample_email(runtime, campaign, offer):
             ),
             files=links_for(origin, template.html, template.text),
         )
-    except ValueError:
+    except (KeyError, ValueError):
+        # An email integration without a sender or reply-to, or an email
+        # the renderer refuses: the sample is left out, never a 500.
         return None
     # The redacted code and link slots get the sample's made-up values.
     html = render.html.replace(CODE_PLACEHOLDER, SAMPLE_FAMILY["family_code"])
@@ -383,9 +393,10 @@ def preview(caller, service):
         }
         context, problems = None, ()
         try:
-            # Another change still waiting is reason enough; the review
-            # would read the configuration that change has yet to replace.
-            if offer.state != "changing":
+            # Another change still waiting is reason enough, as is a send
+            # not due yet: the review would read the configuration that
+            # change has yet to replace, or move a send not yet due.
+            if offer.state not in ("changing", "notdue"):
                 context = review_change(
                     service,
                     actor,
@@ -450,6 +461,7 @@ def preview(caller, service):
             sending=max(counts.remaining, blocking - counts.uncertain),
             unknown=counts.uncertain,
             request_id=offer.request_id,
+            changes_email=offer.changes_email,
             problems=problems,
             leaves_series=_leaves_series(runtime, campaign, offer, day),
             paused=offer.mode == "production" and campaign.delivery_paused,
@@ -544,7 +556,13 @@ def _recheck(service, value, campaign_id, request_id):
         raise StaleRecordError(NOT_SETTLED)
     pending = _pending(definition.pk, request_id)
     if pending is not None:
-        raise StaleRecordError(SEND_CHANGED if pending else CHANGE_WAITING)
+        raise StaleRecordError(
+            {
+                "rest": SEND_CHANGED,
+                "email": CHANGE_WAITING,
+                "schedule": SCHEDULE_CHANGE_WAITING,
+            }[pending]
+        )
     families = owed_afresh(campaign.pk, definition.pk, value["kind"], mode, cycle)
     if families == 0:
         raise StaleRecordError(NO_FAMILY)
@@ -553,24 +571,30 @@ def _recheck(service, value, campaign_id, request_id):
 
 def _pending(definition_id, request_id):
     """Another unfinished configuration request naming the schedule
-    ``definition_id``: None when there is none, True when it is a Send to
-    the rest's, False for any other change (such as a Pages and emails
-    change to the email it sends)."""
+    ``definition_id``: None when there is none, else what it is, in the
+    offer's order: ``rest`` (a Send to the rest's), ``email`` (a change
+    to an email's text on Pages and emails, which switches the schedule)
+    or ``schedule`` (any other change naming it)."""
     finished = ("applied", "failed", "cancelled")
-    others = (
+    found = dict(
         ConfigurationChangeRequest.objects.filter(
             patch__contains=[{"section": "schedules", "id": str(definition_id)}]
         )
         .exclude(pk=request_id)
         .exclude(checkpoints__state__in=finished)
-        .values_list("pk", flat=True)
+        .values_list("pk", "patch")
     )
-    found = list(others)
     if not found:
         return None
-    return AuditEvent.objects.filter(
-        event_type=REST_EVENT, subject_id__in=found
-    ).exists()
+    if AuditEvent.objects.filter(event_type=REST_EVENT, subject_id__in=found).exists():
+        return "rest"
+    if any(
+        change.get("section") == "content"
+        for patch in found.values()
+        for change in patch
+    ):
+        return "email"
+    return "schedule"
 
 
 def _recorded_count(request_id):

@@ -632,10 +632,11 @@ def test_send_to_the_rest_passes_axe_and_fits_the_phone(
 
 @pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
 def test_the_offer_lines_space_is_kept_whether_or_not_it_offers(page, component_origin):
-    """No layout shift (UI-R-011): the offer line's space is one button high
-    with no stopped send, with the button, and while Send to the rest is
-    being applied (no button), so nothing below moves when it comes or
-    goes."""
+    """No layout shift (UI-R-011): at laptop width the offer line's space is
+    the same height with no stopped send, with the button, and while Send
+    to the rest is being applied (no button), so the line coming or going
+    moves nothing. (It is last on the page, so at a phone's width longer
+    words only grow it downward.)"""
     page.set_viewport_size({"width": 1280, "height": 900})
     heights = {}
     for path in (REST_NONE, REST_PAGE, REST_OFFERS["pending"], REST_OFFERS["nobody"]):

@@ -16,7 +16,8 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts import family_send_rest_commands as rests
 from parishkit.stewardship.accounts.actor_names import Actor
-from parishkit.stewardship.jobs.send_rest_offer import RestOffer
+from parishkit.stewardship.jobs import send_rest_offer
+from parishkit.stewardship.jobs.send_rest_offer import RestOffer, pick
 from parishkit.stewardship.storage import StaleRecordError
 
 NOW = datetime(2054, 10, 1, 14, 0, 37, tzinfo=UTC)
@@ -68,7 +69,8 @@ def offer(**values):
         ({}, "ready"),
         ({"families": None}, "ready"),
         ({"request_id": uuid4(), "own": True, "remaining": 3}, "pending"),
-        ({"request_id": uuid4(), "remaining": 3}, "changing"),
+        ({"request_id": uuid4(), "remaining": 3, "early": True}, "changing"),
+        ({"early": True, "remaining": 3, "families": 0}, "notdue"),
         ({"remaining": 3, "uncertain": 2, "families": 0}, "sending"),
         ({"uncertain": 2, "families": 0, "rule": True}, "unknown"),
         ({"families": 0, "rule": True}, "nobody"),
@@ -76,23 +78,30 @@ def offer(**values):
     ],
 )
 def test_the_offer_line_says_the_first_state_that_applies(values, state):
-    """Being applied, another change waits, still going out, not sure they
-    arrived, nobody left, the rule, then ready, in that order."""
+    """Being applied, another change waits, not due yet, still going out,
+    not sure they arrived, nobody left, the rule, then ready, in that
+    order."""
     assert offer(**values).state == state
 
 
-def test_a_send_not_yet_due_is_never_sent_to_the_rest(monkeypatch):
-    """The preview refuses a stopped revision whose time is still to come
-    (a reminder is never sent early), and one whose own Send to the rest is
-    being applied; a due one passes."""
+def test_a_send_not_yet_due_is_previewed_with_nothing_to_confirm(monkeypatch):
+    """The preview reads the offer's own choice in full; a stopped revision
+    whose time is still to come is previewed as not due (the confirmation
+    refuses it, so a reminder is never sent early), and one whose own Send
+    to the rest is being applied is refused."""
     runtime = SimpleNamespace(mode="testing")
     campaign = SimpleNamespace(production_cycle=1)
     found = {}
-    monkeypatch.setattr(rests, "read_offer", lambda *args: found["offer"])
-    found["offer"] = offer(due_at=NOW + timedelta(minutes=1))
-    with pytest.raises(StaleRecordError) as caught:
-        rests._stopped(runtime, campaign, NOW)
-    assert str(caught.value) == str(rests.NOT_DUE)
+
+    def read(*args, full=False):
+        """The offer, read in full as the preview asks."""
+        assert full
+        return found["offer"]
+
+    monkeypatch.setattr(rests, "read_offer", read)
+    found["offer"] = offer(due_at=NOW + timedelta(minutes=1), early=True)
+    assert rests._stopped(runtime, campaign, NOW).state == "notdue"
+    assert rests._reason(found["offer"], None, ()) == "notdue"
     found["offer"] = offer(request_id=uuid4(), own=True)
     with pytest.raises(StaleRecordError) as caught:
         rests._stopped(runtime, campaign, NOW)
@@ -252,7 +261,7 @@ def test_testing_sends_test_emails_and_a_reminder_may_leave_its_series():
     ("values", "words"),
     [
         (
-            {"reason": "changing", "request_id": uuid4()},
+            {"reason": "changing", "request_id": uuid4(), "changes_email": True},
             str(rests.CHANGE_WAITING),
         ),
         (
@@ -349,7 +358,8 @@ def test_the_offer_line_keeps_its_space_and_says_its_state():
         ({"uncertain": 1}, "1 email of this send is not sure it arrived."),
         ({"families": 0}, str(rests.NO_FAMILY)),
         ({"rule": True}, "every reminder must be sent after the invitation"),
-        ({"request_id": uuid4()}, str(rests.CHANGE_WAITING)),
+        ({"request_id": uuid4(), "changes_email": True}, str(rests.CHANGE_WAITING)),
+        ({"early": True}, "has not come yet"),
     ):
         html = offer_line(offer(**values))
         assert words in html
@@ -362,3 +372,195 @@ def test_the_offer_line_keeps_its_space_and_says_its_state():
     assert "Send to the rest is being applied" in pending and "Pat Admin" in pending
     assert "See the change" in pending and "<button" not in pending
     assert 'data-rest-offer="pending"' in pending
+
+
+def test_a_send_that_cant_be_acted_on_never_hides_one_that_can():
+    """The offer names the first send in the best tier: ready, then waiting
+    (being applied, another change, not due, going out, not sure), then the
+    invitation rule, then nobody left; within one, the first in the
+    statement's order (the invitation, then the most recently stopped). It
+    reads no further than the first ready one."""
+    nobody, rule = offer(families=0), offer(rule=True)
+    sending, ready = offer(remaining=3), offer(kind="reminder")
+    assert pick([nobody, ready]) is ready
+    assert pick([nobody, rule]) is rule
+    assert pick([rule, sending]) is sending
+    assert pick([sending, ready]) is ready
+    first, second = offer(), offer(kind="reminder")
+    assert pick([first, second]) is first
+    assert pick([nobody, offer(families=0)]) is nobody
+    assert pick([]) is None
+    read = []
+
+    def lazily():
+        """Each offer, noting how far the pick read."""
+        for each in (nobody, first, second):
+            read.append(each)
+            yield each
+
+    assert pick(lazily()) is first and read == [nobody, first]
+
+
+class Cursor:
+    """A cursor that answers the offer's two statements."""
+
+    def __init__(self, rows):
+        """Answer ``_STOPPED`` with ``rows``; the rule with False."""
+        self.rows, self.statements = rows, []
+
+    def __enter__(self):
+        """Itself, as ``connection.cursor()`` is used."""
+        return self
+
+    def __exit__(self, *exc):
+        """Nothing to close."""
+        return False
+
+    def execute(self, statement, values):
+        """Note the statement."""
+        self.statements.append(statement)
+
+    def fetchall(self):
+        """The stopped sends."""
+        return self.rows
+
+    def fetchone(self):
+        """The invitation rule: no reminder is due."""
+        return (False,)
+
+
+def stopped_row(kind="reminder", request=None, due_at=None):
+    """One ``_STOPPED`` row: a send of ``kind``, due an hour ago unless
+    ``due_at``, with an unfinished ``request`` (``"own"`` for its own Send
+    to the rest, ``"other"`` for another change)."""
+    return (
+        uuid4(),
+        kind,
+        uuid4(),
+        due_at or NOW - timedelta(hours=1),
+        {"date": "2054-10-01", "time": "09:00:00"},
+        NOW - timedelta(minutes=50),
+        uuid4(),
+        uuid4() if request else None,
+        NOW - timedelta(minutes=1) if request else None,
+        uuid4() if request else None,
+        request == "own",
+        False,
+    )
+
+
+@pytest.fixture
+def reads(monkeypatch):
+    """Run ``read_offer`` on fake rows; note each send's counts and
+    Families read, keyed by revision. ``counts`` and ``owed`` (by
+    revision) set what each read answers."""
+    calls = SimpleNamespace(counts=[], owed=[], answers={}, owed_answers={})
+
+    def count_send(campaign, definition, revision, kind, mode, cycle, now):
+        """The send's counts, noted."""
+        calls.counts.append(revision)
+        remaining, uncertain = calls.answers.get(revision, (0, 0))
+        return SimpleNamespace(
+            definition_id=definition,
+            revision_id=revision,
+            remaining=remaining,
+            uncertain=uncertain,
+            sent=1,
+            failed=0,
+        )
+
+    def owed_afresh(campaign, definition, kind, mode, cycle):
+        """The Families owed, noted by definition."""
+        calls.owed.append(definition)
+        return calls.owed_answers.get(definition, 5)
+
+    monkeypatch.setattr(send_rest_offer, "count_send", count_send)
+    monkeypatch.setattr(send_rest_offer, "owed_afresh", owed_afresh)
+    campaign = SimpleNamespace(
+        pk=uuid4(),
+        state="draft",
+        active_configuration=SimpleNamespace(values={"timezone": "UTC"}),
+    )
+
+    def run(rows, shown=None, full=False):
+        """``read_offer`` over ``rows``."""
+        cursor = Cursor(rows)
+        monkeypatch.setattr(
+            send_rest_offer, "connection", SimpleNamespace(cursor=lambda: cursor)
+        )
+        return send_rest_offer.read_offer(campaign, "testing", 0, NOW, shown, full)
+
+    calls.run = run
+    return calls
+
+
+def test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one(reads):
+    """The reviewer's case: a later stop with no Family left, an earlier one
+    with Families to reach. The offer names the earlier, ready one."""
+    newer, older = stopped_row(), stopped_row()
+    reads.owed_answers[newer[0]] = 0
+    found = reads.run([newer, older])
+    assert found.revision_id == older[2] and found.state == "ready"
+    assert found.families == 5
+
+
+def test_the_offer_reads_each_send_only_as_far_as_its_state_needs(reads):
+    """Being applied and not due need no counts; still going out needs no
+    Families; the first ready send ends the reading; the panel's own
+    counts are reused; the preview (``full``) reads the named send in
+    full."""
+    pending = stopped_row(kind="initial", request="own")
+    early = stopped_row(due_at=NOW + timedelta(hours=1))
+    going, ready, later = stopped_row(), stopped_row(), stopped_row()
+    reads.answers[going[2]] = (3, 0)
+    found = reads.run([pending, early, going, ready, later])
+    assert found.revision_id == ready[2]
+    assert reads.counts == [going[2], ready[2]]
+    assert reads.owed == [ready[0]]
+    reads.counts.clear(), reads.owed.clear()
+    found = reads.run([pending, early])
+    assert found.state == "pending" and found.counts is None
+    assert reads.counts == [] and reads.owed == []
+    found = reads.run([pending, early], full=True)
+    assert found.state == "pending" and found.families == 5
+    assert reads.counts == [pending[2]] and reads.owed == [pending[0]]
+    reads.counts.clear(), reads.owed.clear()
+    shown = SimpleNamespace(
+        definition_id=ready[0], revision_id=ready[2], remaining=0, uncertain=0
+    )
+    assert reads.run([ready], shown).counts is shown and reads.counts == []
+    assert reads.run([early]).state == "notdue"
+
+
+def test_the_offer_line_says_not_due_and_words_another_change_by_kind():
+    """Not due yet names the send time; a waiting change to the email says
+    it makes a new send of it, any other change is worded neutrally."""
+    html = offer_line(offer(early=True, due_at=NOW + timedelta(hours=1)))
+    assert "Its send time," in html
+    assert ", has not come yet, so it can be sent to the rest only from then." in html
+    assert 'data-rest-offer="notdue"' in html and 'aria-disabled="true"' in html
+    email = offer_line(offer(request_id=uuid4(), changes_email=True))
+    assert str(rests.CHANGE_WAITING) in email
+    schedule = offer_line(offer(request_id=uuid4()))
+    assert str(rests.SCHEDULE_CHANGE_WAITING) in schedule.replace("&#x27;", "'")
+    assert str(rests.CHANGE_WAITING) not in schedule
+
+
+def test_a_preview_not_due_or_waiting_on_a_schedule_change_says_why():
+    """The preview's notice in the offer line's words, with no confirm
+    button."""
+    html = region({"rest_preview": preview(token=None, reason="notdue")})
+    assert 'data-rest-blocked="notdue"' in html and "has not come yet" in html
+    assert 'name="token"' not in html
+    html = region(
+        {"rest_preview": preview(token=None, reason="changing", request_id=uuid4())}
+    )
+    assert str(rests.SCHEDULE_CHANGE_WAITING) in html.replace("&#x27;", "'")
+    html = region(
+        {
+            "rest_preview": preview(
+                token=None, reason="changing", request_id=uuid4(), changes_email=True
+            )
+        }
+    )
+    assert str(rests.CHANGE_WAITING) in html

@@ -20,6 +20,7 @@ import pytest
 from django.db import connections
 from django.utils.html import escape
 
+from parishkit.stewardship.accounts import configuration_models
 from parishkit.stewardship.accounts import family_send_rest_commands as rests
 from parishkit.stewardship.accounts.configuration_installation import install_request
 from parishkit.stewardship.accounts.configuration_requests import record_request
@@ -39,6 +40,7 @@ from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.send_progress import read_send
 
+from . import response_builders
 from .auth_builders import auth_service, google, signed_in  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock
@@ -171,6 +173,40 @@ def stopped_after_first(harness, path, monkeypatch, provider=None, definition=No
     return provider, reached, later
 
 
+# A Testing Family code (``cryptography.new_code``: "I" and seven letters)
+# and a Family link's token.
+_REAL_CODE = re.compile(r"\bI[ABCDEFGHJKMNPQRSTUVWXYZ]{7}\b")
+_REAL_LINK = re.compile(r"/access/(?!sample-household-link)|test\.[A-Za-z0-9_-]{16}")
+
+
+def assert_sample_names_no_family(sample):
+    """See the email's sample names no Family of the fixture: none of the
+    emailed Families' names (Household0, Head0, …) or anyone's address,
+    and no Family code or link but the sample's. The corpus's plain words
+    (Example, Member) may be ordinary words of an email, so a name is
+    checked only where the fixture made it distinct (a digit) or it is an
+    address."""
+    data = response_builders.response_source()
+    for record in (*data.families.values(), *data.members.values()):
+        for field in ("lastName", "firstName", "eMailAddress", "emailAddress"):
+            value = (record.get(field) or "").strip()
+            if any(ch.isdigit() for ch in value) or "@" in value:
+                assert value not in sample, value
+    assert not _REAL_CODE.search(sample) and not _REAL_LINK.search(sample)
+
+
+class NoSender:
+    """An applied email integration without its sender or reply-to."""
+
+    class objects:
+        """Its manager: every filter finds the bare integration."""
+
+        @staticmethod
+        def filter(**_):
+            """One integration with no settings."""
+            return SimpleNamespace(first=lambda: SimpleNamespace(settings={}))
+
+
 def install(harness, request_id):
     """Apply a recorded configuration request, as the installer would."""
     return install_request(
@@ -238,6 +274,15 @@ def test_the_mail_queue_sends_a_stopped_send_to_the_rest_in_place(
         assert "TEST" in sample and "ABCDEFGH" in sample
         assert "href=" not in sample
         assert "PARISHKIT_REDACTED" not in sample
+        # No real Family of the fixture: no name, address, code or link.
+        assert_sample_names_no_family(sample)
+        # An email integration without a sender leaves the sample out.
+        with monkeypatch.context() as patch:
+            patch.setattr(configuration_models, "AppliedIntegration", NoSender)
+            bare = post(admin, action="rest_preview")
+        assert bare.status_code == 200
+        assert "data-rest-sample" not in bare.content.decode()
+        assert token_of(bare)
         token = token_of(preview)
         value = rests.binding(token)
         assert value["families"] == EXTRA
@@ -738,6 +783,56 @@ def test_reminders_follow_once_the_rest_get_the_invitation(
     reminders = emails_of(first)
     assert reminders.count() == EXTRA + 1
     assert {message.state for message in reminders} == {"delivered"}
+
+
+def test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """The invitation is stopped after one Family got it; then the first
+    reminder, which only that Family is owed, is stopped too, so no Family
+    is left to email from it. The newer stop no longer hides the older
+    one: the line, the preview and ``send rest-preview`` all name the
+    invitation (here held by the invitation-before-reminder rule, since
+    the reminder's time has passed), by its revision."""
+    harness, path = families
+    admin, _ = signed_in()
+    add_reminder(harness)
+    provider, _, _ = stopped_after_first(harness, path, monkeypatch)
+    stopped = invitation()
+    reminder = schedule("reminder")
+    _, _, later = stopped_after_first(
+        harness, path, monkeypatch, provider=provider, definition=reminder
+    )
+    assert len(provider.calls) == 2
+    command = runner(auth_service, monkeypatch)
+    _, secret, _ = paired(auth_service)
+    with campaign_clock(later):
+        # The reminder's own state is nobody left; it is not the one named.
+        assert (
+            send_rest_offer.owed_afresh(
+                harness.campaign.pk, reminder.pk, "reminder", "testing", 0
+            )
+            == 0
+        )
+        page = admin.get(PAGE).content.decode()
+        line = page.split("data-rest-slot")[1]
+        assert offer_state(page) == "rule"
+        assert "Invitation email stopped" in line
+        assert "Reminder email stopped" not in line
+        assert escape(str(rests.NO_FAMILY)) not in line
+        body = post(admin, action="rest_preview").content.decode()
+        assert "data-rest-refused-rule" in body and 'name="token"' not in body
+        assert body.split("data-rest-context>")[1].startswith("Invitation email")
+        code, document, _ = command("send", "rest-preview", secret=secret)
+        assert code == 0, document
+        result = document["result"]
+        assert result["revision_id"] == str(stopped.current_revision_id)
+        assert (result["kind"], result["reason"]) == ("initial", "rule")
+        assert result["preview"] is None
+    assert not requested().exists()
 
 
 def pending_change(harness, patch):

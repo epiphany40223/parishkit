@@ -68,9 +68,9 @@ REST_PENDING_STATUS = "/mail-queue-rest/pending-status"
 REST_PREVIEW = "/mail-queue-rest/preview"
 REST_DONE = "/mail-queue-rest/done"
 REST_REFUSED = "/mail-queue-rest/refused"
-REST_STATES = ("pending", "changing", "sending", "unknown", "nobody", "rule")
+REST_STATES = ("pending", "changing", "notdue", "sending", "unknown", "nobody", "rule")
 REST_OFFERS = {state: f"/mail-queue-rest/offer-{state}" for state in REST_STATES}
-REST_REASONS = ("changing", "sending", "unknown", "nobody", "rule")
+REST_REASONS = ("changing", "notdue", "sending", "unknown", "nobody", "rule")
 REST_BLOCKED = {reason: f"/mail-queue-rest/blocked-{reason}" for reason in REST_REASONS}
 # A page with no stopped send to offer: the offer line's space is empty.
 REST_NONE = "/mail-queue-rest/none"
@@ -283,7 +283,9 @@ def components(context, admin):
     )
     offers = {
         "pending": pending,
-        "changing": offer(request_id=UUID(int=2547)),
+        # A Pages and emails change: the longest words of any state.
+        "changing": offer(request_id=UUID(int=2547), changes_email=True),
+        "notdue": offer(early=True, due_at=now + timedelta(hours=1)),
         "sending": offer(remaining=3),
         "unknown": offer(uncertain=2),
         "nobody": offer(families=0),
@@ -319,7 +321,12 @@ def components(context, admin):
         token="synthetic-token",
     )
     blocked = {
-        "changing": {"reason": "changing", "request_id": UUID(int=2547)},
+        "changing": {
+            "reason": "changing",
+            "request_id": UUID(int=2547),
+            "changes_email": True,
+        },
+        "notdue": {"reason": "notdue", "due_at": now + timedelta(hours=1)},
         "sending": {"reason": "sending", "sending": 3},
         "unknown": {"reason": "unknown", "unknown": 2},
         "nobody": {"reason": "nobody", "families": 0, "failed": 0},

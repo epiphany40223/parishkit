@@ -703,8 +703,8 @@ class SendRestPreview(ReadModel):
     (null while that cannot be known), ``failed`` how many of them had their
     email of the stopped send fail; ``blocking`` the stopped send's work
     that blocks the change; ``reason`` why there is nothing to confirm
-    (``changing``, ``sending``, ``unknown``, ``nobody``, ``rule``, or
-    null); ``problems`` the schedule rules' refusals, in the page's words.
+    (``changing``, ``notdue``, ``sending``, ``unknown``, ``nobody``, ``rule``,
+    or null); ``problems`` the schedule rules' refusals, in the page's words.
     ``preview`` is ``{"token"}``, or null when there is nothing to confirm.
     """
 
