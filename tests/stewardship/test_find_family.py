@@ -313,7 +313,7 @@ def test_pick_results_add_a_duid_and_open_nothing():
     assert "9 Families found. The first 2 are listed; type more of the name" in html
     assert html.count("data-family-pick=") == 1
     assert 'data-find-family-result data-family-pick="12"' in html
-    assert 'data-family-name="Example, &lt;b&gt;Anna&lt;/b&gt;"' in html
+    assert "data-family-name" not in html
     assert '>Add<span class="visually-hidden"> Example, &lt;b&gt;Anna' in html
     assert "DUID 13 · Not in this campaign, so it can't be sent a test" in html
     one = _picks(rows[:1], 1)
@@ -333,9 +333,16 @@ def test_the_script_sets_up_every_box_and_adds_without_repeats():
     assert 'document.querySelectorAll("[data-find-family]").forEach(setup);' in script
     assert 'document.querySelector("[data-find-family]")' not in script
     assert "box.dataset.findFamilyPick" in script
-    assert "is already in the list." in script
-    assert "the most one check takes." in script
     assert 'field.dispatchEvent(new Event("input", { bubbles: true }));' in script
+    # Add reads the list with the Family IDs box's own rules, as ui-v1.js's
+    # duidProblem does: its white space, whole tokens, length and range.
+    for rule in ("rules.space", "rules.token", "rules.longest", "rules.limit"):
+        assert rule in script, rule
+    assert "number >= 1n && number < 2n ** 63n" in script
+    # Short words, so they fit the reserved line; repeats are announced.
+    for words in ("is already in the list.", "The list is full: ", "Added DUID "):
+        assert words in script, words
+    assert "clearTimeout(told);" in script
 
 
 def _chosen_families(find_family):
@@ -390,7 +397,13 @@ def test_chosen_families_offers_its_own_box_outside_the_checked_region():
     assert '<input type="hidden" name="pick" value="1">' in box
     assert '<label for="family-test-search">Find a Family to add</label>' in box
     assert 'aria-controls="family-test-search-results"' in box
-    assert 'class="help find-family-added" role="status" data-find-family-added' in box
+    field = box[box.index('<div class="find-family-field">') :]
+    assert field.index('id="family-test-search"') < field.index(
+        'class="help find-family-added" role="status" data-find-family-added'
+    )
+    assert field.index("data-find-family-added") < field.index(
+        'id="family-test-search-results"'
+    )
     assert 'id="family-test-search-results"' in box
     assert "add Families with Find a Family to add above" in html
     without = _chosen_families(None)

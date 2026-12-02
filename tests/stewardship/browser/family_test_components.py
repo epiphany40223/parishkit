@@ -22,6 +22,8 @@ from parishkit.stewardship.accounts.campaign_family_test_views import (
     FamilyTestForm,
 )
 
+from ..test_family_link import STAFF as VIEWER
+
 # Check is answered by a route, so this page's POST never reaches the server.
 CHECK = reverse("admin:campaign_mail_families", args=[UUID(int=704)])
 # Send's redirect lands on SENT, a stand-in for the session's requested
@@ -41,6 +43,8 @@ PENDING_SETTLED = "/family-test-settled"
 # with a Playwright route (PICK_ANSWER for the add box's pick=1 search).
 PICK = reverse("admin:campaign_mail_families", args=[UUID(int=708)])
 PICK_FIND = "/family-test-pick/find"
+# The review a route answers Check on PICK with, fetched by GET from here.
+PICK_REVIEW = "/family-test-pick-review"
 REVIEW = "/family-test-review"
 REFUSED = "/family-test-refused"
 FAMILIES = [{"name": "Sample Family", "duid": 1234, "label": "Eligible"}]
@@ -142,9 +146,18 @@ def _review(context, admin, address, **values):
     )
 
 
+# The longest name and the largest DUID the Add answer offers, for the
+# layout check: Add's longest status sentence names this DUID.
+LONG_NAME = (
+    "Featherstonehaugh-Cholmondeley, Maximiliana Theodora and Bartholomew Alexander"
+)
+LONG_DUID = 2**63 - 1
+
+
 def pick_answer():
-    """The Add answer for "examp": two campaign Families and one without a
-    campaign record, out of 12 matches, so it asks for more of the name."""
+    """The Add answer for any search: three campaign Families (one with a long
+    name and the largest DUID) and one without a campaign record, out of 12
+    matches, so it asks for more of the name."""
     rows = [
         {
             "family_id": str(UUID(int=index)),
@@ -155,11 +168,17 @@ def pick_answer():
         for index in (1, 2)
     ] + [
         {
+            "family_id": str(UUID(int=3)),
+            "display_name": LONG_NAME,
+            "family_duid": LONG_DUID,
+            "envelope": None,
+        },
+        {
             "family_id": None,
             "display_name": "Newcomer",
             "family_duid": 199,
             "envelope": None,
-        }
+        },
     ]
     return render_to_string(
         "stewardship/find-family-pick-results.html",
@@ -167,10 +186,37 @@ def pick_answer():
     )
 
 
+def header_answer():
+    """The header box's own answer: one Family, linked to its Timeline."""
+    return render_to_string(
+        "stewardship/find-family-results.html",
+        {
+            "rows": [
+                {
+                    "family_id": str(UUID(int=1)),
+                    "display_name": "Example 1, Anna and Ben",
+                    "family_duid": 101,
+                    "envelope": "501",
+                }
+            ],
+            "total": 1,
+            "more": False,
+            "search": "examp",
+            "campaign_id": UUID(int=619),
+            "directory_url": "/family-test-pick/directory",
+            "csrf_token": "a" * 64,
+            # The viewer may open each Family's Timeline (#1570's link).
+            "request": VIEWER,
+        },
+    )
+
+
 def components(context, admin):
     """Each page as first shown, and the answers the tests route to it."""
     refused = FamilyTestForm({"families": "not-a-duid"})
     refused.is_valid()
+    # The header offers Find a Family, so the page has its add box too.
+    picker = admin | {"find_family": {"url": PICK_FIND}}
     pages = {
         CHECK: _page(context, admin, CHECK),
         REVIEW: _review(context, admin, CHECK),
@@ -187,7 +233,8 @@ def components(context, admin):
         DENIED: _review(context, admin, DENIED),
         PENDING: _page(context, admin, PENDING, refresh=True),
         PENDING_SETTLED: _page(context, admin, PENDING),
-        PICK: _page(context, admin | {"find_family": {"url": PICK_FIND}}, PICK),
+        PICK: _page(context, picker, PICK),
+        PICK_REVIEW: _review(context, picker, PICK),
     }
     return {path: ("text/html", body) for path, body in pages.items()}
 

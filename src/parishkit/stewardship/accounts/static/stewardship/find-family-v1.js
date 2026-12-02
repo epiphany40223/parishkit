@@ -29,43 +29,54 @@
 (() => {
   const PAUSE = 300;
   const MINIMUM = 2;
-  // Python's whitespace, as the server splits a typed list of DUIDs; a list
-  // box's own rules (data-duid-list) carry it too.
-  const SPACE = /\s+/u;
-
-  // A typed DUID as a number ("1,234" and "01234" are one), or null.
-  const duidNumber = (text) => {
+  // The least height, in rem, the chosen-Families results keep (fit, below).
+  const FIT_MINIMUM = 7;
+  // The Family IDs box's own rules (its data-duid-list, as the server's
+  // duid_list_rules sends them), or the page's usual ones if it has none.
+  const listRules = (field) => {
     try {
-      return BigInt(text.replaceAll(",", ""));
+      return JSON.parse(field.dataset.duidList);
     } catch {
-      return null;
+      return { space: "\\s", token: "[0-9]+", longest: 25, limit: 10 };
     }
   };
 
+  // The DUIDs in ``value`` as numbers, read as ui-v1.js's duidProblem (and
+  // the server's parse_family_duids) reads a list: split at the rules' white
+  // space, each entry a whole DUID token of at most ``longest`` characters
+  // naming 1 to 2^63 - 1. An entry that is no DUID ("0x66", "abc", "0") is
+  // left out: it is not a Family already chosen and does not count toward
+  // the limit (Check refuses it with the page's own words).
+  const duidsIn = (value, rules) => {
+    const token = new RegExp(`^(?:${rules.token})$`, "v");
+    return value
+      .split(new RegExp(`[${rules.space}]+`, "v"))
+      .filter((entry) => entry && entry.length <= rules.longest && token.test(entry))
+      .map((entry) => BigInt(entry.replaceAll(",", "")))
+      .filter((number) => number >= 1n && number < 2n ** 63n);
+  };
+
   // Put ``duid`` on a new line of ``field`` (the Family IDs box) unless it is
-  // there already or the box already holds its limit, and say which. The
-  // box's own input listeners (ui-v1.js's DUID list check and the form's
-  // complete gate) run as for typing, so Check reflects the new list.
-  const addDuid = (field, duid, name) => {
-    let limit = 10;
-    try {
-      limit = JSON.parse(field.dataset.duidList).limit || limit;
-    } catch {
-      // The page's usual limit.
+  // there already or the box already holds its limit of DUIDs, and return
+  // the short sentence that says which. The words name only the DUID, so
+  // they fit the reserved status line (the Add button's hidden words name
+  // the Family). The box's own input listeners (ui-v1.js's DUID list check
+  // and the form's complete gate) run as for typing, so Check reflects the
+  // new list.
+  const addDuid = (field, duid) => {
+    const rules = listRules(field);
+    const chosen = duidsIn(field.value, rules);
+    if (chosen.includes(BigInt(duid))) {
+      return `DUID ${duid} is already in the list.`;
     }
-    const entries = field.value.split(SPACE).filter(Boolean);
-    const wanted = duidNumber(duid);
-    if (entries.some((entry) => duidNumber(entry) === wanted)) {
-      return `${name} (DUID ${duid}) is already in the list.`;
+    if (chosen.length >= rules.limit) {
+      return `The list is full: ${rules.limit} Families.`;
     }
-    if (entries.length >= limit) {
-      return `The list already has ${limit} Families, the most one check takes.`;
-    }
-    const kept = field.value.replace(/\s+$/u, "");
+    const kept = field.value.replace(new RegExp(`[${rules.space}]+$`, "v"), "");
     field.value = kept ? `${kept}\n${duid}` : duid;
     field.dispatchEvent(new Event("input", { bubbles: true }));
     field.dispatchEvent(new Event("change", { bubbles: true }));
-    return `Added ${name} (DUID ${duid}) to the list.`;
+    return `Added DUID ${duid}.`;
   };
 
   // Wire one Find a Family box: its search, its answer and its keys.
@@ -108,9 +119,25 @@
       results.hidden = true;
     };
 
+    // The chosen-Families box's results end above its Family IDs box, so the
+    // list being built stays in view: their height is capped at the space
+    // between their top and that box, but never below FIT_MINIMUM rem (about
+    // two results), and they scroll inside. Read again at each opening and
+    // resize, since a review or an error summary can move the box.
+    const fit = () => {
+      const field = pickTarget && document.getElementById(pickTarget);
+      if (!field || results.hidden) {
+        return;
+      }
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const room = field.getBoundingClientRect().top - results.getBoundingClientRect().top - rem / 2;
+      results.style.maxHeight = `${Math.max(room, FIT_MINIMUM * rem)}px`;
+    };
+
     const open = () => {
       if (inBox()) {
         results.hidden = false;
+        fit();
       }
     };
 
@@ -307,6 +334,23 @@
       event.preventDefault();
     });
 
+    // Write the Add status line as say() writes the live status: cleared
+    // first and written a moment later, so the same words twice in a row (a
+    // second "already in the list") are announced again.
+    let told = null;
+    const tell = (text) => {
+      clearTimeout(told);
+      if (!added) {
+        return;
+      }
+      added.textContent = "";
+      if (text) {
+        told = setTimeout(() => {
+          added.textContent = text;
+        }, 100);
+      }
+    };
+
     // Add (the chosen-Families box only): put the DUID in the Family IDs box,
     // found again each time because Check replaces the region that holds it,
     // and say what happened in the box's reserved status line. The results
@@ -318,17 +362,11 @@
         if (!button || !field) {
           return;
         }
-        const text = addDuid(field, button.dataset.familyPick, button.dataset.familyName || "");
-        if (added) {
-          added.textContent = text;
-        }
+        tell(addDuid(field, button.dataset.familyPick));
       });
       // A new search starts afresh: the last Add's words no longer apply.
-      input.addEventListener("input", () => {
-        if (added) {
-          added.textContent = "";
-        }
-      });
+      input.addEventListener("input", () => tell(""));
+      window.addEventListener("resize", fit);
     }
 
     // Once focus or a click leaves the whole box, close the results and stop

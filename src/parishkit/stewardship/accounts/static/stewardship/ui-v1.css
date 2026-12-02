@@ -237,13 +237,17 @@ a:hover { text-decoration-thickness: .15em; }
 .find-family-more { margin: .5rem .5rem .25rem; }
 @media (max-width: 40rem) { .find-family { flex: 1 0 100%; } }
 /* Send this email to chosen Families' Find a Family to add box (#531): a panel
-   of its own, its results the same overlay as the header's, each row a name
-   and an Add button. The Add status line keeps two lines' height on a phone,
-   where its words may wrap, so nothing below moves when it fills. */
+   of its own, each result a name and an Add button. The results open under
+   the field's own positioned wrapper, not the panel, and the wrapper holds
+   the Add status line at a reserved height in line units (two lines, three
+   on a phone; its words are at most one DUID sentence), so filling that line
+   moves neither the open results nor the Family IDs box below. The script
+   caps the results' height so they end above the Family IDs box. */
 .find-family-pick { max-width: 36rem; }
+.find-family-field { position: relative; }
 .find-family-pick-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.find-family-added { min-height: 1.5em; margin-block: .25rem 0; }
-@media (max-width: 40rem) { .find-family-added { min-height: 3em; } }
+.find-family-added { line-height: 1.5; min-height: 3.2em; min-height: 2lh; margin-block: .25rem 0; }
+@media (max-width: 40rem) { .find-family-added { min-height: 4.7em; min-height: 3lh; } }
 /* The Appearance switch (#1264, admin-appearance.html): three 36px icon
    segments at the top right of every Admin header, sign-in and setup too.
    Each native radio covers its segment, invisible, as in the Basic /
