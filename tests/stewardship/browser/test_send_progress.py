@@ -264,7 +264,7 @@ def test_watching_outlasts_the_old_hour_while_the_send_progresses(
 ADDRESS = "/admin/mail/queue/"
 STOP_REGION = "#send-stop"
 OFFER = STOP_REGION + " form.send-stop-offer button[type=submit]"
-FOCUSED_HEADING = "document.activeElement?.id === 'send-stop-heading'"
+FOCUSED_HEADING = "#send-stop-heading"
 
 
 @pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
@@ -339,7 +339,8 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
     def focused_heading():
         """The region's heading takes focus once the answer is swapped in."""
         try:
-            page.wait_for_function(FOCUSED_HEADING, timeout=3000)
+            # expect() polls without eval, which the CSP blocks.
+            expect(page.locator(FOCUSED_HEADING)).to_be_focused(timeout=3000)
         except Exception:
             focused = page.evaluate("document.activeElement?.outerHTML?.slice(0, 200)")
             raise AssertionError(f"focus is on {focused}") from None
