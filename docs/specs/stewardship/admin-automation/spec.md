@@ -2999,8 +2999,9 @@ stopped, is `stale_version`, and another Administrator's is `denied`.
 The Mail queue's [Send to the rest](../admin-portal/spec.md#send-to-the-rest)
 control is `send rest-preview` and `send rest-confirm --token TOKEN|-`
 ([#2546](https://github.com/epiphany40223/parishkit/issues/2546)), for the
-stopped send the Mail queue's offer line names (the most recent one not
-yet sent to the rest). They run the page's own
+stopped send the Mail queue's offer line names (the choice
+[Which send](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)
+describes; `revision_id` names it). They run the page's own
 functions in `family_send_rest_commands` (`preview` and `confirm`) with the
 command's caller, so every check the page makes applies unchanged, and the
 schedule change they record is the one `schedule preview` and `schedule
@@ -3015,12 +3016,12 @@ Families who got the stopped send), `families` (the Families who get it,
 them had their email of the stopped send fail), `blocking` (the stopped
 send's work that blocks the change), `reason` (why there is nothing to
 confirm, or `null`: `changing` for another change to the schedule still
-waiting, `sending`, `unknown`, `nobody` or `rule`, as the page's offer line
-words them), `problems` (the schedule rules' refusals, in the page's
-words), `expires_at` and `preview` (`{"token"}`, or `null` when there is
-nothing to confirm). With no stopped send to send (none, its schedule
-already changed, its own Send to the rest still being applied, a campaign
-that no longer sends it, or a due time still to come) it is
+waiting, `notdue` for a send time still to come, `sending`, `unknown`,
+`nobody` or `rule`, as the page's offer line words them), `problems` (the
+schedule rules' refusals, in the page's words), `expires_at` and `preview`
+(`{"token"}`, or `null` when there is nothing to confirm). With no stopped
+send to send (none, its schedule already changed, its own Send to the rest
+still being applied, or a campaign that no longer sends it) it is
 `stale_version`. `send rest-confirm` is
 [fresh-gated](#fresh-gated-actions-from-the-command-line) and always asks
 at the [prompt](#command-line-confirmation) (`--yes` answers it), naming the

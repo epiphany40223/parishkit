@@ -7138,30 +7138,44 @@ critique of this flow in full (2026-12-02, on
 
 **The offer line.** Just below the Family send panel, in the place of Stop
 this send (after it, while the panel shows a send that can still be
-stopped), one line names the most recent stopped send that has not been
-sent to the rest, whatever send the panel shows: its stop is in force (in
-Testing, in the current rehearsal), its revision is still its schedule's
-current one, and the campaign still sends that email (a draft in Testing;
-scheduled or active in Production). The line's space is always reserved,
-one button high, so it never moves anything when it comes or goes (the
-[no layout shift](../ui-conventions/spec.md#no-layout-shift) rule). It
-starts with the send and its stop ("Invitation email stopped Dec 2, 2:10
-PM", or "Reminder email …", the time in the browser's time zone), then
-says one of these, the first that applies. The **Send to the rest** button
-follows the words, available only when the send is ready, and otherwise
-shown unavailable with those words as its reason; while Send to the rest
-is being applied there is no button.
+stopped), one line names a stopped send that has not been sent to the
+rest, whatever send the panel shows: its stop is in force (in Testing, in
+the current rehearsal), its revision is still its schedule's current one,
+and the campaign still sends that email (a draft in Testing; scheduled or
+active in Production). When more than one is stopped, it names the one
+[Which send](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)
+picks, so a send that can't be acted on never hides one that can; once
+that one is sent to the rest, the line names the next. The line's space
+is always reserved, at least one button high, so the line coming or going
+never moves what is above it (the
+[no layout shift](../ui-conventions/spec.md#no-layout-shift) rule). It is
+the last thing on the page, and its words change only under Stop this
+send's hover hold (above), never under the pointer; at a phone's width a
+longer state's words wrap and the slot grows downward. It starts with the
+send and its stop ("Invitation email stopped Dec 2, 2:10 PM", or
+"Reminder email …", the time in the browser's time zone), then says one
+of these, the first that applies. The **Send to the rest** button follows
+the words, available only when the send is ready, and otherwise shown
+unavailable with those words as its reason; while Send to the rest is
+being applied there is no button.
 
 - **Being applied**, once Send to the rest is confirmed and until its
   change is applied: "Send to the rest is being applied (requested 2:14 PM
   by Administrator, IT). See the change's status.", with a link to the
   change's status, so the button never goes without a word.
 - **Another change waits**, while another configuration request that names
-  the schedule is unfinished, such as a change to the email's text on
-  Pages and emails (which switches every schedule that sends it): "A
-  change to this email is waiting to be applied. Applying it makes a new
-  send of this email, owed to the Families the stop skipped. See the
-  change's status."
+  the schedule is unfinished, with a link to the change's status. For a
+  change to the email's text on Pages and emails (which switches every
+  schedule that sends it): "A change to this email is waiting to be
+  applied. Applying it makes a new send of this email, owed to the
+  Families the stop skipped. See the change's status." For any other
+  change naming the schedule (such as an edit of its date or time),
+  neutrally: "A change to this send's schedule is waiting to be
+  applied. See the change's status."
+- **Not due yet**, while the stopped revision's own send time is still to
+  come on the campaign clock: "Its send time, Dec 3, 9:00 AM, has not come
+  yet, so it can be sent to the rest only from then." (the time in the
+  browser's time zone). A reminder is never sent early.
 - **Still going out**: "Waiting for 3 emails of this send to finish going
   out." (emails of the stopped send still being handed to the mail
   service, or waiting to be resent).
@@ -7186,7 +7200,10 @@ emailed, not responded, no fulfillment or restore hold of the schedule and,
 for a reminder, invitation delivered and not in the Reminder WorkGroup.
 
 **Preview, then confirm, in place.** The button asks for a preview and
-changes nothing. The preview opens in the same region below the panel as
+changes nothing. The preview is of the send the line names (the same
+choice, made again as it is read); its context line names that send, and
+its signed binding names its revision, so the confirmation acts on that
+revision only. The preview opens in the same region below the panel as
 Stop this send's, under the heading **Send to the rest**, which takes
 focus. The panel's polling never replaces it. In this order it says:
 
@@ -7216,18 +7233,18 @@ focus. The panel's polling never replaces it. In this order it says:
 Then, when it can be confirmed, the final line: "Nothing is sent until you
 choose Send to 590 Families. If something is still wrong, Stop this send
 works on the new send too." When it cannot, one notice says why instead,
-with the offer line's words (another change waits, still going out, not
-sure they arrived, nobody left), or, when the review refuses the new time,
-the rule's own words followed by "Dates and mail schedules shows each
-email's send time." with that page linked, worded neutrally since the fix
-may be elsewhere or nothing.
+with the offer line's words (another change waits, not due yet, still
+going out, not sure they arrived, nobody left), or, when the review
+refuses the new time, the rule's own words followed by "Dates and mail
+schedules shows each email's send time." with that page linked, worded
+neutrally since the fix may be elsewhere or nothing.
 
 **The buttons.** **Send to 590 Families** (**Send to 1 Family**, or **Send
 to the rest** while the count is not known) confirms; in Testing, where
 every email goes to the Testing recipient, it is **Send 590 test emails**
-(**Send 1 test email**), which says what happens there (the critique left
-this open; chosen with it). The confirm button names what it does, as Stop this send's does:
-this is an in-place operational action on the Mail queue, not an editor's
+(**Send 1 test email**), which says what happens there. The confirm
+button names what it does, as Stop this send's does: this is an in-place
+operational action on the Mail queue, not an editor's
 [review dialog](../ui-conventions/spec.md#review-dialog), whose **Apply** it
 does not use. **Keep it stopped** closes the preview, saying "Still
 stopped; nothing was sent.", and focus returns to the offer line's Send to

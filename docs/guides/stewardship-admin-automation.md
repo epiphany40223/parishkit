@@ -1056,7 +1056,8 @@ Production, by moving its schedule's send time to now. That is a schedule
 change like any other, so it makes a new send, owed to every Family whose
 email of that schedule has not gone out; Families who already got it are
 not emailed again. They act on the stopped send the Mail queue's offer
-line names: the most recent one not yet sent to the rest. Like the page,
+line names: when several are stopped, one that can be sent to the rest
+now comes first, and the preview's `revision_id` says which. Like the page,
 they need an Administrator. The preview needs a full-scope session and
 records nothing; with no stopped send to send (none, its schedule already
 changed, its own Send to the rest still being applied, or a campaign that
@@ -1069,15 +1070,15 @@ jq -r .result.preview.token rest.json | pk-admin send rest-confirm --token - --y
 
 The preview prints `campaign_id`, `definition_id`, `revision_id`, `kind`
 (`initial` or `reminder`), `mode`, `due_at`, `stopped_at`, `send_at` (the
-new send time), `sent` (the Families who got the stopped send),
-`families` (the Families who get it; `null` while the Family list is being
-refreshed), `failed` (how many of those had their email fail), `blocking`
-(emails of the stopped send still going out or not sure they arrived:
-resolve them on Sent mail first), `reason` (why there is nothing to
-confirm: `changing`, another change to the schedule, such as a Pages and
-emails change to its email, is still waiting; `sending`; `unknown`;
-`nobody`; or `rule`), `problems` (the schedule's rules refusing the new
-time, in the page's words), `expires_at` and `preview`. `preview` is
+new send time), `sent` (the Families who got the stopped send), `families`
+(the Families who get it; `null` while the Family list is being refreshed),
+`failed` (how many of those had their email fail), `blocking` (emails of the
+stopped send still going out or not sure they arrived: resolve them on Sent
+mail first), `reason` (why there is nothing to confirm: `changing`, another
+change to the schedule, such as a Pages and emails change to its email, is
+still waiting; `notdue`, its send time has not come yet; `sending`;
+`unknown`; `nobody`; or `rule`), `problems` (the schedule's rules refusing
+the new time, in the page's words), `expires_at` and `preview`. `preview` is
 `null` when there is nothing to confirm.
 
 `send rest-confirm --token TOKEN` is the preview's Send to N Families
