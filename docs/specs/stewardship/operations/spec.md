@@ -2514,7 +2514,8 @@ itself is the switch's main rollback guard:
   migrates. The switch installs the new key only after 0211 commits
   ([host step 4](#switching-to-the-openssl-key)), so no image-only path
   can reach the previous image once the key has changed; the only way back
-  is the database restore, whose steps put the old key file back. Without
+  is the database restore, whose whole-tree credentials restore brings the
+  old key file back. Without
   a migration, an image-only rollback would be allowed after the key
   changed. A test renders the upgrade check as a release without 0211
   renders it and requires that it does not answer `t` on a database with
@@ -2598,28 +2599,49 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
    must equal `STEWARDSHIP_BACKUP_KEY_FINGERPRINT`. A public key needs no
    secrecy, only integrity, and the fingerprint is what ties the staged
    copy to the key the IT administrator holds.
-3. **The key file's path and names.** The host half reads the `backup_data`
-   file's path from the running render
+3. **The key file's path.** The host half reads the `backup_data` file's
+   path from the running render
    (`jq -er '.deployment.secrets.backup_data' RUNTIME_ROOT/config/services/backup-worker.yaml`,
-   [Stored forms](#backup-encryption-key)), the default
-   `RUNTIME_ROOT/credentials/backup_data/credential` or the deployment
-   YAML's override. When that path is outside the runtime root, host step
-   1's upgrade check also gets that file's folder mounted read-only at its
-   own path. The install (item 6) reads the path again from the re-rendered
-   file after the retarget and refuses, with the maintenance page up, if
-   it changed. The install's two other files sit in the same folder:
-   `credential.next` and `credential.pre-switch` (for an override `FILE`,
-   `FILE.next` and `FILE.pre-switch`). `retarget-image` admits nothing in
-   a credential's folder but the credential and its replacement journal
-   files, and no file with a second link
-   (`runtime_paths.admit_credential_directory`), so the switch release and
-   every later one also admit `credential.pre-switch` (a regular file of
-   mode `0600`, owned by `10001`, with one link) beside the `backup_data`
-   credential, and nowhere else. Every earlier release refuses it, which is
-   why each way back to an earlier image moves it back first (item 7): a
-   forgotten one makes that image's `retarget-image` refuse, with the
-   maintenance page still up, rather than start it with a key it cannot
-   read.
+   [Stored forms](#backup-encryption-key)) and, in host step 1 before
+   anything stops, refuses a run given the two variables (item 2) unless
+   that path is the default
+   `RUNTIME_ROOT/credentials/backup_data/credential`. Only a file there is
+   sure both to be in host step 1's set, which archives the `config`,
+   `credentials` and `media` trees (`backup.ARCHIVED_TREES`) and nothing
+   else, so the database-restore rollback brings it back (item 7), and to
+   be inside the runtime root, where every `retarget-image` sees its
+   folder. The
+   refusal names the default path and the backup runbook's steps for
+   moving the file there with the current release, before the switch:
+   1. stop the online services, as for any retarget;
+   2. copy the file to the default path (folder `0700`, file `0600` with
+      one link, both owned by `10001:10001`);
+   3. remove `backup_data` from the deployment YAML's `secrets`;
+   4. move `.stewardship-provisioned.json` aside under a new name (never
+      delete it) and put in its place a copy without that entry
+      (`jq 'del(.deployment.secrets.backup_data)'`), owned by
+      `10001:10001` with mode `0600`, since `retarget-image` refuses
+      deployment inputs that differ from the record;
+   5. run the current release's `retarget-image` with the current digest,
+      which re-renders the documents to name the default path, and start
+      the services;
+   6. take a backup, check that it prints the same `recipient_fingerprint`
+      as the backups before it, and only then remove the old file.
+
+   The install (item 6) reads the path again from the re-rendered file
+   after the retarget and refuses, with the maintenance page up, unless it
+   is still the default. The install's one other file sits in the same
+   folder: `credential.next`. `retarget-image` admits nothing in a
+   credential's folder but the credential and its replacement journal
+   files (`runtime_paths.admit_credential_directory`), so it refuses while
+   a `credential.next` is there, with the maintenance page up, rather than
+   start anything; no release's admission changes. The install removes a
+   stale one first and its own when a later step of it fails, so only a
+   kill between its steps leaves one behind, and each way on from there
+   removes it: the re-run's install (item 8) or the database-restore
+   rollback's whole-tree credentials restore (item 7). The upgrade check
+   and the backup worker do not call that admission, so a leftover
+   `credential.next` never stops the re-run before its install.
 4. **The guard travels with the image.** In host step 1 the host half
    already renders the new image's `upgrade-check`, with the runtime root
    mounted read-only, before anything stops. The switch release's
@@ -2659,16 +2681,13 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
    2. it writes the staged copy as `credential.next` (owner
       `10001:10001`, mode `0600`, as every credential file) and flushes
       it to disk (`sync FILE`, which calls `fsync`);
-   3. it hard-links `credential` as `credential.pre-switch`; an existing
-      `credential.pre-switch` is accepted only when it is byte for byte the
-      installed `credential` (an earlier run stopped between this step and
-      the next), and any other one refuses the install with the
-      maintenance page up;
-   4. it renames `credential.next` over `credential` and flushes the
+   3. it renames `credential.next` over `credential` and flushes the
       folder (`sync` on the folder).
 
-   A `credential` file exists at every moment, and afterwards
-   `credential.pre-switch` holds the old public key with one link. A
+   A `credential` file exists at every moment, and afterwards the folder
+   holds `credential` alone, with the new key; the old key stays in host
+   step 1's set (item 5). When step 2 or 3 fails, the install removes its
+   `credential.next` before the run stops, with the maintenance page up. A
    failure in phase `prepare`, `background` or `stopped` is handled exactly
    as today (the current release keeps running or is started again, or,
    for a run that began with web already stopped, stays stopped), and the
@@ -2689,17 +2708,18 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
      reach the previous image, and the scripted rollback needs no key
      handling of its own.
    - **The database-restore rollback**, the deployment runbook's manual
-     restore of host step 1's set with `retarget-image` back to the
-     previous digest, is the only path that needs `credential.pre-switch`:
-     with every online service stopped and after the database is
-     restored, before the previous image's `retarget-image` runs, the
-     operator removes any `credential.next` and renames
-     `credential.pre-switch` over `credential`. The previous release's
-     `retarget-image` refuses a folder that still holds either file (item
-     3), so a forgotten step stops there. Once the runbook has removed
-     `credential.pre-switch` (item 11), the old public key comes from the
-     restored set's own credentials tree. The deployment runbook's Rollback
-     gives these steps.
+     restore of the first run's host step 1 set (item 8) with
+     `retarget-image` back to the previous digest, needs no key step of
+     its own. Its
+     [Restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real)
+     restores the whole `credentials` tree from that set before the
+     database, moving the current tree aside, so the old X25519
+     `credential` comes back and any `credential.next` goes aside with the
+     rest; item 3 keeps the file inside that tree. The deployment
+     runbook's Rollback says so, and lists a `credential.next` beside the
+     `backup_data` credential, left by a killed install (item 3), among
+     the causes of a refused `retarget-image`, with its fix: remove it (it
+     holds only a public key) and run `retarget-image` again.
    - **`pk-restore` needs no change.** It puts the set's own credentials
      tree in place, so a set from before the switch brings back its X25519
      file and a set from after it brings the new key, and its
@@ -2721,31 +2741,35 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
      the switch image's upgrade check refuses the run before anything
      stops (item 4).
    - **After the install:** the re-run finds the key admitted and equal to
-     the given one, or no key given, and installs nothing;
-     `credential.pre-switch` stays.
+     the given one, or no key given, and installs nothing.
+   - **The restore point** for a rollback is always the FIRST run's host
+     step 1 set (item 5), the last one sealed to the old key over a
+     database without 0211, never a re-run's: a re-run after the retarget
+     but before 0211 commits makes no backup (above), and one after 0211
+     commits seals its backup to the new key over a database with 0211
+     applied. The runbook says to record which set that is.
 9. **Tests the code change adds** (host-stub tests of the host and laptop
    halves, plus the image's commands):
    - a failure in each phase before the retarget, and one after it but
      before 0211 commits, leaves `backup_data` unchanged and creates no
-     `credential.next` or `credential.pre-switch`; before the retarget the
-     old release runs again;
+     `credential.next`; before the retarget the old release runs again;
    - a kill after 0211 commits, before and at each install step: the
      re-run installs before host step 1's backup, removing a stale
-     `credential.next` and accepting an equal `credential.pre-switch`, and
-     its backup prints the new fingerprint;
-   - a `credential.pre-switch` that differs from `credential` refuses the
-     install with the maintenance page up;
-   - the install's order (`credential.next` written and flushed, the link,
-     the rename, the folder flushed), with a `credential` file after each
-     step; a re-run after the install installs nothing and keeps
-     `credential.pre-switch`;
-   - an override path outside the runtime root: the upgrade check reads it
-     through the extra read-only mount, the install writes beside it, and a
-     path that changed after the retarget refuses;
-   - the switch release's `retarget-image` admits `credential.pre-switch`
-     beside the `backup_data` credential only, and refuses a
-     `credential.next` or a file with a second link; the previous
-     release's admission refuses `credential.pre-switch`;
+     `credential.next`, and its backup prints the new fingerprint;
+   - a failure of install step 2 or 3 removes `credential.next`, keeps
+     the old `credential` and stops with the maintenance page up;
+   - the install's order (`credential.next` written and flushed, the
+     rename, the folder flushed), with a `credential` file after each step
+     and `credential` alone in the folder at the end; a re-run after the
+     install installs nothing;
+   - in a run given the variables, a `backup_data` path other than the
+     default, inside or outside the runtime root, is refused in host step 1
+     before anything stops, with the default path named in the message;
+     and a path that is no longer
+     the default after the retarget refuses the install;
+   - `retarget-image` refuses a folder with a leftover `credential.next`
+     (unchanged admission, as every release has it), and the re-run's
+     install removes it so the run goes on;
    - after 0211 commits, the image-only rollback is refused (the
      migration's own test, above);
    - the switch image's `upgrade-check` refuses an X25519 file with no key
@@ -2784,8 +2808,7 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
     `database.pgdump.sealed` with each kept copy of the new private key, as
     the runbook's checking the kept keys says, and a restore drill in the
     new format on a disposable host is recorded before the second parish's
-    launch. The runbook's last switch step then removes
-    `credential.pre-switch`.
+    launch.
 12. **Old sets.** Host and Google Drive retention keep pruning sets of the
     older format by date, as today; nothing in the new release opens them.
     Opening one needs a release from before the switch and the old private
@@ -2808,8 +2831,7 @@ before anything needs it:
   `backup-key-check`, so it lands first and may ship in any release.
 - **B: the crypto core, the commands and migration 0211** (the admitted-key
   parser, sealing, `backup-open`, `backup-key-check`, `upgrade-check`'s key
-  checks, the `retarget-image` admission of `credential.pre-switch`, the
-  backup worker's refusal and the removal of X25519).
+  checks, the backup worker's refusal and the removal of X25519).
 - **C: the page, `pk-admin`, `pk-local` and the guides.**
 
 B and C merge on the switch day itself, once the IT administrator's
