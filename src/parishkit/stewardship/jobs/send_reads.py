@@ -56,9 +56,10 @@ def read_progress():
             return None
         campaign = configuration.current_campaign
         production = configuration.mode == "production"
-        # Only Production mail can be paused; use the pause control itself,
-        # since messages are held one by one as workers reach them.
-        paused = bool(production and campaign and campaign.delivery_paused)
+        # The current mode's mail is paused (Testing's too, #531); use the
+        # pause control itself, since messages are held one by one as
+        # workers reach them.
+        paused = bool(campaign and campaign.delivery_paused)
         sent = soon = None
         if campaign is not None:
             cycle = campaign.production_cycle if production else 0
@@ -122,8 +123,8 @@ def read_history(parameters):
         )
         if campaign is not None and table.rows:
             mode = configuration.mode
-            # Only Production mail can be paused (see read_progress).
-            paused = mode == "production" and campaign.delivery_paused
+            # Either mode's mail can be paused (see read_progress).
+            paused = campaign.delivery_paused
             now = database_now()
             rows = [
                 count_row(campaign, sent, mode=mode, paused=paused, now=now)

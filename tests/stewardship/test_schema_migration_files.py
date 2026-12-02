@@ -654,7 +654,7 @@ FROZEN = {
         "8bad6afaf4e266b8bca9ddad32406a9744a2d9980f05941f967d9588b3ae0489"
     ),
     "0213_testing_pause.sql": (
-        "9bf32db76f247e3bf134656117ff9e73353ce6056644c12239eb54e09d811301"
+        "db3a9bf77312aaf63233ed32841f0e0e54d4c236892812c94601a637fb9d57d2"
     ),
 }
 

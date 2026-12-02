@@ -94,6 +94,14 @@ def test_paused_delivery_lists_the_sends_under_the_notice():
     ) in html
     assert html.index("Live campaign email is paused") < html.index("<ul ")
     assert "<s>" not in html
+    # Testing email paused (#531) says so instead.
+    _value, html = side(
+        schedule(owner["id"])["values"], owner, zone=NY, paused="testing"
+    )
+    assert '<p class="notice">Testing email is paused, so these sends are held.' in (
+        html
+    )
+    assert "Live campaign email" not in html
 
 
 def test_a_review_without_a_zone_lists_full_browser_instants():

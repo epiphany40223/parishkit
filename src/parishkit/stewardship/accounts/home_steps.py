@@ -65,6 +65,9 @@ STEPS = {
     "active": _ACTIVE,
     # Resuming paused mail is the first job.
     "paused": ("delivery_control", *_ACTIVE),
+    # Pause and resume mail alone, which ``next_steps`` puts before the
+    # whole Testing list for a paused Testing draft (#531).
+    "resume": ("delivery_control",),
     "closed": (*_WORK, "report_emails"),
 }
 
@@ -116,7 +119,8 @@ def campaign_state(campaign, mode, *, go_live=False):
     A draft is being tested; a confirmed Production switch that has not
     started (scheduled), or one still preparing, is being activated; live
     mail paused in Production outranks both active and scheduled, because
-    resuming is then the Administrator's first job.
+    resuming is then the Administrator's first job. So does Testing email
+    paused on a draft (``testing_paused``, #531), which go-live waits for.
     """
     if campaign is None:
         return None
@@ -124,6 +128,8 @@ def campaign_state(campaign, mode, *, go_live=False):
         return "closed"
     if mode == "production" and campaign.delivery_paused:
         return "paused"
+    if campaign.state == "draft" and campaign.delivery_paused and not go_live:
+        return "testing_paused"
     if go_live or campaign.state == "scheduled":
         return "activating"
     if campaign.state == "draft":
@@ -143,6 +149,11 @@ def next_steps(state, menu, *, test_email=None, mail_unknown=None, setup_next=No
     the Campaign setup stepper's first step not done yet (or None), which
     leads the Testing list as Continue campaign setup.
     """
+    if state == "testing_paused":
+        # Pause and resume mail first, then the whole Testing list (#531).
+        return next_steps("resume", menu) + next_steps(
+            "testing", menu, test_email=test_email, setup_next=setup_next
+        )
     steps = []
     if setup_next is not None and state == "testing":
         # The Campaign setup stepper's way back in (#1404): Leave campaign

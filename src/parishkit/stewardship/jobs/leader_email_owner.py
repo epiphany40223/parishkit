@@ -17,8 +17,8 @@ specification, "Ministry leader emails"), with three differences:
   Ministry leader, the deployment mode the request's and, in Testing, the
   Testing recipient the request's, or the unsent email is cancelled; a
   restore under review holds it, and so does Pause and resume mail while
-  the current campaign's delivery is paused (a Production email only),
-  and a held email is not claimed until Resume (``held``);
+  the current campaign's delivery is paused (in Production and, #531, in
+  Testing), and a held email is not claimed until Resume (``held``);
 - a request whose mode or Testing recipient changed before it was prepared
   is cancelled, not sent (``superseded``), and Last emailed says so.
 
@@ -224,11 +224,11 @@ def _current_mail(store, cohort, address, semantic_key):
 
     A restore under review holds the email, as it holds campaign mail: what
     was delivered before the restore is not yet known. Pause and resume mail
-    holds a Production email too while the current campaign's delivery is
-    paused, since the pause holds every Production message not yet handed
-    to the provider (admin-portal specification, "Live delivery pause"); it
-    stays pending and is sent after Resume. The outbox state guard refuses
-    the submission in SQL as well.
+    holds it too while the current campaign's delivery is paused, since the
+    pause holds every message of the current mode not yet handed to the
+    provider (admin-portal specification, "Live delivery pause" and "Pause
+    and resume in Testing", #531); it stays pending and is sent after
+    Resume. The outbox state guard refuses the submission in SQL as well.
     """
     from parishkit.stewardship.weekly_delivery import WeeklyDeliveryMail
 

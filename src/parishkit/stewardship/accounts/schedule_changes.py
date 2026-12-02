@@ -133,6 +133,11 @@ PAUSED_SENDS = _(
     "Live campaign email is paused, so these sends are held. Pause and resume "
     "mail shows what sends when mail resumes."
 )
+# The same notice while Testing email is paused (#531).
+PAUSED_TESTING_SENDS = _(
+    "Testing email is paused, so these sends are held. Pause and resume mail "
+    "shows what is held until Testing email resumes."
+)
 # How many sends a side lists, from now.
 SHOWN_SENDS = 5
 
@@ -187,7 +192,8 @@ def sends_preview(values, campaign, page, *, now, zone=None, paused=False):
     browser's posted IANA zone: the sends are grouped by its days and drawn
     in the compact layout; an unusable one gives the unavailable state, and
     None (the command line, Campaign settings' end-date review) a zone-less
-    list of full browser-local instants. ``paused`` adds the paused notice.
+    list of full browser-local instants. ``paused`` adds the paused notice:
+    Testing's when it is ``"testing"`` (#531), live mail's otherwise.
     """
     schedule_zone = campaign["timezone"]
     unavailable, shown = None, None
@@ -217,7 +223,7 @@ def sends_preview(values, campaign, page, *, now, zone=None, paused=False):
         limit=SHOWN_SENDS,
         more=not page.exhausted,
         paused={
-            "text": PAUSED_SENDS,
+            "text": PAUSED_TESTING_SENDS if paused == "testing" else PAUSED_SENDS,
             "url": reverse("admin:delivery_control"),
             "label": _("Pause and resume mail"),
         }
@@ -237,7 +243,8 @@ def describe(values, campaign, *, now, zone=None, paused=False):
     as ``schedule show`` and ``schedule preview`` list them;
     ``occurrences`` is the same sends as the shared schedule preview's
     context (``sends_preview``), shown in the browser's ``zone`` when one is
-    given, and with the paused notice while live delivery is ``paused``.
+    given, and with the paused notice while the campaign's email is
+    ``paused`` (the paused mode's name, or False).
     """
     if values is None:
         return None
@@ -435,11 +442,11 @@ def build_preview(
         return None
     summary = work_summary(campaign.pk)
     # Each side lists its next sends after the database's one now, held
-    # while live delivery is paused (#1129).
+    # while the campaign's email is paused (#1129), in either mode (#531).
     shown = {
         "now": admin_editing.database_now(),
         "zone": zone,
-        "paused": configuration.mode == "production" and campaign.delivery_paused,
+        "paused": configuration.mode if campaign.delivery_paused else False,
     }
     changes = [
         {

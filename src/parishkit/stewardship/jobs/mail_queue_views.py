@@ -105,10 +105,7 @@ def _load():
         return None
     queue = data["queue"]
     return data | {
-        # The pause itself, in either mode (#531); ``paused`` is Production's.
-        "tiles": _tiles(
-            queue, bool(data["campaign"] and data["campaign"].delivery_paused)
-        ),
+        "tiles": _tiles(queue, data["paused"]),
         "other_mode": other_mode(queue.mode),
         "follow": True,
         "announcement": _announcement(data["send"]),

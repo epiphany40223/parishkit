@@ -926,6 +926,58 @@ def test_a_testing_pause_refuses_the_review(testing):
     assert created and request.mode == "testing"
 
 
+def test_a_testing_pause_holds_a_prepared_email_until_resume(testing):
+    """A Testing pause holds a prepared Testing leader email (#531): the
+    per-task and batched checks report it held, dispatch refuses it, the
+    outbox state guard refuses it when the Python check is skipped, and
+    after Resume it goes to the Testing recipient."""
+    from parishkit.stewardship.jobs import leader_email_owner
+    from parishkit.stewardship.jobs.leader_email_bulk import held_now
+
+    store, _browser = testing
+    row = prepared(store, ["ann@example.org"])["ann@example.org"]
+    message = row.outbox
+    assert message.mode == "testing" and not leader_email_owner._held(message)
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True), work_transaction():
+        early = leader_email_owner._current_mail(
+            store, row.cohort, row.address, message.semantic_key
+        )
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
+        execution = claim(message, store)
+    seed(PAUSE)
+    configuration = SystemConfiguration.objects.get().active_configuration_id
+    assert leader_email_owner._held(message)
+    assert held_now(message.pk, configuration, None) == "paused"
+    with (
+        task_login(ServiceRole.MAIL_DISPATCH, exact=True),
+        pytest.raises(FamilyDeliveryHeld, match="paused"),
+    ):
+        begin(message, execution, store)
+    owner = leader_owner()
+    skipping = owner.__class__(
+        **{name: getattr(owner, name) for name in owner.__dataclass_fields__}
+        | {"current_mail": lambda *args: early}
+    )
+    with (
+        task_login(ServiceRole.MAIL_DISPATCH, exact=True),
+        pytest.raises(IntegrityError, match="Testing delivery is paused"),
+    ):
+        begin_submission(
+            message.pk,
+            execution.claim,
+            store=store,
+            configuration_id=configuration,
+            owner=skipping,
+        )
+    message.refresh_from_db()
+    assert message.state == "pending" and message.attempt == 0
+    seed(RESUME)
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
+        mail, _, attempt = begin(message, execution, store)
+    runtime = SystemConfiguration.objects.get()
+    assert mail.recipients == (runtime.testing_recipient,) and attempt == 1
+
+
 def test_an_expired_review_gets_the_shared_refusal(production, monkeypatch):
     """Apply after the review's fifteen minutes is the plain stale refusal."""
     from parishkit.stewardship.web import refusals

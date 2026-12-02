@@ -491,8 +491,10 @@ def hold_message(
 
     def prepare(message, previous):
         """Reuse a campaign hold across both scheduled mail and direct receipts."""
-        if message.routing != "production" or message.campaign_id is None:
-            raise ValueError("Only Production campaign mail can be held.")
+        # Campaign mail of either routing: a Testing pause holds Testing
+        # mail too (#531).
+        if message.routing == "operational" or message.campaign_id is None:
+            raise ValueError("Only campaign mail can be held.")
         if previous is not None:
             # The immutable command reason binds this version even after resume.
             if previous.reason != f"pause_{pause_version}":

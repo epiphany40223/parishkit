@@ -947,9 +947,9 @@ class SystemHealth(ReadModel):
     when none was ever set; who set it is the page's alone (``read_health``).
     ``drop_acceptance`` is the Administrator's one-time acceptance of the
     refusal shown (ADM-13 PR 5b), or None while it has none; who gave it is
-    the page's alone too. ``delivery_paused`` is Production's live delivery
-    pause; ``send_active`` and ``planning_held`` come from Family email
-    progress. ``daily_sent`` is
+    the page's alone too. ``delivery_paused`` is the current campaign's
+    delivery pause (Testing email's too in Testing, #531); ``send_active``
+    and ``planning_held`` come from Family email progress. ``daily_sent`` is
     the 24-hour recipient count the mail senders compare with the daily
     limit, and ``daily_limit`` the share of it Family invitations, reminders
     and Family tests may use (ADM-13 PR 2c); ``daily_resume_at`` is when that
@@ -2117,7 +2117,7 @@ def _offsite(configuration):
 
 
 def _pause(campaign):
-    """Who paused live delivery and why, for the page only.
+    """Who paused the campaign's email and why, for the page only.
 
     The reason is what an Administrator typed and the actor is a portal
     user, so neither is part of the read model's document.
@@ -2297,8 +2297,9 @@ def read_health(store):
         daily_resume_at = daily_resume()
         progress = read_progress()
         send = None if progress is None else progress["send"]
-        production = configuration.mode == "production"
-        paused = bool(production and campaign and campaign.delivery_paused)
+        # The campaign's pause, in either mode: Testing email can be paused
+        # too (#531).
+        paused = bool(campaign and campaign.delivery_paused)
         offsite = _offsite(configuration)
         debug_switch, debug_actor = _debug_switch()
         page = {
