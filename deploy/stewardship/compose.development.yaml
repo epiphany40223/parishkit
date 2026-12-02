@@ -212,6 +212,9 @@ services:
         source: ../../coverage-stewardship.toml
         target: /app/coverage-stewardship.toml
       - <<: *test-bind
+        source: ../../requirements.txt
+        target: /app/requirements.txt
+      - <<: *test-bind
         source: ../../docs/specs/stewardship
         target: /app/docs/specs/stewardship
       - <<: *test-bind
@@ -229,6 +232,9 @@ services:
       - <<: *test-bind
         source: ../../.github/workflows/release.yml
         target: /app/.github/workflows/release.yml
+      - <<: *test-bind
+        source: ../../.github/workflows/security-scan.yml
+        target: /app/.github/workflows/security-scan.yml
       - <<: *test-bind
         source: ../../deploy/stewardship
         target: /app/deploy/stewardship
