@@ -275,6 +275,9 @@ copy remains subject to every retained backup's key requirements. Key inventory,
 backup manifests, rotation status, and retirement checks include collision-only
 dependencies separately from login acceptance. Public code lookup iterates
 only active/lookup-only keys and cannot authenticate using a reservation.
+The [#205 design](#retired-rehearsal-credentials) retires rehearsal
+reservations; once their table is dropped, no collision-only key is kept
+for them.
 
 ## Identity and session security
 
@@ -513,7 +516,11 @@ generation uses `ABCDEFGHJKMNPQRSTUVWXYZ`, excluding visually confusable
 the campaign, and never recycled within it. A reactivated Family regains its
 original code.
 
-Testing email uses a separate rehearsal credential set, never the Production
+Testing uses each Family's real code and link, as
+[Real Family credentials in Testing](#real-family-credentials-in-testing)
+specifies; the rehearsal credentials described in the rest of this
+paragraph are retired by that design and stay only until its code lands.
+Until then, Testing email uses a separate rehearsal credential set, never the Production
 code or token, including explicit readiness-test sends made while global mode
 is Production. Such sends may prepare rehearsal credentials under their
 maintenance/readiness authorization but never make them usable in Production
@@ -541,7 +548,9 @@ cancelled transition, pre-start withdrawal, or later Testing return creates a
 fresh epoch lazily when rehearsal next begins, never reviving old credentials.
 Final Production activation requires the prior epoch to remain invalidated and
 its sensitive credential records to be removed. Stable Production codes and
-Production token generations are not replaced by this cleanup. Storage and
+Production token generations are not replaced by this cleanup, and under
+the #205 design no go-live step replaces, rotates or discards a code or
+link. Storage and
 retired-code reservations follow the
 [data model](../data/spec.md#family-campaign-identity).
 
@@ -589,8 +598,10 @@ Stored uniqueness and submitted lookup use one canonical value: remove ASCII
 spaces and hyphens, convert ASCII letters to uppercase, and require exactly
 eight ASCII `A`-`Z` letters. The HMAC input is that validated canonical value.
 Submitted `I`, `L`, and `O` are valid lookup candidates even though Production
-generation never emits them. Only a matching current Testing code may succeed
-in Testing; otherwise these candidates follow the same constant-behavior
+generation never emits them. Until the
+[#205 design](#real-family-credentials-in-testing) lands, only a matching
+current Testing code may succeed in Testing; otherwise, and in both modes
+afterwards, these candidates follow the same constant-behavior
 not-found path as any other nonmatching candidate. Case and friendly delimiters
 cannot
 create distinct credentials.
@@ -689,6 +700,258 @@ Continuing unavailability updates a fixed-size recovery fence on each failure,
 without creating per-request history rows. It adds at most one operational
 episode observation per minute; notification repetition follows the independent
 [suppression policy](../background-processing/spec.md#critical-errors-and-notification).
+
+### Real Family credentials in Testing
+
+> **Status:** target design for
+> [#205](https://github.com/epiphany40223/parishkit/issues/205)
+> (Administrator decision, 2026-12-02: real Family codes work in Testing;
+> there are no separate Testing codes). Not built yet. Until its code
+> changes land, Testing still issues the rehearsal credentials that
+> [Retired rehearsal credentials](#retired-rehearsal-credentials) lists.
+> The Administrator's open decisions are listed on the design pull
+> request that refers to #205.
+
+Each Family has one code and one link per campaign, and they are the same in
+Testing and in Production. The mode changes where Family mail goes and what
+happens to the answers, never which credential a Family uses. Keeping Testing
+data apart from live data now rests on the session's mode and rehearsal, not
+on a separate credential. The earlier rationale for separate codes, keeping
+real parishioners out of a rehearsal and Testing answers out of the live
+campaign, is met by the [Testing answer rules](#testing-answers-entered-with-real-credentials)
+and the stated [exposure](#testing-recipient-exposure) instead.
+
+#### Real credential lifecycle
+
+- **Codes** are unchanged: a Family's code is generated when it first
+  becomes Portal-eligible, during the draft campaign's population or a later
+  promotion ([data model](../data/spec.md#family-campaign-identity)), and it
+  never changes during the campaign.
+- **Links** are made while the campaign is still a draft, not at go-live.
+  Once the draft campaign's Family population is first current, the general
+  worker prepares the campaign's one link generation through the existing
+  resumable preparation (bounded batches, checkpoints and exact coverage
+  checks) and activates it for the draft campaign
+  ([campaign link preparation](../background-processing/spec.md#campaign-link-preparation)).
+  From then on each promotion adds a link for every newly eligible Family in
+  its own transaction, in Testing as in Production. A link that exists is
+  never replaced. Until the generation is active, link sign-in and Testing
+  Family mail wait as they do for a dirty population; code sign-in does not
+  need it.
+- **Go-live** creates, replaces, rotates and discards no code or link.
+  Start go-live ends every Testing session (it invalidates the rehearsal)
+  and Testing data is deleted, but the codes and links go on. The go-live
+  Prepare step checks that every campaign Family has its link instead of
+  preparing new links ([go-live sequencing](../background-processing/spec.md#go-live-sequencing)),
+  and Confirm Production activates nothing new for Family credentials.
+- **Stop go-live, Cancel go-live and restore** keep every code and link.
+  The campaign's return to Testing starts a fresh rehearsal, which scopes
+  Testing data only.
+- **Close and reopen** are unchanged: close destroys the link tokens, and a
+  reopen prepares a new generation as
+  [reopen token preparation](../background-processing/spec.md#reopen-token-preparation)
+  describes.
+- **The upgrade that ships this** stops accepting rehearsal codes (leading
+  `I`) and `test.` links at once. Testing email already sent with them stops
+  working; it reached only the Testing recipient. Their rows are deleted in
+  bounded batches by the existing rehearsal-credential cleanup, without
+  invalidating the current rehearsal, so Testing answers already entered stay
+  until go-live. A draft campaign that has no link generation yet gets one
+  through campaign link preparation.
+
+#### Testing use of real credentials
+
+- **Sign-in.** In Testing, the Family portal accepts each Family's real code
+  and link, during the draft campaign's dates and under every other
+  admission rule, and opens a Testing session bound to the current
+  rehearsal. A Testing session never becomes a Production session: the
+  session carries its mode and rehearsal, and Start go-live ends it.
+- **Family mail.** Testing Family mail (scheduled invitations and reminders,
+  chosen-Family tests and submission receipts) carries the Family's real
+  code and link, sealed exactly as Production mail is, and goes only to the
+  Testing recipient under [mode routing](../background-processing/spec.md#mode-routing).
+  Preparing Testing mail writes no credential, so Testing preparation reads
+  and seals as Production preparation does.
+- **Test sends in Production.** While global mode is Production, a send to
+  the Testing recipient (the readiness test, a test of unsaved text, report
+  test sends) never carries a real Family's code or link; it keeps its
+  clearly labelled non-authenticating placeholders.
+- **Open form.** Staff [Open form](../reports/spec.md#open-form) works in
+  Testing too, with the Family's code, and opens a Testing session.
+- **The rehearsal stays.** The rehearsal (`RehearsalEpoch`) now scopes only
+  Testing data: sessions, submissions, engagement rows, Testing occurrences,
+  digests and exports. It no longer owns credentials.
+
+#### Testing recipient exposure
+
+Every Testing Family message puts a working code and link for a real Family
+in the Testing recipient's inbox. A scheduled Testing send mails every
+eligible Family, so after a full rehearsal that inbox holds working
+credentials for every Family the rehearsal reached. They work in Testing at
+once and in Production for the rest of the campaign, and go-live cannot end
+them, because they are the same code and link the Family receives later.
+Whoever reads the Testing recipient's inbox can open those Families' forms,
+see what the form shows about each Family and submit answers as it.
+
+The added access is bounded. A link grants exactly what the code grants, and
+Administrators and Staff who may see Family codes can already see and export
+every code from the
+[Campaign Family directory](../reports/spec.md#campaign-family-directory).
+The change gives that same access to whoever reads the Testing recipient's
+inbox. A real parishioner who has their code before go-live (for example,
+from Staff) can also sign in during Testing, but only while the draft's
+dates include now; the Testing banner says the answers are disposable, and
+they are deleted at go-live.
+
+Mitigations:
+
+1. **Say so where the address is set.** The Testing recipient's field help
+   (wherever the Testing recipient is set) adds: "Testing email carries each
+   Family's real code and link, and they keep working after go-live. Use an
+   inbox that only Administrators read."
+2. **Record whose credentials went there.** Each credential-bearing Testing
+   message handed to the mail service records, for its Family, that the
+   Family's real code and link reached the Testing recipient
+   ([Testing credential copies](../data/spec.md#testing-credential-copies)).
+   Go-live cleanup keeps this record, so the campaign always knows whose
+   credentials left by Testing mail. The Go live page's Check step shows
+   the count in its counts disclosure: "Real codes and links of 2,604
+   Families were emailed to the Testing recipient."
+3. **No replacement for now.** No page, command or task replaces a code or
+   link. If replacement is ever built, it replaces only a link (a code may
+   already be on paper), and only for a Family that has never had a
+   Production-routed message carrying its link handed to the mail service.
+   A code or link really emailed to a Family is never invalidated during
+   the campaign.
+4. **Codes are not handed out before go-live.** The Campaign Family
+   directory's Testing notice says the codes work now and that answers
+   entered in Testing are deleted at go-live.
+
+#### Testing answers entered with real credentials
+
+- A Testing session's answers are Testing submissions of the current
+  rehearsal, whichever credential opened the session, under the
+  [parishioner portal's Testing rules](../parishioner-portal/spec.md#testing-mode).
+- Before go-live, Testing views, reports, exports and the Testing response
+  funnel read only the current rehearsal, and Testing responded status
+  (the "last submitted" banner, Testing reminder decisions) reads only its
+  Testing submissions. Live submissions never count in Testing, and Testing
+  submissions never count as live.
+- Go-live deletes them with the rest of the Testing data, unchanged, after
+  the [Testing responses](../admin-portal/spec.md#production-transition)
+  list has named them. Afterwards a Family whose code was used in Testing
+  has no response: it counts as not responded, receives its invitation and
+  reminders normally, its form starts from ParishSoft data, it sees no
+  "last submitted" banner, and no Production report includes its Testing
+  answers.
+- Keeping Testing answers past go-live is rejected: a tester's answers and a
+  real Family's early answers cannot be told apart.
+
+#### Retired rehearsal credentials
+
+The design retires:
+
+- Testing codes with a reserved leading `I`, `test.` link tokens and their
+  issuance per rehearsal (`prepare_rehearsals` in
+  `campaigns/rehearsals.py`);
+- the `RehearsalCredential`, `RehearsalCodeFingerprint` and
+  `RehearsalCodeReservation` records (tables
+  `stewardship_rehearsal_credential`, `stewardship_rehearsal_code_mac` and
+  `stewardship_rehearsal_reservation`), with their cleanup categories and
+  the collision-only MAC-key escrow their reservations need;
+- the Testing branches of Family lookup (`accounts/family_authentication.py`)
+  and of the SQL sign-ins;
+- the outbox's `rehearsal` credential namespace; and
+- the credential writes in Testing Family mail preparation
+  (`jobs/family_mail_preparation.py`) and chosen-Family test preparation
+  (`jobs/family_mail_test_tasks.py`), which makes
+  [#555](https://github.com/epiphany40223/parishkit/issues/555) (bulk
+  rehearsal credentials) unnecessary.
+
+It keeps `RehearsalEpoch`, its invalidation at Start go-live and its fresh
+start on a return to Testing, and the outbox's `rehearsal_epoch_id` on
+Testing mail, which then carries the Production credential namespace. An
+entered `I`, `L` or `O` candidate follows the ordinary not-found path in
+both modes.
+
+The code lands in three steps. The first prepares links for the draft
+campaign and changes the go-live link step. The second makes Testing sign-in
+and mail use the real credentials, stops issuing rehearsal credentials,
+deletes the existing ones and adds the Testing credential copies record; the
+retired tables stay, empty, for compatibility. The third drops them once
+every deployment has run that cleanup. Every schema change is a new forward
+migration with a frozen SQL file under the
+[post-launch schema policy](../operations/spec.md#post-launch-schema-policy),
+repeating `SECURITY DEFINER` and ending in a self-verifying `DO` block. They
+change:
+
+- the outbox checks `outbox_credential_namespace` and
+  `outbox_family_test_testing`, to admit the Production namespace on Testing
+  mail (with `rehearsal_epoch_id`, the link generation and the credential
+  epoch all set) and later to drop `rehearsal`;
+- `stewardship_family_login_v1` and `stewardship_family_assisted_login_v1`,
+  to prove real codes and links in Testing and bind the session to the
+  current rehearsal;
+- the link-generation guards (`stewardship_production_tokens_intake_v1`,
+  `stewardship_token_activation_v1` and the population owner's checks), to
+  admit an active generation for the current draft campaign in Testing;
+- the Production confirmation guard and effect
+  (`stewardship_production_confirmation_guard_v1` and
+  `stewardship_production_confirmation_effect_v1`, and the confirmation
+  row's required go-live preparation), to confirm against the campaign's
+  already active generation;
+- the Family mail admission and dispatch guards
+  (`stewardship_family_mail_write_admitted_v1`,
+  `stewardship_family_test_write_admitted_v1`,
+  `stewardship_family_mail_reservation_v1`,
+  `stewardship_family_mail_receipt_v1` and the checks in
+  `family_dispatch.sql`), to seal Testing mail from the Production rows and
+  write no rehearsal credential;
+- the go-live cleanup inventory (`stewardship_cleanup_inventory_v1`,
+  `stewardship_cleanup_relation_v1` and
+  `stewardship_cleanup_batch_targets_v1`), to drop the rehearsal-credential
+  categories;
+- a new Testing credential copies table, its guard and its grants; and,
+  last,
+- the retired tables with their triggers
+  (`stewardship_rehearsal_credential_mutable_v1`,
+  `stewardship_rehearsal_code_mac_retention_v1` and
+  `stewardship_rehearsal_reservation_immutable_v1`).
+
+#### Production safety with real Testing credentials
+
+These guards keep holding, and the code changes test each one:
+
+1. **Testing mail never reaches a Family.** A `testing_override` envelope
+   holds only the Testing recipient; Testing mode never creates
+   Production-routed Family mail; dispatch re-checks mode and routing
+   immediately before provider submission; and Start go-live requires every
+   `testing_override` message to be terminal.
+2. **Testing work never counts as live.** Testing mail never satisfies a
+   Production occurrence or fulfillment, Testing deliveries are not live
+   deliveries, and Testing submissions never become live ones.
+3. **Every code and link emailed to a Family keeps working this campaign.**
+   No path changes a code; the link rotation primitive keeps no caller;
+   go-live, Stop go-live, Cancel go-live, restore and upgrades keep every
+   code and link; and a generation discard or cancel keeps refusing the
+   campaign's active generation ("Selected live links cannot be
+   cancelled").
+4. **Go-live cleanup deletes Testing detail only.** Its inventory never
+   selects a code, code fingerprint, link generation, link token or
+   Testing credential copies row.
+5. **A Testing session never becomes a Production session.** Sessions carry
+   their mode and rehearsal; Start go-live invalidates the rehearsal and
+   its sessions.
+6. **Production test sends carry no real credential.** In Production mode,
+   mail to the Testing recipient uses placeholders only.
+7. **Private token keys stay with `mail-dispatch`.** Testing mail reads its
+   Family's token through the same per-message, lease-bound function as
+   Production mail.
+8. **Sign-in admission is otherwise unchanged:** a dirty population, the
+   go-live gate, restore review, Family portal maintenance, campaign dates,
+   eligibility, rate limits and the uniform denial all apply in both modes.
+9. **Codes stay out of logs and Admin detail.** Testing mail's retained
+   records show the same redacted placeholders as Production mail.
 
 ## Web security and privacy
 

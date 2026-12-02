@@ -1198,6 +1198,16 @@ credential-bearing OutboxMessages capture the generation/epoch used for their
 sealed substitutions so dispatch can reject stale material independently of
 their delivery state.
 
+Under [Real Family credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing)
+(#205, not built yet), the campaign's generation is prepared and made active
+while the campaign is still a draft in Testing, by
+[campaign link preparation](../background-processing/spec.md#campaign-link-preparation),
+and that same generation stays active through go-live. Population and
+promotion then add missing tokens to it in Testing as in Production, and
+Testing Family mail captures it as Production mail does. Draft readiness
+requires that active generation to cover every Portal-eligible Family,
+instead of a separately prepared one.
+
 A prepared generation grants no access until the Campaign points to it and all
 ordinary campaign/mode/Family admission checks pass. Lookup and mail dispatch
 select only that generation, regardless of whether staged digests are present
@@ -1209,6 +1219,15 @@ confirmation transaction. Failed or cancelled preparation is never selected;
 its ciphertext/digests are scrubbed asynchronously and cannot be resurrected
 by a stale task. Retry uses the same preparation revision/checkpoints only
 while its pinned inputs remain valid; replacement supersedes the old revision.
+
+The #205 design retires the rehearsal credential records below
+(`RehearsalCredential`, `RehearsalCodeFingerprint` and
+`RehearsalCodeReservation`), as
+[Retired rehearsal credentials](../architecture/spec.md#retired-rehearsal-credentials)
+lists. `RehearsalEpoch` stays and then scopes only Testing data: sessions,
+submissions, engagement rows, Testing occurrences, digests and exports.
+Until that code lands, the rest of this subsection describes the built
+records.
 
 Rehearsal credentials live separately from Production FamilyCampaign credentials.
 `RehearsalEpoch` stores campaign, random immutable epoch ID, creation/invalidation
@@ -1258,6 +1277,33 @@ uses the surrounding `READ COMMITTED` transaction, campaign generation lock,
 set-based collision query, and bounded batch-level retry, so all Family
 identities promote atomically without creating one subtransaction per Family.
 No view performs decryption scans.
+
+#### Testing credential copies
+
+> **Status:** target design for
+> [#205](https://github.com/epiphany40223/parishkit/issues/205); not built
+> yet.
+
+`TestingCredentialCopy` records that a Family's real code and link reached
+the Testing recipient, the
+[exposure](../architecture/spec.md#testing-recipient-exposure) that Testing
+mail with real credentials causes. One row per FamilyCampaign stores the
+campaign, the Family, the first and latest instants a credential-bearing
+`testing_override` message for it was handed to the mail service, the number
+of such messages and the latest Testing recipient's fingerprint (the digest
+the Testing delivery aggregate records). It holds no code, token, address,
+rendered content or provider identifier.
+
+The worker that marks such a message `submitting` writes it through one SQL
+function in the same transaction, so a message whose outcome is later "Not
+sure it arrived" is counted too. The write is a monotonic upsert: the
+first instant only earlier, the latest instant and the count only forward. A
+guard refuses every other writer and every other kind of message. The row is
+not Testing detail: [Production-transition cleanup](../background-processing/spec.md#production-transition-cleanup)
+never selects it, and it is retained with its campaign until the campaign
+purge deletes it with the other campaign-owned detail. Administrators read
+its count on the [Go live page](../admin-portal/spec.md#go-live-page)'s
+Check step.
 
 ### Family engagement
 

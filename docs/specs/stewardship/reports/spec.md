@@ -1629,6 +1629,15 @@ not work. Choose Open form again in the Admin portal."), so it never
 misleads; the Timeline's disabled Open form, with its reason, is where a
 lasting reason shows.
 
+Under the [#205 design](../architecture/spec.md#testing-use-of-real-credentials)
+(not built yet) Open form also works in Testing mode for the current draft
+campaign while the portal admits Testing sign-ins: it signs in with the
+Family's real code into a Testing session of the current rehearsal, so its
+response is a Testing response, its receipt goes to the Testing recipient,
+and go-live deletes it with the other Testing data. Testing is then no
+longer a reason for a disabled Open form; the Timeline's Testing reason and
+its "Try the Family form as a chosen Family" link retire.
+
 ##### Open form after the campaign closes
 
 Staff and Administrators can always use Open form to submit or resubmit a
@@ -2045,6 +2054,12 @@ For Administrators the notice links "Try the Family form as a chosen Family",
 the chosen-Family test send they alone may open; Staff get no link and are told
 to ask an Administrator for a test invitation
 ([#591](https://github.com/epiphany40223/parishkit/issues/591)).
+Under the [#205 design](../architecture/spec.md#testing-recipient-exposure)
+(not built yet) the listed codes work in Testing too, so the notice instead
+reads "These codes work now, in Testing, and keep working after go-live.
+Answers entered in Testing are deleted at go-live, so don't give codes to
+Families before go-live.", with the same Administrator link and Staff
+wording.
 
 The manual code is intentionally a low-sensitivity, campaign-bound access
 mechanism. Admin and Staff already hold broader parish-data access, and the code

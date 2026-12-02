@@ -135,7 +135,9 @@ data-backup encryption key as individual read-only mounts. It receives no OAuth,
 ParishSoft, mail, Slack, Django, general-encryption, or token-key secret. The
 backup manifest records credential/key fingerprints and key IDs only. All
 credential files, including every retained data-backup decryption key version,
-and collision-only MAC keys required by RehearsalCodeReservation records,
+and collision-only MAC keys required by RehearsalCodeReservation records
+(until the [#205 design](../architecture/spec.md#retired-rehearsal-credentials)
+drops them),
 are protected by the separately authorized operator secret-escrow process below;
 copying them into an application database, report, or ordinary backup task is
 prohibited.
@@ -2961,6 +2963,18 @@ Required suites include:
   withdrawal/new rehearsal, future campaigns, stale mail workers, and unchanged
   Production codes; verify sensitive cleanup, retained unlinked reservations,
   and HMAC-key migration without old credential revival;
+- real-credential Testing tests for the
+  [#205 design](../architecture/spec.md#production-safety-with-real-testing-credentials),
+  which replace the rehearsal-credential tests above when it lands: a real
+  code and link sign in during Testing into a Testing session of the current
+  rehearsal and, unchanged, after go-live; Testing Family mail carries them
+  and reaches only the Testing recipient; Start go-live ends Testing
+  sessions but changes no code, fingerprint, generation or token; Stop
+  go-live, Cancel go-live, restore and the upgrade keep them; cleanup never
+  selects them; Testing submissions made with them never count as live;
+  Production test sends carry only placeholders; each Testing message handed
+  to the mail service records its Testing credential copy; and rehearsal
+  codes and `test.` links are refused in both modes after the upgrade;
 - reusable-token tests for digest-only exchange, public-key sealing,
   dispatch/rotation-only private-key mounts and decryption, failure to decrypt
   from web/general-worker service profiles, repeat-mail rendering, atomic token
