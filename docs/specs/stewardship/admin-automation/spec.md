@@ -3910,7 +3910,11 @@ lists (null when the answer is allowed), so a script can follow the same
 questions; an allowed choice's action is always in `actions`. A check or uniqueness refusal from the database
 (SQLSTATE 23514 or 23505) during `task retry`, `delivery resolve`,
 `delivery resend` or `delivery refusal-clear` is `stale_version`, as the
-pages answer 409. The refusal's detail is its own verb,
+pages answer 409. A resend of a Family email of a
+[stopped send](../admin-portal/spec.md#stop-this-send) (`retry_failed`,
+`retry_unsent` or `resend`) is `stale_version` with the page's reason
+`send_stopped` and its words as `message` ([#531](https://github.com/epiphany40223/parishkit/issues/531); a default, pending the
+Administrator's decision). The refusal's detail is its own verb,
 `delivery refusal-show` (a default, pending Administrator confirmation).
 `delivery resolve` is the delivery page's resolution form in the page's
 command scope, keyed by its `command_id`, recording

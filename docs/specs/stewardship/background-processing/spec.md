@@ -2422,9 +2422,13 @@ owner, never cancelled under it:
   `send_stopped` when it is next looked at.
 - An email not sure it arrived (`delivery_unknown`) stays for an
   Administrator to resolve, as always. Accepting it, or recording that it
-  was not sent, works as before. A resend authorized after the stop is
-  cancelled unsent as `send_stopped` before it goes out, since it belongs to
-  the stopped send.
+  was not sent, works as before. Sent mail offers no resend of it, says
+  why, and refuses one on the page and the command line, as for every
+  email of a stopped send
+  ([resolution questions](../admin-portal/spec.md#resolution-questions); a
+  default, pending the Administrator's decision). A resend authorized
+  before the stop is cancelled unsent as `send_stopped` before it goes out,
+  since it belongs to the stopped send.
 - An email a bulk batch committed `submitting` but has not launched yet is
   not sent. The bulk send's check just before each launch (see
   [Bulk Family send](#bulk-family-send)) reads the stop, records the email

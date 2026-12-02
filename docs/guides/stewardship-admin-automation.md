@@ -2319,7 +2319,10 @@ loads the web's Family keys for that one command; if they differ from the
 running web's (a key rotation in progress), it is exit 2
 (`credential_mismatch`): retry after the web service is recreated. While a
 key rotation is being applied it is exit 3 (`unavailable`): retry shortly.
-A retry never changes a Family's code or link. The result has `created`,
+A retry never changes a Family's code or link. An invitation or reminder
+of a send an Administrator stopped is not sent again: it is exit 1
+(`stale_version`) with the reason `send_stopped`; edit the schedule to
+email the Family again. The result has `created`,
 `request_key` and `resolution` (`id`, `message_id`, `action`,
 `expected_version`, `previous_task_id`, `retry_task_id`, `created_at`).
 System logs show it as `admin_cmd_delivery_resolve`.
@@ -3919,7 +3922,9 @@ Each change is recorded in System logs as on the page
   event) and `send stop-confirm --token TOKEN|-` (full scope, fresh-gated
   and prompting, recording `admin_cmd_send_stop_confirm`), the Mail
   queue's Stop this send. `mail queue` and `send history` sends gain
-  `stopped` and `stopped_at`.
+  `stopped` and `stopped_at`. `delivery resolve` and `delivery resend`
+  refuse a resend of a stopped send's email: `stale_version`, with the
+  reason `send_stopped`.
 - `pk-admin/1` (ADM-11 PR 3a): additive. The status commands above,
   `watch` and `arguments` in each catalog entry, and the error code
   `watch_interrupted`.
