@@ -353,7 +353,8 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Buttons | `.btn`, `-primary`, `-danger`, `-quiet`, `-sm`, `-icon` | Default, hover, focus, unavailable with a reason ([UI-R-013](#controls-and-saving)), working (`aria-busy`, spinner and words, keeps its look) |
 | Fields | `.field`, `.label`, `.help`, `.field-error`, `.input`, `.select`, `.textarea`, `.check`, `.search` | A visible label, at most one help line, a reserved error line ([UI-R-015](#controls-and-saving)), unavailable with a reason, read-only |
 | Segmented choice | `.segmented` | Native radios; one selected; for two to four short options |
-| Tabs | `.tabs` | ARIA tabs with arrow keys; the current tab in the URL; an unavailable tab greyed out, with its reason |
+| Tabs | `.tabs` | ARIA tabs with arrow keys, for panels of one form or one view; the current tab in the URL; an unavailable tab greyed out, with its reason |
+| Section navigation | `.tabs` on a `<nav>` | Links styled as tabs, for sections that each have their own address (and, where they edit, their own Save); the `<nav>` named for what it navigates (for example aria-label "Settings sections"); the current one marked `aria-current="page"`; one line that scrolls sideways on a narrow screen, keeping the current link in view |
 | Notices | `.notice-info`, `-success`, `-warning`, `-danger` | An icon, a title, a body and at most one action; a full border; the action wraps below the text on narrow screens |
 | Badges | `.badge-*` | A status word with an icon ([UI-R-022](#buttons-and-status)) |
 | Panels and facts | `.panel`, `.facts` | A header, a body and an optional footer; facts as a definition list |
