@@ -11,8 +11,10 @@ import math
 import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
+from django.db import DatabaseError
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.jobs.delivery_metadata import LISTED_PURPOSES, other_mode
@@ -25,7 +27,9 @@ from parishkit.stewardship.jobs.mail_queue import (
 from parishkit.stewardship.jobs.mail_queue_views import (
     GIVE_UP_MILLISECONDS,
     POLL_MILLISECONDS,
+    SESSION_ENDED,
     _announcement,
+    _guard_refusal,
     _tiles,
 )
 from parishkit.stewardship.jobs.send_progress import (
@@ -512,3 +516,29 @@ def test_queued_ministry_leader_emails_link_sent_mail():
         '&amp;mode=production">Ministry leader email</a>' in row
     )
     assert '<td class="numeric">1</td>' in row
+
+
+@pytest.mark.parametrize(
+    ("sqlstate", "message", "expected"),
+    [
+        ("42501", SESSION_ENDED, "signed_out"),
+        ("42501", "A Family send stop requires an Administrator", "denied"),
+        ("42501", "A Family send stop requires its ordered web owner", "denied"),
+        ("23514", "A Family send stop has stale or blocked inputs", None),
+    ],
+)
+def test_only_the_stop_guards_ended_sign_in_is_signed_out(sqlstate, message, expected):
+    """Of the stop guard's 42501 refusals only an ended sign-in is the
+    signed-out refusal; the others are the closed one, and any other error
+    is not the guard's permission refusal at all (#531 review)."""
+
+    class Cause(Exception):
+        """psycopg's error as Django wraps it: its SQLSTATE and message."""
+
+        diag = SimpleNamespace(message_primary=message)
+
+    cause = Cause(message)
+    cause.sqlstate = sqlstate
+    error = DatabaseError(message)
+    error.__cause__ = cause
+    assert _guard_refusal(error) == expected

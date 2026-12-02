@@ -238,9 +238,21 @@ def _stop_step(action, request, service):
     return None
 
 
-def _signed_out(error):
-    """The stop guard's 42501: the session ended between check and write."""
-    return getattr(error.__cause__, "sqlstate", None) == "42501"
+# The stop guard's (0208) refusal of a sign-in that ended. Its other 42501
+# refusals (no ordered web owner, an actor no longer an Administrator) are
+# the closed refusal, so only this exact message is the signed-out one.
+SESSION_ENDED = "A Family send stop requires a live Admin session"
+
+
+def _guard_refusal(error):
+    """What the stop guard's 42501 ``error`` is: ``"signed_out"`` for an
+    ended sign-in, ``"denied"`` for any other, else None (not the guard's
+    permission refusal at all)."""
+    cause = error.__cause__
+    if getattr(cause, "sqlstate", None) != "42501":
+        return None
+    message = getattr(getattr(cause, "diag", None), "message_primary", None)
+    return "signed_out" if message == SESSION_ENDED else "denied"
 
 
 def _act(request):
@@ -253,10 +265,12 @@ def _act(request):
     ended, a preview that expired or a send that changed or was already
     stopped, another Administrator's preview, a malformed form) is answered
     the same way, the region saying why, with a status ui-v1.js treats as
-    refused. A session the stop's SQL guard finds ended (SQLSTATE 42501,
-    after the checks in Python passed) is the signed-out refusal too.
-    Anything else (not an Administrator, any other permission refusal, the
-    system unavailable) is the usual closed refusal. No step records a page
+    refused. A session the stop's SQL guard finds ended (SQLSTATE 42501
+    with the guard's ``SESSION_ENDED`` message, after the checks in Python
+    passed) is the signed-out refusal too. Anything else (not an
+    Administrator, including the guard finding the actor no longer one, any
+    other permission refusal, the system unavailable) is the usual closed
+    refusal. No step records a page
     view; confirming records ``family_send_stopped``.
     """
     from parishkit.config import ConfigError
@@ -295,10 +309,16 @@ def _act(request):
             result = {"refused": "invalid", "refusal_text": refusal_text(error)}
             refused_error = error
         except DatabaseError as error:
-            # The guard's live-session check failed after the Python checks
-            # passed: the session ended in between. Nothing was stopped.
-            if not _signed_out(error):
+            # The guard refused after the Python checks passed. Its
+            # live-session check: the session ended in between, the
+            # signed-out refusal. Any other of its permission refusals (no
+            # ordered web owner, the actor no longer an Administrator) is the
+            # closed 403 refusal. Nothing was stopped.
+            refusal = _guard_refusal(error)
+            if refusal is None:
                 raise
+            if refusal == "denied":
+                raise PermissionError("The send stop guard refused.") from error
             result = {"refused": "signed_out"}
         if result and "refused" in result:
             status = _STOP_REFUSALS[result["refused"]]

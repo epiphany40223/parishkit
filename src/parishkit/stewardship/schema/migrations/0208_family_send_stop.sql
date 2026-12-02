@@ -190,8 +190,10 @@ BEGIN
     SELECT * INTO d FROM public.stewardship_schedule_definition
         WHERE id=NEW.definition_id FOR UPDATE;
     instant:=public.stewardship_campaign_now_v1();
-    IF NEW.actor_id IS NULL OR public.stewardship_export_authorized_v1(NEW.actor_id,true) IS NOT TRUE
-       OR NOT EXISTS(SELECT 1 FROM public.stewardship_portal_session login
+    -- Two refusals the web tells apart by their messages: a sign-in that
+    -- ended (the signed-out refusal) and an actor no longer an
+    -- Administrator (the closed refusal).
+    IF NOT EXISTS(SELECT 1 FROM public.stewardship_portal_session login
             WHERE login.id=NEW.session_id AND login.principal_id=NEW.actor_id
               AND login.revoked_at IS NULL AND login.expires_at>clock_timestamp()
               AND login.last_activity_at>clock_timestamp()-interval '60 minutes'
@@ -201,6 +203,9 @@ BEGIN
                        WHERE command.portal_session_id=login.id)
                    OR public.stewardship_automation_fresh_v1(login.id,NEW.actor_id))) THEN
         RAISE EXCEPTION 'A Family send stop requires a live Admin session' USING ERRCODE='42501';
+    END IF;
+    IF public.stewardship_export_authorized_v1(NEW.actor_id,true) IS NOT TRUE THEN
+        RAISE EXCEPTION 'A Family send stop requires an Administrator' USING ERRCODE='42501';
     END IF;
     IF campaign.id IS NULL OR d.id IS NULL
        OR runtime.current_campaign_id IS DISTINCT FROM campaign.id

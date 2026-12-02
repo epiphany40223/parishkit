@@ -42,6 +42,7 @@ from parishkit.stewardship.jobs import (
     family_mail_bulk,
     family_mail_delivery_tasks,
     family_mail_dispatch,
+    mail_queue_views,
 )
 from parishkit.stewardship.jobs.delivery_reads import SEND_STOPPED_TEXT
 from parishkit.stewardship.jobs.family_mail_dispatch import TASK_TYPE
@@ -77,6 +78,30 @@ from .test_family_schedule_planning_postgresql import add_reminders
 pytestmark = pytest.mark.django_db(transaction=True)
 
 STOPPED = "send_stopped"
+
+
+def demote(session):
+    """Make ``session``'s Administrator Staff in the stored rules, as only the
+    owner could, leaving the session live (test_admin_exact_export_cli's
+    ``set_roles``)."""
+    email = (
+        "SELECT lower(email) FROM stewardship_portal_user WHERE id=%s",
+        [session.principal_id],
+    )
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(*email)
+        (address,) = cursor.fetchone()
+        cursor.execute(
+            "UPDATE stewardship_address_rule SET roles='[\"staff\"]'::jsonb "
+            "WHERE email=%s AND role IS NULL",
+            [address],
+        )
+        cursor.execute(
+            "UPDATE stewardship_address_rule SET role='staff',"
+            'roles=\'["ministry_leader", "staff"]\'::jsonb '
+            "WHERE email=%s AND role IS NOT NULL",
+            [address],
+        )
 
 
 def impact(definition, mode, cycle):
@@ -609,6 +634,12 @@ def test_the_stop_guard_admits_only_an_exact_live_administrator_stop(
                 connection.cursor() as cursor,
             ):
                 cursor.execute(statement, [recorded.pk])
+        # A live session whose actor is no longer an Administrator: the
+        # guard's own refusal, which the page answers as the closed one
+        # rather than as signed out (#531 review).
+        demote(login)
+        with pytest.raises(DatabaseError, match="requires an Administrator"):
+            stop(harness.campaign)
     assert not AuditEvent.objects.filter(event_type="family_send_stopped").exists()
 
 
@@ -1042,9 +1073,10 @@ def test_a_stop_refusal_names_another_administrator_only_for_their_preview(
     monkeypatch,
 ):
     """Only another Administrator's preview is "belongs to another
-    Administrator"; any other permission refusal is the closed refusal; a
-    session the guard finds ended mid-way is the signed-out refusal (#531
-    review). Nothing is stopped by any of them."""
+    Administrator"; any other permission refusal, including the guard's own
+    finding that the actor is no longer an Administrator, is the closed
+    refusal; a session the guard finds ended mid-way is the signed-out
+    refusal (#531 review). Nothing is stopped by any of them."""
     harness, _ = families
     admin, _ = signed_in()
     with campaign_clock(due()):
@@ -1067,6 +1099,7 @@ def test_a_stop_refusal_names_another_administrator_only_for_their_preview(
         assert closed.status_code == 403
         assert "data-stop-refused" not in closed.content.decode()
         monkeypatch.setattr(stops, "principal", real)
+        real_instant = stops.sign_in_instant
         # The guard's own live-session check: the sign-in it is given is not
         # the session's, as after a sign-in ended between check and write.
         monkeypatch.setattr(
@@ -1075,6 +1108,34 @@ def test_a_stop_refusal_names_another_administrator_only_for_their_preview(
         ended = post(admin, action="stop_confirm", token=token)
         assert ended.status_code == 403
         assert 'data-stop-refused="signed_out"' in ended.content.decode()
+        monkeypatch.setattr(stops, "sign_in_instant", real_instant)
+        # The guard's other permission refusal, an actor no longer an
+        # Administrator after the page's checks passed, is the closed
+        # refusal, not the signed-out one.
+        token = token_of(post(admin, action="stop_preview"))
+        refusals = []
+        real_refusal = mail_queue_views._guard_refusal
+
+        def guard_refusal(error):
+            """The real classification, recorded."""
+            refusals.append(real_refusal(error))
+            return refusals[-1]
+
+        monkeypatch.setattr(mail_queue_views, "_guard_refusal", guard_refusal)
+        demoted = []
+
+        def demoting(*args, **kwargs):
+            """The real sign-in instant, read as the demotion lands."""
+            if not demoted:
+                demoted.append(True)
+                demote(PortalSession.objects.order_by("-authenticated_at").first())
+            return real_instant(*args, **kwargs)
+
+        monkeypatch.setattr(stops, "sign_in_instant", demoting)
+        lost = post(admin, action="stop_confirm", token=token)
+        assert refusals == ["denied"]
+        assert lost.status_code == 403
+        assert "data-stop-refused" not in lost.content.decode()
     assert not FamilySendStop.objects.exists()
     assert not AuditEvent.objects.filter(event_type="family_send_stopped").exists()
 
