@@ -130,11 +130,11 @@ def test_ci_explicitly_requires_postgresql_verification():
     # Each job's artifact holds partition-N directories; the combiner needs
     # them merged side by side, not nested under per-artifact directories.
     assert download["with"]["merge-multiple"] is True
-    for slot in range(1, quality_ci.PARTITIONS_PER_JOB + 1):
-        postgres = shards["services"][f"postgres-{slot}"]
-        assert postgres["env"]["POSTGRES_INITDB_ARGS"] == (
-            "--set=log_min_error_statement=panic"
-        )
+    # The job's own clusters (quality_template, #2534) keep rejected
+    # statements out of their logs, as the services did.
+    assert quality_ci.template.ENVIRONMENT["POSTGRES_INITDB_ARGS"] == (
+        "--set=log_min_error_statement=panic"
+    )
 
 
 def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():

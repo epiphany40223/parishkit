@@ -427,22 +427,29 @@ class Marks:
     general: list[str] = field(default_factory=list)
 
 
-def place(errors: dict[str, str], found: dict[str, Field], prefix: str, tree) -> Marks:
+def place(
+    errors: dict[str, str],
+    found: dict[str, Field],
+    prefix: str,
+    tree,
+    document=None,
+) -> Marks:
     """Put storage's messages (keyed by document path) on the fields.
 
     ``prefix`` is the form's place in the document ("" for the module-level
     settings, "rules.3." for a record). A message about a list item goes on
     the list, naming the item ("Item 2: Enter a whole number."). A message
     no field here shows (another record's, or the whole document's) is
-    listed in the summary by its titled path. The first message per field
-    wins.
+    listed in the summary by its titled path, naming records by name in
+    the ``document`` the paths are in (``schema.titled``). The first
+    message per field wins.
     """
     marks = Marks()
     for path, text in errors.items():
         local = path[len(prefix) :] if path.startswith(prefix) else None
         target = owner(local, found) if local is not None else None
         if target is None:
-            where = schema.titled(path, tree) if path else ""
+            where = schema.titled(path, tree, document) if path else ""
             marks.general.append(f"{where}: {text}" if where else text)
             continue
         rest = local[len(target.path) :].lstrip(".")

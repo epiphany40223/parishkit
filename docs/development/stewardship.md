@@ -146,7 +146,8 @@ instead get an ignore entry in `.grype.yaml`, which both grype calls for
 Stewardship's images read: one advisory, one package name and installed
 version, with its reason in grype's `reason` field and, in its group's
 comment, the date added, a review-by date and the issue that owns it (#2497
-for the Caddy entries; the analysis is in #2450). Never add a blanket rule.
+for the Caddy entries, #2535 for the temporary Alpine OpenSSL and busybox
+group; the analysis is in #2450). Never add a blanket rule.
 The run summary still lists suppressed findings. Dependabot alerts stay
 empty because the repository's dependency graph lists no manifests, so this
 workflow is the alert.

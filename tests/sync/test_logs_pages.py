@@ -27,6 +27,7 @@ from parishkit.sync.logbook import pages, query, search
 from parishkit.sync.logbook.models import LogRecord
 
 from .leaks import leaked
+from .lines import parts
 
 pytestmark = pytest.mark.django_db
 
@@ -143,6 +144,18 @@ def test_filters_come_from_the_address(signed_in, fake_module):
     assert ">Fake module</td>" in page and ">Sync</td>" in page
 
 
+def test_steps_help_says_what_the_run_allows(signed_in):
+    """Step's help line is rendered as logs.js would draw it: why Step is
+    unavailable without a run (none, or only spaces: logs.js trims the
+    run), its hint with one."""
+    page = html(signed_in.get("/logs/"))
+    assert parts("lf-step-help", reason="Enter a run first.") in page
+    page = html(signed_in.get("/logs/", {"run": "  "}))
+    assert parts("lf-step-help", reason="Enter a run first.") in page
+    page = unescape(html(signed_in.get("/logs/", {"run": "7"})))
+    assert parts("lf-step-help", outcome="Type the step's name.") in page
+
+
 def test_the_custom_range_is_sent_with_its_offset_and_kept_as_sent(signed_in):
     """UI-R-018: the form sends the custom range's ends with the browser's
     offset (logs.js writes them into these hidden fields), and the page
@@ -161,7 +174,10 @@ def test_the_custom_range_is_sent_with_its_offset_and_kept_as_sent(signed_in):
     assert f'name="from" value="{start}"' in unescape(page)
     assert f'name="to" value="{end}"' in unescape(page)
     assert 'data-local-for="lf-from-value"' in page
-    assert '<p class="help" id="lf-from-help">For a custom range.</p>' in page
+    assert (
+        '<p class="help" id="lf-from-help" data-hint="For a custom range."'
+        f" data-line-parts>{parts('lf-from-help', outcome='For a custom range.')}</p>"
+    ) in page
     page = html(signed_in.get("/logs/", {"range": "24h", "from": start}))
     assert 'name="from" value=""' in page
 
@@ -368,7 +384,8 @@ def test_clear_filters_is_unavailable_at_the_defaults(signed_in):
     page = html(signed_in.get("/logs/"))
     clear = tag(page, "lf-clear")
     assert 'aria-disabled="true"' in clear and 'form="lf-clear-form"' in clear
-    assert '<span id="lf-clear-reason">Filters are at their defaults.</span>' in page
+    reason = parts("lf-clear-reason", reason="Filters are at their defaults.")
+    assert f'<span id="lf-clear-reason" data-line-parts>{reason}</span>' in page
     assert re.search(r'<form id="lf-clear-form" method="get" action="/logs/"', page)
     page = html(signed_in.get("/logs/?level=error"))
     assert "aria-disabled" not in tag(page, "lf-clear")

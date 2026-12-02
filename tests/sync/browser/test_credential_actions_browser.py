@@ -365,6 +365,58 @@ def test_a_late_reveal_answer_after_leaving_shows_nothing(page, context, app, st
     expect(page.locator("#reveal-value")).to_have_value(KEY)
 
 
+# Counts the page's calls of fetch for a Reveal (window.reveals), sent or
+# not: a request ended before it is sent must not even be made.
+COUNT_REVEALS = """() => {
+  const send = window.fetch;
+  window.reveals = 0;
+  window.fetch = function (url) {
+    if (String(url).indexOf("/reveal/") >= 0) {
+      window.reveals += 1;
+    }
+    return send.apply(this, arguments);
+  };
+}"""
+
+
+def test_a_token_refresh_after_leaving_sends_no_reveal(page, context, app, stored):
+    """A Reveal refused as out of date waits on a token refresh; the page is
+    left and comes back meanwhile, abandoning it. When the refresh then
+    answers with a token, the Reveal is not sent again (no fetch made at
+    all) and nothing is shown."""
+    step_up(context)
+    refreshes = []
+    visit(page, app.url(f"/credentials/{stored['key']}/"))
+    page.evaluate(COUNT_REVEALS)
+    page.route(
+        "**/reveal/",
+        lambda route: route.fulfill(
+            status=403,
+            headers={"Content-Type": "application/json"},
+            body='{"error": "out_of_date", "message": "Out of date."}',
+        ),
+    )
+    page.route("**/session/csrf-token**", lambda route: refreshes.append(route))
+    page.get_by_role("button", name="Reveal API key").click()
+    for _ in range(40):  # The route handler runs as Playwright dispatches.
+        if refreshes:
+            break
+        page.wait_for_timeout(50)
+    assert len(refreshes) == 1
+    assert page.evaluate("window.reveals") == 1
+    page.evaluate(LEAVE_AND_RETURN)
+    refreshes[0].fulfill(
+        status=200,
+        headers={"Content-Type": "application/json"},
+        body='{"token": "fresh"}',
+    )
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.reveals") == 1
+    expect(page.locator("#reveal-status")).not_to_contain_text("Revealing")
+    expect(page.locator('[data-reveal-step="shown"]')).to_be_hidden()
+    assert page.evaluate(HOLDS, KEY) is False
+
+
 def test_reveal_works_in_place_after_a_refused_delete(page, context, app, stored):
     """A refused Delete on the credential's own page swaps its region,
     Reveal panel included; the new panel reveals in place (UI-R-010)."""

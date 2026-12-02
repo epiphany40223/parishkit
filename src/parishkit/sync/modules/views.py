@@ -2,16 +2,18 @@
 
 * **Modules** (``/modules/``): every installed module, with an On/Off switch
   that saves on change (UI-R-016) in place (UI-R-010).
-* **A module** (``/modules/<name>/``): its module-level settings form, a
-  plain list of each collection's records (until #2216's collection table,
-  task 2.4, replaces it), and its History.
+* **A module** (``/modules/<name>/``): its module-level settings form,
+  each collection's table (search, the Show filter, sorting and paging, in
+  the address; Turn on, Turn off and Delete as one revision with Undo,
+  ``<collection>/bulk/`` and ``<collection>/undo/``), and its History.
 * **A record** (``/modules/<name>/<collection>/<id>/``): one record's form
   and its History; ``new/`` adds one, and ``new/?from=<id>`` duplicates one
   (fields marked ``unique`` left empty).
 
 Every page is one region (``cf-region``) that a save or revert answers
 with, so the form, History and revision tokens stay in step; History's
-paging and Compare answer with its own region. Changes go through
+paging and Compare answer with its own region, and each collection table's
+reads and changes with its own (``ct-<collection>``). Changes go through
 ``storage``, which refuses a stale revision token (409, naming who saved
 last and when, UI-R-004), an invalid document (400, with the messages on
 the fields, UI-R-015) and any change during an update (503, UI-R-013).
@@ -25,7 +27,7 @@ from urllib.parse import urlencode
 
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import render
-from django.urls import NoReverseMatch, reverse
+from django.urls import reverse
 from django.utils.timesince import timesince
 from django.views.decorators.http import (
     require_http_methods,
@@ -37,15 +39,17 @@ from parishkit.sync import inplace, maintenance
 from parishkit.sync.accounts.models import AllowlistEntry
 from parishkit.sync.core.shell import previous_page
 
-from . import forms, registry, schema, storage
+from . import forms, registry, schema, storage, table
 from .manifest import Manifest
 from .models import SYSTEM, ConfigRevision, ModuleState
+from .table import number
 
 LIST_TEMPLATE = "sync/modules/list.html"
 PAGE_TEMPLATE = "sync/modules/page.html"
 REGION = "sync/modules/region.html"
 HISTORY = "sync/modules/history.html"
 SWITCH = "sync/modules/switch.html"
+TABLE = "sync/modules/table.html"
 
 ROWS = ("25", "50", "100", "all")
 SYSTEM_NAME = "ParishKit Sync"
@@ -133,20 +137,6 @@ def who(name: str) -> str:
     return SYSTEM_NAME if name == SYSTEM else name
 
 
-# Revision numbers and pages are far shorter; a longer string is nonsense
-# (and past SQLite's integer range, or Python's int() digit limit).
-MAX_DIGITS = 9
-
-
-def number(text) -> int | None:
-    """A posted or asked-for whole number, or ``None`` for anything else.
-    ASCII only: ``isdigit()`` also accepts digits ``int()`` refuses ("²")."""
-    text = str(text or "")
-    if text.isascii() and text.isdigit() and len(text) <= MAX_DIGITS:
-        return int(text)
-    return None
-
-
 # ---- Refusals ----------------------------------------------------------------
 
 
@@ -227,9 +217,13 @@ class Paging:
         return "?" + urlencode(kept) if kept else ""
 
 
-def history(path: str, loaded: Loaded, paging: Paging, record=None) -> dict:
+def history(
+    path: str, loaded: Loaded, paging: Paging, record=None, keep: str = ""
+) -> dict:
     """The History tab: one page of the revision table and, when asked,
-    one revision compared with the one before it.
+    one revision compared with the one before it. ``keep`` is the rest of
+    the page's address (its tables' views), which History's address keeps
+    (UI-R-012).
 
     The module's History lists every revision; a record's lists the
     revisions that changed it (``record`` is ``(collection, id)``), whose
@@ -281,8 +275,14 @@ def history(path: str, loaded: Loaded, paging: Paging, record=None) -> dict:
         "compare": compared(loaded, paging.compare, record),
         "record": record is not None,
         "path": path,
-        "url": path + view.query("history"),
+        "url": address(path, view.query("history")[1:], keep),
     }
+
+
+def address(path: str, *queries: str) -> str:
+    """``path`` with the non-empty ``queries`` joined into its query."""
+    query = "&".join(part for part in queries if part)
+    return path + ("?" + query if query else "")
 
 
 def compared(loaded: Loaded, wanted: int | None, record) -> dict | None:
@@ -395,6 +395,7 @@ def form(
     tree: schema.Node,
     prefix: str = "",
     errors: dict | None = None,
+    document: dict | None = None,
     stale: storage.OutOfDate | None = None,
     refused: bool = False,
     locked: str = "",
@@ -405,7 +406,7 @@ def form(
     (``stale``, naming who saved and when) or ``locked`` (with the reason
     Save is unavailable)."""
     found = forms.fields(node, values)
-    marks = forms.place(errors or {}, forms.flat(found), prefix, tree)
+    marks = forms.place(errors or {}, forms.flat(found), prefix, tree, document)
     summary = forms.mark(found, marks)
     return {
         "fields": found,
@@ -515,7 +516,11 @@ def module_row(manifest: Manifest) -> dict:
 
 def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> dict:
     """The module page: the switch, the module-level form (``state`` when a
-    save was refused, else as saved), the record lists and History."""
+    save was refused, else as saved), each collection's table in the view
+    the address names, and what ``page_state`` gives (History, the revert
+    and reset tokens, every action's lock). Every request from the page
+    carries the page's address (module-requests.js), writes included, so
+    any answer shows the tables and History as the page showed them."""
     name = loaded.name
     collections = list(schema.collections(loaded.tree))
     locked = lock_reason(loaded)
@@ -529,16 +534,21 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
             tree=loaded.tree,
             locked=locked,
         )
-    paging = Paging.of(request)
-    path = reverse("sync:module", args=[name])
+    # One read of who changed each record last, for every table's tokens:
+    # as of the revision shown, so a token never runs ahead of its row.
+    touches = storage.last_touches(name, loaded.revision.number)
+    tables = [
+        collection_table(loaded, key, node, request.GET, lock=locked, touches=touches)
+        for key, node in schema.collections(loaded.tree).items()
+    ]
+    views = "&".join(t["query"] for t in tables if t["query"])
+    page = page_state(request, loaded, tab=tab, keep=views)
     return {
         "title": loaded.manifest.title,
         "current": f"module:{name}",
         "kind": "module",
-        "module": module_row(loaded.manifest),
         "subject": loaded.manifest.title,
         "problem": loaded.problem,
-        "repair": repair(loaded),
         "form": state,
         "readonly": readonly(
             loaded.tree,
@@ -547,22 +557,59 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
         )
         if loaded.damage
         else None,
-        "unavailable": locked,
-        # Replaced by the collection table (#2216 task 2.4).
-        "collections": [
-            {
-                "name": key,
-                "title": node.title,
-                "item": node.item.title,
-                "add": reverse("sync:record-new", args=[name, key]),
-                "unavailable": locked,
-                **record_links(loaded, key, node),
-            }
-            for key, node in schema.collections(loaded.tree).items()
-        ],
-        "history": history(path, loaded, paging),
+        "tables": tables,
         "tab": tab,
-        "url": path + paging.query("history" if tab == "history" else None),
+        **page,
+    }
+
+
+# Why a page can't act on a module's settings once a read found them
+# changed in a way its own controls don't show (damaged, upgraded, or no
+# longer damaged): the reload lock's words (config-form.js), as after the
+# switch's upgrade (UPGRADED_RELOAD).
+STATE_RELOAD = (
+    "This module's stored settings changed since this page was opened; "
+    "reload the page to see them and what can be changed now."
+)
+
+
+def page_state(request, loaded: Loaded, *, tab: str, keep: str) -> dict:
+    """Everything on a module's page that depends on its newest revision,
+    besides the form and the tables: History, the Revert and Reset tokens,
+    the switch, and every action's lock and reason (``unavailable``, from
+    ``lock_reason``; ``state``, its storage code). The page's own answers
+    (Save, Revert, Reset) and a table's (its reads and writes, which put
+    History, the tokens and, after a change of ``state``, the switch in
+    place: table.html) both come from here, so they can't disagree.
+
+    ``state`` is "ok", "not_upgraded" or "damaged". A table read names the
+    state its page shows (``shown``); when the config is in another now,
+    ``reload`` gives the words every action is then unavailable with
+    (config-form.js's reload lock, UI-R-013): the form, the notices and the
+    tables' own controls were drawn for the other state. Only a table's
+    region read (a GET) is asked that way: a full page (an address with
+    ``shown`` in it, bookmarked or from a read made without script), any
+    other region, and a table's writes (bulk, Delete, Undo: POSTs that
+    carry the page's address, which may still hold ``shown``) are drawn
+    for the state now, so ``shown`` means nothing there.
+    """
+    name = loaded.name
+    path = reverse("sync:module", args=[name])
+    refused = storage.can_change(name, loaded.revision)
+    code = refused.code if refused else "ok"
+    asked = inplace.region(request) or ""
+    read = request.method == "GET" and asked.startswith("ct-")
+    shown = request.GET.get("shown") if read else None
+    paging = Paging.of(request)
+    history_tab = "history" if tab == "history" else None
+    return {
+        "module": module_row(loaded.manifest),
+        "repair": repair(loaded),
+        "unavailable": lock_reason(loaded),
+        "state": code,
+        "reload": STATE_RELOAD if shown and shown != code else "",
+        "history": history(path, loaded, paging, keep=keep),
+        "url": address(path, paging.query(history_tab)[1:], keep),
         "revert": {
             "action": reverse("sync:module-revert", args=[name]),
             "base": loaded.revision.number,
@@ -571,37 +618,186 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
     }
 
 
-def record_links(loaded: Loaded, key: str, node: schema.Node) -> dict:
-    """One collection's records for the interim list: ``records`` (label
-    and address) and ``unlisted``, why none can be listed. Config that
-    isn't upgraded is in its old shape (where today's collection may be a
-    flag, or a dict), and config that fails today's checks may hold an
-    item that isn't a record; either is listed as far as it can be, never
-    a failed page: an item without a usable id is left out."""
+# ---- The collection table (Sync UI spec, "Collection table") ----------------
+
+
+def collection_table(
+    loaded: Loaded,
+    key: str,
+    node: schema.Node,
+    params,
+    *,
+    lock: str,
+    touches: dict,
+) -> dict:
+    """One collection's table (#2216 task 2.4): the view ``params`` (the
+    page's address) names, its page of rows, and what its controls need.
+
+    ``lock`` is why no change can be made (``lock_reason``: config not
+    upgraded, or damaged), the reason storage refuses them with, so every
+    action is unavailable with it (UI-R-013). Damaged config shows no
+    action at all but its repair (``writable`` false). Config not
+    upgraded is in its old shape (where today's collection may be a flag,
+    or a dict), and damaged config may hold no list: then no row is
+    listed, never a failed page, and ``unlisted`` says why. Each row
+    carries its revision token, which a bulk change or Delete sends back
+    (UI-R-004).
+    """
+    name = loaded.name
+    item = node.item
+    enabled = table.has_enabled(item)
+    prefix = prefix_of(loaded, key)
+    view = table.read_view(params, prefix, table.sort_keys(item), enabled)
+    noun = item.title.lower()
+    nouns = f"{noun}s"
+    unlisted = ""
+    rows = []
     if not loaded.writable:
+        unlisted = (
+            f"{node.title} can't be listed until this module's settings are upgraded."
+        )
+    elif not isinstance(schema.fields_of(loaded.document).get(key, []), list):
+        unlisted = (
+            f"{node.title} can't be listed: they aren't stored as a list, which "
+            "the notice above explains."
+        )
+    else:
+        rows = table.rows_of(name, key, node, loaded.document, touches, who)
+    matched = table.matching(rows, view)
+    page = table.paged(table.sorted_rows(matched, view), view)
+    view.page = page.page
+    filtered = bool(view.q) or view.status != "all"
+    if matched:
+        showing = f"Showing {page.first}–{page.last} of {len(matched)}"
+        showing += f" ({len(rows)} in all)" if filtered else ""
+    else:
+        showing = f"No {nouns} shown"
+    shown_headings = headings(item, view)
+    return {
+        "key": key,
+        "title": node.title,
+        "item": item.title,
+        "noun": noun,
+        "nouns": nouns,
+        "prefix": prefix,
+        "subject": loaded.manifest.title,
+        "region": f"ct-{key}",
+        "path": reverse("sync:module", args=[name]),
+        "query": view.query(prefix),
+        # The view's names in the address, which a read owns (sends
+        # itself) rather than carrying them from the page's address; the
+        # no-script search's mark too, which a read never sends.
+        "owns": " ".join(prefix + part for part in (*table.VIEW_KEYS, table.SEARCHED)),
+        "view": view,
+        "sort": view.sort_value(),
+        "headings": shown_headings,
+        # Every column: the headings, the selection and the actions.
+        "width": len(shown_headings) + 2,
+        "rows": page.rows,
+        "has_enabled": enabled,
+        "total": len(rows),
+        "off": sum(1 for row in rows if row.state == table.OFF),
+        "showing": showing,
+        "page": page.page,
+        "previous": page.page - 1 if page.page > 1 else None,
+        "next": page.page + 1 if page.page < page.pages else None,
+        "sizes": table.SIZES,
+        "empty": None if page.rows else empty(view, rows, noun, nouns, unlisted, lock),
+        "idle": idle_reason(lock, rows, page.rows, nouns, noun, enabled),
+        "lock": lock,
+        "writable": not loaded.damage,
+        "unlisted": unlisted,
+        "add": reverse("sync:record-new", args=[name, key]),
+        "bulk": reverse("sync:table-bulk", args=[name, key]),
+        "undo": reverse("sync:table-undo", args=[name, key]),
+    }
+
+
+def prefix_of(loaded: Loaded, key: str) -> str:
+    """What a table's names in the address start with: nothing for the
+    only collection, else its name and a dot, so views never mix."""
+    return "" if len(schema.collections(loaded.tree)) == 1 else f"{key}."
+
+
+def idle_reason(lock, rows, shown, nouns, noun, enabled) -> str:
+    """Why the bulk actions are unavailable before anything is selected
+    (UI-R-013), said on the bulk bar's reserved line: the lock storage
+    refuses every change with, else no records, else none on this page,
+    else that some must be selected. collection-table.js says the same
+    until a row is ticked, and the reasons selection brings after."""
+    if lock:
+        return lock
+    if not rows:
+        return f"Add a {noun} to use these actions."
+    if not shown:
+        return f"No {nouns} match, so there is nothing to select."
+    if enabled:
+        return f"Select {nouns} to turn them on or off, or to delete them."
+    return f"Select {nouns} to delete them."
+
+
+def headings(item: schema.Node, view: table.View) -> list[dict]:
+    """The table's sortable column headings, each with its aria-sort, the
+    sort a click asks for (ascending first, then the other way) and its
+    icon. The first is the record's name, the row header."""
+    found = [(table.NAME, item.title, False)]
+    found += [(c.name, c.title, c.kind in table.NUMERIC) for c in table.columns(item)]
+    found.append((table.CHANGED, "Last change", False))
+    if table.has_enabled(item):
+        found.append((table.STATUS, "Status", False))
+    result = []
+    for key, title, numeric in found:
+        current = key == view.sort
+        result.append(
+            {
+                "key": key,
+                "title": title,
+                "numeric": numeric,
+                "aria": ("descending" if view.descending else "ascending")
+                if current
+                else "",
+                "icon": ("sort-down" if view.descending else "sort-up")
+                if current
+                else "sort",
+                "next": f"-{key}" if current and not view.descending else key,
+            }
+        )
+    return result
+
+
+def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
+    """Why a table shows no row, and what to do next (UI-R-031): nothing
+    listed or stored yet, or nothing matching the search, the Show filter
+    or both, naming them and offering to clear them (``action``: what its
+    button clears, the search, the filter or both, and its words)."""
+    if unlisted:
+        return {"title": unlisted, "text": "", "action": None}
+    if not rows:
         return {
-            "records": [],
-            "unlisted": f"{node.title} can't be listed until this module's "
-            "settings are upgraded.",
+            "title": f"No {nouns} yet",
+            "text": "" if lock else f"Select Add {noun} to add the first.",
+            "action": None,
         }
-    value = schema.fields_of(loaded.document).get(key, [])
-    if not isinstance(value, list):  # damaged: the notice above says so
+    total = table.plural(len(rows), noun) + " in all."
+    if view.q and view.status == "off":
         return {
-            "records": [],
-            "unlisted": f"{node.title} can't be listed: they aren't stored as "
-            "a list, which the notice above explains.",
+            "title": f"No {nouns} that are off match “{view.q}”",
+            "text": f"{total} Select Show all {nouns} to clear the search and "
+            "the filter.",
+            "action": ("all", f"Show all {nouns}"),
         }
-    records = []
-    for index, record in enumerate(value):
-        record_id = record.get("id") if isinstance(record, dict) else None
-        if not isinstance(record_id, str):
-            continue
-        try:
-            url = reverse("sync:record", args=[loaded.name, key, record_id])
-        except NoReverseMatch:  # an id no address can hold ("", "a/b")
-            continue
-        records.append({"label": schema.label(record, node, index), "url": url})
-    return {"records": records, "unlisted": ""}
+    if view.q:
+        return {
+            "title": f"No {nouns} match “{view.q}”",
+            "text": f"{total} Search looks at each {noun}'s name and the "
+            "values in its columns.",
+            "action": ("search", "Clear search"),
+        }
+    return {
+        "title": f"No {nouns} are off",
+        "text": f"{total} Every {noun} is on.",
+        "action": ("filter", f"Show all {nouns}"),
+    }
 
 
 def record_context(
@@ -629,7 +825,7 @@ def record_context(
             prefix=f"{collection}.{index}.",
             locked=locked,
         )
-    label = schema.label(record, node, index)
+    label = schema.label(record, node)
     paging = Paging.of(request)
     return {
         "title": label,
@@ -709,12 +905,23 @@ def new_context(request, loaded, collection, *, source=None, state=None):
 
 
 def regions(name: str) -> dict:
-    """The regions a module's pages answer for."""
-    return {"cf-region": REGION, "history-region": HISTORY, f"switch-{name}": SWITCH}
+    """The regions a module's pages answer for: the page's, History's, the
+    switch's and each collection table's (ct-<collection>)."""
+    found = {"cf-region": REGION, "history-region": HISTORY, f"switch-{name}": SWITCH}
+    for key in schema.collections(registry.tree(name)):
+        found[f"ct-{key}"] = TABLE
+    return found
 
 
 def answer(request, loaded, context, *, status=200, status_text=None):
-    """The page, or the region the helper asked for."""
+    """The page, or the region the helper asked for. A collection table's
+    region renders the one table it names (``table``), with ``answering``
+    set: only an answer swapped in carries the counts and Undo that go
+    outside the region (table.html's templates)."""
+    wanted = inplace.region(request)
+    for each in context.get("tables", []):
+        if each["region"] == wanted:
+            context = {**context, "table": each, "answering": True}
     return inplace.respond(
         request,
         PAGE_TEMPLATE,
@@ -806,11 +1013,13 @@ def module_page(request, name):
     loaded = load(name)
     if request.method != "POST":
         context = module_context(request, loaded, tab=tab_of(request))
-        status = (
-            history_words(context["history"])
-            if inplace.region(request) == "history-region"
-            else None
-        )
+        wanted = inplace.region(request)
+        status = None
+        if wanted == "history-region":
+            status = history_words(context["history"])
+        for each in context["tables"]:
+            if each["region"] == wanted:
+                status = f"{each['showing']}."  # what the read shows, said
         return answer(request, loaded, context, status_text=status)
     collections = list(schema.collections(loaded.tree))
     base = number(request.POST.get("base"))
@@ -842,7 +1051,7 @@ def module_page(request, name):
     except storage.OutOfDate as error:
         return refused(409, error.message, stale=error)
     except storage.Invalid as error:
-        return refused(400, REFUSED, errors=error.errors)
+        return refused(400, REFUSED, errors=error.errors, document=error.document)
     except storage.Refused as error:
         return refusal(request, error)
     if not inplace.is_script_request(request):
@@ -934,7 +1143,7 @@ def record_page(request, name, collection, record_id):
     except storage.OutOfDate as error:
         return refused(409, error.message, stale=error)
     except storage.Invalid as error:
-        return refused(400, REFUSED, errors=error.errors)
+        return refused(400, REFUSED, errors=error.errors, document=error.document)
     except storage.Refused as error:
         return refusal(request, error)
     if not inplace.is_script_request(request):
@@ -1001,6 +1210,7 @@ def record_new(request, name, collection):
             tree=loaded.tree,
             prefix=f"{collection}.{position}.",
             errors=error.errors,
+            document=error.document,
             refused=True,
             new=True,
         )
@@ -1065,4 +1275,190 @@ def revert(request, name, record, url):
         else f"Reverted to revision {wanted}. Saved as revision {revision.number}; "
         "the next run uses it."
     )
+    return answer(request, fresh, context, status_text=words)
+
+
+# ---- Collection table changes (Sync UI spec, "Collection table") -----------
+
+BULK_ACTIONS = ("on", "off", "delete")
+
+
+def bases_of(post) -> dict[str, int]:
+    """The records a bulk change or Delete names (``ids``, in order, each
+    once) with the revision token each row showed (``base-<id>``; none
+    reads as 0, which is out of date for any record saved since)."""
+    return {
+        record_id: number(post.get(f"base-{record_id}")) or 0
+        for record_id in dict.fromkeys(post.getlist("ids"))
+    }
+
+
+def table_refusal(request, loaded: Loaded, error: storage.Refused, doing: str):
+    """A table change storage refused, said on the table's own line (the
+    bar's, or the Delete dialog's). A refusal by the module's checks
+    (``Invalid``) names what was refused (``doing``: "Deleting
+    lectors@example.org") and each problem, by its field's title and in
+    plain words: the table has no fields to mark, so the form's "fix the
+    problems shown" would point at nothing."""
+    if isinstance(error, storage.Invalid):
+        # Each problem once: two records of one name (a duplicate's pair)
+        # would read the same twice.
+        problems = " ".join(
+            dict.fromkeys(
+                sentence(
+                    f"{schema.titled(path, loaded.tree, error.document)}: {text}"
+                    if path
+                    else text
+                )
+                for path, text in error.errors.items()
+            )
+        )
+        error = storage.Refused(
+            "invalid",
+            f"Not saved: {doing} would break this module's checks. {problems}",
+        )
+    return refusal(request, error)
+
+
+def sentence(text: str) -> str:
+    """``text`` ending as a sentence does."""
+    text = text.strip()
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
+@require_POST
+def table_bulk(request, name, collection):
+    """Turn on, Turn off or Delete the records a table names, as one
+    revision that Undo can take back (modules spec, "Revisions"). All or
+    none: storage refuses the whole change when one record changed since
+    its row was shown (409, naming who and when, UI-R-004), is gone (404),
+    when the module's checks refuse the result (400, naming the records
+    and the problems), when the config can't be changed (not upgraded, or
+    damaged: the lock the table shows, UI-R-013) or during an update
+    (503). The answer is the table in the view it was sent from, with its
+    Undo, the outcome for the bar's reserved line, and the page's state
+    for the new revision (``page_state``)."""
+    loaded = load(name)
+    node = collection_node(loaded, collection)
+    item = node.item
+    action = request.POST.get("action")
+    bases = bases_of(request.POST)
+    noun = item.title.lower()
+    if action not in BULK_ACTIONS or (
+        action != "delete" and not table.has_enabled(item)
+    ):
+        return refusal(
+            request,
+            storage.Refused("invalid", "Choose Turn on, Turn off or Delete."),
+        )
+    if not bases:
+        return refusal(
+            request,
+            storage.Refused("invalid", f"Select the {noun}s to change first."),
+        )
+    # Named as the page showed them (the outcome says which went).
+    labels = {
+        record_id: schema.label(record, node)
+        for record in storage.items_of(loaded.document, collection)
+        if (record_id := schema.id_of(record)) in bases
+    }
+    verb = {"on": "Turning on", "off": "Turning off", "delete": "Deleting"}[action]
+    what = (
+        next(iter(labels.values()))
+        if len(labels) == 1
+        else table.plural(len(bases), noun)
+    )
+    try:
+        if action == "delete":
+            revision = storage.delete_records(
+                name, collection, bases, actor=actor(request)
+            )
+        else:
+            revision = storage.set_enabled(
+                name, collection, bases, action == "on", actor=actor(request)
+            )
+    except storage.Refused as error:
+        return table_refusal(request, loaded, error, f"{verb.lower()} {what}")
+    if not inplace.is_script_request(request):
+        return HttpResponseRedirect(back_to(request, name), status=303)
+    words = bulk_words(action, revision, labels, noun)
+    return table_answer(
+        request,
+        name,
+        collection,
+        words=words,
+        undo=revision.number if revision else None,
+        focus=action == "delete",
+    )
+
+
+def back_to(request, name: str) -> str:
+    """The module page in the view a change was sent from (a browser
+    posting the form itself)."""
+    query = request.GET.urlencode()
+    return reverse("sync:module", args=[name]) + ("?" + query if query else "")
+
+
+def bulk_words(action, revision, labels: dict, noun: str) -> str:
+    """The outcome of a bulk change, for the bar's reserved line: what was
+    done to how many (a single record by name), and its revision; or that
+    nothing needed changing (nothing saved, so no Undo)."""
+    if revision is None:
+        state = "on" if action == "on" else "off"
+        which = f"selected {noun} was" if len(labels) == 1 else f"selected {noun}s were"
+        return f"Nothing changed: the {which} already {state}."
+    count = len(revision.touched.get("records", []))
+    if action == "delete" and len(labels) == 1:
+        what = next(iter(labels.values()))
+    else:
+        what = table.plural(count, noun)
+    verb = {"on": "Turned on", "off": "Turned off", "delete": "Deleted"}[action]
+    return f"{verb} {what}. Saved as revision {revision.number}; the next run uses it."
+
+
+@require_POST
+def table_undo(request, name, collection):
+    """Undo a bulk change (the Undo beside its outcome), as a new revision
+    that puts back the records it changed. Refused as out of date when a
+    later revision changed any of them (409, naming who and when), when
+    the module's checks refuse the result (400, naming the change and the
+    problems), and like any change while the config can't be changed or
+    during an update. The answer is the table in the view it was sent
+    from, with focus on the table (the Undo button goes with it)."""
+    loaded = load(name)
+    collection_node(loaded, collection)
+    wanted = number(request.POST.get("number"))
+    if wanted is None:
+        return refusal(request, storage.Refused("invalid", "Choose a change to undo."))
+    try:
+        revision = storage.undo(name, wanted, actor=actor(request))
+    except storage.Refused as error:
+        undone = ConfigRevision.objects.filter(module=name, number=wanted).first()
+        what = f"revision {wanted}" + (f" ({undone.summary})" if undone else "")
+        return table_refusal(request, loaded, error, f"undoing {what}")
+    if not inplace.is_script_request(request):
+        return HttpResponseRedirect(back_to(request, name), status=303)
+    words = (
+        f"Nothing changed: revision {wanted}'s changes were already undone."
+        if revision is None
+        else f"Undid revision {wanted}. Saved as revision {revision.number}; "
+        "the next run uses it."
+    )
+    return table_answer(request, name, collection, words=words, focus=True)
+
+
+def table_answer(request, name, collection, *, words, undo=None, focus=False):
+    """A table change's answer: the table region in the view it was sent
+    from, read fresh, with ``wrote`` set so its templates replace the
+    counts and the Undo beside the bar (``undo``, the revision it undoes,
+    or none), and the page's state for the new revision (History, the
+    tokens: ``page_state``). With ``focus`` the table itself takes focus
+    (data-inplace-focus) and the outcome goes on the bar's line: the
+    control that acted (a row's Delete in its dialog, Undo) is gone with
+    the answer."""
+    fresh = load(name)
+    context = module_context(request, fresh)
+    for each in context["tables"]:
+        if each["key"] == collection:
+            each.update({"wrote": True, "undo_number": undo, "focus": focus})
     return answer(request, fresh, context, status_text=words)

@@ -70,7 +70,8 @@ def test_the_switch_saves_on_change_in_place(page, app):
 
 # Records, for the status line ``id``, the words each new copy of it held
 # when first seen after a swap (window.firstWords): a screen reader may
-# not announce words a live region is born with, so they must come later.
+# not announce words a live region is born with, so a new line's are
+# announced again (sync.js's announce), and a line kept is never new.
 WATCH_NEW_LINE = """id => {
   window.firstWords = [];
   new MutationObserver(records => {
@@ -83,24 +84,55 @@ WATCH_NEW_LINE = """id => {
 }"""
 
 
-def test_outcomes_are_written_after_the_new_status_line_exists(page, app):
-    """The outcome of a save and of a switch is said on a status line the
-    swap just put on the page; it is written a moment after, as Revert's
-    is, so assistive technology announces it."""
+def announced(page):
+    """What the page's polite announcer says (sync.js's announce)."""
+    return page.evaluate(
+        "() => { const el = document.getElementById('pk-announcer');"
+        " return el ? el.textContent : null; }"
+    )
+
+
+def test_outcomes_on_a_new_status_line_are_announced(page, app):
+    """The outcome of a switch and of a save is said on a status line the
+    swap just put on the page: the line has it at once, and the page's
+    polite announcer says it a moment later, as a screen reader may not
+    announce the words a live region is born with; only the outcome,
+    never the reason after it on the line (Save's "No changes to save.",
+    which is Save's description, not news)."""
     visit(page, app.url("/modules/"))
-    page.evaluate(WATCH_NEW_LINE, f"switch-status-{NAME}")
     page.locator(f"#switch-{NAME}-on").focus()
     page.keyboard.press("Space")
     expect(page.locator(f"#switch-status-{NAME}")).to_have_text(
         "Saved: Fake module is on."
     )
-    assert page.evaluate("window.firstWords") == [""]
+    until(page, lambda: announced(page) == "Saved: Fake module is on.")
     visit(page, app.url(MODULE))
-    page.evaluate(WATCH_NEW_LINE, "cf-status")
     page.locator("#f-retries").fill("4")
     page.locator("#cf-save").click()
-    expect(page.locator("#cf-status")).to_contain_text("Saved as revision 2")
-    assert page.evaluate("window.firstWords") == [""]
+    status = page.locator("#cf-status")
+    expect(status).to_contain_text("Saved as revision 2")
+    expect(status).to_contain_text("No changes to save.")
+    outcome = page.locator("#cf-status-outcome")
+    until(page, lambda: announced(page) == outcome.text_content())
+    assert "Saved as revision 2" in announced(page)
+    assert "No changes to save." not in announced(page)
+
+
+def test_an_edit_right_after_save_never_brings_old_words_back(page, app):
+    """Editing at once after Save's answer makes Save available, its line
+    then empty; nothing writes the saved outcome and "No changes to save."
+    back afterwards (audit M2: no replay of a line's words)."""
+    visit(page, app.url(MODULE))
+    page.locator("#f-retries").fill("4")
+    page.locator("#cf-save").click()
+    status = page.locator("#cf-status")
+    expect(status).to_contain_text("Saved as revision 2")
+    page.locator("#f-retries").fill("5")
+    expect(page.locator("#cf-save")).not_to_have_attribute("aria-disabled", "true")
+    expect(status).to_have_text("")
+    page.wait_for_timeout(200)
+    expect(status).to_have_text("")
+    expect(page.locator("#cf-save")).not_to_have_attribute("aria-disabled", "true")
 
 
 def test_a_refused_switch_goes_back_and_says_why(page, app, monkeypatch):
@@ -206,9 +238,9 @@ def test_add_and_duplicate_wait_for_the_upgrade(page, app):
     revision.config_version = 2
     rewrite_revision(revision)
     visit(page, app.url(MODULE))
-    add = page.locator("#add-rules")
+    add = page.locator("#ct-add-rules")
     expect(add).to_have_attribute("aria-disabled", "true")
-    expect(page.locator("#add-rules-reason")).to_have_text(storage.NOT_UPGRADED)
+    expect(page.locator("#ct-reason-rules")).to_have_text(storage.NOT_UPGRADED)
     add.click(force=True)
     page.wait_for_timeout(200)
     expect(page).to_have_url(app.url(MODULE))
@@ -223,8 +255,9 @@ def test_add_and_duplicate_wait_for_the_upgrade(page, app):
 
 def test_a_history_page_in_flight_lands_after_the_switch_upgrades(page, app):
     """A page of History out while the switch's retry saves an upgrade:
-    the switch answers only itself, so History's answer still lands where
-    it is shown, and its Revert buttons come unavailable with the reason."""
+    the switch calls it off and answers only itself; History is asked
+    again, its answer lands where it is shown, and its Revert buttons come
+    unavailable with the reason."""
     save(retries=6)
     visit(page, app.url(f"{MODULE}?tab=history"))
     failed_upgrade()
@@ -234,7 +267,9 @@ def test_a_history_page_in_flight_lands_after_the_switch_upgrades(page, app):
     page.locator(f"#switch-{NAME}-on").focus()
     page.keyboard.press("Space")
     expect(page.locator(f"#switch-status-{NAME}")).to_have_text(f"Turned on. {RELOAD}")
-    history[0].continue_()
+    # The switch called the page of History off; it is asked again.
+    until(page, lambda: len(history) == 2)
+    history[1].continue_()
     expect(page.locator(".cf-diff-panel")).to_be_visible()
     expect(page.locator("#cf-history-status")).to_have_text(
         "Showing the changes in revision 2."
@@ -420,8 +455,9 @@ def test_everything_a_save_replaces_waits_for_it(page, app):
 
 def test_the_switch_holds_what_would_replace_it(page, app):
     """While the switch's request is out, Save and Revert (whose answer
-    would replace the switch) wait for it: they are held, and Enter in a
-    field sends nothing. Then they work again."""
+    would replace the switch) wait for it: they are unavailable with the
+    reason (one layer: the coordinator's lock, never also inert), and
+    Enter in a field sends nothing. Then they work again."""
     save(retries=6)
     visit(page, app.url(MODULE))
     held = hold_posts(page, "/enabled/")
@@ -431,7 +467,7 @@ def test_the_switch_holds_what_would_replace_it(page, app):
     page.keyboard.press("Space")
     expect(page.locator(f"#switch-status-{NAME}")).to_contain_text("Saving…")
     for selector in ("#cf-save", "#revert-1"):
-        assert page.locator(selector).evaluate(HELD), selector
+        assert waiting_for_change(page, selector), selector
     page.locator("#f-retries").press("Enter")
     page.wait_for_timeout(200)
     assert [post.url for post in saves if "/enabled/" not in post.url] == []
@@ -441,31 +477,45 @@ def test_the_switch_holds_what_would_replace_it(page, app):
     )
     for selector in ("#cf-save", "#revert-1"):
         assert not page.locator(selector).evaluate(HELD), selector
+        assert not waiting_for_change(page, selector), selector
     page.locator("#cf-save").click()
     expect(page.locator("#cf-status")).to_contain_text("Saved as revision 3")
     expect(page.locator(f"#switch-{NAME}-on")).to_be_checked()
 
 
-def test_a_page_of_history_holds_save_and_revert(page, app):
-    """While a page of History is loading, Save and Revert (whose answer
-    would replace History) wait for it, and Rows per page, which can't be
-    sent meanwhile, keeps showing the size shown."""
+def test_a_page_of_history_leaves_save_and_revert_available(page, app):
+    """While a page of History is loading, Save and Revert stay available
+    (a read never holds a change: one would call it off), and Rows per
+    page chosen meanwhile goes at once in its place (the answer would
+    replace the select chosen), as chosen."""
     save(retries=6)
     visit(page, app.url(f"{MODULE}?tab=history"))
     held = hold_history(page)
+    page.get_by_role("tab", name="Settings").click()
+    page.locator("#f-retries").fill("4")  # Save has a change to save
+    page.get_by_role("tab", name="History").click()
     page.locator("#compare-2").click()
     expect(page.locator("#cf-history-status")).to_contain_text("Loading…")
     for selector in ("#cf-save", "#revert-1"):
-        assert page.locator(selector).evaluate(HELD), selector
-    # Rows per page can't be sent meanwhile, so the choice goes back.
-    page.locator("#rev-rows").select_option("50")
-    expect(page.locator("#rev-rows")).to_have_value("25")
-    held[0].continue_()
-    expect(page.locator(".cf-diff-panel")).to_be_visible()
-    for selector in ("#cf-save", "#revert-1"):
         assert not page.locator(selector).evaluate(HELD), selector
-    expect(page.locator("#rev-rows")).to_have_value("25")
-    assert len(held) == 1
+        expect(page.locator(selector)).not_to_have_attribute("aria-disabled", "true")
+    page.locator("#rev-rows").select_option("50")
+    expect(page.locator("#rev-rows")).to_have_value("50")
+    until(page, lambda: len(held) == 2)
+    assert "rows=50" in held[1].request.url
+    held[1].continue_()
+    expect(page.locator("#cf-history-status")).not_to_contain_text("Loading")
+    expect(page.locator("#rev-rows")).to_have_value("50")
+
+
+def until(page, check, timeout=5000):
+    """Wait (letting the page run) until ``check()`` is true; fail after
+    ``timeout`` ms."""
+    for _ in range(timeout // 50):
+        if check():
+            return
+        page.wait_for_timeout(50)
+    assert check()
 
 
 def hold_history(page):
@@ -485,48 +535,213 @@ def hold_history(page):
     return held
 
 
-def held_back(page) -> bool:
-    """Whether Save and Revert are held (and Save's form refuses to send)."""
-    return (
-        page.locator("#cf-save").evaluate(HELD)
-        and page.locator("#revert-1").evaluate(HELD)
-        and "held" in (page.locator("#cf-form").get_attribute("data-unavailable") or "")
+def waiting_for_change(page, selector) -> bool:
+    """Whether a change control is unavailable while another change is
+    out: marked with the wait reason and aria-disabled, never inert."""
+    return page.locator(selector).evaluate(
+        """el => el.getAttribute("aria-disabled") === "true"
+          && (el.getAttribute("data-unavailable") || "").split(" ").includes("wait")
+          && !el.inert && el.closest("[inert]") === null"""
     )
 
 
+def held_back(page) -> bool:
+    """Whether Revert waits for the change out (Save, with nothing to save,
+    keeps that reason), neither of them inert."""
+    return waiting_for_change(page, "#revert-1") and not page.locator(
+        "#cf-save"
+    ).evaluate(HELD)
+
+
 @pytest.mark.parametrize("first", ["history", "switch"])
-def test_two_requests_out_each_hold_save_and_revert(page, app, first):
-    """The switch and a page of History both out: Save and Revert stay held
-    until BOTH are answered, whichever comes back first, including the
-    Revert buttons a History answer brings in meanwhile."""
+def test_the_switch_and_a_page_of_history(page, app, first):
+    """The switch is a change: it goes at once, a page of History out is
+    called off and asked again once the switch is answered, and one asked
+    while the switch is out waits for its answer. Save and Revert wait
+    only while the switch is out."""
     save(retries=6)
     visit(page, app.url(f"{MODULE}?tab=history"))
     switch = hold_posts(page, "/enabled/")
     history = hold_history(page)
+    if first == "history":
+        page.locator("#compare-2").click()
+        expect(page.locator("#cf-history-status")).to_contain_text("Loading…")
     page.locator(f"#switch-{NAME}-on").focus()
     page.keyboard.press("Space")
-    page.locator("#compare-2").click()
-    expect(page.locator("#cf-history-status")).to_contain_text("Loading…")
+    if first == "switch":
+        page.locator("#compare-2").click()
+    page.wait_for_timeout(200)
     assert held_back(page)
-    if first == "history":
-        history[0].continue_()
-        expect(page.locator(".cf-diff-panel")).to_be_visible()
-        assert held_back(page)
-        switch[0].continue_()
-        expect(page.locator(f"#switch-status-{NAME}")).to_have_text(
-            "Saved: Fake module is on."
-        )
-    else:
-        switch[0].continue_()
-        expect(page.locator(f"#switch-status-{NAME}")).to_have_text(
-            "Saved: Fake module is on."
-        )
-        assert held_back(page)
-        history[0].continue_()
-        expect(page.locator(".cf-diff-panel")).to_be_visible()
+    assert len(history) == (1 if first == "history" else 0)
+    switch[0].continue_()
+    expect(page.locator(f"#switch-status-{NAME}")).to_have_text(
+        "Saved: Fake module is on."
+    )
+    wanted = 2 if first == "history" else 1
+    until(page, lambda: len(history) == wanted)
+    history[-1].continue_()
+    expect(page.locator(".cf-diff-panel")).to_be_visible()
     assert not page.locator("#cf-save").evaluate(HELD)
     assert not page.locator("#revert-1").evaluate(HELD)
+    assert not held_back(page)
     assert not page.locator("#cf-form").get_attribute("data-unavailable")
+
+
+# Counts blur events on the control with ``id`` (on the document, so a
+# control an answer drew again counts too), from now.
+BLURS = """(id) => {
+  window.pkBlurs = 0;
+  document.addEventListener("blur", (event) => {
+    if (event.target.id === id) window.pkBlurs += 1;
+  }, true);
+}"""
+
+
+def refuse_posts(page):
+    """Answer every POST to the module's page with a server error."""
+    page.route(
+        f"**{MODULE}",
+        lambda route: (
+            route.fulfill(status=500, body="Server Error")
+            if route.request.method == "POST"
+            else route.continue_()
+        ),
+    )
+
+
+@pytest.mark.parametrize("outcome", ["refused", "saved"])
+def test_after_a_clicked_save_the_keyboard_carries_on_from_it(page, app, outcome):
+    """UI-R-010, as sync.js's refocus gives it: after Save clicked with the
+    mouse, refused or saved (the page region drawn again), focus is on Save
+    and Shift+Tab reaches the field before it. In WebKit focus() on the
+    already-active button did nothing and Shift+Tab stayed on Save."""
+    visit(page, app.url(MODULE))
+    if outcome == "refused":
+        refuse_posts(page)
+    page.locator("#f-retries").fill("4")
+    page.locator("#cf-save").click()
+    words = "couldn't finish" if outcome == "refused" else "Saved as revision"
+    expect(page.locator("#cf-status")).to_contain_text(words)
+    expect(page.locator("#cf-save")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#f-options--tone")).to_be_focused()
+
+
+@pytest.mark.parametrize("how", ["enter", "assistive click"])
+def test_a_save_pressed_without_a_pointer_keeps_its_focus(page, app, how):
+    """Pressed with Enter, or clicked by assistive technology (no pointer
+    press, detail 0), Save is never blurred to put focus back: a blur and
+    focus would make a screen reader read it and its outcome again. The
+    assistive click follows a mouse click on Save, which must not linger.
+    The saves are refused, so Save stays the same element (an answer
+    drawing it again would blur it by removing it)."""
+    visit(page, app.url(MODULE))
+    refuse_posts(page)
+    page.locator("#f-retries").fill("4")
+    if how == "assistive click":
+        page.locator("#cf-save").click()
+        expect(page.locator("#cf-status")).to_contain_text("couldn't finish")
+        expect(page.locator("#cf-save")).to_be_focused()
+    page.locator("#cf-save").focus()
+    # Empty the line, so the outcome below is this save's: through sync.js,
+    # its one writer (a write of its own would take the line's two parts
+    # away, and the outcome would have nowhere to go).
+    page.evaluate("window.ParishKitSync.say(document.getElementById('cf-status'), '')")
+    page.evaluate(BLURS, "cf-save")
+    if how == "enter":
+        page.keyboard.press("Enter")
+    else:
+        page.evaluate("document.getElementById('cf-save').click()")
+    expect(page.locator("#cf-status")).to_contain_text("couldn't finish")
+    expect(page.locator("#cf-save")).to_be_focused()
+    assert page.evaluate("window.pkBlurs") == 0
+
+
+def test_after_a_clicked_revert_the_keyboard_carries_on_from_history(page, app):
+    """A Revert confirmed with the mouse in History: its outcome focuses
+    the revision table (its dialog is gone), and Shift+Tab reaches the
+    control before it."""
+    save(retries=6)
+    visit(page, app.url(f"{MODULE}?tab=history"))
+    page.locator("#revert-1").click()
+    page.locator("#revert-go").click()
+    expect(page.locator("#cf-history-status")).to_contain_text("Reverted to revision 1")
+    expect(page.locator("#history-table")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#tab-history")).to_be_focused()
+
+
+def test_a_page_of_history_read_again_keeps_reverts_outcome(page, app):
+    """Compare out when Revert's dialog opens is called off and read again
+    once Revert is answered; it lands, but says nothing on History's
+    line, where Revert's newer outcome stays."""
+    save(retries=6)
+    visit(page, app.url(f"{MODULE}?tab=history"))
+    history = hold_history(page)
+    page.locator("#compare-2").click()
+    expect(page.locator("#cf-history-status")).to_contain_text("Loading…")
+    page.locator("#revert-1").click()
+    page.locator("#revert-go").click()
+    line = page.locator("#cf-history-status")
+    expect(line).to_contain_text("Reverted to revision 1")
+    until(page, lambda: len(history) == 2)
+    assert "compare=2" in history[1].request.url
+    expect(line).to_contain_text("Reverted to revision 1")
+    history[1].continue_()
+    expect(page.locator(".cf-diff-panel")).to_be_visible()
+    page.wait_for_timeout(200)
+    expect(line).to_contain_text("Reverted to revision 1")
+
+
+def test_history_rows_that_waited_for_a_change_go_back_when_it_fails(page, app):
+    """Rows per page chosen while the switch is out waits for it; when that
+    read then gets no answer, the select and the page go back to what
+    History shows (cleanup is the request's, whenever it went)."""
+    for retries in range(30):
+        save(retries=retries % 10)
+    visit(page, app.url(f"{MODULE}?tab=history&page=2"))
+    switch = hold_posts(page, "/enabled/")
+    page.locator(f"#switch-{NAME}-on").focus()
+    page.keyboard.press("Space")
+    expect(page.locator(f"#switch-status-{NAME}")).to_contain_text("Saving…")
+    page.locator("#rev-rows").select_option("50")
+    expect(page.locator("[data-history-page]")).to_have_value("1")
+
+    def fail(route):
+        """No answer for History; anything else goes on."""
+        if route.request.headers.get("x-parishkit-region") == "history-region":
+            route.abort()
+        else:
+            route.fallback()
+
+    page.route(f"**{MODULE}**", fail)
+    switch[0].continue_()
+    expect(page.locator("#cf-history-status")).to_contain_text("didn't answer")
+    expect(page.locator("#rev-rows")).to_have_value("25")
+    expect(page.locator("[data-history-page]")).to_have_value("2")
+
+
+def test_rows_per_page_called_off_by_a_change_is_read_again(page, app):
+    """Rows per page 50, then the switch before History answers: the
+    switch calls the read off, which is no refusal (nothing puts the 50
+    back), and History is read again with 50 once the switch is
+    answered."""
+    for retries in range(30):
+        save(retries=retries % 10)
+    visit(page, app.url(f"{MODULE}?tab=history"))
+    held = hold_history(page)
+    page.locator("#rev-rows").select_option("50")
+    until(page, lambda: len(held) == 1)
+    page.locator(f"#switch-{NAME}-on").focus()
+    page.keyboard.press("Space")
+    expect(page.locator(f"#switch-status-{NAME}")).to_have_text(
+        "Saved: Fake module is on."
+    )
+    until(page, lambda: len(held) == 2)
+    assert "rows=50" in held[1].request.url
+    held[1].continue_()
+    expect(page).to_have_url(re.compile(r"rows=50"))
+    expect(page.locator("#rev-rows")).to_have_value("50")
 
 
 def test_rows_per_page_goes_back_when_its_request_fails(page, app):
@@ -960,7 +1175,8 @@ def show_reset(page):
 
 def test_damaged_config_is_reset_from_its_notice(page, app):
     """Damaged config: the notice names the damage, the settings are text
-    (no inputs), Add is unavailable with the reason, and Reset to defaults
+    (no inputs), the rules table has no actions (no Add, no selection),
+    and Reset to defaults
     asks first (Cancel
     goes back to the button), stays open while its request is out, then
     repairs the page in place and says so on the form's status line."""
@@ -972,7 +1188,8 @@ def test_damaged_config_is_reset_from_its_notice(page, app):
         "Options is stored as On or Off, not a group of fields."
     )
     expect(page.locator("#cf-save")).to_have_count(0)
-    expect(page.locator("#add-rules")).to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#ct-add-rules")).to_have_count(0)
+    expect(page.locator("[data-ct-bulk], .ct-check")).to_have_count(0)
     show_reset(page)
     expect(page.locator("#reset-dialog")).to_contain_text("(stored now: 0 rules)")
     page.locator("#reset-dialog").get_by_role("button", name="Cancel").click()
@@ -990,6 +1207,7 @@ def test_damaged_config_is_reset_from_its_notice(page, app):
     held[0].continue_()
     expect(page.locator("#cf-status")).to_have_text(
         "Reset to the defaults. Saved as revision 3; the next run uses it."
+        " No changes to save."
     )
     expect(page.locator(".cf-damaged")).to_have_count(0)
     expect(page.locator("#tab-settings")).to_be_focused()
@@ -997,38 +1215,53 @@ def test_damaged_config_is_reset_from_its_notice(page, app):
     assert storage.newest(NAME).kind == "reset"
 
 
-WAIT = "Available once the page finishes updating."
+WAIT = "Wait for the current change to finish."
 
 
-@pytest.mark.parametrize("other", ["switch", "history"])
-def test_reset_is_unavailable_while_another_request_is_out(page, app, other):
-    """While the switch (Off) or a page of History is out, Reset's answer
-    would undo theirs: its opener (and its button) are unavailable with
-    the reason beside it (UI-R-013), so its dialog can't open on a
-    request that wouldn't be sent; then Reset works again."""
+def test_reset_is_unavailable_while_another_change_is_out(page, app):
+    """While the switch (Off) is out, Reset's answer would undo it: its
+    opener is unavailable with the reason beside it (UI-R-013), so its
+    dialog can't open on a request that wouldn't be sent; then Reset
+    works again."""
     storage.set_module_enabled(NAME, True, actor=ADMIN)
     damaged_config()
     visit(page, app.url(f"{MODULE}?tab=history"))
     opener = page.locator("#reset-open")
-    if other == "switch":
-        held = hold_posts(page, "/enabled/")
-        page.locator(f"#switch-{NAME}-off").focus()
-        page.keyboard.press("Space")
-    else:
-        held = hold_history(page)
-        page.locator("#compare-2").click()
+    held = hold_posts(page, "/enabled/")
+    page.locator(f"#switch-{NAME}-off").focus()
+    page.keyboard.press("Space")
     expect(opener).to_have_attribute("aria-disabled", "true")
     line = opener.get_attribute("aria-describedby").split()[0]
     expect(page.locator(f"#{line}")).to_have_text(WAIT)
-    expect(page.locator("#reset-go")).to_have_attribute("aria-disabled", "true")
     opener.click(force=True)
     page.wait_for_timeout(100)
     expect(page.locator("#reset-dialog")).to_be_hidden()
     held[0].continue_()
     expect(opener).not_to_have_attribute("aria-disabled", "true")
     expect(page.locator(f"#{line}")).to_have_text("")
-    expect(page.locator("#reset-go")).not_to_have_attribute("aria-disabled", "true")
     show_reset(page)
+
+
+def test_reset_opens_while_a_page_of_history_is_out(page, app):
+    """A page of History out never holds Reset: its dialog opens at once,
+    calling the read off (its answer would land behind the dialog); Cancel
+    sends no change and asks for the page again."""
+    storage.set_module_enabled(NAME, True, actor=ADMIN)
+    damaged_config()
+    visit(page, app.url(f"{MODULE}?tab=history"))
+    posts = record(page, "POST", MODULE)
+    held = hold_history(page)
+    page.locator("#compare-2").click()
+    expect(page.locator("#cf-history-status")).to_contain_text("Loading…")
+    expect(page.locator("#reset-open")).not_to_have_attribute("aria-disabled", "true")
+    show_reset(page)
+    page.wait_for_timeout(200)
+    assert len(held) == 1
+    page.locator("#reset-dialog").get_by_role("button", name="Cancel").click()
+    until(page, lambda: len(held) == 2)
+    held[1].continue_()
+    expect(page.locator(".cf-diff-panel")).to_be_visible()
+    assert posts == []
 
 
 def test_reset_says_why_it_is_unavailable_during_an_update(
@@ -1053,14 +1286,64 @@ def test_reset_says_why_it_is_unavailable_during_an_update(
     assert posts == []
 
 
+def test_reset_waits_on_its_own_line_and_the_notice_keeps_its_height(page, app):
+    """Damaged config with Reset offered: a Revert out makes Reset wait,
+    its words on the notice's own reserved line, and refused twice (out
+    of date) leaves no line behind: the notice is as tall as it was and
+    no line was invented (audit H1; UI-R-011, UI-R-013)."""
+    damaged_config()
+    visit(page, app.url(MODULE))
+    notice = page.locator(".cf-damaged")
+    height = notice.evaluate("el => el.getBoundingClientRect().height")
+    lines = page.evaluate("document.querySelectorAll('.status-line').length")
+    revision = storage.newest(NAME)
+    plant_revision(
+        module=NAME,
+        number=revision.number + 1,
+        actor=ADMIN,
+        config_version=revision.config_version,
+        document=revision.document,
+        kind="save",
+        touched={"module": True, "records": []},
+        collections=["rules"],
+    )
+    page.get_by_role("tab", name="History").click()
+    held = hold_posts(page, "/revert/")
+    page.locator("#revert-1").click()
+    for attempt in range(2):
+        page.locator("#revert-go").click()
+        until(page, lambda n=attempt + 1: len(held) == n)
+        expect(page.locator("#reset-open")).to_have_attribute("aria-disabled", "true")
+        expect(page.locator("#reset-open-reason")).to_have_text(
+            "Wait for the current change to finish."
+        )
+        held[attempt].continue_()
+        expect(page.locator("#cf-revert-status")).to_contain_text("out of date")
+        expect(page.locator("#reset-open-reason")).to_have_text("")
+    expect(page.locator("#reset-open")).not_to_have_attribute("aria-disabled", "true")
+    page.locator("#revert-dialog").get_by_role("button", name="Cancel").click()
+    page.get_by_role("tab", name="Settings").click()
+    assert notice.evaluate("el => el.getBoundingClientRect().height") == height
+    assert page.evaluate("document.querySelectorAll('.status-line').length") == lines
+    expect(page.locator("[id^=unavailable-reason-]")).to_have_count(0)
+
+
 def test_damaged_config_has_nothing_to_type_into_and_leaves_freely(page, app):
     """Damaged config is shown as text: typing changes nothing, and
-    leaving never asks to discard edits (there can be none)."""
+    leaving never asks to discard edits (there can be none). The rules
+    table's only fields are its reads (search, the Show filter, rows per
+    page, and the view's sort, page and the state the page shows, hidden),
+    which change no settings."""
     damaged_config()
     visit(page, app.url(MODULE))
     page.evaluate(MARK)
     panel = page.locator("#panel-settings")
-    expect(panel.locator("input, select, textarea")).to_have_count(0)
+    reads = (
+        "[data-ct-search], [data-ct-filter], [data-ct-rows], [name=shown],"
+        " [form^=ct-nav-]"
+    )
+    fields = panel.locator(f":is(input, select, textarea):not({reads})")
+    expect(fields).to_have_count(0)
     expect(panel).to_contain_text("can't be shown (stored as On or Off)")
     panel.locator(".cf-readonly-value").first.click()
     page.keyboard.type("typed")
@@ -1209,3 +1492,35 @@ def test_module_page_states_have_no_axe_violations(
         assert axe_violations(page, axe_source) == []
     finally:
         context.close()
+
+
+# History's reasons and its pager while a change is out (audit L10).
+HISTORY_GEOMETRY = """() => {
+  const reasons = document.querySelector("#history-region .cf-reasons");
+  const footer = document.querySelector("#history-region .table-footer");
+  return [reasons.getBoundingClientRect().height,
+    footer.getBoundingClientRect().top];
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 1440])
+def test_the_wait_words_never_move_historys_pager(page, app, width):
+    """While a Revert is out, the other Revert buttons wait, their words
+    on History's reason paragraph; the paragraph keeps its height and the
+    pager below it stays where it was, at a phone's width as at a desktop's
+    (audit L10, UI-R-011)."""
+    for retries in (4, 5, 6):
+        save(retries=retries)
+    page.set_viewport_size({"width": width, "height": 900})
+    visit(page, app.url(f"{MODULE}?tab=history"))
+    before = page.evaluate(HISTORY_GEOMETRY)
+    held = hold_posts(page, "/revert/")
+    page.locator("#revert-1").click()
+    page.locator("#revert-go").click()
+    expect(page.locator("#rev-reload-reason")).to_have_text(WAIT)
+    during = page.evaluate(HISTORY_GEOMETRY)
+    name = page.context.browser.browser_type.name
+    print(f"\nMEASURE L10 {name} {width}px: reasons, pager {before} -> {during}")
+    held[0].continue_()
+    expect(page.locator("#cf-history-status")).to_contain_text("Reverted")
+    assert during == before

@@ -266,9 +266,12 @@ def test_a_save_pressed_without_a_pointer_keeps_its_focus(page, app, fixture_url
         expect(page.locator("#save")).to_be_focused()
     page.locator("#note").fill("typed")
     page.locator("#save").focus()
-    # Empty the line, so "Saved." below is this save's outcome.
+    # Empty the line, so "Saved." below is this save's outcome: through
+    # sync.js, its one writer (a write of its own would take the line's
+    # two parts away, and the outcome would have nowhere to go).
     page.evaluate(
-        "window.pkBlurs = 0; document.getElementById('save-status').textContent = ''"
+        "window.pkBlurs = 0;"
+        " window.ParishKitSync.say(document.getElementById('save-status'), '')"
     )
     if how == "enter":
         page.keyboard.press("Enter")
@@ -401,6 +404,16 @@ def flag(settings, tmp_path):
     """Raise the maintenance barrier."""
     settings.SYNC_MAINTENANCE_FILE = tmp_path / "maintenance"
     settings.SYNC_MAINTENANCE_FILE.write_text("Updating to 1.4.0\n")
+
+
+def notice_the_update(page):
+    """While a save is out, let the page learn that an update started: the
+    note's Save, sent meanwhile, is refused for it, and the page then reads
+    the barrier. (Not a pageshow: a page back from the back/forward cache
+    ends the requests it had out.)"""
+    page.locator("#note").fill("meanwhile")
+    page.locator("#save").click()
+    expect(page.locator("#save-status")).to_contain_text("Changes are paused")
 
 
 def test_a_stale_read_of_the_barrier_never_undoes_a_newer_one(
@@ -574,7 +587,7 @@ def test_maintenance_during_a_save_leaves_the_true_prior_state(
     expect(page.locator("#tick-ping-status")).to_contain_text("Saving")
     wait_for_ping_started(fixture_urls)  # past the barrier before it rises
     flag(settings, tmp_path)
-    page.evaluate(PAGESHOW)
+    notice_the_update(page)
     expect(page.locator("#tick-ping")).to_have_attribute(
         "data-unavailable", re.compile(r"^busy maintenance$")
     )
@@ -729,7 +742,7 @@ def test_a_save_that_succeeds_during_maintenance_is_still_reported(
     page.locator("#tick-ping").click()  # a 2 s save
     wait_for_ping_started(fixture_urls)  # past the barrier before it rises
     flag(settings, tmp_path)
-    page.evaluate(PAGESHOW)
+    notice_the_update(page)
     line = page.locator("#tick-ping-status")
     expect(line).to_contain_text("Pinged.", timeout=10000)
     expect(line).to_contain_text("Changes are paused while Sync installs an update")

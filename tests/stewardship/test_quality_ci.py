@@ -123,27 +123,26 @@ def test_slot_ports_are_distinct_unprivileged_and_below_the_ephemeral_range():
 
 
 def test_workflow_services_match_the_packed_slots():
-    """One identical PostgreSQL/Valkey pair per packed slot, on its ports.
+    """One identical Valkey service per packed slot, on its port; no
+    PostgreSQL service, since the job starts one cluster per partition
+    itself (quality_template, #2534).
 
     Changing PARTITIONS_PER_JOB fails here until the workflow declares the
-    matching pairs, so two partitions can never share a cluster.
+    matching services, so two partitions can never share a Valkey.
     """
     import yaml
 
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     services = jobs["stewardship-postgresql-shard"]["services"]
     slots = range(1, ci.PARTITIONS_PER_JOB + 1)
-    assert set(services) == {
-        f"{kind}-{slot}" for kind in ("postgres", "valkey") for slot in slots
-    }, f"declare one postgres-N/valkey-N pair per slot 1..{ci.PARTITIONS_PER_JOB}"
+    assert set(services) == {f"valkey-{slot}" for slot in slots}, (
+        f"declare one valkey-N service per slot 1..{ci.PARTITIONS_PER_JOB}"
+    )
     for slot in slots:
         ports = ci.slot_ports(slot - 1)
-        postgres, valkey = services[f"postgres-{slot}"], services[f"valkey-{slot}"]
-        assert postgres["ports"] == [f"{ports['PARISHKIT_TEST_POSTGRES_PORT']}:5432"]
+        valkey = services[f"valkey-{slot}"]
         assert valkey["ports"] == [f"{ports['PARISHKIT_TEST_VALKEY_PORT']}:6379"]
-        for kind, service in (("postgres", postgres), ("valkey", valkey)):
-            first = services[f"{kind}-1"]
-            assert {**service, "ports": None} == {**first, "ports": None}
+        assert {**valkey, "ports": None} == {**services["valkey-1"], "ports": None}
 
 
 def test_fast_feedback_precedes_full_candidate_suites():
@@ -778,9 +777,55 @@ class Child:
         self.terminated = True
 
 
+class Clusters:
+    """Stand in for quality_template.Clusters: record what run_job asked.
+
+    ``fail`` makes ``provide`` raise as when no cluster can start;
+    ``launched``, when given, is checked to hold every child already, since
+    the children start (and collect) while the clusters are provided.
+    """
+
+    def __init__(self, fail=False, launched=None):
+        self.fail, self.launched = fail, launched
+        self.provided = self.finished = self.run = None
+
+    def name(self, slot):
+        """Name a slot's cluster, as the real one does, by this run."""
+        return f"pk-ci-postgres-{self.run}-{slot}"
+
+    def provide(self, slots, valkey_port, digest, check=None):
+        """Record the request; every slot gets a template copy."""
+        if self.launched is not None:
+            assert all(not child.waited for child in self.launched)
+        self.provided = (slots, valkey_port, digest)
+        if self.fail:
+            raise RuntimeError("PostgreSQL for port 25432 did not start")
+        return {port: "template" for _, port in slots}
+
+    def finish(self, slots, failed=()):
+        """Record which clusters run_job reported as failed."""
+        self.finished = (slots, set(failed))
+
+
+@pytest.fixture(autouse=True)
+def fake_clusters(monkeypatch):
+    """Never start real PostgreSQL containers from these tests."""
+    clusters = Clusters()
+
+    def build(root, run):
+        """Hand run_job the fake, recording the run id it named."""
+        clusters.run = run
+        return clusters
+
+    monkeypatch.setattr(ci.template, "Clusters", build)
+    monkeypatch.setattr(ci.template, "run_id", lambda job: f"run-{job}")
+    monkeypatch.setattr(ci.template, "migration_digest", lambda: "d" * 64)
+    return clusters
+
+
 @pytest.mark.parametrize("failing", [None, 3, 4, 5])
 def test_packed_job_runs_isolated_partitions_and_fails_on_any(
-    repository, tmp_path, monkeypatch, capsys, failing
+    repository, tmp_path, monkeypatch, capsys, failing, fake_clusters
 ):
     """Each packed partition is an ordinary shard child on its own service
     pair and temporary root; its output is relayed live, and one failure
@@ -814,6 +859,49 @@ def test_packed_job_runs_isolated_partitions_and_fails_on_any(
             child.index == failing
         )
     assert ("partitions [3, 4, 5] passed" in printed) is (failing is None)
+    # Each partition has its own cluster on its slot's port; only a failed
+    # partition's cluster log is printed (#2534).
+    slots = [
+        (f"pk-ci-postgres-run-2-{slot + 1}", int(ports["PARISHKIT_TEST_POSTGRES_PORT"]))
+        for slot, ports in enumerate(map(ci.slot_ports, range(3)))
+    ]
+    assert fake_clusters.provided == (slots, 26379, "d" * 64)
+    failed_ports = {
+        port for (_, port), child in zip(slots, launched, strict=True) if child.code
+    }
+    assert fake_clusters.finished == (slots, failed_ports)
+    ready = tmp_path / "job-tmp" / "databases-ready"
+    assert ready.read_text() == "ready\n"
+    assert all(
+        child.kwargs["env"][ci.template.READY_ENV] == str(ready) for child in launched
+    )
+    assert "PostgreSQL clusters ready" in printed and "port 25432: template" in printed
+
+
+def test_packed_job_starts_children_before_its_clusters(
+    repository, tmp_path, monkeypatch
+):
+    """Collection overlaps the template migrate; sessions wait for the file."""
+    launched = []
+    monkeypatch.setattr(ci.subprocess, "Popen", partial(Child, launched=launched))
+    clusters = Clusters(launched=launched)
+    assert ci.run_job(repository, tmp_path / "job", 2, 14, clusters=clusters) == 0
+    assert len(launched) == 3 and clusters.provided
+
+
+def test_packed_job_stops_its_partitions_when_no_cluster_starts(
+    repository, tmp_path, monkeypatch, capsys
+):
+    """A cluster that cannot start even empty fails the job loudly and stops
+    the waiting partitions; the sessions are never released."""
+    launched = []
+    monkeypatch.setattr(ci.subprocess, "Popen", partial(Child, launched=launched))
+    clusters = Clusters(fail=True)
+    assert ci.run_job(repository, tmp_path / "job", 2, 14, clusters=clusters) == 1
+    assert [child.terminated for child in launched] == [True, True, True]
+    assert not (tmp_path / "job-tmp" / "databases-ready").exists()
+    assert clusters.finished[1] == {25432, 25433, 25434}
+    assert "PostgreSQL for port 25432 did not start" in capsys.readouterr().out
 
 
 def test_packed_job_stops_started_children_when_a_launch_fails(
@@ -829,9 +917,12 @@ def test_packed_job_stops_started_children_when_a_launch_fails(
         return Child(command, launched, **kwargs)
 
     monkeypatch.setattr(ci.subprocess, "Popen", launch)
+    clusters = Clusters()
     with pytest.raises(OSError):
-        ci.run_job(repository, tmp_path / "job", 2, 14)
+        ci.run_job(repository, tmp_path / "job", 2, 14, clusters=clusters)
     assert [child.terminated for child in launched] == [True]
+    # No cluster was started, but any leftover is still cleaned up.
+    assert clusters.provided is None and clusters.finished
 
 
 def test_shard_passes_its_private_temporary_root(repository, tmp_path, monkeypatch):

@@ -10,13 +10,13 @@
  * - Save is unavailable with "No changes to save" until the form has
  *   changes (UI-R-013), and a field's mark clears when it is edited
  *   (UI-R-015); while a save is out everything its answer replaces (the
- *   whole page region) is held, and while any request is out so are the
- *   requests whose answer would replace it (Save and Revert, for the
- *   switch or a page of History), through the shared hold helper, which
- *   counts holds so two requests out never release each other's; an
- *   outcome said on a status line the
- *   answer just put on the page is written a moment later, so it is
- *   announced;
+ *   whole page region) is held, and while the switch's is out, its own
+ *   choices: each through its request's hold (module-requests.js owns
+ *   every request's life and releases them; while any change is out it
+ *   makes every other change unavailable with its reason); an outcome
+ *   said on a status line the answer just put on the page is announced
+ *   a moment later (sync.js's announce), as a line born with its words
+ *   may not be;
  * - a module's On/Off switch saves on change (UI-R-016) and goes back to
  *   what is saved when the change is refused (an update installing, or a
  *   configuration upgrade that still fails); while an update installs its
@@ -25,37 +25,35 @@
  *   shows, every action on the page (data-cf-action: Save, Revert, Reset,
  *   Add, Duplicate) is unavailable with the switch's words until the page
  *   is reloaded, while typed edits stay where they are;
- * - History's Rows per page, which shows the first page again (and goes
- *   back, with the page, when that request fails);
- * - the Reset to defaults dialog of damaged config, which stays open
- *   while its request is out, like Revert's; its outcome then goes on the
- *   form's status line (the dialog is gone once the config is repaired);
- * - the Revert dialog: it names the revision, warns that unsaved edits are
- *   discarded, stays open while its request is out (Escape and Cancel do
- *   nothing then; a browser that closes it anyway sees it reopen) and
- *   shows a refusal on its own line; after a revert the
- *   outcome moves to the History status line;
+ * - History's Rows per page, which shows the first page again (the
+ *   coordinator puts both back when that read fails);
+ * - opening the Reset to defaults dialog of damaged config, whose
+ *   outcome then goes on the form's status line (the dialog is gone once
+ *   the config is repaired), and the Revert dialog, which names the
+ *   revision and warns that unsaved edits are discarded, and whose
+ *   outcome moves to the History status line after a revert. Both are
+ *   sync.js's dialogs: they stay open while their request is out
+ *   (Escape and Cancel wait; a browser that closes one anyway sees it
+ *   reopen), show a refusal on their own line, and give focus back to
+ *   the button that opened them;
  * - leaving with unsaved changes: a dialog for links inside Sync, the
  *   browser's own prompt otherwise; the dialog is closed before leaving
- *   and on coming back from the back/forward cache;
+ *   and on coming back from the back/forward cache, and Stay gives focus
+ *   back to the link (sync.js, by its focus key);
  * - times in the browser's time zone (UI-R-018).
  *
  * Every listener is delegated, so swapped-in content works like the first.
- * It runs on DOMContentLoaded, after sync.js (both are deferred), so its
- * submit listener follows sync.js's, which refuses an unavailable submit
- * first. No dependencies, no inline script (UI-S-001, UI-S-002).
+ * Its part of each request's life is its watch on the page's coordinator
+ * (``watched``, ``noted``). It runs on DOMContentLoaded, after sync.js
+ * and module-requests.js (all deferred). No dependencies, no inline
+ * script (UI-S-001, UI-S-002).
  */
 (function () {
   "use strict";
 
   var sync = null;
-  var BUSY = /(^|\s)busy(\s|$)/;
   var SUFFIX = " · ParishKit Sync";
-  // The dialogs that confirm a change and stay open while it is out.
-  var CONFIRMS = "[data-revert-dialog], [data-reset-dialog]";
   var leaving = false; // True once the person chose to discard and leave.
-  var lastFocus = ""; // The id focused when a region's request was sent.
-  var holds = []; // Each request now out that holds others (hold).
 
   /** Wires the page, when it is a module page and sync.js is there. */
   function init() {
@@ -69,18 +67,17 @@
     document.addEventListener("change", onEdit);
     document.addEventListener("click", onClick);
     document.addEventListener("keydown", onKey);
-    document.addEventListener("submit", onSubmit);
-    // Escape on a dialog fires "cancel", and closing it "close"; neither
-    // bubbles.
-    document.addEventListener("cancel", onCancel, true);
-    document.addEventListener("close", onClose, true);
+    if (window.ParishKitRequests) {
+      window.ParishKitRequests.watch(noted);
+      window.ParishKitRequests.watch(watched);
+    }
     // The switch follows the update barrier, whoever raises or lifts it
     // (the first render, a swap, revalidate() on a watch or pageshow).
     lockSwitches();
     new MutationObserver(lockSwitches).observe(document.body, {
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-unavailable"]
+      attributeFilter: ["data-unavailable", "data-maintenance"]
     });
     new MutationObserver(onSwap).observe(document.body, { childList: true, subtree: true });
     window.addEventListener("pageshow", function (event) {
@@ -90,7 +87,6 @@
         leaving = false;
         var leave = document.querySelector("[data-leave-dialog]");
         if (leave && leave.open) {
-          leave.pkWent = true; // its Stay handler is for the old visit
           leave.close();
         }
         restore();
@@ -208,9 +204,9 @@
       el.removeAttribute("aria-invalid");
     });
     var base = field.type === "radio" ? field.id.replace(/-(on|off|unset|other)$/, "") : field.id;
-    var line = document.getElementById(base + "-error");
-    if (line) {
-      line.textContent = "";
+    var error = document.getElementById(base + "-error");
+    if (error) {
+      error.textContent = "";
     }
     var target = field.type === "radio" ? base + "-on" : field.id;
     var entry = document.querySelector('[data-error-for="' + target + '"]');
@@ -226,221 +222,79 @@
 
   /* ---- Requests and swaps ----------------------------------------------- */
 
-  /** Whether the form's request is out (sync.js marks the form busy). */
-  function sending(form) {
-    return BUSY.test(form.getAttribute("data-unavailable") || "");
-  }
-
-  /**
-   * Calls ``ended`` once the form's request is answered (its busy reason
-   * goes), if this submit sent one: sync.js's listener runs first and makes
-   * the form busy; a press while a request is out is refused by sync.js but
-   * still fires "submit", and must not be followed twice.
-   */
-  function whenAnswered(form, ended) {
-    if (!sending(form) || form.pkSent) {
-      return false;
-    }
-    form.pkSent = true;
-    var observer = new MutationObserver(function () {
-      if (!sending(form)) {
-        observer.disconnect();
-        form.pkSent = false;
-        ended();
-      }
-    });
-    observer.observe(form, { attributes: true, attributeFilter: ["data-unavailable"] });
-    return true;
-  }
-
-  /** Routes a sent request: the form held, the dialog followed, focus noted. */
-  function onSubmit(event) {
-    var form = event.target;
-    var active = document.activeElement;
-    lastFocus = active && active.id ? active.id : "";
-    if (!sending(form)) {
-      return; // refused by sync.js (unavailable, or already out): nothing sent
-    }
-    noteLine(form, event.submitter);
-    if (form.hasAttribute("data-cf-form")) {
-      // The answer replaces the whole page region: everything in it is
-      // held (the switch, tabs, History's paging, Compare and Revert), so
-      // no other request starts that the swap would leave unanswered.
-      hold(form, event.submitter, regionAround(form));
-    } else if (form.hasAttribute("data-cf-switch")) {
-      hold(form, null, []);
-    } else if (form.closest(CONFIRMS)) {
-      // No hold: the modal dialog keeps the rest of the page inert.
-      follow(form.closest("dialog"), form);
-    } else if (form.hasAttribute("data-inplace-region")) {
-      hold(form, event.submitter, [], true); // History's paging and Compare
-    }
-  }
-
-  /**
-   * Notes, on the region the answer replaces, which status line sync.js
-   * writes the outcome on (the submitter's, else the form's), so ``onSwap``
-   * can say it again once the new line is on the page (``announce``).
-   */
-  function noteLine(form, submitter) {
-    var region = regionAround(form)[0];
-    var control = submitter || form;
-    if (region) {
-      region.pkLine = control.getAttribute("data-inplace-status") ||
-        (control.getAttribute("aria-describedby") || "").split(" ")[0];
-      region.pkOld = region.pkLine ? document.getElementById(region.pkLine) : null;
-    }
-  }
-
-  /**
-   * The page's other in-place forms whose answer would replace the region
-   * ``form``'s answer goes into (their region holds it): Save and Revert
-   * (cf-region) for a module's own switch or History's paging. While its
-   * request is out, they must not start (``hold``): their swap would
-   * leave this answer landing in a region no longer on the page, its
-   * outcome unsaid and the switch showing what is no longer saved.
-   */
-  function replacing(form) {
-    var mine = regionAround(form)[0];
-    if (!mine) {
-      return [];
-    }
-    return Array.prototype.filter.call(document.querySelectorAll("form[data-inplace-region]"), function (other) {
-      var theirs = regionAround(other)[0];
-      return other !== form && theirs && theirs.contains(mine);
-    });
-  }
-
-  /**
-   * Keeps a form read-only while its save is out (UI-R-010: the answer
-   * replaces it, so an edit made meanwhile would be lost without a word),
-   * through the shared helper (ParishKitSync.hold): text fields become
-   * read-only, every other control inert with its labels; the submitter,
-   * hidden inputs and anything inside a <dialog> are left alone. Holds are
-   * counted there, so requests out together never release each other's.
-   * A request that ends without a swap (a refusal on the status line)
-   * releases exactly its own holds; a switch also goes back to what is
-   * saved.
-   *
-   * ``also`` lists other elements whose controls are held with it: the
-   * region the answer replaces (cf-region, for a save). With
-   * ``othersOnly`` the form's own controls stay as they are (History's
-   * paging, whose own controls are swapped anyway). Whatever the form, the
-   * requests that would replace its region are held too (``replacing``).
-   */
-  function hold(form, submitter, also, othersOnly) {
-    var outer = replacing(form);
-    var entry = { held: [], outer: outer, back: outer.concat(resetControls(outer)), submitter: submitter };
-    var ok = whenAnswered(form, function () {
-      holds.splice(holds.indexOf(entry), 1);
-      entry.held.forEach(sync.release);
-      entry.back.forEach(function (el) {
-        holdBack(el, false);
-      });
-      if (form.isConnected && form.hasAttribute("data-cf-switch")) {
-        form.querySelectorAll("input[type=radio]").forEach(function (radio) {
-          radio.checked = radio.defaultChecked;
-        });
-        // UI-R-010: holding made the chosen radio inert, which sent focus
-        // to the body; a refusal (no swap) puts it back on that radio.
-        var chosen = lastFocus && document.getElementById(lastFocus);
-        var active = document.activeElement;
-        if (chosen && form.contains(chosen) && (!active || active === document.body)) {
-          chosen.focus({ preventScroll: true });
-        }
-      }
-    });
-    if (!ok) {
-      return;
-    }
-    holds.push(entry);
-    (othersOnly ? [] : [form]).concat(also || []).forEach(function (each) {
-      entry.held.push(sync.hold(each, submitter, HOLD));
-    });
-    // The requests whose answer would replace this one's region: their
-    // forms refuse to send (a reason of their own, which sync.js honours
-    // for Enter in a field too), and their buttons and Revert's are inert
-    // meanwhile, so nothing seems to answer a press; Reset's are
-    // unavailable with words instead (resetControls).
-    entry.back.forEach(function (el) {
-      holdBack(el, true);
-    });
-    holdOuter(entry, document);
-  }
-
-  // Why Reset can't be chosen while another request on the page is out.
-  var WAIT = "Available once the page finishes updating.";
-
-  /**
-   * Gives ``el`` the "held" reason, or takes back one share of it. It is
-   * counted per element (sync.js keeps one copy of a reason): two requests
-   * out (the switch and a page of History) each hold it, and the first
-   * answered takes back only its own share. A control (not a form) is
-   * then unavailable with WAIT on its line (UI-R-013).
-   */
-  function holdBack(el, on) {
-    el.pkHeld = (el.pkHeld || 0) + (on ? 1 : -1);
-    if (on && el.pkHeld === 1) {
-      if (el.tagName !== "FORM") {
-        el.setAttribute("data-reason-held", WAIT);
-      }
-      sync.addReason(el, "held");
-    } else if (!on && el.pkHeld <= 0) {
-      el.pkHeld = 0;
-      sync.removeReason(el, "held");
-    }
-  }
-
-  /**
-   * Reset to defaults' opener and button (damaged config), when Reset is
-   * among the ``outer`` requests held back: unlike Revert's row buttons
-   * they are held visibly, with the reason, as Reset's dialog would
-   * otherwise open on a request that can't be sent and say nothing.
-   */
-  function resetControls(outer) {
-    var reset = outer.some(function (form) {
-      return form.closest("[data-reset-dialog]");
-    });
-    return reset ? Array.prototype.slice.call(
-      document.querySelectorAll("[data-reset-open], [data-reset-dialog] button[type=submit]")) : [];
-  }
-
-  // What hold() holds through the shared helper: buttons too, and nothing
-  // inside a <dialog> (a dialog's form has its own request).
+  // What a request's hold holds through the shared helper: buttons too,
+  // and nothing inside a <dialog> (a dialog's form has its own request).
   var HOLD = { buttons: true, skipDialogs: true };
 
   /**
-   * Holds, under ``root``, the controls of the requests ``entry`` holds
-   * back: their forms' buttons, and Revert's buttons in their region (not
-   * their fields: typing goes on while the switch's request is out). Run
-   * again on content swapped in while the request is out (a page of
-   * History answered first brings new Revert buttons). The shared helper
-   * holds what a container's querySelectorAll finds; here the container
-   * names just those buttons.
+   * Every request of the page (the coordinator's watch): when it is sent,
+   * the line its outcome goes on (the submitter's, else the form's) is
+   * noted on the request; when its answer is shown, that outcome is
+   * announced, or moved where the person sees it (``outcomeShown``).
    */
-  function holdOuter(entry, root) {
-    var found = [];
-    entry.outer.forEach(function (other) {
-      var region = regionAround(other)[0];
-      Array.prototype.slice.call(other.querySelectorAll("button[type=submit]"))
-        .concat(region ? Array.prototype.slice.call(region.querySelectorAll("[data-revert]")) : [])
-        .forEach(function (el) {
-          if ((root === document || root.contains(el)) && found.indexOf(el) < 0) {
-            found.push(el);
-          }
+  var noted = {
+    onStart: function (request) {
+      var line = sync.statusLine(request.submitter || request.form);
+      request.data.lineId = line ? line.id : "";
+      request.data.oldLine = line;
+    },
+    onAnswer: function (request) {
+      outcomeShown(request);
+    }
+  };
+
+  /**
+   * The page's own changes (the coordinator's watch, module-requests.js,
+   * which releases the holds when the request ends):
+   *
+   * - Save: its answer replaces the whole page region, so everything in
+   *   it is held (UI-R-010: an edit made meanwhile would be lost without
+   *   a word): text fields read-only, other controls inert with their
+   *   labels, the submitter and dialogs left alone;
+   * - the switch: its own choices are held; when it ends they show what
+   *   is saved (a refusal leaves the old answer);
+   * - a confirm dialog (Revert, Reset, a table's Delete): nothing here.
+   *   sync.js keeps it open while its request is out (its Cancel waits
+   *   with the working words, data-dialog-close) and the modal dialog
+   *   keeps the rest of the page inert. A refusal leaves it open with the
+   *   reason on its line.
+   */
+  var watched = {
+    test: function (form) {
+      return form.hasAttribute("data-cf-form") || form.hasAttribute("data-cf-switch");
+    },
+    onStart: function (request) {
+      var form = request.form;
+      if (form.hasAttribute("data-cf-form")) {
+        [form].concat(regionAround(form)).forEach(function (each) {
+          request.hold(each, request.submitter, HOLD);
         });
-    });
-    if (found.length) {
-      var only = { querySelectorAll: function () { return found; } };
-      entry.held.push(sync.hold(only, entry.submitter, HOLD));
+      } else {
+        request.hold(form, null, HOLD); // the switch
+      }
+    },
+    onAnswer: function (request) {
+      settled(request);
+    },
+    onFail: function (request) {
+      settled(request);
+    }
+  };
+
+  /** One of the page's changes ended (``watched``). */
+  function settled(request) {
+    var form = request.form;
+    if (form.isConnected && form.hasAttribute("data-cf-switch")) {
+      form.querySelectorAll("input[type=radio]").forEach(function (radio) {
+        radio.checked = radio.defaultChecked;
+      });
     }
   }
 
   /**
    * After a region is swapped in: its times are localized, its address and
-   * title go in the bar, and focus is put back where the person was when
-   * sync.js could not (a switch's radio, the rows select). Save follows the
-   * new form.
+   * title go in the bar, and Save follows the new form. Focus is the
+   * coordinator's (module-requests.js) alone.
    */
   function onSwap(records) {
     records.forEach(function (record) {
@@ -471,22 +325,7 @@
       if (region.id === "cf-region") {
         restore();
       }
-      // A request still out keeps holding what this content brings.
-      holds.forEach(function (entry) {
-        holdOuter(entry, region);
-      });
       reloadLock(region);
-      announce(region);
-      if (region.id === "cf-region") {
-        reverted(region);
-      }
-      if (!document.activeElement || document.activeElement === document.body) {
-        var again = lastFocus && document.getElementById(lastFocus);
-        var target = again || region.querySelector("input[type=radio]:checked");
-        if (target) {
-          target.focus({ preventScroll: true });
-        }
-      }
     });
   }
 
@@ -509,35 +348,30 @@
   /* ---- The switch (UI-R-016) --------------------------------------------- */
 
   /**
-   * A switch's choice saves at once. While the switch is unavailable (an
-   * update installing, or its save is out) nothing is sent: the choice goes
-   * back and the reason is said on its line.
+   * A switch's choice saves at once. While the switch or the choice is
+   * unavailable (its save is out, an update installing, another change
+   * out, or this choice's own reason) nothing is sent and the choice goes
+   * back. The reason is already on the switch's line (sync.js shows a
+   * choice's reasons there; "Saving…" is its own save's), except a
+   * choice's own, whose words are shown under the switch: those are said.
    */
   function toggle(form, radio) {
-    var reasons = (form.getAttribute("data-unavailable") || "").trim();
+    var reasons = (form.getAttribute("data-unavailable") || "").trim() ||
+      (radio && radio.getAttribute("data-unavailable")) || "";
+    if (!reasons) {
+      form.requestSubmit();
+      return;
+    }
+    form.querySelectorAll("input[type=radio]").forEach(function (each) {
+      each.checked = each.defaultChecked;
+    });
     var own = radio && radio.getAttribute("data-cf-unavailable");
-    if (!reasons && own) {
-      // This choice is unavailable (UI-R-013: On for damaged config): it
-      // goes back, and its reason, shown under the switch, is said.
-      form.querySelectorAll("input[type=radio]").forEach(function (each) {
-        each.checked = each.defaultChecked;
-      });
+    if (own && reasons === "prerequisite") {
+      // This choice is unavailable (UI-R-013: On for damaged config).
       var reason = document.getElementById(own);
       sync.say(document.getElementById(form.getAttribute("data-inplace-status")),
         reason ? reason.textContent.trim() : "This can't be chosen now.", "lock");
-      return;
     }
-    if (reasons) {
-      form.querySelectorAll("input[type=radio]").forEach(function (radio) {
-        radio.checked = radio.defaultChecked;
-      });
-      var line = document.getElementById(form.getAttribute("data-inplace-status"));
-      var words = BUSY.test(reasons) ? "Saving…" :
-        document.body.getAttribute("data-maintenance") || "This can't be changed now.";
-      sync.say(line, words, BUSY.test(reasons) ? "working" : "lock");
-      return;
-    }
-    form.requestSubmit();
   }
 
   /** The region a form's answer replaces, as a list for ``hold``. */
@@ -549,38 +383,22 @@
   /**
    * Keeps each switch's choices in step with the update barrier (UI-R-013):
    * sync.js gives the switch's form the maintenance reason (lockWithin) and
-   * takes it away (setMaintenance), but a form's reason shows nowhere and
-   * radios are not among the controls it marks. So the radios are marked
-   * unavailable and the reason is said on the switch's line beforehand;
-   * when the barrier lifts, the mark goes and so do those words (any
-   * other words on the line stay).
+   * takes it away from everything that has it (setMaintenance), but radios
+   * are not among the controls it marks. So each choice gets the reason
+   * too, and sync.js shows it on the switch's line (the choices'
+   * data-inplace-status) and takes its words away when it lifts. Only a
+   * change is written: this runs on every data-unavailable change.
    */
   function lockSwitches() {
     document.querySelectorAll("form[data-cf-switch]").forEach(function (form) {
       var locked = /(^|\s)maintenance(\s|$)/.test(form.getAttribute("data-unavailable") || "");
-      var words = document.body.getAttribute("data-maintenance") || "This can't be changed now.";
-      // Nothing to do unless it changed, or the update's words did.
-      if (locked ? form.getAttribute("data-cf-locked") === words : !form.hasAttribute("data-cf-locked")) {
-        return;
-      }
-      var line = document.getElementById(form.getAttribute("data-inplace-status"));
       form.querySelectorAll("input[type=radio]").forEach(function (radio) {
-        // A choice the server rendered unavailable stays so (switch.html).
-        if (locked || radio.hasAttribute("data-cf-unavailable")) {
-          radio.setAttribute("aria-disabled", "true");
-        } else {
-          radio.removeAttribute("aria-disabled");
+        if (locked && !sync.hasReason(radio, "maintenance")) {
+          sync.addReason(radio, "maintenance");
+        } else if (!locked && sync.hasReason(radio, "maintenance")) {
+          sync.removeReason(radio, "maintenance");
         }
       });
-      if (locked) {
-        form.setAttribute("data-cf-locked", words); // what to clear when it lifts
-        sync.say(line, words, "lock");
-      } else {
-        if (line && line.textContent === form.getAttribute("data-cf-locked")) {
-          sync.say(line, "");
-        }
-        form.removeAttribute("data-cf-locked");
-      }
     });
   }
 
@@ -607,15 +425,8 @@
       return;
     }
     (answer ? document : region).querySelectorAll("[data-cf-action]").forEach(function (el) {
-      // Its reason goes on the line it names (Save's, the table's reasons),
-      // else on one sync.js makes after it.
-      var line = el.getAttribute("data-cf-action");
-      var described = (el.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
-      if (line && described[0] !== line) {
-        el.setAttribute("aria-describedby", [line].concat(described.filter(function (id) {
-          return id !== line;
-        })).join(" "));
-      }
+      // Its reason goes on the line it declares (data-reason-line: Save's,
+      // the table's reasons), which sync.js then describes it by.
       el.setAttribute("data-reason-reload", words);
       sync.addReason(el, "reload");
     });
@@ -624,51 +435,21 @@
   /* ---- History ----------------------------------------------------------- */
 
   /**
-   * A new Rows per page shows the first page of that size. While another
-   * page of History is loading, sync.js would send nothing, so the choice
-   * goes back to the one shown rather than claim a size the page isn't.
+   * A new Rows per page shows the first page of that size, through the
+   * page's coordinator (module-requests.js): it goes when nothing holds
+   * it, with the size chosen, and when it fails the select and the page
+   * go back to what History shows, so Next or Previous never pairs the old
+   * pager with the new size.
    */
   function showRows(select) {
     var form = select.form;
-    if (sending(form)) {
-      Array.prototype.forEach.call(select.options, function (option) {
-        option.selected = option.defaultSelected;
-      });
-      return;
+    var requests = window.ParishKitRequests;
+    if (requests) {
+      requests.choose(form, "page", "1");
+      requests.read(form);
+    } else {
+      form.requestSubmit();
     }
-    var page = form.querySelector("[data-history-page]");
-    var was = page ? page.value : "";
-    if (page) {
-      page.value = "1";
-    }
-    form.requestSubmit();
-    // Answered without a swap (a refusal, no answer): the select and the
-    // page still shown go back to what History shows, so Next or Previous
-    // never pairs the old pager with the new size.
-    afterRequest(form, function () {
-      if (select.isConnected) {
-        Array.prototype.forEach.call(select.options, function (option) {
-          option.selected = option.defaultSelected;
-        });
-        if (page) {
-          page.value = was;
-        }
-      }
-    });
-  }
-
-  /** Calls ``ended`` once the form's request (if one is out) is answered. */
-  function afterRequest(form, ended) {
-    if (!sending(form)) {
-      return;
-    }
-    var observer = new MutationObserver(function () {
-      if (!sending(form)) {
-        observer.disconnect();
-        ended();
-      }
-    });
-    observer.observe(form, { attributes: true, attributeFilter: ["data-unavailable"] });
   }
 
   /* ---- Tabs ---------------------------------------------------------------- */
@@ -736,16 +517,8 @@
         openRevert(button);
       } else if (button.hasAttribute("data-reset-open")) {
         openReset(button);
-      } else if (button.hasAttribute("data-dialog-cancel")) {
-        var dialog = button.closest("dialog");
-        if (!busy(dialog)) {
-          dialog.close();
-        }
-      } else if (button.hasAttribute("data-leave-stay")) {
-        button.closest("dialog").close();
       } else if (button.hasAttribute("data-leave-go")) {
         var leave = button.closest("dialog");
-        leave.pkWent = true;
         leave.pkGo(leave);
       }
       return;
@@ -760,41 +533,12 @@
     guard(event, link);
   }
 
-  /* ---- Revert (Sync UI spec, History) ------------------------------------ */
+  /* ---- Revert and Reset (Sync UI spec, History; damaged config) ------------ */
 
-  /** Whether the dialog's request is out. */
-  function busy(dialog) {
-    var form = dialog && dialog.querySelector("form");
-    return !!form && sending(form);
-  }
-
-  /** Escape closes a dialog, except while its request is out. */
-  function onCancel(event) {
-    if (event.target.tagName === "DIALOG" && busy(event.target)) {
-      event.preventDefault();
-    }
-  }
-
-  /**
-   * A Revert dialog closing: while its request is out it opens again (a
-   * browser may close a modal on a second Escape whatever "cancel" said,
-   * and the outcome must land where the person sees it); otherwise focus
-   * goes back to the row's button that opened it.
-   */
-  function onClose(event) {
-    var dialog = event.target;
-    if (dialog.tagName !== "DIALOG" || !dialog.matches(CONFIRMS)) {
-      return;
-    }
-    if (busy(dialog) && dialog.isConnected) {
-      dialog.showModal();
-      return;
-    }
-    var opener = document.getElementById(dialog.pkOpener);
-    if (opener && dialog.isConnected) {
-      opener.focus();
-    }
-  }
+  // Their dialogs are sync.js's (opened by sync.openDialog; data-dialog-close:
+  // Cancel and Escape wait while the request is out, a dialog closed
+  // anyway opens again; closing resets it and gives focus back to the
+  // button that opened it by sync.js's focus rule, returnFocus).
 
   /**
    * Opens the Revert dialog for a row's revision. With unsaved edits on
@@ -807,7 +551,7 @@
     var dialog = document.querySelector("[data-revert-dialog]");
     var number = button.getAttribute("data-revert");
     var subject = dialog.getAttribute("data-subject");
-    var next = dialog.getAttribute("data-next");
+    var next = dialog.querySelector("[data-revert-next]").getAttribute("data-revert-next");
     var discards = dirty();
     dialog.querySelector("[data-revert-number]").value = number;
     dialog.querySelector("[data-revert-title]").textContent = "Revert " + subject + " to revision " + number + "?";
@@ -820,8 +564,7 @@
     go.classList.toggle("btn-danger", discards);
     go.classList.toggle("btn-primary", !discards);
     clearDialogLine(go);
-    dialog.pkOpener = button.id; // onClose returns focus there
-    dialog.showModal();
+    sync.openDialog(dialog, button);
   }
 
   /**
@@ -834,130 +577,51 @@
     }
     var dialog = document.querySelector("[data-reset-dialog]");
     clearDialogLine(dialog.querySelector("#reset-go"));
-    dialog.pkOpener = button.id; // onClose returns focus there
-    dialog.showModal();
+    sync.openDialog(dialog, button);
   }
 
   /**
    * Clears an earlier outcome from a confirm dialog's line (Revert's,
-   * Reset's: its button's description), unless the button is unavailable
-   * (an update installing): then its reason is written back, never erased
-   * (UI-R-013). Removing an absent reason recomputes the button, and with
-   * the shown reason forgotten the top reason is said again.
+   * Reset's: its button's description). A reason the button has (an
+   * update installing) stays drawn there (UI-R-013): sync.js draws the
+   * line from both.
    */
   function clearDialogLine(go) {
-    if (go.hasAttribute("data-unavailable")) {
-      go.removeAttribute("data-shown-reason");
-      sync.removeReason(go, "refused");
-    } else {
-      sync.say(document.getElementById(go.getAttribute("aria-describedby")), "");
-    }
+    sync.say(sync.statusLine(go), "");
   }
 
   /**
-   * Follows the dialog's request: Cancel waits while it is out. A refusal
-   * (no swap) leaves the dialog open with the reason on its line, and
-   * Cancel works again. Success swaps cf-region, dialog and all
-   * (``reverted``).
+   * After a request's answer is shown (``noted``): sync.js said its
+   * outcome on the line noted, as data its renderer draws there. A line
+   * the answer just put on the page is announced a moment later (a
+   * screen reader may not announce the words a live region is born
+   * with); a line the answer left in place announces itself. Two
+   * outcomes move first, the words and their kind, never what the line
+   * shows: a revert's, from its dialog's line to History's, and a
+   * reset's, whose dialog went with the swap (the settings repaired), to
+   * the form's line. Focus is the coordinator's (the forms'
+   * data-focus-after).
    */
-  function follow(dialog, form) {
-    var cancel = dialog.querySelector("[data-dialog-cancel]");
-    if (whenAnswered(form, function () {
-      cancel.removeAttribute("aria-disabled");
-    })) {
-      cancel.setAttribute("aria-disabled", "true");
+  function outcomeShown(request) {
+    var id = request.data.lineId;
+    var old = request.data.oldLine;
+    var line = id ? document.getElementById(id) : null;
+    var target = null;
+    if (id === "cf-revert-status") {
+      target = document.getElementById("cf-history-status");
+    } else if (!line && old && !old.isConnected) {
+      line = old;
+      target = document.getElementById("cf-status");
+    } else if (line && line !== old) {
+      target = line;
     }
-  }
-
-  /**
-   * After a region is swapped in, says the outcome again (Save's, a
-   * switch's, a page of History's): sync.js writes it on the new status
-   * line in the same task as the swap, when the line is brand new, and a
-   * screen reader may not announce a live region's first words. So the
-   * words are taken off and written back a moment later, as ``reverted``
-   * does. A revert's outcome is ``reverted``'s to move.
-   */
-  function announce(region) {
-    var id = region.pkLine;
-    var old = region.pkOld;
-    region.pkLine = "";
-    region.pkOld = null;
-    if (!id || id === "cf-revert-status") {
-      return; // nothing noted, or a revert's (``reverted`` moves it)
-    }
-    var line = document.getElementById(id);
-    if (line && region.contains(line) && line.textContent.trim()) {
-      later(line, line);
-    } else if (!line && old && !old.isConnected && old.textContent.trim()) {
-      // Its line went with the swap (Reset's dialog, gone once the
-      // settings are repaired): the outcome goes on the form's line.
-      var target = region.querySelector("#cf-status");
-      if (target) {
-        later(old, target);
-        // Focus goes to the Settings tab, beside the outcome: now, and
-        // again after the dialog's removal settles (WebKit moves focus
-        // to the body once a removed modal dialog is gone).
-        lastFocus = "";
-        settle(region.querySelector("#tab-settings"));
-      }
-    }
-  }
-
-  /** Focuses ``el`` now, and again a moment later if focus was lost. */
-  function settle(el) {
-    if (!el) {
+    if (!line || !target || !sync.outcome(line).text) {
       return;
     }
-    el.focus({ preventScroll: true });
-    window.setTimeout(function () {
-      if (el.isConnected && (!document.activeElement || document.activeElement === document.body)) {
-        el.focus({ preventScroll: true });
-      }
-    }, 50);
-  }
-
-  /**
-   * Takes the outcome off ``line`` and writes it on ``target`` a moment
-   * later (50 ms), so the status region already exists when its words
-   * change and assistive technology announces them. Words written there
-   * meanwhile (an edit's, a new reason's) are newer, and stay. Another
-   * ``target``'s own words (the form line's "No changes to save.") give
-   * way to the outcome.
-   */
-  function later(line, target) {
-    var kind = line.classList.contains("status-error") ? "error" :
-      line.classList.contains("status-ok") ? "ok" :
-      line.classList.contains("status-warn") ? "warn" : "";
-    var text = line.textContent.trim();
-    sync.say(line, "");
     if (target !== line) {
-      sync.say(target, "");
+      sync.moveOutcome(line, target);
     }
-    window.setTimeout(function () {
-      if (target.isConnected && !target.textContent.trim()) {
-        sync.say(target, text, kind);
-      }
-    }, 50);
-  }
-
-  /**
-   * After cf-region is swapped in: if a revert's outcome is on the new
-   * dialog's line (sync.js writes it there after the swap, before this
-   * runs), it moves to the History status line, which a screen reader then
-   * announces, and focus goes to the revision table.
-   */
-  function reverted(region) {
-    var line = region.querySelector("#cf-revert-status");
-    var target = region.querySelector("#cf-history-status");
-    if (!line || !target || !line.textContent.trim()) {
-      return;
-    }
-    later(line, target);
-    var table = region.querySelector("#history-table");
-    if (table) {
-      table.focus({ preventScroll: true });
-      lastFocus = "";
-    }
+    sync.announce(target);
   }
 
   /* ---- Leaving with unsaved changes -------------------------------------- */
@@ -982,32 +646,26 @@
       return;
     }
     event.preventDefault();
-    askDiscard(function (dialog) {
+    askDiscard(link, function (dialog) {
       leaving = true;
-      // Closed first (pkWent is set, so Stay's handler does nothing): a
-      // page kept in the back/forward cache must not come back with it
-      // open.
+      // Closed first: a page kept in the back/forward cache must not come
+      // back with it open.
       dialog.close();
       window.location.assign(url.href);
-    }, function () {
-      link.focus();
     });
   }
 
   /**
-   * Opens the leave dialog: ``go`` runs on Discard changes (given the
-   * dialog), and ``stay`` when it closes any other way (Stay, Escape).
+   * Opens the leave dialog for ``link``: ``go`` runs on Discard changes
+   * (given the dialog). Stay (data-dialog-close) and Escape are sync.js's:
+   * closing gives focus back to the link by its focus key (a row's link
+   * keeps one through a redraw; reads pause while the dialog is open,
+   * module-requests.js), else the browser gives it back to what had it.
    */
-  function askDiscard(go, stay) {
+  function askDiscard(link, go) {
     var dialog = document.querySelector("[data-leave-dialog]");
     dialog.pkGo = go;
-    dialog.pkWent = false;
-    dialog.addEventListener("close", function () {
-      if (!dialog.pkWent) {
-        stay();
-      }
-    }, { once: true });
-    dialog.showModal();
+    sync.openDialog(dialog, link);
   }
 
   /* ---- Times (UI-R-018) ----------------------------------------------------- */

@@ -79,7 +79,7 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
           <label title="Match this device"><input type="radio" name="appearance" value="device"{% if appearance == "device" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
         </div>
       </fieldset>
-      <p class="status-line" data-appearance-status role="status"></p>
+      <p class="status-line" id="appearance-status" data-appearance-status data-line-parts><span class="status-words"><span id="appearance-status-outcome" data-line-part="outcome" role="status"></span><span id="appearance-status-reason" data-line-part="reason"></span></span></p>
     </form>
     <div class="account">
       <span class="avatar" aria-hidden="true">{{ account|slice:":1"|upper }}</span>

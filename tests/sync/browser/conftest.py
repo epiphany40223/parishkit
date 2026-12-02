@@ -98,9 +98,45 @@ LAUNCH_OPTIONS = {
 }
 
 
+# The runtime trip-wire (tripwire.js): every context runs it before any
+# page script, and it says on the console when a script other than
+# sync.js writes a status line or makes a control unavailable.
+TRIPWIRE = (HERE / "tripwire.js").read_text()
+
+
+def watch(context, problems):
+    """Watches every page ``context`` opens: the trip-wire runs first in
+    each, and each "ParishKitSync: …" console message (sync.js's word that
+    a page's markup breaks its rules, or the trip-wire's) is a problem,
+    unless the test said it expects it (``expect_console``). Watching the
+    context, not one page, covers pages a test opens itself."""
+    context.add_init_script(TRIPWIRE)
+    context.pk_expected = []
+
+    def on_console(message):
+        """Records a rule broken, unless expected."""
+        text = message.text
+        if text.startswith("ParishKitSync:") and not any(
+            text.startswith(expected) for expected in context.pk_expected
+        ):
+            problems.append(text)
+
+    context.on("console", on_console)
+
+
+def expect_console(context, prefix):
+    """Lets a test that breaks a rule on purpose see its message: one that
+    starts with ``prefix`` is not a problem in ``context``."""
+    context.pk_expected.append(prefix)
+
+
 @pytest.fixture
 def browser_engine(request, browser_processes):
-    """The engine a test is parametrized with (indirect), launched once."""
+    """The engine a test is parametrized with (indirect), launched once.
+
+    Every context made from it during the test, by a fixture or the test
+    itself (``context.browser`` is the same object), is watched
+    (``watch``); the test fails on any problem seen."""
     runner, browsers = browser_processes
     if request.param not in KNOWN_ENGINES:
         pytest.fail(f"Unsupported test browser: {request.param}")
@@ -115,11 +151,25 @@ def browser_engine(request, browser_processes):
                 f"python -m playwright install {request.param}: {error}"
             )
     browser = browsers[request.param]
-    yield browser
+    problems = []
+    new_context = browser.new_context
+
+    def watched_context(*args, **kwargs):
+        """A new context, watched."""
+        context = new_context(*args, **kwargs)
+        watch(context, problems)
+        return context
+
+    browser.new_context = watched_context
+    try:
+        yield browser
+    finally:
+        del browser.new_context
     leaked = list(browser.contexts)
     for context in leaked:
         context.close()
     assert not leaked, "a test left a browser context open"
+    assert not problems, problems
 
 
 @pytest.fixture(scope="session")
@@ -309,6 +359,95 @@ def context(browser_engine):
 
 @pytest.fixture
 def page(context, app):
-    """A page in a signed-in context."""
+    """A page in a signed-in context (watched as every context is, see
+    ``watch``)."""
     app.sign_in(context)
     return context.new_page()
+
+
+# What the browser fires when a page comes back from the back/forward
+# cache, and the words sync.js then says on a request's line (``lose``).
+PAGESHOW = (
+    "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
+)
+LOST = "This didn't finish while you were away."
+# Resolves once the page's scroll position held for five frames running
+# (WebKit and Firefox scroll after a focus or click asynchronously).
+STILL = """() => new Promise((done) => {
+  let last = window.scrollY, still = 0;
+  const frame = () => {
+    still = window.scrollY === last ? still + 1 : 0;
+    last = window.scrollY;
+    if (still >= 5) { done(); } else { requestAnimationFrame(frame); }
+  };
+  requestAnimationFrame(frame);
+})"""
+# Where each of ``selectors`` is on the page.
+# A selector that matches nothing, or only something with no box (not
+# drawn), fails: measuring it would check nothing.
+WHERE = """(selectors) => selectors.map((selector) => {
+  const el = document.querySelector(selector);
+  if (!el || !el.getClientRects().length) {
+    throw new Error("nothing drawn matches " + selector);
+  }
+  const box = el.getBoundingClientRect();
+  return [selector, Math.round(box.left), Math.round(box.top + window.scrollY)];
+})"""
+FOCUSED = "document.activeElement"
+
+
+def where(page, still):
+    """Where each of ``still`` (selectors) is, once the page stopped
+    scrolling."""
+    page.evaluate(STILL)
+    return page.evaluate(WHERE, still)
+
+
+def back_from_cache(page, line, still, before):
+    """The page comes back from the back/forward cache with a request out
+    whose status line is ``line`` (a selector): once every pageshow
+    listener ran (sync.js's, then the page's own), the line says the
+    request didn't finish exactly once, focus is where it was, and each
+    of ``still`` is where it was ``before`` the request was sent
+    (``where``): the request ended, its busy state with it, and nothing
+    moved. Returns the line's words."""
+    page.evaluate(f"window.pkFocused = {FOCUSED}")
+    page.evaluate(PAGESHOW)
+    page.wait_for_timeout(200)
+    words = page.locator(line).text_content()
+    assert words.count(LOST) == 1, words
+    assert page.evaluate(f"window.pkFocused === {FOCUSED}"), "focus moved"
+    assert where(page, still) == before
+    return words
+
+
+def line_html(id_, tag="p", attrs=""):
+    """A status line's markup in its one shape (sync.js's makeLine): its
+    outcome part, the live region, and its reason part, not live; for the
+    tests' own probes, as a JavaScript string literal's text."""
+    return (
+        f'<{tag} class="status-line" id="{id_}" data-line-parts{attrs}>'
+        '<span class="status-words">'
+        f'<span id="{id_}-outcome" data-line-part="outcome" role="status"></span>'
+        f'<span id="{id_}-reason" data-line-part="reason"></span></span></{tag}>'
+    )
+
+
+# A control's accessible description as a screen reader builds it from
+# aria-describedby (each id's element's text, in order; a missing element
+# as null), so a description is tested as the words it gives, not the ids
+# it names: an id naming an empty part shows as "".
+DESCRIPTION = """(selector) => {
+  const el = document.querySelector(selector);
+  const ids = (el.getAttribute("aria-describedby") || "").split(/\\s+/).filter(Boolean);
+  return ids.map((id) => {
+    const target = document.getElementById(id);
+    return target ? target.textContent.trim() : null;
+  });
+}"""
+
+
+def description(page, selector):
+    """The words each of a control's aria-describedby ids gives (see
+    ``DESCRIPTION``): [] for a control with no description."""
+    return page.evaluate(DESCRIPTION, selector)
