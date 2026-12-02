@@ -11166,8 +11166,8 @@ reason ends (if known), and a link to act on it:
   and a link to Pause and resume mail.
 - **Waiting for the daily limit:** the recipients sent in the last 24 hours,
   the limit, and, while the count is at the limit, when sending resumes.
-  For example: "Emails went to 8,812 recipients in the last 24 hours.
-  Family invitations, reminders and Family tests stop at 8,800. Sending
+  For example: "Emails went to 9,562 recipients in the last 24 hours.
+  Family invitations, reminders and Family tests stop at 9,550. Sending
   resumes at about 3:10 PM." The limit shown is the share Family
   invitations, reminders and Family tests may use (the daily limit less
   the sends kept for receipts, reports and alerts). The resume time is
@@ -11182,7 +11182,7 @@ reason ends (if known), and a link to act on it:
   shown. It needs each counted send's time and recipient count, which the
   web login cannot read, so it comes from a second argument-free
   `SECURITY DEFINER` function, `stewardship_family_daily_resume_v1()`
-  (frozen migration 0076; 0209 replaced it with the 8,800 limit, #2541),
+  (frozen migration 0076; 0209 replaced it with the 9,550 limit, #2541),
   with the limit fixed in its body, that returns one instant (#530). The
   count is the same count the mail
   sender compares with the limit, read by a definer function

@@ -417,8 +417,8 @@ mailbox**:
 
 Google Workspace's **SMTP relay service** lets one user send to 10,000
 different recipients in any 24 hours, and Stewardship's own daily limit is
-set for it: Family invitations, reminders and tests stop at 8,800
-recipients in 24 hours, and everything else stops at 9,000, so receipts,
+set for it: Family invitations, reminders and tests stop at 9,550
+recipients in 24 hours, and everything else stops at 9,750, so receipts,
 report emails and alerts keep a reserve of 200
 ([#2541](https://github.com/epiphany40223/parishkit/issues/2541)). A message
 to a Family with two head-of-household addresses counts as two recipients.

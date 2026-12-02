@@ -227,9 +227,9 @@ mail-dispatch` lists two application processes: the mail worker and its
 second mail consumer (`runtime ... --queue mail`; see
 [two mail consumers](stewardship-family-mail-dispatch.md#two-mail-consumers)).
 The daily limit counts every recipient sent in the last 24 hours, Testing
-sends included, and holds back 200 of its 9,000 for receipts and digests.
+sends included, and holds back 200 of its 9,750 for receipts and digests.
 The launch's recipients (each head-of-household address counts) must fit
-the remaining 8,800, less whatever else was sent in the 24 hours before it.
+the remaining 9,550, less whatever else was sent in the 24 hours before it.
 
 **While it runs.** Watch **Mail and Family portal › Mail queue** in the
 Admin portal

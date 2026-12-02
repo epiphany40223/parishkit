@@ -118,8 +118,8 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   limits one sending user to 10,000 recipients per rolling 24 hours (see
   Google's "Route outgoing SMTP relay messages through Google"), so
   Stewardship counts the RECIPIENTS of accepted and uncertain submissions in
-  the last 24 hours and sends nothing more at 9,000 (`DAILY_SEND_LIMIT`).
-  The 1,000 left over covers what the count cannot see: an address retry
+  the last 24 hours and sends nothing more at 9,750 (`DAILY_SEND_LIMIT`).
+  The 250 left under 10,000 covers what the count cannot see: an address retry
   more than 24 hours after its message, the one message another process
   may have in flight, and small timing differences between the two
   counts. Invitations, reminders and
@@ -280,8 +280,8 @@ The processes share what must be shared and keep the rest per process:
   bulk limit each process re-reads it at most every 15 seconds; once its
   count is within 100 recipients of the limit, before every message. From
   then on a process cannot see only the other's one message still in
-  flight. A message has at most 100 recipients, so the bulk limit (8,800)
-  can be passed by at most that, 8,900 of the 9,000, still inside the 200
+  flight. A message has at most 100 recipients, so the bulk limit (9,550)
+  can be passed by at most that, 9,650 of the 9,750, still inside the 200
   held back for receipts and digests. Reaching the last 100 unseen would
   need more than 100 recipients settled within one 15-second interval,
   about three times the launch's rate; that is an expectation from the
