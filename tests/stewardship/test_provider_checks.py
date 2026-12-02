@@ -25,6 +25,7 @@ from parishkit.stewardship.accounts.credential_errors import (
 )
 from parishkit.stewardship.deployment import DeploymentProfile
 
+EHLO_NAME = "stewardship.example.org"
 WORKSPACE = {
     "delegated_email": "mail@example.org",
     "sender": "mail@example.org",
@@ -49,6 +50,8 @@ def payload(target="slack", **overrides):
             candidate=base64.b64encode(b"synthetic-private").decode(),
             profile="production",
             base_url=LOCAL_SOURCE_BASE_URL if local else DEFAULT_API_BASE_URL,
+            # The parent's recorded name for the SMTP relay's EHLO (#2541).
+            ehlo_name=EHLO_NAME,
         )
         | overrides
     ).encode()
@@ -329,8 +332,9 @@ def test_workspace_token_and_smtp_authentication_never_send(
         b"synthetic-private", delegated_email="mail@example.org"
     )
     assert refreshes == [200] and len(calls) == 1
-    assert smtp_factory.call_args.args == ("smtp.gmail.com", 465)
+    assert smtp_factory.call_args.args == ("smtp-relay.gmail.com", 465)
     assert smtp_factory.call_args.kwargs["timeout"] == 10
+    assert smtp_factory.call_args.kwargs["local_hostname"] == EHLO_NAME
     smtp.send_message.assert_not_called()
     smtp.sendmail.assert_not_called()
     if isinstance(auth, tuple):

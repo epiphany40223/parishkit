@@ -15,7 +15,7 @@ from .accounts.credential_errors import (
 )
 from .accounts.key_files import MAX_FILE_BYTES
 from .accounts.provider_context import validated_context
-from .deployment import DeploymentProfile
+from .deployment import DeploymentProfile, recorded_ehlo_name
 from .local import source_base_url
 from .mail_catcher import redirect_field
 
@@ -178,7 +178,9 @@ def check_candidate(
     admits the local fake only for a LOCAL deployment. A LOCAL deployment's
     mail ``redirect`` (#1399) is added only when it is set, so every other
     request is exactly as before; the helper needs it before a real
-    Workspace key may reach Google from LOCAL. Returns whether the
+    Workspace key may reach Google from LOCAL. The request also names this
+    process's recorded EHLO name for the SMTP relay (#2541), which a
+    Workspace check greets the relay with. Returns whether the
     provider accepted the key; a ParishSoft key for another organization
     raises ``CredentialOrganizationMismatch`` instead of returning False, so
     the installer can record which refusal it was (#1495).
@@ -202,6 +204,7 @@ def check_candidate(
             "candidate": base64.b64encode(value).decode("ascii"),
             "profile": profile.value,
             "base_url": source_base_url(profile, base_url),
+            "ehlo_name": recorded_ehlo_name(),
         }
         | redirect_field(redirect)
     ).encode()

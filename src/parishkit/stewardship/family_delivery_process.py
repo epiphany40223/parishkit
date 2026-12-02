@@ -13,7 +13,12 @@ from threading import Event, Lock, Thread
 
 from .accounts.integration_candidates import _object
 from .accounts.key_files import MAX_FILE_BYTES
-from .deployment import DeploymentProfile, recorded_mail_redirect, recorded_profile
+from .deployment import (
+    DeploymentProfile,
+    recorded_ehlo_name,
+    recorded_mail_redirect,
+    recorded_profile,
+)
 from .family_delivery import (
     FamilyDeliveryMail,
     FamilyDeliveryResult,
@@ -113,7 +118,9 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
     only for a LOCAL parent. A process with no recorded profile cannot send:
     that is a SYSTEMIC configuration fault, like any other local rejection.
     A LOCAL deployment's mail redirect (#1399) rides beside the profile, and
-    only when it is set, so every other request is exactly as before.
+    only when it is set, so every other request is exactly as before. Every
+    request also names the EHLO name this process recorded for the SMTP
+    relay (#2541); a process without one cannot send either.
     """
     count = len(mail.recipients)
     unknown = FamilyDeliveryResult(FamilyDeliveryStatus.UNKNOWN, count)
@@ -133,12 +140,14 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
             raise ValueError("Invalid private Family submission invocation.")
         profile = recorded_profile()
         redirect = recorded_mail_redirect()
+        ehlo_name = recorded_ehlo_name()
         payload = json.dumps(
             {
                 "candidate": base64.b64encode(value).decode("ascii"),
                 "settings": settings,
                 "mail": mail.payload(),
                 "profile": profile.value,
+                "ehlo_name": ehlo_name,
             }
             | redirect_field(redirect),
             ensure_ascii=False,
@@ -183,6 +192,7 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
             check=check,
             profile=profile,
             redirect=redirect,
+            ehlo_name=ehlo_name,
         )
     else:
         result = _submit_private(
@@ -328,7 +338,17 @@ class FamilyMailSession:
         return stats
 
     def submit(
-        self, value, settings, mail, *, count, seconds, check, profile, redirect=None
+        self,
+        value,
+        settings,
+        mail,
+        *,
+        count,
+        seconds,
+        check,
+        profile,
+        redirect=None,
+        ehlo_name=None,
     ):
         """Submit one admitted mail payload; return a result or DeliveryOutcome.
 
@@ -337,7 +357,8 @@ class FamilyMailSession:
         lock (held briefly by the reaper) must come out of it, never extend
         it. Rotation itself never waits for a helper. ``profile`` is the
         parent's deployment profile and ``redirect`` its mail redirect
-        (#1399, None when unset), both sent in the helper's header line.
+        (#1399, None when unset), both sent in the helper's header line with
+        ``ehlo_name``, the SMTP relay greeting it recorded (#2541).
         """
         deadline = time.monotonic() + seconds
         with self.lock:
@@ -360,6 +381,7 @@ class FamilyMailSession:
                     stats,
                     profile,
                     redirect,
+                    ehlo_name,
                 )
             finally:
                 # A retirement caused by this message's own outcome is its
@@ -379,6 +401,7 @@ class FamilyMailSession:
         stats,
         profile,
         redirect,
+        ehlo_name,
     ):
         """The body of ``submit``, under the session lock."""
         _check_owner(check)
@@ -419,6 +442,7 @@ class FamilyMailSession:
                         "candidate": candidate,
                         "settings": settings,
                         "profile": profile.value,
+                        "ehlo_name": ehlo_name,
                     }
                     | redirect_field(redirect)
                 )

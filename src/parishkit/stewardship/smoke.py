@@ -17,7 +17,6 @@ and restores the original (#528, ``responses.contact_smoke``).
 
 import json
 import smtplib
-import ssl
 import sys
 from datetime import UTC, datetime
 from email.message import EmailMessage
@@ -38,6 +37,7 @@ from .deployment import ServiceRole, load_deployment
 from .local import source_base_url
 from .observability import Event, configure_logging, emit_failure
 from .runtime_paths import RuntimeLayout
+from .smtp_relay import ehlo_name, open_relay
 
 TARGETS = {
     "parishsoft",
@@ -171,7 +171,9 @@ def _contact_timeout(limit, elapsed):
 def check_workspace(configuration, *, delegated_email, send_to=None):
     """Authenticate the mailbox; with an address, send one fixed message.
 
-    The message goes over Gmail, so its one recipient is routed by the same
+    The message goes through the Workspace SMTP relay (#2541), greeting it
+    with the deployment's public host name as every sender does, and its one
+    recipient is routed by the same
     rule as every other submission (``mail_catcher.envelope``, #1399), and
     first: a LOCAL ``mail_redirect`` replaces it, and LOCAL without one is
     refused before the key is read or any provider is contacted.
@@ -214,8 +216,8 @@ def check_workspace(configuration, *, delegated_email, send_to=None):
         message["To"] = recipient
         message["Subject"] = SUBJECT
         message.set_content(_text())
-        with smtplib.SMTP_SSL(
-            "smtp.gmail.com", 465, timeout=10, context=ssl.create_default_context()
+        with open_relay(
+            smtplib.SMTP_SSL, ehlo_name(configuration.public_origin)
         ) as smtp:
             smtp.ehlo()
             code, _ = smtp.docmd(
@@ -449,6 +451,7 @@ def _outcome(target, value, settings, configuration):
         profile=configuration.profile,
         base_url=configuration.parishsoft_base_url,
         redirect=configuration.mail_redirect,
+        ehlo_name=ehlo_name(configuration.public_origin),
     )
 
 

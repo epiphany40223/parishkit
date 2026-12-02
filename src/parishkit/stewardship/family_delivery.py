@@ -38,6 +38,7 @@ from .mail_layout import email_document
 from .provider_check_worker import CheckSession
 from .readiness_delivery import _credentials
 from .sender_name import apply_sender_name, clean_sender_name
+from .smtp_relay import admitted_ehlo_name, open_relay, relay_refused
 from .web.content import prepare_content, without_email_banner
 
 LOG = logging.getLogger(__name__)
@@ -535,8 +536,13 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
             code = _reply(reply)
             if code in (250, 251):
                 continue
-            if redirect is not None:
-                # The redirect address was refused, not a Family's address.
+            if redirect is not None or relay_refused(reply):
+                # The redirect address was refused, not a Family's address;
+                # or the SMTP relay refused to relay at all (#2541): its rule
+                # is wrong, which says nothing about this address. Nor about
+                # any earlier one, so no recipient evidence is kept.
+                permanent.clear()
+                transient.clear()
                 return result(FamilyDeliveryStatus.SYSTEMIC)
             if 400 <= code <= 499:
                 transient.append(index)
@@ -590,6 +596,7 @@ def deliver_family(
     mail,
     *,
     profile,
+    ehlo_name=None,
     smtp_factory=smtplib.SMTP_SSL,
     session_factory=CheckSession,
     redirect=None,
@@ -600,6 +607,7 @@ def deliver_family(
     Authentication/configuration failures are systemic, not address refusals.
     ``profile`` is the deployment profile the request named; it selects the
     transport together with the installed document (see ``SmtpSession``).
+    ``ehlo_name`` is the name the request gave for the SMTP relay's EHLO.
     """
     settings = delivery_settings(settings)
     if not isinstance(mail, FamilyDeliveryMail) or any(
@@ -611,6 +619,7 @@ def deliver_family(
         settings,
         mail,
         profile=profile,
+        ehlo_name=ehlo_name,
         smtp_factory=smtp_factory,
         session_factory=session_factory,
         redirect=redirect,
@@ -618,7 +627,15 @@ def deliver_family(
 
 
 def _deliver_validated(
-    value, settings, mail, *, profile, smtp_factory, session_factory, redirect=None
+    value,
+    settings,
+    mail,
+    *,
+    profile,
+    smtp_factory,
+    session_factory,
+    redirect=None,
+    ehlo_name=None,
 ):
     """Share SMTP effects only after a compiled mail adapter validates its contract.
 
@@ -630,6 +647,7 @@ def _deliver_validated(
         value,
         settings,
         profile=profile,
+        ehlo_name=ehlo_name,
         smtp_factory=smtp_factory,
         session_factory=session_factory,
         redirect=redirect,
@@ -641,7 +659,7 @@ def _deliver_validated(
 
 
 class SmtpSession:
-    """One authenticated Gmail connection reused across messages (#284).
+    """One authenticated relay connection reused across messages (#284).
 
     The batched Family helper keeps one of these for its whole life, so the
     OAuth token and the TLS/SMTP connection are paid for once, not per
@@ -665,8 +683,9 @@ class SmtpSession:
 
     The transport follows the installed document and the deployment profile
     (``mail_catcher.workspace_transport``, #476): a Google service account
-    authenticates to Gmail as above (in LOCAL only beside a mail redirect,
-    #1399); the mail-catcher document under LOCAL opens a plain,
+    authenticates to the Workspace SMTP relay as above (``smtp_relay``,
+    #2541), greeting it with ``ehlo_name`` (in LOCAL only beside a mail
+    redirect, #1399); the mail-catcher document under LOCAL opens a plain,
     unauthenticated connection to ``LOCAL_SMTP_ENDPOINT`` with no token at
     all. A document the profile does not admit is a SYSTEMIC result before
     any connection is opened, so a mismatched file can never send. ``redirect``
@@ -680,6 +699,7 @@ class SmtpSession:
         settings,
         *,
         profile,
+        ehlo_name=None,
         smtp_factory=smtplib.SMTP_SSL,
         session_factory=CheckSession,
         clock=time.monotonic,
@@ -689,6 +709,7 @@ class SmtpSession:
         self.value = value
         self.settings = delivery_settings(settings)
         self.profile = profile
+        self.ehlo_name = ehlo_name
         self.redirect = redirect
         self.smtp_factory = smtp_factory
         self.session_factory = session_factory
@@ -875,6 +896,12 @@ class SmtpSession:
         ``transport`` is the one ``_attempt`` admitted for the document.
         """
         if transport is MailTransport.GMAIL:
+            try:
+                # A request without a usable relay greeting is a fault in
+                # this deployment, found before any token is fetched.
+                admitted_ehlo_name(self.ehlo_name)
+            except ValueError:
+                return FamilyDeliveryResult(FamilyDeliveryStatus.SYSTEMIC, count)
             failure = self._token(count)
             if failure is not None:
                 return failure
@@ -889,12 +916,7 @@ class SmtpSession:
                 smtp = stack.enter_context(open_mail_catcher())
             else:
                 smtp = stack.enter_context(
-                    self.smtp_factory(
-                        "smtp.gmail.com",
-                        465,
-                        timeout=10,
-                        context=ssl.create_default_context(),
-                    )
+                    open_relay(self.smtp_factory, self.ehlo_name)
                 )
             failure = _handshake("ehlo", smtp.ehlo(), 250, count)
             self._add(phase, elapsed_ms(started))

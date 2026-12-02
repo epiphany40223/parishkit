@@ -18,11 +18,16 @@ def main():
     """Never emit private diagnostics, including for malformed direct invocation."""
     logging.disable(logging.CRITICAL)
     try:
-        candidate, settings, mail, profile, redirect = decode_request(
+        candidate, settings, mail, profile, redirect, ehlo_name = decode_request(
             sys.stdin.buffer.read(MAX_WEEKLY_INPUT + 1)
         )
         result = deliver_weekly(
-            candidate, settings, mail, profile=profile, redirect=redirect
+            candidate,
+            settings,
+            mail,
+            profile=profile,
+            redirect=redirect,
+            ehlo_name=ehlo_name,
         )
         sys.stdout.write(
             json.dumps(result.wire_payload(), separators=(",", ":")) + "\n"

@@ -24,6 +24,7 @@ from .family_delivery import (
 )
 from .mail_catcher import request_redirect
 from .readiness_delivery_worker import MAX_INPUT, request_profile
+from .smtp_relay import admitted_ehlo_name
 
 # A batched helper serves at most this many messages over this many seconds,
 # then exits; it also exits after HELPER_IDLE_SECONDS without a request. The
@@ -47,7 +48,9 @@ def decode_envelope(raw, *, mail_class, limit):
     no environment, so the profile in the request is the only thing that can
     admit the LOCAL mail-catcher transport, and it refuses it for any other.
     A LOCAL parent with a mail redirect (#1399) adds ``mail_redirect``, which
-    any other profile's request may not carry (``request_redirect``).
+    any other profile's request may not carry (``request_redirect``). Every
+    request names the ``ehlo_name`` the parent recorded for the SMTP relay
+    (#2541), returned last.
     """
     if type(raw) is not bytes or not 0 < len(raw) <= limit:
         raise ValueError("Invalid private delivery request.")
@@ -55,7 +58,7 @@ def decode_envelope(raw, *, mail_class, limit):
     if (
         type(request) is not dict
         or set(request) - {"mail_redirect"}
-        != {"settings", "candidate", "mail", "profile"}
+        != {"settings", "candidate", "mail", "profile", "ehlo_name"}
         or type(request["candidate"]) is not str
     ):
         raise ValueError("Invalid private delivery request.")
@@ -67,7 +70,14 @@ def decode_envelope(raw, *, mail_class, limit):
     if any(getattr(mail, key) != settings[key] for key in ("sender", "reply_to")):
         raise ValueError("Private delivery context differs.")
     profile = request_profile(request["profile"])
-    return candidate, settings, mail, profile, request_redirect(request, profile)
+    return (
+        candidate,
+        settings,
+        mail,
+        profile,
+        request_redirect(request, profile),
+        admitted_ehlo_name(request["ehlo_name"]),
+    )
 
 
 class LineReader:
@@ -106,11 +116,13 @@ class LineReader:
 
 
 def decode_session_header(raw):
-    """The session's first line: the key, Workspace identity, profile and redirect."""
+    """The session's first line: the key, Workspace identity, profile, redirect
+    and the SMTP relay's EHLO name (#2541)."""
     request = json.loads(raw.decode("utf-8"), object_pairs_hook=_object)
     if (
         type(request) is not dict
-        or set(request) - {"mail_redirect"} != {"settings", "candidate", "profile"}
+        or set(request) - {"mail_redirect"}
+        != {"settings", "candidate", "profile", "ehlo_name"}
         or type(request["candidate"]) is not str
     ):
         raise ValueError("Invalid private session header.")
@@ -123,6 +135,7 @@ def decode_session_header(raw):
         delivery_settings(request["settings"]),
         profile,
         request_redirect(request, profile),
+        admitted_ehlo_name(request["ehlo_name"]),
     )
 
 
@@ -160,8 +173,10 @@ def serve(fd, output, *, open_session=SmtpSession, clock=time.monotonic):
     header = reader.readline(MAX_INPUT, timeout=HELPER_IDLE_SECONDS)
     if header is None:
         return 0
-    candidate, settings, profile, redirect = decode_session_header(header)
-    session = open_session(candidate, settings, profile=profile, redirect=redirect)
+    candidate, settings, profile, redirect, ehlo_name = decode_session_header(header)
+    session = open_session(
+        candidate, settings, profile=profile, redirect=redirect, ehlo_name=ehlo_name
+    )
     started = clock()
     try:
         for _ in range(SESSION_MESSAGES):
@@ -196,11 +211,16 @@ def main():
         except Exception:
             return 1
     try:
-        candidate, settings, mail, profile, redirect = decode_request(
+        candidate, settings, mail, profile, redirect, ehlo_name = decode_request(
             sys.stdin.buffer.read(MAX_INPUT + 1)
         )
         result = deliver_family(
-            candidate, settings, mail, profile=profile, redirect=redirect
+            candidate,
+            settings,
+            mail,
+            profile=profile,
+            redirect=redirect,
+            ehlo_name=ehlo_name,
         )
         sys.stdout.write(
             json.dumps(result.wire_payload(), separators=(",", ":")) + "\n"

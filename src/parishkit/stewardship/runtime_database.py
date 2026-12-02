@@ -14,6 +14,7 @@ from parishkit.config import ConfigError
 from .accounts.key_files import read_private
 from .deployment import ServiceRole
 from .observability import Event, debug_logging_enabled, emit
+from .smtp_relay import ehlo_name
 
 # How long, in all, an online service waits at startup for its database
 # (#453): first for a connection (await_database), then through its SQL
@@ -316,6 +317,9 @@ def profile_settings(configuration):
         "STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES": (
             configuration.export_download_window_minutes
         ),
+        # The name every mail connection gives the SMTP relay in EHLO: the
+        # public origin's host (#2541; deployment.recorded_ehlo_name).
+        "STEWARDSHIP_SMTP_EHLO_NAME": ehlo_name(configuration.public_origin),
     }
     if configuration.local_smtp_latency_ms:
         # The local rehearsal's modeled provider latency (BG-12), which the

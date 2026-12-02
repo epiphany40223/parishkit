@@ -41,6 +41,8 @@ def test_profile_settings_name_the_admitted_profile(tmp_path):
             "STEWARDSHIP_DEPLOYMENT_PROFILE": profile.value,
             # The point-in-time export window rides along (#1398).
             "STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES": 60,
+            # The SMTP relay's EHLO name (#2541); a loopback origin's fallback.
+            "STEWARDSHIP_SMTP_EHLO_NAME": "stewardship.parishkit.invalid",
         }
 
 
