@@ -3657,7 +3657,8 @@ with a leader Member whose contact record lists no usable address, read
 exactly as the import table's no-email count reads them (0054's leader
 Members, contact record optional), so Leaders by Ministry can tell a
 Ministry with no leader from one whose leaders have no usable email; a
-PostgreSQL test pins the two reads to the same Members. It answers only a
+PostgreSQL test pins the two reads to the same Members (every Member either
+read must leave out lacks an address too). It answers only a
 live Admin session whose user is an Administrator now, as the import table's
 `stewardship_leaders_without_user_v1` does, takes no address, and records
 its own `ministry_leaders_listed` audit event with the number of rows and

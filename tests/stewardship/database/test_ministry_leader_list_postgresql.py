@@ -307,16 +307,41 @@ def test_a_ministry_with_no_leader_says_so(auth_service, google):
 
 
 def test_the_no_email_ministries_are_the_import_tables_unreachable(
-    deployment,  # noqa: F811
+    auth_service, google
 ):
     """The Ministries the definer names as led without a usable address are
-    those of the leader Members the Users import table counts as having none:
-    the fixture's one such leader (909) leads Food pantry (9) alone, and
-    0054's read counts that one Member; inactive, ended, non-leader and
-    out-of-campaign Members count in neither."""
-    key = live_key(deployment[1])
-    assert as_web_list(key).no_email == frozenset({9})
-    assert as_web_import_count(key) == 1
+    those of the leader Members the Users import table counts as having none.
+
+    Two counted Members (no usable address, active, current leader role,
+    in-campaign) lead Food pantry (9) alone. Every Member that must count in
+    neither (inactive, ended role, non-leader role, inactive Family, and a
+    Ministry outside the campaign) also has no usable address and leads Choir
+    (4) or Ushers (5), which have a leader with an address or are not asked
+    about: dropping the active, current-role, leader-role, Family or campaign
+    filter from either read adds a Ministry or a count and fails this.
+    """
+    store = auth_service.store
+    convert(store)
+    bad = "not an address"
+    leaders_source(
+        store,
+        [
+            leader("ann@example.org", 4),
+            leader(bad, 9),
+            leader("also not an address", 9),
+            leader(bad, 4, status="Inactive"),
+            leader(bad, 4, ended=True),
+            leader(bad, 4, role="Member"),
+            leader(bad, 4, family="inactive"),
+            leader(bad, 5),
+        ],
+    )
+    browser, login = signed_in()
+    assert login.status_code == 302
+    key = live_key(browser)
+    counted_ministries = {9}
+    assert as_web_list(key).no_email == counted_ministries
+    assert as_web_import_count(key) == 2
 
 
 def test_unreadable_leaders_come_in_by_themselves(deployment, monkeypatch):  # noqa: F811
