@@ -1,4 +1,4 @@
--- Frozen forward migration file 0213 (the repository-wide file sequence):
+-- Frozen forward migration file 0210 (the repository-wide file sequence):
 -- Pause and resume mail in Testing (#531 Part 1; admin-portal spec "Pause
 -- and resume in Testing", background-processing spec "Durable scheduling
 -- and task execution"). This file is installed by the Django migration that
@@ -790,13 +790,13 @@ BEGIN
                   AND ((NEW.action=''hold''')=0)
                 OR (p.oid='public.stewardship_go_live_admin_v1()'::regprocedure
                     AND strpos(p.prosrc,'Go-live requires Testing email to be resumed first')>0)))))<>6 THEN
-        RAISE EXCEPTION 'Migration 0213: a Testing pause function is not installed as declared';
+        RAISE EXCEPTION 'Migration 0210: a Testing pause function is not installed as declared';
     END IF;
     IF strpos(pg_get_viewdef('public.stewardship_delivery_control_inventory'::regclass),'routing')<>0
        OR (SELECT strpos(pg_get_constraintdef(c.oid),'routing') FROM pg_constraint c
            WHERE c.conrelid='public.stewardship_outbox_message'::regclass
              AND c.conname='outbox_pause_shape' AND c.convalidated) IS DISTINCT FROM 0 THEN
-        RAISE EXCEPTION 'Migration 0213: the Testing pause inventory or hold shape is not installed';
+        RAISE EXCEPTION 'Migration 0210: the Testing pause inventory or hold shape is not installed';
     END IF;
 END
 $check$;

@@ -653,8 +653,8 @@ FROZEN = {
     "0206_drop_address_match.sql": (
         "8bad6afaf4e266b8bca9ddad32406a9744a2d9980f05941f967d9588b3ae0489"
     ),
-    "0213_testing_pause.sql": (
-        "db3a9bf77312aaf63233ed32841f0e0e54d4c236892812c94601a637fb9d57d2"
+    "0210_testing_pause.sql": (
+        "65ba5631df16d9d4cb96e5827343d6cb644248ed99fd0a7a29ab69d6f8a9154f"
     ),
 }
 

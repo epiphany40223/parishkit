@@ -202,7 +202,7 @@ def test_the_do_block_passes_installed_and_refuses_each_old_definition():
     """
     text = FROZEN.read_text(encoding="utf-8")
     block = text[text.index("DO $check$") :]
-    # A later frozen file replaced some of 0179's functions again (0213,
+    # A later frozen file replaced some of 0179's functions again (0210,
     # #531); put 0179's own bodies back for this test (its transaction
     # rolls them back), so the block checks the state 0179 left.
     with connection.cursor() as cursor:

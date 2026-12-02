@@ -12,7 +12,7 @@ not the test emails an Administrator sends. Go-live waits for the resume,
 in readiness and in the database's Start go-live guard, and the go-live
 gate refuses a Testing pause. The Testing resume needs no sender check and
 releases every held message (admin-portal specification, "Pause and resume
-in Testing"). Frozen file 0213's DO block refuses each definition it
+in Testing"). Frozen file 0210's DO block refuses each definition it
 replaces.
 """
 
@@ -83,7 +83,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 FROZEN = (
     Path(__file__).resolve().parents[3]
-    / "src/parishkit/stewardship/schema/migrations/0213_testing_pause.sql"
+    / "src/parishkit/stewardship/schema/migrations/0210_testing_pause.sql"
 )
 
 
@@ -438,7 +438,7 @@ def statement(text, name):
 
 
 def earlier(name):
-    """``name``'s latest statement in a frozen file before 0213, or None."""
+    """``name``'s latest statement in a frozen file before 0210, or None."""
     latest = None
     for path in sorted(FROZEN.parent.glob("*.sql")):
         if path.name < FROZEN.name:
@@ -446,9 +446,9 @@ def earlier(name):
     return latest
 
 
-# The two replaced functions no frozen file defined before 0213: their
-# earlier bodies are the baseline's, which now carries 0213's. Each is
-# 0213's statement with these changes undone (the old text is the
+# The two replaced functions no frozen file defined before 0210: their
+# earlier bodies are the baseline's, which now carries 0210's. Each is
+# 0210's statement with these changes undone (the old text is the
 # baseline's before #531).
 UNDONE = {
     "stewardship_control_guard_v1": [
@@ -466,7 +466,7 @@ UNDONE = {
         (re.escape("OPERATOR(pg_catalog.@>)"), "@>"),
     ],
 }
-# 0213's own additions, each removed alone: the block refuses any one missing.
+# 0210's own additions, each removed alone: the block refuses any one missing.
 GO_LIVE_GATE = re.compile(
     r"    -- Nor once go-live has started.*?\n    END IF;\n", re.DOTALL
 )
@@ -482,9 +482,9 @@ DEFINERS = {
 
 
 def old_definitions(text):
-    """Each earlier definition 0213 replaces, as statements to install.
+    """Each earlier definition 0210 replaces, as statements to install.
 
-    A function keeps 0213's rights and search_path, so only its body
+    A function keeps 0210's rights and search_path, so only its body
     differs; the view is 0161's, and the hold shape check the baseline's,
     with the production routing.
     """
@@ -505,7 +505,7 @@ def old_definitions(text):
                 else TESTING_PAUSED_START
             )
             assert undo.search(old), name
-            # 0213 without only its newest addition, then the earlier body.
+            # 0210 without only its newest addition, then the earlier body.
             found.append(undo.sub("", new, count=1))
             old = undo.sub("", old, count=1)
         assert old != new, name
@@ -535,9 +535,9 @@ def old_definitions(text):
     return found + [view, routed]
 
 
-def test_0213s_do_block_passes_installed_and_refuses_each_old_definition():
-    """0213's closing block passes as installed and refuses each earlier
-    function body (and 0213's without its go-live gate or its paused-start
+def test_0210s_do_block_passes_installed_and_refuses_each_old_definition():
+    """0210's closing block passes as installed and refuses each earlier
+    function body (and 0210's without its go-live gate or its paused-start
     refusal), the earlier inventory view and the earlier hold shape check.
 
     Each refusal runs in a transaction that rolls back, so the installed
@@ -551,7 +551,7 @@ def test_0213s_do_block_passes_installed_and_refuses_each_old_definition():
     assert len(olds) == 10
     for old in olds:
         with (
-            pytest.raises(DatabaseError, match="Migration 0213"),
+            pytest.raises(DatabaseError, match="Migration 0210"),
             transaction.atomic(),
             connection.cursor() as cursor,
         ):

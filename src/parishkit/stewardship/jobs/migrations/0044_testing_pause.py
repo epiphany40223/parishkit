@@ -1,7 +1,7 @@
 """Forward migration: Pause and resume mail in Testing (#531 Part 1).
 
-Its SQL is the frozen file ``schema/migrations/0213_testing_pause.sql``
-(prefix 0213 in the repository-wide file sequence; renumbered at train time
+Its SQL is the frozen file ``schema/migrations/0210_testing_pause.sql``
+(prefix 0210 in the repository-wide file sequence; renumbered at train time
 if the sequence moved), read whole and never parsed. It lets a pause hold
 Testing mail: the outbox's pause-hold shape no longer requires the
 production routing, the delivery-control inventory, guard, effect and
@@ -24,7 +24,7 @@ FROZEN_SQL = (
     Path(__file__).resolve().parents[2]
     / "schema"
     / "migrations"
-    / "0213_testing_pause.sql"
+    / "0210_testing_pause.sql"
 )
 
 
