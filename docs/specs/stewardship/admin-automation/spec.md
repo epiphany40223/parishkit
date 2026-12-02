@@ -4007,7 +4007,10 @@ checks, audit and alerts:
   read under the command's own session, as the page reads them, so each
   listing is audited and a session the definer refuses is `session_ended`.
   The confirmation records `admin_cmd_users_import_leaders` and the page's
-  import audit events.
+  import audit events. It sends nothing: the page's second step, the email
+  review ([import, then email](../admin-portal/spec.md#import-then-email)),
+  is `users email-leaders` with the imported addresses as `--email`, run
+  once the import is applied.
 - `users email-leaders --preview` is the
   [Email Ministry leaders](../admin-portal/spec.md#email-ministry-leaders)
   review: `--all` or repeated `--email` choose whom (one is required), and

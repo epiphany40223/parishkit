@@ -142,6 +142,7 @@ sections:
     "User change checks and alerts": [ADM-07]
     "Ministry leaders from ParishSoft": [ADM-07]
     "ParishSoft Ministry leaders without a user": [ADM-07]
+    "Import, then email": [ADM-07]
     "Email Ministry leaders": [ADM-07]
     "Upgrade from sign-in rules": [ADM-07]
     "Signed-in sessions": [ADM-07]

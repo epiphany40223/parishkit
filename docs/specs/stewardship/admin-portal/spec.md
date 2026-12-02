@@ -8837,19 +8837,111 @@ with the role Ministry leader and their default Name, and lists separately
 anyone skipped because they became a user meanwhile. When Import selected
 imports every ticked row, with nobody skipped and none left over for the
 per-change limit, the dialog is a
-[confirmation](../ui-conventions/spec.md#review-dialog) instead (#1356),
-"Import the selected leaders?": the ticked rows are on the page behind it,
-so it says only "This adds the 2 chosen leaders as users with the role
-Ministry leader." Import all (which takes rows on other pages), a skipped
-row or the limit keeps the full review. **Apply** records one
+[confirmation](../ui-conventions/spec.md#review-dialog) instead (#1356): the
+ticked rows are on the page behind it, so it says only "This adds the 2
+chosen leaders as users with the role Ministry leader." Import all (which
+takes rows on other pages), a skipped row or the limit keeps the full
+review. Either way the dialog's title asks "Import 2 Ministry leaders?"
+("Import 1 Ministry leader?"); with nobody left to import it is "Import
+Ministry leaders", the review says so, and closing it brings the lists up
+to date in place. **Apply** records one
 configuration change for the whole batch, with one audit entry naming the
 count and one audit row per new user, and both tables then refresh in place.
 Import never changes an existing user, never grants more than Ministry
 leader, and so raises no security alert; the last-Administrator guard is
 unaffected. Each imported Name stays editable on that user's Edit page.
-Import sends nothing to the leaders, so the Administrator tells them; the
-About panel's [Google Account guidance](#login-and-denial-behavior) is what
-to pass on to a leader whose address has no Google Account (#1593).
+Import itself sends nothing to the leaders; the About panel's
+[Google Account guidance](#login-and-denial-behavior) is what to pass on to
+a leader whose address has no Google Account (#1593).
+
+#### Import, then email
+
+Bringing a leader in is one flow, not two searches
+([#2419](https://github.com/epiphany40223/parishkit/issues/2419)): the
+import and the [Email Ministry leaders](#email-ministry-leaders) email for
+exactly the leaders it imported are the two steps of one
+[two-step review](../ui-conventions/spec.md#review-dialog) in the same
+dialog, so the Administrator never picks the same people again in the
+email table. Each step's heading starts with its place, **Step 1 of 2:
+Import** and **Step 2 of 2: Email**. Each step is applied, or dismissed, on
+its own, so nothing is sent unless the Administrator chooses to send it, as
+the [by-hand rule](#email-ministry-leaders) requires (Administrator
+decision, 2026-12-02, adopting a design critique of PR #2547 in full).
+
+1. **Step 1 of 2: Import.** The import review (or its confirmation) says,
+   after its own sentence, "Next, you can review an email telling them how
+   to sign in." While the server can already tell that no email could be
+   sent, the review promises none and says why instead, and there is no
+   second step: "Mail is paused, so email them from Email Ministry leaders
+   once it resumes." while [Pause and resume mail](#live-delivery-pause)
+   holds the current campaign's Production mail; "The campaign is
+   archived, so no email follows." or "There is no current campaign with
+   Ministries, so no email follows." while the email section shows nothing
+   to email. Apply then imports only.
+2. **Between the steps.** Once the import is applied the dialog stays
+   open. Behind it the tables are redrawn in place and the status line
+   above the leaders table, where the Administrator acted, says "3 leaders
+   imported at 3:42 PM." ("1 leader imported at 3:42 PM."); the leaders
+   table's form stays inert until the step finishes, so a second import
+   cannot race it. The dialog's own reserved status line says "Imported.
+   Preparing the email…" while the email step's review is read, long
+   enough to be heard, and then the body is swapped for the email step and
+   focus moves to its heading. No email step follows when the import was
+   saved but is not applied yet (the dialog says it is still waiting, as
+   for any change), or when the page could not be redrawn in place and is
+   reloaded instead.
+3. **Step 2 of 2: Email.** Its title gives the context, "3 leaders
+   imported. Email them now about how to sign in?" ("1 leader imported.
+   …"), and its first line says "They are users now. Not now keeps them as
+   users and sends nothing." Below that is the Email Ministry leaders
+   review of exactly those leaders: their Ministries and open requests,
+   the Testing notice, anyone skipped, and the **See the email** sample.
+   Its last line is "Nothing is sent until you choose Send 3 emails.",
+   without the email table's "check Last emailed first", since these
+   leaders were never emailed. Its accept button says what it does,
+   **Send 3 emails** (**Send 1 email**), and its dismiss button is **Not
+   now**.
+4. **The outcome.** Send ends on the import's status line, which takes
+   focus: "3 leaders imported at 3:42 PM and emailed at 3:43 PM." (with
+   "; 2 emailed at 3:43 PM" instead when the review skipped someone). Not
+   now, or closing the step after a refusal, ends there too: "3 leaders
+   imported at 3:42 PM, not emailed yet.", followed in the line's reserved
+   space by an **Email them now** button. It opens the email step again in
+   the same dialog, for the same leaders and through the same server
+   checks. It stays until the next change applied on the page (any
+   review's or table action's Apply redraws the page and clears it) or the
+   page is reloaded: by then the Email Ministry leaders table is the place
+   to email them. The page never jumps to the email table at its foot.
+5. **Refusals.** An email step refused after the import was applied (mail
+   paused in between, the campaign archived, a change since the review, an
+   expired review) is shown in the dialog and starts "The leaders were
+   imported."; its fix never asks to pick the leaders again, but to choose
+   Not now and then Email them now (once mail is resumed, when paused).
+
+The email step's review is posted with `follow_on=import` and the import's
+own request key, never with addresses. The server reads that request (the
+same Administrator's, and applied) and emails the Ministry leader users its
+applied change added: the applied result, not the review's plan. A change
+applies only onto the configuration it was reviewed against, so a leader
+another Administrator imported between the review and Apply makes the
+import's Apply refused, and no email step follows. A request that is not
+this Administrator's, not applied or added no Ministry leader user is
+refused, and nothing is sent. The marker changes only the review's wording
+(its title, first line, dismiss label, done line and refusals), never what
+may be sent: the email review, its 100-row limit, its skipped rows, its
+Testing notice, its pause refusal, its guard and its audit are unchanged,
+and the signed review records the marker only to word an Apply's refusal.
+One import adds at most 100 users, the same as one email Apply's limit, so
+the email step covers every imported leader. The import and the email
+request keep their own audit events, and the command line keeps its two
+commands, `users import-leaders --confirm` and then `users email-leaders`
+([admin automation](../admin-automation/spec.md#users-and-follow-up)).
+One Apply for both is not built: the email review reads, and its guard
+admits, only Ministry leader users, which the imported leaders become only
+once the import is applied, so a single Apply would need a schema change.
+The chained flow is kept as a step toward one combined leaders view (#2419
+suggestions A and D), and the email step is always offered rather than
+opted into.
 
 The bulk bar is the [shared one](../ui-conventions/spec.md#admin-tables):
 while no row is ticked, its reserved reason line under the buttons says
@@ -8919,8 +9011,9 @@ are waiting for them
 leaders table, a third section, **Email Ministry leaders**, lets an
 Administrator send each chosen Ministry leader user one email that says so.
 It is sent **by hand only** (Administrator decision, 2026-10-17, on #1592):
-only when an Administrator applies this section's review, never on import,
-on a schedule or after any other change, and never to Staff or
+only when an Administrator applies this section's review (which an applied
+import offers as its second step, [import, then email](#import-then-email)), never on
+import itself, on a schedule or after any other change, and never to Staff or
 Administrators, who see every Ministry and have no "Staff copy". A scheduled
 "new requests in your Ministries" email is not built.
 
@@ -8959,12 +9052,25 @@ ParishSoft (their email would have nothing to show). In Testing mode the
 review says that every email goes to the Testing recipient instead, naming
 that address. One Apply emails at most 100 leaders; when more are chosen, the review emails
 the first 100 by Name and says how many remain for another Apply. With
-nobody left to email the review says so and offers no Apply. **Apply**
-queues one email per listed leader, then the section is redrawn in place,
-and its status line, above the table, says the emails were queued. Each
-Apply is one request: replaying it (a double click, a resent request)
-queues nothing more, while a new Apply emails the chosen leaders again, so
-Last emailed is the place to check first. A review lasts fifteen minutes,
+nobody left to email the review says so and offers no Apply, and closing it
+brings the lists up to date in place. The dialog's title asks "Email 2
+Ministry leaders?" ("Email 1 Ministry leader?"), and its accept button says
+what it does, **Send 2 emails** (**Send 1 email**), rather than Apply
+([an accept label that names a
+send](../ui-conventions/spec.md#review-dialog)). A collapsed **See the
+email** disclosure at the end of the review shows one sample email, the
+first listed leader's, rendered by the same code as the real send (so it
+cannot drift), Google Account guidance included. It has no per-person
+link or code, and its two links (sign-in and Ministry requests) are shown
+as text, not followed from the dialog. Opening it moves neither the
+review's buttons nor anything above it: the review keeps its height and
+scrolls to the sample. **Send** queues one email per listed leader, then
+the section is redrawn in place, and its status line, above the table,
+says "2 leaders emailed at 3:43 PM." ("1 leader emailed …"). Each Apply is
+one request: replaying it (a double click, a resent request) queues
+nothing more, while a new one emails the chosen leaders again, so the
+review ends "Nothing is sent until you choose Send 2 emails. Each one
+sends again, so check Last emailed first." A review lasts fifteen minutes,
 as every review does. While
 [Pause and resume mail](#live-delivery-pause) has the current campaign's
 delivery paused in Production, the review and Apply are refused with that

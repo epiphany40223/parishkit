@@ -2065,8 +2065,10 @@ the campaign wizard in #1404 PR 4).
   then names what is kept instead (Cancel go-live's **Keep it scheduled**,
   [#1806](https://github.com/epiphany40223/parishkit/issues/1806)), as the
   [confirmation dialog](#row-actions-and-confirmation)'s own labels may
-  (the Basic and Advanced toggle's **Keep Advanced**). It behaves exactly as
-  Cancel does. The title still names the action ("Cancel go-live?").
+  (the Basic and Advanced toggle's **Keep Advanced**). A
+  [two-step review](#review-dialog)'s second step reads **Not now**, since
+  dismissing it keeps the first change and only puts the second off. It
+  behaves exactly as Cancel does. The title still names the action ("Cancel go-live?").
 - **Apply** posts the dialog's signed preview without a page load, as the
   [Delete dialog](#row-actions-and-confirmation) does: from then on the
   dialog cannot be dismissed (no Escape, no Cancel) until the answer
@@ -2099,6 +2101,61 @@ the campaign wizard in #1404 PR 4).
   share one dialog, each pane has its own line, which the pane's forms name
   with `data-review-outcome` in place of the dialog's line, so the page
   never scrolls to a line elsewhere.
+- **A two-step review.** When one change is usually followed at once by a
+  second that has its own review (Users' import of Ministry leaders, then
+  the email telling them how to sign in,
+  [import, then email](../admin-portal/spec.md#import-then-email), #2419),
+  the two are steps of one dialog, never a dialog that closes and a second
+  that opens by itself. The first review's answer names the second step in
+  a `<template data-review-next>`: the address the second review is posted
+  to, its fields (which the first Apply never posts) and its words: its
+  step label, a fallback title for a refusal, the working line, the status
+  line kept when it is not applied, its dismiss label and the action that
+  offers it again. Each step's heading starts with its place in a line of
+  its own (`data-review-step`: "Step 1 of 2: Import", "Step 2 of 2:
+  Email"), and the first review says in one sentence that the second
+  follows; when the server can already tell that the second could not be
+  done (mail paused), it says that instead, names no second step, and the
+  first Apply ends the flow. Once the first change is applied the dialog
+  stays open and stays busy: the page is redrawn behind it, the first
+  change's status line written without taking focus, and the form that
+  opened the dialog kept inert, so nothing can race the second step. The
+  dialog's reserved status line says the first result and that the second
+  is being prepared ("Imported. Preparing the email…"), and takes focus
+  from the heading before it is written, so it is heard once. It stays for
+  at least a second and a half so a screen reader finishes it, before the
+  second review replaces the body and focus moves to its heading, which
+  says the first result again, so neither announcement is cut off. The second
+  review is posted with the dialog's CSRF token and applied to its own
+  address. Its Apply ends the flow on the first change's status line,
+  whose done words it fills in with both times (`{imported}`, `{time}`).
+  Its dismiss button names what is kept ("Not now", as above), and
+  dismissing it, or closing it after a refusal, writes the kept line
+  instead, with the action that offers the second step again ("Email them
+  now") in that line's reserved action slot
+  (`components/review-outcome.html` with `action=True`), so nothing moves.
+  The action posts the same fields through the same server checks, and it
+  stays until the next change applied on the page (any redraw after an
+  Apply clears it) or a reload. The second step is never opened when the
+  first change was saved but not applied yet, or when the page could not
+  be redrawn in place and is reloaded instead; a refusal of the second
+  step says first that the first change was made.
+- **An accept label that names a send.** The accept button reads
+  **Apply**, except in a review whose Apply sends email to people outside
+  the Admin portal: there it names the action and its count, **Send 3
+  emails** (**Send 1 email**), from the answer's `data-review-accept`, and
+  the review's last line names that label. **Why.** Apply reads as saving
+  a setting; a send cannot be taken back once the mail is out, and the
+  count on the button is the last thing the reader checks before sending.
+  Everything else about Apply (the signed preview, the busy state, the
+  status line) is unchanged. **Precedent.** Email Ministry leaders
+  ([email Ministry leaders](../admin-portal/spec.md#email-ministry-leaders);
+  Administrator decision, 2026-12-02, on PR #2547).
+- **Nothing left to do.** A review with nobody or nothing left to apply
+  (every chosen leader became a user meanwhile) offers no Apply and says
+  so; it marks itself `data-review-refresh`, and closing it redraws the
+  page's regions in place, so the reader sees the current lists without
+  being asked to reload.
 - **Refusals stay in the dialog.** A Review or Apply refused because the
   settings changed elsewhere (another tab or another Administrator), an
   out-of-date or expired preview, a change that failed to apply or was
@@ -2131,7 +2188,11 @@ the campaign wizard in #1404 PR 4).
 - **Long reviews scroll inside the dialog.** The dialog fits the window at
   every width the portal supports, phones included
   ([devices and browsers](#devices-and-browsers)); its body scrolls while
-  its title and its Apply and Cancel buttons stay in view.
+  its title and its Apply and Cancel buttons stay in view. A sample shown
+  in a collapsed disclosure inside the review (Email Ministry leaders'
+  **See the email**, marked `data-keep-dialog-height`) opens without
+  moving the buttons: the body keeps the height it had, and scrolls to the
+  sample.
 - **Unchanged guarantees.** The signed preview and its
   [lifetime](../admin-portal/spec.md#preview-lifetimes), optimistic
   concurrency, the capability and session rechecks under the work lock, the
