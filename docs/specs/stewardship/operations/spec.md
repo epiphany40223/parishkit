@@ -2604,8 +2604,10 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
    (`jq -er '.deployment.secrets.backup_data' RUNTIME_ROOT/config/services/backup-worker.yaml`,
    [Stored forms](#backup-encryption-key)) and, in host step 1 before
    anything stops, refuses a run given the two variables (item 2) unless
-   that path is the default
-   `RUNTIME_ROOT/credentials/backup_data/credential`. Only a file there is
+   that path is the default: the running render's
+   `.deployment.paths.credentials` followed by `/backup_data/credential`
+   (`RUNTIME_ROOT/credentials/backup_data/credential` unless `paths`
+   overrides `credentials`). Only a file there is
    sure both to be in host step 1's set, which archives the `config`,
    `credentials` and `media` trees (`backup.ARCHIVED_TREES`) and nothing
    else, so the database-restore rollback brings it back (item 7), and to
@@ -2615,16 +2617,23 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
    moving the file there with the current release, before the switch:
    1. stop the online services, as for any retarget;
    2. copy the file to the default path (folder `0700`, file `0600` with
-      one link, both owned by `10001:10001`);
+      one link, both owned by `10001:10001`). The folder must hold only
+      `credential`: if it also holds `.replacement.json`,
+      `.replacement.lock` or `.bootstrap-candidate`, finish or cancel
+      that replacement first and then copy;
    3. remove `backup_data` from the deployment YAML's `secrets`;
    4. move `.stewardship-provisioned.json` aside under a new name (never
       delete it) and put in its place a copy without that entry
-      (`jq 'del(.deployment.secrets.backup_data)'`), owned by
-      `10001:10001` with mode `0600`, since `retarget-image` refuses
-      deployment inputs that differ from the record;
+      (write it to a new file, then install it with the owner and mode
+      `read_provisioning_record` requires: `jq -c
+      'del(.deployment.secrets.backup_data)' OLD > NEW && install -o
+      10001 -g 10001 -m 0600 NEW .stewardship-provisioned.json`), since
+      `retarget-image` refuses deployment inputs that differ from the
+      record;
    5. run the current release's `retarget-image` with the current digest,
       which re-renders the documents to name the default path, and start
-      the services;
+      the services. If the retarget refuses, put back the YAML entry and
+      the record that was moved aside, then stop;
    6. take a backup, check that it prints the same `recipient_fingerprint`
       as the backups before it, and only then remove the old file.
 
