@@ -102,7 +102,9 @@ workers sharing them.
 
 Fresh schema creation runs the
 [schema baseline](stewardship-schema.md) and then every forward migration, not
-historical development upgrade/downgrade cycles. Current constraint,
+historical development upgrade/downgrade cycles. In CI each packed job runs it
+once and gives every partition an exact copy of the result; see the
+[migrated template database](stewardship-test-efficiency.md#migrated-template-database). Current constraint,
 authorization and concurrency tests remain mandatory.
 `test_upgrade_parity_postgresql.py` additionally builds the previous release
 tag's schema in a second database on the same cluster, migrates it with the

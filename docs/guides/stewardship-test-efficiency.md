@@ -586,8 +586,10 @@ Every partition is still an ordinary `quality_ci shard` child with its own
 receipt, `--require-no-skips`,
 [deadline](stewardship-database-tests.md#parallel-ci-and-live-progress),
 `partition-N` output directory and pytest temporary root. Each slot has its own
-PostgreSQL/Valkey service pair on its own ports (SQL roles are cluster-wide, so
-partitions never share a cluster). The ports sit below Linux's ephemeral range,
+PostgreSQL cluster and Valkey service on its own ports (SQL roles are
+cluster-wide, so partitions never share a cluster). The job starts the
+PostgreSQL clusters itself, each from one
+[migrated template](#migrated-template-database). The ports sit below Linux's ephemeral range,
 so no outbound connection on the host (for example during the image pulls)
 can hold one when Docker binds it (#2085). Port 56380, which the
 unavailable-service tests keep closed, is never assigned. Child output is relayed live with a
@@ -671,7 +673,7 @@ packing or the count against a dispatched `CI (jobs: all)` run: the jobs'
 times and runner-minutes, each partition's and the baseline's margin to its
 deadline, and, for runner-minutes, a week of ordinary PR runs. To retune,
 change `PARTITIONS_PER_JOB`; `tests/stewardship/test_quality_ci.py` then names the job
-matrix and the `postgres-N`/`valkey-N` service pairs `ci.yml` must declare.
+matrix and the `valkey-N` services `ci.yml` must declare.
 
 Sixteen partitions then neared their deadline
 ([#1529](https://github.com/epiphany40223/parishkit/issues/1529)). In five
@@ -747,6 +749,74 @@ other jobs' three clusters do not, and partition one ends long before the
 parts. The contract test allows two, never three. When the parts near
 their deadline again, refit the hints from the parts' slowest-20 durations
 and add a part, or move the baseline to a job of its own.
+
+### Migrated template database
+
+Every partition's pytest session used to create and migrate its own empty
+test database
+([#2534](https://github.com/epiphany40223/parishkit/issues/2534)). In the
+full run measured in
+[#2526](https://github.com/epiphany40223/parishkit/issues/2526) that took
+84 to 156 s per partition, about 11% of each job, with the three migrates on
+a runner competing for its CPUs. Almost all of it is Django rebuilding its
+migration state in Python: locally the migrate took about 34 s, of which
+about 1.8 s was PostgreSQL running statements. Coverage tracing added about
+15 s more locally (46 s against 31 to 33 s). Running the migrate without
+coverage is not an option on its own: it is the only code that imports most
+migration modules, about 21,700 of the scope's measured lines.
+
+So each job migrates once, and every partition gets an exact copy
+(`parishkit.stewardship.quality_template`):
+
+- `quality_ci job` starts its partitions first, so their collection overlaps
+  the migrate. Each session waits for a file the job writes once every
+  cluster is up (`PARISHKIT_TEST_DATABASE_READY`) before it touches its
+  database.
+- Meanwhile the job starts a template cluster on a fresh Docker volume and,
+  in a child process, calls the same `setup_databases` that pytest-django's
+  `django_db_setup` calls, so the template is migrated from an empty cluster
+  in every job. It labels the migrated database with a digest of every
+  migration input: every file in the imported `parishkit` package (frozen
+  SQL, Django migration modules, the schema baseline, models, settings) and
+  every installed distribution's version. It then stops the cluster cleanly.
+- Each partition's cluster starts in its own 2 GiB tmpfs from a byte-for-byte
+  copy of the template's data directory. The job checks that each copy
+  carries the label.
+- The database conftest overrides pytest-django's `django_db_keepdb`: a
+  session keeps the database only if its label equals the digest of the tree
+  it runs, and it clears the label first. Django's no-op migrate then
+  confirms nothing is pending, and the fresh-install sentinels check the
+  copied migration as before.
+
+The copy is physical because a logical one is not faithful. A database
+restored with `pg_dump` and `pg_restore` deparses some CHECK constraints and
+trigger conditions differently, drops explicit owner ACLs and loses
+dropped-column slots, so `test_fresh_schema_matches_verified_baseline` fails
+on it. `CREATE DATABASE ... TEMPLATE` would be exact, but partitions never
+share a cluster.
+
+A database is never used stale or twice. The digest covers the whole package
+and every installed version, and only the job that built a template releases
+its sessions; local runs and the in-image run never take this path. Any
+mismatch, a missing label or any error leaves pytest-django's normal path,
+which drops the database and migrates from scratch. If the template cannot be
+pulled, started, migrated or stopped, or a copy does not start or lacks the
+label, that partition's cluster starts empty, as the workflow's service
+containers did, and migrates itself. Only a cluster that cannot start even
+empty fails the job, after its partitions are stopped. A failed partition's
+cluster log ends the job log, as the services' logs did.
+
+Locally, the first test's setup took 1.3 s with coverage on a copied
+template, against 46 s for a migrate; the template's own migrate took about
+33 s, and starting and stopping the template and starting a copy about 4 s
+more. Migrations still run from scratch in every run. The template is
+migrated from an empty cluster in every job, and
+`test_fresh_schema_matches_verified_baseline` and the fresh-install
+sentinels check that migration's byte-for-byte copy. The tests that build
+their own databases do not change: `test_upgrade_parity_postgresql.py`
+(previous release, upgrade and a fresh install), the users-swap closure
+steps in `test_users_swap_postgresql.py`, and the container scenarios of
+`stewardship-compose-core` (`test_database_provisioning_container.py`).
 
 ## Transient infrastructure failures
 
