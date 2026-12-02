@@ -115,7 +115,8 @@ checks these pins for published vulnerabilities every Monday, on demand, and
 on pull requests that change a lock, the Dockerfile, the production image
 pins, the Caddyfile renderer or `.grype.yaml`, or Sync's image files
 (`deploy/sync/Dockerfile`, its `Dockerfile.dockerignore`,
-`deploy/sync/caddy-image` and `deploy/sync/grype.yaml`). It runs
+`deploy/sync/caddy-image`, `deploy/sync/grype.yaml`,
+`deploy/sync/scan-accepted.json` and `deploy/sync/release_check.py`). It runs
 `pip-audit` on every `requirements/*.txt` lock and `npm audit` on the
 browser tests' lock, and fails on any advisory. It runs grype on the
 application image and on the PostgreSQL, Valkey and Caddy images exactly as
@@ -124,7 +125,15 @@ and on Sync's image and the Caddy digest it pairs with
 (`deploy/sync/caddy-image`, #2209); Sync's two scans read Sync's own grype
 configuration, `deploy/sync/grype.yaml`, which ignores nothing. It fails on
 a High or Critical finding that already has a fixed package; unfixed
-findings are listed in the run summary only. It is not part of CI, so a new
+findings are listed in the run summary only. Sync's two entries apply
+Sync's release gate instead of grype's own (#2516): `release_check.py scan`
+passes a finding that `deploy/sync/scan-accepted.json` accepts for that
+image, package, version and ID before its review-by date, and fails on any
+other, on an expired acceptance, or on an acceptance that matches no
+finding; the log and run summary name each accepted finding and each
+refusal (see the
+[Sync release guide](../guides/sync-release.md#when-the-release-refuses)
+for how to clear one). It is not part of CI, so a new
 advisory never blocks unrelated pull requests or release evidence.
 A pull request that triggers it runs every check, so a red job there may be
 a finding that predates the pull request. To clear a failure, move the

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="static/sync.css">
 <link rel="stylesheet" href="static/proto.css">
 <link rel="stylesheet" href="static/components/wizard.css">
+<script src="static/parishkit.js" defer></script>
 <script src="static/sync.js" defer></script>
 <script src="static/components/wizard.js" defer></script>
 </head>
@@ -75,7 +76,7 @@
               <label class="label" for="w-redirect">Redirect URI</label>
               <p class="help" id="w-redirect-help">Paste this into the OAuth client when you create it. It tells your provider where to send people after they sign in.</p>
               <div class="wizard-inline">
-                <input class="input input-mono" id="w-redirect" type="text" readonly value="https://sync.stexample.org/accounts/google/login/callback/" aria-describedby="w-redirect-help" data-redirect>
+                <input class="input input-mono" id="w-redirect" type="text" readonly value="https://sync.stexample.org/sign-in/google/callback/" aria-describedby="w-redirect-help" data-redirect>
                 <button class="btn" type="button" data-copy="w-redirect"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-copy"/></svg>Copy</button>
               </div>
               <p class="status-line" role="status" data-copy-status></p>

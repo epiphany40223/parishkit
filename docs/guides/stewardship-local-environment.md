@@ -24,7 +24,7 @@ the image build, with web down for about five seconds. The fake-clock
 stand-in tests only; it has not been run in the VM. Likewise `finish-setup`
 automates the post-wizard step that was run by hand in the VM, but the command
 itself is covered by the stand-in tests only. The BG-12 rehearsal
-(`rehearse`, `deploy --bulk` and `deploy --smtp-latency-ms`) is covered by
+(`rehearse` and `deploy --smtp-latency-ms`) is covered by
 the stand-in tests and a read-only check of its lock sampler and report in
 the VM; its first full run is the baseline run that the
 [Family mail dispatch guide](stewardship-family-mail-dispatch.md#bulk-send-rehearsal-baselines)
@@ -85,7 +85,7 @@ never needs a copy of the repository.
 | `up [--families N]` | First-time install from this checkout (below). `N` is the synthetic parish size, default 100. Refuses if a deployment exists. |
 | `start` | Start a stopped deployment's services (after `down` or a VM restart) in the recorded clock mode. |
 | `deploy [--schema-change]` | Build the image from this checkout, then upgrade the running deployment to it, data and all, by the Production upgrade's steps (`tools/stewardship-upgrade-host.sh` in local mode; [below](#testing-a-pull-request-on-seeded-data)). `--schema-change` is what `STEWARDSHIP_SCHEMA_CHANGE=1` is to Production: without it, a build whose upgrade check expects migration or grant changes is refused before anything stops. Refuses unless a snapshot exists to return to. |
-| `deploy --bulk on\|off` / `deploy --smtp-latency-ms N` | The same deploy, rendering the bulk Family send on or off, or the modeled Gmail latency of `N` milliseconds (0–5000; 0 turns it off). Each carries over to later deploys until changed. For [rehearsing a bulk send](#rehearsing-a-bulk-send). |
+| `deploy --smtp-latency-ms N` | The same deploy, rendering the modeled Gmail latency of `N` milliseconds (0–5000; 0 turns it off). It carries over to later deploys until changed. For [rehearsing a bulk send](#rehearsing-a-bulk-send). The `--bulk on\|off` option went with the bulk switch in #2520. |
 | `deploy --mail-redirect ADDRESS\|off` | The same deploy, rendering the forced mail redirect: every message, whatever its recipients, routing or campaign mode, goes only to `ADDRESS`. A real Google Workspace key is admitted only while it is set ([below](#sending-real-mail-to-one-address)). It carries over to later deploys until changed; `off` removes it, and a `deploy --rollback` drops it (a real key is then refused). |
 | `deploy --parishsoft real\|fake` | The same deploy, reading the real ParishSoft API or the fake (the default). It carries over to later deploys until changed, and a `deploy --rollback` goes back to the fake. With the real API, install a real `parishsoft` key for the real organization (Integrations); the synthetic parish's key and organization belong to the fake. That key can write contact fields; pk-local's code refuses every ParishSoft write, but treat the key as Production's. Use a normal-clock deployment (a seeded one, or after `seed --testing`): under the fake clock the services check ParishSoft's certificate against a date about 17 days ago, and the deploy warns. The key and the real data it reads stay on the laptop, but every `snapshot` copies them, so delete snapshots you no longer need. When you switch back with `--parishsoft fake`, reinstall the fake key and organization `up` printed (Integrations). |
 | `deploy --rollback` | The upgrade's image-only rollback to the image the last `deploy` replaced; refused when the schema or a grant changed in between (then `reset --seeded`). |
@@ -559,13 +559,13 @@ in Production mode like the real one, and changes nothing about how mail is
 sent. It schedules one more Reminder, as an Administrator could, so restore
 the snapshot (`reset --seeded`) before the next run.
 
-1. Choose what to measure with `deploy`:
-   - `--bulk off` for the one-at-a-time path, or `--bulk on` for the bulk path.
-   - `--smtp-latency-ms 600`, so each message waits about as long as Gmail
-     takes; Mailpit itself answers at once. The setting is admitted only in
-     the local profile.
+1. Choose the modeled latency with `deploy --smtp-latency-ms 600`, so each
+   message waits about as long as Gmail takes; Mailpit itself answers at
+   once. The setting is admitted only in the local profile. A rehearsal
+   always measures the bulk path: `deploy --bulk off|on`, which chose the
+   one-at-a-time path or the bulk path, went with the bulk switch in #2520.
 
-   Both settings carry over to later deploys. `deploy --rollback` does not
+   The latency carries over to later deploys. `deploy --rollback` does not
    carry the latency into the previous release, which may not know it;
    deploy `--smtp-latency-ms` again afterwards if you need it. Before you
    `deploy` a build older than the rehearsal harness, run
@@ -595,7 +595,7 @@ the snapshot (`reset --seeded`) before the next run.
    `/var/log/stewardship-rehearsal-<label>-<time>/`: `report.txt`,
    `summary.json`, and the inputs `meta.json`, `measure.json`,
    `timings.jsonl` and `locks.tsv`.
-4. `reset --seeded`, then the next build or path.
+4. `reset --seeded`, then the next build.
 
 The report shows:
 
@@ -605,7 +605,7 @@ The report shows:
   `--send-only`, the send-only time and rate;
 - the [mail send report](stewardship-mail-send-report.md)'s phases (`wait_ms`
   through `total_ms`; `submit_ms` includes the modeled latency);
-- for the bulk path, each kind of lock transaction (`prepare`, `commit` for
+- each kind of bulk lock transaction (`prepare`, `commit` for
   the "submitting" commit half, `outcome` for each outcome chunk, whose
   items include any outcome it could not record) with its batches, items,
   lock hold and the time per item under the lock;
@@ -632,9 +632,9 @@ holding as soon as time moves on and a rehearsal adds a Reminder.
 
 The timing lines are DEBUG lines, so the deployment needs debug logging,
 which is on by default (`PARISHKIT_LOCAL_DEBUG_LOGGING`). Without it, the
-report shows no lock holds or renewal waits. The one-at-a-time path logs no
-lock holds; there the lock samples and the send statistics are the
-measurements.
+report shows no lock holds or renewal waits. Items a batch leaves to the
+per-task path log no lock holds; for them the lock samples and the send
+statistics are the measurements.
 
 **Not yet supported: the 1,100-Family invitation.** The protocol's larger
 size (plan steps 3 and 4) measures a 1,100-Family campaign's initial

@@ -642,11 +642,12 @@ thirteen successful full runs from October 11 to 13, it took 765 to 1,310 s,
 depending mostly on the runner. On slow runners that is about 78 ms a test,
 and the suite gained about 900 tests a day, so 25 minutes was days away. It was
 then split by node ID into two parts (`quality_ci.BASELINE_PARTS`, three
-since #2065; see below), which run at once beside partition one's database tests. Each part has its own deadline
+since #2065 and four since #2508; see below), which run at once beside partition one's database tests. Each part has its own deadline
 and its own coverage file. Job one then had three pytest processes, like the
-other jobs (it now has four; see below). The split counts every test
-equally, because the database hints would give heavy weights to database tests
-that the baseline only skips.
+other jobs (it now has five; see below). The split first counted every
+test equally, because the database hints would give heavy weights to
+database tests that the baseline only skips; it now has hints of its own
+(see below).
 
 A single pytest run's exit status proves it ran the whole suite, but parts
 need receipts. Each part's receipt records the count and digest of the suite
@@ -656,10 +657,10 @@ megabytes of test data. `quality_ci combine` collects the unsplit baseline on
 its own, recomputes every part's share and requires each receipt to match. It
 also requires the shares to be disjoint and to add up to the whole collection.
 A missing, stale or partial part fails the gate. A stray receipt, such as
-`baseline-4.json` when there are three parts, is ignored, because only parts one
+`baseline-5.json` when there are four parts, is ignored, because only parts one
 to `BASELINE_PARTS` are read. When a part nears its
-deadline, raise `BASELINE_PARTS`. If job one would then hold more than one
-pytest process beyond `PARTITIONS_PER_JOB`, the contract test fails; move
+deadline, raise `BASELINE_PARTS`. If job one would then hold more than two
+pytest processes beyond `PARTITIONS_PER_JOB`, the contract test fails; move
 parts to another slot first.
 
 Packing was expected to cut the PostgreSQL group from about 185
@@ -700,12 +701,12 @@ test's schema). Three changes followed:
 
 - Partition one carries half an ordinary database share
   (`quality_sharding.FIRST_SHARE`): `partition()` gives it a head start of
-  half a share before the heaviest-first assignment. The baseline split keeps
-  equal parts.
-- The baseline has three parts, about 1,060 s each projected before any
-  extra CPU contention. Job one then
-  runs four pytest processes but only one PostgreSQL cluster, and less work
-  than before; the contract test allows job one one process beyond
+  half a share before the heaviest-first assignment. The baseline split kept
+  equal parts (since changed; see below).
+- The baseline had three parts (since changed; see below), about 1,060 s
+  each projected before any extra CPU contention. Job one then ran four
+  pytest processes but only one PostgreSQL cluster, and less work than
+  before; the contract test allowed job one one process beyond
   `PARTITIONS_PER_JOB`, never two.
 - The count is twenty-eight, on ten jobs, which projects the slowest
   slow-runner partition of that day to about 232 + (1,722 - 232) x 22/27.5,
@@ -715,6 +716,37 @@ test's schema). Three changes followed:
 That is ten of the account's twenty concurrent slots and roughly ten more
 runner-minutes per full run. As before, selection runs the whole PostgreSQL
 group until a full run at twenty-eight publishes a map.
+
+Three baseline parts then lost their margin
+([#2508](https://github.com/epiphany40223/parishkit/issues/2508)). In the 46
+job-one logs of 2026-11-30 and 2026-12-01, the parts took 750 to 1,670 s,
+again mostly by runner, and part one of three was killed at the deadline on
+the slowest runner while the others took 1,499 and 1,553 s. Partition one
+took 605 to 1,183 s. Three things showed in the logs:
+
+- Each part spends 140 to 260 s collecting the whole suite before its
+  first test, so a part costs that fixed time plus its share.
+- A few baseline cases are far slower than the rest:
+  `test_each_site_lists_exactly_its_importers` took 114 to 267 s, and the
+  3,653-day participation rendering case 64 to 153 s. Dealt out by node
+  digest, they made the slowest part of a run 4 to 14% (median 9%) slower
+  than the mean of the three.
+- `tests/test_import_boundary.py`, where the killed part stopped, took
+  13 to 34 s; it was not the cause.
+
+So the baseline has four parts, and `baseline_partition` places the slowest
+cases first by their median seconds
+(`quality_sharding.BASELINE_CASE_SECONDS`), then deals every other node out
+at an average 1/16 s, so the parts end within a fraction of a second of
+each other by estimate. On the slowest runner of those days that projects
+to about 259 + (4,852 - 3 x 259) / 4, or 1,280 s, or about 1,520 s if all
+five pytest processes on job one's 4 vCPUs were CPU-bound until partition
+one ended. Job one now runs two processes beyond `PARTITIONS_PER_JOB`:
+its one PostgreSQL cluster and half-share partition leave room that the
+other jobs' three clusters do not, and partition one ends long before the
+parts. The contract test allows two, never three. When the parts near
+their deadline again, refit the hints from the parts' slowest-20 durations
+and add a part, or move the baseline to a job of its own.
 
 ## Transient infrastructure failures
 

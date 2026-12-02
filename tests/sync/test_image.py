@@ -7,9 +7,12 @@ was built) and by deploy/sync/smoke.sh.
 
 import difflib
 import importlib.util
+import json
 import re
+import shutil
 import stat
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -23,7 +26,9 @@ IGNORE = DEPLOY / "Dockerfile.dockerignore"
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 STEWARDSHIP = "src/parishkit/stewardship/"
 SCAN = ROOT / ".github" / "workflows" / "security-scan.yml"
+RELEASE = ROOT / ".github" / "workflows" / "sync-release.yml"
 GRYPE_CONFIG = "deploy/sync/grype.yaml"
+CADDY_SCAN = Path(__file__).with_name("fixtures") / "caddy-scan.json"
 
 
 def load_affected():
@@ -767,7 +772,8 @@ def test_syncs_scans_read_only_syncs_grype_configuration():
     nothing, and every Stewardship entry .grype.yaml, its own justified
     ignores (#2450). Without --config grype reads any .grype.yaml in the
     checkout root, so Stewardship's accepted risks would apply to Sync; a
-    Sync acceptance is the Administrator's, in scan-accepted.json."""
+    Sync acceptance is the Administrator's, in scan-accepted.json, which
+    the Sync entries' acceptance check reads (#2516; tested below)."""
     assert yaml.safe_load((ROOT / GRYPE_CONFIG).read_text()) == {"ignore": []}
     job = yaml.safe_load(SCAN.read_text())["jobs"]["images"]
     entries = job["strategy"]["matrix"]["image"]
@@ -783,6 +789,352 @@ def test_syncs_scans_read_only_syncs_grype_configuration():
         for line in script.splitlines()
         if line.strip().startswith("grype ") and line.strip() != "grype db update"
     ]
-    assert len(scans) == 2
+    # The summary's full report, Sync's JSON report for the acceptance
+    # check, and Stewardship's table gate (#2516).
+    assert len(scans) == 3
     for scan in scans:
         assert scan.startswith('grype "docker:${REFERENCE}" "${config[@]}" ')
+
+
+# ---------------------------------------------------------------------------
+# The Security scan's step, run as GitHub runs it, against a fake grype (#2516).
+
+REFERENCE = "registry.test/image@sha256:" + "0" * 64
+# What a Stewardship entry's step runs, unchanged by #2516: the summary's
+# full report, then grype's own gate on fixable High and Critical findings,
+# both with Stewardship's .grype.yaml.
+STEWARDSHIP_CALLS = [
+    "grype db update",
+    f"grype docker:{REFERENCE} --config .grype.yaml --show-suppressed --output table",
+    f"grype docker:{REFERENCE} --config .grype.yaml --only-fixed --fail-on high "
+    "--output table",
+]
+FAKE_GRYPE = """#!/bin/sh
+# Records each call, then answers as grype would: the JSON report for
+# --output json, a table otherwise, and FAKE_GATE_STATUS for a --fail-on gate.
+# FAKE_JSON_MODE makes the JSON scan fail (exit 3, no output), print nothing,
+# print malformed JSON, or print JSON with no matches list.
+printf 'grype %s\\n' "$*" >> "$FAKE_CALLS"
+case "$*" in
+  *"--output json"*)
+    case "${FAKE_JSON_MODE:-report}" in
+      fail) exit 3 ;;
+      empty) ;;
+      malformed) echo "{not json" ;;
+      nomatches) echo "{}" ;;
+      *) cat "$FAKE_REPORT" ;;
+    esac
+    ;;
+  *--fail-on*) echo "table gate"; exit "${FAKE_GATE_STATUS:-0}" ;;
+  *) echo "full table" ;;
+esac
+"""
+
+
+def scan_step():
+    """The Security scan's "Scan the image" step."""
+    job = yaml.safe_load(SCAN.read_text())["jobs"]["images"]
+    (step,) = [step for step in job["steps"] if step.get("name") == "Scan the image"]
+    return step
+
+
+def run_scan_step(
+    tmp_path, image, report=None, accepted=None, gate_status=0, json_mode="report"
+):
+    """Run the Security scan's "Scan the image" step for one matrix entry
+    exactly as GitHub runs it (its own script, under ``bash -e``), in a copy
+    of the files it reads, with a fake grype that records its calls and
+    prints REPORT (grype JSON) for a JSON scan, and a python3 that records
+    its call and runs the real interpreter. The step's own command lines
+    run unchanged: release_check.py's default acceptance file is the copy's
+    deploy/sync/scan-accepted.json, the committed one unless ACCEPTED (a
+    replacement {"accepted": [...]} document) is given. JSON_MODE is the
+    fake grype's FAKE_JSON_MODE (see FAKE_GRYPE).
+
+    Returns (completed process, calls in order, the run summary).
+    """
+    tree = tmp_path / "checkout"
+    (tree / "deploy" / "sync").mkdir(parents=True)
+    for name in ("release_check.py", "grype.yaml", "scan-accepted.json"):
+        shutil.copy(DEPLOY / name, tree / "deploy" / "sync" / name)
+    if accepted is not None:
+        (tree / "deploy" / "sync" / "scan-accepted.json").write_text(
+            json.dumps(accepted)
+        )
+    reports = tmp_path / "report.json"
+    reports.write_text(json.dumps({"matches": []} if report is None else report))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "grype").write_text(FAKE_GRYPE)
+    (bin_dir / "python3").write_text(
+        "#!/bin/sh\n"
+        'printf \'python3 %s\\n\' "$*" >> "$FAKE_CALLS"\n'
+        f'exec "{sys.executable}" -I "$@"\n'
+    )
+    for tool in bin_dir.iterdir():
+        tool.chmod(0o755)
+    script = tmp_path / "step.sh"
+    script.write_text(scan_step()["run"])
+    (tmp_path / "runner").mkdir()
+    calls, summary = tmp_path / "calls.txt", tmp_path / "summary.md"
+    calls.touch()
+    summary.touch()
+    done = subprocess.run(
+        ["bash", "-e", str(script)],
+        cwd=tree,
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "IMAGE": image,
+            "REFERENCE": REFERENCE,
+            "RUNNER_TEMP": str(tmp_path / "runner"),
+            "GITHUB_STEP_SUMMARY": str(summary),
+            "FAKE_CALLS": str(calls),
+            "FAKE_REPORT": str(reports),
+            "FAKE_GATE_STATUS": str(gate_status),
+            "FAKE_JSON_MODE": json_mode,
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return done, calls.read_text().splitlines(), summary.read_text()
+
+
+def caddy_report():
+    """The committed grype JSON scan of Sync's pinned Caddy image, whose 11
+    fixable High and Critical findings scan-accepted.json accepts."""
+    return json.loads(CADDY_SCAN.read_text())
+
+
+def committed_acceptances(**changes):
+    """scan-accepted.json's entries, each with CHANGES applied: review_by
+    moved past any real date keeps these tests independent of the day they
+    run (the committed entries are due for review on a fixed date)."""
+    entries = json.loads((DEPLOY / "scan-accepted.json").read_text())["accepted"]
+    return [{**entry, **changes} for entry in entries]
+
+
+STILL_ACCEPTED = {"review_by": "2999-12-31"}
+
+
+def test_the_step_is_the_same_for_every_event():
+    """The weekly scheduled run, a manual run and a pull request's run all
+    run the same job and step, with nothing that depends on the event, so
+    the tests below show what the Monday run does."""
+    workflow = yaml.safe_load(SCAN.read_text())
+    triggers = workflow[True]  # PyYAML reads the bare key "on" as True.
+    assert set(triggers) == {"schedule", "workflow_dispatch", "pull_request"}
+    job = workflow["jobs"]["images"]
+    assert "if" not in job
+    for step in job["steps"]:
+        # A step may depend on the matrix entry (Sync's Python), never on
+        # the event or anything else in the github context.
+        assert "github." not in step.get("if", "")
+        assert "github.event" not in json.dumps(step)
+    # A change to the check or to the acceptances runs the scan.
+    paths = triggers["pull_request"]["paths"]
+    assert {"deploy/sync/release_check.py", "deploy/sync/scan-accepted.json"} <= set(
+        paths
+    )
+
+
+def test_stewardships_scan_entries_are_unchanged(tmp_path):
+    """Each Stewardship entry still runs only grype, with .grype.yaml, and
+    grype's own --fail-on gate decides the step; the acceptance check is
+    Sync's alone."""
+    job = yaml.safe_load(SCAN.read_text())["jobs"]["images"]
+    stewardship = set(job["strategy"]["matrix"]["image"]) - {"sync", "sync-caddy"}
+    assert stewardship == {"application", "postgres", "valkey", "caddy"}
+    # Their steps are the ones they had before #2516: the Python set-up is
+    # Sync's alone (test_python_is_pinned_for_syncs_entries_only).
+    assert [step["name"] for step in job["steps"] if "if" not in step] == [
+        "Check out repository",
+        "Install grype",
+        "Pull Docker Hub images through a mirror",
+        "Build or pull the image",
+        "Scan the image",
+    ]
+    for image in sorted(stewardship):
+        for gate_status in (0, 1):
+            done, calls, summary = run_scan_step(
+                tmp_path / f"{image}-{gate_status}", image, gate_status=gate_status
+            )
+            assert done.returncode == gate_status, done.stderr
+            assert calls == STEWARDSHIP_CALLS
+            assert summary.startswith(f"### {image}: `{REFERENCE}`")
+            assert "Acceptance check" not in summary
+
+
+def test_python_is_pinned_for_syncs_entries_only():
+    """Sync's two entries run the acceptance check on Python 3.12 from the
+    same setup-python pin as sync-release.yml, not on the runner image's
+    python3; the step's condition leaves Stewardship's entries out."""
+    job = yaml.safe_load(SCAN.read_text())["jobs"]["images"]
+    (step,) = [step for step in job["steps"] if "if" in step]
+    assert step["name"] == "Set up Python"
+    assert set(re.findall(r"matrix\.image == '([\w-]+)'", step["if"])) == {
+        "sync",
+        "sync-caddy",
+    }
+    assert step["if"] == "matrix.image == 'sync' || matrix.image == 'sync-caddy'"
+    assert step["with"] == {"python-version": "3.12"}
+    release = [
+        s["uses"]
+        for job in yaml.safe_load(RELEASE.read_text())["jobs"].values()
+        for s in job["steps"]
+        if s.get("uses", "").startswith("actions/setup-python@")
+    ]
+    assert release and set(release) == {step["uses"]}
+    names = [s["name"] for s in job["steps"]]
+    assert names.index("Set up Python") < names.index("Scan the image")
+
+
+@pytest.mark.parametrize("image", ["sync", "sync-caddy"])
+@pytest.mark.parametrize("json_mode", ["fail", "empty", "malformed", "nomatches"])
+def test_syncs_scan_entries_fail_closed(tmp_path, image, json_mode):
+    """A JSON scan that fails stops the step before the acceptance check
+    runs; an empty or malformed report, or one with no matches list, is
+    refused. None of them may read as a clean scan."""
+    done, calls, _summary = run_scan_step(
+        tmp_path,
+        image,
+        accepted={"accepted": committed_acceptances(**STILL_ACCEPTED)},
+        json_mode=json_mode,
+    )
+    assert done.returncode != 0
+    ran_check = any(call.startswith("python3 ") for call in calls)
+    if json_mode == "fail":
+        assert done.returncode == 3
+        assert not ran_check
+    else:
+        assert done.returncode == 1
+        assert ran_check
+        assert "refused: cannot read the scan inputs" in done.stderr
+        if json_mode == "nomatches":
+            assert "the report has no matches list" in done.stderr
+
+
+def test_an_empty_matches_list_passes_the_sync_image(tmp_path):
+    """The limit inherited from the release gate, pinned so a change to it
+    is deliberate: a well-formed report with an empty matches list passes
+    the Sync image, which has no acceptances, because the check cannot tell
+    a clean image from a scan that saw nothing. It relies on grype exiting
+    non-zero when it cannot scan (test_syncs_scan_entries_fail_closed)."""
+    done, _calls, _summary = run_scan_step(tmp_path, "sync", {"matches": []})
+    assert done.returncode == 0, done.stderr
+
+
+def release_gate_scans():
+    """sync-release.yml's grype calls, each as (target, options), and its
+    acceptance checks' --image values, from its gate step."""
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
+    (step,) = [
+        step
+        for step in jobs["build"]["steps"]
+        if step.get("name") == "Refuse fixable High or Critical findings"
+    ]
+    script = step["run"].replace("\\\n", " ")
+    # Each call's words after "grype", up to its output redirection.
+    scans = [
+        line.split(">")[0].split()[1:]
+        for line in script.splitlines()
+        if line.strip().startswith("grype ") and line.strip() != "grype db update"
+    ]
+    images = re.findall(r"release_check\.py scan --image (\w+)", script)
+    return scans, images
+
+
+@pytest.mark.parametrize(
+    ("image", "accepted_as"), [("sync", "sync"), ("sync-caddy", "caddy")]
+)
+def test_syncs_scan_entries_run_the_release_gate(tmp_path, image, accepted_as):
+    """Sync's two entries run sync-release.yml's gate: grype with the same
+    options writes a JSON report, and release_check.py scan judges it
+    against scan-accepted.json under the image's name there (sync-caddy is
+    "caddy"). grype's own --fail-on gate is not used for them."""
+    scans, images = release_gate_scans()
+    assert images == ["sync", "caddy"]
+    options = {" ".join(scan[1:]) for scan in scans}
+    assert options == {f"--config {GRYPE_CONFIG} --only-fixed --output json"}
+    report = caddy_report() if image == "sync-caddy" else None
+    done, calls, summary = run_scan_step(
+        tmp_path, image, report, {"accepted": committed_acceptances(**STILL_ACCEPTED)}
+    )
+    assert done.returncode == 0, done.stderr
+    assert calls == [
+        "grype db update",
+        f"grype docker:{REFERENCE} --config {GRYPE_CONFIG} --show-suppressed "
+        "--output table",
+        f"grype docker:{REFERENCE} {options.pop()}",
+        "python3 deploy/sync/release_check.py scan "
+        f"--image {accepted_as} --report {tmp_path}/runner/gate.json",
+    ]
+    assert "Acceptance check (deploy/sync/scan-accepted.json):" in summary
+    assert f"{accepted_as}: no unaccepted fixable High or Critical finding" in summary
+
+
+def test_the_caddy_entry_lists_each_accepted_finding(tmp_path):
+    """The log and the run summary name every finding the check passed,
+    with the date and reason it was accepted."""
+    entries = committed_acceptances(**STILL_ACCEPTED)
+    done, _calls, summary = run_scan_step(
+        tmp_path, "sync-caddy", caddy_report(), {"accepted": entries}
+    )
+    assert done.returncode == 0, done.stderr
+    assert len(entries) == 11
+    for entry in entries:
+        line = (
+            f"accepted on {entry['accepted_on']}: caddy: {entry['package']} "
+            f"{entry['version']} {entry['vulnerability']}"
+        )
+        assert line in done.stderr
+        assert line in summary
+
+
+@pytest.mark.parametrize("dropped", range(11))
+def test_the_caddy_entry_fails_on_an_unaccepted_finding(tmp_path, dropped):
+    """With any one acceptance missing, the finding it covered fails the
+    step, which names it: a new finding is never hidden by the others."""
+    entries = committed_acceptances(**STILL_ACCEPTED)
+    gone = entries.pop(dropped)
+    done, _calls, summary = run_scan_step(
+        tmp_path, "sync-caddy", caddy_report(), {"accepted": entries}
+    )
+    assert done.returncode == 1
+    refused = (
+        f"refused: caddy: {gone['package']} {gone['version']} {gone['vulnerability']}"
+    )
+    assert refused in done.stderr
+    assert refused in summary
+    assert done.stderr.count("refused:") == 1
+    assert "::error::sync-caddy:" in done.stdout
+
+
+def test_the_caddy_entry_fails_on_an_expired_acceptance(tmp_path):
+    """An acceptance past its review_by date no longer accepts: the step
+    fails and says when it was due."""
+    entries = committed_acceptances(**STILL_ACCEPTED)
+    entries[0] = {**entries[0], "accepted_on": "2020-01-01", "review_by": "2020-06-30"}
+    done, _calls, _summary = run_scan_step(
+        tmp_path, "sync-caddy", caddy_report(), {"accepted": entries}
+    )
+    assert done.returncode == 1
+    assert "its acceptance was due for review by 2020-06-30" in done.stderr
+    assert done.stderr.count("refused:") == 1
+
+
+def test_the_entries_fail_on_a_stale_acceptance_or_a_new_sync_finding(tmp_path):
+    """An acceptance that matches nothing the scan gates fails the step (it
+    must be removed), and the Sync image, which has no acceptances, fails on
+    any fixable High or Critical finding."""
+    done, _calls, _summary = run_scan_step(
+        tmp_path / "stale",
+        "sync-caddy",
+        {"matches": []},
+        {"accepted": committed_acceptances(**STILL_ACCEPTED)},
+    )
+    assert done.returncode == 1
+    assert "matches no fixable High or Critical finding" in done.stderr
+    done, _calls, _summary = run_scan_step(tmp_path / "sync", "sync", caddy_report())
+    assert done.returncode == 1
+    assert "refused: sync: zlib" in done.stderr

@@ -323,34 +323,24 @@
       }
     }
 
+    // The family dialog (parishkit.js): held open while the request is
+    // out; however it closes, focus returns to Cancel run.
+    var cancelDialog = window.ParishKit.dialog(dialog, {
+      held: function () {
+        return unavailable(confirm);
+      }
+    });
     cancel.addEventListener("click", function () {
       if (!unavailable(cancel)) {
         dialogStatus.classList.remove("is-error");
         dialogStatus.textContent = "";
-        dialog.showModal();
+        cancelDialog.open(cancel);
       }
     });
     keep.addEventListener("click", function () {
       if (!unavailable(keep)) {
         dialog.close();
       }
-    });
-    // Escape fires "cancel"; while the request is out the dialog stays open.
-    dialog.addEventListener("cancel", function (event) {
-      if (unavailable(confirm)) {
-        event.preventDefault();
-      }
-    });
-    // Stop the key too: Chrome ignores a cancelled "cancel" on a second
-    // Escape with no click in between.
-    dialog.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && unavailable(confirm)) {
-        event.preventDefault();
-      }
-    });
-    // However the dialog closes, focus returns to Cancel run.
-    dialog.addEventListener("close", function () {
-      cancel.focus();
     });
     confirm.addEventListener("click", function () {
       if (unavailable(confirm)) {

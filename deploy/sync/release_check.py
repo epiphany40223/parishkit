@@ -23,8 +23,10 @@ an entry that matches no gated finding (the pin moved, or the finding was
 fixed) refuses the release until it is removed, so no acceptance outlives
 the finding it was made for or carries over to a different version. Every
 finding is logged, accepted or not, so the release log shows what shipped.
-The security scan workflow runs the same grype gate weekly, but never
-blocks; this one blocks the release.
+The Security scan workflow (security-scan.yml) runs this same check, on
+the same grype report, weekly and on pull requests that change Sync's image
+files (#2516): there a refusal is the alert, and blocks nothing; here it
+blocks the release.
 
 Exit status: 0 when the check passes, 1 when it refuses (or its inputs
 cannot be read), 2 for a usage error. Standard library only.

@@ -3,6 +3,7 @@
 from dataclasses import asdict, fields
 from pathlib import Path
 
+from .deployment import BULK_SEND_BATCH_DEFAULT
 from .reports.export_window import DEFAULT_MINUTES
 from .runtime_network import network_document
 
@@ -11,12 +12,12 @@ def deployment_document(configuration, *, switches=True):
     """Serialize validated metadata only; credential values are never opened.
 
     ``switches=False`` leaves out the operational switches that are not
-    deployment inputs (the bulk Family send, #430, the local rehearsal's
-    SMTP latency, BG-12, the export download window, #1398, the
+    deployment inputs (the bulk Family send's batch size, #430, the local
+    rehearsal's SMTP latency, BG-12, the export download window, #1398, the
     ParishSoft base URL, #1399, and the mail redirect ``mail_redirect``,
-    #1399): the provisioning record
-    keeps only inputs, so turning a switch on or off is never an input
-    change, and an earlier release can still read the record.
+    #1399): the provisioning record keeps only inputs, so changing a switch
+    is never an input change, and an earlier release can still read the
+    record.
     """
     postgres = {
         item.name: getattr(configuration.postgres, item.name)
@@ -60,11 +61,11 @@ def deployment_document(configuration, *, switches=True):
         "family_mail_transport": configuration.family_mail_transport,
         "mail_consumers": configuration.mail_consumers,
     }
-    if configuration.bulk_family_send and switches:
-        # Written only while the bulk Family send (#430) is on, so a
-        # deployment with it off renders exactly what the release before it
-        # did, and that release can load every document (rollback).
-        result["bulk_family_send"] = True
+    if configuration.bulk_send_batch != BULK_SEND_BATCH_DEFAULT and switches:
+        # The bulk Family send's batch size B (#430), written only when it
+        # is not the default, so a default deployment renders no bulk key
+        # at all. The switch itself is gone (#2520): the bulk send is the
+        # only path, and an earlier release reads B only with its switch on.
         result["bulk_send_batch"] = configuration.bulk_send_batch
     if configuration.local_smtp_latency_ms and switches:
         # Likewise written only when set, which the loader admits only in
@@ -76,7 +77,7 @@ def deployment_document(configuration, *, switches=True):
         # on, so a deployment with it off renders what it rendered before.
         result["parishsoft_publication"] = True
     if configuration.export_download_window_minutes != DEFAULT_MINUTES and switches:
-        # An operational switch like the bulk send's (#1398): it can change
+        # An operational switch like the bulk send batch (#1398): it can change
         # after provisioning (the upgrade script carries it over), and a
         # shorter window applies at once. Written only when it is not the
         # default, so a default deployment renders exactly what the release

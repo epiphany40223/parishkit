@@ -1,28 +1,19 @@
 /*
- * Logs and Audit viewer (#2436): the filter panel, the results table with
- * rows that expand in place to show their fields, and the export row.
- * Everything else comes from parishkit.css.
+ * Logs and Audit viewer (#2436; results first, #2517): the filter bar
+ * with More filters, the results table with rows that expand in place to
+ * show their fields, and the exports. Everything else comes from
+ * parishkit.css.
  */
 
-/* Retention: one quiet line saying where older records went. */
-.logs-retention { display: flex; align-items: flex-start; gap: var(--s2); margin: 0 0 var(--s4); font-size: var(--text-sm); color: var(--text-muted); }
-.logs-retention .icon { margin-top: .15rem; }
-
-/* Filters: a grid of compact fields that reflows down to one column. */
-.logs-filters .panel-header h2 { display: flex; align-items: center; gap: var(--s2); }
+/* More filters' fields: a grid of compact fields that reflows down to one
+   column. */
 .logs-filter-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
   gap: 0 var(--s4); align-items: start;
 }
 .logs-filter-grid .field { margin-bottom: var(--s2); max-width: none; }
-/* A field shown only for a custom range really goes away when hidden. */
-.logs-filter-grid > [hidden] { display: none; }
 /* Date and time inputs may shrink to their column instead of overflowing. */
 .logs-filter-grid .input { min-width: 0; }
-.logs-search-field { margin-bottom: 0; max-width: 48rem; }
-/* Apply and Clear, with their reserved status line beside them. */
-.logs-filter-actions { justify-content: flex-start; }
-.logs-filter-actions .status-line { margin: 0; }
 
 .logs-summary { margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
 
@@ -52,9 +43,6 @@
 .logs-rows { display: inline-flex; align-items: center; gap: var(--s2); }
 .logs-rows .select { width: auto; }
 
-/* Export: small secondary buttons below the table, result on its own line. */
-.logs-export { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s4); }
-.logs-export-label { margin-inline-end: var(--s1); font-size: var(--text-sm); color: var(--text-muted); }
 .logs-ok { color: var(--success); }
 .logs-status-error { color: var(--danger); }
 
@@ -83,9 +71,112 @@
 .logs-summary-list { margin: 0; padding-inline-start: var(--s5); }
 /* A cleared summary or entry keeps its box, hidden, so nothing below it
    moves (UI-R-011). */
-.logs-filters .error-summary.is-cleared, .logs-filters .error-summary li.is-cleared { visibility: hidden; }
+.logs-bar .error-summary.is-cleared, .logs-bar .error-summary li.is-cleared { visibility: hidden; }
 
 /* Step's help line changes as Run is typed ("Enter a run…" wraps to two
    lines in a narrow column; "Steps of run N." is one). Reserve two lines
    so the fields below never move (UI-R-011). */
-.logs-filters [data-step-help] { min-height: calc(2 * 1.5em); }
+.logs-bar [data-step-help], .logs-bar [data-custom-help] { min-height: calc(2 * 1.5em); }
+
+/* ---- #2517: results first ---------------------------------------------- */
+
+/* Page actions (the exports) at the heading's right, with their reserved
+   line under them. The heading block takes the room the buttons leave, so
+   the two share one line on a laptop and wrap only on a narrow screen. */
+.logs-page-header > :first-child { flex: 1 1 24rem; min-width: 0; }
+.logs-page-actions { display: grid; justify-items: end; flex: 0 0 auto; }
+/* The line takes no part in the group's width (inline-size containment),
+   so a long "Export ready" wraps under the buttons instead of widening the
+   group and moving them (UI-R-011); it grows downward, after them. */
+/* Two lines are reserved: "Export ready" with its file name wraps once
+   in the buttons' width, so a finished export moves nothing below it. */
+.logs-page-actions .status-line { contain: inline-size; width: 100%; min-height: calc(2 * 1.25rem); margin-top: var(--s1); overflow-wrap: anywhere; }
+/* The heading holds its place while the export line grows. */
+.logs-page-header { align-items: flex-start; }
+
+/* The filter bar: Search grows, Time range and Level keep their width, and
+   Apply, Clear and More filters sit at the row's end, level with the
+   controls (not the labels). More filters is last, so the band it opens
+   follows it in focus order as well as on screen. Everything wraps on a
+   narrow screen. */
+.logs-bar { margin-bottom: var(--s2); }
+/* Items sit on their line's bottom edge: the buttons line up with the
+   controls (not the labels) beside them, and start their own line flush
+   when the row wraps, with no label-high gap above them. */
+.logs-bar-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2) var(--s3); }
+.logs-bar-field { display: grid; gap: var(--s1); flex: 0 1 10rem; min-width: 8.5rem; }
+.logs-bar-field .label { font-size: var(--text-sm); }
+.logs-bar-search { flex: 1 1 14rem; max-width: 28rem; }
+.logs-search-line { display: flex; align-items: center; gap: var(--s1); }
+.logs-search-line .search { flex: 1; }
+.logs-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+/* How many filters under More filters are set: a small count pill. */
+.logs-more-count {
+  display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding: 0 var(--s1);
+  border-radius: 999px; background: var(--accent-soft); color: var(--accent-text);
+  font-size: var(--text-xs); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+/* An empty count keeps its room, so More filters never changes width and
+   Apply and Clear beside it never move (UI-R-011). */
+.logs-more-count:empty { visibility: hidden; }
+/* The bar's one reserved line: Search's error or the result, then Clear's
+   reason. It may wrap; it reserves two lines on a narrow screen, where
+   the longest message wraps, so nothing below it moves (UI-R-011). */
+.logs-bar-status { flex-wrap: wrap; column-gap: var(--s3); row-gap: 0; margin-top: 0; }
+.logs-bar-status .field-error { min-height: 0; }
+.logs-bar-status .field-error:empty { display: none; }
+/* Clear is a quiet word beside Apply; it needs no full button padding. */
+.logs-bar-actions [data-clear] { padding-inline: var(--s2); }
+/* Apply has one width, idle or working (room for the spinner), so its
+   spinner moves nothing beside it. */
+.logs-bar-actions [data-apply] { width: 6.5rem; }
+
+/* Search help: a toggletip that floats over the page, so opening it moves
+   nothing (UI-R-011). Escape, Tab or a click elsewhere closes it. It hangs
+   from the Search field's start edge and never wider than the screen
+   allows, so the whole note stays on screen wherever the field sits. */
+.logs-bar-search, .logs-state-search { position: relative; }
+.logs-tip {
+  position: absolute; z-index: 20; top: calc(100% + var(--s1)); inset-inline-start: 0;
+  width: min(22rem, calc(100vw - 2 * var(--s4))); margin: 0; padding: var(--s3);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); box-shadow: var(--shadow-pop);
+  font-size: var(--text-sm); color: var(--text);
+}
+
+/* More filters: the less-used fields, in a quiet band under the bar. */
+.logs-more {
+  margin-top: var(--s2); padding: var(--s4) var(--s4) 0;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface-subtle);
+}
+
+/* What the table shows, with Newer records at the line's end. */
+.logs-results-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
+.logs-results-bar strong { color: var(--text); font-weight: 600; }
+.logs-newer-line { min-height: 1.25rem; margin: 0 0 var(--s1); }
+
+@media (width < 40rem) {
+  .logs-page-actions { justify-items: start; }
+  .logs-bar-status { min-height: calc(2 * 1.5rem); align-items: flex-start; }
+  .logs-bar-search { flex-basis: 100%; max-width: none; }
+  .logs-bar-field:not(.logs-bar-search) { flex: 1 1 9rem; min-width: 0; }
+  /* One row under the selects: More filters, last, takes the room Apply
+     and Clear leave, down to the 320 px floor. */
+  .logs-bar-actions { flex-basis: 100%; display: grid; grid-template-columns: auto auto minmax(0, 1fr); }
+  .logs-bar-actions [data-apply] { width: 5.75rem; padding-inline: var(--s3); }
+  .logs-bar-actions [data-more-toggle] { padding-inline: var(--s3); }
+}
+@media (width < 22.5rem) {
+  /* At the 320 px floor More filters shows "More" and its count, without
+     the funnel; the word "filters" stays in its name for screen readers. */
+  .logs-bar-actions > .btn:last-child .icon { display: none; }
+  .logs-more-word {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+}
+
+/* The States section shows pieces of the bar on their own. */
+.logs-state-actions { margin-top: 0; }
+.logs-state-search { max-width: 28rem; }

@@ -6,6 +6,7 @@
 #
 # It ignores nothing, on purpose. A Sync risk acceptance is the
 # Administrator's decision per finding: dated and justified in
-# deploy/sync/scan-accepted.json, which the release gate reads, never here.
+# deploy/sync/scan-accepted.json, which release_check.py scan reads for the
+# release gate and for the Security scan's Sync entries (#2516), never here.
 # tests/sync/test_image.py keeps this list empty.
 ignore: []

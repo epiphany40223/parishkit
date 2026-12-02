@@ -35,6 +35,8 @@ on:
       - "deploy/sync/Dockerfile.dockerignore"
       - "deploy/sync/caddy-image"
       - "deploy/sync/grype.yaml"
+      - "deploy/sync/release_check.py"
+      - "deploy/sync/scan-accepted.json"
       - "pyproject.toml"
       - "requirements.txt"
       - "requirements/*.txt"
@@ -114,7 +116,13 @@ jobs:
   # entries cover only findings that cannot be reached in the way
   # Stewardship runs the image (#2450); the summary still lists them,
   # marked suppressed. Sync's two entries read deploy/sync/grype.yaml
-  # instead, which ignores nothing.
+  # instead, which ignores nothing, and gate exactly as Sync's release does
+  # (#2516): deploy/sync/release_check.py scan fails the job on a fixable
+  # High or Critical finding that deploy/sync/scan-accepted.json does not
+  # accept for that image, package, version and ID before its review_by
+  # date, or on an acceptance that no longer matches a finding. The
+  # Administrator's standing acceptances therefore keep the job green, and
+  # a red Sync entry always means something new to decide.
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -127,6 +135,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Set up Python
+        # Sync's acceptance check (release_check.py) runs on a pinned
+        # Python, as sync-release.yml's jobs pin it, rather than on whatever
+        # python3 the runner image ships. Stewardship's entries do not run
+        # it, so they keep exactly the steps they had.
+        if: matrix.image == 'sync' || matrix.image == 'sync-caddy'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
 
       - name: Install grype
         run: |
@@ -231,5 +249,48 @@ jobs:
             cat "${RUNNER_TEMP}/all.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          case "${IMAGE}" in
+            sync | sync-caddy)
+              # Sync's gate is its release gate (sync-release.yml, #2516):
+              # the same grype call, then release_check.py scan, which
+              # passes a finding only if deploy/sync/scan-accepted.json
+              # accepts that image, package, version and ID and its
+              # review_by date has not passed, and refuses an acceptance
+              # that matches no finding. So the run fails only on a new
+              # finding or an expired or stale acceptance, never on the
+              # Administrator's standing ones. scan-accepted.json names the
+              # Caddy image "caddy": ${IMAGE#sync-} maps sync-caddy to it,
+              # sync to sync.
+              #
+              # It fails closed: a grype call that fails stops the step here
+              # (bash -e), before the check runs, and the check refuses an
+              # empty or malformed report, or one with no matches list. As
+              # in the release gate, a well-formed report with an empty
+              # matches list passes: the check cannot tell a clean image
+              # from a scan that saw nothing, so it relies on grype exiting
+              # non-zero when it cannot scan the image.
+              grype "docker:${REFERENCE}" "${config[@]}" \
+                --only-fixed --output json > "${RUNNER_TEMP}/gate.json"
+              status=0
+              python3 deploy/sync/release_check.py scan --image "${IMAGE#sync-}" \
+                --report "${RUNNER_TEMP}/gate.json" \
+                2> "${RUNNER_TEMP}/check.txt" || status=$?
+              # The check names every gated finding: each accepted one it
+              # passed, with its reason, and each it refused, with why.
+              cat "${RUNNER_TEMP}/check.txt" >&2
+              {
+                echo
+                echo "Acceptance check (deploy/sync/scan-accepted.json):"
+                echo
+                echo '```text'
+                cat "${RUNNER_TEMP}/check.txt"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              if [ "${status}" -ne 0 ]; then
+                echo "::error::${IMAGE}: a fixable High or Critical finding is not accepted, or its acceptance expired or is stale; the step log names it"
+              fi
+              exit "${status}"
+              ;;
+          esac
           grype "docker:${REFERENCE}" "${config[@]}" \
             --only-fixed --fail-on high --output table

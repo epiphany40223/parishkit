@@ -404,22 +404,13 @@
       if (err.target.closest(".cf-ref")) {
         err.target.closest(".cf-ref").classList.add("is-invalid");
       }
-      var a = document.createElement("a");
-      a.href = "#";
-      a.textContent = err.label + ": " + err.message;
-      a.addEventListener("click", function (e) {
-        e.preventDefault();
-        err.target.focus();
-      });
       var li = document.createElement("li");
-      li.appendChild(a);
+      li.appendChild(window.ParishKit.errorLink(err.target, err.label + ": " + err.message));
       ul.appendChild(li);
       shownErrors.push({ target: err.target, line: err.line, li: li });
     });
     updateSummary();
-    summary.classList.remove("is-cleared");
-    summary.hidden = false;
-    summary.focus();
+    window.ParishKit.showErrorSummary(summary);
   }
 
   form.addEventListener("submit", function (event) {
@@ -527,51 +518,7 @@
   });
 
   // ---- Tabs ------------------------------------------------------------
-
-  var tabs = $all('[data-tabs] [role="tab"]');
-  /**
-   * Shows one tab's panel and keeps the current tab in the URL (#rule or
-   * #history), so a reload shows the same view (UI-R-012). replaceState
-   * leaves the back button alone and never scrolls.
-   */
-  function selectTab(tab) {
-    tabs.forEach(function (t) {
-      var on = t === tab;
-      t.setAttribute("aria-selected", on ? "true" : "false");
-      t.tabIndex = on ? 0 : -1;
-      document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
-    });
-    history.replaceState(null, "", "#" + tab.id.replace(/^tab-/, ""));
-  }
-  tabs.forEach(function (tab, i) {
-    tab.addEventListener("click", function () {
-      selectTab(tab);
-    });
-    // ARIA tabs: arrows move to the neighbour (wrapping), Home and End to the ends.
-    tab.addEventListener("keydown", function (event) {
-      var to = {
-        ArrowRight: tabs[(i + 1) % tabs.length],
-        ArrowLeft: tabs[(i - 1 + tabs.length) % tabs.length],
-        Home: tabs[0],
-        End: tabs[tabs.length - 1]
-      }[event.key];
-      if (to) {
-        event.preventDefault();
-        selectTab(to);
-        to.focus();
-      }
-    });
-  });
-  /** Opens the tab the URL names (#rule or #history); other hashes are left alone. */
-  function openLinkedTab() {
-    var linked = document.getElementById("tab-" + location.hash.slice(1));
-    if (linked && tabs.indexOf(linked) >= 0) {
-      selectTab(linked);
-    }
-  }
-  // A reload, or a link or typed URL ending in #history, opens that tab.
-  openLinkedTab();
-  window.addEventListener("hashchange", openLinkedTab);
+  // The Rule/History tabs are the family's ARIA tabs (parishkit.js).
 
   // ---- History: compare and revert -------------------------------------
 
@@ -607,7 +554,6 @@
   var revertGo = revertDialog.querySelector("[data-revert-go]");
   var revertCancel = revertDialog.querySelector("[data-revert-cancel]");
   var revertStatus = revertDialog.querySelector("[data-revert-status]");
-  var revertFrom = null;
   var revertTarget = 0;
   var revertRefused = false;
 
@@ -644,7 +590,6 @@
       compare(r - 1, r);
       document.querySelector("[data-diff-title]").focus();
     } else if (rev && rev.getAttribute("aria-disabled") !== "true") {
-      revertFrom = rev;
       revertTarget = Number(rev.getAttribute("data-revert"));
       revertRefused = rev.hasAttribute("data-refuse");
       var dirty = isDirty();
@@ -655,7 +600,7 @@
       revertGo.className = "btn " + (dirty ? "btn-danger" : "btn-primary");
       revertGo.textContent = goLabel(dirty);
       say(revertStatus, "", "");
-      revertDialog.showModal();
+      revert.open(rev);
       reserveSpinner(revertGo);
     }
   });
@@ -679,6 +624,9 @@
   function revertWaiting() {
     return revertGo.getAttribute("aria-busy") === "true";
   }
+  // The family dialog (parishkit.js): held open while the revert is out;
+  // however it closes, focus returns to the Revert that opened it.
+  var revert = window.ParishKit.dialog(revertDialog, { held: revertWaiting });
 
   /**
    * Marks the Revert dialog as waiting for Sync (or ready again), like the
@@ -708,25 +656,6 @@
   revertCancel.addEventListener("click", function () {
     if (revertCancel.getAttribute("aria-disabled") !== "true") {
       revertDialog.close();
-    }
-  });
-  // Escape asks to close ("cancel"); while the request is out the dialog
-  // stays open. The keydown is stopped too: Chrome ignores a cancelled
-  // "cancel" on a second Escape with no click in between.
-  revertDialog.addEventListener("cancel", function (event) {
-    if (revertWaiting()) {
-      event.preventDefault();
-    }
-  });
-  revertDialog.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && revertWaiting()) {
-      event.preventDefault();
-    }
-  });
-  // However the dialog closes, focus returns to the Revert that opened it.
-  revertDialog.addEventListener("close", function () {
-    if (revertFrom) {
-      revertFrom.focus();
     }
   });
 
@@ -833,7 +762,8 @@
 
   var leaveDialog = document.querySelector("[data-leave-dialog]");
   var leaveHref = null;
-  var leaveFrom = null;
+  // The family dialog (parishkit.js): Stay puts focus back on the link.
+  var leave = window.ParishKit.dialog(leaveDialog);
   // Set once the person chose Discard changes, so the browser's own prompt
   // does not ask a second time; the snapshot keeps the last save.
   var leaving = false;
@@ -846,21 +776,15 @@
     }
     event.preventDefault();
     leaveHref = link.href;
-    leaveFrom = link;
-    leaveDialog.showModal();
+    leave.open(link);
   });
   leaveDialog.querySelector("[data-leave-stay]").addEventListener("click", function () {
     leaveDialog.close();
   });
-  leaveDialog.addEventListener("close", function () {
-    if (leaveFrom) {
-      leaveFrom.focus();
-    }
-  });
   leaveDialog.querySelector("[data-leave-go]").addEventListener("click", function () {
     leaving = true;
-    leaveFrom = null;
-    leaveDialog.close();
+    // Leaving the page: no focus to give back.
+    leave.close(false);
     window.location.href = leaveHref;
   });
   // Closing the tab or reloading can only use the browser's own prompt.
