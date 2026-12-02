@@ -28,16 +28,15 @@ def production_hostname(configuration):
     raise ConfigError("Production ingress requires a public HTTPS DNS origin.")
 
 
-# Served by Caddy itself when no web replica answers, above all during an
-# upgrade, when web is stopped but Caddy keeps running (#162). It is fully
-# self-contained: inline style attributes only (no <style> block, whose braces
-# the Caddyfile placeholder syntax would claim), no scripts and no application
-# assets, since the static tree may be mid-refresh. It reloads itself after a
-# minute, and names no parish, so every deployment serves the same text.
-# Its colours, corners, shadow and font come from the design tokens (#732),
-# so it looks like a portal panel on the portal's page colour. It stays in
-# the light scheme, as Family pages and email do. The font stack's double
-# quotes become single ones, since they sit inside a double-quoted attribute.
+# Caddy serves two pages itself, with no help from the application. Both are
+# fully self-contained: inline style attributes only (no <style> block, whose
+# braces the Caddyfile placeholder syntax would claim), no scripts and no
+# application assets, since the static tree may be mid-refresh. They name no
+# parish, so every deployment serves the same text. Their colours, corners,
+# shadow and font come from the design tokens (#732), so each looks like a
+# portal panel on the portal's page colour. They stay in the light scheme, as
+# Family pages and email do. The font stack's double quotes become single
+# ones, since they sit inside a double-quoted attribute.
 _PAGE_STYLE = (
     f"margin:0;background:{COLORS['page']};color:{COLORS['ink']};"
     f"font:18px/1.5 {SANS.replace(chr(34), chr(39))}"
@@ -47,36 +46,66 @@ _CARD_STYLE = (
     f"background:{COLORS['paper']};border:1px solid {COLORS['border']};"
     f"border-radius:{RADII['radius']};box-shadow:{SHADOW['shadow']}"
 )
-MAINTENANCE_PAGE = "\n".join(
-    (
-        "<!doctype html>",
-        '<html lang="en">',
-        "<head>",
-        '<meta charset="utf-8">',
-        '<meta name="viewport" content="width=device-width, initial-scale=1">',
-        '<meta http-equiv="refresh" content="60">',
-        "<title>Updating the site</title>",
-        "</head>",
-        f'<body style="{_PAGE_STYLE}">',
-        f'<main style="{_CARD_STYLE}">',
-        '<h1 style="margin:0 0 .75rem;font-size:1.5rem">'
-        "We&rsquo;re updating the site</h1>",
-        '<p style="margin:0 0 .75rem">Please try again in a couple of minutes. '
-        "This page will reload by itself.</p>",
-        f'<p style="margin:0;color:{COLORS["muted"]}">Thank you for your patience.</p>',
-        "</main>",
-        "</body>",
-        "</html>",
+
+
+def _caddy_page(*, title, heading, message, closing, refresh=False):
+    """One panel page for Caddy to serve: a heading, a message and a muted line.
+
+    ``refresh`` adds a one-minute automatic reload. Every argument is fixed
+    HTML text from this module, never request data.
+    """
+    return "\n".join(
+        (
+            "<!doctype html>",
+            '<html lang="en">',
+            "<head>",
+            '<meta charset="utf-8">',
+            '<meta name="viewport" content="width=device-width, initial-scale=1">',
+            *(('<meta http-equiv="refresh" content="60">',) if refresh else ()),
+            f"<title>{title}</title>",
+            "</head>",
+            f'<body style="{_PAGE_STYLE}">',
+            f'<main style="{_CARD_STYLE}">',
+            f'<h1 style="margin:0 0 .75rem;font-size:1.5rem">{heading}</h1>',
+            f'<p style="margin:0 0 .75rem">{message}</p>',
+            f'<p style="margin:0;color:{COLORS["muted"]}">{closing}</p>',
+            "</main>",
+            "</body>",
+            "</html>",
+        )
     )
+
+
+# Served when no web replica answers, above all during an upgrade, when web
+# is stopped but Caddy keeps running (#162). It reloads itself after a
+# minute.
+MAINTENANCE_PAGE = _caddy_page(
+    title="Updating the site",
+    heading="We&rsquo;re updating the site",
+    message="Please try again in a couple of minutes. This page will reload by itself.",
+    closing="Thank you for your patience.",
+    refresh=True,
 )
 
-# Only for a site served while the application is unreachable: a strict
-# policy (the page has no scripts or remote assets) and no caching, so a
-# browser never keeps the maintenance page once the site is back.
-_MAINTENANCE_HEADERS = (
+# Served when a request body is over Caddy's own limit (#2435). Since Caddy
+# 2.11.8, request_body refuses an over-limit Content-Length at once with
+# 413, before anything reads the body. Caddy's limits sit above the views'
+# own, so this page answers only a body over Caddy's own limit;
+# it names no route or limit, since the 6 MB default reaches it too. It does
+# not reload: sending the same body again would fail the same way.
+TOO_LARGE_PAGE = _caddy_page(
+    title="Too large to send",
+    heading="That is too large to send",
+    message="What you sent is larger than this site accepts. "
+    "Please go back, choose a smaller file, and try again.",
+    closing="If you need help, contact the parish office.",
+)
+
+# Both pages: a strict policy (they have no scripts or remote assets) and no
+# caching, so a browser never keeps either page once the site answers again.
+_PAGE_HEADERS = (
     ("Content-Type", "text/html; charset=utf-8"),
     ("Cache-Control", "no-store"),
-    ("Retry-After", "120"),
     (
         "Content-Security-Policy",
         "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; "
@@ -85,35 +114,58 @@ _MAINTENANCE_HEADERS = (
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "no-referrer"),
 )
+# The maintenance page also tells clients when to come back.
+_MAINTENANCE_HEADERS = (*_PAGE_HEADERS[:2], ("Retry-After", "120"), *_PAGE_HEADERS[2:])
 
 
-def _maintenance_block():
-    """Caddy's error route for an unreachable application.
+def _error_block(statuses, *, page, headers, marker, status):
+    """One ``handle_errors`` route: answer ``statuses`` with ``page`` as ``status``.
+
+    The page goes in a Caddyfile heredoc named ``marker``, so it must hold no
+    Caddy braces (which would be read as placeholders).
+    """
+    if "{" in page or "}" in page:
+        raise ValueError("A Caddy error page must not contain Caddy braces.")
+    lines = "\n".join(f'            {name} "{value}"' for name, value in headers)
+    body = "\n".join("            " + line for line in page.split("\n"))
+    return f"""    handle_errors {statuses} {{
+        header {{
+{lines}
+        }}
+        respond <<{marker}
+{body}
+            {marker} {status}
+    }}
+"""
+
+
+def _error_blocks():
+    """Caddy's error routes: the maintenance page and the too-large page.
 
     ``reverse_proxy`` raises a handler error only for its own upstream
     failures: 502 for a refused or failed dial, and also for a connection
     reset mid-request (a worker killed or out of memory); 503 when no upstream
-    is available. Those all show this page, recorded as 503 in the access log.
-    A response the application itself returns, including its own 500s, passes
-    straight through and never reaches ``handle_errors``, so the page cannot
-    hide a real application error. Upstream timeouts (504) are deliberately
-    left alone: a slow request is not an upgrade.
+    is available. Those all show the maintenance page, recorded as 503 in the
+    access log. A response the application itself returns, including its own
+    500s and 413s, passes straight through and never reaches
+    ``handle_errors``, so neither page can hide a real application answer.
+    Upstream timeouts (504) are deliberately left alone: a slow request is
+    not an upgrade. A 413 here is Caddy's own ``request_body`` refusal
+    (#2435), answered with the too-large page.
     """
-    if "{" in MAINTENANCE_PAGE or "}" in MAINTENANCE_PAGE:
-        raise ValueError("The maintenance page must not contain Caddy braces.")
-    headers = "\n".join(
-        f'            {name} "{value}"' for name, value in _MAINTENANCE_HEADERS
+    return _error_block(
+        "502 503",
+        page=MAINTENANCE_PAGE,
+        headers=_MAINTENANCE_HEADERS,
+        marker="MAINTENANCE",
+        status=503,
+    ) + _error_block(
+        "413",
+        page=TOO_LARGE_PAGE,
+        headers=_PAGE_HEADERS,
+        marker="TOOLARGE",
+        status=413,
     )
-    body = "\n".join("            " + line for line in MAINTENANCE_PAGE.split("\n"))
-    return f"""    handle_errors 502 503 {{
-        header {{
-{headers}
-        }}
-        respond <<MAINTENANCE
-{body}
-            MAINTENANCE 503
-    }}
-"""
 
 
 # The two routes that admit a request body larger than 6 MB. Their old
@@ -123,6 +175,20 @@ def _maintenance_block():
 # and an unauthorized request before it reads the body.
 HOSTED_FILE_UPLOAD = "/admin/parish/files/uploads/"
 ARCHIVE_REVIEW = "/admin/parish/past-campaigns/review/"
+# Caddy's limit on each of them sits one MiB above its view's own bound, in
+# the same binary units (#2435): the hosted-file view's MAX_UPLOAD_REQUEST
+# (11 MiB) and the archive Review's MAX_REVIEW_REQUEST (21 MiB). Since Caddy
+# 2.11.8 refuses an over-limit Content-Length before anything reads the
+# body, a limit at or below the view's would answer with Caddy's 413 where
+# the view explains the limit; Caddy stays a backstop for a body over its own limit.
+# A unit test holds each limit above its view's.
+HOSTED_FILE_UPLOAD_LIMIT = "12MiB"
+ARCHIVE_REVIEW_LIMIT = "22MiB"
+# Every other route. No view there accepts a body this large (the largest,
+# the logo upload, holds its files to 5 MiB together), so nothing the
+# application would explain is cut off; Django's own bound,
+# DATA_UPLOAD_MAX_MEMORY_SIZE, is a plain 400 in any case.
+ORDINARY_BODY_LIMIT = "6MB"
 
 
 def render_caddy(configuration):
@@ -197,11 +263,12 @@ def _caddyfile(configuration, *, site, global_options, tls):
     Static files keep fixed names (``ui-v1.js``), so they are sent with
     ``Cache-Control: no-cache``: browsers revalidate each use against the
     file server's ETag, and a mid-campaign fix reaches returning Families.
-    Hosted files (#346): only their upload route admits an 11 MB body (a
-    10 MB file plus form overhead), and Caddy buffers each served file so a
-    slow phone download never holds a web thread. Past campaigns (#1018):
-    only the archive Review admits 21 MiB (a 20 MiB workbook plus form
-    overhead), exactly the view's own bound (``MAX_REVIEW_REQUEST``).
+    Hosted files (#346): only their upload route admits a body over 6 MB,
+    and Caddy buffers each served file so a slow phone download never holds
+    a web thread. Past campaigns (#1018): only the archive Review admits a
+    larger one still. Both limits sit above their views' own (#2435; see
+    ``HOSTED_FILE_UPLOAD_LIMIT``), and a body over any limit gets Caddy's
+    too-large page.
 
     ``site`` is the site address, ``global_options`` the profile's lines of
     the global options block (ports, automatic HTTPS and trust, already
@@ -271,15 +338,15 @@ def _caddyfile(configuration, *, site, global_options, tls):
         respond @internal 404
         @hosted_file_upload path {HOSTED_FILE_UPLOAD}
         request_body @hosted_file_upload {{
-            max_size 11MB
+            max_size {HOSTED_FILE_UPLOAD_LIMIT}
         }}
         @archive_review path {ARCHIVE_REVIEW}
         request_body @archive_review {{
-            max_size 21MiB
+            max_size {ARCHIVE_REVIEW_LIMIT}
         }}
         @ordinary_body not path {HOSTED_FILE_UPLOAD} {ARCHIVE_REVIEW}
         request_body @ordinary_body {{
-            max_size 6MB
+            max_size {ORDINARY_BODY_LIMIT}
         }}
         handle_path /static/* {{
             header Cache-Control "no-cache"
@@ -295,5 +362,5 @@ def _caddyfile(configuration, *, site, global_options, tls):
 {transport}
         }}
     }}
-{_maintenance_block()}}}
+{_error_blocks()}}}
 """
