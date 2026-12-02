@@ -56,6 +56,51 @@
     },
     {
       "image": "caddy",
+      "vulnerability": "CVE-2026-107493",
+      "package": "libcrypto3",
+      "version": "3.5.9-r0",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with libcrypto3 3.5.9-r2 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-124709",
+      "package": "libcrypto3",
+      "version": "3.5.9-r0",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with libcrypto3 3.5.9-r2 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-84786",
+      "package": "libcrypto3",
+      "version": "3.5.9-r0",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with libcrypto3 3.5.10-r0 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-107494",
+      "package": "libcrypto3",
+      "version": "3.5.9-r0",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with libcrypto3 3.5.10-r0 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-121482",
+      "package": "libcrypto3",
+      "version": "3.5.9-r0",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with libcrypto3 3.5.10-r0 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
       "vulnerability": "CVE-2026-107496",
       "package": "libssl3",
       "version": "3.5.9-r0",
@@ -92,12 +137,84 @@
     },
     {
       "image": "caddy",
+      "vulnerability": "CVE-2026-107493",
+      "package": "libssl3",
+      "version": "3.5.9-r0",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with libssl3 3.5.9-r2 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-124709",
+      "package": "libssl3",
+      "version": "3.5.9-r0",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with libssl3 3.5.9-r2 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-84786",
+      "package": "libssl3",
+      "version": "3.5.9-r0",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with libssl3 3.5.10-r0 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-107494",
+      "package": "libssl3",
+      "version": "3.5.9-r0",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with libssl3 3.5.10-r0 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-121482",
+      "package": "libssl3",
+      "version": "3.5.9-r0",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with libssl3 3.5.10-r0 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
       "vulnerability": "CVE-2026-4738",
       "package": "zlib",
       "version": "1.3.2-r1",
       "accepted_on": "2026-12-01",
       "review_by": "2027-01-31",
       "reason": "Unreachable in Sync's Caddy: /usr/bin/caddy is a static Go binary that does TLS with Go's crypto, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep (busybox links only musl) and makes a plain HTTP request; only apk, curl, busybox's ssl_client and c_rehash link zlib or OpenSSL, and nothing Sync configures runs them. Removed when Sync re-pins to a Caddy image with zlib 1.4-r0 or later (#2516). Review by 2027-01-31 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-140044",
+      "package": "busybox",
+      "version": "1.37.0-r31",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: the flaw is in busybox-extras-openrc's OpenRC init script for busybox httpd, which started httpd as root serving / when HTTPD_OPTS was unset, and Alpine's fix (1.37.0-r32) changes only that init script, a new conf.d file for it and the APKBUILD's packaging, not the busybox binary or any applet. The image has no busybox-extras, no httpd and no OpenRC, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep and makes a plain HTTP request. Removed when Sync re-pins to a Caddy image with busybox 1.37.0-r32 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-140044",
+      "package": "busybox-binsh",
+      "version": "1.37.0-r31",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: the flaw is in busybox-extras-openrc's OpenRC init script for busybox httpd, which started httpd as root serving / when HTTPD_OPTS was unset, and Alpine's fix (1.37.0-r32) changes only that init script, a new conf.d file for it and the APKBUILD's packaging, not the busybox binary or any applet. The image has no busybox-extras, no httpd and no OpenRC, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep and makes a plain HTTP request. Removed when Sync re-pins to a Caddy image with busybox-binsh 1.37.0-r32 or later (#2516). Review by 2026-12-16 (#2497)."
+    },
+    {
+      "image": "caddy",
+      "vulnerability": "CVE-2026-140044",
+      "package": "ssl_client",
+      "version": "1.37.0-r31",
+      "accepted_on": "2026-12-02",
+      "review_by": "2026-12-16",
+      "reason": "Unreachable in Sync's Caddy: the flaw is in busybox-extras-openrc's OpenRC init script for busybox httpd, which started httpd as root serving / when HTTPD_OPTS was unset, and Alpine's fix (1.37.0-r32) changes only that init script, a new conf.d file for it and the APKBUILD's packaging, not the busybox binary or any applet. The image has no busybox-extras, no httpd and no OpenRC, and Sync's Caddy container runs only the image's own caddy run and the quadlet's health check, which runs busybox's sh, nc and grep and makes a plain HTTP request. Removed when Sync re-pins to a Caddy image with ssl_client 1.37.0-r32 or later (#2516). Review by 2026-12-16 (#2497)."
     }
   ]
 }
