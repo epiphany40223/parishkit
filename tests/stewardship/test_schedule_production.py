@@ -69,6 +69,50 @@ class Inputs:
         return dict(self.families)
 
 
+class Commit:
+    """A stand-in work-order transaction whose commit may fail."""
+
+    fail = False
+    opened = 0
+
+    def __enter__(self):
+        """Open the chunk."""
+        Commit.opened += 1
+        return self
+
+    def __exit__(self, kind, error, trace):
+        """Commit (or roll back on error); fail the commit when told to."""
+        if kind is None and Commit.fail:
+            raise RuntimeError("could not serialize access")
+        return False
+
+
+class Pace:
+    """A bulk pace that always fits: one chunk per page."""
+
+    def fits(self):
+        """Never end the chunk early."""
+        return True
+
+    def ran(self, started):
+        """Ignore the timing."""
+
+
+def bulk(monkeypatch):
+    """Patch the bulk chunk's lock, pace, savepoint and scope memory."""
+    from contextlib import nullcontext
+
+    from parishkit.stewardship.campaigns import work_locks
+    from parishkit.stewardship.jobs import admission, family_mail_bulk
+
+    Commit.fail, Commit.opened = False, 0
+    monkeypatch.setattr(work_locks, "work_transaction", Commit)
+    monkeypatch.setattr(family_mail_bulk, "_Pace", Pace)
+    monkeypatch.setattr(admission, "remembered_scopes", nullcontext)
+    monkeypatch.setattr(module, "transaction", Mock(atomic=nullcontext))
+    monkeypatch.setattr(module, "_warn_refresh_in_lead_window", Mock())
+
+
 def sweep(monkeypatch, identifiers, planner, *, mode="production"):
     """Patch one campaign's Families, inputs and planner; return the inputs.
 
@@ -90,6 +134,8 @@ def sweep(monkeypatch, identifiers, planner, *, mode="production"):
     monkeypatch.setattr(module, "ensure_preparation_epoch", Mock())
     monkeypatch.setattr(module, "plan_family", planner)
     monkeypatch.setattr(module, "_enqueue", Mock(return_value=True))
+    # Every sweep is the bulk sweep (#2520): its chunks need stand-ins.
+    bulk(monkeypatch)
     inputs.runtime = runtime
     return inputs
 
@@ -179,57 +225,12 @@ def test_a_family_that_keeps_failing_does_not_block_the_others(monkeypatch):
     assert list(producer.pending) == [identifiers[0]]
 
 
-class Commit:
-    """A stand-in work-order transaction whose commit may fail."""
-
-    fail = False
-    opened = 0
-
-    def __enter__(self):
-        """Open the chunk."""
-        Commit.opened += 1
-        return self
-
-    def __exit__(self, kind, error, trace):
-        """Commit (or roll back on error); fail the commit when told to."""
-        if kind is None and Commit.fail:
-            raise RuntimeError("could not serialize access")
-        return False
-
-
-class Pace:
-    """A bulk pace that always fits: one chunk per page."""
-
-    def fits(self):
-        """Never end the chunk early."""
-        return True
-
-    def ran(self, started):
-        """Ignore the timing."""
-
-
-def bulk(monkeypatch):
-    """Patch the bulk chunk's lock, pace, savepoint and scope memory."""
-    from contextlib import nullcontext
-
-    from parishkit.stewardship.campaigns import work_locks
-    from parishkit.stewardship.jobs import admission, family_mail_bulk
-
-    Commit.fail, Commit.opened = False, 0
-    monkeypatch.setattr(work_locks, "work_transaction", Commit)
-    monkeypatch.setattr(family_mail_bulk, "_Pace", Pace)
-    monkeypatch.setattr(admission, "remembered_scopes", nullcontext)
-    monkeypatch.setattr(module, "transaction", Mock(atomic=nullcontext))
-    monkeypatch.setattr(module, "_warn_refresh_in_lead_window", Mock())
-
-
 def test_a_failed_bulk_commit_leaves_its_families_queued(monkeypatch):
     """Bulk Families are dequeued only when their chunk commits."""
     identifiers = sorted(uuid4() for _ in range(3))
     planner = idle_planner()
     sweep(monkeypatch, identifiers, planner)
-    bulk(monkeypatch)
-    producer = module.FamilyScheduleProducer(uuid4(), bulk=True)
+    producer = module.FamilyScheduleProducer(uuid4())
     guard = Mock(spec=SchedulerGuard)
     Commit.fail = True
     with pytest.raises(RuntimeError, match="serialize"):
@@ -251,8 +252,7 @@ def test_a_rolled_back_bulk_chunk_requeues_all_of_its_families(monkeypatch):
         return FamilyPlanningResult(kw["family_id"])
 
     sweep(monkeypatch, identifiers, Mock(side_effect=plan))
-    bulk(monkeypatch)
-    producer = module.FamilyScheduleProducer(uuid4(), bulk=True)
+    producer = module.FamilyScheduleProducer(uuid4())
     with pytest.raises(RuntimeError):
         producer(Mock(spec=SchedulerGuard))
     assert list(producer.pending) == [identifiers[0], identifiers[2], identifiers[1]]
@@ -262,7 +262,7 @@ def test_sweep_plans_a_full_page_while_it_finds_mail(monkeypatch):
     """A launch send plans 100 Families per loop, then 20 once idle (#394)."""
     identifiers = [uuid4() for _ in range(250)]
 
-    def plan(guard, *, family_id, worker_id):
+    def plan(guard, *, family_id, worker_id, nested, ahead):
         """Only the first page has new mail to prepare."""
         selected = uuid4() if planner.call_count <= 100 else None
         return FamilyPlanningResult(family_id, selected=selected)

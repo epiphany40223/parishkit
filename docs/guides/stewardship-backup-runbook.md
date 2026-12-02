@@ -1384,9 +1384,12 @@ copies the dump into the PostgreSQL store as the database container's own
 user, on disk beside the data directory rather than in the container's
 memory-backed `/tmp`, converts it, deletes the dump copy, checks the room
 again (about twice the database's size, beside the converted SQL), and
-deletes the SQL once the load ends. `retarget-image` runs without the
-bulk Family send switch, so it is off after the restore. Every Docker call
-runs under a time limit, and a kill is logged with what, the limit and the
+deletes the SQL once the load ends. `retarget-image` runs without any bulk
+send setting, so the restored deployment renders its image's defaults: the
+default bulk send batch, 20, or, in an image from 1.33.0 or earlier
+(before #2520 removed the switch), the bulk Family send off unless the
+deployment YAML sets `bulk_family_send: true`. Every Docker
+call runs under a time limit, and a kill is logged with what, the limit and the
 elapsed time; each step is logged to `logs/restore-STAMP.log` as well.
 
 After a failure it names the step to resume at with `--from STEP` (4, 6

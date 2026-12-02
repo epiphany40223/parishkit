@@ -623,8 +623,11 @@ def delivery_handler(
     (#284). False is the operator fallback, deployment setting
     ``family_mail_transport: per_message``: one helper per message, as before.
     ``shared_stop`` makes a SYSTEMIC stop container-wide (DeliveryCircuit).
-    ``bulk`` (a family_mail_bulk.BulkSettings) turns on the batched bulk send
-    of scheduled Family mail (#430); it needs the batched transport.
+    ``bulk`` (a family_mail_bulk.BulkSettings) attaches the batched bulk send
+    of scheduled Family mail (#430). Mail consumers always pass it, since
+    the bulk Family send is the only path (#2520); it needs the batched
+    transport, so under ``per_message`` every message takes the per-task
+    path. A direct caller without it gets only that per-task path.
     """
     if not scheduler and not isinstance(credential_path, Path):
         raise TypeError("Family dispatch requires an installed Workspace path.")
@@ -682,8 +685,8 @@ def log_family_mail_transport(transport):
     if transport == "per_message":
         LOG.warning(
             "Family mail uses one helper per message (the per_message fallback); "
-            "recreate mail-dispatch without PARISHKIT_STEWARDSHIP_FAMILY_MAIL_"
-            "TRANSPORT to return to batched sending."
+            "recreate the scheduler and mail-dispatch without PARISHKIT_"
+            "STEWARDSHIP_FAMILY_MAIL_TRANSPORT to return to batched sending."
         )
     else:
         LOG.info("Family mail uses one batched helper per mail worker.")

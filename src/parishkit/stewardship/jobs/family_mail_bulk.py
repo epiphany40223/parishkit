@@ -1,10 +1,10 @@
 """Bulk Family send (#430): prepare and send many Family messages per lock turn.
 
-This is an optional, faster path for the large scheduled Family sends
-(invitations and reminders). It is off by default and turned on by the
-deployment setting ``bulk_family_send`` on the scheduler, worker and
-mail-dispatch services. Off, the consumers run exactly the one-task-per-hint
-path.
+This is how scheduled Family mail (invitations and reminders) is planned,
+prepared and sent; since #2520 it is the only path, with no switch. The
+worker's preparation handler and the mail consumers' delivery handler carry
+its entry points (``Handler.bulk``), which the broker runs for a hint before
+the ordinary per-task path.
 
 Why: during a send every step of every message took its own turn on the
 deployment-wide work-order lock (736220,1): a claim, an effect, a submission,
@@ -12,7 +12,7 @@ an outcome and a completion, each in its own transaction on a fresh database
 connection. The lock, not SMTP, set the send rate. The work done under the
 lock is mostly the SQL guard checks on the rows written; rendering is a few
 milliseconds. So this path keeps every write, guard and admission check the
-one-at-a-time path makes, and only changes how they are grouped:
+per-task path makes, and only changes how they are grouped:
 
 - Preparation: one lock transaction claims, prepares and completes several
   ``family_mail_prepare`` tasks, each in its own savepoint.
@@ -22,17 +22,17 @@ one-at-a-time path makes, and only changes how they are grouped:
   its one SMTP session, outside any transaction, and records every outcome and
   completes every task before it begins the next batch.
 
-The rows written are the rows the one-at-a-time path writes, with the same
-owners, so either path can finish or recover what the other started, and
-turning the switch off mid-send is safe.
+The rows written are the rows the per-task path writes, with the same
+owners, so either can finish or recover what the other started. That is
+also why work an earlier release queued one task at a time finishes here.
 
 A batch ends at whichever comes first: its item limit or its lock-hold
 budget. The budget bounds how long one transaction holds the lock (Family
 form requests, Admin pages, the scheduler and the other consumer wait for
 it). Anything a batch cannot finish (an item a guard or admission check
 refuses, a held or paused message, a changed selection, any error) is rolled
-back to its savepoint, untouched, and is later handled by the one-at-a-time
-path when the scheduler hints it.
+back to its savepoint, untouched, and is later handled by the per-task path
+(one task per hint, as for any other task type) when the scheduler hints it.
 """
 
 import json
@@ -121,11 +121,11 @@ LEASE_MARGIN_SECONDS = 30
 SEND_CUTOFF_SECONDS = 150
 # A message is launched only with at least this much of its provider
 # deadline left; the helper then gets min(30, what is left), like the
-# one-at-a-time path's PROVIDER_SECONDS. With less, a slow Gmail could stop
+# per-task path's PROVIDER_SECONDS. With less, a slow Gmail could stop
 # the helper after DATA began, an unknown outcome that is never retried, so
 # the message is released as definitely unsent instead.
 MIN_LAUNCH_SECONDS = 25
-# Provider deadline of the first message in a send batch (the one-at-a-time
+# Provider deadline of the first message in a send batch (the per-task
 # path's PROVIDER_SECONDS) and the allowance added for each message ahead of
 # it: one whole helper budget each, so even if every earlier send used its
 # full 30 s, this one still has its full budget at launch. Capped at the
@@ -141,21 +141,18 @@ BULK_PURPOSES = ("initial", "reminder")
 
 
 class _Skip(Exception):
-    """An item the batch leaves, untouched, for the one-at-a-time path."""
+    """An item the batch leaves, untouched, for the per-task path."""
 
 
 @dataclass(frozen=True)
 class BulkSettings:
-    """Whether the bulk path is on, and its send batch size B."""
+    """The bulk path's send batch size B (its only setting since #2520)."""
 
-    enabled: bool = False
     send_batch: int = SEND_BATCH
 
     def __post_init__(self):
-        """Reject a malformed switch or batch size before any task runs."""
-        if type(self.enabled) is not bool or (
-            type(self.send_batch) is not int or self.send_batch not in SEND_BATCH_RANGE
-        ):
+        """Reject a malformed batch size before any task runs."""
+        if type(self.send_batch) is not int or self.send_batch not in SEND_BATCH_RANGE:
             raise ValueError("Bulk Family send settings are invalid.")
 
 
@@ -292,7 +289,7 @@ def _run_batch(ids, item, *, limit, seconds=None):
                 pass
             except Exception as error:
                 # Rolled back to the savepoint: the task is untouched and the
-                # one-at-a-time path handles it when it is next hinted.
+                # per-task path handles it when it is next hinted.
                 refusals += 1
                 DEBUG.debug("bulk item %s left for the single path: %r", run_id, error)
             else:
@@ -397,7 +394,7 @@ def _drain(step, stop, pulse):
 
 
 def preparation_bulk(handler, *, general, mac, public, public_origin, settings):
-    """Build the general worker's bulk preparation entry point, or None.
+    """Build the general worker's bulk preparation entry point.
 
     The returned callable takes a hint's run id: it prepares batches of due
     preparation tasks (the hinted one first), and returns. The caller then
@@ -406,8 +403,6 @@ def preparation_bulk(handler, *, general, mac, public, public_origin, settings):
     admission includes the runtime's authority checks; ``handler`` is only
     the fallback for direct callers.
     """
-    if not settings.enabled:
-        return None
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 
     from .family_mail_builds import build_preparation
@@ -523,7 +518,7 @@ def preparation_bulk(handler, *, general, mac, public, public_origin, settings):
             for task_id in tried:
                 # Used, refused or rolled back: a build is never reused for
                 # an item a batch has tried (a refusal leaves the item to
-                # the one-at-a-time path).
+                # the per-task path).
                 builds.pop(task_id, None)
             committed[0] = len(done)
             _timing(
@@ -585,7 +580,11 @@ def delivery_bulk(
     the ordinary hint path, which handles anything left. The caller passes
     its registered handler (``owner``), as for preparation.
     """
-    if not settings.enabled or session is None:
+    if session is None:
+        # The per_message transport fallback: without the batched helper's
+        # one SMTP session there is nothing to batch, so every Family message
+        # takes the per-task path with its own helper, as that fallback
+        # always has. Planning and preparation stay bulk.
         return None
     from parishkit.stewardship.accounts.configuration_models import (
         AppliedIntegration,
@@ -1007,7 +1006,7 @@ def _unrecorded(error):
 def _lease_check(claimed, task_id):
     """The helper's in-flight check for a batch message.
 
-    The one-at-a-time path re-verifies its claim in SQL about once a second
+    The per-task path re-verifies its claim in SQL about once a second
     while the helper runs. A batch's claims are held with a lease that
     outlasts the whole batch (SEND_LEASE_SECONDS against the
     SEND_CUTOFF_SECONDS launch cutoff plus the helper's 30 s bound), so
@@ -1087,7 +1086,7 @@ def _held_now(message_id):
     the planning scope check under the lock (HELD_NOW_SQL), and, if held,
     recorded as definitely unsent instead (retried, or cancelled by the
     single path, once it is looked at again). A message already being sent
-    finishes, as on the one-at-a-time path. The SQL guards refuse any new
+    finishes, as on the per-task path. The SQL guards refuse any new
     "submitting" write.
     """
     with connection.cursor() as cursor:
