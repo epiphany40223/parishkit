@@ -1922,10 +1922,13 @@ tools (see the [intro spec](../../intro/spec.md)).
   10-second connect limit; one constant names the host, port and limit
   for every caller (`smtp_relay`).
 - **Greeting.** `EHLO` carries the deployment's public host name, the
-  host of `public_origin`, as Google recommends, never `localhost`. A
-  loopback origin (the local, development and test profiles) greets as
-  `stewardship.parishkit.invalid` instead. The parent process records the
-  name and passes it to each environment-free mail helper in its request.
+  host of `public_origin` lowercased and without a trailing dot, as Google
+  recommends, never `localhost`. An origin whose host is not a DNS name of
+  two or more labels greets as `stewardship.parishkit.invalid` instead:
+  a loopback name such as `localhost` (the local, development and test
+  profiles), an IP address, or a single-label name. The parent process
+  records the name and passes it to each environment-free mail helper in
+  its request.
 - **Sign-in.** `AUTH XOAUTH2` as the delegated mailbox, with a token the
   service account obtains through domain-wide delegation, exactly as
   before the relay; no password is stored.
@@ -1948,14 +1951,24 @@ tools (see the [intro spec](../../intro/spec.md)).
   [Bulk Family send](#bulk-family-send)) stays well inside the relay's.
 - **Refusals.** A relay refusal ("Mail relay denied" or "Invalid
   credentials for relay", with a 5xx reply) is a configuration fault, not
-  a verdict on an address. Before `DATA` it is a systemic failure that
-  halts sending, and a refused `RCPT` never marks a Family's address
-  refused. The mailbox check reads such a refusal of its sign-in as
-  Refused. The Administrator sees the likely causes in plain words: the
-  relay is not turned on, the server's public IP address is not listed,
-  the delegated mailbox is not a registered user, or the change has not
-  applied yet (up to 24 hours). Google's daily and rate limits on the
-  relay keep the existing limit handling below.
+  a verdict on an address. At `MAIL`, `RCPT` or the end of `DATA` it is a
+  systemic failure that halts sending; the email is definitely not sent,
+  and no Family's address is marked refused. The mailbox check reads such
+  a refusal of its sign-in as Refused. The relay accepts the sign-in from
+  any address and checks its rule only once mail is offered, so a missing
+  or wrong rule usually passes the mailbox check and shows only as a halt.
+  System health's halt help and the clear-the-halt check therefore name
+  the relay rule as a likely cause, and the probe email after a clear is
+  what tests it. The Administrator sees the likely causes in plain words:
+  the relay is not turned on, the server's public IP address is not
+  listed, the delegated mailbox is not a registered user, or the change
+  has not applied yet (up to 24 hours). Google's daily and rate limits on
+  the relay keep the existing limit handling below. The relay's
+  `454 4.7.0 Cannot sign in due to a temporary problem or too many sign-in
+  attempts` in reply to `AUTH` counts toward the outage pause, like Gmail's
+  "temporary system problem" wording (see
+  [Bulk Family send](#bulk-family-send) and the
+  [Family mail dispatch guide](../../../guides/stewardship-family-mail-dispatch.md)).
 - **Local profile.** The mail catcher (Mailpit) and the
   `mail_catcher` transport are unchanged, and tests never reach the relay.
   A real key beside a [mail redirect](../local-environment/spec.md#safety-guarantees)

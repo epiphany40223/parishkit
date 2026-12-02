@@ -65,11 +65,16 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   starts a reply line, never by prose elsewhere in it: `5.4.5` on a 5xx
   reply (the daily user sending limit, at any stage), `421 4.7.x` (Gmail
   closing the connection for a sending rate) and `454 4.7.x` in reply to
-  AUTH (login rate). The one exception reads Gmail's wording: `454 4.7.0
-  Cannot authenticate due to a temporary system problem` in reply to AUTH
-  is Gmail's own login service failing, so it is a shared outage like any
-  other temporary handshake reply, not a limit, and it counts toward the
-  outage pause below (#382). Other `4.7.x` refusals, for example to one RCPT, stay
+  AUTH (login rate). The one exception reads Google's wording: `454 4.7.0
+  Cannot authenticate due to a temporary system problem` (Gmail) or `454
+  4.7.0 Cannot sign in due to a temporary problem or too many sign-in
+  attempts` (the SMTP relay's wording, #2541) in reply to AUTH is Google's
+  own sign-in service failing, so it is a shared outage like any other
+  temporary handshake reply, not a limit, and it counts toward the outage
+  pause below (#382). The relay's wording also covers too many sign-in
+  attempts, which is unlikely because Stewardship signs in once per
+  connection and reuses each connection for many emails, so the reply is
+  read as an outage either way. Other `4.7.x` refusals, for example to one RCPT, stay
   ordinary per-address or per-message temporary refusals. A limit refusal
   blames no address and trips no outage circuit. The helper reports the
   limit on its output line only; the stored attempt is an ordinary definitive

@@ -478,7 +478,10 @@ describes how Stewardship uses the relay.
    - **Require SMTP Authentication**. Stewardship signs in to the relay as
      the delegated mailbox with the same service-account key and
      domain-wide delegation it uses for everything else, so no password is
-     needed.
+     needed. Google's documentation doesn't say whether this sign-in
+     satisfies **Require SMTP Authentication**; the first **Test email**
+     confirms it. If the relay refuses that email, see
+     [If the relay refuses mail](#if-the-relay-refuses-mail).
 6. **Encryption:** check **Require TLS encryption**. Stewardship always
    uses TLS.
 7. Select **Save**.
@@ -514,9 +517,27 @@ it allows, and the date it was saved.
 
 #### If the relay refuses mail
 
-When the relay refuses Stewardship's mail, the setup wizard's **Test
-email** step, Integrations and System health say so in plain words. The
-usual causes, in the order to check them:
+The relay accepts the mailbox's sign-in from any address. It checks its
+rule only when Stewardship offers it an email, so a missing or wrong rule
+usually shows up as a refused email, not as a refused sign-in. Here is what
+each page shows:
+
+- **Setup wizard, Test email step:** "The latest test was not sent",
+  followed by advice that names both the service-account key and the SMTP
+  relay service.
+- **Integrations › Google Workspace mail:** saving a new key checks only
+  the sign-in, so it usually succeeds even when the relay rule is wrong.
+  When the relay does refuse the sign-in, the page says Google did not
+  accept the key or the SMTP relay refused it.
+- **System health:** Family email stops, and the **Mail sender** line says
+  **Halted**. Its help names a Google Workspace SMTP relay rule that doesn't
+  allow this server as a likely cause. **Clear the halt** first checks the
+  mailbox. That check usually passes, because it tests only the sign-in;
+  the page says that the probe email after the clear tests the rest,
+  including the SMTP relay rule. If the rule is still wrong, the relay
+  refuses the probe email and sending halts again.
+
+The usual causes, in the order to check them:
 
 - **The relay is not turned on,** or the rule was saved in a child
   organization instead of the top-level one.
@@ -526,10 +547,17 @@ usual causes, in the order to check them:
   real, licensed user in one of the parish's domains, and the rule must
   allow **Only registered Apps users in my domains**.
 - **The change has not applied yet:** Google can take up to 24 hours.
+- **The relay doesn't accept Stewardship's sign-in** for **Require SMTP
+  Authentication** (step 5). Suspect this only when all of the above are
+  right and the first Test email is still refused. If the server's public
+  IP address is used by no other computer, you can turn **Require SMTP
+  Authentication** off and rely on the IP address alone; otherwise, don't,
+  and report it to the ParishKit maintainers.
 
 Google's replies for these are usually `550 5.7.0 Mail relay denied` or
-`Invalid credentials for relay`. Stewardship treats them as a setup fault:
-it stops sending and never marks a Family's address as refused because of
+`Invalid credentials for relay`. Stewardship treats them as a setup fault,
+whether the relay sends them before or after the email's contents: it
+stops sending and never marks a Family's address as refused because of
 one. Once the rule is fixed, send the test again (during setup) or clear
 the halt on System health, as the
 [mail-provider outage runbook](stewardship-launch-runbooks.md#mail-provider-outage)

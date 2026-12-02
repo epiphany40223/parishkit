@@ -11265,7 +11265,12 @@ from its [service status record](#service-status-records):
 - **Paused after an outage**, until the time shown.
 - **Held at Gmail's limit**, until the time shown.
 - **Waiting for the daily limit.**
-- **Halted:** a fault that waiting cannot fix stopped all sending. The panel
+- **Halted:** a fault that waiting cannot fix stopped all sending. Its help
+  names two examples in plain words: a mail password that no longer works,
+  and a Google Workspace SMTP relay rule that doesn't allow this server
+  (the [relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  refuses mail only once it is offered, so a mailbox check can pass while
+  the rule is wrong). The panel
   shows when the halt began and its kind, from its halt record, which copies
   the kind from the outcome that caused the halt (see
   [clear a halted mail sender](#clear-a-halted-mail-sender)), and offers
@@ -11863,9 +11868,13 @@ says that the mail sender did not answer, and that a sender answers only
 while it is running and halted (so a check never claimed because nothing
 is halted ends there, not in a spinner); a request it never claimed stays
 waiting and is no longer live. **Check again** starts a new one.
-A passed check proves only that signing in works. It cannot show that Gmail
-accepts the sending address, or rule out a fault after `DATA`; the preview
-says so, and the probe message after a clear is what tests those.
+A passed check proves only that signing in works. It cannot show that the
+[SMTP relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)'s
+rule allows this server (the relay accepts the sign-in from any address
+and checks its rule only once mail is offered), that Google accepts the
+sending address, or rule out a fault after `DATA`; the preview says so,
+naming the relay rule, and the probe message after a clear is what tests
+those.
 
 **Preview.** When the halt began and its kind, how many emails in Sent
 mail are waiting to be sent, whether mail is also paused by an

@@ -786,9 +786,13 @@ only to the one redirect address (Administrator decision, 2026-10-17).
    [deployment runbook](stewardship-deployment-runbook.md) describes for
    Production. Never use Production's key.
    Real mail goes through the Workspace SMTP relay, as Production's does,
-   so the relay rule must also list the public IP address this machine
-   sends from, and the test mailbox must be a registered user; see the
+   so the relay rule must allow the public IP address this machine sends
+   from, and the test mailbox must be a registered user; see the
    [Google setup guide](stewardship-google-setup.md#turn-on-the-smtp-relay-service).
+   Don't widen Production's rule for good: either use a separate test
+   Workspace with its own relay rule, or add this machine's address to the
+   rule only for the run and remove it as soon as you are done (Google can
+   take up to 24 hours to apply each change).
    pk-local greets the relay as `stewardship.parishkit.invalid`, since
    its public origin is `localhost`.
 2. Save the JSON key outside every git checkout, readable only by you, for

@@ -294,9 +294,9 @@ results do not use up a message's five provider attempts, so a long outage
 fails no message (unless it lasts 7 days). A systemic failure (a
 configuration or credential fault that waiting cannot fix) instead stops
 campaign sending until `mail-dispatch` restarts. A message that met a
-systemic failure before the `DATA` command was sent becomes a failed
-delivery, as does one that used up its five provider attempts on other
-temporary refusals; one whose
+systemic failure before the `DATA` command was sent, or met a relay
+refusal of `DATA`, becomes a failed delivery, as does one that used up
+its five provider attempts on other temporary refusals; one whose
 preparation retries ran out stays pending, or waiting to retry, with a
 failed task; one the provider may have accepted without confirming, including
 one that met a systemic failure after `DATA` was sent (an unexpected reply
