@@ -9,6 +9,8 @@ from django.test import Client
 from parishkit.sync.accounts.models import AllowlistEntry
 from parishkit.sync.audit.models import AuditRecord
 
+from .lines import parts
+
 pytestmark = pytest.mark.django_db
 
 
@@ -147,7 +149,10 @@ def test_the_switch_is_in_the_sidebar_foot(signed_in):
     ):
         assert f'#i-{icon}"' in foot
         assert f'<span class="visually-hidden">{name}</span>' in foot
-    assert '<p class="status-line" data-appearance-status role="status"></p>' in foot
+    assert (
+        '<p class="status-line" id="appearance-status" data-appearance-status'
+        f" data-line-parts>{parts('appearance-status')}</p>"
+    ) in foot
 
 
 def test_the_account_and_sign_out_are_in_the_sidebar_foot(signed_in):

@@ -538,14 +538,20 @@ def test_an_oauth_client_and_an_unreadable_record_never_reveal(page):
     name = oauth()
     body = text(page.get(url(name)))
     assert "data-reveal-secret" not in body
-    assert re.search(r'aria-disabled="true" aria-describedby="reveal-reason"', body)
+    assert re.search(
+        r'aria-disabled="true" aria-describedby="reveal-reason-reason"', body
+    )
     assert (
         "OAuth credentials can&#x27;t be revealed; use Replace to change the "
         "client secret." in body
     )
     key = api_key()
     row = Credential.objects.get(name=key)
-    row.ciphertext = bytes(row.ciphertext)[:-1] + b"\0"
+    # Flip a bit, so the ciphertext always changes (a fixed byte is a
+    # no-op when the last byte already has that value).
+    spoiled = bytearray(row.ciphertext)
+    spoiled[-1] ^= 0x01
+    row.ciphertext = bytes(spoiled)
     row.save()
     body = text(page.get(url(key)))
     assert "data-reveal-secret" not in body
@@ -627,8 +633,9 @@ def test_the_entra_hint_follows_the_unconfirmed_sentence_on_entra_only(page, kin
     message = reveal(page, name).json()["message"]
     if kind == "entra":
         assert re.search(
-            rf"{re.escape(unconfirmed)}</p>"
-            rf'<p class="help" id="reveal-hint">{re.escape(hint)}</p>',
+            rf"{re.escape(unconfirmed)}</span>"
+            rf'<span id="reveal-unconfirmed-reason" data-line-part="reason"></span>'
+            rf'</span></p><p class="help" id="reveal-hint">{re.escape(hint)}</p>',
             body,
         )
         assert (
@@ -685,7 +692,11 @@ def test_reveal_of_an_unreadable_record_is_refused(page):
     """Its key is gone or it was altered: 400 unreadable, audited."""
     name = api_key()
     row = Credential.objects.get(name=name)
-    row.ciphertext = bytes(row.ciphertext)[:-1] + b"\0"
+    # Flip a bit, so the ciphertext always changes (a fixed byte is a
+    # no-op when the last byte already has that value).
+    spoiled = bytearray(row.ciphertext)
+    spoiled[-1] ^= 0x01
+    row.ciphertext = bytes(spoiled)
     row.save()
     response = reveal(page, name)
     assert response.status_code == 400 and response.json()["error"] == "unreadable"

@@ -159,8 +159,134 @@ no dependencies and no build step
     `data-inplace-region`, and the helper swaps that region's content.
   - Focus returns to the acting control, found by its `id`, and its status
     line is filled.
-- **Saving.** A saving request is never repeated or cancelled. After five
-  seconds its status line reads "Still saving…".
+  - A page whose script owns focus after its requests (`data-focus-owned`,
+    the module pages) gets no focus moves from the helper: the form's
+    `parishkit:ended` event names where focus would go (an error summary,
+    the answer's `data-inplace-focus`, the acting control), and the
+    page's one focus owner decides. A control without an `id` (a row's
+    links) has a stable `data-focus-key` to be found by after a redraw.
+- **Saving.** A saving request is never repeated, and is cancelled only
+  when the page comes back from the back/forward cache (below). After
+  five seconds its status line reads "Still saving…".
+- **Back from the back/forward cache.** A request still out when the
+  page comes back from the browser's back/forward cache is never answered
+  there: it ends as unanswered, its control available again, and its own
+  status line says it didn't finish and to check the page and try again.
+  No line is added and nothing moves; focus moves only by the focus rule
+  (below), back to the control the request's hold took it from. Its
+  request is aborted (a change not yet sent never goes; one that went may
+  still have been done, hence "check the page"), and nothing of it that
+  arrives later (an answer, a token refresh it waited on) sends, says or
+  ends anything.
+- **Modal dialogs.** One question answers whether a modal dialog is open:
+  the page itself (`dialog:modal`), so a dialog any script opened is
+  seen. While a dialog's request is out, its Cancel (`data-dialog-close`)
+  is unavailable with the request's working words on the dialog's line
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), Escape
+  does nothing, and a dialog a browser closes anyway opens again, so the
+  outcome lands where the person sees it. Every close puts the dialog's
+  forms back as the server sent them and clears its outcomes; focus goes
+  back to the control that opened it, found by its stable key (so one
+  drawn again while the dialog was open still gets it), by the focus
+  rule (below).
+- **Focus taken away.** One rule, in sync.js (`returnFocus`), gives back
+  focus that Sync's own code took: a hold that made the focused control
+  inert, or a modal dialog. Page scripts use it and never give focus back
+  themselves from a dialog's `close` or a lost request.
+  - What was taken is recorded as it is taken (the control the hold made
+    inert; what had focus just before the dialog opened), never inferred
+    later.
+  - Focus goes back only while it is still adrift: on nothing, on
+    something that can't hold it (inert, hidden, gone), or where the
+    browser itself put it back when the dialog closed. Focus on any other
+    live element was put there by someone (the person, a page script's
+    error summary, an answer's focus target) and stays; after a hold,
+    any move of focus since (a press, focus arriving anywhere) means the
+    same.
+  - It goes back only to the control recorded, by its stable key, and
+    only if that control can take focus then; otherwise focus is left
+    alone, with no fallback.
+  - It applies when a dialog closes (only its focus step is conditional)
+    and when a request is lost to the back/forward cache, then to every
+    hold out, whichever page script made it (a dialog's, a Settings
+    section's, the Logs viewer's).
+- **Acting controls.** A page script can submit a form for a control that
+  acts for it without being its submitter (a button outside the form,
+  such as a collection table's Turn on). That control is busy while the
+  request is out, exactly as a submitter is (its busy reason, `aria-busy`
+  and the spinner;
+  [UI-R-023](../../ui-conventions/spec.md#buttons-and-status)), and an
+  unavailable one sends nothing.
+- **Status lines.** A status line shows the last outcome said on it,
+  then the highest reason its controls are unavailable for
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)), drawn by
+  the helper alone from both whenever either changes.
+  - A control's next step (its own request working, its prerequisite
+    changing, an update starting or ending, the reload lock) replaces the
+    outcome; a module page's wait for another change comes and goes
+    around it, so the outcome is still there when the change ends.
+  - An outcome is news, which a polite live region announces; a reason is
+    a description, read when its control is reached and never announced
+    ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). Every
+    line has one shape, two parts, both in its markup from the start (or
+    made so by the helper, for a line it makes): the outcome part is the
+    live region, and the reason part, not live, holds the reason's words.
+    The line itself is not live, and its icon or spinner stands before
+    both. A request's working words are its news, said as its outcome.
+    The helper never draws a line without its two parts: it says so on
+    the console, and the browser tests fail on it. A line's reserved
+    height holds both parts filled, so a part that fills or empties moves
+    nothing, the line included (a line in a header has a set width too).
+  - A control is described by exactly the words that say why it is
+    unavailable now: its line's outcome part while the line shows a
+    request's working words, its reason part while it shows another
+    reason's, and nothing at all while the control is available (or
+    quiet) or the part is empty. The helper keeps `aria-describedby` so,
+    on every control however it came onto the page; a page's own
+    descriptions (a field's help) stay beside it, and a field's help
+    line is named whole, as its words are the field's either way. Tests
+    read a description as the words its ids give, not the ids.
+  - A line whose reason a page script says itself (`data-reason-owner`,
+    such as a collection table's bar) shows only what that script says,
+    as its reason; its controls' reasons still make them unavailable.
+  - A line may have a hint: what it says about its controls as they are
+    now (Settings' "Saving signs every administrator out, you
+    included."), shown only while it has neither an outcome nor a
+    reason's words. A hint is no outcome: setting it never replaces one,
+    so a request that didn't finish while the page was away keeps saying
+    so, and it never makes the line longer than its outcome. A field's
+    help line declares its hint in the page (`data-hint`, the Logs page's
+    Step), the field's reason replacing it while the field is unavailable.
+  - A control whose reason another control says (the wizard's ways off a
+    step while its primary says "Saving…") is quiet: unavailable with no
+    words and no line of its own.
+  - A control may declare its line (`data-reason-line`). A page that
+    declares its lines (`data-lines-declared`, the module pages) never
+    gets a line made up for a control that has none: the helper says so on
+    the console, and the browser tests fail on it, so no line can appear
+    and stay behind
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Other
+    pages keep a line made after the control.
+  - Page scripts say outcomes through the helper, never by writing a
+    line's text, and make a control unavailable only through its reasons,
+    never by setting `aria-disabled` themselves. An outcome on a line an
+    answer just put on the page is announced a moment later through a
+    visually hidden polite region; the words appear on the line at once.
+    A test holds every script but the helper to this: a line is an
+    element with the `status-line` class or `role="status"` in a Sync
+    template, a line's part, or one a control names (`data-reason-line`,
+    `data-inplace-status`, or an `aria-describedby` id ending in
+    `-reason`); no script may write text, an outcome or a class into one
+    (found by its id, by the helper's line lookups, or held in a variable
+    named like a line or set from one), set or remove `aria-disabled`, or
+    touch `data-shown-reason`, which the helper derives. No script is
+    excepted. The browser tests also watch what pages do: every page they
+    open runs a trip-wire first that wraps the DOM's writers, so a write a
+    script other than the helper makes to a line, or to `aria-disabled`,
+    fails the test however the script reached the element. Another test
+    reads every template so that no control's reasons can be drawn in a
+    live region, and the helper says on the console, failing the browser
+    tests, if it would draw them there.
 - **Self-updating regions.** A region marked `data-poll` re-reads itself:
   about every 2 s while work runs, backing off to 10 s, and slower when
   idle. Each read is a GET with `X-ParishKit-Read: passive`. Polling

@@ -23,6 +23,9 @@ ASSETS = (
     "sync/components/credentials.css",
     "sync/components/config-form.css",
     "sync/components/config-form.js",
+    "sync/components/collection-table.css",
+    "sync/components/collection-table.js",
+    "sync/components/module-requests.js",
 )
 
 

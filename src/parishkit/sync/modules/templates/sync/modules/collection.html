@@ -1,0 +1,67 @@
+{% load static %}{% comment %}
+One collection's table on its module's page (Sync UI spec, "Collection
+table"; prototype table.html; #2216 task 2.4). What stays put is here: the
+toolbar (search, the Show filter, Add), the reads' status line, the bulk
+bar (Turn on, Turn off, Delete) and its reserved line, which holds the
+reason the actions are unavailable and the last change's outcome with its
+Undo (UI-R-010, UI-R-011, UI-R-013). The table itself is the region
+ct-<collection> (table.html), which every read and change answers with.
+
+Reads are the GET form ct-nav-<collection>: the search box and the Show
+filter are in it, and the sort, rows per page and pager controls in the
+region join it by their form attribute. Its first button, hidden, is the
+form's default, so Enter in the search box sends the view as shown, never
+a heading's sort (HTML's implicit submission clicks the first submit
+button), with script or without, from the first page (a new search): with
+script it clears the page (data-inplace-resets), and without, its mark
+(search=1, table.SEARCHED) tells the server to ignore the page sent. It owns the table's names in the
+address (data-owns); module-requests.js adds the rest of the page's
+address (History's view, other tables'), as it does to every request
+from the page, and the answer's address is the page's whole view
+(UI-R-012). shown is the config state the page was drawn for: a read that
+finds another answers with the reload lock (views.page_state). Every table
+request also answers for History and the switch (data-touches), so the
+page's one request queue never sends it alongside theirs. Changes are only
+ever sent by collection-table.js: Turn on and Turn off through the
+region's bulk form, Delete through its dialog, Undo through the form an
+answer puts beside the outcome. Every action is marked data-cf-action (the line its reason
+goes on): config-form.js makes them unavailable once the page shows
+settings no longer stored. Config that isn't upgraded shows them all
+unavailable with storage's reason (table.lock, UI-R-013: Add's prerequisite
+reason, which a change's wait lifting leaves; collection-table.js gives the
+others theirs); damaged config
+(table.writable false) shows no action at all, only its repair above.
+
+The broken-records notice and the Show filter's Broken choice join with
+references (#2216 task 4.1, whose broken(record) hook decides them).
+{% endcomment %}<section class="ct" aria-labelledby="ct-title-{{ table.key }}" data-ct="{{ table.key }}" data-ct-prefix="{{ table.prefix }}" data-ct-noun="{{ table.noun }}" data-ct-nouns="{{ table.nouns }}"{% if table.lock %} data-ct-lock="{{ table.lock }}"{% endif %}>
+  <h2 class="ct-title" id="ct-title-{{ table.key }}">{{ table.title }}</h2>
+  {% comment %}#2216 task 4.1: the broken-records notice goes here.{% endcomment %}
+  <div class="toolbar ct-toolbar">
+    <form class="ct-nav" id="ct-nav-{{ table.key }}" method="get" action="{{ table.path }}" data-inplace data-inplace-region="{{ table.region }}" data-inplace-status="ct-nav-status-{{ table.key }}" data-inplace-working="Loading…" data-owns="{{ table.owns }}" data-touches="history-region switch-{{ module.name }}" data-ct-nav><button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true" name="{{ table.prefix }}search" value="1" data-inplace-resets="{{ table.prefix }}p">Search</button><input type="hidden" name="shown" value="{{ state }}">
+      <div class="search"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-search"/></svg><input class="input input-sm" type="search" id="ct-search-{{ table.key }}" name="{{ table.prefix }}q" value="{{ table.view.q }}" aria-label="Search {{ table.nouns }}" placeholder="Search {{ table.nouns }}" autocomplete="off" maxlength="200" data-ct-search></div>
+      {% if table.has_enabled %}<div class="segmented" role="radiogroup" aria-label="Show">
+        <label><input type="radio" id="ct-show-{{ table.key }}-all" name="{{ table.prefix }}status" value="all"{% if table.view.status == "all" %} checked{% endif %} data-ct-filter>All <span class="count" id="ct-count-all-{{ table.key }}">{{ table.total }}</span></label>
+        <label><input type="radio" id="ct-show-{{ table.key }}-off" name="{{ table.prefix }}status" value="off"{% if table.view.status == "off" %} checked{% endif %} data-ct-filter>Off <span class="count" id="ct-count-off-{{ table.key }}">{{ table.off }}</span></label>
+      </div>{% endif %}
+    </form>
+    {% if table.writable %}<span class="spacer"></span>
+    {% if table.lock %}<button class="btn btn-primary btn-sm" type="button" id="ct-add-{{ table.key }}" aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{{ table.lock }}" aria-describedby="ct-reason-{{ table.key }}-reason" data-reason-line="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ table.noun }}</button>
+    {% else %}<a class="btn btn-primary btn-sm" id="ct-add-{{ table.key }}" href="{{ table.add }}" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-plus"/></svg>Add {{ table.noun }}</a>{% endif %}{% endif %}
+  </div>
+  <p class="status-line ct-nav-status" id="ct-nav-status-{{ table.key }}" data-line-parts><span class="status-words"><span id="ct-nav-status-{{ table.key }}-outcome" data-line-part="outcome" role="status"></span><span id="ct-nav-status-{{ table.key }}-reason" data-line-part="reason"></span></span></p>
+  {% if table.writable %}
+  <div class="ct-bulk" role="group" aria-label="Selected {{ table.nouns }}">
+    {% if table.has_enabled %}<button class="btn btn-sm" type="button" id="ct-on-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}-reason" data-ct-bulk="on" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-play"/></svg>Turn on</button>
+    <button class="btn btn-sm" type="button" id="ct-off-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}-reason" data-ct-bulk="off" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-pause"/></svg>Turn off</button>
+    {% endif %}<button class="btn btn-sm" type="button" id="ct-delete-{{ table.key }}" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}-reason" data-ct-bulk="delete" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-trash"/></svg>Delete</button>
+    <span class="ct-count" id="ct-selected-{{ table.key }}" data-ct-count>0 selected</span>
+  </div>
+  {% comment %}One reserved line (UI-R-011): the reason the actions are
+  unavailable, then the last change's outcome (a polite live region,
+  always rendered so its first words are announced) and its Undo, which
+  a change's answer puts in ct-undo-<collection>.{% endcomment %}
+  <div class="ct-line"><span class="ct-reason" id="ct-reason-{{ table.key }}" data-ct-reason data-reason-owner data-line-parts><span class="status-words"><span id="ct-reason-{{ table.key }}-outcome" data-line-part="outcome" role="status"></span><span id="ct-reason-{{ table.key }}-reason" data-line-part="reason">{{ table.idle }}</span></span></span><span class="ct-outcome"><span class="status-line ct-status" id="ct-status-{{ table.key }}" data-line-parts><span class="status-words"><span id="ct-status-{{ table.key }}-outcome" data-line-part="outcome" role="status"></span><span id="ct-status-{{ table.key }}-reason" data-line-part="reason"></span></span></span><span class="ct-undo" id="ct-undo-{{ table.key }}" data-cf-region></span></span></div>
+  {% endif %}
+  <div class="ct-region" id="{{ table.region }}" data-cf-region>{% include "sync/modules/table.html" %}</div>
+</section>

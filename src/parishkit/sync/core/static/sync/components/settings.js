@@ -49,8 +49,6 @@
     document.addEventListener("change", onEdit);
     document.addEventListener("click", onClick);
     document.addEventListener("submit", onSubmit);
-    // Escape on a dialog fires "cancel", which does not bubble.
-    document.addEventListener("cancel", onCancel, true);
     window.addEventListener("pageshow", function (event) {
       if (event.persisted) {
         restore();
@@ -81,7 +79,9 @@
       }
     });
     keepDraft();
-    document.querySelectorAll("form[data-settings-form]").forEach(gate);
+    document.querySelectorAll("form[data-settings-form]").forEach(function (form) {
+      gate(form, false);
+    });
   }
 
   /* ---- Changes and Save (UI-R-013) ------------------------------------- */
@@ -127,23 +127,41 @@
   }
 
   /**
-   * Makes the form's submit button available exactly while it has changes.
-   * An out-of-date form keeps its own reason until the page is reloaded.
+   * Makes the form's submit button available exactly while it has changes,
+   * and the provider form's hint follows them; ``edited``: called for the
+   * person's edit (see the hint below). An out-of-date form keeps its own
+   * reason until the page is reloaded.
    */
-  function gate(form) {
+  function gate(form, edited) {
     var save = form.querySelector("button[type=submit][data-reason-prerequisite]");
     if (!save || form.hasAttribute("data-stale")) {
       return;
     }
+    var line = form.hasAttribute("data-saved-kind") ? document.getElementById("provider-status") : null;
     if (!changed(form)) {
       sync.addReason(save, "prerequisite");
+      if (line) {
+        sync.hint(line, ""); // nothing to save: nothing to say about saving
+      }
       return;
     }
     sync.removeReason(save, "prerequisite");
-    if (form.hasAttribute("data-saved-kind") && !save.hasAttribute("data-unavailable")) {
-      sync.say(document.getElementById("provider-status"), signsOut(form) ?
+    if (line) {
+      // A hint, not an outcome (sync.js's ``hint``): it shows while the
+      // line has nothing else to say, so bringing the page in line with
+      // its fields (``restore``, on pageshow too) never replaces an
+      // outcome, such as a save that didn't finish while the page was
+      // away. While Save is unavailable for another reason (its request
+      // out, maintenance), that reason's words take the line and the hint
+      // waits, never sharing it (Sync UI spec, "Status lines"; UI-R-013).
+      // An edit is the person's next step: the last outcome goes, as
+      // before, and the hint shows.
+      sync.hint(line, signsOut(form) ?
         "Saving signs every administrator out, you included." :
         "Saving keeps everyone signed in.", signsOut(form) ? "warn" : "");
+      if (edited && !save.hasAttribute("data-unavailable")) {
+        sync.say(line, "");
+      }
     }
   }
 
@@ -179,7 +197,7 @@
       keepDraft();
     }
     if (form.hasAttribute("data-settings-form")) {
-      gate(form);
+      gate(form, true);
     }
   }
 
@@ -232,9 +250,9 @@
     }
     field.removeAttribute("aria-invalid");
     (marked.getAttribute("aria-describedby") || "").split(" ").forEach(function (id) {
-      var line = document.getElementById(id);
-      if (line && line.classList.contains("field-error")) {
-        line.textContent = "";
+      var error = document.getElementById(id);
+      if (error && error.classList.contains("field-error")) {
+        error.textContent = "";
       }
     });
     var entry = document.querySelector('[data-error-for="' + (group ? "s-kind-google" : field.id) + '"]');
@@ -256,11 +274,6 @@
       reveal(button, button.getAttribute("aria-pressed") !== "true");
     } else if (button.hasAttribute("data-copy")) {
       copy(button);
-    } else if (button.hasAttribute("data-dialog-cancel")) {
-      var dialog = button.closest("dialog");
-      if (!busy(dialog)) {
-        dialog.close();
-      }
     }
   }
 
@@ -292,7 +305,7 @@
    */
   function copy(button) {
     var source = document.getElementById(button.getAttribute("data-copy"));
-    var line = document.getElementById(button.getAttribute("aria-describedby"));
+    var line = sync.statusLine(button);
     var write = navigator.clipboard && navigator.clipboard.writeText ?
       navigator.clipboard.writeText(source.value) : Promise.reject(new Error("no clipboard"));
     write.then(function () {
@@ -311,13 +324,6 @@
     return !!form && sending(form);
   }
 
-  /** Escape closes a dialog, except while its request is out. */
-  function onCancel(event) {
-    if (event.target.tagName === "DIALOG" && busy(event.target)) {
-      event.preventDefault();
-    }
-  }
-
   /**
    * A row action's form opens its dialog instead of submitting (sync.js has
    * already refused it if it is unavailable). A dialog's own form has just
@@ -333,14 +339,13 @@
       event.preventDefault();
       var dialog = document.getElementById(form.getAttribute("data-confirm"));
       dialog.pkOpener = event.submitter ? event.submitter.id : "";
-      dialog.addEventListener("close", function () {
-        // Cancel or Escape: back to the row's button (UI-R-032's dialogs).
-        var opener = document.getElementById(dialog.pkOpener);
-        if (opener && !dialog.pkDone) {
-          opener.focus();
-        }
-      }, { once: true });
-      dialog.showModal();
+      // Cancel or Escape: sync.js gives focus back to the row's button
+      // (UI-R-032's dialogs) by its focus rule (returnFocus), however often
+      // the dialog was closed and opened again meanwhile (a second Escape
+      // while its request is out). Closing also resets the dialog's form,
+      // so the address typed in Add is copied in again as it opens.
+      keepDraft();
+      sync.openDialog(dialog, event.submitter || null);
       return;
     }
     if (!sent(form)) {
@@ -421,21 +426,22 @@
    *   the table when the row is gone (an error summary sync.js focused
    *   keeps the focus);
    * - not swapped (a refusal sync.js showed on the dialog's line, such as
-   *   an update starting): the dialog stays open, and Cancel works again.
+   *   an update starting): the dialog stays open.
+   *
+   * Its Cancel (data-dialog-close) is sync.js's: unavailable while the
+   * request is out, with the request's working words on the dialog's
+   * line, and Escape does nothing meanwhile (submitInPlace, initDialogs).
    */
   function follow(dialog, form, submitter) {
-    var cancel = dialog.querySelector("[data-dialog-cancel]");
-    var lineId = submitter ? submitter.getAttribute("aria-describedby") : "";
-    var oldLine = document.getElementById(lineId);
+    var oldLine = submitter ? sync.statusLine(submitter) : null;
+    var lineId = oldLine ? oldLine.id : "";
     var region = document.getElementById(form.getAttribute("data-inplace-region"));
-    cancel.setAttribute("aria-disabled", "true");
     var observer = new MutationObserver(function (records) {
       var swapped = records.some(function (record) {
         return record.type === "childList";
       });
       if (swapped) {
         observer.disconnect();
-        dialog.pkDone = true;
         if (dialog.open) {
           dialog.close();
         }
@@ -444,11 +450,10 @@
           // Unlink's button goes with the link: then the row's Remove.
           var opener = document.getElementById(dialog.pkOpener) ||
             document.getElementById(dialog.pkOpener.replace(/^unlink-/, "remove-"));
-          (opener || document.getElementById("admins-table")).focus({ preventScroll: true });
+          sync.refocus(opener || document.getElementById("admins-table"));
         }
       } else if (!busy(dialog)) {
         observer.disconnect();
-        cancel.removeAttribute("aria-disabled");
       }
     });
     observer.observe(region, { childList: true });
@@ -460,14 +465,10 @@
     var target = document.getElementById("admins-result");
     // An empty line has no outcome to move, and must not clear the one
     // already there.
-    if (!line || !target || !line.textContent.trim()) {
+    if (!line || !target || !sync.outcome(line).text) {
       return;
     }
-    var kind = line.classList.contains("status-error") ? "error" :
-      line.classList.contains("status-warn") ? "warn" :
-        line.classList.contains("status-ok") ? "ok" : "";
-    sync.say(target, line.textContent.trim(), kind);
-    sync.say(line, "");
+    sync.moveOutcome(line, target);
   }
 
   document.addEventListener("DOMContentLoaded", init);

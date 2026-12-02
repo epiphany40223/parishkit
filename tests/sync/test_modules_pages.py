@@ -14,6 +14,7 @@ from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.modules import storage, upgrades, views
 from parishkit.sync.modules.models import ModuleState
 
+from .lines import parts
 from .revisions import plant_revision, rewrite_revision
 from .test_csp import inline_parts
 
@@ -216,13 +217,20 @@ def test_add_and_duplicate_wait_for_the_upgrade(signed_in):
     rewrite_revision(revision)
     assert storage.can_change(NAME, revision).message == storage.NOT_UPGRADED
     body = signed_in.get(MODULE).content.decode().replace("&#x27;", "'")
-    assert re.search(r'<button[^>]*id="add-rules"[^>]*aria-disabled="true"', body)
-    assert f'id="add-rules-reason">{storage.NOT_UPGRADED}</p>' in body
+    assert re.search(r'<button[^>]*id="ct-add-rules"[^>]*aria-disabled="true"', body)
+    assert (
+        'id="ct-reason-rules" data-ct-reason data-reason-owner data-line-parts>'
+        f"{parts('ct-reason-rules', reason=storage.NOT_UPGRADED)}</span>" in body
+    )
     assert 'href="/modules/fake-module/rules/new/"' not in body
     page = signed_in.get(rule_url(rule)).content.decode().replace("&#x27;", "'")
     assert re.search(r'<button[^>]*id="cf-duplicate"[^>]*aria-disabled="true"', page)
     assert "rules/new/?from=" not in page
-    assert f'id="cf-status" role="status">{storage.NOT_UPGRADED}</p>' in page
+    # The reason is the line's reason part, not its live outcome part.
+    assert (
+        f'id="cf-status-reason" data-line-part="reason">{storage.NOT_UPGRADED}</span>'
+        in page
+    )
     with pytest.raises(storage.Refused) as refused:
         storage.add_record(NAME, "rules", {"group": "readers"}, actor=B)
     assert refused.value.code == "not_upgraded"
@@ -392,16 +400,6 @@ def test_the_module_page_renders_every_editable_kind(signed_in):
     assert "Previews arrive in a later version of Sync." in body
     assert 'name="cfg:rules' not in body  # records are edited on their own pages
     assert inline_parts(body) == []
-
-
-def test_the_module_page_lists_records_until_the_collection_table(signed_in):
-    """Each rule links to its page, with Add (interim, until task 2.4)."""
-    body = signed_in.get(MODULE).content.decode()
-    assert "None yet. Select Add rule to add the first." in body
-    record_id = add_rule("lectors@example.org")
-    body = signed_in.get(MODULE).content.decode()
-    assert f'<a href="{rule_url(record_id)}">lectors@example.org</a>' in body
-    assert f'href="{MODULE}rules/new/"' in body
 
 
 def test_saving_the_module_settings_in_place(signed_in):
@@ -597,7 +595,7 @@ def test_records_of_config_not_upgraded_are_not_listed(signed_in, rules):
     assert signed_in.get(rule_url("lectors")).status_code == 404
 
 
-def test_items_that_are_not_records_are_left_out_of_the_list(signed_in):
+def test_items_that_are_not_records_are_left_out_of_the_table(signed_in):
     """Config failing today's checks may hold items without a usable id:
     the records that have one are listed, the rest left out, and a
     listed record's page is found past them."""
@@ -606,7 +604,10 @@ def test_items_that_are_not_records_are_left_out_of_the_list(signed_in):
     stored_as(rules=["odd", {"group": "no-id"}, {"id": "", "group": "e"}, *kept])
     response = signed_in.get(MODULE)
     assert response.status_code == 200
-    links = re.findall(r'<li><a href="([^"]+)">', response.content.decode())
+    links = re.findall(
+        r'<th class="ct-name" scope="row"><a href="([^"]+)"[^>]*>',
+        response.content.decode(),
+    )
     assert [link for link in links if "/rules/" in link] == [rule_url(good)]
     assert signed_in.get(rule_url(good)).status_code == 200
 
