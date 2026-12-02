@@ -91,19 +91,19 @@ GOLDEN_ROOT = Path("/opt/parishkit")
 # full under fixtures/ so a difference can be read, not just detected.
 GOLDEN_DIGESTS = {
     ("initial", "compose"): (
-        "7401a1f8477271a031d0252b4a7b5b03224b6972b3cbc5f17948f256200866bb"
+        "c5ac3af955060823b26a3bb96803407d8f351b69759c2ebf42b2f1648878ae22"
     ),
     ("initial", "documents"): (
         "b8297249c5e4695e1bb0fa70fa3ff89647a6b99a6f10a4a5921996791a7dfb8e"
     ),
     ("configured", "compose"): (
-        "7401a1f8477271a031d0252b4a7b5b03224b6972b3cbc5f17948f256200866bb"
+        "c5ac3af955060823b26a3bb96803407d8f351b69759c2ebf42b2f1648878ae22"
     ),
     ("configured", "documents"): (
         "b8297249c5e4695e1bb0fa70fa3ff89647a6b99a6f10a4a5921996791a7dfb8e"
     ),
     ("configured-slack", "compose"): (
-        "70e103d23ec7eaf1aa173ebda64f919b59c58efff800b70eeb321f716e50e94d"
+        "61a25b14b73e129d05cb54a35ffd091e9b683102f1c645080cea2c8654d9d776"
     ),
     ("configured-slack", "documents"): (
         "557cbdeb3f3a68ea38ad1c4fdae3fd1ec5191179bbfd9dbb2f2f35f5d91ee431"

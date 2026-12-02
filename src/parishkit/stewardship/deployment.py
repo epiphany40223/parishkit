@@ -236,12 +236,11 @@ FAMILY_MAIL_TRANSPORT_VARIABLE = "PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT"
 # More would need a larger mail login connection limit than role_limit gives.
 MAIL_CONSUMER_COUNTS = frozenset({1, 2})
 MAIL_CONSUMERS_VARIABLE = "PARISHKIT_STEWARDSHIP_MAIL_CONSUMERS"
-# The bulk Family send (#430, jobs/family_mail_bulk.py): off by default; "1"
-# on the scheduler, worker and mail-dispatch services plans, prepares and
-# sends scheduled Family mail in batches. "0" or unset is the one-at-a-time
-# path. BULK_SEND_BATCH is B, the most messages one send batch commits as
-# "submitting" before sending them (1-100, default 20).
-BULK_FAMILY_SEND_VARIABLE = "PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND"
+# The bulk Family send (#430, jobs/family_mail_bulk.py) plans, prepares and
+# sends scheduled Family mail in batches; since #2520 it is the only path.
+# BULK_SEND_BATCH is B, the most messages one send batch commits as
+# "submitting" before sending them (1-100, default 20), set by re-rendering.
+BULK_SEND_BATCH_DEFAULT = 20
 BULK_SEND_BATCH_VARIABLE = "PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH"
 # The local rehearsal's modeled provider latency (BG-12): milliseconds a LOCAL
 # mail parent waits before each mail-catcher submission, so a rehearsal
@@ -269,11 +268,13 @@ PARISHSOFT_BASE_URL_VARIABLE = "PARISHKIT_STEWARDSHIP_PARISHSOFT_BASE_URL"
 # deployment sends (``mail_catcher.envelope``). Unset (the default) sends to
 # the routed recipients; any value is refused outside the local profile.
 MAIL_REDIRECT_VARIABLE = "PARISHKIT_STEWARDSHIP_MAIL_REDIRECT"
-# The retired alternate_address_sign_in setting (#2343, removed by #2387):
-# its YAML key and its PARISHKIT_STEWARDSHIP_ALTERNATE_ADDRESS_SIGN_IN
-# variable are accepted and ignored, so a document or upgrade environment
-# from an earlier release is not refused.
-RETIRED_KEY = "alternate_address_sign_in"
+# Retired settings, whose YAML keys and PARISHKIT_STEWARDSHIP_<KEY>
+# variables are accepted and ignored, so a document or upgrade environment
+# from an earlier release is not refused:
+# - alternate_address_sign_in (#2343, removed by #2387);
+# - bulk_family_send (#430, removed by #2520): the bulk Family send is the
+#   only path, so its switch (and the "0" quick-stop) means nothing now.
+RETIRED_KEYS = ("alternate_address_sign_in", "bulk_family_send")
 
 
 @dataclass(frozen=True)
@@ -298,8 +299,7 @@ class DeploymentConfiguration:
     operational_alerts: IncidentPolicy = field(default_factory=IncidentPolicy)
     family_mail_transport: str = "batched"
     mail_consumers: int = 2
-    bulk_family_send: bool = False
-    bulk_send_batch: int = 20
+    bulk_send_batch: int = BULK_SEND_BATCH_DEFAULT
     local_smtp_latency_ms: int = 0
     parishsoft_publication: bool = False
     # How long a finished export stays downloadable, and a failed one
@@ -491,17 +491,16 @@ def load_deployment(
             "operational_alerts",
             "family_mail_transport",
             "mail_consumers",
-            "bulk_family_send",
             "bulk_send_batch",
             "local_smtp_latency_ms",
             "parishsoft_publication",
             "export_download_window_minutes",
             "parishsoft_base_url",
             "mail_redirect",
-            # Retired (#2387): sign-in through another verified address is
-            # gone. A document an earlier release rendered may still hold it,
-            # so it is accepted and ignored rather than refused.
-            RETIRED_KEY,
+            # Retired (see RETIRED_KEYS): a document an earlier release
+            # rendered may still hold them, so they are accepted and ignored
+            # rather than refused.
+            *RETIRED_KEYS,
         },
         "deployment",
     )
@@ -768,17 +767,10 @@ def load_deployment(
         consumers = int(consumers)
     if type(consumers) is not int or consumers not in MAIL_CONSUMER_COUNTS:
         raise ConfigError("mail_consumers must be 1 or 2")
-    bulk = select("BULK_FAMILY_SEND", None)
-    if bulk in (None, ""):
-        # Empty means unset, as for the transport switch above.
-        bulk = deployment.get("bulk_family_send", False)
-    elif bulk in {"0", "1"}:
-        bulk = bulk == "1"
-    if type(bulk) is not bool:
-        raise ConfigError("bulk_family_send must be true or false (1 or 0)")
     batch = select("BULK_SEND_BATCH", None)
     if batch in (None, ""):
-        batch = deployment.get("bulk_send_batch", 20)
+        # Empty means unset, as for the transport switch above.
+        batch = deployment.get("bulk_send_batch", BULK_SEND_BATCH_DEFAULT)
     batch = _integer(batch, "bulk_send_batch", 1, 100)
     latency = select("LOCAL_SMTP_LATENCY_MS", None)
     if latency in (None, ""):
@@ -789,7 +781,7 @@ def load_deployment(
         raise ConfigError("local_smtp_latency_ms is admitted only in the local profile")
     publication = select("PARISHSOFT_PUBLICATION", None)
     if publication in (None, ""):
-        # Empty means unset, as for the bulk send switch above.
+        # Empty means unset, as for the transport switch above.
         publication = deployment.get("parishsoft_publication", False)
     elif publication in {"0", "1"}:
         publication = publication == "1"
@@ -861,8 +853,8 @@ def load_deployment(
             # Redirecting a real deployment's mail would silently withhold it
             # from every Family; only the laptop environment may redirect.
             raise ConfigError("mail_redirect is admitted only in the local profile")
-    # The retired setting's variable is accepted and ignored too (#2387).
-    consumed_keys.add("PARISHKIT_STEWARDSHIP_" + RETIRED_KEY.upper())
+    # The retired settings' variables are accepted and ignored too.
+    consumed_keys.update("PARISHKIT_STEWARDSHIP_" + key.upper() for key in RETIRED_KEYS)
     supplied_keys = set(explicit) | {
         key for key in env if key.startswith("PARISHKIT_STEWARDSHIP_")
     }
@@ -889,7 +881,6 @@ def load_deployment(
         alert_policy,
         transport,
         consumers,
-        bulk,
         batch,
         latency,
         publication,

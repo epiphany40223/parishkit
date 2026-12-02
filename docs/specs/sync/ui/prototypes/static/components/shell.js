@@ -62,34 +62,24 @@
         }
       }
 
+      // The family dialog (parishkit.js): held open while the request is
+      // out; focus returns to the row's button however it closes.
+      var cancelDialog = window.ParishKit.dialog(dialog, {
+        held: function () {
+          return confirm.getAttribute("aria-disabled") === "true";
+        }
+      });
       button.addEventListener("click", function () {
         if (button.getAttribute("aria-disabled") !== "true") {
           dialogStatus.classList.remove("is-error");
           dialogStatus.textContent = "";
-          dialog.showModal();
+          cancelDialog.open(button);
         }
       });
       keep.addEventListener("click", function () {
         if (keep.getAttribute("aria-disabled") !== "true") {
           dialog.close();
         }
-      });
-      // Escape fires "cancel"; while the request is out the dialog stays open.
-      dialog.addEventListener("cancel", function (event) {
-        if (confirm.getAttribute("aria-disabled") === "true") {
-          event.preventDefault();
-        }
-      });
-      // Stop the key too: Chrome ignores a cancelled "cancel" on a second
-      // Escape with no click in between.
-      dialog.addEventListener("keydown", function (event) {
-        if (event.key === "Escape" && confirm.getAttribute("aria-disabled") === "true") {
-          event.preventDefault();
-        }
-      });
-      // Safari does not focus a clicked button, so put focus back here.
-      dialog.addEventListener("close", function () {
-        button.focus();
       });
       confirm.addEventListener("click", function () {
         if (confirm.getAttribute("aria-disabled") === "true") {

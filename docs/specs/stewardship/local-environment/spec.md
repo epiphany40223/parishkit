@@ -1670,7 +1670,7 @@ section is the contract.
 | `vm create` | Create the `parishkit-local` Lima instance with the [VM settings](#host-virtual-machine) and install Docker Engine |
 | `vm start` / `vm stop` | Start or stop the VM |
 | `up [--families N]` | First-time install (below), with a synthetic parish of `N` Families (default 100) |
-| `deploy [--schema-change] [--bulk on\|off] [--smtp-latency-ms N] [--parishsoft real\|fake] [--mail-redirect ADDRESS\|off]` | Build the image from the checkout and upgrade the running deployment to it by the Production upgrade's steps (below); `--schema-change` is that upgrade's `STEWARDSHIP_SCHEMA_CHANGE=1`; `--bulk` renders the bulk Family send on or off, `--smtp-latency-ms` the [modeled latency](#mail-catcher), `--parishsoft` which [ParishSoft](#safety-guarantees) it reads and `--mail-redirect` the one [mail redirect](#safety-guarantees) address (or `off`), each carried over when not given |
+| `deploy [--schema-change] [--smtp-latency-ms N] [--parishsoft real\|fake] [--mail-redirect ADDRESS\|off]` | Build the image from the checkout and upgrade the running deployment to it by the Production upgrade's steps (below); `--schema-change` is that upgrade's `STEWARDSHIP_SCHEMA_CHANGE=1`; `--smtp-latency-ms` renders the [modeled latency](#mail-catcher), `--parishsoft` which [ParishSoft](#safety-guarantees) it reads and `--mail-redirect` the one [mail redirect](#safety-guarantees) address (or `off`), each carried over when not given |
 | `deploy --rollback` | That upgrade's image-only rollback to the image the last `deploy` replaced (below) |
 | `snapshot [--seeded]` | Stop the services and save the runtime root as the post-setup snapshot, or with `--seeded` as the seeded snapshot, preserving numeric ownership and modes, then restart; each replaces its earlier copy |
 | `snapshot save NAME [--replace]` | Save the runtime root as the named snapshot (below), after the [disk guard](#operator-script); an existing `NAME` needs `--replace` |
@@ -1955,12 +1955,12 @@ Otherwise:
   the VM), and runs the scripted upgrade's host half in local mode to the
   running image with `--schema-change`, as `deploy` does. That upgrade's
   check covers migrations, grants and logins alike. The switch carries the
-  running bulk Family send and modeled-latency rendering and the debug
-  setting, and passes the users upgrade's `STEWARDSHIP_USERS_*` variables
-  (#952) when the operator sets them, as a `deploy` does. A snapshot from
-  before that conversion needs them; without them its upgrade stops at the
-  conversion with the maintenance page up. Afterwards the switch puts the
-  running deployment's image record back.
+  running modeled-latency rendering and the debug setting, and passes the
+  users upgrade's `STEWARDSHIP_USERS_*` variables (#952) when the operator
+  sets them, as a `deploy` does. A snapshot from before that conversion
+  needs them; without them its upgrade stops at the conversion with the
+  maintenance page up. Afterwards the switch puts the running deployment's
+  image record back.
 
 A failure after the stop never starts services on mixed data. The switch's
 exit trap names the recovery, `reset NAME` (the snapshot whole, image and
@@ -2017,8 +2017,7 @@ the upload and that invocation. Local mode differs in exactly these ways:
 - it probes the public origin through Caddy's own CA by the `Server` header,
   since before the setup wizard the application answers 503 as Caddy's
   maintenance page does;
-- the retarget renders the bulk Family send as `--bulk` chose
-  (`PARISHKIT_LOCAL_BULK_FAMILY_SEND=on|off` to the host half) and the
+- the retarget renders the
   [modeled latency](#mail-catcher) as `--smtp-latency-ms` chose
   (`PARISHKIT_LOCAL_SMTP_LATENCY_MS`), and the [ParishSoft](#safety-guarantees)
   base URL as `--parishsoft` chose (`PARISHKIT_LOCAL_PARISHSOFT=real|fake`),
@@ -2031,13 +2030,16 @@ the upload and that invocation. Local mode differs in exactly these ways:
   Workspace key is refused, so the rollback fails closed. Before a `deploy`
   of a build older than the setting, the operator sets the latency to 0,
   the ParishSoft choice to `fake` and the redirect to `off`. Production mode
-  never reads these variables.
+  never reads these variables. `deploy --bulk on|off` and its
+  `PARISHKIT_LOCAL_BULK_FAMILY_SEND` went with the bulk switch
+  ([#2520](https://github.com/epiphany40223/parishkit/issues/2520)); the
+  host half ignores the variable if it is still set.
 
 Everything else is the Production upgrade: the advisory upgrade check (an
 answer other than `t` refuses unless `--schema-change` says the change is
 expected), the background services stopped while web serves, the required
-backup, web stopped, `retarget-image` with the bulk Family send switch
-carried over, migration and grants when the check calls for them, the static
+backup, web stopped, `retarget-image` with the bulk send batch carried
+over, migration and grants when the check calls for them, the static
 tree refreshed in place with the replaced tree kept, web first and then
 everything else, and the checks. A deployment installed before `up` installed
 the backup recipient key gets one from `deploy` first, since the required

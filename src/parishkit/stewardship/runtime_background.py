@@ -157,25 +157,20 @@ def source_refusal_suppressions(scope):
 
 
 def _bulk_settings(configuration):
-    """The bulk Family send settings (#430), or None while it is off.
+    """The bulk Family send settings (#430), the only Family send path (#2520).
 
-    Logged once per process at startup, so the operator can see which Family
-    send path a worker or mail consumer runs.
+    Logged once per process at startup, so the operator can see the batch
+    size B a worker or mail consumer runs with.
     """
     import logging
 
     from .jobs.family_mail_bulk import BulkSettings
 
-    log = logging.getLogger("parishkit.stewardship.jobs.family_mail_bulk")
-    if not configuration.bulk_family_send:
-        return None
-    log.warning(
-        "Bulk Family send is on (batches of up to %d messages); unset "
-        "PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND and recreate the scheduler, "
-        "worker and mail-dispatch services to return to one at a time.",
+    logging.getLogger("parishkit.stewardship.jobs.family_mail_bulk").info(
+        "Bulk Family send: batches of up to %d messages.",
         configuration.bulk_send_batch,
     )
-    return BulkSettings(True, configuration.bulk_send_batch)
+    return BulkSettings(configuration.bulk_send_batch)
 
 
 def scheduler_handlers():

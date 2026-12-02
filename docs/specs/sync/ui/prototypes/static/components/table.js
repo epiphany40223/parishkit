@@ -393,7 +393,6 @@
   // ---- Delete -------------------------------------------------------------
 
   var pending = null;
-  var opener = null;
   var confirmBtn = dialog.querySelector("[data-delete-confirm]");
   var deleteStatus = dialog.querySelector("[data-delete-status]");
   var deleteError = dialog.querySelector("[data-delete-error]");
@@ -401,7 +400,6 @@
   /** Opens the delete dialog for one row or for the selected rows. */
   function askDelete(targets, from) {
     pending = targets;
-    opener = from;
     var one = targets.length === 1;
     var addr = targets[0].dataset.group;
     dialog.querySelector("[data-delete-title]").textContent =
@@ -419,7 +417,7 @@
     confirmBtn.textContent = one ? "Delete rule" : "Delete " + targets.length + " rules";
     deleteStatus.textContent = "";
     deleteError.textContent = "";
-    dialog.showModal();
+    deleteDialog.open(from);
   }
 
   var cancelBtn = dialog.querySelector("[data-delete-cancel]");
@@ -427,6 +425,10 @@
   function deleting() {
     return confirmBtn.getAttribute("aria-busy") === "true";
   }
+  // The family dialog (parishkit.js): held open while the delete is out;
+  // focus back to the row's or the toolbar's Delete, or to the table when
+  // that button has gone with its row.
+  var deleteDialog = window.ParishKit.dialog(dialog, { held: deleting, fallback: region });
 
   /**
    * Shows the dialog as waiting for Sync, as the Runs and History dialogs
@@ -456,23 +458,6 @@
     }
   }
 
-  dialog.addEventListener("close", function () {
-    var target = opener && document.contains(opener) && !opener.closest("[hidden]") ? opener : region;
-    target.focus();
-  });
-  // Escape asks to close ("cancel"); while the delete is out the dialog
-  // stays open. The keydown is stopped too: Chrome ignores a cancelled
-  // "cancel" on a second Escape with no click in between.
-  dialog.addEventListener("cancel", function (event) {
-    if (deleting()) {
-      event.preventDefault();
-    }
-  });
-  dialog.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && deleting()) {
-      event.preventDefault();
-    }
-  });
   cancelBtn.addEventListener("click", function () {
     if (isOn(cancelBtn)) {
       dialog.close();
@@ -556,24 +541,12 @@
     });
   });
 
-  root.querySelectorAll("th[data-sort-key]").forEach(function (th) {
-    th.querySelector(".sort").addEventListener("click", function () {
-      var key = th.getAttribute("data-sort-key");
-      state.dir = state.key === key ? -state.dir : 1;
-      state.key = key;
-      state.page = 0;
-      root.querySelectorAll("th[data-sort-key]").forEach(function (other) {
-        var use = other.querySelector("use");
-        if (other === th) {
-          other.setAttribute("aria-sort", state.dir === 1 ? "ascending" : "descending");
-          use.setAttribute("href", ICON + (state.dir === 1 ? "sort-up" : "sort-down"));
-        } else {
-          other.removeAttribute("aria-sort");
-          use.setAttribute("href", ICON + "sort");
-        }
-      });
-      render();
-    });
+  // Sortable headings are the family's (parishkit.js).
+  window.ParishKit.sortHeaders(root, ICON, state, function (key, dir) {
+    state.key = key;
+    state.dir = dir;
+    state.page = 0;
+    render();
   });
 
   pageSize.addEventListener("change", function () {

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="static/sync.css">
 <link rel="stylesheet" href="static/proto.css">
 <link rel="stylesheet" href="static/components/logs.css">
+<script src="static/parishkit.js" defer></script>
 <script src="static/sync.js" defer></script>
 <script src="static/components/logs.js" defer></script>
 </head>
@@ -59,7 +60,7 @@
         <h2 class="nav-heading">Administration</h2>
         <ul>
           <li><a href="credentials.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-key"/></svg>Credentials</a></li>
-          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
+          <li><a href="settings-administrators.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
         </ul>
       </div>
     </nav>
@@ -85,52 +86,82 @@
   <main class="main" id="main">
     <div class="page">
       <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="index.html">Prototypes</a></li><li>Logs</li></ol></nav>
-      <div class="page-header">
+      <div class="page-header logs-page-header">
         <div>
           <h1>Logs</h1>
-          <p class="data-line">What Sync did, newest first, in your time zone.</p>
+          <p class="data-line">What Sync did, newest first, in your time zone. Kept 90 days, or less once Sync's data reaches 1 GB. <a href="settings-logs.html">Change in Settings</a></p>
+        </div>
+        <!-- Page actions: the exports, with their reserved line under them. -->
+        <div class="logs-page-actions">
+          <div class="actions">
+            <button class="btn btn-sm" type="button" data-export="sync-logs-2026-11-29.csv" aria-describedby="lr-export-status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export CSV</button>
+            <button class="btn btn-sm" type="button" data-export="sync-logs-2026-11-29.jsonl" aria-describedby="lr-export-status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export JSON Lines</button>
+          </div>
+          <p class="status-line" id="lr-export-status" role="status"></p>
         </div>
       </div>
-      <p class="logs-retention"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-history"/></svg><span>Logs older than 90 days are deleted, or sooner if Sync's data reaches 1 GB. <a href="#">Change this in Settings</a></span></p>
 
-      <!-- Filters: changed values apply only when Apply filters is selected. -->
-      <form class="panel logs-filters" data-logs-filters action="#" novalidate aria-labelledby="lf-h">
-        <div class="panel-header"><h2 id="lf-h"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-filter"/></svg> Filters</h2></div>
-        <div class="panel-body">
+      <!-- The filter bar: Search, Time range and Level in one row, the rest
+           behind More filters. Changes apply on Apply (or Enter). -->
+      <form class="logs-bar" data-logs-filters action="#" novalidate role="search" aria-label="Filter logs">
+        <div class="logs-bar-row">
+          <div class="logs-bar-field logs-bar-search">
+            <label class="label" for="lf-q">Search</label>
+            <div class="logs-search-line">
+              <div class="search"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input" id="lf-q" type="search" placeholder="Group, member or message" data-search data-default="" aria-describedby="lf-q-help lf-q-error"></div>
+              <div class="logs-tip-wrap">
+                <button class="btn btn-icon btn-quiet" type="button" data-tip-toggle aria-expanded="false" aria-controls="lf-q-help" aria-label="How search works" title="How search works"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg></button>
+                <p class="logs-tip" id="lf-q-help" hidden>Finds records containing every word. Use "quotes" for a phrase, and end a word with * to match its start. OR, AND, NOT and minus signs have no special meaning.</p>
+              </div>
+            </div>
+          </div>
+          <div class="logs-bar-field">
+            <label class="label" for="lf-range">Time range</label>
+            <select class="select" id="lf-range" data-range data-default="24h">
+              <option value="1h">Last hour</option>
+              <option value="24h" selected>Last 24 hours</option>
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="all">Everything kept (90 days)</option>
+              <option value="custom">Custom range</option>
+            </select>
+          </div>
+          <div class="logs-bar-field">
+            <label class="label" for="lf-level">Level</label>
+            <select class="select" id="lf-level" data-default="info">
+              <option value="debug">Debug and above</option>
+              <option value="info" selected>Info and above</option>
+              <option value="warning">Warning and above</option>
+              <option value="error">Errors only</option>
+            </select>
+          </div>
+          <div class="logs-bar-actions">
+            <button class="btn btn-primary" type="submit" data-apply>Apply<span class="visually-hidden"> filters</span></button>
+            <button class="btn btn-quiet" type="button" data-clear aria-describedby="lf-clear-reason">Clear<span class="visually-hidden"> filters</span></button>
+            <button class="btn" type="button" data-more-toggle aria-expanded="false" aria-controls="lf-more"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-filter"/></svg><span>More<span class="logs-more-word"> filters</span></span><span class="logs-more-count" data-more-count aria-hidden="true">1</span><span class="visually-hidden" data-more-count-words>, 1 set</span></button>
+          </div>
+        </div>
+
+        <!-- More filters: the less-used ones. From and To stay in place,
+             unavailable with their reason, unless the range is custom
+             (UI-R-014); choosing Custom range opens this panel. -->
+        <div class="logs-more" id="lf-more" role="group" aria-label="More filters" hidden>
           <div class="logs-filter-grid">
             <div class="field">
-              <label class="label" for="lf-range">Time range</label>
-              <select class="select" id="lf-range" data-range data-default="24h">
-                <option value="1h">Last hour</option>
-                <option value="24h" selected>Last 24 hours</option>
-                <option value="7d">Last 7 days</option>
-                <option value="30d">Last 30 days</option>
-                <option value="all">Everything kept (90 days)</option>
-                <option value="custom">Custom range</option>
-              </select>
-            </div>
-            <div class="field" data-custom hidden>
               <label class="label" for="lf-from">From</label>
-              <input class="input" id="lf-from" type="datetime-local" value="2026-11-28T13:05" aria-describedby="lf-from-error">
+              <input class="input" id="lf-from" type="datetime-local" value="2026-11-28T13:05" data-custom-field aria-describedby="lf-from-help lf-from-error">
+              <p class="help" id="lf-from-help" data-custom-help>Choose Custom range in Time range first.</p>
               <p class="field-error" id="lf-from-error"></p>
             </div>
-            <div class="field" data-custom hidden>
+            <div class="field">
               <label class="label" for="lf-to">To</label>
-              <input class="input" id="lf-to" type="datetime-local" value="2026-11-29T13:05" aria-describedby="lf-to-error">
+              <input class="input" id="lf-to" type="datetime-local" value="2026-11-29T13:05" data-custom-field aria-describedby="lf-to-help lf-to-error">
+              <p class="help" id="lf-to-help" data-custom-help data-end>Choose Custom range in Time range first.</p>
               <p class="field-error" id="lf-to-error"></p>
             </div>
             <div class="field">
-              <label class="label" for="lf-level">Level</label>
-              <select class="select" id="lf-level" data-default="info">
-                <option value="debug">Debug and above</option>
-                <option value="info" selected>Info and above</option>
-                <option value="warning">Warning and above</option>
-                <option value="error">Errors only</option>
-              </select>
-            </div>
-            <div class="field">
               <label class="label" for="lf-module">Module</label>
-              <select class="select" id="lf-module" data-default="">
+              <select class="select" id="lf-module" data-default="" data-more-field>
                 <option value="">All modules</option>
                 <option value="core">Sync itself</option>
                 <option value="parishsoft">ParishSoft download</option>
@@ -142,19 +173,19 @@
             </div>
             <div class="field">
               <label class="label" for="lf-job">Job</label>
-              <select class="select" id="lf-job" data-default="">
+              <select class="select" id="lf-job" data-default="" data-more-field>
                 <option value="" selected>All jobs</option>
                 <option value="sync">Google Groups sync</option>
               </select>
             </div>
             <div class="field">
               <label class="label" for="lf-run">Run</label>
-              <input class="input" id="lf-run" type="text" inputmode="numeric" placeholder="Any run" data-run data-default="" aria-describedby="lf-run-error">
+              <input class="input" id="lf-run" type="text" inputmode="numeric" placeholder="Any run" data-run data-default="" data-more-field aria-describedby="lf-run-error">
               <p class="field-error" id="lf-run-error"></p>
             </div>
             <div class="field">
               <label class="label" for="lf-step">Step</label>
-              <select class="select" id="lf-step" data-step data-default="" aria-disabled="true" aria-describedby="lf-step-help">
+              <select class="select" id="lf-step" data-step data-default="" data-more-field aria-disabled="true" aria-describedby="lf-step-help">
                 <option value="">All steps</option>
                 <option value="1">1. ParishSoft download</option>
                 <option value="2">2. Google Groups sync</option>
@@ -163,29 +194,22 @@
               <p class="help" id="lf-step-help" data-step-help>Enter a run to choose one of its steps.</p>
             </div>
           </div>
-          <div class="field field-wide logs-search-field">
-            <label class="label" for="lf-q">Search</label>
-            <p class="help" id="lf-q-help">Finds records containing every word. Use "quotes" for a phrase, and end a word with * to match its start. OR, AND, NOT and minus signs have no special meaning.</p>
-            <div class="search"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input" id="lf-q" type="search" placeholder="Group, member or message" data-search data-default="" aria-describedby="lf-q-help lf-q-error"></div>
-            <p class="field-error" id="lf-q-error"></p>
-          </div>
         </div>
-        <div class="panel-footer logs-filter-actions">
-          <div class="actions">
-            <button class="btn btn-primary" type="submit" data-apply>Apply filters</button>
-            <button class="btn" type="button" data-clear aria-describedby="lf-clear-reason">Clear filters</button>
-          </div>
-          <!-- One reserved line: the announced result, then Clear's reason
-               (not announced; it is Clear's description). -->
-          <p class="status-line"><span id="lf-status" role="status" data-filter-status></span><span id="lf-clear-reason" data-clear-reason>Filters are at their defaults.</span></p>
-        </div>
+        <!-- One reserved line under the bar: Search's error (its field is
+             right above), the announced result, then Clear's reason (not
+             announced; it is Clear's description). A refused Apply's
+             summary goes under it, above the results. -->
+        <p class="status-line logs-bar-status"><span class="field-error" id="lf-q-error"></span><span id="lf-status" role="status" data-filter-status></span><span id="lf-clear-reason" data-clear-reason>Filters are at their defaults.</span></p>
       </form>
 
-      <section class="section" aria-labelledby="lr-h">
-        <div class="section-header">
-          <h2 id="lr-h">Results</h2>
-          <p class="logs-summary">3,214 records from Google Groups in the last 24 hours</p>
+      <section aria-labelledby="lr-h">
+        <h2 class="visually-hidden" id="lr-h">Results</h2>
+        <!-- One thin line above the table: what is shown, and Newer records. -->
+        <div class="logs-results-bar">
+          <p class="logs-summary" data-count-line><strong>3,214 records</strong> from Google Groups in the last 24 hours · showing 1–50</p>
+          <button class="btn btn-sm btn-quiet" type="button" data-newer aria-describedby="lr-newer-status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-history"/></svg>Show newer records</button>
         </div>
+        <p class="status-line logs-newer-line" id="lr-newer-status" role="status" data-newer-status></p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Log records">
           <table class="table logs-table" data-logs-table>
             <thead>
@@ -275,64 +299,82 @@
             <span class="visually-hidden" id="lr-prev-reason">This is the first page.</span>
           </div>
         </div>
-        <div class="logs-export">
-          <span class="logs-export-label">Export these 3,214 records</span>
-          <button class="btn btn-sm" type="button" data-export="sync-logs-2026-11-29.csv" aria-describedby="lr-export-status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export CSV</button>
-          <button class="btn btn-sm" type="button" data-export="sync-logs-2026-11-29.jsonl" aria-describedby="lr-export-status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export JSON Lines</button>
-        </div>
-        <p class="status-line" id="lr-export-status" role="status" data-export-status></p>
       </section>
 
       <!-- The Audit page: the same viewer with audit filters and columns. -->
       <section class="section logs-variant" id="audit" aria-labelledby="audit-h">
         <h2 id="audit-h">Audit page</h2>
-        <p class="proto-note">Audit is its own page in the sidebar (Activity › Audit) built from the same viewer. It adds Actor, drops Level, Job, Run and Step, and reads "who did what".</p>
-        <div class="page-header">
+        <p class="proto-note">Audit is its own page in the sidebar (Activity › Audit) built from the same viewer and the same filter bar. Actor takes Level's place in the bar; Module and the custom range are under More filters; there is no Job, Run or Step.</p>
+        <div class="page-header logs-page-header">
           <div>
             <h3 class="logs-variant-title">Audit</h3>
-            <p class="data-line">Who did what in Sync, newest first, in your time zone.</p>
+            <p class="data-line">Who did what in Sync, newest first, in your time zone. Kept 2 years; nothing else removes them, and nobody can edit or delete them. <a href="settings-logs.html">Change in Settings</a></p>
+          </div>
+          <div class="logs-page-actions">
+            <div class="actions">
+              <button class="btn btn-sm" type="button" data-export="sync-audit-2026-11-29.csv" data-export-records="6" aria-describedby="ar-export-status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export CSV</button>
+              <button class="btn btn-sm" type="button" data-export="sync-audit-2026-11-29.jsonl" data-export-records="6" aria-describedby="ar-export-status"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export JSON Lines</button>
+            </div>
+            <p class="status-line" id="ar-export-status" role="status"></p>
           </div>
         </div>
-        <p class="logs-retention"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-history"/></svg><span>Audit records are kept for 2 years. Only that limit removes them; nobody can edit or delete them.</span></p>
-        <!-- Wired by logs.js like the Logs filters: changes apply only on
-             Apply filters (or Enter), and Clear is unavailable at the
-             defaults. -->
-        <form class="panel logs-filters" data-logs-filters data-result="Showing 1–6 of 6 records." action="#" novalidate aria-label="Audit filters">
-          <div class="panel-body">
+        <!-- The same bar as Logs: Search, Time range and Actor, the rest
+             under More filters. -->
+        <form class="logs-bar" data-logs-filters data-result="Showing 1–6 of 6 records." action="#" novalidate role="search" aria-label="Filter audit records">
+          <div class="logs-bar-row">
+            <div class="logs-bar-field logs-bar-search">
+              <label class="label" for="af-q">Search</label>
+              <div class="logs-search-line">
+                <div class="search"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input" id="af-q" type="search" placeholder="Action, item or address" data-search data-default="" aria-describedby="af-q-help af-q-error"></div>
+                <div class="logs-tip-wrap">
+                  <button class="btn btn-icon btn-quiet" type="button" data-tip-toggle aria-expanded="false" aria-controls="af-q-help" aria-label="How search works" title="How search works"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg></button>
+                  <p class="logs-tip" id="af-q-help" hidden>Finds records containing every word. Use "quotes" for a phrase, and end a word with * to match its start. OR, AND, NOT and minus signs have no special meaning.</p>
+                </div>
+              </div>
+            </div>
+            <div class="logs-bar-field">
+              <label class="label" for="af-range">Time range</label>
+              <select class="select" id="af-range" data-range data-default="7d">
+                <option value="24h">Last 24 hours</option>
+                <option value="7d" selected>Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+                <option value="all">Everything kept (2 years)</option>
+                <option value="custom">Custom range</option>
+              </select>
+            </div>
+            <div class="logs-bar-field">
+              <label class="label" for="af-actor">Actor</label>
+              <select class="select" id="af-actor" data-default="">
+                <option value="" selected>Everyone</option>
+                <option>pat.rivera@stexample.org</option>
+                <option>morgan.lee@stexample.org</option>
+                <option>sam.okafor@stexample.org</option>
+                <option value="sync">Sync (on a schedule or the host)</option>
+              </select>
+            </div>
+            <div class="logs-bar-actions">
+              <button class="btn btn-primary" type="submit" data-apply>Apply<span class="visually-hidden"> filters</span></button>
+              <button class="btn btn-quiet" type="button" data-clear aria-describedby="af-clear-reason">Clear<span class="visually-hidden"> filters</span></button>
+              <button class="btn" type="button" data-more-toggle aria-expanded="false" aria-controls="af-more"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-filter"/></svg><span>More<span class="logs-more-word"> filters</span></span><span class="logs-more-count" data-more-count aria-hidden="true"></span><span class="visually-hidden" data-more-count-words></span></button>
+            </div>
+          </div>
+          <div class="logs-more" id="af-more" role="group" aria-label="More filters" hidden>
             <div class="logs-filter-grid">
               <div class="field">
-                <label class="label" for="af-range">Time range</label>
-                <select class="select" id="af-range" data-range data-default="7d">
-                  <option value="24h">Last 24 hours</option>
-                  <option value="7d" selected>Last 7 days</option>
-                  <option value="30d">Last 30 days</option>
-                  <option value="all">Everything kept (2 years)</option>
-                  <option value="custom">Custom range</option>
-                </select>
-              </div>
-              <div class="field" data-custom hidden>
                 <label class="label" for="af-from">From</label>
-                <input class="input" id="af-from" type="datetime-local" value="2026-11-22T13:05" aria-describedby="af-from-error">
+                <input class="input" id="af-from" type="datetime-local" value="2026-11-22T13:05" data-custom-field aria-describedby="af-from-help af-from-error">
+                <p class="help" id="af-from-help" data-custom-help>Choose Custom range in Time range first.</p>
                 <p class="field-error" id="af-from-error"></p>
               </div>
-              <div class="field" data-custom hidden>
+              <div class="field">
                 <label class="label" for="af-to">To</label>
-                <input class="input" id="af-to" type="datetime-local" value="2026-11-29T13:05" aria-describedby="af-to-error">
+                <input class="input" id="af-to" type="datetime-local" value="2026-11-29T13:05" data-custom-field aria-describedby="af-to-help af-to-error">
+                <p class="help" id="af-to-help" data-custom-help data-end>Choose Custom range in Time range first.</p>
                 <p class="field-error" id="af-to-error"></p>
               </div>
               <div class="field">
-                <label class="label" for="af-actor">Actor</label>
-                <select class="select" id="af-actor" data-default="">
-                  <option value="" selected>Everyone</option>
-                  <option value="pat">Pat Rivera</option>
-                  <option value="morgan">Morgan Lee</option>
-                  <option value="sam">Sam Okafor</option>
-                  <option value="sync">Sync (on a schedule or the host)</option>
-                </select>
-              </div>
-              <div class="field">
                 <label class="label" for="af-module">Module</label>
-                <select class="select" id="af-module" data-default="">
+                <select class="select" id="af-module" data-default="" data-more-field>
                   <option value="" selected>All modules</option>
                   <option value="core">Sync itself</option>
                   <option value="parishsoft">ParishSoft download</option>
@@ -342,23 +384,13 @@
                   <option value="calendar">Calendar reservations</option>
                 </select>
               </div>
-              <div class="field">
-                <label class="label" for="af-q">Search</label>
-                <div class="search"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input" id="af-q" type="search" placeholder="Action or item" data-search data-default="" aria-describedby="af-q-error"></div>
-                <p class="field-error" id="af-q-error"></p>
-              </div>
             </div>
           </div>
-          <div class="panel-footer logs-filter-actions">
-            <div class="actions">
-              <button class="btn btn-primary" type="submit" data-apply>Apply filters</button>
-              <button class="btn" type="button" data-clear aria-describedby="af-clear-reason">Clear filters</button>
-            </div>
-            <!-- One reserved line, as on the Logs filters: the announced
-                 result, then Clear's unannounced reason. -->
-            <p class="status-line"><span id="af-status" role="status" data-filter-status></span><span id="af-clear-reason" data-clear-reason>Filters are at their defaults.</span></p>
-          </div>
+          <p class="status-line logs-bar-status"><span class="field-error" id="af-q-error"></span><span id="af-status" role="status" data-filter-status></span><span id="af-clear-reason" data-clear-reason>Filters are at their defaults.</span></p>
         </form>
+        <div class="logs-results-bar">
+          <p class="logs-summary"><strong>6 records</strong> in the last 7 days · showing 1–6</p>
+        </div>
         <div class="table-wrap logs-results" tabindex="0" role="region" aria-label="Audit records">
           <table class="table logs-table">
             <thead>
@@ -374,40 +406,40 @@
               <tr>
                 <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="true" aria-controls="ar-1-d" aria-label="Hide fields for 12:58:03 PM" title="Hide fields for 12:58:03 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-down"/></svg></button></td>
                 <td class="logs-time">Nov 29, 12:58:03 PM</td>
-                <td>Pat Rivera</td>
-                <td>Pat Rivera saved Google Groups configuration (revision 41)</td>
+                <td>pat.rivera@stexample.org</td>
+                <td>pat.rivera@stexample.org saved Google Groups configuration (revision 41)</td>
                 <td>Google Groups</td>
               </tr>
               <tr class="logs-detail" id="ar-1-d"><td colspan="5"><dl class="logs-fields"><div><dt>actor</dt><dd>pat.rivera@stexample.org</dd></div><div><dt>revision</dt><dd><a href="#">41</a> (was 40)</dd></div><div><dt>changed</dt><dd>Rule "Lectors": added the ministry "Lectors Ldr"</dd></div><div><dt>address</dt><dd>192.0.2.24</dd></div></dl></td></tr>
               <tr>
                 <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="ar-2-d" aria-label="Show fields for 12:41:17 PM" title="Show fields for 12:41:17 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
                 <td class="logs-time">Nov 29, 12:41:17 PM</td>
-                <td>Morgan Lee</td>
-                <td>Morgan Lee revealed the ParishSoft API key</td>
+                <td>morgan.lee@stexample.org</td>
+                <td>morgan.lee@stexample.org revealed the ParishSoft API key</td>
                 <td>Sync itself</td>
               </tr>
               <tr class="logs-detail" id="ar-2-d" hidden><td colspan="5"><dl class="logs-fields"><div><dt>actor</dt><dd>morgan.lee@stexample.org</dd></div><div><dt>credential</dt><dd>ParishSoft API key</dd></div><div><dt>slots</dt><dd>parishsoft</dd></div><div><dt>fingerprint</dt><dd>SHA256:3f9a…c41e</dd></div><div><dt>signed_in</dt><dd>Nov 29, 12:39:50 PM</dd></div><div><dt>address</dt><dd>192.0.2.31</dd></div></dl></td></tr>
               <tr>
                 <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="ar-3-d" aria-label="Show fields for 12:12:30 PM" title="Show fields for 12:12:30 PM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
                 <td class="logs-time">Nov 29, 12:12:30 PM</td>
-                <td>Pat Rivera</td>
-                <td>Pat Rivera started a Preview of Google Groups sync (run 1480)</td>
+                <td>pat.rivera@stexample.org</td>
+                <td>pat.rivera@stexample.org started a Preview of Google Groups sync (run 1480)</td>
                 <td>Google Groups</td>
               </tr>
               <tr class="logs-detail" id="ar-3-d" hidden><td colspan="5"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1480</a></dd></div></dl></td></tr>
               <tr>
                 <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="ar-4-d" aria-label="Show fields for 11:43:02 AM" title="Show fields for 11:43:02 AM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
                 <td class="logs-time">Nov 29, 11:43:02 AM</td>
-                <td>Morgan Lee</td>
-                <td>Morgan Lee cancelled run 1479</td>
+                <td>morgan.lee@stexample.org</td>
+                <td>morgan.lee@stexample.org cancelled run 1479</td>
                 <td>Ministry rosters</td>
               </tr>
               <tr class="logs-detail" id="ar-4-d" hidden><td colspan="5"><dl class="logs-fields"><div><dt>run</dt><dd><a href="runs.html">1479</a></dd></div></dl></td></tr>
               <tr>
                 <td class="logs-toggle-col"><button class="btn btn-icon" type="button" aria-expanded="false" aria-controls="ar-5-d" aria-label="Show fields for 10:15:40 AM" title="Show fields for 10:15:40 AM"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-chevron-right"/></svg></button></td>
                 <td class="logs-time">Nov 29, 10:15:40 AM</td>
-                <td>Sam Okafor</td>
-                <td>Sam Okafor exported logs (CSV, 3,214 records)</td>
+                <td>sam.okafor@stexample.org</td>
+                <td>sam.okafor@stexample.org exported logs (CSV, 3,214 records)</td>
                 <td>Sync itself</td>
               </tr>
               <tr class="logs-detail" id="ar-5-d" hidden><td colspan="5"><dl class="logs-fields"><div><dt>format</dt><dd>CSV</dd></div><div><dt>filters</dt><dd>Last 24 hours, Google Groups, Info and above</dd></div><div><dt>records</dt><dd>3,214</dd></div></dl></td></tr>
@@ -431,25 +463,21 @@
             <span class="visually-hidden" id="ar-page-reason">All records fit on this page.</span>
           </div>
         </div>
-        <div class="logs-export">
-          <span class="logs-export-label">Export these 6 records</span>
-          <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export CSV</button>
-          <button class="btn btn-sm" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export JSON Lines</button>
-        </div>
       </section>
 
       <section class="section" aria-labelledby="states-h">
         <h2 id="states-h">States</h2>
-        <p class="proto-note">The main view above has a filter applied (Module: Google Groups), one row expanded, and Step unavailable until a run is entered.</p>
+        <p class="proto-note">The main view above has a filter applied under More filters (Module: Google Groups, so the button counts 1), one row expanded, and, under More filters, From and To unavailable until Custom range is chosen and Step until a run is entered.</p>
 
-        <p class="proto-label">Filters at their defaults: Clear filters unavailable, with reason</p>
-        <div class="actions">
-          <button class="btn btn-primary" type="button">Apply filters</button>
-          <button class="btn" type="button" aria-disabled="true" aria-describedby="s-clear-reason">Clear filters</button>
+        <p class="proto-label">Filters at their defaults: Clear unavailable, with its reason on the bar's line</p>
+        <div class="logs-bar-actions logs-state-actions">
+          <button class="btn btn-primary" type="button">Apply<span class="visually-hidden"> filters</span></button>
+          <button class="btn btn-quiet" type="button" aria-disabled="true" aria-describedby="s-clear-reason">Clear<span class="visually-hidden"> filters</span></button>
+          <button class="btn" type="button" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-filter"/></svg><span>More<span class="logs-more-word"> filters</span></span></button>
         </div>
-        <p class="status-line" id="s-clear-reason">Filters are at their defaults.</p>
+        <p class="status-line logs-bar-status" id="s-clear-reason">Filters are at their defaults.</p>
 
-        <p class="proto-label">Custom range reaching past what is kept</p>
+        <p class="proto-label">Under More filters: a custom range reaching past what is kept</p>
         <div class="logs-filter-grid">
           <div class="field">
             <label class="label" for="s-range">Time range</label>
@@ -468,7 +496,7 @@
         </div>
         <div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-info"/></svg><div class="notice-body"><p>Logs before Aug 31, 1:05 PM were deleted (logs are kept 90 days), so results start there.</p></div></div>
 
-        <p class="proto-label">Custom range the wrong way round</p>
+        <p class="proto-label">Under More filters: a custom range the wrong way round</p>
         <div class="logs-filter-grid">
           <div class="field">
             <label class="label" for="s2-from">From</label>
@@ -478,24 +506,24 @@
           <div class="field">
             <label class="label" for="s2-to">To</label>
             <input class="input" id="s2-to" type="datetime-local" value="2026-11-28T09:00" aria-invalid="true" aria-describedby="s2-to-error">
-            <p class="field-error" id="s2-to-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Choose a time after From.</p>
+            <p class="field-error" id="s2-to-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Choose a time on or after From.</p>
           </div>
         </div>
 
-        <p class="proto-label">Search syntax error</p>
-        <div class="notice notice-danger error-summary"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg><div class="notice-body"><p class="notice-title">The filters weren't applied</p><p><a href="#s-q">Search: a quote is not closed</a></p></div></div>
-        <div class="field field-wide">
+        <p class="proto-label">Search syntax error: the error on the bar's line, under Search; the summary under it, above the results (from the last filters that worked)</p>
+        <div class="logs-bar-field logs-bar-search logs-state-search">
           <label class="label" for="s-q">Search</label>
           <div class="search"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-search"/></svg><input class="input" id="s-q" type="search" value="&quot;lectors ldr" aria-invalid="true" aria-describedby="s-q-error"></div>
-          <p class="field-error" id="s-q-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>A quote is not closed. Add the closing " or remove the opening one. The results below are from the last filters that worked.</p>
         </div>
-
+        <p class="status-line logs-bar-status"><span class="field-error" id="s-q-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>A quote is not closed. Add the closing " or remove the opening one.</span></p>
+        <div class="notice notice-danger error-summary"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg><div class="notice-body"><p class="notice-title">The filters weren't applied</p><ul class="logs-summary-list"><li><a href="#s-q">Search: a quote is not closed</a></li></ul><p>The results below are from the last filters that worked.</p></div></div>
         <p class="proto-label">Loading</p>
-        <div class="actions">
-          <button class="btn btn-primary" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Apply filters</button>
-          <button class="btn" type="button">Clear filters</button>
+        <div class="logs-bar-actions logs-state-actions">
+          <button class="btn btn-primary" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Apply<span class="visually-hidden"> filters</span></button>
+          <button class="btn btn-quiet" type="button">Clear<span class="visually-hidden"> filters</span></button>
+          <button class="btn" type="button" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-filter"/></svg><span>More<span class="logs-more-word"> filters</span></span></button>
         </div>
-        <p class="status-line" role="status">Loading records…</p>
+        <p class="status-line logs-bar-status" role="status">Loading records…</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Log records, loading">
           <table class="table logs-table">
             <thead><tr><th scope="col" class="logs-toggle-col"><span class="visually-hidden">Fields</span></th><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Module</th><th scope="col">Job</th><th scope="col">Message</th></tr></thead>
@@ -511,7 +539,7 @@
         <div class="table-wrap" tabindex="0" role="region" aria-label="Log records, none match">
           <table class="table logs-table">
             <thead><tr><th scope="col" class="logs-toggle-col"><span class="visually-hidden">Fields</span></th><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Module</th><th scope="col">Job</th><th scope="col">Message</th></tr></thead>
-            <tbody><tr><td class="empty" colspan="6"><strong>No records match these filters</strong>Choose a longer time range or a lower level, or select Clear filters.</td></tr></tbody>
+            <tbody><tr><td class="empty" colspan="6"><strong>No records match these filters</strong>Choose a longer time range or a lower level, or select Clear.</td></tr></tbody>
           </table>
         </div>
 
@@ -524,13 +552,12 @@
         </div>
 
         <p class="proto-label">Export: preparing, ready, failed</p>
-        <div class="logs-export">
-          <span class="logs-export-label">Export these 3,214 records</span>
+        <div class="actions">
           <button class="btn btn-sm" type="button" aria-busy="true" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Export CSV</button>
           <button class="btn btn-sm" type="button" aria-disabled="true"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-download"/></svg>Export JSON Lines</button>
         </div>
         <p class="status-line" role="status">Preparing export…</p>
-        <p class="status-line"><svg class="icon logs-ok" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Export ready: sync-logs-2026-11-29.csv, 3,214 records. Your browser is saving it. The export is recorded in Audit.</p>
+        <p class="status-line"><svg class="icon logs-ok" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Export ready: sync-logs-2026-11-29.csv, 3,214 records. Recorded in Audit.</p>
         <p class="status-line logs-status-error"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>Export failed: Sync stopped responding while preparing the file. Try again.</p>
       </section>
     </div>

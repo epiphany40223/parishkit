@@ -29,8 +29,9 @@ def delivery_handler(
 
     ``batched`` selects the Family mail transport (deployment setting
     ``family_mail_transport``; see family_mail_delivery_tasks.delivery_handler).
-    ``bulk`` turns on the bulk Family send (#430), which only ever takes
-    scheduled Family mail, so it is the Family owner's entry point.
+    ``bulk`` attaches the bulk Family send (#430, the only path since
+    #2520), which only ever takes scheduled Family mail, so it is the
+    Family owner's entry point.
     """
     campaign = campaign_handler(
         store,

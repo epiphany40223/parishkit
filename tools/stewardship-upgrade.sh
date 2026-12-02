@@ -8,11 +8,12 @@
 # with its off-host copy before web stops, and runs on a deployment in
 # Production as well as in Testing.
 #
-# Both modes carry the deployment's current bulk Family send switch and
-# batch size over into the re-rendered documents, so neither silently turns
-# the bulk send off, and both start every application service with debug
-# logging off. Each step prints a UTC timestamp and how long the previous
-# step took; the whole log is also kept on the host under /var/log.
+# An upgrade carries the deployment's bulk send batch size over into the
+# re-rendered documents (the bulk Family send itself is the only path since
+# #2520, so there is no switch to carry); a rollback renders the previous
+# release's own bulk default. Both modes start every application service
+# with debug logging off. Each step prints a UTC timestamp and how long the
+# previous step took; the whole log is also kept on the host under /var/log.
 #
 # A rollback is image-only: it renders the previous image's upgrade check
 # and refuses, before anything stops, unless the check proves that the

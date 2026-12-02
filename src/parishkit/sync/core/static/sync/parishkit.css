@@ -207,7 +207,8 @@ html.js .js-required { display: revert; }
   background: var(--surface-sunken); border-color: var(--border); color: var(--text-subtle);
   cursor: not-allowed;
 }
-.btn-icon:disabled, .btn-icon[aria-disabled="true"] { background: transparent; border-color: transparent; }
+.btn-icon:disabled, .btn-icon[aria-disabled="true"],
+.btn-quiet:disabled, .btn-quiet[aria-disabled="true"] { background: transparent; border-color: transparent; }
 /* A button whose request is in flight keeps its look and shows the spinner,
    even while it is also aria-disabled against a second request: these come
    after the unavailable rule so they win over its greyed look. */
@@ -284,9 +285,11 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
 
 /* ---- Tabs -------------------------------------------------------------- */
 
-.tabs { display: flex; gap: var(--s5); border-bottom: 1px solid var(--border); margin-bottom: var(--s5); overflow-x: auto; }
+/* Each tab carries its own inline padding (and the gap shrinks to match,
+   so labels stay 20 px apart): room for the focus ring inside it. */
+.tabs { display: flex; gap: var(--s1); border-bottom: 1px solid var(--border); margin-bottom: var(--s5); overflow-x: auto; }
 .tabs a, .tabs [role="tab"] {
-  padding: var(--s2) 0;
+  padding: var(--s2);
   border: 0; border-bottom: 2px solid transparent;
   margin-bottom: -1px;
   background: none; color: var(--text-muted);
@@ -294,6 +297,10 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
   text-decoration: none; white-space: nowrap; cursor: pointer;
 }
 .tabs a:hover, .tabs [role="tab"]:hover { color: var(--text); }
+/* The row scrolls (overflow), which would clip an outside ring: draw it
+   inside the tab, in its padding, clear of the label and of the 2 px
+   underline that marks the current tab, so the two never merge. */
+.tabs a:focus-visible, .tabs [role="tab"]:focus-visible { outline-offset: -5px; }
 .tabs [aria-current="page"], .tabs [aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 
 /* ---- Badges and status ------------------------------------------------- */
@@ -374,9 +381,10 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
   font-size: var(--text-sm); font-weight: 600; color: var(--text-muted);
   white-space: nowrap;
 }
-.table tbody tr:last-child td { border-bottom: 0; }
-.table tbody tr:hover td { background: var(--surface-hover); }
-.table td { padding-block: .6rem; }
+.table tbody tr:last-child > * { border-bottom: 0; }
+/* Body cells, row headers included: one hover and one padding. */
+.table tbody tr:hover > * { background: var(--surface-hover); }
+.table td, .table tbody th { padding-block: .6rem; }
 /* Numbers align right; stated after the cell rule above so it wins. */
 .table th.num, .table td.num { text-align: end; }
 .table .primary-cell { font-weight: 500; color: var(--text); }

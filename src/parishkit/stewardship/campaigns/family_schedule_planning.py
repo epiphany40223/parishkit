@@ -419,10 +419,10 @@ def _horizon(scope, through, *, ahead, occurrence):
     - the scheduler's bulk sweep (``ahead``) plans them once due within the
       lead window, so the worker prepares them before the due time;
     - a preparation claim re-plans its own occurrence before writing it.
-      Its horizon follows the occurrence, not the bulk switch, so a task
-      queued before the bulk send was turned off still completes: a
-      Production reminder not yet due but due within the window extends it.
-      Already-due work plans exactly as before.
+      Its horizon follows the occurrence, not who queued it, so a task the
+      sweep queued ahead still completes: a Production reminder not yet due
+      but due within the window extends it. Already-due work plans exactly
+      as before.
 
     Everything else, including Testing, initial invitations, catch-up and
     the dispatch-time recheck, looks up to ``through`` (the current time).
