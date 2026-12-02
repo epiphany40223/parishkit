@@ -115,7 +115,19 @@ def test_ipc_payload_has_a_closed_shape(invalid):
         ReadinessMail.from_payload(values)
 
 
-def delivery(monkeypatch, *, outcome=None, exit_error=None, auth=235, greeting=250):
+# The deployment's public host name, given to the SMTP relay in EHLO (#2541).
+EHLO_NAME = "stewardship.example.org"
+
+
+def delivery(
+    monkeypatch,
+    *,
+    outcome=None,
+    exit_error=None,
+    auth=235,
+    greeting=250,
+    ehlo_name=EHLO_NAME,
+):
     """Run the actual protocol adapter with a small deterministic SMTP peer."""
     seen = []
     monkeypatch.setattr(
@@ -125,9 +137,10 @@ def delivery(monkeypatch, *, outcome=None, exit_error=None, auth=235, greeting=2
 
     class SMTP:
         def __init__(self, host, port, **kwargs):
-            """Only the fixed Gmail TLS endpoint and finite timeout are selected."""
-            assert (host, port) == ("smtp.gmail.com", 465)
+            """Only the fixed relay TLS endpoint and finite timeout are selected."""
+            assert (host, port) == ("smtp-relay.gmail.com", 465)
             assert kwargs["timeout"] == 10 and kwargs["context"].check_hostname
+            assert kwargs["local_hostname"] == EHLO_NAME
 
         def __enter__(self):
             return self
@@ -159,6 +172,7 @@ def delivery(monkeypatch, *, outcome=None, exit_error=None, auth=235, greeting=2
         SETTINGS,
         sample(),
         profile=DeploymentProfile.PRODUCTION,
+        ehlo_name=ehlo_name,
         smtp_factory=SMTP,
         session_factory=nullcontext,
     )
@@ -279,3 +293,19 @@ def test_token_exchange_reuses_closed_context_and_transport(monkeypatch):
     )
     assert isinstance(_credentials(b"synthetic", SETTINGS, session), Credentials)
     assert calls == [(b"synthetic", SETTINGS["delegated_email"])]
+
+
+@pytest.mark.parametrize("ehlo_name", [None, "localhost", "203.0.113.10"])
+def test_a_sample_without_a_usable_relay_greeting_is_not_sent(monkeypatch, ehlo_name):
+    """No EHLO name, or ``localhost`` or an address, never reaches the relay (#2541)."""
+    result, seen = delivery(monkeypatch, ehlo_name=ehlo_name)
+    assert result is DeliveryOutcome.NOT_SENT and seen == []
+
+
+def test_a_relay_refusal_of_the_sample_is_not_sent(monkeypatch):
+    """ "Mail relay denied" to the one recipient is definitive non-acceptance."""
+    refusal = smtplib.SMTPRecipientsRefused(
+        {SETTINGS["recipient"]: (550, b"5.7.0 Mail relay denied [203.0.113.10].")}
+    )
+    result, _ = delivery(monkeypatch, outcome=refusal)
+    assert result is DeliveryOutcome.NOT_SENT

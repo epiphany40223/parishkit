@@ -76,7 +76,8 @@ def test_mail_and_testing_help_states_the_operational_facts():
     """The facts an administrator needs are present, not just field names."""
     mail = FORMS["mail"]()
     assert "https://mail.google.com/" in full_help(mail.fields["delegated_email"])
-    assert "2,000" in full_help(mail.fields["delegated_email"])
+    # Every email goes through the Workspace SMTP relay (#2541).
+    assert "SMTP relay" in full_help(mail.fields["delegated_email"])
     assert "Send mail as" in full_help(mail.fields["sender"])
     testing = full_help(FORMS["testing"]().fields["testing_recipient"])
     assert "real information" in testing

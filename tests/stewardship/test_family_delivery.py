@@ -20,6 +20,9 @@ from parishkit.stewardship.family_delivery import (
     FamilyDeliveryStatus as Status,
 )
 
+# The deployment's public host name, which every relay connection gives
+# in EHLO (#2541).
+EHLO_NAME = "stewardship.example.org"
 SETTINGS = {
     "delegated_email": "mail@example.org",
     "sender": "office@example.org",
@@ -83,8 +86,9 @@ def delivery(
 
     class SMTP:
         def __init__(self, host, port, **kwargs):
-            """TLS endpoint and timeout remain compiled, not provider input."""
-            assert (host, port, kwargs["timeout"]) == ("smtp.gmail.com", 465, 10)
+            """The relay endpoint, timeout and EHLO name are compiled (#2541)."""
+            assert (host, port, kwargs["timeout"]) == ("smtp-relay.gmail.com", 465, 10)
+            assert kwargs["local_hostname"] == EHLO_NAME
             assert kwargs["context"].check_hostname
             if smtp_error is not None:
                 raise smtp_error
@@ -127,6 +131,7 @@ def delivery(
         SETTINGS | ({"reply_to": mail.reply_to} if mail else {}),
         mail or sample(),
         profile=DeploymentProfile.PRODUCTION,
+        ehlo_name=EHLO_NAME,
         smtp_factory=SMTP,
         session_factory=nullcontext,
     ), seen

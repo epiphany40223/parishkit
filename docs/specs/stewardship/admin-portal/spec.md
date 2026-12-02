@@ -216,6 +216,9 @@ configured ([#142](https://github.com/epiphany40223/parishkit/issues/142)):
    and US main phone.
 2. Google Workspace email service-account/delegated mailbox, sender/reply
    address, optional From name, Testing recipient, and test delivery.
+   The test, like all mail, goes through the Workspace SMTP relay, which
+   must already be turned on
+   ([sending through the relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)).
 3. Optional Slack channel and bot token, on one step, and test notification.
    The channel ID and token fields are shown only while Slack notifications
    are enabled.
@@ -393,7 +396,11 @@ it is Continue to the next step, with sending another test kept as a
 secondary button. When the newest test of the current settings was not sent,
 the test page says so after its action row, in plain language, with the
 same advice about a rejected key as the provider's
-[integration settings](#parish-and-integration-configuration), and links the
+[integration settings](#parish-and-integration-configuration) (for Google
+Workspace that advice also names the likely relay causes: the relay is not
+turned on, the server's public IP address is not listed, the delegated
+mailbox is not a registered user, or a change has not applied yet, which
+can take up to 24 hours), and links the
 steps that fix it: Outgoing email settings, Testing recipient and Google
 Workspace connection for the email test, and Slack notifications for the
 Slack test, which also offers
@@ -11291,7 +11298,12 @@ from its [service status record](#service-status-records):
 - **Paused after an outage**, until the time shown.
 - **Held at Gmail's limit**, until the time shown.
 - **Waiting for the daily limit.**
-- **Halted:** a fault that waiting cannot fix stopped all sending. The panel
+- **Halted:** a fault that waiting cannot fix stopped all sending. Its help
+  names two examples in plain words: a mail password that no longer works,
+  and a Google Workspace SMTP relay rule that doesn't allow this server
+  (the [relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  refuses mail only once it is offered, so a mailbox check can pass while
+  the rule is wrong). The panel
   shows when the halt began and its kind, from its halt record, which copies
   the kind from the outcome that caused the halt (see
   [clear a halted mail sender](#clear-a-halted-mail-sender)), and offers
@@ -11858,14 +11870,18 @@ time: waiting or running, and less than two
 minutes old. Requests are made only while a halt is current. The
 `mail-dispatch` main process claims a waiting request in its idle loop
 (about every 30 seconds) and runs it through its private provider-check
-helper (`provider_check_worker`): it signs in to Gmail with the current
+helper (`provider_check_worker`): it signs in to the Google Workspace SMTP
+relay with the current
 credential as the integration's delegated user (`delegated_email`), sends
 no mail, stops at its 20-second time limit (logged as every time limit is),
 and stores the helper's outcome, which is one of three:
 
 - **Passed:** Google accepted the credential and the delegation.
-- **Refused:** Google refused the credential or its delegation. A revoked
-  delegation, a suspended mailbox and a mistyped address all look the same,
+- **Refused:** Google refused the credential or its delegation, or the
+  [SMTP relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  refused the sign-in. A revoked
+  delegation, a suspended mailbox, a mistyped address and a relay that is
+  not set up for this server all look the same,
   and replacing the key fixes none of them, so the page links the
   [mail-provider outage runbook](../../../guides/stewardship-launch-runbooks.md#mail-provider-outage)'s
   diagnosis steps instead of suggesting a fix.
@@ -11886,9 +11902,13 @@ says that the mail sender did not answer, and that a sender answers only
 while it is running and halted (so a check never claimed because nothing
 is halted ends there, not in a spinner); a request it never claimed stays
 waiting and is no longer live. **Check again** starts a new one.
-A passed check proves only that signing in works. It cannot show that Gmail
-accepts the sending address, or rule out a fault after `DATA`; the preview
-says so, and the probe message after a clear is what tests those.
+A passed check proves only that signing in works. It cannot show that the
+[SMTP relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)'s
+rule allows this server (the relay accepts the sign-in from any address
+and checks its rule only once mail is offered), that Google accepts the
+sending address, or rule out a fault after `DATA`; the preview says so,
+naming the relay rule, and the probe message after a clear is what tests
+those.
 
 **Preview.** When the halt began and its kind, how many emails in Sent
 mail are waiting to be sent, whether mail is also paused by an

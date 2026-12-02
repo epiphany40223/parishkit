@@ -739,11 +739,11 @@ def test_local_send_to_through_the_mail_catcher_sends_nothing(
 ):
     """LOCAL's mail catcher passes the check, but ``--send-to`` sends nothing.
 
-    The send path goes over Gmail, so without a mail redirect the envelope
-    rule refuses it first (#1399); with one it needs a Google service
-    account, so the installed mail catcher is refused before the key is
-    parsed (#1878). Either way the smoke send stops before any SMTP
-    connection, with exit status 2.
+    The send path goes over the Google Workspace SMTP relay, so without a mail
+    redirect the envelope rule refuses it first (#1399); with one it needs a
+    Google service account, so the installed mail catcher is refused before
+    the key is parsed (#1878). Either way the smoke send stops before any
+    SMTP connection, with exit status 2.
     """
     from contextlib import nullcontext
     from dataclasses import replace

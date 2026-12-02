@@ -237,6 +237,7 @@ sections:
     "Family invitations and reminders": [BG-06]
     "Addresses refused for now": [BG-06]
     "Family schedule sweep": [BG-06]
+    "Sending through the Workspace SMTP relay": [BG-06]
     "Send statistics": [BG-06]
     "Bulk Family send": [BG-06]
     "Bulk send work outside the lock": [BG-12]
