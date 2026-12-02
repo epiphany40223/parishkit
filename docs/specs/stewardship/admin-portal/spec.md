@@ -6881,7 +6881,9 @@ Sent, failed and uncertain emails are settled. Families not emailed, and
 reminders held behind a failed or uncertain invitation, are not work to do.
 A finished send is therefore not in progress, and neither is one whose
 remaining emails were cancelled, for example because its schedule was moved
-to a later time. A due send that planning has not started yet is in
+to a later time. A [stopped](#stop-this-send) send owes no Family, so it
+stays in progress only until the emails still in flight when it was stopped
+settle. A due send that planning has not started yet is in
 progress, as long as some Family is owed it. Every due send is checked, not
 only the one that fell due most recently, and the panel shows the in-progress
 send that fell due most recently. A reminder therefore takes over from the
@@ -6941,6 +6943,9 @@ its outbox message state, or, before preparation, by its occurrence:
   cancelled, because the Family is in the campaign's No-reminders WorkGroup
   (`workgroup_excluded`, #861). Such a Family is never owed a reminder, so it
   is not remaining either.
+- **Stopped** (shown when non-zero): skipped, or its unsent email
+  cancelled, because an Administrator
+  [stopped the send](#stop-this-send) (`send_stopped`).
 - **Not needed** (shown when non-zero): skipped, coalesced or cancelled for
   any other reason, such as the Family having responded, a later email
   replacing this one, or the campaign closing.
@@ -7014,6 +7019,69 @@ and messages), the reads take about 0.5, 3 and 2 ms on the test database;
 with 50,000 other messages, about 0.7, 6 and 2.5 ms. Counting the owed
 Families adds under 1 ms in both, and under 10 ms on the validation server
 during a live 1,100-Family Testing send.
+
+#### Stop this send
+
+An Administrator can stop the send the panel shows, in Testing and in
+Production ([#531](https://github.com/epiphany40223/parishkit/issues/531)),
+for example to end a rehearsal run cleanly or to stop an invitation sent
+with the wrong content. What a stop does, and what it leaves to the workers
+in flight, is in
+[Stopping a Family send](../background-processing/spec.md#stopping-a-family-send).
+Who may stop a send is who may pause live delivery: an Administrator
+(the `configure` capability, the one the
+[Pause and resume mail](#live-delivery-pause) page needs). Staff never see the
+button.
+
+**The button.** **Stop this send** is offered just below the panel while
+the send it shows has work left and is not stopped: while it is in
+progress, held or paused. It appears and goes with the send as the panel
+updates. It is not offered for a finished send or to anyone else. The panel
+of a stopped send says **Stopped**, with the time and the Administrator who
+stopped it, and shows its Stopped count.
+
+**Preview, then confirm, in place.** The button asks for a preview and
+changes nothing. The preview opens in its own region just below the panel,
+which the panel's polling never replaces, so an open preview is not lost
+while the counts keep moving. Nothing above it moves. The preview names
+the send (its kind and due time) and how many emails will not go out:
+
+- **Cancelled now**: emails of the send that are planned or prepared and
+  that no worker is using. These are the emails the stop cancels when it is
+  confirmed.
+- **Families not reached yet**: Families planning still owes the send, as
+  the panel counts them. They get nothing from it.
+- **Being handed to the mail service now** (shown when non-zero): emails a
+  worker is sending at this moment. Each one either goes out, with its
+  outcome recorded, or is stopped before it is sent.
+- **Not sure it arrived** (shown when non-zero): these stay for you to
+  resolve on Sent mail, as now.
+- **Being prepared** (shown when non-zero): emails a worker is preparing at
+  this moment. The worker stops them when it next checks.
+
+The preview's caution says that email may keep going out while it is open,
+that confirming stops every email of the send that has not gone out at that
+moment, and that the Families it skips get nothing from this send unless
+the schedule is edited afterwards. **Stop this send** confirms and
+**Cancel** closes the preview. Confirming records the stop with the counts
+it applied at that moment, which may differ from the preview's while the
+send moves; the outcome line says how many emails it cancelled. A preview
+lasts five minutes. An expired preview, a send that changed (a schedule
+edit made a new revision, the mode changed or the send finished) or a
+stop already made is refused in place with its error code, and the preview
+must be requested again. No page reload and no jump: both forms post in
+place, and focus moves to the outcome.
+
+**Recorded.** A stop records one `family_send_stopped` audit event naming the
+Administrator, the stop record (which keeps the schedule definition and
+revision, the mode and every count it applied) and how many emails it
+cancelled. The event appears in the Activity log and on the
+Timeline of each skipped Family's occurrence, which names the reason
+"stopped by an Administrator".
+
+**Command line.** `pk-admin send stop-preview` and `pk-admin send
+stop-confirm` run the same preview and confirm functions; see
+[the command line](../admin-automation/spec.md#family-email-sends-and-delivery-controls).
 
 ### Family email sends
 

@@ -2911,7 +2911,7 @@ action's own transaction, so nothing is recorded when the action is not.
 
 | URL names | Command or exemption |
 | --- | --- |
-| `mail_queue`, `mail_queue_status` | `mail queue --watch` ([#1562](https://github.com/epiphany40223/parishkit/issues/1562); replaced `send progress`, PR 3a; see below) |
+| `mail_queue`, `mail_queue_status` | `mail queue --watch` ([#1562](https://github.com/epiphany40223/parishkit/issues/1562); replaced `send progress`, PR 3a; see below); the page's Stop this send posts, `send stop-preview` and `send stop-confirm --token …` ([#531](https://github.com/epiphany40223/parishkit/issues/531); see below) |
 | `family_email_sends` | `send history` (PR 3a) |
 | `delivery_control` | `send controls` ([#463](https://github.com/epiphany40223/parishkit/issues/463)), the page's read (any session; no event, as the page's read records none; see below); `send pause-preview`, `send resume-preview`, `send resolve-preview` and `send confirm --token …` (PR 7b; see below) |
 | `family_portal` | `portal maintenance show` (any session; no event, as the page's read records none), `portal maintenance set --state closed\|open [--message TEXT\|-]` (PR 7a; see below) |
@@ -2968,6 +2968,30 @@ overdue report emails) are null unless the campaign is also paused. The
 fingerprints a preview binds are internal, so they do not print. The
 [operator guide](../../../guides/stewardship-admin-automation.md#pause-and-resume-mail)
 lists the fields.
+
+The Mail queue's [Stop this send](../admin-portal/spec.md#stop-this-send)
+control is `send stop-preview` and `send stop-confirm --token TOKEN|-`
+([#531](https://github.com/epiphany40223/parishkit/issues/531)), for the
+send the Family send progress panel shows, in Testing or Production. They
+run the page's own functions in `family_send_stop_commands` (`preview` and
+`confirm`) with the command's caller, so every check the page makes, and
+`stewardship_family_send_stop_guard_v1` beneath `confirm`, apply unchanged.
+They need the role that may pause live delivery. `send stop-preview` needs a
+full-scope session, as the page's preview post records activity, records
+no event, and prints `campaign_id`, `definition_id`, `revision_id`, `kind`,
+`mode`, `due_at`, `expires_at`, the preview's counts (`impact`) and
+`preview.token`, the page's own five-minute signed binding, so a token from
+either channel confirms on the other. With no send to stop it is
+`stale_version`. `send stop-confirm` is
+[fresh-gated](#fresh-gated-actions-from-the-command-line) and always asks
+at the [prompt](#command-line-confirmation) (`--yes` answers it), naming
+the send, its counts and the page's own caution, after the role check and
+the token's signature check (an altered token is `invalid` before the
+prompt). The page's `confirm` records the stop and the page's own
+`family_send_stopped` event, and its `record` hook records the command's
+`admin_cmd_send_stop_confirm` beside it in that transaction. It prints the
+applied counts. An expired or out of date token, or a send already
+stopped, is `stale_version`, and another Administrator's is `denied`.
 
 The page's controls are `send pause-preview --reason TEXT|-`,
 `send resume-preview --reason TEXT|-`,
