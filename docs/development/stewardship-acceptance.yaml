@@ -250,6 +250,7 @@ sections:
     "Administrator report emails": [BG-07]
     "Post-close reporting obligations": [BG-07]
     "Ministry leader emails": [BG-07]
+    "Leader email batches": [BG-07]
     "Exports and graph rendering": [BG-08]
     "Export cleanup recovery": [BG-08, ADM-03]
     "ParishSoft publication": [BG-09, ADM-09]

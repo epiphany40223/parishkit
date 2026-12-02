@@ -139,8 +139,13 @@ def decode_session_header(raw):
     )
 
 
-def decode_session_request(raw, settings):
-    """One message request: a sequence number and one closed Family mail."""
+def decode_session_request(raw, settings, mail_class=FamilyDeliveryMail):
+    """One message request: a sequence number and one closed mail.
+
+    ``mail_class`` is the helper's one compiled mail type: Family mail for
+    this helper, the weekly report type for the weekly helper's session
+    (Ministry leader emails, #2417).
+    """
     request = json.loads(raw.decode("utf-8"), object_pairs_hook=_object)
     if (
         type(request) is not dict
@@ -149,14 +154,26 @@ def decode_session_request(raw, settings):
         or not 0 < request["seq"] < 2**53
     ):
         raise ValueError("Invalid private session request.")
-    mail = FamilyDeliveryMail.from_payload(request["mail"])
+    mail = mail_class.from_payload(request["mail"])
     if any(getattr(mail, key) != settings[key] for key in ("sender", "reply_to")):
         raise ValueError("Private delivery context differs.")
     return request["seq"], mail
 
 
-def serve(fd, output, *, open_session=SmtpSession, clock=time.monotonic):
+def serve(
+    fd,
+    output,
+    *,
+    open_session=SmtpSession,
+    clock=time.monotonic,
+    mail_class=FamilyDeliveryMail,
+    limit=MAX_INPUT,
+):
     """Serve one batch: a header line, then one request and result at a time.
+
+    ``mail_class`` and ``limit`` are the calling helper's closed mail type
+    and request bound (see decode_session_request); the header is always
+    bounded by MAX_INPUT.
 
     For each request the helper first writes ``started <seq>`` and flushes it,
     and only then submits the message. The parent therefore knows that a
@@ -182,10 +199,10 @@ def serve(fd, output, *, open_session=SmtpSession, clock=time.monotonic):
         for _ in range(SESSION_MESSAGES):
             if clock() - started >= SESSION_SECONDS:
                 break
-            line = reader.readline(MAX_INPUT, timeout=HELPER_IDLE_SECONDS)
+            line = reader.readline(limit, timeout=HELPER_IDLE_SECONDS)
             if line is None:
                 break
-            seq, mail = decode_session_request(line, settings)
+            seq, mail = decode_session_request(line, settings, mail_class)
             output.write(b"started %d\n" % seq)
             output.flush()
             result = session.deliver(mail)
