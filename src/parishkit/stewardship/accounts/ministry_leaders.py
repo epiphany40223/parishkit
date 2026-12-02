@@ -105,12 +105,40 @@ def read_leader_list(session_key):
             rows.append(row)
     # The Members with an accepted address, whose refused ones don't count.
     usable = {row["member_duid"] for row in rows} - {None}
-    no_email = [
+    no_email = _by_member(
         _unreached(item)
         for item in [*answer.get("no_email", []), *refused]
         if item.get("member_duid") not in usable
-    ]
+    )
     return LeaderList(rows=rows, no_email=no_email)
+
+
+def _by_member(items):
+    """One no-email leader per Member, their Ministries combined.
+
+    The definer lists refused addresses one row per address, so a Member
+    with two refused addresses, or with one refused address and the
+    definer's own no-email entry, would otherwise be named twice and
+    counted twice. A Member with no DUID cannot be matched, so stays as
+    listed.
+    """
+    merged, out = {}, []
+    for item in items:
+        duid = item["member_duid"]
+        if duid is None:
+            out.append(item)
+        elif duid in merged:
+            known = merged[duid]
+            known["ministries"] += [
+                ministry
+                for ministry in item["ministries"]
+                if ministry not in known["ministries"]
+            ]
+            known["name"] = known["name"] or item["name"]
+        else:
+            merged[duid] = item | {"ministries": list(item["ministries"])}
+            out.append(merged[duid])
+    return out
 
 
 def _unreached(item):

@@ -547,6 +547,24 @@ def test_a_refused_address_is_named_as_a_leader_without_a_usable_email(cursor):
     assert "No usable email in ParishSoft" in html and "Nobody, N" in html
 
 
+def test_a_member_with_two_refused_addresses_is_named_once(cursor):
+    """The definer lists refused addresses one row per address, so a Member
+    with two of them, or with one and a no-email entry, is merged into one
+    leader with their Ministries combined, and counted once."""
+    cursor["cursor"] = Cursor(
+        value='{"leaders": ['
+        '{"email": "bad one", "name": "Nobody, N", "member_duid": 5,'
+        ' "ministries": [7]},'
+        '{"email": "bad two", "name": "Nobody, N", "member_duid": 5,'
+        ' "ministries": [7, 8]}],'
+        ' "no_email": [{"name": "Nobody, N", "member_duid": 5,'
+        ' "ministries": [9]}]}'
+    )
+    listed = ministry_leaders.read_leader_list("key")
+    (nobody,) = listed.no_email
+    assert (nobody["member_duid"], sorted(nobody["ministries"])) == (5, [7, 8, 9])
+
+
 def test_the_leaders_tab_names_a_leader_without_a_usable_email():
     """One row per such Member: name and Member DUID, "No usable email in
     ParishSoft" as the Email, Not a user without the import link (the import
