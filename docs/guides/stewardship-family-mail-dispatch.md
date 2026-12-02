@@ -194,29 +194,43 @@ outcomes, retries and limits, only slower. The mail worker logs which one is
 in effect when it starts: an INFO line for batched, a WARNING for the
 fallback.
 
-To switch the running deployment, recreate only the mail worker with the
-variable set for that one command. The rendered Compose file passes it to
-`mail-dispatch` only, and leaves it empty otherwise:
+The [bulk Family send](#the-bulk-family-send-and-its-batch-size) still
+plans and prepares in batches under `per_message`. Its send batches need the
+batched helper's one SMTP session, though, so the mail consumers do not
+drain: each Family message is sent on the per-task path with its own helper,
+as this fallback always did. The scheduler reads the same setting, so under
+`per_message` it hints every due Family message, as for any other task,
+instead of only waking consumers that find their own due mail. Set the
+fallback in the deployment YAML (below) or, for the running deployment, on
+the scheduler and the mail worker together.
+
+To switch the running deployment, recreate the scheduler and the mail
+worker with the variable set for that one command. The rendered Compose
+file passes it to `scheduler` and `mail-dispatch` only, and leaves it empty
+otherwise:
 
 ```text
-PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message docker compose ... up --detach --force-recreate mail-dispatch
+PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message docker compose ... up --detach --force-recreate scheduler mail-dispatch
 ```
 
-To return to batched sending, recreate it again without the variable:
+To return to batched sending, recreate both again without the variable:
 
 ```text
-docker compose ... up --detach --force-recreate mail-dispatch
+docker compose ... up --detach --force-recreate scheduler mail-dispatch
 ```
 
 Recreating stops the worker gracefully: its in-flight message is settled,
 or, if it cannot be, recovered like any other interrupted submission (never
 resent blindly).
 
-The choice lasts only as long as that container. `restart mail-dispatch`
-keeps it, but **any recreation of `mail-dispatch` without the variable
-returns to batched sending**: an upgrade's `up --detach`, or any other `up`
-that recreates it. To stay on the fallback, put the same prefix on that
-command too, and check the startup log line afterwards. Replacing the
+The choice lasts only as long as those containers. A `restart` keeps it,
+but **any recreation of `mail-dispatch` without the variable returns to
+batched sending**: an upgrade's `up --detach`, or any other `up` that
+recreates it. A scheduler recreated without it goes back to waking draining
+consumers, which the fallback's mail worker does not have, so Family mail
+then goes out only a few messages per scan. To stay on the fallback, put
+the same prefix on every such command and recreate both services together,
+then check the mail worker's startup log line. Replacing the
 mailbox key from the web recreates nothing: every message rereads the key,
 and a new key simply starts a fresh helper.
 
@@ -373,53 +387,58 @@ later recreation without the prefix returns to the deployment setting; and
 both prefixes can be used together. One process needs no change to the SQL
 connection limit.
 
-## Turning on the bulk Family send
+## The bulk Family send and its batch size
 
 The [bulk Family send](../specs/stewardship/background-processing/spec.md#bulk-family-send)
-plans, prepares and sends invitations and reminders in batches. It is off by
-default. It needs the batched transport (above): with the per-message
-fallback the mail worker keeps sending one message at a time.
+plans, prepares and sends invitations and reminders in batches. It is the
+only way Stewardship sends them, and there is no switch to turn it off
+(#2520). Releases up to 1.33.0 had a `bulk_family_send` switch, off by
+default, and a quick stop that recreated the services with
+`PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=0`. This release accepts and ignores
+both the setting and the variable, whatever their value.
 
-The switch is rendered into the deployment's generated documents, so it is
-turned on by re-rendering them. With the online services stopped, run the
-runbook's `retarget-image` step in the release image, with the same digest
-the deployment already runs (or the new one, when upgrading), and add
-`-e PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=1` to that `docker run`. Add
-`-e PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=10` (1–100, default 20) to choose
-B, the most messages one send batch marks `submitting` before sending; a
-smaller B means fewer `delivery_unknown` messages to settle if a mail
-consumer dies mid-batch. Then start the services as usual. At startup the
-worker and mail worker log a WARNING saying the bulk send is on and with
-which B; with debug logging on, each batch transaction logs one
-`bulk timing: {...}` line: what it did (`prepare`, `commit` or `outcome`),
-how many items it finished and tried, its lock hold, each item's time
-under the lock, and how many items were written from a build made outside
-the lock (`prebuilt`) or rebuilt under it because their inputs changed
-(`rebuilt`); BG-12's rehearsal report reads these lines.
+Its one setting is B (`bulk_send_batch`, 1–100, default 20): the most
+messages one send batch marks `submitting` before sending. A smaller B means
+fewer `delivery_unknown` messages to settle if a mail consumer dies
+mid-batch. B is rendered into the deployment's generated documents (only
+when it is not 20), so it is changed by re-rendering them. With the online
+services stopped, run the runbook's `retarget-image` step in the release
+image, with the same digest the deployment already runs (or the new one,
+when upgrading), and add `-e PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=10` to
+that `docker run`. Then start the services as usual. Setting the variable
+on a `docker compose ... up` does nothing: the Compose file does not pass it
+to any service. The [scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade)
+keeps the deployment's B.
 
-To turn it off, either:
+At startup the worker and mail worker each log one INFO line naming B. With
+debug logging on, each batch transaction logs one `bulk timing: {...}` line:
+what it did (`prepare`, `commit` or `outcome`), how many items it finished
+and tried, its lock hold, each item's time under the lock, and how many
+items were written from a build made outside the lock (`prebuilt`) or
+rebuilt under it because their inputs changed (`rebuilt`); BG-12's
+rehearsal report reads these lines.
 
-- for a quick stop without re-rendering, recreate the three services with
-  the variable set to 0 on that one command (only a render with the switch on
-  passes it through):
+A message or preparation a batch cannot take is handled on the per-task
+path, one Task at a time, as for a single hint. That covers an item a guard
+or admission check refuses; a held, paused, cancelled or superseded
+message; a message near the daily sending limit; and every message while
+the Workspace mailbox key is being replaced. This is the bulk send's own
+fallback, not a separate mode. With the per-message transport (above),
+planning and preparation stay in batches but every Family message is sent
+this way.
 
-  ```text
-  PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=0 docker compose ... up --detach --force-recreate scheduler worker mail-dispatch
-  ```
-
-  A later recreation without the prefix turns it back on; or
-- re-render without it: the same `retarget-image` step without the variable.
-  The rendered documents are then exactly those of a release without the bulk
-  send, so returning to such a release is the ordinary `retarget-image` with
-  its digest.
-
-Work already started either way is finished by whichever path runs next; no
-cleanup is needed. The switch is never part of the provisioning record, so
-`retarget-image` does not count it as a changed deployment input.
+Upgrading a deployment that ran with the switch off moves it to the bulk
+send with no extra step. Preparation and delivery Tasks the old release
+queued are the same Task types and rows, so the new release's batches and
+its per-task path finish them; anything running when the services stopped
+is recovered by lease expiry, as always. No cleanup is needed. A
+[scripted rollback](stewardship-deployment-runbook.md#scripted-rollback) to a
+release that still had the switch renders that release's own setting: off,
+unless the deployment YAML still sets `bulk_family_send: true`.
 
 ### Reminders prepared ahead of their due time
 
-With the bulk send on, a Production reminder is prepared during the two
+A Production reminder is prepared during the two
 hours before its due time, so only sending is left at the due time
 ([preparing ahead](../specs/stewardship/background-processing/spec.md#preparing-ahead-of-the-due-time),
 BG-12). What an operator sees during that lead window:
@@ -448,10 +467,7 @@ BG-12). What an operator sees during that lead window:
   two hours apart are merged: the earlier one, not yet sent, is coalesced
   into the later, and the Family gets one reminder, at the later time.
 
-Turning the bulk send off during a lead window is safe: preparation already
-queued completes on the one-at-a-time path, and the prepared reminders are
-sent at their due time by whichever path is running. The initial invitation
-and Testing are always prepared at their due time.
+The initial invitation and Testing are always prepared at their due time.
 
 The release that adds this carries a forward migration
 (`stewardship_campaigns.0003_occurrence_prepare_ahead`), so it is deployed
@@ -489,15 +505,18 @@ environment's `rehearse` command: see
 for how to run it and what its report shows. This section records the
 results, the build and the seeds.
 
-**Baselines (BG-12 PR 1).** Each size needs the one-at-a-time path, the bulk
-path and the bulk send-only rate, with the modeled latency at 600 ms:
+**Baselines (BG-12 PR 1).** Each size was to be measured on the
+one-at-a-time path, the bulk path and the bulk send-only rate, with the
+modeled latency at 600 ms. The one-at-a-time rows are the baseline of the
+path #2520 removed (2026-12-01); it can no longer be rehearsed, so its
+1,100-Family row will stay unrun.
 
 | Size | Path | Build | Due to last outcome | Accepted/min | Preparation | Send-only/min | Lock held | 40P01 | Correct |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 100 | one at a time | `78babeab` | 0.70 min | 104.4 | 0.39 min (187/min) | n/a | 17.6% | 0 | yes |
+| 100 | one at a time (removed) | `78babeab` | 0.70 min | 104.4 | 0.39 min (187/min) | n/a | 17.6% | 0 | yes |
 | 100 | bulk | `78babeab` | 0.53 min | 139.0 | 0.19 min (392/min) | n/a | 13.4% | 0 | yes |
 | 100 | bulk, send-only | `78babeab` | 1.57 min | 46.4 | 0.18 min (397/min) | 161.8 (0.45 min) | 12.5% | 0 | yes |
-| 1,100 | one at a time | (not yet run) | | | | | | | |
+| 1,100 | one at a time (removed) | (not run) | | | | | | | |
 | 1,100 | bulk | (not yet run) | | | | | | | |
 | 1,100 | bulk, send-only | (not yet run) | | | | | | | |
 
@@ -505,7 +524,9 @@ The 100-Family runs were made on 2026-10-05 on the local VM (4 CPUs, 5 GiB),
 each from `reset --seeded` and then `deploy --schema-change --bulk on|off
 --smtp-latency-ms 600` of `main` at `78babeab` (release 1.3.0; the seeded
 snapshot predates a migration, hence `--schema-change`), then `rehearse`
-with the default five-minute `--due-in`. The seed is the default 100-Family
+with the default five-minute `--due-in`. The `--bulk` option chose the
+path; #2520 removed it along with the switch, so a rehearsal now always runs the
+bulk path. The seed is the default 100-Family
 seeded snapshot (default response scale) taken 2026-10-04, in which 73
 Families are a Reminder's candidates, so each run sent 73 messages. Each
 run had two mail consumers.

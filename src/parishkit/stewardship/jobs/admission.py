@@ -56,7 +56,7 @@ def remembered_scopes():
     for the same arguments instead of reading again. A refusal is not
     remembered (it is raised again on the next call), and the context is
     entered per item, never across items or transactions. Only the bulk
-    send uses it; the one-at-a-time path is unchanged.
+    send uses it; the per-task path is unchanged.
     """
     token = _REMEMBERED.set({})
     try:

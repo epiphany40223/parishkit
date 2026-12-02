@@ -1412,13 +1412,19 @@ Retired with sign-in through another verified address
 Production never turned on: the verified-address match table
 (`stewardship_address_match`, model `AddressMatch`, frozen migration 0200)
 and its guards, the security event's `address_matched` kind and match
-columns (0200), the `address_check` and `match_id` audit context keys
-(0203), and the `stewardship_grant_match_v1` trigger, which names a grant
-target's matched account (0204). Nothing writes or reads a match, so the
-table stays empty and those columns stay null until a forward migration
-drops them. `PortalUser.sign_in_email` (0200) stays too: every sign-in
-writes it equal to `email`, as the portal-user insert guard requires. Their
-earlier design is in this file's git history from before #2387.
+columns (0200), `PortalUser.sign_in_email` (0200), the `address_check` and
+`match_id` audit context keys (0203), and the `stewardship_grant_match_v1`
+trigger, which named a grant target's matched account (0204). Frozen
+migration 0206 drops all of them: a security event comes from an
+activation again, a portal user has one address, `email`, and the portal
+user guards and the security alert content are as they were before 0200,
+except that the update guard keeps the fixed `search_path` 0200 gave it,
+as a deliberate hardening. The migration refuses to run, and drops
+nothing, while any match, match column value, account acting as another
+address than its sign-in address, or audit context with either key
+exists; none can, since no release that wrote them had the setting on in
+Production. Their earlier design is in
+this file's git history from before #2387.
 
 ### Ministry leaders
 

@@ -40,10 +40,13 @@ admitted rather than held; nothing is published for it, and recovery needs
 five minutes of clear scans in any case. Likewise, a hint refused during a
 short pause leaves its row unchanged, so after the resume the row waits until
 45 seconds after that hint was published. This memory lives only in the scheduler process: a restarted
-scheduler admits and hints every due row again. While the
-[bulk Family send](#bulk-family-send) is on, its consumers find their own due
-rows, so a scan admits at most two of its rows per task type and page (one
-wakeup per consumer process) and skips the rest the same way.
+scheduler admits and hints every due row again. The
+[bulk Family send](#bulk-family-send)'s consumers find their own due rows,
+so a scan admits at most two of its rows per task type and page (one
+wakeup per consumer process) and skips the rest the same way. The exception
+is Family delivery under the per-message transport fallback, which the
+scheduler reads like the mail consumers do: those consumers do not drain,
+so every due delivery row is hinted, as for any other task.
 
 The scheduler holds a session advisory lock on its one database connection
 so that only one scheduler runs. Before and after each producer and scan
@@ -337,7 +340,7 @@ with `failure_kind` `task_not_admitted`, never as an ERROR and never as
 `filesystem_unavailable`; the pause or stop itself is reported by its own
 entries ([#1659](https://github.com/epiphany40223/parishkit/issues/1659)). A
 Family bulk batch that meets either refusal rolls that item back, claim
-included, and leaves it queued for the one-at-a-time path without a
+included, and leaves it queued for the per-task path without a
 `task_failed` line.
 
 Any other refused transition (complete, fail, retry, cancel, lease expiry,
@@ -413,8 +416,9 @@ has its own batched Family mail helper and SMTP connection. A hint reaches
 whichever process takes it first. Each message is still exactly one Task:
 its claim locks the TaskRun row, checks that it is still queued and advances
 its fence, so a hint taken by both processes runs once and the other claims
-nothing. With the [bulk Family send](#bulk-family-send) on, a process claims
-several such Tasks at once, each still under its own claim and fence. The
+nothing. For scheduled Family mail the [bulk Family send](#bulk-family-send)
+has a process claim several such Tasks at once, each still under its own
+claim and fence. The
 main process supervises the second exactly as the worker
 supervises its source process, logging late heartbeats and a kill past the
 drain grace as `helper_timed_out` entries for `mail_helper` with no
@@ -1843,14 +1847,13 @@ lock and with the scheduler's existing grants:
   schedule definition's version (a new revision moves it). A change queues
   every Family.
 - **Clock edges:** the configuration's start and end, each current invitation
-  and reminder revision's due time and, on the [bulk path](#bulk-family-send)
-  in Production, each reminder's [lead-window](#preparing-ahead-of-the-due-time)
-  start. When the campaign clock reaches the next edge, every Family is
-  queued. Edges are absolute instants on the same campaign clock planning
-  uses, so a daylight-saving change neither skips nor repeats one. The
-  campaign clock only moves forward in a deployment; a test that moves it
-  back past an edge needs a new scheduler producer before that edge wakes
-  the sweep again.
+  and reminder revision's due time and, in Production, each reminder's
+  [lead-window](#preparing-ahead-of-the-due-time) start. When the campaign
+  clock reaches the next edge, every Family is queued. Edges are absolute
+  instants on the same campaign clock planning uses, so a daylight-saving
+  change neither skips nor repeats one. The campaign clock only moves
+  forward in a deployment; a test that moves it back past an edge needs a
+  new scheduler producer before that edge wakes the sweep again.
 - **Per Family:** the Family row's planning columns (active, email eligible,
   email deliverable, effective response), its eligibility history, its
   responses, the count and version sum of its occurrences and restore holds,
@@ -1883,8 +1886,8 @@ already queued, starting after the last Family planned, so a pass that is
 queued again while under way still reaches its end. Planning is unchanged and
 recomputes everything under the lock; the SQL guards stay authoritative.
 
-A Family is dequeued only once its plan has committed. In bulk, that is when
-its chunk commits, so a rolled-back chunk leaves all its Families queued. A
+A Family is dequeued only once its plan has committed, that is, when its
+chunk commits, so a rolled-back chunk leaves all its Families queued. A
 Family whose planning raises an unexpected error (a lock timeout or lost
 connection, say) stays queued at the back, so it is retried within seconds
 without blocking the others. A Family refused by admission or by an invariant
@@ -1893,18 +1896,19 @@ the hourly pass comes round. Before #640 the wrapping sweep retried it every
 few minutes.
 
 Each scheduler loop plans the queued Families in one page, in stable order.
-Each Family is planned in its own transaction, so no lock spans two Families. A
-page holds up to 100 Families while the previous page allocated new
-preparation work, and 20 after one that allocated none, so a large send
-creates mail quickly without an idle or paused campaign holding the work-order
-lock for long. A page also ends once 15 seconds of planning have passed,
-checked between Families, which bounds this producer's share of the scheduler
-loop and its 90-second heartbeat. Ending early is pacing, not a timeout: the
-Families not reached stay queued for the next loop (#394). Each such page logs
+The [bulk Family send](#bulk-family-send) plans them in chunks of several
+Families per work-order transaction, each Family in its own savepoint and
+each chunk within the lock-hold budget. A page holds up to 100 Families
+while the previous page allocated new preparation work, and 20 after one
+that allocated none, so a large send creates mail quickly without an idle
+or paused campaign holding the work-order lock for long. A page also ends
+once 15 seconds of planning have passed, checked between Families, which
+bounds this producer's share of the scheduler loop and its 90-second
+heartbeat. Ending early is pacing, not a timeout: the Families not reached
+stay queued for the next loop (#394). Each such page logs
 `work_budget_reached` with the budget and the elapsed seconds; with debug
-logging on, every page also logs how many Families it visited. With the [bulk
-Family send](#bulk-family-send) on, one transaction plans several Families
-instead. A loop with nothing queued plans nothing and takes no work-order lock.
+logging on, every page also logs how many Families it visited. A loop with
+nothing queued plans nothing and takes no work-order lock.
 
 ### Send statistics
 
@@ -1941,21 +1945,37 @@ evidence: no outcome, retry or report decision reads them.
 
 ### Bulk Family send
 
-An optional path plans, prepares and sends scheduled Family mail (initial
-invitations and reminders) in batches, so each turn on the work-order lock
-covers several Families or messages rather than one step of one message
-([#430](https://github.com/epiphany40223/parishkit/issues/430)). It is off by
-default and turned on for the scheduler, worker and mail-dispatch services
-by re-rendering the deployment with the switch on (see the
-[Family mail dispatch guide](../../../guides/stewardship-family-mail-dispatch.md#turning-on-the-bulk-family-send)).
-The switch is not a deployment input: it is never part of the provisioning
-record, and a render with it off is byte-for-byte the render of the release
-before it, so returning to that release is an ordinary retarget. It writes
-the same rows through the same owners and SQL guards, so either path finishes
-or recovers what the other started, and the switch may change mid-send. It
-reads, renders, decrypts and seals outside the work-order lock, as
+Scheduled Family mail (initial invitations and reminders) is planned,
+prepared and sent in batches, so each turn on the work-order lock covers
+several Families or messages rather than one step of one message
+([#430](https://github.com/epiphany40223/parishkit/issues/430)). This is
+the only way scheduled Family mail is sent. Releases up to 1.33.0 also had
+a one-at-a-time path, chosen by a `bulk_family_send` switch that was off by
+default; [#2520](https://github.com/epiphany40223/parishkit/issues/2520)
+removed both. The loader accepts and ignores an old `bulk_family_send` key
+and its `PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND` variable, whatever their
+value, so nothing can turn the bulk path off.
+
+Its one setting is B (`bulk_send_batch`, 1–100, default 20), described under
+**Sending** below. B is set by re-rendering the deployment (see the
+[Family mail dispatch guide](../../../guides/stewardship-family-mail-dispatch.md#the-bulk-family-send-and-its-batch-size)).
+A rendered document carries it only when it is not 20, and it is never part
+of the provisioning record. The bulk send reads, renders, decrypts and seals
+outside the work-order lock, as
 [Bulk send work outside the lock](#bulk-send-work-outside-the-lock)
 describes.
+
+Each message and each Family's preparation is still one Task, with the same
+rows, owners and SQL guards. A Task can also run alone on the **per-task
+path**, one Task at a time, as for a hint. That path is the bulk send's own
+per-item fallback, not a separate mode: whatever a batch leaves, as listed
+below, is handled there one by one. Recovery (a lease expiry,
+`delivery_unknown`) works the same whichever path ran the Task. For the
+same reason an upgrade from a release that sent one at a time needs no
+cleanup or schema change: the preparation and delivery Tasks that release
+queued are the same Task types and rows, so the drains and the per-task path
+pick them up as due work, and anything running at the stop is recovered by
+lease expiry.
 
 - **Batches.** A batch is one work-order transaction. It adds items until
   its item limit, or until the time held so far plus its average item so far
@@ -1966,8 +1986,8 @@ describes.
   wait too. Each item
   runs in its own savepoint and counts only once that savepoint is released;
   an item that any guard or admission check refuses, or that is held, paused,
-  cancelled or superseded, rolls back untouched and is handled later by the
-  one-at-a-time path.
+  cancelled or superseded, rolls back untouched and is handled later on the
+  per-task path.
 - **Planning.** The scheduler's Family sweep plans several Families per
   transaction, within the page limits above.
 - **Preparation.** A worker claims, prepares and completes several
@@ -1988,9 +2008,10 @@ describes.
   occurrence state, production cycle, close and campaign end, pause, go-live
   gate, source reconciliation, work gates, catch-up and restore holds, and
   whether an Administrator has
-  [stopped the send](#stopping-a-family-send). A message not launched then, or past the batch's launch cutoff or short of
-  its deadline, is recorded as definitely unsent. Like the one-at-a-time
-  path's admission holds this spends none of its attempt budget, and the
+  [stopped the send](#stopping-a-family-send). A message not launched then,
+  or past the batch's launch cutoff or short of its deadline, is recorded as
+  definitely unsent. Like the per-task path's admission holds this spends
+  none of its attempt budget, and the
   Task waits in the reconciling phase until it is looked at again. A message
   whose mode, epoch or revision has changed, or a Testing message held by a
   closed go-live gate, is recorded as a definitive failure instead: it was
@@ -2005,12 +2026,24 @@ describes.
   preparation) starts a drain: the consumer takes the hinted Task first, then
   further batches of due rows itself for up to 30 seconds, waiting up to
   5 seconds (polling without the lock) when it finds none, so newly prepared
-  mail is sent without waiting for a scheduler loop. Any other hint, such as
-  a receipt, report email or alert, is handled at once by the one-at-a-time path.
-  The process heartbeat is beaten between batches and between sends.
+  mail is sent without waiting for a scheduler loop. After the drain the
+  consumer runs the hinted Task on the per-task path if no batch took it.
+  Any other hint, such as a receipt, report email, Family test send or
+  alert, is handled at once on the per-task path, as non-bulk mail always
+  is. The process heartbeat is beaten between batches and between sends.
+- **Mailbox key changes.** While the Workspace mailbox key is being
+  replaced, or the key a batch would use does not match, a send batch leaves
+  every message to the per-task path.
+- **Per-message transport.** The send batches need the batched helper's one
+  SMTP session, so with the per-message transport fallback the mail
+  consumers do not drain. Planning and preparation stay in batches, and each
+  Family message is sent on the per-task path with its own helper, as that
+  fallback always did. The
+  [Family mail dispatch guide](../../../guides/stewardship-family-mail-dispatch.md#falling-back-to-one-helper-per-message)
+  says how the scheduler hints them.
 
 Testing routing and the daily sending limit are unchanged; near the daily
-limit the bulk path leaves messages to the one-at-a-time path, which decides
+limit the bulk path leaves messages to the per-task path, which decides
 them one by one.
 
 The initial schedule sends once to each qualifying Family. A Family becoming
@@ -2159,9 +2192,9 @@ Two constraints hold for the rest of the current campaign:
   [forward migration](../operations/spec.md#post-launch-schema-policy).
   Nothing may be sent before its due time.
 
-It is part of the bulk send, with no switch of its own: the bulk switch
-turns it on and off, and turning the bulk send off returns to the
-one-at-a-time path, which prepares at the due time.
+It is part of the bulk send and has no switch of its own. Before
+[#2520](https://github.com/epiphany40223/parishkit/issues/2520) the bulk
+switch turned it on and off with the rest of the bulk send.
 
 #### Building outside the lock
 
@@ -2196,8 +2229,8 @@ one-at-a-time path, which prepares at the due time.
   query inside the batch's lock transaction. If it matches, the prebuilt
   result is written through the existing code and guards. If not, the item
   is rebuilt inside the lock exactly as today, so a change costs time, not
-  correctness. A guard refusal still leaves the item to the one-at-a-time
-  path, as today.
+  correctness. A guard refusal still leaves the item to the per-task path,
+  as today.
 
 #### Preparing ahead of the due time
 
@@ -2207,7 +2240,7 @@ only sending at the due time. The initial invitation at a campaign's start
 cannot be prepared ahead, because no occurrence may be created before the
 campaign's configuration starts; this campaign has only reminders left.
 
-- **Planning ahead.** On the bulk path the scheduler plans a Production
+- **Planning ahead.** The scheduler plans a Production
   reminder's Families once its due time is within the lead window, instead
   of at the due time. Families that become eligible later are planned at
   the due time as today, and catch-up invitations are unchanged.
@@ -2216,9 +2249,9 @@ campaign's configuration starts; this campaign has only reminders left.
   never select a reminder that is not yet due and the task would retry on
   "selection changed". Preparation-time planning therefore looks up to the
   current time plus the lead window for a Production reminder whose
-  occurrence is due within that window. The horizon depends on the
-  occurrence, not on the bulk switch, so preparation tasks already queued
-  when the bulk send is turned off mid-window still complete. The planning
+  occurrence is due within that window. The horizon depends only on the
+  occurrence, so a preparation Task runs the same on a batch or on the
+  per-task path. The planning
   a send runs at dispatch (`plan_family` in the commit half of
   `begin_submission`) keeps its horizon of the current time.
 - **Catch-up merging.** Because preparation plans up to two hours ahead, an
@@ -2267,7 +2300,7 @@ campaign's configuration starts; this campaign has only reminders left.
   (02:00 by default) runs before a 08:00 reminder's lead window (from
   06:00); a deployment whose nightly time falls inside a lead window is
   flagged by a WARNING `refresh_lead_window_conflict` line (#584, category
-  `full_refresh_in_lead_window`) when the bulk scheduler first plans the
+  `full_refresh_in_lead_window`) when the scheduler first plans the
   campaign under its configuration (once per process for each campaign and
   configuration). It is process-log advice, not an operational incident.
   The other configured full refresh times, and hourly or quarter-hour full

@@ -29,6 +29,7 @@ form or an upgrade never vanishes silently). The records of a collection
 
 import copy
 import enum
+import json
 import re
 import types
 import typing
@@ -473,6 +474,68 @@ def collections(tree: Node) -> dict[str, Node]:
     return {child.name: child for child in tree.children if child.kind == "collection"}
 
 
+# ---- Unique fields -------------------------------------------------------------
+
+
+def unique_key(value) -> str:
+    """What a ``unique`` field's value is compared by: text without case,
+    leading or trailing spaces, or runs of spaces inside ("Choir  Loft "
+    and "choir loft" are the same group); any other value exactly, kinds
+    included (its JSON)."""
+    if isinstance(value, str):
+        return "text:" + " ".join(value.split()).casefold()
+    return "json:" + json.dumps(value, sort_keys=True)
+
+
+def duplicates(document, tree: Node) -> tuple[dict[str, str], dict[str, str]]:
+    """The records whose ``unique`` field (``Node.unique``) holds a value
+    another record of the same collection holds too, as ``Invalid``'s
+    errors and types: each such record's field path ("rules.3.group") with
+    plain words naming the other record's value, and the problem's stable
+    kind, "unique:<compared value>" (``unique_key``). A record is named by
+    its own path, and the value is part of its kind, so config that holds
+    duplicates already stays editable (storage's ``toward_valid``: no write
+    may add a problem), while no write can add a record to a duplicate,
+    or move one onto another value already used. Empty values (nothing,
+    or only spaces) are no use of a value. The document may fail today's
+    checks: anything not shaped as records is skipped."""
+    errors: dict[str, str] = {}
+    kinds: dict[str, str] = {}
+    for name, node in collections(tree).items():
+        items = fields_of(document).get(name)
+        if not isinstance(items, list):
+            continue
+        for child in node.item.children:
+            if not child.unique:
+                continue
+            uses: dict[str, list[int]] = {}
+            for index, item in enumerate(items):
+                value = item.get(child.name) if isinstance(item, dict) else None
+                if value is None or (isinstance(value, str) and not value.strip()):
+                    continue
+                uses.setdefault(unique_key(value), []).append(index)
+            for key, indexes in uses.items():
+                if len(indexes) < 2:
+                    continue
+                for index in indexes:
+                    other = next(each for each in indexes if each != index)
+                    path = f"{name}.{index}.{child.name}"
+                    errors[path] = taken(items[other][child.name], node, child)
+                    kinds[path] = f"unique:{key}"
+    return errors, kinds
+
+
+def taken(value, node: Node, child: Node) -> str:
+    """The plain words for a value another record already uses: "Another
+    rule already uses the group address 'choir'." (the other record's
+    text as stored, its spaces folded), or without the value when it
+    isn't text."""
+    other = f"Another {node.item.title.lower()} already uses"
+    if isinstance(value, str):
+        return f"{other} the {child.title.lower()} '{' '.join(value.split())}'."
+    return f"{other} the same {child.title.lower()}."
+
+
 # ---- Record identity ---------------------------------------------------------
 
 DUPLICATE_ID = "Two records have the same id."
@@ -594,26 +657,39 @@ def locate(loc: tuple, tree: Node) -> str:
     return ".".join(parts)
 
 
-def titled(path: str, tree: Node) -> str:
+def titled(path: str, tree: Node, document=None) -> str:
     """A dotted error path as people read it: "rules.1.group" becomes
     "Rules › Rule 2 › Group address" (list positions count from 1).
 
-    Only the schema's own titles are used. A name the schema does not know
-    (an unexpected key, which could be anything a document held) is never
-    repeated: it reads "an unexpected field", and the path ends there.
+    Given the ``document`` the path is in, a collection's record is named
+    as the table and History name it ("Rules › lectors@example.org ›
+    Group address", ``label``), never by its position, which the table
+    (sorted, filtered and paged) never shows. Only the schema's own titles
+    are used otherwise. A name the schema does not know (an unexpected key,
+    which could be anything a document held) is never repeated: it reads
+    "an unexpected field", and the path ends there.
     """
     words: list[str] = []
     current: Node | None = tree
+    value = document
     for step in path.split(".") if path else []:
         if step.isdigit() and current is not None and current.item is not None:
-            words.append(f"{current.item.title} {int(step) + 1}")
-            current = current.item
+            index = int(step)
+            item = (
+                value[index] if isinstance(value, list) and index < len(value) else None
+            )
+            if current.kind == "collection" and isinstance(item, dict):
+                words.append(label(item, current))
+            else:
+                words.append(f"{current.item.title} {index + 1}")
+            value, current = item, current.item
             continue
         child = known_child(current, step)
         if child is None:
             words.append(UNEXPECTED)
             break
         words.append(child.title)
+        value = value.get(step) if isinstance(value, dict) else None
         current = child
     return SEPARATOR.join(words) or "the settings"
 
@@ -907,8 +983,25 @@ def not_a_choice(value) -> str:
     return f"{choice_label(value) if value != '' else 'Not set'} (not a valid choice)"
 
 
-def label(record: dict, node: Node, index: int) -> str:
-    """The name a record goes by: its model's ``label``, else "<Item> N"."""
+def label(record: dict, node: Node) -> str:
+    """The name a record goes by, the one everywhere (its row in the
+    table, a bulk change's outcome, History's changes, its own page and a
+    refusal), never its position, which the table (sorted, filtered and
+    paged) never shows: its model's ``label``; for a record failing its
+    checks, its first unique text as stored ("Rule 'choir loft'", its
+    spaces folded); else "a rule with no name"."""
+    if name := own_label(record, node):
+        return name
+    for child in node.item.children:
+        value = record.get(child.name)
+        if child.unique and isinstance(value, str) and value.strip():
+            return f"{node.item.title} '{' '.join(value.split())}'"
+    return f"a {node.item.title.lower()} with no name"
+
+
+def own_label(record: dict, node: Node) -> str | None:
+    """A record's model's ``label``, or ``None`` (no label, or a record
+    failing its model's checks)."""
     model = node.item.model if node.item else None
     try:
         # A copy: a validator may change what it is given in place, and
@@ -920,7 +1013,21 @@ def label(record: dict, node: Node, index: int) -> str:
         )
     except ValidationError:
         name = None
-    return str(name) if name else f"{node.item.title} {index + 1}"
+    return str(name) if name else None
+
+
+def same(a, b) -> bool:
+    """Whether two stored values are the same, kinds included: Python's
+    equality calls 0 and false (and 1 and true) equal, but a stored 0
+    where a flag belongs is not the flag, and replacing it is a change.
+    Numbers otherwise compare by value (1 and 1.0 are the same)."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[key], b[key]) for key in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(map(same, a, b))
+    return a == b
 
 
 def diff(old: dict, new: dict, tree: Node) -> list[Change]:
@@ -933,7 +1040,7 @@ def diff(old: dict, new: dict, tree: Node) -> list[Change]:
     document that isn't an object (any JSON value, ``null`` included).
     """
     changes: list[Change] = []
-    if old != new and not (isinstance(old, dict) and isinstance(new, dict)):
+    if not same(old, new) and not (isinstance(old, dict) and isinstance(new, dict)):
         sides = (
             "Set" if isinstance(side, dict) else unreadable(side) for side in (old, new)
         )
@@ -957,7 +1064,7 @@ def walk_group(old, new, node, path, record, changes) -> None:
 
 def walk(old, new, node, path, record, changes) -> None:
     """Compare one field's values and append the differences."""
-    if old == new:
+    if same(old, new):
         return
     if not (fits(old, node) and fits(new, node)):
         where = path or ("The settings",)
@@ -1021,23 +1128,20 @@ def walk_variant(old, new, node, path, record, changes) -> None:
 
 def walk_collection(old, new, node, path, changes) -> None:
     """Compare a collection by record id: added, removed and changed
-    records (``fits`` made each a list of objects with a text id)."""
-    before = {item["id"]: (index, item) for index, item in enumerate(old)}
-    after = {item["id"]: (index, item) for index, item in enumerate(new)}
-    for record_id, (index, item) in after.items():
-        name = label(item, node, index)
+    records (``fits`` made each a list of objects with a text id), each
+    named by ``label``. A record changed only in kind (a stored 0 where a
+    flag belongs, now false) is changed (``same``)."""
+    before = {item["id"]: item for item in old}
+    after = {item["id"]: item for item in new}
+    for record_id, item in after.items():
+        name = label(item, node)
         if record_id not in before:
             changes.append(Change(path + (name,), "added", None, name, record_id))
-        elif before[record_id][1] != item:
+        elif not same(before[record_id], item):
             walk_group(
-                before[record_id][1],
-                item,
-                node.item,
-                path + (name,),
-                record_id,
-                changes,
+                before[record_id], item, node.item, path + (name,), record_id, changes
             )
-    for record_id, (index, item) in before.items():
+    for record_id, item in before.items():
         if record_id not in after:
-            name = label(item, node, index)
+            name = label(item, node)
             changes.append(Change(path + (name,), "removed", name, None, record_id))

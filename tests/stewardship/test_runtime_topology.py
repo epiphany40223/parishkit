@@ -528,23 +528,26 @@ def test_worker_receives_the_source_loss_override_from_the_operator_shell(
     )
 
 
-def test_only_mail_dispatch_receives_the_family_mail_transport_switch(tmp_path):
+def test_only_mail_dispatch_and_scheduler_receive_the_transport_switch(tmp_path):
     """#284: the batched-mail fallback reaches the mail worker from the shell.
 
     It is empty unless the operator's shell exports it when running Compose,
-    which keeps the rendered deployment setting (batched by default).
+    which keeps the rendered deployment setting (batched by default). The
+    scheduler gets it too (#2520), so the same one-command fallback makes it
+    hint every due Family delivery Task to consumers that no longer drain.
     """
     compose, _ = render_runtime(
         configuration_at(tmp_path, production=True), image=IMAGE
     )
     name = "PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT"
     services = compose["services"]
-    assert services["mail-dispatch"]["environment"][name] == "${" + name + ":-}"
-    assert [
+    for service in ("mail-dispatch", "scheduler"):
+        assert services[service]["environment"][name] == "${" + name + ":-}"
+    assert sorted(
         service
         for service, values in services.items()
         if name in values.get("environment", {})
-    ] == ["mail-dispatch"]
+    ) == ["mail-dispatch", "scheduler"]
 
 
 @pytest.mark.parametrize("production", [False, True])

@@ -4,16 +4,24 @@ revision table, its pager (25, 50, 100 or All rows, kept in the address:
 config-form.js puts data-url in the bar) and, after Compare, the fields
 that changed in that revision. Paging and Compare are reads: the GET form
 history-nav answers with this region in place, and its controls report on
-the History status line (cf-history-status). Revert opens the dialog
-(revert.html); the current revision can't be restored, and the first has
-nothing to compare with, and no revision can be restored while the config
-isn't upgraded (history.unrevertable, the reason storage refuses a revert
-with), each said beside the table (UI-R-013).
+the History status line (cf-history-status). The page and the revision
+compared are its hidden controls: Next, Previous and Compare put their
+value there and the form is read with no submitter (module-requests.js).
+Revert opens the dialog (revert.html); the current revision can't be
+restored, and the first has nothing to compare with, and no revision can
+be restored while the config isn't upgraded (history.unrevertable, the
+reason storage refuses a revert with), each said beside the table
+(UI-R-013). A reason that comes and goes (another change out, the reload
+lock) is said on the Revert buttons' own reserved line,
+rev-reload-reason, so it never wraps the paragraph and moves the pager
+(UI-R-011). It only ever holds their reasons (a Revert's outcome goes on
+the dialog's line, then History's), so it is their description, never a
+live region (UI-R-013; tests/sync/test_status_line_writes.py).
 {% endcomment %}<div class="cf-history" data-url="{{ history.url }}">
-<form id="history-nav" method="get" action="{{ history.path }}" data-inplace data-inplace-region="history-region" data-inplace-status="cf-history-status" data-inplace-working="Loading…" data-history-nav>
+<form id="history-nav" method="get" action="{{ history.path }}" data-inplace data-inplace-region="history-region" data-inplace-status="cf-history-status" data-inplace-working="Loading…" data-owns="tab rows page compare" data-history-nav>
   <input type="hidden" name="tab" value="history">
   <input type="hidden" name="page" value="{{ history.page }}" data-history-page>
-  {% if history.compare %}<input type="hidden" name="compare" value="{{ history.compare.to }}">{% endif %}
+  <input type="hidden" name="compare" value="{% if history.compare %}{{ history.compare.to }}{% endif %}">
 </form>
 {% if history.rows %}
 <div class="table-wrap" id="history-table" tabindex="0" role="region" aria-label="Revisions of {{ subject }}">
@@ -37,22 +45,23 @@ with), each said beside the table (UI-R-013).
         <td class="num">{{ row.config_version }}</td>
         <td>{% if row.current %}<span class="badge badge-info">Current</span> {% endif %}{{ row.summary }}</td>
         <td class="actions-cell">
-          {% if row.number > 1 %}<button class="btn btn-icon" type="submit" form="history-nav" name="compare" value="{{ row.number }}" id="compare-{{ row.number }}" aria-label="Compare revision {{ row.number }} with revision {{ row.number|add:'-1' }}" title="Compare revision {{ row.number }} with revision {{ row.number|add:'-1' }}" data-inplace-status="cf-history-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-diff"/></svg></button>{% else %}<button class="btn btn-icon" type="button" id="compare-{{ row.number }}" aria-label="Compare revision 1" title="Compare revision 1" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-first-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-diff"/></svg></button>{% endif %}
-          {% if row.current %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-current-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% elif history.unrevertable %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-revert-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% else %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" data-revert="{{ row.number }}" data-cf-action="rev-reload-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% endif %}
+          {% if row.number > 1 %}<button class="btn btn-icon" type="submit" form="history-nav" name="compare" value="{{ row.number }}" id="compare-{{ row.number }}" aria-label="Compare revision {{ row.number }} with revision {{ row.number|add:'-1' }}" title="Compare revision {{ row.number }} with revision {{ row.number|add:'-1' }}" data-inplace-status="cf-history-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-diff"/></svg></button>{% else %}<button class="btn btn-icon" type="button" id="compare-{{ row.number }}" aria-label="Compare revision 1" title="Compare revision 1" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-first-reason-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-diff"/></svg></button>{% endif %}
+          {% if row.current %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-current-reason-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% elif history.unrevertable %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-revert-reason-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% else %}<button class="btn btn-icon" type="button" id="revert-{{ row.number }}" aria-label="Revert to revision {{ row.number }}" title="Revert to revision {{ row.number }}" data-revert="{{ row.number }}" aria-describedby="rev-reload-reason-reason" data-reason-line="rev-reload-reason" data-cf-action="rev-reload-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-revert"/></svg></button>{% endif %}
         </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
-<p class="small muted cf-reasons"><span id="rev-reload-reason"></span> {% if history.unrevertable %}<span id="rev-revert-reason">{{ history.unrevertable }}</span> {% endif %}<span id="rev-current-reason">Revision {{ history.newest }} is the current one, so it can't be restored.</span> <span id="rev-first-reason">Revision 1 has nothing earlier to compare with.</span></p>
+<p class="status-line" id="rev-reload-reason" data-line-parts><span class="status-words"><span id="rev-reload-reason-outcome" data-line-part="outcome" role="status"></span><span id="rev-reload-reason-reason" data-line-part="reason"></span></span></p>
+<p class="small muted cf-reasons">{% if history.unrevertable %}<span id="rev-revert-reason" data-line-parts><span class="status-words"><span id="rev-revert-reason-outcome" data-line-part="outcome" role="status"></span><span id="rev-revert-reason-reason" data-line-part="reason">{{ history.unrevertable }}</span></span></span> {% endif %}<span id="rev-current-reason" data-line-parts><span class="status-words"><span id="rev-current-reason-outcome" data-line-part="outcome" role="status"></span><span id="rev-current-reason-reason" data-line-part="reason">Revision {{ history.newest }} is the current one, so it can't be restored.</span></span></span> <span id="rev-first-reason" data-line-parts><span class="status-words"><span id="rev-first-reason-outcome" data-line-part="outcome" role="status"></span><span id="rev-first-reason-reason" data-line-part="reason">Revision 1 has nothing earlier to compare with.</span></span></span></p>
 <div class="table-footer">
-  <span id="rev-page-reason">Showing {{ history.first }}–{{ history.last }} of {{ history.total }}{% if history.pages == 1 %}: all revisions are on this page{% endif %}.</span>
+  <span id="rev-page-reason" data-line-parts><span class="status-words"><span id="rev-page-reason-outcome" data-line-part="outcome" role="status"></span><span id="rev-page-reason-reason" data-line-part="reason">Showing {{ history.first }}–{{ history.last }} of {{ history.total }}{% if history.pages == 1 %}: all revisions are on this page{% endif %}.</span></span></span>
   <span class="actions">
     <label for="rev-rows">Rows per page</label>
     <select class="select input-sm" id="rev-rows" name="rows" form="history-nav" data-history-rows>{% for choice in history.choices %}<option value="{{ choice }}"{% if choice == history.rows_per_page %} selected{% endif %}>{% if choice == "all" %}All{% else %}{{ choice }}{% endif %}</option>{% endfor %}</select>
-    {% if history.previous %}<button class="btn btn-sm" type="submit" form="history-nav" name="page" value="{{ history.previous }}" id="rev-previous" data-inplace-status="cf-history-status">Previous</button>{% else %}<button class="btn btn-sm" type="button" id="rev-previous" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-page-reason">Previous</button>{% endif %}
-    {% if history.next %}<button class="btn btn-sm" type="submit" form="history-nav" name="page" value="{{ history.next }}" id="rev-next" data-inplace-status="cf-history-status">Next</button>{% else %}<button class="btn btn-sm" type="button" id="rev-next" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-page-reason">Next</button>{% endif %}
+    {% if history.previous %}<button class="btn btn-sm" type="submit" form="history-nav" name="page" value="{{ history.previous }}" id="rev-previous" data-inplace-status="cf-history-status">Previous</button>{% else %}<button class="btn btn-sm" type="button" id="rev-previous" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-page-reason-reason">Previous</button>{% endif %}
+    {% if history.next %}<button class="btn btn-sm" type="submit" form="history-nav" name="page" value="{{ history.next }}" id="rev-next" data-inplace-status="cf-history-status">Next</button>{% else %}<button class="btn btn-sm" type="button" id="rev-next" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="rev-page-reason-reason">Next</button>{% endif %}
   </span>
 </div>
 {% else %}

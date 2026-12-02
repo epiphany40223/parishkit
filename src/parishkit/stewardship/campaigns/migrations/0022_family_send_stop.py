@@ -42,9 +42,9 @@ class Migration(migrations.Migration):
         # The campaigns app's previous migration, so the app keeps one leaf.
         ("stewardship_campaigns", "0021_archive_settles_mail"),
         # The migration that installs the previous frozen file on main
-        # (0205); 0206 and 0207 belong to open pull requests and are
-        # ordered at merge time.
-        ("stewardship_accounts", "0044_setup_final_load_again"),
+        # (0206); 0207 belongs to an open pull request and is ordered at
+        # merge time.
+        ("stewardship_accounts", "0045_drop_address_match"),
     ]
 
     operations = [

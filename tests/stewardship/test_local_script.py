@@ -127,7 +127,7 @@ def test_the_guide_and_specification_are_cross_linked():
     # The spec's command table names every laptop command the script accepts.
     for command in (
         "`start`",
-        "`deploy [--schema-change] [--bulk on\\|off] [--smtp-latency-ms N] "
+        "`deploy [--schema-change] [--smtp-latency-ms N] "
         "[--parishsoft real\\|fake] [--mail-redirect ADDRESS\\|off]`",
         "`rehearse [--due-in MIN] [--send-only] [--timeout MIN] [--label NAME]`",
         "`spike [--families N] [--sources S] [--during-send] [--wait MIN] "
@@ -286,12 +286,11 @@ def vm_commands(calls):
         ("deploy", "--bogus"),
         ("deploy", "--rollback", "--schema-change"),
         ("deploy", "--rollback", "x"),
-        ("deploy", "--bulk"),
-        ("deploy", "--bulk", "yes"),
+        # The bulk Family send is the only path (#2520): --bulk is gone.
+        ("deploy", "--bulk", "on"),
         ("deploy", "--smtp-latency-ms"),
         ("deploy", "--smtp-latency-ms", "fast"),
         ("deploy", "--smtp-latency-ms", "5001"),
-        ("deploy", "--rollback", "--bulk", "on"),
         ("deploy", "--rollback", "--smtp-latency-ms", "600"),
         ("deploy", "--parishsoft"),
         ("deploy", "--parishsoft", "production"),
@@ -446,35 +445,36 @@ def test_deploy_builds_then_uploads_the_host_half_and_runs_it(tmp_path):
 
 
 def test_deploy_passes_the_rehearsal_rendering_choices(tmp_path):
-    """--bulk and --smtp-latency-ms reach the VM half; unset ones say keep."""
-    result, calls, _ = run_local(tmp_path, "deploy", "--bulk", "on")
+    """--smtp-latency-ms reaches the VM half first; unset ones say keep."""
+    result, calls, _ = run_local(tmp_path, "deploy", "--smtp-latency-ms", "600")
     assert result.returncode == 0, result.stderr
-    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} on keep")
-    _, calls, _ = run_local(
-        tmp_path / "both", "deploy", "--smtp-latency-ms", "600", "--bulk", "off"
-    )
-    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} off 600")
+    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} 600")
     _, calls, _ = run_local(tmp_path / "latency", "deploy", "--smtp-latency-ms", "0")
-    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} keep 0")
+    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} 0")
     # Base 10 whatever the leading zeros: 0600 is 600, not octal 384.
     _, calls, _ = run_local(tmp_path / "zeros", "deploy", "--smtp-latency-ms", "0600")
-    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} keep 600")
-    # Which ParishSoft pk-local reads (#1399) is a third, trailing choice.
+    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} 600")
+    # Which ParishSoft pk-local reads (#1399) is a second, trailing choice.
     _, calls, _ = run_local(tmp_path / "real", "deploy", "--parishsoft", "real")
-    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} keep keep real")
+    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} keep real")
     _, calls, _ = run_local(
-        tmp_path / "fake", "deploy", "--bulk", "on", "--parishsoft", "fake"
+        tmp_path / "fake",
+        "deploy",
+        "--parishsoft",
+        "fake",
+        "--smtp-latency-ms",
+        "450",
     )
-    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} on keep fake")
-    # The mail redirect (#1399) is a fourth, trailing choice.
+    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} 450 fake")
+    # The mail redirect (#1399) is a third, trailing choice.
     _, calls, _ = run_local(
         tmp_path / "redirect", "deploy", "--mail-redirect", "jeff@example.org"
     )
     assert vm_commands(calls)[-1].endswith(
-        f" 0 {HOST_REMOTE} keep keep keep jeff@example.org"
+        f" 0 {HOST_REMOTE} keep keep jeff@example.org"
     )
     _, calls, _ = run_local(tmp_path / "off", "deploy", "--mail-redirect", "off")
-    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} keep keep keep off")
+    assert vm_commands(calls)[-1].endswith(f" 0 {HOST_REMOTE} keep keep off")
 
 
 def test_deploy_passes_the_users_upgrade_inputs_to_the_vm_half(tmp_path):
@@ -1522,7 +1522,9 @@ def test_sign_in_and_ca_read_the_deployment(tmp_path):
 FAKE_HOST = r"""
 echo "host $* debug=$PARISHKIT_DEBUG_LOGGING" >>"$FAKE_LOG"
 if [ -n "$FAKE_HOST_ENV" ]; then
-    bulk=$PARISHKIT_LOCAL_BULK_FAMILY_SEND latency=$PARISHKIT_LOCAL_SMTP_LATENCY_MS
+    # The retired bulk choice (#2520) must no longer reach the host half.
+    bulk=${PARISHKIT_LOCAL_BULK_FAMILY_SEND-unset}
+    latency=$PARISHKIT_LOCAL_SMTP_LATENCY_MS
     parishsoft=$PARISHKIT_LOCAL_PARISHSOFT redirect=$PARISHKIT_LOCAL_MAIL_REDIRECT
     echo "host bulk=$bulk latency=$latency parishsoft=$parishsoft" \
         "redirect=$redirect" >>"$FAKE_LOG"
@@ -1750,7 +1752,10 @@ def test_rollback_needs_a_recorded_previous_image_and_swaps_the_record(tmp_path)
 
 
 def test_deploy_hands_the_rehearsal_choices_to_the_host_half(tmp_path):
-    """BULK and LATENCY become the host half's two local-mode variables."""
+    """LATENCY, PARISHSOFT and MAIL_REDIRECT become the host half's variables.
+
+    No bulk choice is exported any more (#2520).
+    """
     host = tmp_path / "host.sh"
     calls, _, _ = run_vm(
         tmp_path,
@@ -1758,12 +1763,11 @@ def test_deploy_hands_the_rehearsal_choices_to_the_host_half(tmp_path):
         NEW_IMAGE,
         "0",
         str(host),
-        "on",
         "600",
         prepare=with_host_script(tmp_path),
         env={"FAKE_IMAGE_EXISTS": "1", "FAKE_HOST_ENV": "1"},
     )
-    assert "bulk=on latency=600 parishsoft=keep redirect=keep" in calls[-1]
+    assert calls[-1] == "host bulk=unset latency=600 parishsoft=keep redirect=keep"
     calls, _, _ = run_vm(
         tmp_path / "real",
         "deploy",
@@ -1771,12 +1775,11 @@ def test_deploy_hands_the_rehearsal_choices_to_the_host_half(tmp_path):
         "0",
         str(tmp_path / "real" / "host.sh"),
         "keep",
-        "keep",
         "real",
         prepare=with_host_script(tmp_path / "real"),
         env={"FAKE_IMAGE_EXISTS": "1", "FAKE_HOST_ENV": "1"},
     )
-    assert "bulk=keep latency=keep parishsoft=real redirect=keep" in calls[-1]
+    assert calls[-1] == "host bulk=unset latency=keep parishsoft=real redirect=keep"
     calls, _, _ = run_vm(
         tmp_path / "redirect",
         "deploy",
@@ -1785,12 +1788,32 @@ def test_deploy_hands_the_rehearsal_choices_to_the_host_half(tmp_path):
         str(tmp_path / "redirect" / "host.sh"),
         "keep",
         "keep",
-        "keep",
         "jeff@example.org",
         prepare=with_host_script(tmp_path / "redirect"),
         env={"FAKE_IMAGE_EXISTS": "1", "FAKE_HOST_ENV": "1"},
     )
-    assert "parishsoft=keep redirect=jeff@example.org" in calls[-1]
+    assert calls[-1] == (
+        "host bulk=unset latency=keep parishsoft=keep redirect=jeff@example.org"
+    )
+    # Seven arguments (the old BULK positional before the rest) are refused.
+    _, output, _ = run_vm(
+        tmp_path / "seven",
+        "deploy",
+        NEW_IMAGE,
+        "0",
+        str(tmp_path / "seven" / "host.sh"),
+        "on",
+        "600",
+        "keep",
+        "keep",
+        status=1,
+        prepare=with_host_script(tmp_path / "seven"),
+        env={"FAKE_IMAGE_EXISTS": "1", "FAKE_HOST_ENV": "1"},
+    )
+    assert (
+        "deploy needs TAG SCHEMA_CHANGE HOST_SCRIPT "
+        "[LATENCY [PARISHSOFT [MAIL_REDIRECT]]]"
+    ) in output
     # Without them, all carry over.
     calls, _, _ = run_vm(
         tmp_path / "keep",
@@ -1801,7 +1824,7 @@ def test_deploy_hands_the_rehearsal_choices_to_the_host_half(tmp_path):
         prepare=with_host_script(tmp_path / "keep"),
         env={"FAKE_IMAGE_EXISTS": "1", "FAKE_HOST_ENV": "1"},
     )
-    assert "bulk=keep latency=keep parishsoft=keep redirect=keep" in calls[-1]
+    assert calls[-1] == "host bulk=unset latency=keep parishsoft=keep redirect=keep"
 
 
 def test_rehearse_needs_a_seeded_set_up_deployment(tmp_path):
@@ -2174,6 +2197,7 @@ def running(root, etc, snapshots):
             | SEEDER_ADDRESS
         )
     )
+    # A v1.33.0 rendering: its bulk switch is no longer read (#2520).
     (services / "worker.yaml").write_text(
         json.dumps(
             {"deployment": {"bulk_family_send": True, "local_smtp_latency_ms": 600}}
@@ -2531,7 +2555,9 @@ def test_an_older_snapshot_is_migrated_forward_by_the_host_half(tmp_path):
         f"upgrade local {tmp_path / 'build'} debug=1"
     )
     # The running rendering choices travel to the host half.
-    assert calls[upgrade + 1] == "host bulk=on latency=600 parishsoft=fake redirect=off"
+    assert calls[upgrade + 1] == (
+        "host bulk=unset latency=600 parishsoft=fake redirect=off"
+    )
     # The record is the running deployment's again.
     assert record(tmp_path)["IMAGE"] == IMAGE
     assert record(tmp_path)["PREVIOUS_IMAGE"] == OLD_IMAGE
@@ -2574,7 +2600,7 @@ def test_an_older_snapshot_switch_carries_the_parishsoft_choice(
     if carried:
         upgrade = first(calls, "host - ")
         assert calls[upgrade + 1] == (
-            f"host bulk=on latency=600 parishsoft={carried} redirect=off"
+            f"host bulk=unset latency=600 parishsoft={carried} redirect=off"
         )
     else:
         assert "not the real API; refusing" in output
@@ -2606,7 +2632,7 @@ def test_an_older_snapshot_switch_carries_the_mail_redirect(tmp_path):
     )  # fmt: skip
     upgrade = first(calls, "host - ")
     assert calls[upgrade + 1] == (
-        "host bulk=on latency=600 parishsoft=fake redirect=jeff@example.org"
+        "host bulk=unset latency=600 parishsoft=fake redirect=jeff@example.org"
     )
 
 

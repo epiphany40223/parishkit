@@ -1,0 +1,11 @@
+{% load static %}{% comment %}
+What a collection table's answer puts in place outside the table, from
+views.page_state (the same values the page's own answers render): History,
+the Revert token and, for damaged config, Reset's. When the config is no
+longer in the state the page was drawn for (reload), the switch is redrawn
+and every action on the page is made unavailable with the reload lock's
+words (data-cf-reload, config-form.js; UI-R-013).
+{% endcomment %}<template data-inplace-also="history-region">{% include "sync/modules/history.html" %}</template>
+<template data-inplace-also="revert-base">{% include "sync/modules/revert_base.html" %}</template>
+{% if repair.reset %}<template data-inplace-also="reset-base"><input type="hidden" name="base" value="{{ repair.base }}"></template><template data-inplace-also="reset-body">{% include "sync/modules/reset_body.html" %}</template>{% endif %}
+{% if reload %}<template data-inplace-also="switch-{{ module.name }}">{% include "sync/modules/switch.html" %}</template><span hidden data-cf-reload="{{ reload }}"></span>{% endif %}

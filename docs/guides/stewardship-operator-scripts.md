@@ -105,13 +105,13 @@ A refusal or failure exits with 1, a usage error with 2, and Ctrl-C with
   down during an upgrade.
 - Bulk Family send: the
   [scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade)
-  carries the deployment's current bulk switch over, so no option is
-  needed to keep it on. On a pre-launch deployment,
-  `STEWARDSHIP_BULK_FAMILY_SEND=1 tools/stewardship-dev-deploy.sh` renders
-  it on, as the
-  [Family mail dispatch](stewardship-family-mail-dispatch.md#turning-on-the-bulk-family-send)
-  procedure does by hand; that script refuses any deployment already in
-  Production.
+  carries the deployment's bulk send batch over when it is not the default
+  20, so no option is needed to keep it. The bulk send is the only path and
+  has no switch since #2520, so a deployment that ran with it off moves to
+  it on upgrade. `tools/stewardship-dev-deploy.sh` renders the default
+  batch; to choose another, re-render as the
+  [Family mail dispatch](stewardship-family-mail-dispatch.md#the-bulk-family-send-and-its-batch-size)
+  guide says.
 
 ## Large sends
 

@@ -391,14 +391,12 @@ def test_python_lead_window_is_within_the_installed_guard(invited):
 
 
 def test_bulk_scheduler_plans_production_reminders_ahead(invited):
-    """Only the bulk sweep plans a Production reminder within the lead window."""
+    """The sweep plans a Production reminder within the lead window, not before."""
     harness, path, provider, due_at = invited
     with campaign_clock(due_at - OUTSIDE):
         plan()
     assert not reminders().exists()
     with campaign_clock(due_at - INSIDE):
-        plan(bulk=False)
-        assert not reminders().exists()
         plan()
     assert reminders().count() == FAMILIES
     assert set(reminders().values_list("state", flat=True)) == {"pending"}
@@ -420,7 +418,7 @@ def test_a_settled_bulk_sweep_wakes_at_the_lead_window(invited, monkeypatch):
 
     monkeypatch.setattr(schedule_production, "CHANGE_CHECK_SECONDS", 0)
     harness, path, provider, due_at = invited
-    producer = FamilyScheduleProducer(uuid4(), bulk=True)
+    producer = FamilyScheduleProducer(uuid4())
     # Every Family is planned; the mailable ones get a reminder.
     everyone = FamilyCampaign.objects.count()
     login = task_login(ServiceRole.SCHEDULER, exact=True)
@@ -498,7 +496,7 @@ def test_reminder_is_prepared_ahead_and_not_sent_before_its_due_time(
         assert all(
             task.not_before > now + INSIDE - timedelta(minutes=1) for task in tasks
         )
-        # Neither the bulk drain nor the one-at-a-time path sends it now.
+        # Neither the bulk drain nor the per-task path sends it now.
         send_all(harness, path)
         for task in tasks:
             single(harness, path, task.pk)
@@ -557,7 +555,7 @@ def test_prepared_reminder_is_sent_once_with_unchanged_credentials(
     wait_for_tasks(reminder_messages())
     with campaign_clock(due_at):
         send_all(harness, path)
-        # Another pass, and the one-at-a-time path, find nothing left.
+        # Another pass, and the per-task path, find nothing left.
         send_all(harness, path)
         for message in reminder_messages():
             single(harness, path, message.task_id)
@@ -1248,8 +1246,12 @@ def test_testing_items_are_never_built_outside_the_lock(
     )
 
 
-def test_turning_the_bulk_send_off_mid_window_still_completes_preparation(invited):
-    """Queued preparation planned ahead completes on the one-at-a-time path."""
+def test_preparation_planned_ahead_completes_on_the_per_task_path(invited):
+    """Preparation planned ahead also completes on the per-task path.
+
+    That is the path a batch leaves an item to (#2520), and how an earlier
+    release's queued preparation looks: the same Tasks.
+    """
     harness, path, provider, due_at = invited
     with campaign_clock(due_at - INSIDE):
         plan()
@@ -1461,7 +1463,7 @@ def test_a_full_refresh_inside_a_lead_window_is_warned_once(
     monkeypatch.setattr(
         cadence, "refresh_settings", lambda settings: real(settings) | overrides
     )
-    producer = FamilyScheduleProducer(uuid4(), bulk=True)
+    producer = FamilyScheduleProducer(uuid4())
     with (
         caplog.at_level("WARNING", logger="parishkit.stewardship"),
         campaign_clock(due_at - timedelta(days=1)),
@@ -1487,7 +1489,7 @@ def test_a_full_refresh_inside_a_lead_window_is_warned_once(
         task_login(ServiceRole.SCHEDULER, exact=True),
         scheduler_session() as session,
     ):
-        FamilyScheduleProducer(uuid4(), bulk=True)(session)
+        FamilyScheduleProducer(uuid4())(session)
     assert not [
         record
         for record in caplog.records

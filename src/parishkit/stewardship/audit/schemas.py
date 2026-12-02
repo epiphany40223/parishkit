@@ -660,14 +660,6 @@ FIELDS = {
         "organizations_reached",
         "organizations_without_families",
         "organizations_unknown",
-        # The retired check of a Google account's other verified addresses
-        # (#2343, removed by #2387; nothing writes them now): its closed
-        # outcome word (``ADDRESS_CHECKS``) and match ID. Kept only while
-        # stewardship_safe_context_v1 (frozen migration 0203) still mirrors
-        # them; the forward migration that drops the match schema removes
-        # them from both.
-        "address_check",
-        "match_id",
     },
 }
 
@@ -685,13 +677,6 @@ REVIEW_DECISIONS = frozenset({"keep_role", "restore", "remove"})
 # (#1353); mirrored in stewardship_safe_context_v1.
 VOID_REASONS = frozenset({"key_changed", "organization_changed", "reload"})
 VOIDED_TASK_STATES = frozenset({"succeeded", "failed"})
-# The outcomes of the retired check of a Google account's other verified
-# addresses (#2343, removed by #2387). Mirrored in
-# stewardship_safe_context_v1 (frozen migration 0203) until the forward
-# migration that drops the match schema.
-ADDRESS_CHECKS = frozenset(
-    {"rechecked", "declined", "none", "several", "own_account_only", "taken"}
-)
 # An export's report kind and file format (#1398), as export_report_known
 # admits them; mirrored in stewardship_safe_context_v1 (frozen migration 0109).
 EXPORT_REPORTS = frozenset(
@@ -1040,9 +1025,6 @@ def sanitize(kind, values):
             safe[key] = value
         elif key == "decision":
             valid = type(value) is str and value in REVIEW_DECISIONS
-            safe[key] = value
-        elif key == "address_check":
-            valid = type(value) is str and value in ADDRESS_CHECKS
             safe[key] = value
         elif key == "void_reason":
             valid = type(value) is str and value in VOID_REASONS

@@ -180,12 +180,13 @@ def test_saving_a_deleted_record_says_it_is_gone():
 
 
 def test_bulk_turn_on_is_one_revision_and_undo_restores_it():
-    """Turn on names its records; Undo puts back what each was."""
+    """Turn on names the records it changed (one of the two named was on
+    already), as touched does; Undo puts back what each was."""
     one, two = add("lectors"), add("ushers", enabled=True)
     bulk = storage.set_enabled(
         NAME, "rules", {one: base(one), two: base(two)}, True, actor=A
     )
-    assert bulk.kind == "bulk" and bulk.summary == "Turned on lectors, ushers"
+    assert bulk.kind == "bulk" and bulk.summary == "Turned on lectors"
     assert bulk.touched == {"module": False, "records": [one]}
     assert record(one)["enabled"] is True
     undone = storage.undo(NAME, bulk.number, actor=B)
@@ -688,6 +689,23 @@ def test_stored_config_the_current_checks_refuse_is_a_plain_refusal():
     assert "99" not in raised.value.message and "pydantic" not in str(raised.value)
 
 
+def test_a_refused_read_names_a_record_by_titles_never_its_label():
+    """A run records the refusal's reason: a record failing the current
+    checks is named by the schema's titles and its position, never by its
+    label (a group address, config content)."""
+    rules = [{"id": "r1", "group": "lectors", "enabled": True, "sources": []}]
+    document = upgraded(version_1(rules=rules))
+    document["rules"][0]["group"] = "synthetic private@example.org"
+    stored(1, 3, document)
+    with pytest.raises(storage.Refused) as raised:
+        storage.current(NAME)
+    assert raised.value.message == (
+        "This module's settings don't pass the current checks "
+        "(Rules \u203a Rule 1 \u203a Group address). Fix them on its settings page."
+    )
+    assert "private@example.org" not in raised.value.message
+
+
 def test_the_state_store_keeps_none_as_json_null():
     """None is stored as JSON null: it round-trips, on create and on
     update, and a stored null is not the missing key's fallback."""
@@ -807,3 +825,48 @@ def test_a_step_toward_valid_config_is_audited_like_any_save():
         (A, NAME, "ok", {"revision": step.number, "records": ["r1"]}),
         (B, NAME, "ok", {"revision": valid.number, "records": ["r2"]}),
     ]
+
+
+def test_every_config_write_is_audited_under_its_module(fake_module):
+    """Each audit record of a config write names the module (``module``,
+    the Audit page's module filter): create, save, record writes, bulk
+    changes and Undo, revert, reset, and turning the module on and off."""
+    storage.newest(NAME)
+    storage.save(NAME, {"retries": 4}, actor=A, base=storage.module_base(NAME))
+    _, rule = storage.add_record(NAME, "rules", {"group": "lectors"}, actor=A)
+    on = storage.set_enabled(
+        NAME, "rules", {rule: storage.record_base(NAME, rule)}, True, actor=A
+    )
+    storage.undo(NAME, on.number, actor=A)
+    storage.delete_records(
+        NAME, "rules", {rule: storage.record_base(NAME, rule)}, actor=A
+    )
+    newest = storage.newest(NAME)
+    storage.revert(NAME, 1, actor=A, base=newest.number)
+    newest = storage.newest(NAME)
+    plant_revision(  # damaged config, which only a repair such as Reset changes
+        module=NAME,
+        number=newest.number + 1,
+        actor=B,
+        config_version=newest.config_version,
+        document={**newest.document, "options": True},
+        kind="save",
+        touched={"module": True, "records": []},
+        collections=COLLECTIONS,
+    )
+    storage.reset(NAME, actor=A, base=newest.number + 1)
+    storage.set_module_enabled(NAME, True, actor=A)
+    storage.set_module_enabled(NAME, False, actor=A)
+    audited = list(AuditRecord.objects.values_list("action", "module"))
+    assert {action for action, _ in audited} == {
+        "module.config.create",
+        "module.config.save",
+        "module.config.record",
+        "module.config.bulk",
+        "module.config.undo",
+        "module.config.revert",
+        "module.config.reset",
+        "module.enable",
+        "module.disable",
+    }
+    assert {module for _, module in audited} == {NAME}

@@ -1,0 +1,87 @@
+{% load static %}{% comment %}
+The content of one collection table's region, ct-<collection> (Sync UI
+spec, "Collection table"; collection.html has the parts that stay put).
+Its root carries the page's address for the view it shows (data-url,
+which config-form.js puts in the bar, as for every region), what the
+toolbar shows (data-ct-status, data-ct-q), the lock (data-ct-lock) and why
+nothing on it can be selected yet (data-ct-idle).
+
+* The bulk form, which Turn on and Turn off send: each row's tickbox and
+  revision token join it by their form attribute (UI-R-004). Like every
+  request from the page it carries the page's address, so the answer
+  shows the same view.
+* The view's sort and page, as hidden controls of the reads' form: a sort
+  heading or a pager button puts its value there and the form is read
+  with no submitter (module-requests.js), so a read's state is always in
+  its controls. Without script the button's own value, after them, wins.
+* The table (UI-R-030 to UI-R-032): selection of this page only, with
+  24 px targets (UI-A-004); the record's name as the row header; sortable
+  headings (aria-sort), which are submit buttons of the reads' form (a new
+  sort starts on the first page: data-inplace-resets); Edit,
+  Duplicate and Delete in the last column, named for the row. An empty
+  table keeps its headings and says why, offering to clear a search or
+  filter (UI-R-031).
+* The pager: rows per page and Previous and Next, also the reads' form's.
+* The Delete dialog (UI-R-032), for one row or the selection; it stays
+  open while its request is out, and says a refusal on its own line.
+* In an answer only, for what goes outside the region (data-inplace-also):
+  the counts beside the Show filter; after a change, the Undo beside its
+  outcome; and what depends on the newest revision (views.page_state):
+  History, the Revert and Reset tokens, and, when the config's state is no
+  longer the one the page was drawn for, the switch and the reload lock's
+  words (data-cf-reload, config-form.js).
+
+A Delete or Undo answer marks the table frame data-inplace-focus, its
+outcome going on the bar's line: the control that acted is gone with it.
+{% endcomment %}<div class="ct-view" data-url="{{ url }}" data-ct-lock="{{ table.lock }}" data-ct-status="{{ table.view.status }}" data-ct-q="{{ table.view.q }}" data-ct-idle="{{ table.idle }}">
+{% if table.writable %}<form class="ct-bulk-form" id="ct-bulk-{{ table.key }}" method="post" action="{{ table.bulk }}" data-inplace data-inplace-region="{{ table.region }}" data-inplace-status="ct-status-{{ table.key }}" data-touches="history-region switch-{{ module.name }}" data-ct-write>{% csrf_token %}<input type="hidden" name="action" value="" data-ct-action></form>{% endif %}
+<input type="hidden" name="{{ table.prefix }}sort" value="{{ table.sort }}" form="ct-nav-{{ table.key }}"><input type="hidden" name="{{ table.prefix }}p" value="{% if table.page > 1 %}{{ table.page }}{% endif %}" form="ct-nav-{{ table.key }}">
+<div class="table-wrap ct-frame" id="ct-frame-{{ table.key }}" role="region" aria-label="{{ table.title }} of {{ table.subject }}" tabindex="0"{% if table.focus %} data-inplace-focus data-inplace-status="ct-status-{{ table.key }}"{% endif %}>
+  <table class="table ct-table">
+    <thead>
+      <tr>
+        {% if table.writable %}<th class="ct-select" scope="col">{% if table.rows %}<label class="ct-hit"><input type="checkbox" id="ct-page-{{ table.key }}" aria-label="Select every {{ table.noun }} on this page" data-ct-page></label>{% else %}<span class="visually-hidden">Select</span>{% endif %}</th>{% endif %}
+        {% for heading in table.headings %}<th scope="col" class="{% if forloop.first %}ct-name{% endif %}{% if heading.numeric %} num{% endif %}"{% if heading.aria %} aria-sort="{{ heading.aria }}"{% endif %}><button class="sort" type="submit" form="ct-nav-{{ table.key }}" name="{{ table.prefix }}sort" value="{{ heading.next }}" id="ct-sort-{{ table.key }}-{{ heading.key }}" data-inplace-resets="{{ table.prefix }}p" data-inplace-status="ct-nav-status-{{ table.key }}">{{ heading.title }}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ heading.icon }}"/></svg></button></th>{% endfor %}
+        {% if table.writable %}<th class="ct-actions" scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in table.rows %}
+      <tr data-ct-row="{{ row.id }}" data-ct-label="{{ row.label }}"{% if row.state %} data-ct-state="{{ row.state }}"{% endif %}>
+        {% if table.writable %}<td class="ct-select"><label class="ct-hit"><input class="ct-check" type="checkbox" id="ct-check-{{ table.key }}-{{ row.id }}" name="ids" value="{{ row.id }}" form="ct-bulk-{{ table.key }}" aria-label="Select {{ row.label }}"></label><input type="hidden" name="base-{{ row.id }}" value="{{ row.base }}" form="ct-bulk-{{ table.key }}" data-ct-base></td>{% endif %}
+        <th class="ct-name" scope="row"><a href="{{ row.url }}" data-focus-key="row-{{ table.key }}-{{ row.id }}-name">{{ row.label }}</a></th>
+        {% for cell in row.cells %}<td class="{% if cell.numeric %}num{% else %}ct-text{% endif %}">{{ cell.text }}</td>{% endfor %}
+        <td class="ct-changed">{% if row.at %}<time datetime="{{ row.at|date:'c' }}" data-local>{{ row.at|date:"M j, g:i A" }}</time><span class="cell-sub">{{ row.who }}</span>{% else %}<span class="muted">Not recorded</span>{% endif %}</td>
+        {% if table.has_enabled %}<td class="ct-state">{% if row.status == "On" %}<span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-ok"/></svg>On</span>{% elif row.status == "Off" %}<span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-off"/></svg>Off</span>{% else %}<span class="badge badge-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>{{ row.status }}</span>{% endif %}</td>{% endif %}
+        {% if table.writable %}<td class="actions-cell">
+          <a class="btn btn-icon" href="{{ row.url }}" data-focus-key="row-{{ table.key }}-{{ row.id }}-edit" aria-label="Edit {{ row.label }}" title="Edit {{ row.label }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-edit"/></svg></a>
+          {% if table.lock %}<button class="btn btn-icon" type="button" aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}-reason" aria-label="Duplicate {{ row.label }}" title="Duplicate {{ row.label }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg></button>{% else %}<a class="btn btn-icon" href="{{ row.duplicate }}" data-focus-key="row-{{ table.key }}-{{ row.id }}-duplicate" aria-label="Duplicate {{ row.label }}" title="Duplicate {{ row.label }}" data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg></a>{% endif %}
+          <button class="btn btn-icon" type="button" id="ct-delete-{{ table.key }}-{{ row.id }}" aria-label="Delete {{ row.label }}" title="Delete {{ row.label }}" data-ct-delete data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}"{% if table.lock %} aria-disabled="true" aria-describedby="ct-reason-{{ table.key }}-reason"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-trash"/></svg></button>
+        </td>{% endif %}
+      </tr>
+      {% empty %}
+      <tr class="ct-empty"><td colspan="{% if table.writable %}{{ table.width }}{% else %}{{ table.headings|length }}{% endif %}"><div class="ct-empty-inner"><strong class="ct-empty-title">{{ table.empty.title }}</strong>{% if table.empty.text %}<span class="ct-empty-text">{{ table.empty.text }}</span>{% endif %}{% if table.empty.action %}<button class="btn btn-sm" type="button" id="ct-clear-{{ table.key }}" data-ct-clear="{{ table.empty.action.0 }}">{{ table.empty.action.1 }}</button>{% endif %}</div></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="table-footer">
+  <span id="ct-showing-{{ table.key }}">{{ table.showing }}.</span>
+  <span class="actions">
+    <label for="ct-rows-{{ table.key }}">Rows per page</label>
+    <select class="select input-sm" id="ct-rows-{{ table.key }}" name="{{ table.prefix }}per_page" form="ct-nav-{{ table.key }}" data-ct-rows>{% for size in table.sizes %}<option value="{{ size }}"{% if size == table.view.per_page %} selected{% endif %}>{% if size == "all" %}All{% else %}{{ size }}{% endif %}</option>{% endfor %}</select>
+    {% if table.previous %}<button class="btn btn-sm" type="submit" form="ct-nav-{{ table.key }}" name="{{ table.prefix }}p" value="{{ table.previous }}" id="ct-previous-{{ table.key }}" data-inplace-status="ct-nav-status-{{ table.key }}">Previous</button>{% else %}<button class="btn btn-sm" type="button" id="ct-previous-{{ table.key }}" aria-disabled="true" aria-describedby="ct-showing-{{ table.key }}">Previous</button>{% endif %}
+    {% if table.next %}<button class="btn btn-sm" type="submit" form="ct-nav-{{ table.key }}" name="{{ table.prefix }}p" value="{{ table.next }}" id="ct-next-{{ table.key }}" data-inplace-status="ct-nav-status-{{ table.key }}">Next</button>{% else %}<button class="btn btn-sm" type="button" id="ct-next-{{ table.key }}" aria-disabled="true" aria-describedby="ct-showing-{{ table.key }}">Next</button>{% endif %}
+  </span>
+</div>
+{% if table.writable %}<dialog class="dialog ct-dialog" id="ct-dialog-{{ table.key }}" aria-labelledby="ct-dialog-title-{{ table.key }}" aria-describedby="ct-dialog-body-{{ table.key }}" data-ct-dialog>
+  <form method="post" action="{{ table.bulk }}" data-inplace data-inplace-region="{{ table.region }}" data-inplace-working="Deleting… A sent delete can't be taken back." data-touches="history-region switch-{{ module.name }}" data-ct-write>
+    {% csrf_token %}<input type="hidden" name="action" value="delete"><span data-ct-dialog-ids></span>
+    <div class="dialog-header"><h2 id="ct-dialog-title-{{ table.key }}" data-ct-dialog-title>Delete?</h2></div>
+    <div class="dialog-body"><p id="ct-dialog-body-{{ table.key }}" data-ct-dialog-body></p><ul class="ct-dialog-list" data-ct-dialog-list hidden></ul><p class="status-line cf-status cf-dialog-status" id="ct-dialog-status-{{ table.key }}" data-line-parts><span class="status-words"><span id="ct-dialog-status-{{ table.key }}-outcome" data-line-part="outcome" role="status"></span><span id="ct-dialog-status-{{ table.key }}-reason" data-line-part="reason"></span></span></p></div>
+    <div class="dialog-footer"><button class="btn" type="button" data-dialog-close>Cancel</button><button class="btn btn-danger" type="submit" id="ct-dialog-go-{{ table.key }}" aria-describedby="ct-dialog-status-{{ table.key }}-reason" data-ct-dialog-go>Delete</button></div>
+  </form>
+</dialog>{% endif %}
+{% if answering %}{% include "sync/modules/page_state.html" %}<template data-inplace-also="ct-count-all-{{ table.key }}">{{ table.total }}</template>{% if table.has_enabled %}<template data-inplace-also="ct-count-off-{{ table.key }}">{{ table.off }}</template>{% endif %}
+{% if table.wrote %}<template data-inplace-also="ct-undo-{{ table.key }}">{% if table.undo_number %}<form class="ct-undo-form" id="ct-undo-form-{{ table.key }}" method="post" action="{{ table.undo }}" data-inplace data-inplace-region="{{ table.region }}" data-inplace-status="ct-status-{{ table.key }}" data-inplace-working="Undoing…" data-touches="history-region switch-{{ module.name }}" data-ct-write>{% csrf_token %}<input type="hidden" name="number" value="{{ table.undo_number }}"><button class="btn btn-quiet btn-sm" type="button" id="ct-undo-button-{{ table.key }}" aria-describedby="ct-status-{{ table.key }}-outcome" data-ct-undo data-reason-line="ct-reason-{{ table.key }}" data-cf-action="ct-reason-{{ table.key }}">Undo</button></form>{% endif %}</template>{% endif %}{% endif %}
+</div>

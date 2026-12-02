@@ -16,8 +16,6 @@ from urllib.parse import urlsplit
 from parishkit.config import ConfigError
 
 from .deployment import (
-    BULK_FAMILY_SEND_VARIABLE,
-    BULK_SEND_BATCH_VARIABLE,
     FAMILY_MAIL_TRANSPORT_VARIABLE,
     MAIL_CONSUMERS_VARIABLE,
     SECRET_NAMES,
@@ -373,33 +371,21 @@ def render_runtime(configuration, *, image, checkout=None, provider_mode="config
         # source rules are derived from these, never from a separate list.
         logins[name] = held_logins(selected)
         service = _application(image, budget)
-        if role is ServiceRole.MAIL_DISPATCH:
+        if role in {ServiceRole.MAIL_DISPATCH, ServiceRole.SCHEDULER}:
             # Empty unless the operator's shell exports it when running
             # Compose: "per_message" falls back from batched Family mail
-            # (#284) on this service's next recreation.
+            # (#284) on this service's next recreation. The scheduler reads
+            # it too (#2520), so that it hints every due Family delivery
+            # Task to consumers that no longer drain them in bulk
+            # (runtime_process.drained_task_types).
             service["environment"][FAMILY_MAIL_TRANSPORT_VARIABLE] = (
                 "${" + FAMILY_MAIL_TRANSPORT_VARIABLE + ":-}"
             )
+        if role is ServiceRole.MAIL_DISPATCH:
             # Likewise "1" falls back from two mail consumer processes to one.
             service["environment"][MAIL_CONSUMERS_VARIABLE] = (
                 "${" + MAIL_CONSUMERS_VARIABLE + ":-}"
             )
-        if configuration.bulk_family_send and role in {
-            ServiceRole.SCHEDULER,
-            ServiceRole.WORKER,
-            ServiceRole.MAIL_DISPATCH,
-        }:
-            # Only while the bulk Family send (#430) was rendered on, so a
-            # deployment with it off renders exactly what the release before
-            # it did: "0" exported for one recreation turns it off on these
-            # services without re-rendering (empty keeps the rendered value).
-            service["environment"][BULK_FAMILY_SEND_VARIABLE] = (
-                "${" + BULK_FAMILY_SEND_VARIABLE + ":-}"
-            )
-            if role is ServiceRole.MAIL_DISPATCH:
-                service["environment"][BULK_SEND_BATCH_VARIABLE] = (
-                    "${" + BULK_SEND_BATCH_VARIABLE + ":-}"
-                )
         if role in {
             ServiceRole.BOOTSTRAP,
             ServiceRole.MIGRATION,

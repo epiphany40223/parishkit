@@ -15,7 +15,15 @@ from parishkit.sync import audit
 from parishkit.sync.secrets import credentials, keyring, slots
 
 from ..fake_module.slots import PATHS
-from .conftest import ENGINES, axe_violations, visit
+from .conftest import (
+    ENGINES,
+    LOST,
+    PAGESHOW,
+    axe_violations,
+    back_from_cache,
+    visit,
+    where,
+)
 from .test_axe import SCHEMES, WIDTHS
 from .test_settings_browser import hold_posts
 
@@ -388,3 +396,59 @@ def test_credentials_states_have_no_axe_violations(
         assert axe_violations(page, axe_source) == []
     finally:
         context.close()
+
+
+def test_a_binding_out_when_the_page_comes_back_says_so_once(page, app, stored):
+    """The binding dialog's Save is out when the page comes back: after
+    every pageshow listener (sync.js's ends it, and hides any revealed
+    value) its line says it didn't finish, once; the dialog stays open
+    with its choices available again, focus stays on Save and nothing
+    moves."""
+    _, second = stored
+    visit(page, app.url("/credentials/"))
+    held = hold_posts(page, "/credentials/bind/")
+    page.locator(OPENER).click()
+    dialog = page.locator(DIALOG)
+    dialog.locator(f'input[value="{second}"]').check()
+    save = dialog.get_by_role("button", name="Save")
+    still = [f"{DIALOG} button[type=submit]", f"{DIALOG} [data-dialog-close]"]
+    before = where(page, still)
+    save.click()
+    expect(save).to_have_attribute("aria-busy", "true")
+    assert len(held) == 1
+    back_from_cache(page, f"{DIALOG} .cred-dialog-status", still, before)
+    expect(dialog).to_be_visible()
+    expect(save).to_be_focused()
+    expect(dialog.locator(f'input[value="{second}"]')).to_have_js_property(
+        "inert", False
+    )
+
+
+def test_focus_the_dialogs_hold_took_goes_back_when_the_page_comes_back(
+    page, app, stored
+):
+    """A dialog form's hold on a page with no coordinator (sync.js's own,
+    submitInPlace): Save sent while a choice keeps focus (as a script or
+    assistive technology presses it) makes the choice inert, so the hold
+    took focus; lost to the back/forward cache, focus goes back to that
+    choice by sync.js's focus rule (review r9 M2)."""
+    _, second = stored
+    visit(page, app.url("/credentials/"))
+    held = hold_posts(page, "/credentials/bind/")
+    page.locator(OPENER).click()
+    dialog = page.locator(DIALOG)
+    choice = dialog.locator(f'input[value="{second}"]')
+    choice.check()
+    choice.focus()
+    page.evaluate(
+        "(id) => document.getElementById(id).querySelector('form')"
+        ".requestSubmit(document.getElementById(id).querySelector('[type=submit]'))",
+        DIALOG[1:],
+    )
+    expect(choice).to_have_js_property("inert", True)
+    assert len(held) == 1
+    expect(page.locator("body")).to_be_focused()
+    page.evaluate(PAGESHOW)
+    expect(dialog.locator(".cred-dialog-status")).to_contain_text(LOST)
+    page.evaluate("() => new Promise((done) => setTimeout(() => setTimeout(done)))")
+    expect(choice).to_be_focused()

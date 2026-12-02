@@ -76,6 +76,20 @@ keeps its config.
     the record to people (such as a group address). Duplicate gives it
     its default (empty when it has none) instead of copying it, including
     a field the form can't edit yet.
+  - **No two records of a collection use the same value of a `unique`
+    field.** Text compares without case, leading or trailing spaces, or
+    runs of spaces inside ("Choir  Loft " and "choir loft" are the same);
+    any other value compares exactly, its kind included (`1` is not
+    `"1"`); an empty value is no use. The check is part of validating a
+    whole document, so every write (Save, Add, Duplicate, Undo, a record
+    Revert, Reset) and every upgrade passes it. A duplicate is a value
+    problem on each record's field, named with the other record's value
+    ("Another rule already uses the group address 'choir'."), on the
+    form's field or the table's line. Config that holds duplicates
+    already stays editable and repairable, like other config failing
+    today's checks: a write may not add a problem, so renaming one of
+    them saves, while a third use of the value, or a rename onto another
+    used value, is refused.
 
 ## Generated UI
 
@@ -93,7 +107,118 @@ Its components and their states are in the
   that record.
 - **Collection tables** for lists of records, which dominate real configs
   (for example 102 Google Group rules or 76 roster spreadsheets): search,
-  sort, add, edit, duplicate, delete, and bulk enable and disable.
+  sort, add, edit, duplicate, delete, and bulk enable and disable. Their
+  parts and states are in the UI spec's
+  [Collection table](../ui/spec.md#collection-table).
+  - **Columns come from the schema:** the record's label as the row
+    header, then each top-level text, number, choice or On/Off field,
+    except `id`, `enabled` and `unique` fields (the label already names the
+    record), then who changed the record last and when, then On or Off for
+    a record with `enabled`.
+  - **The view lives in the address:** search (`q`, over the label and the
+    values shown, ignoring case), the Show filter (`status`), the sort
+    (`sort`, `-` for descending), rows per page (`per_page`) and the page
+    (`p`). With more than one collection on a page each name takes the
+    collection's key as a prefix (`rules.q`). Nonsense in any of them reads
+    as the default. Every request from the module's page carries the
+    page's whole address, so Save, Revert, Reset and History keep the
+    tables' views, and a table's reads keep History's.
+  - **Sorting:** values of the column's kind sort by value (numbers as
+    finite numbers, text without case); values stored in another kind, by
+    config failing today's checks, follow as text; empty values come last
+    either way. A record's name is always text.
+  - **On or Off as stored:** a stored `enabled` that is neither true nor
+    false shows as the form shows it ("Maybe (not a valid choice)"), never
+    as Off, and both Turn on and Turn off repair it.
+  - **Changes go first; reads never hold a change.** The module page's
+    request model: changes preempt reads and never queue; reads coalesce
+    with the latest winning for each form; a read whose form or controls
+    the answer of a read out would replace calls that one off (it is read
+    again after); and reads pause while any modal dialog is open (a
+    confirm dialog, or the one asking before leaving with unsaved edits),
+    so nothing changes under it and Stay or Cancel gives focus back to
+    the control that opened it.
+    - A change (Save, Revert, Reset, the switch, a table's Turn on, Turn
+      off, Delete and Undo) goes at once. While one is out, every other
+      change (the switch's choices included) is unavailable with "Wait for
+      the current change to finish." on the line it already has, whatever
+      reasons of its own it has: those words show over its own (Save's "No
+      changes to save."), an edit lifting its own reason leaves it
+      waiting, and its own show again once the change ends. One tried
+      anyway is refused, never queued, so Cancel in a dialog leaves
+      nothing to send later. Add and Duplicate are links to another page,
+      not changes: they never wait.
+    - A change calls off the reads out (their answers are never shown) and
+      those waiting; once it is answered each is read again with the
+      controls as the person left them, saying its words on the line the
+      answer drew, unless a newer outcome is there.
+    - A read (a table's search, Show filter, sort and paging, History's
+      paging, Rows per page and Compare) may replace its own region and
+      the regions its form declares (a table's answer also brings History
+      and the switch). A newer read of the same form goes instead of the
+      one out, from the controls as they are. Otherwise reads go one at a
+      time.
+    - A page back from the back/forward cache has nothing out, waiting
+      or locked: each request out when it was left ends as unanswered
+      (the core's in-place helper says so on its line), and no read
+      called off or waiting goes again; its controls go back to the view
+      the page shows.
+    - A read called off is no refusal: nothing puts its controls back.
+      Typing in the search box never makes a change unavailable, and Enter
+      in it keeps the sort shown and starts on the first page, with script
+      or without.
+    - **A read's state is all in its form's controls.** A sort heading, a
+      pager button or Compare puts its value in the form's control of its
+      name and reads with no submitter, so a newer read of the same form
+      keeps it; a new sort, search, Show or Rows per page starts on the
+      first page. The search's pause after typing belongs to the table,
+      not to one drawing of it: any newer read of the table calls it off,
+      and words typed during it stay in a search box an answer draws
+      meanwhile.
+    - **One coordinator owns each request's life,** from when it is
+      actually sent (a read that waited or is read again included): what
+      it holds and locks, its words, where focus goes back and the cleanup
+      of a read that got no answer or was refused (its controls go back to
+      what the region shows; words typed in the search box stay, as the
+      person typed them). A change's end restores every other control
+      exactly as it was, its description too; a read read again never
+      writes over a newer outcome on a shared line (Revert's on
+      History's).
+    - **Focus has one owner, the coordinator.** When a request ends, focus
+      the person put somewhere stays, on the page's body too after a
+      press outside any control. Focus a hold or the answer took away
+      goes, in order, to what the answer asks for (an error summary; the
+      table after a Delete or Undo), to where the action's form says it
+      goes next (History's table after a Revert, the Settings tab after a
+      Reset), or back to the control focused last while the request was
+      out, or the one that took its place, found by its id or, for a
+      row's name, Edit and Duplicate links, by a stable key
+      ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)). A
+      read's answer never moves focus elsewhere: not to the switch, even
+      when it redraws it. A request lost when the page comes back from the
+      back/forward cache is the one exception: its focus follows "Focus
+      taken away" in [the in-place helper](../ui/spec.md#the-in-place-helper).
+  - **A table's answer keeps the page in step:** a change also answers with
+    History and the Revert and Reset tokens for its revision. A read that
+    finds the config damaged, upgraded or repaired since the page was drawn
+    makes every action unavailable until a reload, as the upgrade answer
+    of the switch does.
+  - **Refusals by the module's checks** name the records (or the undone
+    revision) and each problem, by its field's title, on the table's own
+    line.
+  - **A record has one name everywhere:** its row header, a bulk change's
+    outcome, History's changes, its own page and a refusal all name it by
+    its label; a record failing its checks by its first unique text
+    ("Rule 'choir loft'"); else "a rule with no name". Never its position,
+    which the sorted, filtered and paged table never shows. A reason that
+    leaves the page (a failed upgrade's alert, audit record and log, or a
+    run refused on reading the config) is the exception: a label is
+    config content, so there a record is named by the schema's titles and
+    its position ("Rules › Rule 2 › Group address"), as
+    [Config upgrades](#config-upgrades) requires.
+  - Damaged config shows the table with no actions, only its repair. Config
+    not yet upgraded lists no records and shows every action unavailable
+    with storage's reason.
 - Variant pickers for discriminated unions.
 - Live pickers for references.
 
@@ -141,7 +266,9 @@ renderer instead.
   revision. It is refused when a later revision changed any of them, even
   back to the same value.
 - A change that leaves the config as it was saves no revision, so it
-  offers no Undo.
+  offers no Undo. A change of a value's kind alone (a stored `0` where an
+  On/Off belongs, now Off) is a change: it saves a revision, and History
+  shows it.
 - **Reverting a record** from its own page restores only that record, as a
   new revision. Every other record stays as it is. Only that record's
   collection is checked in the old revision, so nothing else in it can
@@ -179,7 +306,10 @@ differently.
     confirmation that says what is lost: the records stored now, counted
     without the items that aren't records, or that they can't be counted.
     Reset is offered, and accepted, only for damaged config whose defaults
-    pass the current checks. When neither repair is possible, the notice
+    pass the current checks; the notice reserves a status line for its
+    button's reason, so another change out (a Revert) makes it wait
+    without moving anything
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). When neither repair is possible, the notice
     says to restore Sync's database from a backup on the server.
   - Turning the module **on** is refused while it is damaged ("This
     module's stored settings are damaged. Revert or reset them before
