@@ -1705,11 +1705,14 @@ first-installation steps, with the `arm64` image built inside the VM under a
 deployment record beside it (UUID, Administrator, image, synthetic-parish
 inputs), the marker file (written as soon as provisioning, which requires an
 empty root, has completed), the sentinel OAuth client, the backup recipient
-key (a pair from the image's `backup-keygen`; only the public key is
-installed as the `backup_data` credential, as the backup runbook has the
-operator do, and the private key stays at `run/local/backup-key` in the
-runtime root, which a backup never archives, so the pair travels with
-snapshots and a local backup can be opened) and the
+key (an RSA pair of 4096 bits made with the VM's own `openssl`, by the
+operations specification's
+[commands](../operations/spec.md#backup-encryption-key) without a
+passphrase, #2548; only the PEM public key is installed as the
+`backup_data` credential, as the backup runbook has the operator do, and
+the private key stays at `run/local/backup-key.pem` in the runtime root,
+which a backup never archives, so the pair travels with snapshots and a
+local backup can be opened) and the
 [fake configuration](#fake-configuration). It ends with the services healthy
 and the application answering the public origin through Caddy, and prints the
 sign-in command and the values the setup wizard asks for: the fake ParishSoft
@@ -2046,7 +2049,15 @@ over, migration and grants when the check calls for them, the static
 tree refreshed in place with the replaced tree kept, web first and then
 everything else, and the checks. A deployment installed before `up` installed
 the backup recipient key gets one from `deploy` first, since the required
-backup needs it. A `deploy` refuses unless a snapshot exists
+backup needs it. A deployment whose key is still the X25519 one (the
+public line `backup-keygen` made, with its private key at
+`run/local/backup-key`) is switched by `deploy` exactly as the
+operations specification's
+[switch](../operations/spec.md#switching-to-the-openssl-key) switches
+Production, which this rehearses: `deploy` makes the new pair with
+`openssl` first, hands the upgrade the new public key, and keeps the old
+private key beside the new one, so sets taken before the switch can still
+be opened with the release image that took them. A `deploy` refuses unless a snapshot exists
 to return to (it names the `reset` that restores each one, oldest first,
 before anything starts), records the new image and the one it replaced in the deployment
 record, and ends by naming both ways back: `deploy --rollback`, the

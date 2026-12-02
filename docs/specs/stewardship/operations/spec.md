@@ -1875,7 +1875,10 @@ place, an Administrator may replace the public key new backups are sealed to,
 after proving they hold its private key, as the
 [Admin portal specification](../admin-portal/spec.md#parish-and-integration-configuration)
 describes under **Backup encryption key**; old private keys stay with the
-operator until the backups sealed to them expire.
+operator until the backups sealed to them expire. The key itself, how it is
+made and proved with `openssl`, and the sealed file format are below under
+[Backup encryption key](#backup-encryption-key) and
+[Sealed backup files](#sealed-backup-files).
 
 The application provides a shared backup service invoked by its scheduled task,
 operator command, or guarded campaign-purge web workflow, or for a request
@@ -1926,6 +1929,395 @@ without creating a new backup or resetting retention, as defined by the
 [purge workflow](../admin-portal/spec.md#campaign-purge). Verification failures
 are recorded durably with sanitized diagnostics; no backup credentials or
 decrypted contents are returned to the web process.
+
+### Backup encryption key
+
+Every backup is sealed to one RSA public key of exactly 4096 bits whose
+private key the parish keeps on its own computer, away from the server
+([#2548](https://github.com/epiphany40223/parishkit/issues/2548)). The pair
+is made, and its possession proved, with the standard `openssl` command on
+that computer: never on the server, and never with the release image. The
+release image only opens sets (`backup-open`) and checks a public key
+(`backup-key-check`). `backup-keygen`, `backup-prove`, X25519 keys and the
+sealed-box format they used are removed, with no backward compatibility:
+the release that brings this design opens no set of the older format, and
+the one-time [switch](#switching-to-the-openssl-key) moves a running
+deployment to it. Until that release is deployed, a deployment runs the
+X25519 design the [backup guide](../../../guides/stewardship-backup.md)
+describes.
+
+**Supported `openssl` builds.** One set of commands serves every key
+computer. They were verified with throwaway keys on macOS's built-in
+`/usr/bin/openssl` (LibreSSL 3.3.6) and on Homebrew's OpenSSL 3.5.9 and
+OpenSSL 4.1.0, in every direction (a key made by one build, a challenge
+opened by another); CI covers OpenSSL on Linux, and the code change records
+one manual run with the `openssl` that Git for Windows installs. On Windows
+the commands run in Git Bash, which comes with Git for Windows; Command
+Prompt and PowerShell are not documented.
+
+**Making the pair.** In a terminal on the parish's own computer, in one
+window, one command at a time (`YYYY-MM-DD` is today's date; the page
+fills it in):
+
+```sh
+(umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD
+(umask 077 && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out stewardship-backup.key)
+openssl pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
+openssl pkey -pubin -in stewardship-backup.pub -outform DER | openssl dgst -sha256 -r | cut -c1-16
+cat stewardship-backup.pub
+```
+
+- The first makes a new folder that only its owner can open and goes into
+  it. `mkdir` refuses a folder that already exists, so the commands never
+  overwrite an older private key, which `openssl genpkey -out` would do
+  without asking.
+- The second makes the private key, `stewardship-backup.key`, an
+  unencrypted PKCS#8 PEM file (`-----BEGIN PRIVATE KEY-----`). `umask 077`
+  inside the parentheses creates it readable by its owner alone from the
+  first byte (mode `0600`), and leaves the window's own umask unchanged.
+- The third writes the public key, `stewardship-backup.pub`, a PEM
+  SubjectPublicKeyInfo (`-----BEGIN PUBLIC KEY-----`, 800 bytes for this
+  key size).
+- The fourth prints the key's [fingerprint](#backup-key-fingerprint).
+  `-r` makes every build print the digest first (OpenSSL otherwise starts
+  the line with `SHA2-256(stdin)=` and a space, LibreSSL with nothing), and `cut`
+  keeps its first 16 characters.
+- The fifth shows the public key to paste: every line from
+  `-----BEGIN PUBLIC KEY-----` to `-----END PUBLIC KEY-----`.
+
+On Windows, `umask` does not set Windows file permissions: the folder is
+made under the user's own profile folder (Git Bash starts there), which
+other users of the computer cannot read.
+
+**Passphrase (optional, not the default).** Adding `-aes-256-cbc` to the
+end of the second command encrypts the private key with a passphrase
+(`-----BEGIN ENCRYPTED PRIVATE KEY-----`). `openssl` then asks for it twice,
+and again in every later command that reads the private key (the third
+command here, the proof and the manifest's key check), and `backup-open`
+needs it too. It protects a stolen copy of the file, but a forgotten
+passphrase makes every backup sealed to the key unreadable, exactly like a
+lost key, so it is kept with the parish's recovery material as carefully
+as the key. The default is no passphrase: the key is protected by where
+its copies are kept. A passphrase never appears on a command line:
+`openssl` prompts for it on the terminal (verified with standard input
+piped, as in the proof below), the documented commands never use
+`-passin`, which LibreSSL 3.3.6's `pkeyutl` ignores, and `backup-open`
+takes it as [below](#sealed-backup-files).
+
+**Stored forms.** The public key is kept in two places, each in one exact
+form:
+
+- The `backup_data` credential file, installed by the operator at first
+  installation and at the switch, holds the PEM exactly as the third
+  command writes it (the file `stewardship-backup.pub`, copied as it is).
+- A key set on the Admin portal's **Backup encryption key** page is stored
+  as the `public_key` setting of the key-less `backup_key` integration
+  record: standard base64 (RFC 4648, padded, one line, no PEM lines) of the
+  key's DER SubjectPublicKeyInfo, 736 characters for a 4096-bit key. The
+  activation trigger's `decode(…, 'base64')` reads this form unchanged, so
+  the key IDs it records are the fingerprints below.
+
+**Admitted keys.** One parser admits a public key everywhere: the page,
+`pk-admin integration backup-key challenge`, the `backup_data` file,
+`backup-key-check` and the configuration schema (which admits the stored
+form only as that parser's own output). A text is admitted when all of these
+hold:
+
+- it is at most 2,048 characters;
+- once its line endings are read as line feeds (a browser sends a text
+  area's lines with CR LF) and the whitespace around it is removed, it is
+  exactly one PEM block whose first and last lines are
+  `-----BEGIN PUBLIC KEY-----` and `-----END PUBLIC KEY-----`, and whose
+  other lines are standard base64 only (any line width; spaces and tabs at
+  a line's ends, which a terminal copy may add, are ignored);
+- the base64 decodes to a DER SubjectPublicKeyInfo of an `rsaEncryption`
+  key with nothing after it, and the key encodes back to exactly the same
+  bytes, so the server's fingerprint is the one `openssl` prints;
+- the modulus is exactly 4096 bits and the public exponent is 65537.
+
+Anything else is refused, with the field messages the
+[Admin portal specification](../admin-portal/spec.md#parish-and-integration-configuration)
+gives under **Backup encryption key**, and is never stored, logged or shown
+back. A private key is recognized by its PEM label (any label ending in
+`PRIVATE KEY`) or, without PEM lines, by base64 that decodes to a private
+key, and is refused as exposed.
+
+#### Backup key fingerprint
+
+A key's fingerprint is the first 16 lowercase hexadecimal digits of the
+SHA-256 digest of its DER SubjectPublicKeyInfo: the bytes the stored base64
+form decodes to. It is the key's only name, and it is the same everywhere:
+the page's Key in use, new key and review, `pk-admin`'s output, each
+backup's JSON line and manifest (`recipient_fingerprint`), each sealed
+file's header (`recipient`), the `stewardship_backup_run` row
+(`recipient_fingerprint`), the key IDs in the `backup_key_replaced`
+security event and its email, the output of `backup-open` and
+`backup-key-check`, the manifest's [key check](#manifest-key-check), and
+the `openssl` command above, which prints it from the public key file (from
+the private key it is
+`openssl pkey -in stewardship-backup.key -pubout -outform DER | openssl dgst -sha256 -r | cut -c1-16`).
+Tests compute the `openssl` form and the server's form for the same key and
+compare them. An X25519 key's fingerprint was the first 16 hexadecimal
+digits of the SHA-256 of its raw 32 bytes; sets and history from before the
+switch keep theirs, and the 16-character column holds either.
+
+#### Proving the private key
+
+Before a new key is accepted, on the page or through `pk-admin`, the server
+encrypts a fresh code to it and the Administrator decrypts it with the
+private key on their own computer and types the code back:
+
+- **Unchanged:** the code's alphabet
+  (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`, Crockford base32 without I, L, O
+  and U), its length of 12 characters (60 random bits), its lenient
+  reading (any case, spaces or hyphens, O read as 0, I and L as 1), its
+  keyed hash, and the signed intent that carries it and the encrypted key
+  and expires after 15 minutes.
+- **Plaintext:** the code as it is displayed, three groups of four joined
+  by hyphens, then one line feed (15 bytes), so `openssl` prints it on a
+  line of its own.
+- **Encryption:** RSA-OAEP with SHA-256 as both the OAEP digest and the
+  MGF1 digest and an empty label (`cryptography`'s
+  `OAEP(mgf=MGF1(SHA256()), algorithm=SHA256(), label=None)`). The
+  challenge is the 512-byte ciphertext as one line of standard base64, 684
+  characters, with no prefix (the X25519 `PKBKP1:` prefix is gone, since
+  `openssl base64` reads the whole line).
+- **The command** the page and `pk-admin` give, complete with the challenge,
+  run in the folder that holds the private key:
+
+  ```sh
+  echo 'CHALLENGE' | openssl base64 -d -A | openssl pkeyutl -decrypt -inkey stewardship-backup.key -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
+  ```
+
+  The challenge's alphabet needs no quoting beyond the single quotes, and
+  the whole command is about 850 characters, one line. The same command
+  taking only the challenge line: on macOS,
+  `pbpaste | openssl base64 -d -A | openssl pkeyutl …`; on Windows in Git
+  Bash, `cat /dev/clipboard | openssl base64 -d -A | openssl pkeyutl …`;
+  on Linux or anywhere, from a file the line was saved in,
+  `openssl base64 -d -A -in challenge.txt | openssl pkeyutl …` (each with
+  the same `pkeyutl` options).
+- **Verified behaviour.** Every supported build already defaults MGF1 to
+  the OAEP digest (a ciphertext made with MGF1-SHA-1 is refused without the
+  option), but the command names `rsa_mgf1_md:sha256` so no build's default
+  matters. `-A` decodes the line with or without a trailing line feed or
+  CR LF, as a paste or a saved file ends; LibreSSL refuses a line with
+  leading spaces, so the page copies the line with none. A wrong key, a
+  damaged line or a wrong passphrase makes `openssl` print an error and no
+  code. Whether Git for Windows' `openssl` can prompt for a passphrase in
+  Git Bash's window without `winpty` is checked in the recorded Windows run,
+  and the page's Windows note follows its result.
+- **No decryption oracle.** The server only compares the typed code's keyed
+  hash; it never decrypts anything the Administrator sends, so the proof
+  reveals nothing about the private key whatever is typed, and a wrong code
+  may be tried again against the same challenge until it expires.
+
+#### Manifest key check
+
+Each backup manifest gains `key_check`: one line of standard base64 of the
+RSA-OAEP encryption (the parameters above) to the set's key of the text
+`stewardship backup key FINGERPRINT` and a line feed. Opening it with a kept
+private key prints that line, so any kept copy of the key (and its
+passphrase) can be checked against any set, Docker-free:
+
+```sh
+sed -n 's/^ *"key_check": "\([A-Za-z0-9+/=]*\)",*$/\1/p' manifest.json | openssl base64 -d -A | openssl pkeyutl -decrypt -inkey stewardship-backup.key -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
+```
+
+The fingerprint it prints must equal the manifest's `recipient_fingerprint`
+and the one recorded with the key. It checks the key copy only: the
+manifest is plain text and anyone holding the public key can write a check
+value, so opening the set's sealed files, as the restore drill does, stays
+the proof that a backup is usable. The manifest keeps `version` 1, since its
+readers (`restore-check`, `pk-restore` and the off-site uploader) ignore
+members they do not use, and the check adds about 700 bytes, well inside
+the off-site uploader's 64 KiB manifest limit.
+
+### Sealed backup files
+
+A sealed file (`database.pgdump.sealed`, `files.tar.sealed`) has format 2:
+
+1. **Magic:** the six bytes `PKBK2` and a line feed.
+2. **Header:** one line of JSON with sorted keys and a line feed, at most
+   4,096 bytes: `version` (2), `kind` (`database` or `files`), `recipient`
+   (the key's [fingerprint](#backup-key-fingerprint)), `chunk` (8,388,608)
+   and `key`: a fresh 32-byte AES-256 data key, encrypted to the recipient
+   with RSA-OAEP (SHA-256 for the digest and MGF1, empty label), as
+   standard base64.
+3. **Chunk 0:** the SHA-256 digest of the header line (its exact bytes,
+   line feed included), sealed as a chunk. A header rewritten around the
+   same chunks, or chunks moved under another header, fail to open.
+4. **Data chunks 1 to n:** the plaintext in 8 MiB pieces. Each is sealed
+   with AES-256-GCM (`cryptography`'s `AESGCM`) under the data key, with no
+   associated data, and written as a frame: the 12-byte nonce, which is the
+   chunk's position as a big-endian integer, then the ciphertext and its
+   16-byte tag. Every chunk but the last holds exactly 8 MiB; the last is
+   shorter, and empty when the plaintext's length is a multiple of 8 MiB (an
+   empty plaintext still writes one empty chunk), so the end of the data is
+   authenticated.
+
+Each file gets its own data key, so a position nonce never repeats under a
+key. As before, the encryption is anonymous: anyone holding the public key
+can make a file that opens, so a set's origin is proved by the manifest
+digest the backup records and the operator keeps off the host. The backup
+format uses only `cryptography`; PyNaCl stays a dependency for the
+application's other sealed boxes.
+
+**Which key a backup uses.** Each `backup-worker` run reads, before it
+starts, the configured key (the `backup_key` record's stored form) when
+the applied configuration has one in that form, and otherwise the
+`backup_data` file. A configured key in the retired X25519 form (below) is
+no configured key. If the source chosen does not hold an admitted key (a
+missing file, a one-line X25519 key, a damaged value), the run refuses
+before it writes anything: "ERROR: backup refused: the backup encryption
+key is missing or in the old format; install a new key as the backup
+runbook's switch steps say", with the process-log failure kind
+`backup_key_unusable`. Nothing is recorded, so the overdue incident follows
+within 24 hours, as for any failed backup, and a requested backup shows as
+failed on System health. The switch below keeps a running deployment out of
+this state.
+
+**Opening a set.** `pk-stewardship backup-open --key KEY --input SEALED
+--destination NEW` runs in the release image, with Docker and no network,
+as before. It reads one PEM private key, RSA of 4096 bits: `PRIVATE KEY`
+(as `genpkey` writes it), `ENCRYPTED PRIVATE KEY` (with a passphrase) or
+`RSA PRIVATE KEY`. An encrypted key's passphrase comes only from
+`--passphrase-file FILE` (its first line, without the line ending; a file
+in the key folder, readable by its owner only), from
+`--passphrase-env NAME` (the variable's value; Docker passes it with
+`-e NAME` and no value, so it never shows in a command line), or, with
+neither, from a prompt without echo when standard input is a terminal
+(`docker run -it`). There is no option that takes the passphrase itself.
+Without any of them: "This private key has a passphrase: run with -it to be
+asked for it, or give --passphrase-file or --passphrase-env." A wrong one:
+"The passphrase does not open this private key." The passphrase is never
+printed or logged. On success it prints, as before, one JSON line with the
+`kind`, the plaintext's bytes and SHA-256, and the key's
+`recipient_fingerprint`. It refuses, deleting any partial output, each with
+one clear sentence that never quotes data:
+
+- a file that starts with `PKBK1` and a line feed: "This backup was sealed
+  in the older format, which this release cannot open. Open it with the
+  release image that took it, named in its manifest, and the old private
+  key." (with the other-release hint `backup-open` already gives);
+- any other file that does not start with the magic: "This is not a sealed
+  backup.";
+- a malformed header: "The sealed backup header is malformed.";
+- a key whose fingerprint is not the header's `recipient`: "The sealed
+  backup is for the key with fingerprint FINGERPRINT, not this one.";
+- a data key that does not decrypt: "The sealed backup key could not be
+  opened.";
+- a chunk 0 that is not the header's digest: "The sealed backup header is
+  not the one sealed.";
+- a changed byte, a missing, repeated or reordered chunk, or data appended
+  after the last chunk (read into the last frame): "The sealed backup
+  failed authentication."; and
+- a file that ends before its last, short chunk: "The sealed backup is
+  truncated."
+
+`tools/stewardship-ops/pk-restore` takes the files `backup-open` made
+(`--database-dump`, `--files-tar`) and never reads a private key or a
+passphrase; only the runbook's opening step before it changes.
+
+**Checking a public key.** `pk-stewardship backup-key-check --public-key
+FILE` runs in the release image with no database and no network, admits
+FILE with the [admitted-key](#backup-encryption-key) parser, and prints one
+JSON line with its `recipient_fingerprint`, or refuses with the page's
+message for the field. The first installation and the switch use it before
+a key is installed.
+
+**Historical configuration.** Applied configurations may hold a key set on
+the page before the switch: one canonical base64 line of a 32-byte X25519
+key (44 characters). The configuration schema keeps admitting exactly that
+retired form, checked arithmetically (32 bytes, canonical base64, below
+2^255 − 19) with no X25519 code, beside the stored form, under every
+validation schema name, so every applied version, the configuration
+history and every document built on one (a later change to another
+setting while it is still applied) still validate. No historical document
+changes meaning, so no validation schema name is added. The setting has its
+own limit of 1,024 characters (the 254-character limit of other text
+settings would refuse the 736-character stored form). Only the stored form
+is ever written by a key change. Every reader treats the retired form as no
+configured key: the backup uses the `backup_data` file, the page's Key in
+use falls back to the newest backup's key and says why, System health's
+`backup_key_mismatch` does not hold, and the key-change incident leaves it
+out of the keys applied in the portal. Startup, the history and the health
+checks never try to use it as a key.
+
+**Schema.** No table, column, constraint, credential name or configuration
+validation schema name changes. `stewardship_backup_run.recipient_fingerprint`
+(`varchar(16)`, `^[0-9a-f]{16}$`) holds the new fingerprints; the
+`applied_integration.settings` JSON and the configuration documents have no
+length limit that the stored form exceeds. One function changes, in frozen
+migration 0211 under the
+[post-launch schema policy](#post-launch-schema-policy):
+`stewardship_policy_activation_v1()`, the activation trigger that records
+`backup_key_replaced`, treats a previous configured key in the retired form
+(32 bytes once decoded) as no configured key, and so names the newest
+backup's key as the key before, exactly as the page's review does. Without
+it, the first replacement on the page after a switch, on a deployment whose
+old key was set on the page, would announce the retired key as the key
+before while the page showed the key backups were using. The migration
+keeps the function's owner, `search_path` and grants, and its DO block
+refuses unless the new body is installed.
+
+### Switching to the openssl key
+
+The one-time switch of a running deployment, which the backup runbook
+gives step by step and `pk-local` rehearses first:
+
+1. **Before the upgrade**, an Administrator makes the new pair on their own
+   computer with the commands above, records its fingerprint with the
+   private key and its copies, and gives the server operator the public key
+   file `stewardship-backup.pub`, which is not secret. They keep the old
+   private key as long as the parish wants to be able to open sets made
+   before the switch.
+2. **The required backup.** The scripted upgrade to the switch release
+   takes its usual backup first, with the release being replaced, so it is
+   in the older format and sealed to the old key: the restore point before
+   the switch, opened with that release's image and the old private key.
+3. **The new key is installed before the new release starts.** When the
+   installed `backup_data` file does not hold an admitted key, the upgrade
+   requires the new public key (`STEWARDSHIP_BACKUP_PUBLIC_KEY`, a file on
+   the machine that runs the upgrade) and refuses, before anything stops,
+   without it or with a key the new image's `backup-key-check` refuses. It
+   prints the key's fingerprint for the operator to compare with the
+   recorded one, then, after the required backup and before any service of
+   the new release starts, replaces the `backup_data` file in one rename
+   (owner `10001:10001`, mode `0600`, as every credential file). A
+   deployment whose file already holds an admitted key needs nothing. So
+   the new release never starts without a key it can seal to.
+4. **A key set on the page** (in the retired form) is passed over from
+   then on, as **Historical configuration** says; no configuration changes.
+   The page says that backups now use the key installed at the switch.
+5. **The first backup in the new format.** When the upgrade installed a
+   key in step 3, its last step, after the checks, takes a backup with the
+   new release, which must print the new key's
+   `recipient_fingerprint`; the page's Key in use then shows it. That
+   backup changes the key, so the `backup_key_changed` incident opens as
+   CRITICAL at once (a file change, not a portal one) and stays open for
+   its two days; the runbook says to expect it. No configuration changes,
+   so no `backup_key_replaced` security event is recorded.
+6. **Proof.** The operator or Administrator opens that set's manifest key
+   check and its `database.pgdump.sealed` with each kept copy of the new
+   private key, as the runbook's checking the kept keys says, and a
+   restore drill in the new format on a disposable host is recorded before
+   the second parish's launch.
+7. **Old sets.** Host and Google Drive retention keep pruning sets of the
+   older format by date, as today; nothing in the new release opens them.
+   Opening one needs the release image that took it, which its manifest
+   names, and the old private key. Backups made before the switch need not
+   stay readable (Administrator decision, 2026-12-02); a parish that wants
+   them keeps both until the last old set leaves retention, about a year.
+8. **Rollback.** The switch release changes the schema (migration 0211), so
+   its image-only rollback is refused, as for any schema change. The
+   [fail-forward policy](../../../guides/stewardship-deployment-runbook.md#rollback)
+   applies; the catastrophic path, restoring step 2's backup with the
+   previous release, also brings back the old `backup_data` file with the
+   rest of the credentials tree.
+
+A first installation of the switch release, or a later one, installs the
+PEM as `backup_data` from the start, after `backup-key-check` admits it.
 
 ## Restore
 

@@ -1549,9 +1549,13 @@ The server still checks each of these.
 The integration settings pages (other than ParishSoft, whose refresh
 schedule editor gates Save itself) and both steps of the backup encryption
 key change use the complete gate too. While Slack is not set up its token is
-required, as the server requires it. The new public key and the code from
-`backup-prove` carry a `pattern` the server's rule also admits (the code read
-as leniently as the server reads it), and a refusal of either, or of a
+required, as the server requires it. The code from the backup key's
+`openssl` command carries a `pattern` the server's rule also admits (read as
+leniently as the server reads it). The new public key is a text area, which
+has no `pattern`: its gate needs it filled in and refuses, in the browser,
+a text that contains `PRIVATE KEY`, so a pasted private key is never sent
+([#2548](https://github.com/epiphany40223/parishkit/issues/2548)). A
+refusal of either, or of a
 missing Slack token or a new ParishSoft key sent with a refresh schedule
 change, is shown at that field rather than as a notice or an error page
 (#563).

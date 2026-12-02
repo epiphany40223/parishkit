@@ -1388,7 +1388,9 @@ wrapper's secret input
   standard input option, the line's tag and the page's limit:
   `integration key replace` (`--secret-file`, `--secret-stdin`,
   `pk-admin-secret/1`, 128 KiB), `integration backup-key challenge`
-  (`--public-key-file` only, `pk-admin-public-key/1`, 200 bytes) and
+  (`--public-key-file` only, `pk-admin-public-key/1`, 2,048 bytes: the
+  page's public key limit, `backup_key.MAX_PUBLIC_KEY`, since a PEM
+  public key of 4096 bits is about 800 bytes, #2548) and
   `integration backup-key preview` (`--code-file`, `--code-stdin`,
   `pk-admin-proof/1`, 200 bytes; the page's field limit,
   `backup_key.MAX_FIELD`). It accepts each option only for its command,
@@ -1480,8 +1482,9 @@ wrapper's secret input
   status and Finish switching commands are described in
   [Integrations and credentials](#integrations-and-credentials).
 - **Backup key.** Three steps, as on the page: `integration backup-key
-  challenge --public-key-file <path>` returns the proof-of-possession
-  challenge; `integration backup-key preview --intent <token>
+  challenge --public-key-file <path>` takes the PEM public key `openssl`
+  wrote and returns the proof-of-possession challenge with the page's
+  `openssl` command; `integration backup-key preview --intent <token>
   --code-file <path>|--code-stdin` submits the proof; and
   `integration backup-key confirm --token …` prompts and makes the same
   configuration request and `backup_key_replaced` security event as the page.
@@ -1489,8 +1492,9 @@ wrapper's secret input
   public key file and the proof code (file or terminal) exactly as it reads a
   secret, and sends each after the preamble on its own tagged base64 line,
   `pk-admin-public-key/1 <base64>` and `pk-admin-proof/1 <base64>`. A
-  value over the page's 200-byte field limit, or not UTF-8, is `invalid` at
-  `public_key` or `code`, never quoting it.
+  value over the page's limit (2,048 bytes for the public key, 200 for the
+  code), or not UTF-8, is `invalid` at `public_key` or `code`, never
+  quoting it.
   Its configuration request records the session's sign-in instant through
   `sign_in_instant`, as the page does, and needs no SQL change. See
   [Integrations and credentials](#integrations-and-credentials) for each
@@ -4706,13 +4710,19 @@ read, so Staff is `denied` before anything else; a read-only session is
 refused; the page has no step-up any more, #1547):
 
 - `integration backup-key challenge --public-key-file PATH` runs the page's
-  `check_new_key` and `start_proof` in one read snapshot: a private key
-  (the top bit set, or the private half of the key in use), a text that is
-  not one public key or the key already in use is `invalid` at
-  `public_key` in the page's words, never quoting the paste. It prints
-  `version`, `current` (the page's "Key in use": `source`, `fingerprint`,
-  `backup_at`), `fingerprint` (the new key's), `challenge` (the sealed code
-  line `pk-stewardship backup-prove` opens on the key machine) and
+  `check_new_key` and `start_proof` in one read snapshot. `PATH` is the
+  PEM public key `openssl` wrote (`stewardship-backup.pub`), read as
+  the page reads a paste. Every refusal the page gives at **New public
+  key** (a private key, an old-format key, several keys, another format
+  or key type, another size, a malformed text, or the key already in use)
+  is `invalid` at `public_key` in the page's words, with the page's error
+  code, never quoting the file. It prints `version`, `current` (the
+  page's "Key in use": `source`, `fingerprint`, `backup_at`),
+  `fingerprint` (the new key's), `challenge` (the page's one base64 line,
+  the code encrypted to the new key), `command` (the page's complete
+  `openssl` command with that line in it, run in the folder that holds
+  the private key, as the operations specification's
+  [proof](../operations/spec.md#proving-the-private-key) gives it) and
   `intent`, the page's own signed intent, in which the pasted key is
   encrypted under a server key exactly as in the page's hidden field
   (valid fifteen minutes). It records nothing.
@@ -4800,7 +4810,10 @@ as the host operator (`actor_kind` `operator`), not as a portal user:
   run in every restore and available to end every session at once;
 - backup: `backup` (including the request mode that
   [System health](../admin-portal/spec.md#take-a-backup-now) adds),
-  `backup-keygen`, `backup-open`, `backup-prove`;
+  `backup-open` and `backup-key-check` (the key pair is made and proved
+  with `openssl`, not the image; `backup-keygen` and `backup-prove` are
+  removed, see the operations specification's
+  [Backup encryption key](../operations/spec.md#backup-encryption-key));
 - debug logging: `debug-off-clear`, which clears the System health
   [debug-off switch](../admin-portal/spec.md#turn-off-debug-logging)
   (ADM-13), run offline from the admin-recovery profile; it records
