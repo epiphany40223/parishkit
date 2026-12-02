@@ -235,12 +235,13 @@ by [hosted files](../hosted-files/spec.md#operations), and the past-campaign
 archive Review (one file per request), defined by
 [campaign history](../campaign-history/spec.md#validation). Each of their
 views refuses an oversize `Content-Length` before reading the body, with its
-own plain-language message: over 11 MiB for an upload, over 21 MiB for a
-Review. Caddy's limit on each of those two routes sits one MiB above the
-view's (12 MiB and 22 MiB, in the same binary units), so the view is the one
-that refuses and explains, and Caddy stays only a backstop against a far
-larger body
+own plain-language message. Caddy's limit on each of those two routes sits one
+MiB above its view's own, so the view explains a refusal; Caddy stays only a
+backstop for a body over its own limit
 ([#2435](https://github.com/epiphany40223/parishkit/issues/2435)). The
+bounds are stated once, in the feature specs:
+[hosted files](../hosted-files/spec.md#operations) and
+[campaign history](../campaign-history/spec.md#validation). The
 30-second body-read timeout is shared by every route.
 
 Since Caddy 2.11.8, `request_body` refuses a request whose `Content-Length`
@@ -254,7 +255,8 @@ reload. It names no route or limit, so the one page serves every route,
 including the 6 MB default. A runtime test runs the pinned Caddy image with
 the rendered Caddyfile and sends `Content-Length` headers just over each
 view's limit (which Caddy must pass on) and just over each of Caddy's own
-(which must get the 413 page). The official stock
+(which must get the 413 page), and a chunked body with no
+`Content-Length` over the limit, which must get the same page. The official stock
 Caddy image is used without third-party rate-limit modules; coarse and specific
 administration-login limits are application middleware defined by the
 [identity security policy](../architecture/spec.md#identity-and-session-security).

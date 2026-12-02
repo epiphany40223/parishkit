@@ -602,7 +602,7 @@ timeout name `archive_check`, naming the limit and the elapsed time. The
 body larger than the ingress default: Caddy admits up to 22 MiB there,
 one MiB above the view's own 21 MiB bound (the file plus form overhead), so
 the view's too-large page is what the person sees and Caddy's 413 page only
-answers a far larger body (see [production
+answers a body over Caddy's own limit (see [production
 ingress](../operations/spec.md#production-ingress-and-tls), set in
 `runtime_ingress.py` beside the hosted-file upload route;
 [#2435](https://github.com/epiphany40223/parishkit/issues/2435)). The view

@@ -568,7 +568,7 @@ placeholder reference mentions `{{ file.<slug> }}` and links to this page.
   [production ingress](../operations/spec.md#production-ingress-and-tls),
   except the past-campaign archive Review
   ([campaign history](../campaign-history/spec.md#validation)).
-  The view refuses a `Content-Length` over 11 MiB (a 10 MB file plus form
+  The view refuses a `Content-Length` over 11 MiB (a 10 MiB file plus form
   overhead) before reading the body, with "The upload is too large."
   Caddy admits up to 12 MiB on this route, one MiB more than the view, so
   the view's message is what the person sees; a larger body gets Caddy's
