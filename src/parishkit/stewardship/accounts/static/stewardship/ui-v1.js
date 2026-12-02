@@ -1963,7 +1963,11 @@
   const LOAD_WAIT_MS = 10000;
   // Run ``act`` now if the page has finished loading, else once it has (or
   // after LOAD_WAIT_MS), unless something newer cancelled it meanwhile.
+  // Nothing runs while the reader is leaving: an error answer can arrive
+  // after their click, and a fallback set then would load over their
+  // navigation once it has taken longer than the leave flag lasts.
   const afterPageLoad = (act) => {
+    if (unloading) return;
     if (document.readyState === "complete") {
       act();
       return;
