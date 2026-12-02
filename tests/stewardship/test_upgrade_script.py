@@ -411,8 +411,13 @@ case "$*" in
         printf '%s\n' "${all[@]}" | grep -vxF -f "$stopped" || true ;;
     *" config --services") printf '%s\n' "${all[@]}" ;;
     # FAKE_RUNNING_ENV: the mail-dispatch, worker and scheduler containers
-    # run, and their environment carries these lines (a runtime fallback).
-    *" ps -q "*) [ -z "$FAKE_RUNNING_ENV" ] || echo "id-$last" ;;
+    # (or only FAKE_RUNNING_ROLES) run, and their environment carries these
+    # lines (a runtime fallback).
+    *" ps -q "*)
+        [ -z "$FAKE_RUNNING_ENV" ] ||
+            case " ${FAKE_RUNNING_ROLES:-mail-dispatch worker scheduler} " in
+                *" $last "*) echo "id-$last" ;;
+            esac ;;
     *" ps --quiet") printf '%s\n' id-web id-worker ;;
     "compose ls"*)
         files=${FAKE_COMPOSE_FILES:-$FAKE_COMPOSE}
@@ -537,7 +542,12 @@ case "$*" in
             batch=', "bulk_send_batch": '"$FAKE_RETARGET_BATCH"
         fields=$batch$latency$window
         for role in worker mail-dispatch scheduler; do
-            echo '{"deployment": {'"${fields#, }"'}}' \
+            # FAKE_RETARGET_MAIL_BATCH: mail-dispatch alone rendered another.
+            role_fields=$fields
+            mail=$FAKE_RETARGET_MAIL_BATCH
+            [ "$role" != mail-dispatch ] || [ -z "$mail" ] ||
+                role_fields=', "bulk_send_batch": '"$mail$latency$window"
+            echo '{"deployment": {'"${role_fields#, }"'}}' \
                 >"$(dirname "$FAKE_COMPOSE")/$role.yaml"
         done
         # web.yaml keeps its other inputs; only the window and the
@@ -1338,7 +1348,7 @@ def test_a_rollback_whose_decisive_check_fails_starts_everything_again(tmp_path)
 
 
 def test_a_rollback_passes_no_bulk_variable_and_says_so(tmp_path):
-    """Not even a non-default batch: the previous release renders its default.
+    """Not even a non-default batch: the previous release renders its own.
 
     The batch is not checked afterwards either, so a rendering that differs
     from the running documents' batch is no problem (#2520).
@@ -1347,8 +1357,8 @@ def test_a_rollback_passes_no_bulk_variable_and_says_so(tmp_path):
     retarget = first(calls, " retarget-image ")
     assert not any("BULK" in call for call in calls)
     assert (
-        "    a rollback renders the previous release's bulk Family send default"
-        " (off in releases that had the switch)\n"
+        "    a rollback renders the previous release's own bulk Family send"
+        " setting (off unless the deployment YAML sets bulk_family_send: true)\n"
     ) in output
     assert "keeping it" not in output and "bulk send batch is" not in output
     assert first(calls, " stop web") < retarget
@@ -1437,6 +1447,19 @@ def test_a_running_mail_fallback_still_refuses(tmp_path, mode, line):
     assert not any(" retarget-image " in call for call in calls)
 
 
+def test_a_scheduler_running_the_transport_fallback_refuses_too(tmp_path):
+    """Compose passes the transport to the scheduler too (#2520); it counts."""
+    line = "PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message"
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", status=1, running_env=line, running_roles="scheduler"
+    )
+    assert (
+        "scheduler runs with a runtime fallback (above); upgrade by hand"
+        " per the runbook.\n"
+    ) in output
+    assert not any(" retarget-image " in call for call in calls)
+
+
 @pytest.mark.parametrize("mode", ["upgrade", "rollback"])
 def test_a_pulled_image_without_the_reference_is_refused(tmp_path, mode):
     """A pull that does not carry exactly the named digest stops the run."""
@@ -1510,16 +1533,45 @@ def test_a_rollback_does_not_name_a_service_the_old_release_lacks(tmp_path):
     assert "all 4 online services healthy" in output
 
 
-@pytest.mark.parametrize("batch, expected", [(25, "25"), (None, "20")])
-def test_a_changed_batch_size_is_a_named_problem(tmp_path, batch, expected):
+def test_a_changed_batch_size_is_a_named_problem(tmp_path):
     """The worker and mail-dispatch documents must render the batch carried."""
+    _, output, _ = run_host(tmp_path, "upgrade", status=1, batch=25, retarget_batch=30)
+    assert "NOT healthy" in output
+    assert "    worker: bulk send batch is 30, not 25\n" in output
+    assert "    mail-dispatch: bulk send batch is 30, not 25\n" in output
+    assert "scheduler: bulk send batch" not in output
+
+
+@pytest.mark.parametrize("bulk", [False, None])
+def test_the_operator_yaml_batch_renders_on_the_first_upgrade(tmp_path, bulk):
+    """A v1.33.0 render with the switch off has no batch key, though the
+    operator YAML may set one: nothing is carried, the retarget renders the
+    YAML's 10, and that is no problem (review of #2520)."""
+    calls, output, root = run_host(
+        tmp_path, "upgrade", bulk=bulk, batch=None, retarget_batch=10
+    )
+    assert "BULK" not in calls[first(calls, " retarget-image ")]
+    assert "bulk send batch" not in output
+    assert "NOT healthy" not in output and f"Upgraded to {TARGET} in" in output
+    services = root / "config" / "services"
+    for role in ("worker", "mail-dispatch"):
+        document = json.loads((services / f"{role}.yaml").read_text())
+        assert document["deployment"]["bulk_send_batch"] == 10
+
+
+def test_worker_and_mail_dispatch_must_agree_when_no_batch_is_carried(tmp_path):
+    """With nothing carried, the two documents are checked against each other."""
     _, output, _ = run_host(
-        tmp_path, "upgrade", status=1, batch=batch, retarget_batch=30
+        tmp_path,
+        "upgrade",
+        status=1,
+        batch=None,
+        retarget_batch=10,
+        retarget_mail_batch=12,
     )
     assert "NOT healthy" in output
-    assert f"    worker: bulk send batch is 30, not {expected}\n" in output
-    assert f"    mail-dispatch: bulk send batch is 30, not {expected}\n" in output
-    assert "scheduler: bulk send batch" not in output
+    assert "    mail-dispatch: bulk send batch is 12, not 10\n" in output
+    assert "worker: bulk send batch" not in output
 
 
 def _window(minutes):

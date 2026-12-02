@@ -685,8 +685,8 @@ def log_family_mail_transport(transport):
     if transport == "per_message":
         LOG.warning(
             "Family mail uses one helper per message (the per_message fallback); "
-            "recreate mail-dispatch without PARISHKIT_STEWARDSHIP_FAMILY_MAIL_"
-            "TRANSPORT to return to batched sending."
+            "recreate the scheduler and mail-dispatch without PARISHKIT_"
+            "STEWARDSHIP_FAMILY_MAIL_TRANSPORT to return to batched sending."
         )
     else:
         LOG.info("Family mail uses one batched helper per mail worker.")

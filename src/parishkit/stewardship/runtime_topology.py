@@ -371,13 +371,17 @@ def render_runtime(configuration, *, image, checkout=None, provider_mode="config
         # source rules are derived from these, never from a separate list.
         logins[name] = held_logins(selected)
         service = _application(image, budget)
-        if role is ServiceRole.MAIL_DISPATCH:
+        if role in {ServiceRole.MAIL_DISPATCH, ServiceRole.SCHEDULER}:
             # Empty unless the operator's shell exports it when running
             # Compose: "per_message" falls back from batched Family mail
-            # (#284) on this service's next recreation.
+            # (#284) on this service's next recreation. The scheduler reads
+            # it too (#2520), so that it hints every due Family delivery
+            # Task to consumers that no longer drain them in bulk
+            # (runtime_process.drained_task_types).
             service["environment"][FAMILY_MAIL_TRANSPORT_VARIABLE] = (
                 "${" + FAMILY_MAIL_TRANSPORT_VARIABLE + ":-}"
             )
+        if role is ServiceRole.MAIL_DISPATCH:
             # Likewise "1" falls back from two mail consumer processes to one.
             service["environment"][MAIL_CONSUMERS_VARIABLE] = (
                 "${" + MAIL_CONSUMERS_VARIABLE + ":-}"

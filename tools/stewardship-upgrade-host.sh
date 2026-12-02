@@ -807,20 +807,25 @@ done
 
 [ -r "$services/worker.yaml" ] || { echo "Cannot read $services/worker.yaml; refusing." >&2; exit 1; }
 switches=()
-batch=20
+# The batch the retarget is given, or empty when it renders its own (the
+# operator YAML's bulk_send_batch, else the default 20).
+batch=""
 if [ "$mode" = upgrade ]; then
     # Carry the bulk send batch over (runbook step 6 note): a retarget-image
-    # without the variable renders the default 20 (no bulk key at all).
-    batch=$(jq -er '.deployment.bulk_send_batch // 20' "$services/worker.yaml")
-    if [ "$batch" != 20 ]; then
+    # without the variable renders the operator YAML's value or the default.
+    # A v1.33.0 render with the switch off has no key even when the operator
+    # YAML sets one, so only a rendered value other than 20 is passed.
+    rendered_batch=$(jq -er '.deployment.bulk_send_batch // 20' "$services/worker.yaml")
+    if [ "$rendered_batch" != 20 ]; then
+        batch=$rendered_batch
         switches=(-e "PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=$batch")
         echo "    bulk send batch is $batch; keeping it"
     fi
 else
     # Like the settings the previous release may not know, a rollback passes
     # no bulk variable (not even the batch): the previous release renders
-    # its own bulk defaults.
-    echo "    a rollback renders the previous release's bulk Family send default (off in releases that had the switch)"
+    # its own bulk settings from the operator YAML.
+    echo "    a rollback renders the previous release's own bulk Family send setting (off unless the deployment YAML sets bulk_family_send: true)"
 fi
 # Carry the export download window over too (#1398): a retarget-image
 # without the variable renders the documents with the 60-minute default.
@@ -1927,10 +1932,13 @@ done
 [ "$(jq -r '.services.web.image' "$compose")" = "$image" ] || problems+=("web does not name $image")
 if [ "$mode" = upgrade ]; then
     # The worker drains preparation and the mail consumers send in batches
-    # of B; both must render the batch carried over (or the default).
+    # of B; both must render the batch carried over. With none carried, the
+    # retarget rendered the operator YAML's (or the default), which this
+    # half does not read: the two documents must then agree with each other.
+    expected=${batch:-$(jq -r '.deployment.bulk_send_batch // 20' "$services/worker.yaml")}
     for role in worker mail-dispatch; do
         rendered=$(jq -r '.deployment.bulk_send_batch // 20' "$services/$role.yaml")
-        [ "$rendered" = "$batch" ] || problems+=("$role: bulk send batch is $rendered, not $batch")
+        [ "$rendered" = "$expected" ] || problems+=("$role: bulk send batch is $rendered, not $expected")
     done
 fi
 # Every role's document is rendered from the same inputs; web (which

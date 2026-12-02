@@ -578,12 +578,13 @@ def drained_task_types(configuration):
     The bulk Family send's consumers find their due rows themselves, so the
     scheduler's hints only have to wake them (jobs.scanning.RecentHints).
     Preparation is always drained. Family delivery is drained only with the
-    batched transport: under the ``per_message`` fallback rendered into the
-    deployment the mail consumers send one message per hint (the bulk send
-    needs the batched helper), so every due delivery Task is hinted as
-    before. A ``per_message`` exported for one mail-dispatch recreation
-    never reaches the scheduler, which then still wakes the consumers with
-    a few hints per scan; the rendered setting is the full fallback.
+    batched transport: under the ``per_message`` fallback the mail
+    consumers send one message per hint (the bulk send needs the batched
+    helper), so every due delivery Task is hinted as before. Every rendered
+    document carries ``family_mail_transport``, and Compose passes its
+    one-command override to the scheduler as well as to mail-dispatch, so
+    the scheduler sees the same transport the consumers use when both are
+    recreated together.
     """
     if configuration.family_mail_transport == "batched":
         return frozenset({"family_mail_prepare", "outbox_delivery"})

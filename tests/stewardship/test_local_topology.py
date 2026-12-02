@@ -310,7 +310,11 @@ def test_fake_parishsoft_serves_backend_only_from_its_one_mount(tmp_path, mode):
     assert "8080" in fake["healthcheck"]["test"][3]
     # No credential of any kind reaches the fake.
     assert not any("credential" in mount["source"] for mount in fake["volumes"])
-    assert set(fake["environment"]) == set(services["scheduler"]["environment"])
+    # The plain application environment: the scheduler's, less the Family
+    # mail transport fallback Compose passes it (#2520).
+    assert set(fake["environment"]) == set(services["scheduler"]["environment"]) - {
+        "PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT"
+    }
 
 
 @pytest.mark.parametrize(
