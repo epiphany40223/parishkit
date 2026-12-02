@@ -251,7 +251,15 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
             if item.result.limit in MAILBOX_LIMITS:
                 # As the bulk Family send: hold this consumer's leader drain
                 # (this batch and later ones) until the limit has passed.
-                circuit.hold(LIMIT_RETRY_SECONDS[item.result.limit])
+                wait_seconds = LIMIT_RETRY_SECONDS[item.result.limit]
+                if circuit.hold(wait_seconds):
+                    # Report a new hold once, not once per refused email.
+                    LOG.warning(
+                        "Ministry leader emails held: Google's %s sending "
+                        "limit; no more are sent for %d seconds.",
+                        item.result.limit,
+                        wait_seconds,
+                    )
         held = [item for item in context["items"] if item.held]
         if held:
             bulk.DEBUG.debug(
@@ -397,9 +405,11 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
 def held_now(message_id, configuration_id, leader):
     """Why this leader email must not be launched now, or None (no lock).
 
-    A pause, a restore, a mode change, a role change or a new Testing
-    recipient commits under the work-order lock, so a batch committed
-    before it may still hold "submitting" emails. Each is checked here just
+    A pause, a restore, a role change, a new Testing recipient or a mode
+    change commits under the work-order lock, so a batch committed before
+    it may still hold "submitting" emails. There is no explicit mode check
+    here: a mode change is caught through ``leader.recipient_current``,
+    which no longer matches the email's routing. Each is checked here just
     before its send against what the per-task path's submission checks
     (``leader_email_owner._current_mail`` and ``_recipient_current``), and,
     if held, recorded as definitely unsent instead. The SQL guards refuse

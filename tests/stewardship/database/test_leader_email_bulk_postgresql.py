@@ -874,3 +874,59 @@ def _with_families(original, count=2):
         return data
 
     return source
+
+
+def test_a_mailbox_limit_hold_stops_per_task_leader_emails(leaders, monkeypatch):
+    """While the drain's limit hold is active, the per-task path launches no
+    leader email either: it defers the claimed email (no provider call, no
+    spent attempt) for about the remaining wait."""
+    store, path = leaders
+    limited = FamilyDeliveryResult(
+        FamilyDeliveryStatus.TRANSIENT, 1, health=ProviderHealth.HEALTHY, limit="daily"
+    )
+    provider = Provider(results=[limited])
+    monkeypatch.setattr(family_delivery_process, "submit_weekly", provider)
+    prepared(store, [address(index) for index in range(3)])
+    owner = handler(store, path, BulkSettings(1))
+    assert drain(owner, emails()[0]) == 1
+    assert len(provider.calls) == 1
+    pending = emails()[1:]
+    for message in pending:
+        # Each hint reaches the per-task path, sharing the held circuit.
+        single(owner, message)
+    assert len(provider.calls) == 1
+    for message in emails()[1:]:
+        assert (message.state, message.attempt) == ("pending", 0)
+        assert held(message)
+        task = TaskRun.objects.get(pk=message.task_id)
+        assert (task.not_before - now()).total_seconds() > 800
+
+
+def test_a_switch_to_production_fails_a_per_task_leader_email_unsent(
+    leaders, monkeypatch
+):
+    """The per-task path's side of go-live: an email whose send was refused
+    (TRANSIENT, unobserved) after the switch ends failed, definitely
+    unsent, never delivery_unknown."""
+    store, path = leaders
+
+    def switch(count):
+        """Go live while the email is being offered to Google."""
+        as_owner("UPDATE stewardship_system_configuration SET mode='production'")
+
+    provider = Provider(
+        on_call=switch,
+        results=[
+            FamilyDeliveryResult(
+                FamilyDeliveryStatus.TRANSIENT, 1, health=ProviderHealth.UNOBSERVED
+            )
+        ],
+    )
+    monkeypatch.setattr(family_delivery_process, "submit_weekly", provider)
+    prepared(store, [address(0)])
+    message = emails()[0]
+    single(handler(store, path, None), message)
+    assert len(provider.calls) == 1
+    (message,) = emails()
+    assert message.state == "permanent_failure"
+    assert TaskRun.objects.get(pk=message.task_id).state == "failed"

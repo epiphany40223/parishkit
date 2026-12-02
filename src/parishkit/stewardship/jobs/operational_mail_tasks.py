@@ -31,6 +31,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 from .dispatch import Handler, RecoveryPlan
 from .family_mail_delivery_tasks import (
     DeliveryCircuit,
+    _defer_held,
     mark_hold,
     preparation_attempts,
 )
@@ -273,6 +274,15 @@ def _execute(execution, *, store, credential_path, circuit, owner):
                 raise FamilyDeliveryHeld("Workspace key change is switching.")
             raise PermissionError("Installed Workspace credential differs.")
         execution.check()
+        wait = circuit.limit_remaining()
+        if wait and owner.purpose == "leader_email":
+            # Google refused a leader email at a mailbox limit (here or in the
+            # batched drain, which shares this circuit): offering it more
+            # would only be refused too. As the Family consumer, defer after
+            # the claim (a refused claim would be retried and logged on every
+            # scan) and spend no attempt. Other mail classes are unchanged.
+            _defer_held(execution, seconds=max(60, int(wait)))
+            return
         prepared = begin_submission(
             message.pk,
             execution.claim,
