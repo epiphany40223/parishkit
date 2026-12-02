@@ -508,9 +508,10 @@ how to start it. Run it from the checkout:
 STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID tools/stewardship-dev-deploy.sh
 ```
 
-Its `retarget-image` renders the documents with the
-[bulk Family send](stewardship-family-mail-dispatch.md#turning-on-the-bulk-family-send)
-off unless `STEWARDSHIP_BULK_FAMILY_SEND=1` is set for the run.
+Its `retarget-image` renders the documents with the default
+[bulk send batch](stewardship-family-mail-dispatch.md#the-bulk-family-send-and-its-batch-size).
+Its `STEWARDSHIP_BULK_FAMILY_SEND` setting was removed with the bulk switch
+in #2520.
 
 Its images skip CI, so they are never deployed to a campaign serving real
 Families: go-live runs a digest from a real release. The script enforces
@@ -781,9 +782,13 @@ sequence with the commands that exist.
    Likewise it returns to two mail consumer processes; if the one-process
    fallback is in use, put `PARISHKIT_STEWARDSHIP_MAIL_CONSUMERS=1` before it
    too ([Falling back to one mail consumer](stewardship-family-mail-dispatch.md#falling-back-to-one-mail-consumer)).
-   The bulk Family send is off after a `retarget-image` run without its
-   variable; to keep it on, run step 3 with it
-   ([Turning on the bulk Family send](stewardship-family-mail-dispatch.md#turning-on-the-bulk-family-send)).
+   A `retarget-image` run without `PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH`
+   renders the default bulk send batch, 20; if the deployment uses another,
+   run step 3 with it
+   ([The bulk Family send and its batch size](stewardship-family-mail-dispatch.md#the-bulk-family-send-and-its-batch-size)).
+   The bulk Family send itself has no switch since #2520, so a deployment
+   that ran with it off moves to the bulk send here, and work the old
+   release queued is finished by the new one with no cleanup.
    `docker compose ... top mail-dispatch` lists two application processes
    (`runtime ... --queue mail` is the second). The release that introduced
    them raised the mail login's SQL connection limit, which needs the
@@ -829,11 +834,15 @@ list.
 Before anything stops it refuses: an image reference that is not
 `REPOSITORY@sha256:` with 64 lowercase hex digits (locally, before ssh); a
 host without the Compose project; a `worker`, `scheduler` or
-`mail-dispatch` running under a runtime fallback (per-message transport,
-one mail consumer or the bulk send quick-stop), which a recreate would
-silently undo; a pulled image that does not carry the named digest; and,
-unless `STEWARDSHIP_SCHEMA_CHANGE=1`, an advisory upgrade check that
-answers anything but `t`, which is step 1's cue to read the release notes.
+`mail-dispatch` running under a runtime fallback (per-message transport or
+one mail consumer), which a recreate would silently undo; a pulled image
+that does not carry the named digest; and, unless
+`STEWARDSHIP_SCHEMA_CHANGE=1`, an advisory upgrade check that answers
+anything but `t`, which is step 1's cue to read the release notes. The
+1.33.0 bulk send quick-stop (`PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND` set in
+a container) is no longer such a fallback, since no release since #2520 has
+the switch: the script only notes that it was set and continues on the bulk
+send.
 From the off-site uploader's contract release on it also refuses a backup
 profile with a route out, and on Production a host without the uploader's
 cron line, a fixed Docker Engine or the one-shot networks' `INPUT` drop
@@ -849,15 +858,15 @@ the background services is the drain (each finishes within its stop grace
 period) while `web` keeps serving. Only then does it stop `web`, and from
 there it follows
 steps 3–6: `retarget-image` in the new image with the deployment's current
-bulk Family send switch and batch size carried over, so an upgrade never
-turns the bulk send off; migration and grants only when step 4's check
-answers anything but `t`; the static tree refreshed in place with the
+bulk send batch carried over when it is not the default 20 (there is no
+bulk switch to carry since #2520); migration and grants only when step 4's
+check answers anything but `t`; the static tree refreshed in place with the
 replaced tree kept at `cache/static.PREVIOUS_DIGEST`; `web`, then `caddy`
 (recreated only when its loaded Caddyfile differs), then the remaining
 online services; and the checks: health, every online service running and
 healthy, `PARISHKIT_DEBUG_LOGGING=0` in every container, the Compose file
-naming the new digest, the bulk switch still on in the worker,
-mail-dispatch and scheduler documents when it was on, the application
+naming the new digest, the worker and mail-dispatch documents rendering
+the carried bulk send batch, the application
 version, the public origin answering, and the worker and mail-dispatch
 process counts; step 6 reads the service list from the re-rendered
 Compose file, so a service the new release adds is started and checked. A
@@ -1408,23 +1417,21 @@ and only with the Administrator's approval.
 
 Rolling back:
 
-- **Turn the bulk send off.** This is the immediate rollback and needs no
-  approval: its quick stop or a re-render without the switch
-  ([Family mail dispatch guide](stewardship-family-mail-dispatch.md#turning-on-the-bulk-family-send)).
-  It stops planning ahead and building outside the lock; the one-at-a-time
-  path prepares at the due time and sends what is already prepared. Only
-  the looser guard condition remains, and nothing then uses it except
-  preparation already queued for a reminder planned ahead.
-- **Fail forward.** Any other fault is fixed in a later release, as the
-  general policy is; there is no corrective migration restoring the old
-  guard condition. The previous image refuses the migrated database, so an
-  image retarget alone is not possible.
+- **Fail forward.** A fault is fixed in a later release, as the general
+  policy is; there is no corrective migration restoring the old guard
+  condition. The previous image refuses the migrated database, so an image
+  retarget alone is not possible.
 - **Catastrophic case only:** restore the pre-upgrade backup and redeploy
   the previous release. This returns the old guard but loses every response
   and change since that backup.
 
-The Administrator chose this (turn the bulk send off, then fail forward) on
-[#447](https://github.com/epiphany40223/parishkit/issues/447#issuecomment-5988416157).
+The Administrator chose this on
+[#447](https://github.com/epiphany40223/parishkit/issues/447#issuecomment-5988416157),
+with turning the bulk send off as the immediate rollback before failing
+forward. That step no longer exists: since
+[#2520](https://github.com/epiphany40223/parishkit/issues/2520) the bulk
+Family send is the only path and has no switch or quick stop, so a fault
+in it is failed forward like any other.
 
 ### Worker connection limit (#339)
 
@@ -1891,8 +1898,11 @@ section's database-restore rollback. The first refusal, before anything
 stops, changes nothing; only the second, after `web` stopped, starts every
 online service again, since nothing was retargeted.
 `STEWARDSHIP_SCHEMA_CHANGE` is refused rather than ignored. It then runs
-`retarget-image` with the previous digest in the previous image, with the
-bulk Family send switch carried over, skips step 4, puts the previous
+`retarget-image` with the previous digest in the previous image, passing no
+bulk send setting at all (not even the batch), so the previous release
+renders its own bulk defaults: a rollback to a release that still had the
+bulk switch (1.33.0 or earlier) renders it off, as the script prints, and
+that release then sends one at a time. It skips step 4, puts the previous
 release's static tree back in place from the copy the upgrade kept at
 `cache/static.PREVIOUS_DIGEST` (collecting it again in the previous image
 when that copy is missing or empty, as above), keeps the replaced tree

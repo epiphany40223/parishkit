@@ -226,6 +226,16 @@ refining [#447](https://github.com/epiphany40223/parishkit/issues/447). It is
 post-launch work outside the phase and gate sequence, and it changes the live
 send path while Production mails real Families.
 
+Note (2026-12-01,
+[#2520](https://github.com/epiphany40223/parishkit/issues/2520)): the
+`bulk_family_send` switch was removed; the bulk path is the only path for
+scheduled Family mail. The one-at-a-time path, the quick stop and the
+`--bulk on|off` rehearsal option described below no longer exist, and
+"turn the bulk send off" is no longer a rollback. This plan is kept as the
+record of how BG-12 was delivered; the
+[bulk Family send](../../specs/stewardship/background-processing/spec.md#bulk-family-send)
+specification describes the current behavior.
+
 - Each PR gets an independent review and full CI. PR 2 and PR 3 also get an
   adversarial concurrency review and a correction check before merge.
 - No PR changes any Production credential or how it is looked up. The only
