@@ -2056,11 +2056,17 @@ operations specification's
 [switch](../operations/spec.md#switching-to-the-openssl-key) switches
 Production, which this rehearses: `deploy` makes the new pair with
 `openssl` first, hands the upgrade the new public key file's path in the
-VM as `STEWARDSHIP_BACKUP_PUBLIC_KEY`, and keeps the old private key
-beside the new one, so sets taken before the switch can still be opened
-with the release image that took them; `deploy --rollback` to a release
-from before the switch exercises the switch's key file rollback (the
-`backup_data.pre-switch` file). A `deploy` refuses unless a snapshot exists
+VM as `STEWARDSHIP_BACKUP_PUBLIC_KEY` and its fingerprint as
+`STEWARDSHIP_BACKUP_KEY_FINGERPRINT`, finds the installed key file the
+way the host half does (from the VM's rendered
+`config/services/backup-worker.yaml`, never by assuming the default
+path), and keeps the old private key beside the new one, so sets taken
+before the switch can still be opened with the release image that took
+them. The rehearsal covers the switch's success path only: `deploy
+--rollback` is image-only and is refused once migration 0211 has
+committed, so it cannot reach a release from before the switch, and the
+switch's failure and restore paths are covered by the code change's
+host-stub tests. A `deploy` refuses unless a snapshot exists
 to return to (it names the `reset` that restores each one, oldest first,
 before anything starts), records the new image and the one it replaced in the deployment
 record, and ends by naming both ways back: `deploy --rollback`, the

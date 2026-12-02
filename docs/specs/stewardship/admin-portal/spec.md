@@ -3137,6 +3137,8 @@ X25519 key. This page's part:
   never part of a command. Each command is in a code box of its own, which
   wraps a long line on screen while copying it whole, with a **Copy**
   button (the portal's copy buttons), and a sentence says what it prints.
+  **Copy** copies a command without a line ending, so pasting it never
+  runs it: the Administrator presses Enter.
 
   The paste step, under the heading **Replace the key**, keeps one visible
   line: "Make the new key pair on your own computer, never on this server,
@@ -3145,14 +3147,18 @@ X25519 key. This page's part:
   computer**, that starts closed, so the form stays near the top of the
   page as [page help](../ui-conventions/spec.md#page-help) asks:
   1. "On your own computer (not this server), open a terminal (on Windows,
-     Git Bash). Stay in the folder it opens in, your home folder: never
-     use a folder that a cloud service such as iCloud, OneDrive, Dropbox
-     or Google Drive copies. Run every command below in this same window."
+     Git Bash). The next command makes the key folder in your home folder,
+     which a cloud service such as iCloud, OneDrive, Dropbox or Google
+     Drive must never copy. Run every command below in this same window:
+     paste it, then press Enter."
   2. "Make a new folder, the key pair in it, and its public key file. This
      takes a few seconds and may print a line of dots and plus signs. If it
-     says the folder exists (File exists), add -2 to the folder name in
-     both places and run it again." The making command, with today's date
-     (as the browser shows it, `YYYY-MM-DD`) in the folder name.
+     says the folder exists (File exists), nothing was made: add -2 to the
+     folder name in both places and run it again." The making command,
+     with today's date (as the browser shows it, `YYYY-MM-DD`) in the
+     folder name; it starts with `cd`, so running it twice never makes a
+     second pair inside the first folder
+     ([operations](../operations/spec.md#backup-encryption-key)).
   3. "Or, to protect the private key with a passphrase too, run this
      command instead of step 2. openssl asks for the passphrase twice, then
      once more, and again each time the key is used. Use a long
@@ -3186,7 +3192,10 @@ X25519 key. This page's part:
   clipboard holds:
   1. "On your computer, in the folder that holds the new key pair, paste
      the command for your computer into the terminal, but do not press
-     Enter yet." The three fixed commands of the operations
+     Enter yet. If you closed the terminal, open a new one and first run
+     this command, with the date in the key folder's name." The fixed
+     `cd ~/stewardship-backup-key-YYYY-MM-DD` (today's date filled in,
+     with its own **Copy**), then the three fixed commands of the operations
      specification's [proof](../operations/spec.md#proving-the-private-key),
      each with its own **Copy** and a label: "On a Mac", "On Windows, in
      Git Bash", and "On Linux, or if the others do not work: first save the
@@ -11668,7 +11677,7 @@ Working with a summary that says so ("No current campaign").
 | --- | --- | --- | --- | --- | --- |
 | **Mail** | a mail consumer is halted (`sender_halted`); a mail consumer is not running, or mail dispatch has not reported (the `mail-dispatch` part of `not_running` and `not_reported`); the email provider is unavailable (`mail_provider_unavailable`); an address follow-up's permanent refusal could not be set aside (`refusal_unrecorded`, #1201) | a mail consumer is paused after an outage (`sender_outage`) | the first that holds, in the order [why sends are waiting](#why-sends-are-waiting) lists | the [why sends are waiting](#why-sends-are-waiting) panel (every reason, the 24-hour count, the resume time, the Mail queue link) and the [mail sender panel](#mail-sender-panel) (each consumer's line and any open incident) | **Clear the halt** ([ADM-13 PR 4](#clear-a-halted-mail-sender), not built). The panel content keeps its links: the deployment runbook under a not-running line, the mail-provider outage runbook beside an outage pause, Pause and resume mail beside the pause line, and Sent mail: waiting to retry beside the retry line. |
 | **ParishSoft refresh** | a refused large change (`source_destructive_change`, whose problem block holds the refused counts table); a different organization (`source_tenant_mismatch`); while the campaign has Reminders still scheduled, an unknown No-reminders WorkGroup (`workgroup_missing`, new in the shared list, the #861 concern) | the last full refresh failed (`source_failed`); ParishSoft could not be reached (`source_failing`); the data is out of date (`source_late`); old copies are not being removed (`source_retention_failing`); an unknown No-reminders WorkGroup while no Reminder is scheduled | the first that holds, in the order the [ParishSoft refresh panel](#parishsoft-refresh-panel) lists | the [ParishSoft refresh panel](#parishsoft-refresh-panel): refresh times, and held and skipped refreshes | **Accept this change once** (its tick box, preview and the example Families of #1213), directly after the refusal's counts table, as the Administrator asked on #1210. The problem sentences keep their links (the ParishSoft outage runbook, Check the No-reminders WorkGroup setting), and Refresh from ParishSoft ends the panel content. |
-| **Backups** | a backup is overdue (`backup_rpo_breach`) | an off-site copy failed (`backup_offsite_failed`); the backup key changed (`backup_key_changed`); the newest backup, started after the configured key was activated, was sealed to another key (`backup_key_mismatch`, new); a requested backup failed, did not finish or was not picked up (`backup_request_failed`, new, until a newer request replaces it; a newer finished backup also clears one that failed or did not finish, but not one never picked up, since a good nightly backup does not prove the server checks for requests); in Production, off-site copies are not set up (`offsite_missing`, new) | "Last backup 3 hours ago; off-site copy 3 hours ago"; "Backup requested at 10:42 AM is running" | the [backups panel](#backups-panel) | **Take a backup now**. Off-site backups (Google Drive) stays in the panel content beside the off-site line. |
+| **Backups** | a backup is overdue (`backup_rpo_breach`); a backup was refused because no usable backup encryption key is installed (`backup_key_unusable`, new with [#2548](https://github.com/epiphany40223/parishkit/issues/2548): its CRITICAL operational entry, which the operations specification's [sealed backup files](../operations/spec.md#sealed-backup-files) defines, is newer than the newest completed backup, "Backup refused: no usable backup encryption key") | an off-site copy failed (`backup_offsite_failed`); the backup key changed (`backup_key_changed`); the newest backup, started after the configured key was activated, was sealed to another key (`backup_key_mismatch`, new); a requested backup failed, did not finish or was not picked up (`backup_request_failed`, new, until a newer request replaces it; a newer finished backup also clears one that failed or did not finish, but not one never picked up, since a good nightly backup does not prove the server checks for requests); in Production, off-site copies are not set up (`offsite_missing`, new) | "Last backup 3 hours ago; off-site copy 3 hours ago"; "Backup requested at 10:42 AM is running" | the [backups panel](#backups-panel) | **Take a backup now**. Off-site backups (Google Drive) stays in the panel content beside the off-site line. |
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
@@ -11712,7 +11721,9 @@ cannot disagree.
   scheduled, otherwise a warning), and the warnings
   `backup_key_mismatch`, `backup_request_failed` and `offsite_missing`
   (Production only), join the shared list, so Home and the page agree on
-  them.
+  them. With #2548 the error `backup_key_unusable` joins it too; its fact
+  (the newest `backup_key_unusable` operational entry's time beside the
+  newest completed backup's) is one more column of `HEALTH_SQL`.
   - Their facts are columns of `HEALTH_SQL`, the statement Home already
     runs: the newest backup request, the key the newest backup was sealed
     to and when it started, when the configured key was activated (the
@@ -11975,6 +11986,7 @@ The same problem never appears twice in ways that disagree.
   | `source_credential_failed` | `source_failing` | the banner keeps "ParishSoft API key was refused", which names the cause; the tile's sentence names it too when the connection record does |
   | `mail_provider_failed` | `sender_halted` | the banner keeps "Email sending failed", because the event is also recorded for failures that halt nothing; it links the Mail tile only while a halt is current |
   | `retry_refusal_unrecorded` | `refusal_unrecorded` | the banner keeps "A refused email address could not be set aside"; the problem lasts exactly as long as the unacknowledged entry ([#1201](#system-health)), so its group links the Mail tile while it shows |
+  | `backup_key_unusable` | `backup_key_unusable` | shared: "Backup refused: no usable backup encryption key" (#2548); its group links the Backups tile, and a requested backup it refused also shows as failed there (`backup_request_failed`) |
 
   The other CRITICAL events (`source_held`, `task_failed`, `fact_drift`,
   `due_work_lag` and `boundary_lag`) have no registry problem kind, so
