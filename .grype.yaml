@@ -35,6 +35,9 @@
 # Analysis: https://github.com/epiphany40223/parishkit/issues/2450
 # Owner of these entries and their review-by date:
 # https://github.com/epiphany40223/parishkit/issues/2497
+# Owner of the 2026-12-02 Alpine OpenSSL and busybox group (temporary, until
+# upstream rebuilds the image):
+# https://github.com/epiphany40223/parishkit/issues/2535
 
 ignore:
   # --- Caddy image (caddy:2.11.9-alpine): Alpine base packages ----------
@@ -141,6 +144,124 @@ ignore:
     package:
       name: libssl3
       version: 3.5.9-r0
+      type: apk
+
+  # --- Caddy image: Alpine packages fixed after 2026-11-05's build -------
+  #
+  # Upstream's caddy:2.11.9-alpine (built 2026-11-05 on alpine:3.24.4) still
+  # ships libcrypto3/libssl3 3.5.9-r0 and busybox 1.37.0-r31; Alpine
+  # 3.24-stable fixed them in openssl 3.5.9-r2/3.5.10-r0 and busybox
+  # 1.37.0-r32 on 2026-12-01. Re-pin and delete this group once Docker
+  # Official Images rebuilds the tag on a patched Alpine base.
+  # Same reasoning as the 2026-12-01 group above: /usr/bin/caddy is a static
+  # Go binary (no ELF interpreter, no libcrypto reference) that does TLS with
+  # Go's crypto; only apk, curl/libcurl and busybox's ssl_client link
+  # OpenSSL, and the container runs only `caddy run` and a busybox `nc -z`
+  # healthcheck.
+  # Added 2026-12-02; review by 2026-12-16;
+  # https://github.com/epiphany40223/parishkit/issues/2535
+
+  # OpenSSL fixes in 3.5.9-r2 (CVE-2026-107493, CVE-2026-124709) and
+  # 3.5.10-r0 (CVE-2026-84786, CVE-2026-107494, CVE-2026-121482), all High.
+  - vulnerability: CVE-2026-107493
+    reason: &openssl-unloaded-1216 >-
+      Unreachable: no process in the Caddy container loads OpenSSL (Go TLS;
+      nc healthcheck). #2535, review by 2026-12-16.
+    include-aliases: true
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-107493
+    reason: *openssl-unloaded-1216
+    include-aliases: true
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-124709
+    reason: *openssl-unloaded-1216
+    include-aliases: true
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-124709
+    reason: *openssl-unloaded-1216
+    include-aliases: true
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-84786
+    reason: *openssl-unloaded-1216
+    include-aliases: true
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-84786
+    reason: *openssl-unloaded-1216
+    include-aliases: true
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-107494
+    reason: *openssl-unloaded-1216
+    include-aliases: true
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-107494
+    reason: *openssl-unloaded-1216
+    include-aliases: true
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-121482
+    reason: *openssl-unloaded-1216
+    include-aliases: true
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+      type: apk
+  - vulnerability: CVE-2026-121482
+    reason: *openssl-unloaded-1216
+    include-aliases: true
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+      type: apk
+
+  # busybox CVE-2026-140044 (High): the busybox-extras OpenRC httpd init
+  # script started httpd as root serving /. Alpine's fix (1.37.0-r32)
+  # changes only that init script; the image has no OpenRC and never runs
+  # httpd, so the applets it does run (sh, nc) are unaffected.
+  - vulnerability: CVE-2026-140044
+    reason: &busybox-httpd-initd >-
+      Unreachable: the fix is to the OpenRC httpd init script; no OpenRC
+      or httpd runs in the Caddy container. #2535, review by 2026-12-16.
+    include-aliases: true
+    package:
+      name: busybox
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-140044
+    reason: *busybox-httpd-initd
+    include-aliases: true
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r31
+      type: apk
+  - vulnerability: CVE-2026-140044
+    reason: *busybox-httpd-initd
+    include-aliases: true
+    package:
+      name: ssl_client
+      version: 1.37.0-r31
       type: apk
 
   # --- Caddy image: Go modules inside /usr/bin/caddy --------------------

@@ -26,16 +26,16 @@ data-logs-state element holds the address logs.js writes back
       is disabled, so not sent, unless the range is custom.{% endcomment %}
       <div class="field">
         <label class="label" for="lf-from">From</label>
-        <input class="input" id="lf-from" type="datetime-local" data-local-for="lf-from-value" aria-describedby="lf-from-help lf-from-error"{% if errors.from %} aria-invalid="true"{% endif %}>
+        <input class="input" id="lf-from" type="datetime-local" data-local-for="lf-from-value" data-reason-line="lf-from-help" aria-describedby="lf-from-help lf-from-error"{% if errors.from %} aria-invalid="true"{% endif %}>
         <input type="hidden" id="lf-from-value" name="from" value="{{ form.from }}">
-        <p class="help" id="lf-from-help">For a custom range.</p>
+        <p class="help" id="lf-from-help" data-hint="For a custom range." data-line-parts><span class="status-words"><span id="lf-from-help-outcome" data-line-part="outcome" role="status">For a custom range.</span><span id="lf-from-help-reason" data-line-part="reason"></span></span></p>
         {% include "sync/logs_field_error.html" with id="lf-from" message=errors.from %}
       </div>
       <div class="field">
         <label class="label" for="lf-to">To</label>
-        <input class="input" id="lf-to" type="datetime-local" data-local-for="lf-to-value" aria-describedby="lf-to-help lf-to-error"{% if errors.to %} aria-invalid="true"{% endif %}>
+        <input class="input" id="lf-to" type="datetime-local" data-local-for="lf-to-value" data-reason-line="lf-to-help" aria-describedby="lf-to-help lf-to-error"{% if errors.to %} aria-invalid="true"{% endif %}>
         <input type="hidden" id="lf-to-value" name="to" value="{{ form.to }}">
-        <p class="help" id="lf-to-help">For a custom range.</p>
+        <p class="help" id="lf-to-help" data-hint="For a custom range." data-line-parts><span class="status-words"><span id="lf-to-help-outcome" data-line-part="outcome" role="status">For a custom range.</span><span id="lf-to-help-reason" data-line-part="reason"></span></span></p>
         {% include "sync/logs_field_error.html" with id="lf-to" message=errors.to %}
       </div>
       {% if kind == "logs" %}
@@ -74,11 +74,12 @@ data-logs-state element holds the address logs.js writes back
         {% include "sync/logs_field_error.html" with id="lf-run" message=errors.run %}
       </div>
       {% comment %}Step needs a run (prototype): unavailable, with its reason, until
-      one is entered. Steps are typed until #2214 lists a run's steps.{% endcomment %}
+      one is entered; its help line is sync.js's to draw (the reason's words,
+      else its hint). Steps are typed until #2214 lists a run's steps.{% endcomment %}
       <div class="field">
         <label class="label" for="lf-step">Step</label>
-        <input class="input" id="lf-step" name="step" type="text" placeholder="Any step" value="{{ form.step }}" data-step data-default="" aria-describedby="lf-step-help lf-step-error">
-        <p class="help" id="lf-step-help">Enter a run first.</p>
+        <input class="input" id="lf-step" name="step" type="text" placeholder="Any step" value="{{ form.step }}" data-step data-default="" data-reason-line="lf-step-help" data-reason-prerequisite="Enter a run first." aria-describedby="lf-step-help lf-step-error">
+        <p class="help" id="lf-step-help" data-hint="Type the step's name." data-line-parts><span class="status-words"><span id="lf-step-help-outcome" data-line-part="outcome" role="status">{% if form.run.strip %}Type the step's name.{% endif %}</span><span id="lf-step-help-reason" data-line-part="reason">{% if not form.run.strip %}Enter a run first.{% endif %}</span></span></p>
         {% include "sync/logs_field_error.html" with id="lf-step" message=errors.step %}
       </div>
       {% endif %}
@@ -95,14 +96,16 @@ data-logs-state element holds the address logs.js writes back
   <div class="panel-footer logs-filter-actions">
     <div class="actions">
       <button class="btn btn-primary" id="lf-apply" type="submit" data-inplace-status="lf-status">Apply filters</button>
-      <button class="btn" id="lf-clear" type="submit" form="lf-clear-form" data-inplace-status="lf-status" aria-describedby="lf-clear-reason"{% if at_defaults %} data-at-defaults aria-disabled="true"{% endif %}>Clear filters</button>
+      <button class="btn" id="lf-clear" type="submit" form="lf-clear-form" data-inplace-status="lf-status" aria-describedby="lf-clear-reason-reason" data-reason-prerequisite="Filters are at their defaults."{% if at_defaults %} data-at-defaults aria-disabled="true" data-unavailable="prerequisite" data-reason-line="lf-clear-reason"{% endif %}>Clear filters</button>
     </div>
     {% comment %}One reserved line: the announced result, then Clear's reason
     (not announced; it is Clear's description), as in the prototype.
     Clear is unavailable while what is shown is the defaults
     (data-at-defaults) and every field still holds its default
-    (data-default); logs.js re-checks as the fields are edited (UI-R-013).{% endcomment %}
-    <p class="status-line"><span id="lf-status" role="status"></span><span id="lf-clear-reason">{% if at_defaults %}Filters are at their defaults.{% endif %}</span></p>
+    (data-default); logs.js re-checks as the fields are edited (UI-R-013),
+    through sync.js's prerequisite reason, said on Clear's description
+    while it holds (data-reason-line).{% endcomment %}
+    <p class="status-line"><span id="lf-status" data-line-parts><span class="status-words"><span id="lf-status-outcome" data-line-part="outcome" role="status"></span><span id="lf-status-reason" data-line-part="reason"></span></span></span><span id="lf-clear-reason" data-line-parts><span class="status-words"><span id="lf-clear-reason-outcome" data-line-part="outcome" role="status"></span><span id="lf-clear-reason-reason" data-line-part="reason">{% if at_defaults %}Filters are at their defaults.{% endif %}</span></span></span></p>
     {% comment %}A refused Apply's summary (UI-R-015) sits under Apply and Clear,
     not above the filters: it comes and goes with the answer, so above
     them it would move every filter and both buttons (UI-R-011). Here it
@@ -132,13 +135,13 @@ when more are newer than one answer holds (logs.js).{% endcomment %}
     {% if kind == "logs" %}
     {% comment %}Newer records: only on the first page, newest first; elsewhere
     unavailable with its reason (UI-R-013). Live refresh waits for #2460.{% endcomment %}
-    <button class="btn btn-sm" id="logs-newer" type="button" data-newer-url="{{ newer_url }}" data-newest="{{ newest }}" data-reason-busy="Loading newer records…" aria-describedby="logs-newer-status"{% if not first_page %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-history"/></svg>Show newer records</button>
+    <button class="btn btn-sm" id="logs-newer" type="button" data-newer-url="{{ newer_url }}" data-newest="{{ newest }}" data-reason-busy="Loading newer records…" aria-describedby="logs-newer-status-reason"{% if not first_page %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-history"/></svg>Show newer records</button>
     {% endif %}
   </div>
   {% comment %}Newer records' line, then a slot beside it, outside the live
   line, where logs.js offers Show the first page: the line's words change
   while that page loads, and must not take the button with them.{% endcomment %}
-  {% if kind == "logs" %}<div class="logs-newer-line"><p class="status-line" id="logs-newer-status" role="status">{% if not first_page %}Go to the first page to see newer records.{% endif %}</p></div>{% endif %}
+  {% if kind == "logs" %}<div class="logs-newer-line"><p class="status-line" id="logs-newer-status" data-line-parts><span class="status-words"><span id="logs-newer-status-outcome" data-line-part="outcome" role="status"></span><span id="logs-newer-status-reason" data-line-part="reason">{% if not first_page %}Go to the first page to see newer records.{% endif %}</span></span></p></div>{% endif %}
   <div class="table-wrap" tabindex="0" role="region" aria-label="{% if kind == "logs" %}Log records{% else %}Audit records{% endif %}">
     <table class="table logs-table">
       <thead>
@@ -180,10 +183,10 @@ when more are newer than one answer holds (logs.js).{% endcomment %}
       <span class="visually-hidden" id="logs-next-reason">This is the last page.</span>
     </div>
   </div>
-  <p class="status-line" id="logs-page-status" role="status"></p>
+  <p class="status-line" id="logs-page-status" data-line-parts><span class="status-words"><span id="logs-page-status-outcome" data-line-part="outcome" role="status"></span><span id="logs-page-status-reason" data-line-part="reason"></span></span></p>
   <div class="logs-export">
     <span class="logs-export-label" data-export-count>{{ export_words }}</span>
-    {% for fmt, label, url in exports %}<button class="btn btn-sm" id="logs-export-{{ fmt }}" type="button" data-export-url="{{ url }}" data-reason-busy="Preparing export…" aria-describedby="logs-export-status"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-download"/></svg>{{ label }}</button>{% endfor %}
+    {% for fmt, label, url in exports %}<button class="btn btn-sm" id="logs-export-{{ fmt }}" type="button" data-export-url="{{ url }}" data-reason-busy="Preparing export…" aria-describedby="logs-export-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-download"/></svg>{{ label }}</button>{% endfor %}
   </div>
-  <p class="status-line" id="logs-export-status" role="status"></p>
+  <p class="status-line" id="logs-export-status" data-line-parts><span class="status-words"><span id="logs-export-status-outcome" data-line-part="outcome" role="status"></span><span id="logs-export-status-reason" data-line-part="reason"></span></span></p>
 </section>

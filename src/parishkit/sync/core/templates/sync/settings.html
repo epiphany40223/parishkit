@@ -28,7 +28,7 @@ No inline script or style (UI-S-001).
     {% comment %}Outside the region, so it is the same live region before
     and after a swap: a confirm dialog's outcome is moved here once the
     dialog has closed (settings.js).{% endcomment %}
-    <p class="status-line" id="admins-result" role="status"></p>
+    <p class="status-line" id="admins-result" data-line-parts><span class="status-words"><span id="admins-result-outcome" data-line-part="outcome" role="status"></span><span id="admins-result-reason" data-line-part="reason"></span></span></p>
   </section>
 
   <section class="settings-section" aria-labelledby="timezone-h">

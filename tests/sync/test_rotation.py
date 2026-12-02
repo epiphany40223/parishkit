@@ -346,7 +346,11 @@ def test_an_unreadable_record_is_left_and_counted(sync_keyring, later):
     """A record that cannot be read stays as it is, and the finish says so."""
     put_on_old_key(["a.one", "b.two"])
     row = Credential.objects.get(name="b.two")
-    row.ciphertext = bytes(row.ciphertext)[:-1] + b"\0"
+    # Flip a bit, so the ciphertext always changes (a fixed byte is a
+    # no-op when the last byte already has that value).
+    spoiled = bytearray(row.ciphertext)
+    spoiled[-1] ^= 0x01
+    row.ciphertext = bytes(spoiled)
     row.save()
     keyring.publish(sync_keyring, keyring.create(sync_keyring, pending=True).id)
     tally = reencrypt.run()

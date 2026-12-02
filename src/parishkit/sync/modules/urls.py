@@ -12,6 +12,9 @@ urlpatterns = [
     path("<slug:name>/revert/", views.module_revert, name="module-revert"),
     path("<slug:name>/reset/", views.module_reset, name="module-reset"),
     path("<slug:name>/<slug:collection>/new/", views.record_new, name="record-new"),
+    # Before the record's address, which would take "bulk" for an id.
+    path("<slug:name>/<slug:collection>/bulk/", views.table_bulk, name="table-bulk"),
+    path("<slug:name>/<slug:collection>/undo/", views.table_undo, name="table-undo"),
     path(
         "<slug:name>/<slug:collection>/<str:record_id>/",
         views.record_page,

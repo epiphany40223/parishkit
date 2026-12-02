@@ -83,20 +83,37 @@ class Invalid(Refused):
     """The document does not pass the schema; ``errors`` maps field paths to
     plain messages (``schema.plain_errors``), and ``types`` maps the same
     paths to each problem's kind (Pydantic's error type, or a record
-    identity problem's), which identifies it without its wording."""
+    identity problem's), which identifies it without its wording. ``also``
+    holds the kind of a second problem on a path ``types`` already has (a
+    field failing the model's checks whose value another record uses too),
+    so neither identity hides the other. ``document`` is the document
+    judged, whose records the paths' positions name (``schema.titled``
+    names them by their names, never their positions)."""
 
-    def __init__(self, errors: dict[str, str], types: dict[str, str]):
+    def __init__(
+        self,
+        errors: dict[str, str],
+        types: dict[str, str],
+        also: dict[str, str] | None = None,
+        document: dict | None = None,
+    ):
         super().__init__(
             "invalid", "Not saved: fix the problems shown, then save again."
         )
         self.errors = errors
         self.types = types
+        self.also = also or {}
+        self.document = document
 
     @classmethod
-    def record(cls, problem: tuple[str, str]) -> "Invalid":
+    def record(cls, problem: tuple[str, str], document=None) -> "Invalid":
         """The refusal for a ``schema.record_problem`` result."""
         path, text = problem
-        return cls({path: text}, {path: schema.RECORD_PROBLEM_TYPES[text]})
+        return cls(
+            {path: text},
+            {path: schema.RECORD_PROBLEM_TYPES[text]},
+            document=document,
+        )
 
 
 class Damaged(Refused):
@@ -206,6 +223,8 @@ def current(name: str):
     try:
         return revision, validated(manifest, tree, copy.deepcopy(revision.document))
     except Invalid as error:
+        # Named by the schema's titles only, never the document: a run
+        # records this reason, and a record's label is config content.
         fields = ", ".join(schema.titled(path, tree) for path in error.errors)
         raise Refused(
             "invalid_config",
@@ -246,6 +265,7 @@ def newest(name: str) -> ConfigRevision:
                 actor=SYSTEM,
                 target=name,
                 details={"revision": 1},
+                module=name,
             )
     return revision
 
@@ -366,9 +386,13 @@ def touched(
     old_keys = new_keys if old_collections is None else list(old_collections)
     before, after = records_by_id(old, old_keys), records_by_id(new, new_keys)
     return {
-        "module": module_part(old, old_keys) != module_part(new, new_keys),
+        "module": not schema.same(
+            module_part(old, old_keys), module_part(new, new_keys)
+        ),
         "records": sorted(
-            i for i in before.keys() | after.keys() if before.get(i) != after.get(i)
+            i
+            for i in before.keys() | after.keys()
+            if not schema.same(before.get(i), after.get(i))
         ),
     }
 
@@ -455,19 +479,35 @@ def normalize(manifest: Manifest, tree: schema.Node, document: dict) -> dict:
 
 def validated(manifest: Manifest, tree: schema.Node, document: dict):
     """The typed model of a document, with ``normalize``'s checks; raise
-    ``Invalid`` otherwise."""
+    ``Invalid`` otherwise.
+
+    ``unique`` fields are checked here too (``schema.duplicates``), on the
+    normalized document, so every write (``write`` validates its result
+    whole), revert, reset and upgrade refuses a record whose value another
+    already uses, as one more value problem. A document failing the
+    model's checks is refused with its duplicates as well, so config with
+    both kinds of problem can be fixed one at a time (``toward_valid``)."""
     before = schema.record_ids(document, tree)
     try:
         model = manifest.config_model.model_validate(copy.deepcopy(document))
     except ValidationError as error:
-        raise Invalid(
-            schema.plain_errors(error, tree), schema.error_types(error, tree)
-        ) from None
-    problem = schema.record_problem(
-        before, schema.record_ids(model.model_dump(mode="json"), tree)
-    )
+        errors = schema.plain_errors(error, tree)
+        kinds = schema.error_types(error, tree)
+        also: dict[str, str] = {}
+        taken, taken_kinds = schema.duplicates(document, tree)
+        for path, kind in taken_kinds.items():
+            if path in kinds:
+                also[path] = kind  # the field's own problem is said first
+            else:
+                errors[path], kinds[path] = taken[path], kind
+        raise Invalid(errors, kinds, also, document) from None
+    dumped = model.model_dump(mode="json")
+    problem = schema.record_problem(before, schema.record_ids(dumped, tree))
     if problem is not None:
-        raise Invalid.record(problem)
+        raise Invalid.record(problem, dumped)
+    errors, kinds = schema.duplicates(dumped, tree)
+    if errors:
+        raise Invalid(errors, kinds, document=dumped)
     return model
 
 
@@ -533,7 +573,7 @@ def write(
             if damage is not None:
                 raise  # a repair must pass today's checks, not part-fix
             document = toward_valid(tree, changed, error, stored_errors)
-        if document == current_document:
+        if schema.same(document, current_document):
             return None
         changes = schema.diff(current_document, document, tree)
         if callable(summary) or summary is None:
@@ -559,6 +599,7 @@ def write(
             actor=actor,
             target=name,
             details={"revision": revision.number, "records": what["records"]},
+            module=name,
         )
     return revision
 
@@ -595,11 +636,11 @@ def stable_errors(error: Invalid, document: dict, tree: schema.Node) -> set:
     """Each problem's stable identity: its field path, with a record named
     by its id rather than its position (so the problems before and after a
     write that adds or deletes records can be compared), and its kind
-    (``Invalid.types``), never its message text. The same path with a
-    different kind is a different problem."""
+    (``Invalid.types``, and ``also``), never its message text. The same
+    path with a different kind is a different problem."""
     names = schema.collections(tree)
     found = set()
-    for path, kind in error.types.items():
+    for path, kind in [*error.types.items(), *error.also.items()]:
         parts = path.split(".")
         items = schema.fields_of(document).get(parts[0])
         if parts[0] in names and len(parts) > 1 and parts[1].isdigit():
@@ -629,7 +670,7 @@ def toward_valid(tree, changed: dict, error: Invalid, stored_errors) -> dict:
         raise error
     ids = schema.record_ids(changed, tree)
     if (problem := schema.record_problem(ids, ids)) is not None:
-        raise Invalid.record(problem)
+        raise Invalid.record(problem, changed)
     return changed
 
 
@@ -729,14 +770,9 @@ def checked(document: dict, collection: str, bases: dict[str, int], name: str):
     return found
 
 
-def labels(
-    records: Iterable[dict], node: schema.Node, document: dict, collection: str
-) -> str:
-    """The records' names, joined, for a bulk summary."""
-    positions = {r.get("id"): i for i, r in enumerate(document.get(collection) or [])}
-    return ", ".join(
-        schema.label(r, node, positions.get(r.get("id"), 0)) for r in records
-    )
+def labels(records: Iterable[dict], node: schema.Node) -> str:
+    """The records' names (``schema.label``), joined, for a bulk summary."""
+    return ", ".join(schema.label(r, node) for r in records)
 
 
 @writer
@@ -751,7 +787,7 @@ def delete_records(
         """Remove the named records."""
         checked(document, collection, bases, name)
         gone = [r for r in document[collection] if r.get("id") in bases]
-        apply.summary = f"Deleted {labels(gone, node, document, collection)}"
+        apply.summary = f"Deleted {labels(gone, node)}"
         document[collection] = [
             r for r in document[collection] if r.get("id") not in bases
         ]
@@ -760,6 +796,17 @@ def delete_records(
     return write(
         name, apply, actor=actor, kind="bulk", summary=lambda changes: apply.summary
     )
+
+
+def enabled_is(record: dict, on: bool) -> bool:
+    """Whether a record's ``enabled`` is stored as exactly ``on`` (true or
+    false, as ``schema.display`` shows On or Off). Anything else (0, 1,
+    "maybe", nothing) is neither, and Turn on and Turn off both change it;
+    ``write`` finds that a change (``schema.same``: 0 is not false).
+    ``set_enabled`` changes exactly the records this says aren't so, and
+    the collection table offers each action by the same test."""
+    value = record.get("enabled") if isinstance(record, dict) else None
+    return isinstance(value, bool) and value is on
 
 
 @writer
@@ -774,13 +821,15 @@ def set_enabled(
         raise ValueError(f"{collection!r} records have no enabled field")
 
     def apply(document, latest):
-        """Set ``enabled`` on the named records."""
+        """Set ``enabled`` on the named records that aren't so already; the
+        summary names only those, as ``touched`` and the outcome count."""
         found = checked(document, collection, bases, name)
-        for index in found.values():
-            document[collection][index]["enabled"] = on
         named = [document[collection][index] for index in found.values()]
+        changed = [record for record in named if not enabled_is(record, on)]
+        for record in changed:
+            record["enabled"] = on
         words = "Turned on" if on else "Turned off"
-        apply.summary = f"{words} {labels(named, node, document, collection)}"
+        apply.summary = f"{words} {labels(changed, node)}"
         return document
 
     return write(
@@ -1065,7 +1114,7 @@ def revert(
     summary = f"Reverted to revision {number}"
     if record is not None:
         node = collection_of(name, collection)
-        summary += f" for {schema.label(old_record, node, old_index)}"
+        summary += f" for {schema.label(old_record, node)}"
     return write(name, apply, actor=actor, kind="revert", summary=summary)
 
 
@@ -1076,7 +1125,7 @@ def failing_checks(number: int, error: Invalid, tree: schema.Node) -> Refused:
     return Refused(
         "unrevertable",
         f"Revision {number} can't be restored: it doesn't pass the current "
-        f"checks ({schema.titled(where, tree)}: {words})",
+        f"checks ({schema.titled(where, tree, error.document)}: {words})",
     )
 
 
@@ -1312,7 +1361,10 @@ def set_module_enabled(name: str, on: bool, *, actor: str) -> bool:
             state.enabled = on
             state.save(update_fields=["enabled"])
             audit.record(
-                "module.enable" if on else "module.disable", actor=actor, target=name
+                "module.enable" if on else "module.disable",
+                actor=actor,
+                target=name,
+                module=name,
             )
     return upgraded
 
@@ -1350,6 +1402,7 @@ def retry_upgrade(manifest: Manifest, actor: str) -> str | None:
         target=manifest.name,
         outcome="failed",
         details={"reason": reason, "retried": True},
+        module=manifest.name,
     )
     return reason
 

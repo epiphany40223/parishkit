@@ -64,6 +64,17 @@
     // Apply here. After it: a request sync.js sent holds the viewer.
     view.addEventListener("submit", checkTimes);
     document.addEventListener("submit", onSent);
+    // A read that ends without replacing the viewer (refused, unanswered,
+    // lost when the page came back) asks for no focus any more: the next
+    // swap is another request's, and must not send focus to a field the
+    // person left long ago (``afterSwap``). sync.js's "parishkit:ended"
+    // doesn't bubble (hence capture), and comes before a swap's observer
+    // runs, so a read that swapped still has its focus to give.
+    document.addEventListener("parishkit:ended", function (event) {
+      if (view.contains(event.target) && !event.detail.swapped) {
+        refocus = "";
+      }
+    }, true);
     // UI-R-013: a page shown again from the back/forward cache re-checks
     // what is available, as fields may have been restored without events.
     // It does not redraw the time fields: they hold what the person typed,
@@ -93,7 +104,7 @@
       var target = document.getElementById(refocus);
       refocus = "";
       if (target && (document.activeElement === document.body || !document.activeElement)) {
-        target.focus({ preventScroll: true });
+        sync.refocus(target);
       }
     }
   }
@@ -211,10 +222,10 @@
     event.stopPropagation();
     skipped.forEach(function (input) {
       input.setAttribute("aria-invalid", "true");
-      var line = document.getElementById(input.id + "-error");
-      line.textContent = "";
-      line.appendChild(errorIcon());
-      line.appendChild(document.createTextNode(SKIPPED));
+      var error = document.getElementById(input.id + "-error");
+      error.textContent = "";
+      error.appendChild(errorIcon());
+      error.appendChild(document.createTextNode(SKIPPED));
     });
     sync.say(document.getElementById("lf-status"), REFUSED, "error");
     skipped[0].focus({ preventScroll: true });
@@ -234,15 +245,18 @@
   /* ---- Conditional fields (UI-R-013, UI-R-014) --------------------------- */
 
   /**
-   * Makes a field available or not, in place: unavailable is read-only and
-   * aria-disabled (still focusable, with its help line as the reason).
+   * Makes a field available or not, in place: unavailable is read-only
+   * (still focusable) with sync.js's "prerequisite" reason, said on its
+   * help line (its data-reason-line), which sync.js draws: the reason's
+   * words (Step's "Enter a run first."), else the help's own hint (From's
+   * and To's "For a custom range.", which is also why).
    */
   function setAvailable(input, available) {
     input.readOnly = !available;
     if (available) {
-      input.removeAttribute("aria-disabled");
+      sync.removeReason(input, "prerequisite");
     } else {
-      input.setAttribute("aria-disabled", "true");
+      sync.addReason(input, "prerequisite");
     }
   }
 
@@ -263,7 +277,6 @@
     if (run && step) {
       var hasRun = run.value.trim() !== "";
       setAvailable(step, hasRun);
-      document.getElementById("lf-step-help").textContent = hasRun ? "Type the step's name." : "Enter a run first.";
     }
     syncClear();
   }
@@ -274,6 +287,13 @@
    * in error) and every field still holds its default (data-default), as
    * in the prototype; any edit, or results from other filters, make it
    * available. Rows per page counts as applied: it applies on change.
+   *
+   * The reason is sync.js's "prerequisite" (its words the server's
+   * data-reason-prerequisite), said on Clear's description beside the
+   * filters' line (lf-clear-reason): Clear declares that line
+   * (data-reason-line) only while the reason holds, so its own request,
+   * which can only go while it is available, says its working words on
+   * the filters' line (data-inplace-status) as Apply's do.
    */
   function syncClear() {
     var clear = document.getElementById("lf-clear");
@@ -285,11 +305,12 @@
         return field.value === field.getAttribute("data-default");
       });
     if (atDefaults) {
-      clear.setAttribute("aria-disabled", "true");
-    } else {
-      clear.removeAttribute("aria-disabled");
+      clear.setAttribute("data-reason-line", "lf-clear-reason");
+      sync.addReason(clear, "prerequisite");
+    } else if (clear.hasAttribute("data-reason-line")) {
+      sync.removeReason(clear, "prerequisite"); // drawn on its line, then
+      clear.removeAttribute("data-reason-line");
     }
-    document.getElementById("lf-clear-reason").textContent = atDefaults ? "Filters are at their defaults." : "";
   }
 
   /* ---- Edits ------------------------------------------------------------ */
@@ -304,9 +325,9 @@
       return;
     }
     field.removeAttribute("aria-invalid");
-    var line = document.getElementById(field.id + "-error");
-    if (line) {
-      line.textContent = "";
+    var error = document.getElementById(field.id + "-error");
+    if (error) {
+      error.textContent = "";
     }
     var entry = view.querySelector('[data-error-for="' + field.id + '"]');
     if (entry) {
@@ -362,11 +383,11 @@
    *   page's requestSubmit).
    *
    * Letting go undoes exactly this hold; a viewer swapped in meanwhile
-   * starts fresh. Focus that the hold sent to the page (an inert Rows per
-   * page) goes back to where it was when the old control is still there.
+   * starts fresh. Focus the hold took (an inert Rows per page) is sync.js's
+   * to give back (its focus rule; Sync UI spec, "Focus taken away"),
+   * never this script's.
    */
   function holdViewer(acting, form) {
-    var focused = document.activeElement;
     var forms = Array.prototype.filter.call(view.querySelectorAll("form"), function (other) {
       return other !== form;
     });
@@ -379,10 +400,6 @@
         sync.removeReason(other, "held");
       });
       sync.release(held);
-      var now = document.activeElement;
-      if ((!now || now === document.body) && focused && focused !== document.body && focused.isConnected) {
-        focused.focus({ preventScroll: true });
-      }
     };
   }
 
@@ -541,8 +558,8 @@
       first.className = "btn btn-sm";
       first.id = "logs-first";
       first.setAttribute("form", "lf-first-form");
+      // Its line; sync.js describes it by the line while it is busy.
       first.setAttribute("data-inplace-status", "logs-newer-status");
-      first.setAttribute("aria-describedby", "logs-newer-status");
       first.textContent = "Show the first page";
       line.insertAdjacentElement("afterend", first);
       return;

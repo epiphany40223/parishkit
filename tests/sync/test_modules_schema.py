@@ -347,6 +347,19 @@ def test_diff_follows_records_by_id_and_label(tree):
     ]
 
 
+def test_diff_sees_a_record_changed_only_in_kind(tree):
+    """A record whose only change is a stored 0 now false (a flag) is
+    changed, as ``same`` says, so History shows what the save changed."""
+    old = document()
+    new = document()
+    old["rules"][0]["enabled"] = 0
+    new["rules"][0]["enabled"] = False
+    changes = schema.diff(old, new, tree)
+    assert [(c.where, c.record) for c in changes] == [("Rules › lectors › On", "r1")]
+    old["rules"][0]["enabled"] = new["rules"][0]["enabled"]
+    assert schema.diff(old, new, tree) == []
+
+
 def test_diff_names_sources_by_position_and_variant(tree):
     """A union item's title carries its variant; a new type is one change."""
     old = document()

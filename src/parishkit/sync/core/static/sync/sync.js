@@ -354,6 +354,9 @@
     maintenance: "Changes are paused while Sync installs an update."
   };
   var NO_ANSWER = "The server didn't answer. Check the page, then try again in a moment.";
+  // A request still out when the page came back from the back/forward
+  // cache: its answer will never be shown (``lose``).
+  var LOST = "This didn't finish while you were away. Check the page, then try again.";
   var UNEXPECTED = "Sync couldn't finish this. Reload the page, then try again.";
   var SESSION_ENDED_SAVE = "Not saved: your session ended. Sign in again in the new tab, then select Save.";
   var SIGN_IN_FIRST = "Not saved: sign in again first.";
@@ -370,7 +373,12 @@
   // its own). The last three take their words from the control's
   // data-reason-<reason>. Each is added and removed on its own;
   // recompute() derives what the page shows.
-  var REASONS = ["busy", "maintenance", "held", "reload", "prerequisite"];
+  // "wait": another change on the page is out (a module page's request
+  // queue, module-requests.js), with WAIT's words unless the control has
+  // its own data-reason-wait. "quiet", the lowest, has no words and no
+  // line: another control says why (``quiet``).
+  var REASONS = ["busy", "maintenance", "held", "wait", "reload", "prerequisite", "quiet"];
+  var WAIT = "Wait for the current change to finish.";
 
   // The maintenance watch: while the page shows an update installing, the
   // state is re-read passively every 10 s, backing off to 30 s, until it
@@ -381,8 +389,15 @@
   var watchDelay = WATCH_FAST_MS;
 
   var ended = false; // True once a request learned the session ended.
+  var inflight = []; // each in-place request out: the function that ends it (``lose``)
   var LINE_ID = "unavailable-reason-";
   var lineCounter = 0;
+  // Each control's made reason line (``ensureLine``), kept here rather
+  // than only in the aria-describedby id that names it: that description
+  // goes when the control's last reason does (``describe``), and the line
+  // must still be found then to clear it, and again to reuse it
+  // (UI-R-011).
+  var invented = new WeakMap();
 
   /** Returns a sprite icon: <svg class="icon"><use href="icons.svg#i-name">. */
   function icon(name) {
@@ -395,59 +410,521 @@
     return svg;
   }
 
-  /**
-   * Writes a status line: words, with the family spinner while working or
-   * the outcome's icon otherwise (UI-R-022, UI-R-023). The line's colour
-   * class follows the kind. A missing line is ignored, so a control
-   * without one still works.
+  /* ---- Status lines (UI-R-010, UI-R-013, UI-R-022) ---------------------- */
+
+  /*
+   * A status line shows two things, each with one owner: the reason its
+   * controls are unavailable (their reason sets, below) and the last
+   * outcome said on it (``say``: an action's result, a working state).
+   * The outcome is stored on the line itself (data-outcome, and its kind
+   * in data-outcome-kind) and ``render`` alone draws the line from both,
+   * whenever either changes: the outcome, then the highest reason's words
+   * after it. So a reason that comes and goes never erases an outcome, and
+   * no script copies drawn words around. A line whose reasons a page
+   * script says itself is marked data-reason-owner: what the script says
+   * there (through ``say``) is drawn as the line's reason, and its
+   * controls' own reasons only make them unavailable. Scripts outside
+   * this file write a line only through ``say`` (window.ParishKitSync.say),
+   * never its textContent.
+   *
+   * Every line has one shape, two parts, both in its markup from the
+   * start (data-line-parts; ``partOf``; ``makeLine`` for a line sync.js
+   * makes): the outcome part, the polite live region (role="status"),
+   * and the reason part, which is not live. An outcome is news,
+   * announced; a reason is a description, read when its control is
+   * reached (UI-R-013), never announced. The line itself is not live, and
+   * the icon or spinner is the line's own, beside both. A line without
+   * its parts is never drawn: ``draw`` says so on the console, which the
+   * browser tests fail on, as it does for reason words that would land
+   * in a live region (``render``). A request's working words are its
+   * news, drawn as its outcome.
+   *
+   * A control is described by exactly the words that say why it is
+   * unavailable now (``describe``): its line's outcome part while the
+   * line shows a request's working words, its reason part while it shows
+   * another reason's, and nothing at all while it is available or the
+   * part is empty.
    */
-  function say(line, text, kind) {
-    if (!line) {
-      return;
-    }
-    line.textContent = "";
-    line.classList.remove("status-ok", "status-warn", "status-error");
+
+  // Where a line's reason words may never be: in a live region.
+  var LIVE = '[role="status"], [aria-live]:not([aria-live="off"])';
+
+  /** A line's part, "outcome" or "reason", or null when it has none. */
+  function partOf(line, which) {
+    return line.hasAttribute("data-line-parts") ? line.querySelector('[data-line-part="' + which + '"]') : null;
+  }
+
+  /** The line ``el`` is: itself, or the line whose part it is. */
+  function lineFor(el) {
+    return el && el.hasAttribute && el.hasAttribute("data-line-part") ? el.closest("[data-line-parts]") : el;
+  }
+
+  /** The ids of a line's two parts (none for a missing line). */
+  function partIds(line) {
+    return line ? [line.id + "-outcome", line.id + "-reason"] : [];
+  }
+
+  /**
+   * A new status line in the one shape (see above): a <p> with ``id``,
+   * its outcome part (the live region) and its reason part, empty.
+   */
+  function makeLine(id) {
+    var line = document.createElement("p");
+    line.className = "status-line";
+    line.id = id;
+    line.setAttribute("data-line-parts", "");
+    var words = document.createElement("span");
+    words.className = "status-words";
+    [["outcome", true], ["reason", false]].forEach(function (pair) {
+      var part = document.createElement("span");
+      part.id = id + "-" + pair[0];
+      part.setAttribute("data-line-part", pair[0]);
+      if (pair[1]) {
+        part.setAttribute("role", "status");
+      }
+      words.appendChild(part);
+    });
+    line.appendChild(words);
+    return line;
+  }
+
+  /** The icon or spinner for a kind (UI-R-022, UI-R-023), or null. */
+  function markOf(kind) {
     if (kind === "working") {
       var spinner = document.createElement("span");
       spinner.className = "spinner";
       spinner.setAttribute("aria-hidden", "true");
-      line.appendChild(spinner);
-    } else if (kind === "ok") {
-      line.classList.add("status-ok");
-      line.appendChild(icon("ok"));
-    } else if (kind === "warn") {
-      line.classList.add("status-warn");
-      line.appendChild(icon("warning"));
-    } else if (kind === "error") {
-      line.classList.add("status-error");
-      line.appendChild(icon("error"));
-    } else if (kind === "lock") {
-      line.appendChild(icon("lock"));
+      return spinner;
     }
-    line.appendChild(document.createTextNode(text));
+    var name = { ok: "ok", warn: "warning", error: "error", signin: "error", lock: "lock" }[kind];
+    return name ? icon(name) : null;
   }
 
-  /** The status line a control names (data-inplace-status, else aria-describedby). */
-  function statusLineOf(control) {
-    var id = control.getAttribute("data-inplace-status") || (control.getAttribute("aria-describedby") || "").split(" ")[0];
-    return id ? document.getElementById(id) : null;
+  /**
+   * Fills ``el`` with words: plain text, or, for "signin" (the
+   * session-ended outcome inside an open dialog), the words around the
+   * sign-in link (saySignInHere).
+   */
+  function fill(el, text, kind) {
+    el.textContent = "";
+    if (kind !== "signin") {
+      el.appendChild(document.createTextNode(text));
+      return;
+    }
+    var words = document.createElement("span");
+    words.appendChild(document.createTextNode(DIALOG_SESSION_ENDED + " "));
+    words.appendChild(signInLink());
+    words.appendChild(document.createTextNode(DIALOG_THEN_SAVE));
+    el.appendChild(words);
   }
 
-  /** The control's status line, created after it (and described by it) if it has none. */
-  function ensureLine(control) {
-    var line = statusLineOf(control);
+  /**
+   * Fills a line's part unless it already shows exactly that (as drawn
+   * here last, or as the server drew it), so a live region doesn't
+   * announce the same words again.
+   */
+  function fillOnce(el, text, kind) {
+    var key = kind + "\u0000" + text;
+    if (el.pkDrawn === key && el.textContent === el.pkDrawnText) {
+      return;
+    }
+    if (el.pkDrawn === undefined && kind !== "signin" && !el.firstElementChild && el.textContent === text) {
+      el.pkDrawn = key; // the server's words, already these
+      el.pkDrawnText = text;
+      return;
+    }
+    fill(el, text, kind);
+    el.pkDrawn = key;
+    el.pkDrawnText = el.textContent;
+  }
+
+  /**
+   * Puts the icon or spinner for ``kind`` before a line's parts, unless
+   * the one it has is already that kind's: a spinner made again would
+   * start its turn again, and an icon would be drawn twice for nothing.
+   */
+  function markLine(line, kind) {
+    var key = kind === "signin" ? "error" : kind || "";
+    var marks = Array.prototype.filter.call(line.children, function (child) {
+      return child.matches(".icon, .spinner");
+    });
+    if (line.pkMarkKind === key && marks.length === (line.pkMark ? 1 : 0) &&
+        (!line.pkMark || marks[0] === line.pkMark)) {
+      return;
+    }
+    marks.forEach(function (child) {
+      child.remove();
+    });
+    line.pkMark = markOf(key);
+    line.pkMarkKind = key;
+    if (line.pkMark) {
+      line.insertBefore(line.pkMark, line.firstChild);
+    }
+  }
+
+  /**
+   * Draws a line's words (``lineParts``): the outcome in its outcome
+   * part, the reason's words in its reason part (after a space when both
+   * have words), the family spinner while working or the outcome's icon
+   * otherwise before both (UI-R-022, UI-R-023), the colour class
+   * following the kind. Each part, and the mark, is drawn only when its
+   * own words or kind change, so a reason coming or going never makes the
+   * outcome be announced again. A line without its two parts is a bug in
+   * the page's markup: nothing is drawn, and the console says so. The
+   * only code that changes a status line's content.
+   */
+  function draw(line, parts) {
+    var said = partOf(line, "outcome");
+    var why = partOf(line, "reason");
+    if (!said || !why) {
+      console.error("ParishKitSync: a status line without its two parts: " +
+        (line.id || line.outerHTML.slice(0, 120)) + " (draw it with data-line-parts, as makeLine does)");
+      return;
+    }
+    line.classList.remove("status-ok", "status-warn", "status-error");
+    var colour = { ok: "status-ok", warn: "status-warn", error: "status-error", signin: "status-error" }[parts.kind];
+    if (colour) {
+      line.classList.add(colour);
+    }
+    fillOnce(said, parts.said, parts.kind === "signin" ? "signin" : "");
+    fillOnce(why, parts.said && parts.why ? " " + parts.why : parts.why, "");
+    markLine(line, parts.kind);
+  }
+
+  /** The kind a drawn line shows, from its classes (an outcome the server drew). */
+  function drawnKind(line) {
+    return line.classList.contains("status-error") ? "error" :
+      line.classList.contains("status-warn") ? "warn" :
+        line.classList.contains("status-ok") ? "ok" : "";
+  }
+
+  /**
+   * A line's last outcome, {text, kind}. A line no script has said
+   * anything on yet keeps what the server drew in its outcome part as its
+   * outcome (what the server drew in its reason part is a reason's); a
+   * line with a hint (``hint``) has none. ``line`` may be one of a
+   * line's parts.
+   */
+  function outcomeOf(line) {
+    line = lineFor(line);
+    if (!line.hasAttribute("data-outcome") && line.hasAttribute("data-hint")) {
+      line.setAttribute("data-outcome", "");
+      line.setAttribute("data-outcome-kind", "");
+    } else if (!line.hasAttribute("data-outcome")) {
+      var said = partOf(line, "outcome");
+      line.setAttribute("data-outcome", said ? said.textContent.trim() : "");
+      line.setAttribute("data-outcome-kind", said ? drawnKind(line) : "");
+    }
+    return { text: line.getAttribute("data-outcome"), kind: line.getAttribute("data-outcome-kind") || "" };
+  }
+
+  /**
+   * Says an outcome on a status line (its words and kind: "working",
+   * "ok", "warn", "error", "lock" or none), replacing the last; "" clears
+   * it. The line is drawn again with its controls' reason after it
+   * (``render``). A missing line is ignored, so a control without one
+   * still works; one of a line's parts stands for the line.
+   */
+  function say(line, text, kind) {
+    line = lineFor(line);
     if (!line) {
-      line = document.createElement("p");
-      line.className = "status-line";
-      line.id = LINE_ID + (lineCounter += 1);
-      control.insertAdjacentElement("afterend", line);
+      return;
     }
-    var described = (control.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
-    if (described.indexOf(line.id) < 0) {
-      described.push(line.id);
-      control.setAttribute("aria-describedby", described.join(" "));
+    line.setAttribute("data-outcome", text || "");
+    line.setAttribute("data-outcome-kind", (text || kind === "signin") && kind ? kind : "");
+    render(line);
+  }
+
+  /**
+   * Sets a line's hint (its words and kind, "warn" or none; "" removes
+   * it): what the line says about its controls as they are now when it
+   * has nothing else to say, no outcome and no reason's words. A hint is
+   * no outcome: setting it replaces nothing said (an outcome stays until
+   * the next one, or a change of the reason shown), and it is never moved
+   * or cleared with one. Drawn only on a line with nothing else, it never
+   * makes the line longer than its outcome, so nothing below it moves.
+   * Settings' provider form says this way whether Save signs everyone
+   * out; a field's help line (the Logs page's Step) declares its hint in
+   * the page (data-hint), its reason's words replacing it while the field
+   * is unavailable.
+   */
+  function hint(line, text, kind) {
+    line = lineFor(line);
+    if (!line) {
+      return;
+    }
+    outcomeOf(line); // what the line drew before stays its outcome
+    line.setAttribute("data-hint", text || "");
+    line.setAttribute("data-hint-kind", text && kind ? kind : "");
+    render(line);
+  }
+
+  /** Moves the outcome said on ``from`` to ``to`` (words and kind); ``from`` keeps none. */
+  function moveOutcome(from, to) {
+    if (!from || !to) {
+      return;
+    }
+    var outcome = outcomeOf(from);
+    say(from, "");
+    say(to, outcome.text, outcome.kind);
+  }
+
+  /** The words for a reason's kind: an update's lock, or a request working. */
+  function reasonKind(reason) {
+    return reason === "busy" ? "working" : reason === "maintenance" ? "lock" : "";
+  }
+
+  /**
+   * The highest reason among the controls whose reason line ``line`` is
+   * (REASONS order), as {reason, words}, the words of the first such
+   * control that has them; or null.
+   */
+  function reasonOn(line) {
+    var best = null;
+    document.querySelectorAll("[data-unavailable]").forEach(function (el) {
+      if (el.tagName === "FORM" || reasonLineOf(el) !== line) {
+        return;
+      }
+      var top = topReason(reasonsOf(el));
+      var words = reasonText(el, top);
+      if (!best || REASONS.indexOf(top) < REASONS.indexOf(best.reason) || (top === best.reason && !best.words && words)) {
+        best = { reason: top, words: words };
+      }
+    });
+    return best;
+  }
+
+  /**
+   * What ``line`` shows, as {said, why, kind, busy}: ``said`` its
+   * outcome, or its working words while its request is out ("busy",
+   * which replace the outcome; ``busy`` is then true), or its hint
+   * (``hint``) when it has neither an outcome nor a reason's words;
+   * ``why`` its controls' highest other reason's words; ``kind`` the
+   * outcome's, else the reason's. The session-ended outcome shows only
+   * itself. On a line a page script owns (data-reason-owner), what the
+   * script says is its reason, drawn as ``why``. ``line`` may be one of
+   * a line's parts.
+   */
+  function lineParts(line) {
+    line = lineFor(line);
+    var outcome = outcomeOf(line);
+    if (line.hasAttribute("data-reason-owner")) {
+      return { said: "", why: outcome.text, kind: outcome.kind, busy: false };
+    }
+    var parts = { said: outcome.text, why: "", kind: outcome.kind, busy: false };
+    var reason = outcome.kind === "signin" ? null : reasonOn(line);
+    if (reason && reason.words) {
+      if (reason.reason === "busy") {
+        parts.said = reason.words;
+        parts.kind = "working";
+        parts.busy = true;
+      } else {
+        parts.why = reason.words;
+        parts.kind = parts.said ? parts.kind : reasonKind(reason.reason);
+      }
+    } else if (!parts.said && line.getAttribute("data-hint")) {
+      parts.said = line.getAttribute("data-hint");
+      parts.kind = line.getAttribute("data-hint-kind") || "";
+    }
+    return parts;
+  }
+
+  /** A line's words as one text: the outcome, then the reason's words. */
+  function lineWords(parts) {
+    return parts.said && parts.why ? parts.said + " " + parts.why : parts.said || parts.why;
+  }
+
+  /**
+   * The text and kind ``line`` (or one of its parts) shows, both parts
+   * together: its outcome, then its controls' highest reason's words
+   * (``lineParts``).
+   */
+  function lineText(line) {
+    var parts = lineParts(line);
+    return { text: lineWords(parts), kind: parts.kind };
+  }
+
+  /**
+   * Draws ``line`` (or the line whose part it is) from its outcome and
+   * its controls' reasons (``lineParts``, ``draw``), then describes its
+   * controls by what it now shows (``describe``). Reason words that would
+   * be drawn inside a live region are said on the console: the page's
+   * markup must keep the line's reason part out of every live region.
+   */
+  function render(line) {
+    line = lineFor(line);
+    if (!line) {
+      return;
+    }
+    var parts = lineParts(line);
+    var holder = partOf(line, "reason") || line;
+    if (parts.why && holder.closest(LIVE)) {
+      console.error("ParishKitSync: reason words in a live region on " + (line.id || line.outerHTML.slice(0, 120)) +
+        " (keep its reason part out of every live region)");
+    }
+    draw(line, parts);
+    document.querySelectorAll("[data-unavailable], [aria-describedby]").forEach(function (el) {
+      if (el.tagName !== "FORM" && (reasonLineOf(el) === line || el.pkWorkingLine === line)) {
+        describe(el);
+      }
+    });
+  }
+
+  // A polite live region, visually hidden, that repeats an outcome a
+  // moment after it was drawn on a line an answer just put on the page:
+  // a screen reader may not announce a live region's first words (the
+  // line is new), so the announcement waits, never the words on the line.
+  var announcer = null;
+
+  /** Announces ``line``'s outcome a moment from now (see ``announcer``); never its reason. */
+  function announce(line) {
+    line = lineFor(line);
+    if (!line) {
+      return;
+    }
+    if (!announcer) {
+      announcer = document.createElement("div");
+      announcer.className = "visually-hidden";
+      announcer.setAttribute("role", "status");
+      announcer.id = "pk-announcer";
+      document.body.appendChild(announcer);
+    }
+    window.setTimeout(function () {
+      var said = partOf(line, "outcome");
+      announcer.textContent = line.isConnected && said ? said.textContent : "";
+    }, 50);
+  }
+
+  /**
+   * The line a control's markup links it to: the first line, or line's
+   * part, its aria-describedby names as the page drew it. Remembered by id
+   * the first time it is found, since the control's description changes
+   * with its reasons (``describe``) and may name no line at all.
+   */
+  function linkOf(control) {
+    if (!control.pkLineId) {
+      (control.getAttribute("aria-describedby") || "").split(" ").some(function (id) {
+        var named = id ? lineFor(document.getElementById(id)) : null;
+        if (named && named.hasAttribute("data-line-parts")) {
+          control.pkLineId = named.id;
+        }
+        return !!control.pkLineId;
+      });
+    }
+    return control.pkLineId ? document.getElementById(control.pkLineId) : null;
+  }
+
+  /**
+   * The status line a control names: data-inplace-status (a line, or one
+   * of its parts), else the line its markup describes it by (``linkOf``).
+   */
+  function statusLineOf(control) {
+    var id = control.getAttribute("data-inplace-status");
+    return id ? lineFor(document.getElementById(id)) : linkOf(control);
+  }
+
+  /**
+   * The line a control's reasons are said on: the one it declares
+   * (data-reason-line), else its status line (``statusLineOf``), else
+   * the line sync.js made for it (``ensureLine``).
+   */
+  function reasonLineOf(control) {
+    var id = control.getAttribute("data-reason-line");
+    if (id) {
+      return lineFor(document.getElementById(id));
+    }
+    var line = statusLineOf(control) || invented.get(control) || null;
+    return line && line.isConnected ? line : null;
+  }
+
+  /**
+   * The control's reason line, made after it (``makeLine``) if it has
+   * none. A page that declares its lines (data-lines-declared on an
+   * ancestor, the module pages) or a control that names one
+   * (data-reason-line) never gets a made line: a line that isn't there is
+   * a bug in the page's markup, said on the console (which the browser
+   * tests fail on), and the control is unavailable without words rather
+   * than growing a line nobody removes (UI-R-011). A made line stays,
+   * emptied, when the control's last reason goes, and is used again.
+   */
+  function ensureLine(control) {
+    var line = reasonLineOf(control);
+    if (!line && (control.hasAttribute("data-reason-line") || control.closest("[data-lines-declared]"))) {
+      console.error("ParishKitSync: no status line for " + (control.id || control.outerHTML.slice(0, 120)) +
+        " (declare it with data-reason-line)");
+      return null;
+    }
+    if (!line) {
+      line = makeLine(LINE_ID + (lineCounter += 1));
+      control.insertAdjacentElement("afterend", line);
+      invented.set(control, line);
     }
     return line;
+  }
+
+  /**
+   * Gives ``control`` exactly the description that says why it is
+   * unavailable now (UI-R-013), in its aria-describedby, ahead of the
+   * descriptions that are its page's own (a field's help, a paragraph):
+   *
+   * - while its line shows a request's working words (its own, or a
+   *   control's on the same line), the line's outcome part, which has
+   *   them; a control whose reason line a page script owns is described
+   *   by the outcome part of its own request's line (``pkWorkingLine``)
+   *   while that request is out;
+   * - while it has another reason (one sync.js keeps, or one the server
+   *   drew, aria-disabled with no data-unavailable), its line's reason
+   *   part;
+   * - nothing while it is available, or "quiet", or the part is empty.
+   *
+   * A line's parts are never named by a control otherwise, so a screen
+   * reader never reads an empty or stale description. A control whose
+   * description names its whole line (a field's help line, data-hint)
+   * keeps that, which already says both.
+   */
+  function describe(control) {
+    if (control.tagName === "FORM") {
+      return;
+    }
+    var link = linkOf(control); // first, before its description changes
+    var line = reasonLineOf(control);
+    var working = control.pkWorkingLine && control.pkWorkingLine.isConnected ? control.pkWorkingLine : null;
+    var top = topReason(reasonsOf(control)) ||
+      (control.getAttribute("aria-disabled") === "true" ? "drawn" : null);
+    var ids = (control.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
+    // The parts this may name or take away: of every line the control
+    // has (its reason line, its request's, the one its markup names) and
+    // the part it named last.
+    var mine = [control.pkDescribed].concat(partIds(line), partIds(working), partIds(link));
+    var want = null;
+    if (top && top !== "quiet") {
+      if (top === "busy" && working && (!line || line.hasAttribute("data-reason-owner"))) {
+        want = partOf(working, "outcome");
+      } else if (line && ids.indexOf(line.id) < 0) {
+        want = partOf(line, lineParts(line).busy ? "outcome" : "reason");
+      }
+    }
+    if (want && !want.textContent.trim()) {
+      want = null;
+    }
+    // A part the page's markup itself names (an Undo described by the
+    // outcome it undoes) stays the page's own.
+    var drawn = control.pkDrawnIds || (control.pkDrawnIds = ids.slice());
+    var keep = ids.filter(function (id) {
+      return mine.indexOf(id) < 0 || (drawn.indexOf(id) >= 0 && !/-reason$/.test(id) && id !== control.pkDescribed);
+    });
+    control.pkDescribed = want && keep.indexOf(want.id) < 0 ? want.id : null;
+    if (control.pkDescribed) {
+      keep.unshift(want.id);
+    }
+    if (keep.join(" ") === ids.join(" ")) {
+      return;
+    }
+    if (keep.length) {
+      control.setAttribute("aria-describedby", keep.join(" "));
+    } else {
+      control.removeAttribute("aria-describedby");
+    }
   }
 
   /** The region a control updates: its own data-inplace-region, else its form's. */
@@ -478,13 +955,40 @@
     return reasonsOf(el).indexOf(reason) >= 0;
   }
 
-  /** Stores the list back; no reasons means no attribute. */
-  function setReasons(el, reasons) {
+  /** The highest-priority reason of a list (REASONS order), or null. */
+  function topReason(reasons) {
+    return REASONS.filter(function (reason) {
+      return reasons.indexOf(reason) >= 0;
+    })[0] || reasons[0] || null;
+  }
+
+  /**
+   * Stores the list back; no reasons means no attribute. A change of the
+   * reason the control shows is the person's next step on it (it is
+   * working, its prerequisite changed, an update started or ended), so
+   * the outcome on its reason line goes, as it always has. A reason that
+   * changes nothing shown (one of lower priority than the one shown,
+   * added or taken away) leaves the outcome, as does the wait of another
+   * change on the page (module-requests.js), which comes and goes around
+   * an outcome without replacing it, and a quiet reason, which says
+   * nothing. Returns whether anything changed.
+   */
+  function setReasons(el, reasons, reason) {
+    var before = el.getAttribute("data-unavailable") || "";
+    var shown = topReason(reasonsOf(el));
     if (reasons.length) {
       el.setAttribute("data-unavailable", reasons.join(" "));
     } else {
       el.removeAttribute("data-unavailable");
     }
+    var changed = before !== (el.getAttribute("data-unavailable") || "");
+    var moved = changed && reason !== "wait" && reason !== "quiet" && shown !== topReason(reasons);
+    var line = moved && el.tagName !== "FORM" ? reasonLineOf(el) : null;
+    if (line && !line.hasAttribute("data-reason-owner")) {
+      line.setAttribute("data-outcome", "");
+      line.setAttribute("data-outcome-kind", "");
+    }
+    return changed;
   }
 
   /** Adds one reason (others untouched) and shows the result. */
@@ -492,7 +996,7 @@
     var reasons = reasonsOf(el);
     if (reasons.indexOf(reason) < 0) {
       reasons.push(reason);
-      setReasons(el, reasons);
+      setReasons(el, reasons, reason);
     }
     recompute(el);
   }
@@ -501,7 +1005,7 @@
   function removeReason(el, reason) {
     setReasons(el, reasonsOf(el).filter(function (other) {
       return other !== reason;
-    }));
+    }), reason);
     recompute(el);
   }
 
@@ -513,61 +1017,111 @@
     if (reason === "busy") {
       return el.getAttribute("data-reason-busy") || "Saving…";
     }
+    if (reason === "wait") {
+      return el.getAttribute("data-reason-wait") || WAIT;
+    }
     return el.getAttribute("data-reason-" + reason) || "";
   }
 
   /**
    * Remembers a server-rendered prerequisite's words, once, so they come
-   * back after a higher-priority reason lifts. The server's line is left
-   * as it is until something else needs the line.
+   * back after a higher-priority reason lifts: the words the server drew
+   * in its reason line's reason part (never its outcome part's).
    */
   function rememberPrerequisite(el) {
     if (hasReason(el, "prerequisite") && !el.hasAttribute("data-reason-prerequisite")) {
-      var line = statusLineOf(el);
-      el.setAttribute("data-reason-prerequisite", line ? line.textContent.trim() : "");
-      el.setAttribute("data-shown-reason", "prerequisite");
+      var line = reasonLineOf(el);
+      var why = line ? partOf(line, "reason") : null;
+      el.setAttribute("data-reason-prerequisite", why ? why.textContent.trim() : "");
     }
   }
 
   /**
    * Derives what the page shows from an element's reasons: aria-disabled
-   * while any reason holds, and the highest-priority reason's words on its
-   * status line (in REASONS order). With no reason left, the control is
-   * available and a reason line it showed is cleared. A form only carries
-   * its tokens.
+   * while any reason holds, with the highest-priority one (REASONS order)
+   * in data-shown-reason, and its reason line drawn again (``render``),
+   * where that reason's words follow the line's outcome, and the control
+   * described by them (``describe``). With no reason left, the control is
+   * available, with no description of its unavailability. A form only
+   * carries its tokens.
    */
   function recompute(el) {
     if (el.tagName === "FORM") {
       return;
     }
-    var reasons = reasonsOf(el);
-    var shown = el.getAttribute("data-shown-reason");
-    if (!reasons.length) {
+    var top = topReason(reasonsOf(el));
+    if (!top) {
       el.removeAttribute("aria-disabled");
-      if (shown) {
-        el.removeAttribute("data-shown-reason");
-        say(statusLineOf(el), "");
-      }
-      return;
+      el.removeAttribute("data-shown-reason");
+      render(reasonLineOf(el));
+    } else {
+      el.setAttribute("aria-disabled", "true");
+      el.setAttribute("data-shown-reason", top);
+      // A quiet control says nothing: no line is made for it.
+      render(top === "quiet" ? reasonLineOf(el) : ensureLine(el));
     }
-    el.setAttribute("aria-disabled", "true");
-    var top = REASONS.filter(function (reason) {
-      return reasons.indexOf(reason) >= 0;
-    })[0] || reasons[0];
-    if (top === shown) {
-      return;
-    }
-    el.setAttribute("data-shown-reason", top);
-    var kind = top === "busy" ? "working" : top === "maintenance" ? "lock" : "";
-    say(ensureLine(el), reasonText(el, top), kind);
+    describe(el); // also when it has no line to draw
   }
 
-  /** Prepares every element inside ``root`` that the server rendered unavailable. */
+  /**
+   * Makes ``el`` unavailable (``on``) or lifts that, with no words and no
+   * line of its own (the "quiet" reason, the lowest): for a control whose
+   * reason another says, such as the wizard's ways off a step while its
+   * primary says "Saving…". Its other reasons, the server's included,
+   * stay as they are.
+   */
+  function quiet(el, on) {
+    if (on) {
+      addReason(el, "quiet");
+    } else {
+      removeReason(el, "quiet");
+    }
+  }
+
+  /**
+   * Prepares every element inside ``root`` that the server rendered
+   * unavailable: the words drawn in its reason line's reason part are its
+   * reason's (the line has no outcome yet), then the line is drawn from
+   * its reasons. Then every control the markup describes by a line's
+   * part gets the description it has now (``describe``): none while it
+   * is available.
+   */
   function initUnavailability(root) {
     root.querySelectorAll("[data-unavailable]").forEach(function (el) {
       rememberPrerequisite(el);
+      var line = el.tagName === "FORM" ? null : reasonLineOf(el);
+      if (line && !line.hasAttribute("data-outcome")) {
+        line.setAttribute("data-outcome", "");
+        line.setAttribute("data-outcome-kind", "");
+      }
       recompute(el);
     });
+    root.querySelectorAll("[aria-describedby]").forEach(describe);
+  }
+
+  /**
+   * Every control put on the page later gets the description it has now
+   * too (``describe``), however it came: an answer's region (which
+   * ``initUnavailability`` prepares as well) or a page script's own
+   * markup, whose aria-describedby may name a line's part it has no
+   * reason to be described by yet. So no control is ever described by an
+   * empty part or one that no longer explains it, wherever it came from
+   * (UI-R-013; Sync UI spec, "Status lines").
+   */
+  function initDescriptions() {
+    new MutationObserver(function (records) {
+      records.forEach(function (record) {
+        record.addedNodes.forEach(function (node) {
+          if (node.nodeType !== 1) {
+            return;
+          }
+          if (node.hasAttribute("aria-describedby")) {
+            describe(node);
+          }
+          node.querySelectorAll("[aria-describedby]").forEach(describe);
+        });
+      });
+    }).observe(document.body, { childList: true, subtree: true });
   }
 
   /* ---- Regions --------------------------------------------------------- */
@@ -596,8 +1150,12 @@
    * showMarkedDialogs): an out-of-date refusal that keeps the person's
    * choice in the dialog they were using. Its error summary then takes
    * focus, since everything outside a modal dialog is inert.
+   *
+   * Where a page script owns focus after its requests (``owned``, see
+   * ``focusOwned``), nothing is focused here: the target is returned for
+   * the owner to honour.
    */
-  function swap(region, html, focusId) {
+  function swap(region, html, focusId, owned) {
     if (region.hasAttribute("data-inplace-hold")) {
       region.style.minHeight = region.getBoundingClientRect().height + "px";
     }
@@ -621,13 +1179,16 @@
     var shown = showMarkedDialogs(region);
     var summary = (shown || region).querySelector(".error-summary");
     // A dialog shown without a summary keeps the focus showModal gave it.
-    var target = summary || (shown ? null : region.querySelector("[data-inplace-focus]") || (focusId ? document.getElementById(focusId) : null));
+    var target = summary || (shown ? null : region.querySelector("[data-inplace-focus]") || byFocusKey(focusId));
     if (target) {
       if (summary && !summary.hasAttribute("tabindex")) {
         summary.setAttribute("tabindex", "-1");
       }
-      refocus(target); // the control may be outside the region, still focused
+      if (!owned) {
+        refocus(target); // the control may be outside the region, still focused
+      }
     }
+    return target;
   }
 
   /* ---- Times, progress bars, dialogs ----------------------------------- */
@@ -706,10 +1267,116 @@
     return shown;
   }
 
+  /**
+   * The modal dialog open on the page, or null, found from the page
+   * itself (dialog:modal; dialog[open] where a browser lacks :modal), so
+   * a dialog any script opened with a bare showModal() is found too. The
+   * one answer to "is a modal open?" (module-requests.js pauses reads
+   * while one is).
+   */
+  function modalDialog() {
+    try {
+      return document.querySelector("dialog:modal");
+    } catch (error) {
+      return document.querySelector("dialog[open]");
+    }
+  }
+
   /** Whether a dialog's request is out (its form is busy). */
   function dialogBusy(dialog) {
     var form = dialog.querySelector("form");
     return !!form && hasReason(form, "busy");
+  }
+
+  /* ---- Focus taken away, and given back: one rule ---------------------- */
+
+  /** Whether focus can rest on ``el``: on the page, drawn, not inert, not disabled. */
+  function focusable(el) {
+    return !!el && el.nodeType === 1 && el.isConnected && !el.closest("[inert]") && !el.disabled &&
+      el.getClientRects().length > 0;
+  }
+
+  // Each move of focus the page sees (focus arriving anywhere, a press
+  // anywhere), counted: a hold that took focus notes the count, and any
+  // move since means focus is no longer what the hold left (``regainFocus``).
+  var focusMoves = 0;
+
+  /**
+   * THE RULE for giving back focus that something of ours took away (Sync
+   * UI spec, "Focus taken away"; UI-R-010). Two things take it: a hold
+   * (holdFields) that makes the focused control inert, so the browser
+   * drops focus to the body or leaves it on the inert control; and a
+   * modal dialog, which has focus while it is open. Its callers: a dialog
+   * closing (``initDialogs``) and the page coming back from the
+   * back/forward cache, which loses every request out and then applies
+   * ``regainFocus`` to every hold that was out (``holdsOut``: each hold
+   * through holdFields, ParishKitSync.hold included, whatever page script
+   * made it). Page scripts point here; none gives focus back from a
+   * dialog's close or a lost request itself.
+   *
+   * - What was taken is recorded as it is taken, never inferred later:
+   *   the hold notes the control it made inert (``held.took``), and
+   *   ``openDialog`` (or a data-dialog-open button) notes the element
+   *   focused just before showModal (``dialog.pkFocusBefore``) next to the
+   *   control to return to (data-opened-by, data-return-focus).
+   * - Focus goes back only while it is still adrift: on nothing (null,
+   *   the body), on something that can't hold it (inert, hidden, gone,
+   *   inside the dialog now closed), or where the browser itself put it
+   *   back (``leftAt``: the element focused before the dialog opened, or
+   *   the opener; engines differ in when and whether they do). Focus on
+   *   any other live element was put there by someone (the person, a
+   *   page script's error summary, an answer's focus target) and stays.
+   * - It goes back to the control with the recorded focus key (by
+   *   ``byFocusKey``, so a control redrawn meanwhile is found), or, with
+   *   no key, to the element recorded, and only if that can take focus
+   *   now (``focusable``); else focus is left alone, with no fallback.
+   *
+   * Returns whether focus moved.
+   */
+  function returnFocus(key, recorded, leftAt) {
+    var active = document.activeElement;
+    var adrift = !active || active === document.body || !focusable(active) ||
+      (leftAt || []).indexOf(active) >= 0;
+    if (!adrift) {
+      return false;
+    }
+    var target = key ? byFocusKey(key) : recorded;
+    if (!focusable(target) || target === active) {
+      return false;
+    }
+    target.focus({ preventScroll: true });
+    return document.activeElement === target;
+  }
+
+  /**
+   * Gives back the focus a hold (``held``, from holdFields) took, after
+   * its request was lost to the back/forward cache and the hold let go
+   * (``returnFocus``): only when the hold took it and nothing moved focus
+   * since (a press, focus arriving anywhere). Applied once per hold.
+   */
+  function regainFocus(held) {
+    var took = held && held.took;
+    if (!took) {
+      return false;
+    }
+    held.took = null;
+    if (took.moves !== focusMoves) {
+      return false;
+    }
+    return returnFocus(took.key, took.el);
+  }
+
+  /**
+   * Opens ``dialog`` (showModal) for ``opener``, for a page script that
+   * opens one itself: the dialog will give focus back to ``opener`` (its
+   * focus key, data-return-focus) when it closes, by the rule above, and
+   * the element focused now is recorded for it.
+   */
+  function openDialog(dialog, opener) {
+    dialog.setAttribute("data-return-focus", focusKey(opener));
+    dialog.pkReturnTo = opener || null;
+    dialog.pkFocusBefore = document.activeElement;
+    dialog.showModal();
   }
 
   /**
@@ -718,17 +1385,28 @@
    * that <dialog> with showModal (unless it is unavailable, UI-R-013), and
    * the dialog remembers it (data-opened-by). A data-dialog-close button
    * or Escape closes it, except while its form's request is out (UI-R-010:
-   * the answer is awaited, never abandoned). Closing puts the form back as
-   * the server sent it, so Cancel discards the choice (a choice an answer
-   * kept, see showMarkedDialogs, too), removes what only that showing
-   * needed (data-dialog-transient, such as an out-of-date notice), clears
-   * the outcomes on its status lines (a line showing a control's reason
-   * keeps it), and puts focus back on the opener, so reopening shows what
-   * the server holds. A dialog inside a region that an answer replaces goes
-   * with it; submitInPlace then focuses the opener itself. Listeners are
-   * delegated (and "cancel" and "close", which do not bubble, captured),
-   * so swapped-in dialogs work too. Settings' own dialogs (data-confirm,
-   * settings.js) carry none of these attributes and are left alone.
+   * the answer is awaited, never abandoned: its Cancel is unavailable with
+   * the request's working words, see submitInPlace, and a dialog closed
+   * anyway opens again). Every close of a dialog marked data-opened-by
+   * or data-return-focus puts its forms back as the server sent them, so
+   * Cancel discards the choice (a choice an answer kept, see
+   * showMarkedDialogs, too), removes what only that showing needed
+   * (data-dialog-transient, such as an out-of-date notice) and clears the
+   * outcomes on its status lines (a line showing a control's reason keeps
+   * it), so reopening shows what the server holds. Only the focus step is
+   * conditional: focus goes back to the opener by the focus rule
+   * (``returnFocus``), so focus a script put elsewhere first (settings.js's
+   * follow(), an error summary) stays. A dialog inside a region that an
+   * answer replaces goes with it; submitInPlace then focuses the opener
+   * itself, and says the outcome on its line. A page script that opens a
+   * dialog itself does so with ``openDialog`` (data-return-focus, the
+   * opener's focus key, and what had focus recorded): the module pages'
+   * confirm dialogs, Settings' administrator dialogs (data-confirm,
+   * settings.js), the wizard's leave dialog. The opener is named by focus
+   * key (``focusKey``), so a control redrawn meanwhile is found. Every
+   * one's Cancel is data-dialog-close (the wizard's Stay closes it
+   * itself). Listeners are delegated (and "cancel" and "close", which do
+   * not bubble, captured), so swapped-in dialogs work too.
    */
   function initDialogs() {
     document.addEventListener("click", function (event) {
@@ -739,7 +1417,9 @@
         if (!dialog || dialog.open || reasonsOf(opener).length || opener.getAttribute("aria-disabled") === "true") {
           return;
         }
-        dialog.setAttribute("data-opened-by", opener.id);
+        dialog.setAttribute("data-opened-by", focusKey(opener));
+        dialog.pkReturnTo = opener;
+        dialog.pkFocusBefore = document.activeElement;
         dialog.showModal();
         return;
       }
@@ -756,7 +1436,23 @@
     }, true);
     document.addEventListener("close", function (event) {
       var dialog = event.target;
-      if (dialog.tagName !== "DIALOG" || !dialog.hasAttribute("data-opened-by")) {
+      if (dialog.tagName !== "DIALOG") {
+        return;
+      }
+      if (dialogBusy(dialog) && dialog.isConnected) {
+        // Closed while its request is out (a browser closes a modal on a
+        // second Escape whatever "cancel" said, or a script did): it
+        // opens again, so the outcome lands where the person sees it.
+        if (!dialog.open) {
+          dialog.showModal();
+        }
+        return;
+      }
+      var key = dialog.getAttribute("data-opened-by");
+      if (key === null) {
+        key = dialog.getAttribute("data-return-focus");
+      }
+      if (key === null) {
         return;
       }
       dialog.querySelectorAll("form").forEach(function (form) {
@@ -765,16 +1461,15 @@
       dialog.querySelectorAll("[data-dialog-transient]").forEach(function (el) {
         el.remove();
       });
-      var reasonLines = Array.prototype.map.call(dialog.querySelectorAll("[data-shown-reason]"), statusLineOf);
       dialog.querySelectorAll(".status-line").forEach(function (line) {
-        if (reasonLines.indexOf(line) < 0) {
-          say(line, "");
-        }
+        say(line, ""); // its controls' reasons stay drawn
       });
-      var opener = document.getElementById(dialog.getAttribute("data-opened-by"));
-      if (opener) {
-        opener.focus();
-      }
+      // Only the focus step is conditional (``returnFocus``): focus a
+      // script put somewhere since (follow()'s, an error summary's) stays.
+      var before = dialog.pkFocusBefore || null;
+      dialog.pkFocusBefore = null;
+      var opener = key ? byFocusKey(key) : dialog.pkReturnTo;
+      returnFocus(key, dialog.pkReturnTo, [before, opener]);
     }, true);
   }
 
@@ -846,12 +1541,7 @@
    * tall enough for these words and the link (UI-R-011).
    */
   function saySignInHere(line) {
-    say(line, "", "error");
-    var words = document.createElement("span");
-    words.appendChild(document.createTextNode(DIALOG_SESSION_ENDED + " "));
-    words.appendChild(signInLink());
-    words.appendChild(document.createTextNode(DIALOG_THEN_SAVE));
-    line.appendChild(words);
+    say(line, "", "signin");
   }
 
   /**
@@ -914,6 +1604,21 @@
   }
 
   /**
+   * Wraps one continuation of a request (building or sending it, or a
+   * callback on its answer) so that it runs only while ``isLive()`` holds:
+   * a request called off, lost when the page came back from the
+   * back/forward cache, or replaced by a newer one is never sent and never
+   * completes, whatever arrives late. Returns ``dead`` otherwise. Every
+   * continuation of submitInPlace's and Reveal's requests goes through it
+   * (tests/sync/test_request_continuations.py holds sync.js to that).
+   */
+  function whileLive(isLive, fn, dead) {
+    return function () {
+      return isLive() ? fn.apply(null, arguments) : dead;
+    };
+  }
+
+  /**
    * Sends a POST (``request``: a function that builds it from its form as
    * it is now and returns fetch's promise), or resolves null when it must
    * not be sent; shared by submitInPlace and Reveal. After the session
@@ -927,7 +1632,7 @@
   function sendFresh(request) {
     var first = ended
       ? refreshCsrf().then(function (ok) { return ok ? request() : null; })
-      : request();
+      : Promise.resolve(request());
     return first.then(function (response) {
       if (!response || response.status !== 403) {
         return response;
@@ -990,6 +1695,11 @@
   // and a page of its History) may hold the same field; only the last
   // release clears it.
   var holdCounts = new WeakMap();
+  // Every hold not yet released (holdFields, whoever asked for it): the
+  // page coming back from the back/forward cache gives back the focus
+  // each took, by the focus rule (``regainFocus``), once its request is
+  // lost and its hold let go. One owner for that, on every page.
+  var holdsOut = [];
 
   /**
    * Holds the fields inside ``container`` while a request is out (UI-R-010):
@@ -1038,6 +1748,7 @@
       counts[property] += 1;
       held.push([el, property]);
     }
+    var before = document.activeElement;
     var selector = options.buttons ? "input, select, textarea, button" : "input, select, textarea";
     container.querySelectorAll(selector).forEach(function (el) {
       if (el === submitter || el.type === "hidden" || (options.skipDialogs && el.closest("dialog"))) {
@@ -1052,6 +1763,15 @@
         hold(label, "inert");
       });
     });
+    // The focused control made inert: this hold took focus (the browser
+    // drops it to the body, or leaves it on the inert control), noted now
+    // for ``regainFocus``, with the focus moves seen so far.
+    if (before && before !== document.body && held.some(function (pair) {
+      return pair[1] === "inert" && pair[0].contains(before);
+    })) {
+      held.took = { key: focusKey(before), el: before, moves: focusMoves };
+    }
+    holdsOut.push(held);
     return held;
   }
 
@@ -1066,6 +1786,9 @@
       return;
     }
     held.pkReleased = true;
+    if (holdsOut.indexOf(held) >= 0) {
+      holdsOut.splice(holdsOut.indexOf(held), 1);
+    }
     held.forEach(function (pair) {
       var counts = holdCounts.get(pair[0]);
       if (!counts || !counts[pair[1]]) {
@@ -1079,8 +1802,11 @@
     });
   }
 
-  // The control a pointer last clicked, until a key or another click
-  // (refocus).
+  // The control a pointer last clicked (refocus), until a key, another
+  // click, or refocus of that control uses it up. Refocusing another
+  // element (a form a page script submitted for the button) leaves it: the
+  // script gives its button focus back itself afterwards, and the note
+  // is what lets that refocus blur the button first.
   var pointerControl = null;
 
   /**
@@ -1093,22 +1819,33 @@
    * really arrives. Pressed with the keyboard, or clicked by assistive
    * technology, it is not blurred: focus is already where the user left
    * it, and a blur would make a screen reader read the control and its
-   * status line (the outcome) again.
+   * status line (the outcome) again. Only that control's note is used up:
+   * refocusing something else (a form a page script submitted for a
+   * button, which gives the button focus back itself when the request
+   * ends) leaves it for the control.
    */
   function refocus(el) {
     if (document.activeElement === el && pointerControl === el) {
       el.blur();
     }
-    pointerControl = null;
+    if (pointerControl === el) {
+      pointerControl = null;
+    }
     el.focus({ preventScroll: true });
   }
 
   /**
    * Notes which control a pointer clicked, for refocus. A click's detail
    * counts pointer presses: it is 0 for a click from the keyboard or from
-   * assistive technology, which clears the note, as any key does.
+   * assistive technology, which clears the note, as any key does. Also
+   * counts every move of focus (``focusMoves``, for ``regainFocus``).
    */
   function initPointerControls() {
+    ["focusin", "pointerdown"].forEach(function (type) {
+      document.addEventListener(type, function () {
+        focusMoves += 1;
+      }, true);
+    });
     document.addEventListener("click", function (event) {
       var target = event.target;
       pointerControl = event.detail > 0 && target.closest ? target.closest("button, input, select, a, summary") : null;
@@ -1116,6 +1853,62 @@
     document.addEventListener("keydown", function () {
       pointerControl = null;
     }, true);
+  }
+
+  /**
+   * A control's stable key, which outlives a redraw of it: its id, else
+   * its data-focus-key (a row's links, which have no id: the templates
+   * key them by row, such as "row-<id>-edit"); "" for neither.
+   */
+  function focusKey(el) {
+    return el ? el.id || el.getAttribute("data-focus-key") || "" : "";
+  }
+
+  /** The control on the page now with ``key`` (``focusKey``), or null. */
+  function byFocusKey(key) {
+    if (!key) {
+      return null;
+    }
+    return document.getElementById(key) ||
+      document.querySelector('[data-focus-key="' + CSS.escape(key) + '"]');
+  }
+
+  /**
+   * Whether a page script owns focus after ``form``'s requests
+   * (data-focus-owned on an ancestor: a module's page, whose coordinator
+   * is the one code that gives focus back when a request ends). Then
+   * sync.js moves no focus for them: the form's "parishkit:ended" says
+   * where it would have gone (detail.focus: an error summary, the
+   * answer's data-inplace-focus, or the acting control by its id), and
+   * the owner decides.
+   */
+  function focusOwned(form) {
+    return !!form.closest("[data-focus-owned]");
+  }
+
+  /**
+   * Submits ``form`` for ``actor``: a control that acts for the form
+   * without being its submitter (a button outside it, such as a
+   * collection table's Turn on, which works on the ticked rows' form).
+   * The request carries it, through the submit event's whole dispatch:
+   * the actor is busy while the request is out exactly as a submitter is
+   * (its busy reason, aria-busy and the spinner; UI-R-023), an
+   * unavailable actor sends nothing, and a page script that follows its
+   * requests finds it (``actorOf``, during the event). Afterwards no
+   * trace of it is left on the form.
+   */
+  function submit(form, actor) {
+    form.pkActor = actor || null;
+    try {
+      form.requestSubmit();
+    } finally {
+      form.pkActor = null;
+    }
+  }
+
+  /** The control a submission of ``form`` is being made for (``submit``), or null. */
+  function actorOf(form) {
+    return form.pkActor || null;
   }
 
   /**
@@ -1132,13 +1925,30 @@
    * acting control and the button that opened its dialog (a Delete took
    * their row away), the outcome goes on the line of what the answer
    * focuses (data-inplace-focus, with its data-inplace-status).
+   *
+   * A page that coordinates its requests (a module's page,
+   * module-requests.js) follows each one to its end: when it ends, after
+   * its answer is shown, the form gets "parishkit:ended" (not bubbling),
+   * whose detail says whether the answer replaced the region (``swapped``)
+   * or not (a refusal, no answer). Before sending, such a page may give
+   * the form a ``pkTell(line, text, kind)`` that writes the words this
+   * request puts on the form's own status line (working, the outcome, the
+   * line cleared when it is called off) in place of ``say``, to keep a
+   * newer outcome another request left there; it is taken once, for this
+   * request.
    */
   function submitInPlace(form, submitter) {
     if (hasReason(form, "busy")) {
       return;
     }
+    var tell = typeof form.pkTell === "function" ? form.pkTell : say;
+    form.pkTell = null;
     var priorEnded = ended; // Whether the session was already known to be over.
     var control = submitter || form;
+    var owned = focusOwned(form);
+    // The control acting for the request (see ``submit``): the submitter,
+    // else a control the page named, busy while it is out (UI-R-023).
+    var actor = submitter || actorOf(form);
     var region = regionOf(control, form);
     // A control in a dialog that the answer replaces (the dialog is inside
     // the region it updates) hands the outcome and focus to the control
@@ -1150,18 +1960,81 @@
     var still = "Still " + working.charAt(0).toLowerCase() + working.slice(1);
     var action = (submitter && submitter.getAttribute("formaction")) || form.getAttribute("action") || window.location.href;
     var method = ((submitter && submitter.getAttribute("formmethod")) || form.getAttribute("method") || "get").toUpperCase();
+    // Every request can be aborted: a read (GET) called off while it is
+    // out (form.pkAbort is ``abort`` until it ends), any request lost when
+    // the page comes back from the back/forward cache (``lose``; a POST
+    // whose body hasn't gone yet then never goes).
+    var controller = window.AbortController ? new AbortController() : null;
+    var aborted = false; // called off or lost: nothing of it runs again
+    if (controller && method === "GET") {
+      form.pkAbort = abort;
+    }
+
+    /**
+     * This request's continuations (``whileLive``): each runs only while
+     * the request is neither called off nor lost, so an answer, a body or
+     * a token refresh that arrives late does nothing at all (``dead``,
+     * null for ``request``: nothing is sent).
+     */
+    function live(fn, dead) {
+      return whileLive(function () {
+        return !aborted;
+      }, fn, dead);
+    }
+
+    /**
+     * Calls this read off, for a page that coordinates its requests (a
+     * module's page, module-requests.js: a change goes first, a newer
+     * read of the same form goes instead). The request is aborted and its
+     * answer, if one still comes, is never shown; it ends at once, so the
+     * form may send again in the same turn. Nothing is said: its line is
+     * cleared. First the form gets a "parishkit:calledoff" event, as a
+     * call-off is not a refusal: a script that puts controls back after a
+     * refused or unanswered request leaves them as they are, since they
+     * already ask for the view that will be read instead.
+     */
+    function abort() {
+      if (aborted) {
+        return;
+      }
+      aborted = true;
+      controller.abort();
+      form.dispatchEvent(new CustomEvent("parishkit:calledoff", { bubbles: true }));
+      done();
+      tell(line, "");
+    }
+
+    /**
+     * Tells the page this request ended, its answer shown (see above);
+     * ``target`` is where focus would go (``focusOwned``).
+     */
+    function finished(swapped, target) {
+      form.dispatchEvent(new CustomEvent("parishkit:ended", { detail: { swapped: swapped, focus: target || null } }));
+    }
+
+    /** Puts focus back on the acting control, unless a page script owns focus. */
+    function giveBack() {
+      if (!owned) {
+        refocus(control);
+      }
+    }
 
     /**
      * Builds the request from the form as it is now (the CSRF token may
-     * have been refreshed since the last attempt).
+     * have been refreshed since the last attempt) and sends it; a request
+     * called off or lost meanwhile (a token refresh still out) sends
+     * nothing.
      */
-    function request() {
+    var request = live(function () {
       var url = action;
       var body = new FormData(form);
       if (submitter && submitter.name) {
         body.append(submitter.name, submitter.value);
       }
       var options = { method: method, credentials: "same-origin", redirect: "manual", headers: {} };
+      if (controller) {
+        options.signal = controller.signal;
+      }
       // The marker goes on every submission, region or not, so the server
       // answers a refusal (session ended, maintenance, out of date) with
       // JSON rather than a redirect or a page.
@@ -1180,49 +2053,114 @@
         options.body = body;
       }
       return fetch(url, options);
-    }
+    }, null);
 
-    /** Sets the busy words on the submitter (or the form's line) and shows them. */
+    /**
+     * Sets the busy words on the submitter (or the form's line) and shows
+     * them; an actor that isn't the submitter has them too, for its own
+     * line if it draws one.
+     */
     function working_(text) {
-      if (submitter) {
-        submitter.setAttribute("data-reason-busy", text);
-        submitter.removeAttribute("data-shown-reason"); // so the new words show
-        recompute(submitter);
-      } else {
-        say(line, text, "working");
+      closers.forEach(function (record) {
+        record.el.setAttribute("data-reason-busy", text);
+        addReason(record.el, "busy");
+      });
+      if (actor) {
+        actor.setAttribute("data-reason-busy", text);
+        render(reasonLineOf(actor));
+      }
+      if (!submitter) {
+        tell(line, text, "working");
       }
     }
 
     addReason(form, "busy");
+    // A dialog's Cancel (data-dialog-close) waits for its request: busy,
+    // its reason line the dialog's line meanwhile, whose outcome part has
+    // the request's working words and so describes it (``describe``,
+    // UI-R-013). Its own reason line comes back when the request ends
+    // (``done``), and with no reason left, no description.
+    var closers = dialog && line ? Array.prototype.map.call(dialog.querySelectorAll("[data-dialog-close]"), function (closer) {
+      var record = { el: closer, line: closer.getAttribute("data-reason-line") };
+      closer.setAttribute("data-reason-line", line.id);
+      return record;
+    }) : [];
     var held = dialog || form.hasAttribute("data-inplace-hold-fields") ? holdFields(form, submitter) : [];
     var spinner = null;
-    if (submitter) {
-      submitter.setAttribute("aria-busy", "true");
+    if (actor) {
+      actor.setAttribute("aria-busy", "true");
       spinner = document.createElement("span");
       spinner.className = "spinner";
       spinner.setAttribute("aria-hidden", "true");
-      submitter.insertBefore(spinner, submitter.firstChild);
-      addReason(submitter, "busy");
+      actor.insertBefore(spinner, actor.firstChild);
+      // The line its working words are on, when its own reason line is
+      // one a page script owns (``describe``).
+      actor.pkWorkingLine = line;
+      addReason(actor, "busy");
     }
     working_(working);
-    var stillTimer = window.setTimeout(function () {
+    var stillTimer = window.setTimeout(live(function () {
       working_(still);
-    }, STILL_SAVING_MS);
+    }), STILL_SAVING_MS);
+
+    /**
+     * Ends this request as unanswered, when the page comes back from the
+     * back/forward cache with it still out (``initInplaceForms``): an
+     * answer that still comes is never shown, as after a call-off, and
+     * the request ends as failed, its control available again with the
+     * outcome on its own line (UI-R-011: no line made, nothing moves).
+     * It moves no focus: the page coming back gives back what each hold
+     * took, by the focus rule (``initInplaceForms``, ``regainFocus``).
+     * Its request is aborted too: a POST whose
+     * body hasn't gone yet never goes, and one that went is never
+     * answered here (it may still have been done: the words say to check
+     * the page).
+     */
+    function lose() {
+      if (aborted) {
+        return;
+      }
+      aborted = true;
+      if (controller) {
+        controller.abort();
+      }
+      done();
+      report(LOST, "error");
+      finished(false);
+    }
+    inflight.push(lose);
 
     /** Ends the busy state; whatever other reasons hold stay shown. */
     function done() {
       window.clearTimeout(stillTimer);
+      if (inflight.indexOf(lose) >= 0) {
+        inflight.splice(inflight.indexOf(lose), 1);
+      }
+      if (form.pkAbort === abort) {
+        form.pkAbort = null;
+      }
       removeReason(form, "busy");
       release(held);
+      closers.forEach(function (record) {
+        record.el.removeAttribute("data-reason-busy");
+        removeReason(record.el, "busy");
+        if (record.line === null) {
+          record.el.removeAttribute("data-reason-line");
+        } else {
+          record.el.setAttribute("data-reason-line", record.line);
+        }
+        describe(record.el);
+      });
       // The button may have been re-rendered by the swap; only the old
       // one needs restoring.
-      if (submitter && submitter.isConnected) {
-        submitter.removeAttribute("aria-busy");
-        if (spinner && spinner.parentNode === submitter) {
-          submitter.removeChild(spinner);
+      if (actor && actor.isConnected) {
+        actor.removeAttribute("aria-busy");
+        if (spinner && spinner.parentNode === actor) {
+          actor.removeChild(spinner);
         }
-        submitter.removeAttribute("data-reason-busy");
-        removeReason(submitter, "busy");
+        actor.removeAttribute("data-reason-busy");
+        removeReason(actor, "busy");
+        actor.pkWorkingLine = null;
       }
     }
 
@@ -1241,57 +2179,51 @@
         saySignInHere(own);
         return;
       }
-      var reasons = target === form ? [] : reasonsOf(target);
-      if (reasons.length) {
-        var top = REASONS.filter(function (reason) {
-          return reasons.indexOf(reason) >= 0;
-        })[0];
-        target.setAttribute("data-shown-reason", top);
-        say(ensureLine(target), text + " " + reasonText(target, top), kind);
-        return;
-      }
-      say(statusLineOf(target) || line, text, kind);
+      tell(own, text, kind);
     }
 
     sendFresh(request)
-      .then(function (response) {
+      .then(live(function (response) {
         if (!response) {
           done();
           // Nothing was sent: the session ended before (SIGN_IN_FIRST) or
           // the token refresh found it had ended (SESSION_ENDED_SAVE).
           report(ended && document.querySelector(".session-notice") && !priorEnded ? SESSION_ENDED_SAVE : SIGN_IN_FIRST, "error", true);
-          refocus(control);
+          giveBack();
+          finished(false);
           return;
         }
         var type = response.headers.get("Content-Type") || "";
         if (type.indexOf("application/json") === 0) {
-          return response.json().then(function (data) {
+          return response.json().then(live(function (data) {
             done();
             var words = refusalWords(response.status, data, true);
             report(words.text, words.kind, response.status === 401 && data.error === "signed_out");
-            refocus(control);
+            giveBack();
             if (response.status === 503 && data.error === "maintenance") {
               revalidate(); // the barrier is up: show it and watch for its end
             }
-          });
+            finished(false);
+          }));
         }
         if (region && response.headers.get(REGION_HEADER) === region.id) {
-          return response.text().then(function (html) {
+          return response.text().then(live(function (html) {
             done();
-            swap(region, html, opener || control.id);
+            var target = swap(region, html, opener || control.id, owned);
             var again = control.id ? document.getElementById(control.id) : null;
             if (again && again.closest("dialog[open]")) {
               // The answer brought the control's dialog back open (an
               // out-of-date refusal keeping the choice): the outcome goes
               // on the control's own line, inside the dialog.
               control = again;
-            } else if (opener && document.getElementById(opener)) {
-              control = document.getElementById(opener);
+            } else if (opener && byFocusKey(opener)) {
+              control = byFocusKey(opener);
             } else if (!control.isConnected && region.querySelector("[data-inplace-focus]")) {
               control = region.querySelector("[data-inplace-focus]");
             }
             report(statusWords(response), response.ok ? "ok" : "error");
-          });
+            finished(true, target);
+          }));
         }
         done();
         if (response.status === 204) {
@@ -1299,13 +2231,15 @@
         } else {
           report(UNEXPECTED, "error");
         }
-        refocus(control);
-      })
-      .catch(function () {
+        giveBack();
+        finished(false);
+      }))
+      .catch(live(function () {
         done();
         report(NO_ANSWER, "error");
-        refocus(control);
-      });
+        giveBack();
+        finished(false);
+      }));
   }
 
   /**
@@ -1314,7 +2248,9 @@
    * field cannot leave the page and lose edits. An unavailable submitter or
    * form (any reason, or aria-disabled; UI-R-013) sends nothing, from a
    * click or from the keyboard alike: the submit event is where both
-   * arrive, for ordinary forms too.
+   * arrive, for ordinary forms too. A request still out when the page
+   * comes back from the back/forward cache ends there, unanswered
+   * (``lose``).
    */
   function initInplaceForms() {
     document.addEventListener("submit", function (event) {
@@ -1326,8 +2262,9 @@
       var formReasons = reasonsOf(form).filter(function (reason) {
         return !(reason === "maintenance" && submitter && methodOf(submitter, form) === "get");
       });
+      var actor = submitter || actorOf(form);
       var unavailable = formReasons.length > 0 ||
-        (!!submitter && (reasonsOf(submitter).length > 0 || submitter.getAttribute("aria-disabled") === "true"));
+        (!!actor && (reasonsOf(actor).length > 0 || actor.getAttribute("aria-disabled") === "true"));
       if (unavailable) {
         event.preventDefault();
         return;
@@ -1338,6 +2275,29 @@
       }
       event.preventDefault();
       submitInPlace(form, submitter);
+    });
+    // Back from the back/forward cache: a request out when the page was
+    // left is never answered here; each ends, saying so on its line. A
+    // page that coordinates its requests (module-requests.js) settles its
+    // own side first, on "parishkit:back", sent before any request is
+    // lost: the order of a window's own listeners differs between engines
+    // (Chromium runs them as added, capture or not; WebKit capture first).
+    // Then the focus rule's lost-request step, its one owner on every
+    // page: each hold out when the page came back (``holdsOut``) gives back
+    // the focus it took (``regainFocus``), a task later, once every page
+    // script has let its holds go (Settings' and Logs' observers release
+    // theirs as their requests end).
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) {
+        var holds = holdsOut.slice();
+        document.dispatchEvent(new CustomEvent("parishkit:back"));
+        inflight.slice().forEach(function (lose) {
+          lose();
+        });
+        window.setTimeout(function () {
+          holds.forEach(regainFocus);
+        });
+      }
     });
   }
 
@@ -1537,11 +2497,14 @@
     }
     document.body.setAttribute("data-maintenance", state.refusal);
     setBanner(state);
-    // The words may have changed (a new reason): show them again.
-    document.querySelectorAll('[data-shown-reason="maintenance"]').forEach(function (el) {
-      el.removeAttribute("data-shown-reason");
-    });
     lockWithin(document);
+    // The words may have changed (a new reason): every line that shows
+    // them is drawn again.
+    document.querySelectorAll('[data-unavailable~="maintenance"]').forEach(function (el) {
+      if (el.tagName !== "FORM") {
+        render(reasonLineOf(el));
+      }
+    });
     scheduleWatch();
   }
 
@@ -1763,34 +2726,35 @@
       say(line, REVEALING, "working");
       var headers = {};
       headers[INPLACE_HEADER] = "1";
-      /** Whether this request is still the page's latest Reveal. */
-      function current() {
-        return token === reveal.token;
+      /**
+       * This Reveal's continuations (``whileLive``): each runs only while
+       * it is still the page's latest Reveal, so one abandoned meanwhile
+       * (the page left, the value hidden) never sends or shows anything.
+       */
+      function live(fn, dead) {
+        return whileLive(function () {
+          return token === reveal.token;
+        }, fn, dead);
       }
       /**
        * The Reveal POST, built from the form as it is now: sendFresh may
        * have refreshed its CSRF token (a sign-in in another tab, such as
        * the step-up itself, rotates it) before sending it again.
        */
-      function request() {
+      var request = live(function () {
         return fetch(form.getAttribute("action"), { method: "POST", body: new FormData(form), headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store", signal: controller ? controller.signal : undefined });
-      }
+      }, null);
       sendFresh(request)
-        .then(function (response) {
+        .then(live(function (response) {
           if (!response) {
             // Nothing was sent: the session ended (sessionEnded shows how
             // to sign in again).
-            if (current()) {
-              revealIdle(form);
-              reveal.controller = null;
-              say(line, "Your session ended.", "error");
-            }
+            revealIdle(form);
+            reveal.controller = null;
+            say(line, "Your session ended.", "error");
             return;
           }
-          return jsonOf(response).then(function (data) {
-            if (!current()) {
-              return; // The page was left or the value hidden meanwhile.
-            }
+          return jsonOf(response).then(live(function (data) {
             revealIdle(form);
             reveal.controller = null;
             if (response.ok && data && typeof data.value === "string") {
@@ -1814,15 +2778,13 @@
             if (response.status === 503 && data && data.error === "maintenance") {
               revalidate();
             }
-          });
-        })
-        .catch(function () {
-          if (current()) {
-            revealIdle(form);
-            reveal.controller = null;
-            say(line, NO_ANSWER, "error");
-          }
-        });
+          }));
+        }))
+        .catch(live(function () {
+          revealIdle(form);
+          reveal.controller = null;
+          say(line, NO_ANSWER, "error");
+        }));
     });
     window.addEventListener("pagehide", function () {
       hideRevealed(HIDDEN_ON_LEAVING);
@@ -1841,7 +2803,12 @@
   // logs.js also reads through read() and localizes the rows it adds
   // (enhance).
   window.ParishKitSync = {
-    addReason: addReason, removeReason: removeReason, say: say,
+    addReason: addReason, removeReason: removeReason, hasReason: hasReason, say: say,
+    hint: hint, quiet: quiet,
+    outcome: outcomeOf, moveOutcome: moveOutcome, lineText: lineText, lineParts: lineParts,
+    announce: announce, statusLine: statusLineOf,
+    submit: submit, actorOf: actorOf, focusKey: focusKey, byFocusKey: byFocusKey,
+    modalDialog: modalDialog, openDialog: openDialog, focusable: focusable,
     hold: holdFields, release: release, refocus: refocus, read: read,
     enhance: enhance
   };
@@ -1853,6 +2820,7 @@
   initPointerControls();
   initInplaceForms();
   initMaintenance();
+  initDescriptions();
   initGates();
   initDialogs();
   initSecretToggles();
