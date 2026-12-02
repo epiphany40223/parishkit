@@ -547,7 +547,11 @@ def test_an_oauth_client_and_an_unreadable_record_never_reveal(page):
     )
     key = api_key()
     row = Credential.objects.get(name=key)
-    row.ciphertext = bytes(row.ciphertext)[:-1] + b"\0"
+    # Flip a bit, so the ciphertext always changes (a fixed byte is a
+    # no-op when the last byte already has that value).
+    spoiled = bytearray(row.ciphertext)
+    spoiled[-1] ^= 0x01
+    row.ciphertext = bytes(spoiled)
     row.save()
     body = text(page.get(url(key)))
     assert "data-reveal-secret" not in body
@@ -688,7 +692,11 @@ def test_reveal_of_an_unreadable_record_is_refused(page):
     """Its key is gone or it was altered: 400 unreadable, audited."""
     name = api_key()
     row = Credential.objects.get(name=name)
-    row.ciphertext = bytes(row.ciphertext)[:-1] + b"\0"
+    # Flip a bit, so the ciphertext always changes (a fixed byte is a
+    # no-op when the last byte already has that value).
+    spoiled = bytearray(row.ciphertext)
+    spoiled[-1] ^= 0x01
+    row.ciphertext = bytes(spoiled)
     row.save()
     response = reveal(page, name)
     assert response.status_code == 400 and response.json()["error"] == "unreadable"
