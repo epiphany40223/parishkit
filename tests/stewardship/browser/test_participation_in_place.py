@@ -221,10 +221,25 @@ def test_browser_zone_keeps_the_address_and_its_fragment(page, component_origin)
     assert zones(page) == ["America/Los_Angeles"]
 
 
+# Appends "load" to the tab's sessionStorage "steps" when a page finishes
+# loading, and "leave" when it starts to leave for another (beforeunload,
+# which fires as a navigation starts), so a test can see whether a page
+# started its replacement before its own load event.
+PAGE_STEPS = """(() => {
+  const step = (name) => sessionStorage.setItem("steps",
+    [sessionStorage.getItem("steps"), name].filter(Boolean).join(" "));
+  addEventListener("load", () => step("load"));
+  addEventListener("beforeunload", () => step("leave"));
+})();"""
+
+
 def test_browser_zone_falls_back_without_a_jump(page, component_origin):
     """When the in-place request gets no answer, the same address with the
     zone is loaded the ordinary way, landing at the top of the page rather
-    than at a panel."""
+    than at a panel. That load starts only once the first page has
+    finished loading (#2511): the failed fetch can be reported before then
+    (WebKit, Firefox), and an ordinary load started at once replaced a page
+    still loading, which once left WebKit loading neither page."""
     failed = []
 
     def answer(route):
@@ -235,10 +250,16 @@ def test_browser_zone_falls_back_without_a_jump(page, component_origin):
         else:
             route.continue_()
 
+    # Each page notes in the tab's sessionStorage when it finished loading
+    # and when it started to leave. Recorded in the pages themselves:
+    # Playwright's load, request and navigation events can reach the test
+    # out of order across two documents (Firefox).
+    page.add_init_script(PAGE_STEPS)
     page.route(lambda url: ZONE in url, answer)
     page.goto(component_origin + REAL)
     expect(page).to_have_url(component_origin + REAL + "?" + ZONE)
     assert failed == [component_origin + REAL + "?" + ZONE]
+    eventually(page, "sessionStorage.getItem('steps')", "load leave load")
     assert zones(page) == ["America/Los_Angeles"]
 
 

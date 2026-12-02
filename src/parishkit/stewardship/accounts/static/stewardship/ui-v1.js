@@ -1219,11 +1219,17 @@
   // loads, report-v1.js) by marking the link data-in-place-quiet. The regions
   // are swapped, but focus is not moved and nothing is announced, since the
   // reader did not act, and the address (or, should the fetch fail, the
-  // ordinary load) keeps the page's own fragment, not the region's.
+  // ordinary load, made once the page has finished loading) keeps the
+  // page's own fragment, not the region's.
   const keepHash = (url) => {
     const address = new URL(url, document.baseURI);
     address.hash = window.location.hash;
     return address.href;
+  };
+  // Run ``act`` now if the page has finished loading, else once it has.
+  const afterPageLoad = (act) => {
+    if (document.readyState === "complete") act();
+    else window.addEventListener("load", act, {once: true});
   };
   // Every answer refreshes every region on the page, unless the link is
   // marked data-in-place-only: then only the region it names is swapped (a
@@ -2330,8 +2336,16 @@
     // reads only", #1985). A link the reader clicks never carries it.
     const automatic = Boolean(owner?.matches("[data-live-follow], [data-reread-on-show]"));
     const init = automatic ? {method: "GET", headers: PASSIVE_READ} : {method: "GET"};
-    refreshTable(region, link, link.href, init, () => window.location.assign(target),
-      {owner, quiet});
+    // A quiet link is followed by a page script, which may follow it while
+    // this page is still loading: report-v1.js applies the browser's zone
+    // before DOMContentLoaded, and WebKit and Firefox can report a failed
+    // fetch before the page's own load ends. Its ordinary load then waits
+    // for that load to end rather than replacing a page still loading,
+    // which once left WebKit loading neither page (#2511). The page is
+    // usable meanwhile.
+    const load = () => window.location.assign(target);
+    const fallback = quiet ? () => afterPageLoad(load) : load;
+    refreshTable(region, link, link.href, init, fallback, {owner, quiet});
   });
   // Forms: a POST table's headings, Previous and Next, every table's
   // page-number form, the page's filter form (#484), whose new filters
