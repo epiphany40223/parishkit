@@ -881,8 +881,9 @@ never scrolls to show it (Administrator, pk-local review of
   read's old state. While it waits, a newer in-place request drops it (a
   sort of a report's daily table, which applies the zone itself), and so
   does the reader leaving the page, even for a download; a read that
-  fails while the reader is leaving never falls back. So it never undoes
-  a newer choice or takes over the reader's own navigation. On Send to chosen
+  fails within 10 seconds of the reader starting to leave never falls
+  back, however slow their navigation. So it never undoes a newer choice
+  or takes over the reader's own navigation. On Send to chosen
   Families, Check these Families and Send these Family tests act in place.
   That page's recent tests update by themselves only inside their status region, so
   Family DUIDs typed but not yet checked are kept, and after
