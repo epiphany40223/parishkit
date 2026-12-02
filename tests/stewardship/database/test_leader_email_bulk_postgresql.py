@@ -60,6 +60,19 @@ def address(index):
     return f"leader{index:03d}@example.org"
 
 
+@pytest.fixture(autouse=True)
+def roomy_hold_budget(monkeypatch):
+    """Give each batch transaction a generous lock-hold budget.
+
+    The budget's clock starts when the lock is taken, so on a slow CI runner
+    the setup inside the lock can use up the real 0.75 s budget before a
+    batch has claimed every email, and a test that expects one batch to take
+    them all fails by timing alone. No test here checks the budget itself
+    (the Family batch tests do), so every test gets room.
+    """
+    monkeypatch.setattr(family_mail_bulk, "HOLD_SECONDS", 60)
+
+
 @pytest.fixture
 def leaders(request, google, tmp_path):
     """A draft campaign in Testing with COUNT leader users, and the mail key.
