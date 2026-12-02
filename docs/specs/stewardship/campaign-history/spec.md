@@ -599,10 +599,13 @@ timeout name `archive_check`, naming the limit and the elapsed time. The
 
 **The upload route.** One Review request carries one file, at most 20 MiB.
 `POST /admin/parish/past-campaigns/review/` is the second route allowed a
-body larger than the ingress default: Caddy admits up to 21 MiB there (the
-file plus form overhead; see [production
+body larger than the ingress default: Caddy admits up to 22 MiB there,
+one MiB above the view's own 21 MiB bound (the file plus form overhead), so
+the view's too-large page is what the person sees and Caddy's 413 page only
+answers a far larger body (see [production
 ingress](../operations/spec.md#production-ingress-and-tls), set in
-`runtime_ingress.py` beside the hosted-file upload route). The view
+`runtime_ingress.py` beside the hosted-file upload route;
+[#2435](https://github.com/epiphany40223/parishkit/issues/2435)). The view
 follows the hosted-file upload's protections and adds two:
 
 - it accepts POST only, and refuses a missing `Content-Length` or one over

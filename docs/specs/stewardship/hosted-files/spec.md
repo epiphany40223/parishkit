@@ -563,12 +563,18 @@ placeholder reference mentions `{{ file.<slug> }}` and links to this page.
 ## Operations
 
 - **Ingress**: only `POST /admin/parish/files/uploads/` admits a request body
-  of up to 11 MB (a 10 MB file plus form overhead); its old address
-  `/admin/files/upload` is not kept (#864). Every other route keeps the 6 MB
-  `request_body` limit in [production ingress](../operations/spec.md#production-ingress-and-tls),
+  over the 6 MB default; its old address `/admin/files/upload` is not kept
+  (#864). Every other route keeps the 6 MB `request_body` limit in
+  [production ingress](../operations/spec.md#production-ingress-and-tls),
   except the past-campaign archive Review
   ([campaign history](../campaign-history/spec.md#validation)).
-  The view refuses a `Content-Length` over 11 MB before reading the body.
+  The view refuses a `Content-Length` over 11 MiB (a 10 MB file plus form
+  overhead) before reading the body, with "The upload is too large."
+  Caddy admits up to 12 MiB on this route, one MiB more than the view, so
+  the view's message is what the person sees; a larger body gets Caddy's
+  413 page
+  ([production ingress](../operations/spec.md#production-ingress-and-tls),
+  [#2435](https://github.com/epiphany40223/parishkit/issues/2435)).
   Django's file-upload settings keep spooling files over 5 MB to the web
   container's `/tmp` tmpfs. The proxy's 30-second body-read timeout is
   unchanged. A 10 MB upload therefore needs roughly 3 Mbit/s of upload speed,
@@ -682,8 +688,10 @@ Unit and database tests must cover:
 11. Permissions and audit: Staff and Ministry leaders are denied every Admin
     route. Uploads, slug changes and deletions write their audit events with
     only closed fields.
-12. Ingress rendering: the upload route admits 11 MB, every other route 6 MB
-    (the archive Review aside), and `/files/` responses are buffered.
+12. Ingress rendering: the upload route admits 12 MiB, more than the view's
+    11 MiB, every other route 6 MB (the archive Review aside), Caddy answers
+    its own 413 with its too-large page, and `/files/` responses are
+    buffered.
 
 A browser test uploads a PDF and an image, copies both placeholders into a
 page's content, sees the image and downloads the PDF from the Family page,
