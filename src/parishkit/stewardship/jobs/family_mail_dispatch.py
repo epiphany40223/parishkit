@@ -86,20 +86,21 @@ DAY = timedelta(hours=24)
 # 10,000 unique recipients (Google Workspace Admin Help, "Route outgoing SMTP
 # relay messages through Google"). Every recipient counts here even when
 # repeated, so this count is never below Google's unique-recipient count;
-# Stewardship counts RECIPIENTS and stops at 9,000. The 1,000 left over covers
-# what this count cannot see: an address retry's extra SMTP tries, which
+# Stewardship counts RECIPIENTS and stops at 9,750. The 250 left under 10,000
+# covers what this count cannot see: an address retry's extra SMTP tries, which
 # Google counts as new messages although their recipients were counted once
 # with the original message, and any try more than 24 hours after its message
-# (see address_retry), the other mail consumer's one message in flight (at most
-# 100 recipients past the limit), and timing differences between this
-# count's window and Google's. RESERVED_SENDS of that is held back for
-# receipts, digests and alerts, so a large bulk send (invitations,
-# reminders, Family tests) can never crowd out a Family's submission
-# receipt; 200 still covers the same at most 100-recipient overshoot of a
-# bulk send that it did at the old Gmail limit. Frozen migration 0209
-# (0076's resume time) holds DAILY_SEND_LIMIT - RESERVED_SENDS in its body;
-# tests keep the two equal.
-DAILY_SEND_LIMIT = 9000
+# (see address_retry), the other mail consumer's one message in flight, and
+# timing differences between this count's window and Google's. A message has
+# at most 100 recipients, so the worst overshoots are bounded: RESERVED_SENDS
+# of the limit is held back for receipts, digests and alerts, so bulk mail
+# (invitations, reminders, Family tests) stops at 9,550, and two consumers
+# that both pass that check can reach at most 9,550 + 100 = 9,650, still
+# inside the 200 reserve; receipts and alerts may use the reserve and pass
+# 9,750 by at most 100, to 9,850. Both are under 10,000. Frozen migration
+# 0209 (0076's resume time) holds DAILY_SEND_LIMIT - RESERVED_SENDS in its
+# body; tests keep the two equal.
+DAILY_SEND_LIMIT = 9750
 RESERVED_SENDS = 200
 BULK_PURPOSES = frozenset({"initial", "reminder", "family_test"})
 # How long a Gmail sending-limit refusal holds the refused message: the daily

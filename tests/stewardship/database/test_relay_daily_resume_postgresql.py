@@ -1,7 +1,7 @@
 """The daily limit's resume time follows the SMTP relay limit (#2541, frozen 0209).
 
 0209 replaces ``stewardship_family_daily_resume_v1()`` in place, copied
-whole from 0076 with the Family limit 8,800 in place of 1,600. These tests
+whole from 0076 with the Family limit 9,550 in place of 1,600. These tests
 check that the whole file upgrades the real 0076 body, and that its closing
 check refuses the 0076 body, a new grant and lost definer rights. Each runs
 in a transaction that is rolled back. test_mail_daily_limit_postgresql
@@ -46,10 +46,10 @@ def installed_source(cursor):
 
 
 def test_the_installed_function_has_the_relay_limit():
-    """The migrated schema compares with 8,800, never 0076's 1,600."""
+    """The migrated schema compares with 9,550, never 0076's 1,600."""
     with connection.cursor() as cursor:
         source = installed_source(cursor)
-    assert "remaining<8800" in source and ">=8800" in source
+    assert "remaining<9550" in source and ">=9550" in source
     assert "1600" not in source
 
 
@@ -63,7 +63,7 @@ def test_the_file_upgrades_the_earlier_body():
         cursor.execute(EARLIER)
         assert "remaining<1600" in installed_source(cursor)
         cursor.execute(MIGRATION)
-        assert "remaining<8800" in installed_source(cursor)
+        assert "remaining<9550" in installed_source(cursor)
         cursor.execute(
             "SELECT prosecdef, has_function_privilege('public', oid, 'EXECUTE') "
             "FROM pg_proc WHERE oid=%s::regprocedure",

@@ -203,7 +203,7 @@ class DeliveryCircuit:
         other process's message still in flight (submitted, not yet
         settled). The deployment can then pass the bulk limit by at most
         that one message, and SQL caps a message at 100 recipients
-        (schema/delivery.sql), so at worst 8,900 of 9,000: still inside
+        (schema/delivery.sql), so at worst 9,650 of 9,750: still inside
         RESERVED_SENDS.
 
         Far from the limit, whether a process is "near" is judged from a

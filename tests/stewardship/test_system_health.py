@@ -248,7 +248,7 @@ def health(**values):
             "retry_waiting_other": 0,
             "next_retry_at": None,
             "daily_sent": 0,
-            "daily_limit": 8800,
+            "daily_limit": 9550,
             "daily_resume_at": None,
             "incidents": {},
             "refresh": FullRefreshStatus(NOW, None, False),
@@ -703,7 +703,7 @@ def test_the_status_region_states_problems_and_panels_in_words():
         retry_waiting=3,
         retry_waiting_other=2,
         next_retry_at=NOW,
-        daily_sent=8812,
+        daily_sent=9562,
         refused_at=NOW,
         refused_counts=(
             DropCount("email_eligible_families", 1084, 612, 25, True),
@@ -732,8 +732,8 @@ def test_the_status_region_states_problems_and_panels_in_words():
     assert "3 Family emails wait to retry" in body
     # The 24-hour count is shown with the limit it is compared with (2c).
     assert (
-        "Emails went to 8,812 recipients in the last 24 hours. Family "
-        "invitations, reminders and Family tests stop at 8,800." in body
+        "Emails went to 9,562 recipients in the last 24 hours. Family "
+        "invitations, reminders and Family tests stop at 9,550." in body
     )
     # Each mode's count links Sent mail in its own mode, never summed (#1576).
     assert "?state=retry_wait&amp;purpose=family&amp;mode=production" in body
@@ -764,7 +764,7 @@ def test_the_status_region_states_problems_and_panels_in_words():
 def test_the_resume_time_shows_only_while_the_count_is_at_the_limit():
     """At the limit the count line says when sending resumes, as a local clock time."""
     resume = NOW + timedelta(hours=5, minutes=10)
-    _, body = page({"health": health(daily_sent=8812, daily_resume_at=resume)})
+    _, body = page({"health": health(daily_sent=9562, daily_resume_at=resume)})
     line = body.split("data-daily-count>", 1)[1].split("</p>", 1)[0]
     assert "Sending resumes at about" in line
     # The browser shows it in its own time zone as a clock time (it is always

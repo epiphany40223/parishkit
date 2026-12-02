@@ -3,9 +3,9 @@
 -- time follows the raised daily limit (#2541). All Stewardship mail now goes
 -- through the Google Workspace SMTP relay, which allows 10,000 recipients per
 -- user per rolling 24 hours instead of ordinary Gmail's roughly 2,000, so
--- jobs.family_mail_dispatch.DAILY_SEND_LIMIT rises from 1,800 to 9,000 and
+-- jobs.family_mail_dispatch.DAILY_SEND_LIMIT rises from 1,800 to 9,750 and
 -- the share Family invitations, reminders and Family tests may use
--- (DAILY_SEND_LIMIT - RESERVED_SENDS) from 1,600 to 8,800. This file is
+-- (DAILY_SEND_LIMIT - RESERVED_SENDS) from 1,600 to 9,550. This file is
 -- installed by its Django migration in the jobs app and must never change
 -- once released; tests/stewardship/test_schema_migration_files.py pins its
 -- digest. Reversing needs its own forward migration.
@@ -14,7 +14,7 @@
 -- caller cannot steer it (see 0076). The function is migration-owned
 -- (created by 0076, never replaced since; no schema/*.sql baseline file
 -- holds it), so it is copied whole from 0076 here and only the two 1600s
--- become 8800. A test keeps the number equal to the mail sender's.
+-- become 9550. A test keeps the number equal to the mail sender's.
 --
 -- CREATE OR REPLACE keeps the function's owner and grants (EXECUTE for the
 -- web login only, none for PUBLIC). Its header names SECURITY DEFINER,
@@ -37,7 +37,7 @@ SELECT set_config('stewardship.migration_0209_acl', (
     WHERE n.nspname='public' AND p.proname='stewardship_family_daily_resume_v1'), true);
 
 -- stewardship_family_daily_resume_v1: copied whole from its only definition
--- (0076), with the Family limit 8,800 in place of 1,600.
+-- (0076), with the Family limit 9,550 in place of 1,600.
 CREATE OR REPLACE FUNCTION public.stewardship_family_daily_resume_v1() RETURNS timestamp with time zone
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO pg_catalog,public,pg_temp AS $$
     WITH counted AS (
@@ -57,8 +57,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO pg_catalog,public,pg_tem
     )
     SELECT min(created_at)+interval '24 hours'
       FROM walked
-     WHERE remaining<8800
-       AND (SELECT coalesce(sum(recipients),0) FROM counted)>=8800
+     WHERE remaining<9550
+       AND (SELECT coalesce(sum(recipients),0) FROM counted)>=9550
 $$;
 ALTER FUNCTION public.stewardship_family_daily_resume_v1() SECURITY DEFINER;
 
@@ -80,8 +80,8 @@ BEGIN
           AND p.prosecdef AND p.provolatile='s' AND NOT p.proretset
           AND p.prorettype='timestamp with time zone'::regtype
           AND p.proconfig=ARRAY['search_path=pg_catalog, public, pg_temp']
-          AND p.prosrc LIKE '%remaining<8800%'
-          AND p.prosrc LIKE '%>=8800%'
+          AND p.prosrc LIKE '%remaining<9550%'
+          AND p.prosrc LIKE '%>=9550%'
           AND p.prosrc NOT LIKE '%1600%')
        OR has_function_privilege('public',
         'public.stewardship_family_daily_resume_v1()', 'EXECUTE') THEN
