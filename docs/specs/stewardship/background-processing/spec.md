@@ -725,11 +725,12 @@ transaction records old/new revisions, all affected counts, and the confirming
 Admin in audit history. Failure rolls back both the revision change and every
 cancellation.
 
-A [stopped send](#stopping-a-family-send) is edited the same way. Its new
-revision is a new send, not stopped, so the Families the stop skipped are
-owed it, as is every Family whose slot is not fulfilled.
+A [stopped send](#stopping-a-family-send) is changed the same way (see
+there for which changes reach it). Its new revision is a new send, not
+stopped, so the Families the stop skipped are owed it, as is every Family
+whose slot is not fulfilled.
 [Send to the rest](#sending-a-stopped-send-to-the-rest) makes exactly such
-an edit, due now.
+a change, due now.
 
 A report email's revision may carry `skip_dates`
 ([#1658](https://github.com/epiphany40223/parishkit/issues/1658), the
@@ -2500,12 +2501,18 @@ would move one of its occurrences to `running`
 prepare or submit an email of a stopped send, whatever it planned.
 
 **The Families a stop skipped get nothing from that send.** A stop never
-sends again by itself. Only a deliberate action afterwards emails them:
-[Send to the rest](#sending-a-stopped-send-to-the-rest), or a schedule
-edit. Either makes a new revision, which is a new send and is not
-stopped, and it is owed to every Family whose slot is not fulfilled, exactly
-as after any edit. Families the stopped revision reached keep their
-fulfillment and are not emailed again.
+sends again by itself. Only a change to the stopped schedule afterwards
+emails them: [Send to the rest](#sending-a-stopped-send-to-the-rest), the
+way the Mail queue offers. Dates and mail schedules shows a stopped
+schedule as sent and read-only, so the only other changes that reach it
+are a schedule change recorded with `pk-admin schedule confirm`, and a
+change to the email's text on Pages and emails, which switches every
+schedule that sends that email, the stopped one included. Each makes a new
+revision, which is a new send and is not stopped, and it is owed to every
+Family whose slot is not fulfilled, exactly as after any edit (a text
+change's new revision keeps the stopped revision's past time, so it is due
+at once). Families the stopped revision reached keep their fulfillment and
+are not emailed again.
 
 ### Sending a stopped send to the rest
 
@@ -2520,15 +2527,22 @@ revision of the same schedule, due now, through the ordinary
 locks, audit, counts and guards apply as to any schedule edit. The
 Administrator capability that may stop a send may do this, and nobody else.
 
-**Which send.** The send the Family send panel shows, when it is stopped
-(the stop is in force: in Testing, in the current rehearsal), its
-schedule's current revision is still the stopped one, the campaign still
-sends that email (a draft in Testing; scheduled or active in Production)
-and no configuration request naming that schedule is unfinished (not yet
-applied, failed or cancelled). A send can be stopped only once it is due,
-since the panel follows only due sends, so the stopped revision's own time
-has always passed: there is no later time to keep, for a reminder as for an
-invitation, and the new revision is always due now.
+**Which send.** The most recent stopped send of the current campaign
+that has not been sent to the rest, whatever send the Family send panel
+shows (`jobs/send_rest_offer.py`, read in the panel's own lock-free
+snapshot): its stop is in force (in Testing, in the current rehearsal), its
+schedule's current revision is still the stopped one, and the campaign
+still sends that email (a draft in Testing; scheduled or active in
+Production). It is confirmable only while no configuration request naming
+that schedule is unfinished (not yet applied, failed or cancelled): a Send
+to the rest of its own (then the offer says it is being applied) or any
+other change, such as a Pages and emails change to the email it sends. A
+send can be stopped only once it is due, since the panel follows only due
+sends, so the stopped revision's own time has always passed: there is no
+later time to keep, for a reminder as for an invitation, and the new
+revision is always due now. The preview and the confirmation still refuse
+a stopped revision whose due time is later than now on the campaign clock,
+so a reminder is never sent early.
 
 **The new time.** The change sets the schedule's date and time to now on
 the campaign clock (`stewardship_campaign_now_v1()`), in the campaign's
@@ -2552,14 +2566,23 @@ records it as `schedule confirm` does (`admin_editing.confirm_intent`):
 - the candidate must keep the campaign's rules: one invitation before
   every reminder, distinct times and every email inside the campaign. An
   invitation moved to now after a reminder's time is refused with the
-  rule's words; Dates and mail schedules is then the way;
+  rule's words. The offer checks that one rule against the schedules'
+  current times before offering the button, since a refused preview would
+  be a dead end; the preview's review checks them all;
+- the confirmation is [fresh-gated](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line)
+  as `schedule confirm`'s privileged path is (`confirm_intent` with
+  `privileged`): from the command line it holds the automation session
+  `FOR SHARE` under the work lock and records `automation_fresh_gate`,
+  and a repeat of a recorded confirmation passes the same check without
+  recording it again;
 - the confirmation rechecks the applied configuration and the campaign's
   work fingerprint under the work lock, as `schedule confirm` does, and,
   in the request's own transaction, that the schedule's current revision
-  is still the stopped one, the stop is still in force, the mode and
-  campaign are unchanged and no other unfinished request names the
-  schedule. Otherwise nothing is recorded and the preview must be
-  requested again.
+  is still the stopped one and due, the stop is still in force, no email
+  of it is still going out or not sure it arrived, the mode and campaign
+  are unchanged and no other unfinished request names the schedule. It then recounts the Families the new send would be owed, with
+  the same rules as the preview, and refuses when none is left. Otherwise
+  nothing is recorded and the preview must be requested again.
 
 The configuration installer then applies the request like any schedule
 edit: `schedule_selected` records the old and new revisions, and
@@ -2583,10 +2606,10 @@ the Families it skipped, so a stop is never undone one Family at a time by
 accident.
 
 Confirming records `family_send_rest_requested` (subject: the
-configuration request; `count`: the Families the new send was owed at
-that moment, left out while it cannot be known), and, from the command
-line, `admin_cmd_send_rest_confirm` beside it, in the request's own
-transaction.
+configuration request; `count`: the Families the new send was owed when
+the confirmation recounted them under the work lock, not the preview's
+count, left out while it cannot be known), and, from the command line,
+`admin_cmd_send_rest_confirm` beside it, in the request's own transaction.
 
 ## Submission confirmation
 

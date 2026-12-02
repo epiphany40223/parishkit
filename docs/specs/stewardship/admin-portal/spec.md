@@ -6934,8 +6934,11 @@ its outbox message state, or, before preparation, by its occurrence:
   invitation's current send is stopped (in Testing, in the current
   rehearsal), its slot is neither fulfilled nor restore-held for the Family,
   and no invitation was delivered to them. Planning holds such a reminder
-  until the invitation is resolved, or, for a stopped one, until
-  [Send to the rest](#send-to-the-rest) or a schedule edit makes a new send
+  until the invitation is resolved, or, for a stopped one, until a new
+  send of the invitation reaches the Family
+  ([Send to the rest](#send-to-the-rest), or another change to its
+  schedule, see
+  [Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest))
   (`initial_unfulfilled` or `delivery_unresolved`), so
   it is not remaining and the send can still finish. A reminder whose own preparation
   failed counts as Failed, not held. This is a narrower test than
@@ -7074,7 +7077,8 @@ will not go out:
 The preview's caution says that email may keep going out while it is open,
 that confirming stops every email of the send that has not gone out at that
 moment, and that the Families it skips get nothing from this send until
-**Send to the rest** sends it to them ([Send to the rest](#send-to-the-rest)).
+**Send to the rest**, which the line below the panel then offers, sends
+it to them ([Send to the rest](#send-to-the-rest)).
 For an invitation it adds that those Families' reminders also wait until
 the invitation reaches them: they are held, not sent
 ([Family send progress](#family-send-progress)).
@@ -7120,88 +7124,169 @@ stop-confirm` run the same preview and confirm functions; see
 An Administrator can send a [stopped](#stop-this-send) send to the Families
 it skipped, in Testing and in Production
 ([#2546](https://github.com/epiphany40223/parishkit/issues/2546)), for
-example an invitation stopped after some Families got it, once its content
-is fixed. It is the direct way to do what a schedule edit would do: it
-makes a new revision of the same schedule, due now, which is a new send,
-owed to every Family whose slot is not fulfilled. Families who already got
-the stopped send keep their fulfillment and are not emailed again. How it
-is made, and what still applies, is in
+example an invitation stopped after some Families got it. It makes a new
+revision of the same schedule, due now, which is a new send, owed to every
+Family whose slot is not fulfilled. Families who already got the stopped
+send keep their fulfillment and are not emailed again. How it is made, and
+what still applies, is in
 [Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest).
-Who may do it is who may stop a send: an Administrator (the `configure`
-capability). Staff never see the button.
+Only an Administrator may do it (the `configure` capability, as for a
+stop); Staff never see it. The Administrator applied the Impeccable design
+critique of this flow in full (2026-12-02, on
+[#2551](https://github.com/epiphany40223/parishkit/pull/2551)), as for
+[#2547](https://github.com/epiphany40223/parishkit/pull/2547).
 
-**The button.** **Send to the rest** is offered just below the panel, in
-the place of Stop this send, while the panel shows a stopped send (in
-progress or as the last send) whose schedule has not changed since the
-stop, in a campaign that still sends that email (a draft in Testing,
-scheduled or active in Production), and no change to that schedule is
-still being applied. It appears and goes with the send as the panel
-updates. Until every email of the stopped send has finished going out and
-none is left not sure it arrived, the button is shown unavailable, with the
-reason beside it: "Available once this send's last emails have gone out
-and any not sure it arrived are resolved on Sent mail." (The schedule edit
-underneath is refused while such work is in flight, see
-[Schedule replacement and removal](../background-processing/spec.md#schedule-replacement-and-removal).)
-It is offered only here, not on Pages and emails or Dates and mail
-schedules, where a stopped schedule is shown as sent and is not edited.
+**The offer line.** Just below the Family send panel, in the place of Stop
+this send (after it, while the panel shows a send that can still be
+stopped), one line names the most recent stopped send that has not been
+sent to the rest, whatever send the panel shows: its stop is in force (in
+Testing, in the current rehearsal), its revision is still its schedule's
+current one, and the campaign still sends that email (a draft in Testing;
+scheduled or active in Production). The line's space is always reserved,
+one button high, so it never moves anything when it comes or goes (the
+[no layout shift](../ui-conventions/spec.md#no-layout-shift) rule). It
+starts with the send and its stop ("Invitation email stopped Dec 2, 2:10
+PM", or "Reminder email …", the time in the browser's time zone), then
+says one of these, the first that applies. The **Send to the rest** button
+follows the words, available only when the send is ready, and otherwise
+shown unavailable with those words as its reason; while Send to the rest
+is being applied there is no button.
+
+- **Being applied**, once Send to the rest is confirmed and until its
+  change is applied: "Send to the rest is being applied (requested 2:14 PM
+  by Administrator, IT). See the change's status.", with a link to the
+  change's status, so the button never goes without a word.
+- **Another change waits**, while another configuration request that names
+  the schedule is unfinished, such as a change to the email's text on
+  Pages and emails (which switches every schedule that sends it): "A
+  change to this email is waiting to be applied. Applying it makes a new
+  send of this email, owed to the Families the stop skipped. See the
+  change's status."
+- **Still going out**: "Waiting for 3 emails of this send to finish going
+  out." (emails of the stopped send still being handed to the mail
+  service, or waiting to be resent).
+- **Not sure they arrived**: "2 emails of this send are not sure they
+  arrived. Resolve them on Sent mail first.", with Sent mail linked to its
+  Not sure it arrived view in the current mode.
+- **Nobody left**, when the panel's count of Families not reached is 0:
+  "No Family is left to email from this send."
+- **A schedule rule refuses it**, for an invitation while a reminder's send
+  time has already passed (every reminder must come after the
+  invitation): "A reminder of this campaign is already due, and every
+  reminder must be sent after the invitation, so this invitation can't be
+  sent to the rest. See Dates and mail schedules.", with that page linked.
+  This is the rule the review applies; the preview still checks every rule.
+- **Ready**: "; 590 Families not reached." ("1 Family", or "Families not
+  reached: not known yet." while the Family list is being refreshed),
+  with the button available.
+
+The Families not reached are the ones the new send would be owed, counted
+with the panel's own rules for Families not reached yet: active, able to be
+emailed, not responded, no fulfillment or restore hold of the schedule and,
+for a reminder, invitation delivered and not in the Reminder WorkGroup.
 
 **Preview, then confirm, in place.** The button asks for a preview and
 changes nothing. The preview opens in the same region below the panel as
-Stop this send's, which the panel's polling never replaces. It says:
+Stop this send's, under the heading **Send to the rest**, which takes
+focus. The panel's polling never replaces it. In this order it says:
 
-- the send: its kind, its scheduled time and when it was stopped;
-- **Families who get it now**: the Families the new send is owed, counted
-  with the panel's own rules for Families not reached yet (active, able to
-  be emailed, not responded, no fulfillment or restore hold of the
-  schedule and, for a reminder, invitation delivered and not in the
-  No-reminders WorkGroup). While the Family list is being refreshed this
-  count cannot be known, and the preview says **not known yet**, never 0;
-- that Families who already got it are not emailed again;
-- that its send time on Dates and mail schedules becomes now (the time,
-  shown in the browser's time zone), and that it goes out as a new send,
-  which this panel then follows;
-- for an invitation, that its Families' reminders then go out at their
-  own times;
-- in Testing, that the emails go only to the Testing recipient, and in
-  Production while live delivery is paused, that they wait until delivery
-  resumes.
+- a context line: "Invitation email, scheduled for 9:00 AM, stopped 2:10
+  PM by Administrator, IT. 412 Families got it before the stop." (in
+  Testing, "(Testing)" after the times; "1 Family got it", "No Family got
+  it");
+- **Families who get it: 590.** While the Family list is being refreshed
+  this count cannot be known, and the preview says "Families who get it:
+  not known yet, because the Family list is being refreshed.", never 0.
+  When some of them are Families whose email of the stopped send failed,
+  it says which: "Families who get it: 590 (the 588 the stop skipped and 2
+  whose email failed).";
+- "Families who already got it are not emailed again.";
+- "Dates and mail schedules will show this email at 2:14 PM instead of
+  9:00 AM." For a reminder that belongs to a remembered series and whose
+  new date its series' rule does not give, it adds "It leaves its series.";
+- for an invitation, "Their reminders then go out at their own times, once
+  the invitation reaches them.";
+- in Testing, "Testing mode: these emails go only to the Testing
+  recipient."; in Production while live delivery is paused, "Live delivery
+  is paused, so these emails wait until it resumes.";
+- "Email content last changed Nov 30, 4:05 PM by Administrator, IT.", when
+  the applied configuration request that added the email's current text is
+  known (a portal Administrator's change); otherwise the line is left out.
 
-**Send to N Families** (**Send to 1 Family**, or **Send to the rest** while
-the count is not known yet) confirms, and **Cancel** closes the preview.
-The confirm button names what it does, as Stop this send's does: this is
-an in-place operational action on the Mail queue, not an editor's
-[review dialog](../ui-conventions/spec.md#review-dialog), whose **Apply**
-it does not use. The preview offers no confirm button, and says why in
-place of the count's promise, when nothing could be sent: no Family is
-left to email ("No Family is left to email from this send."), work of the
-stopped send still blocks a schedule change (the counts, and that they
-must finish or be resolved on Sent mail first), or the schedule's rules
-refuse the new time (the rule's own words, such as every reminder coming
-after the invitation, with a link to Dates and mail schedules).
+Then, when it can be confirmed, the final line: "Nothing is sent until you
+choose Send to 590 Families. If something is still wrong, Stop this send
+works on the new send too." When it cannot, one notice says why instead,
+with the offer line's words (another change waits, still going out, not
+sure they arrived, nobody left), or, when the review refuses the new time,
+the rule's own words followed by "Dates and mail schedules shows each
+email's send time." with that page linked, worded neutrally since the fix
+may be elsewhere or nothing.
 
-Confirming records the schedule change as a
+**The buttons.** **Send to 590 Families** (**Send to 1 Family**, or **Send
+to the rest** while the count is not known) confirms; in Testing, where
+every email goes to the Testing recipient, it is **Send 590 test emails**
+(**Send 1 test email**), which says what happens there (the critique left
+this open; chosen with it). The confirm button names what it does, as Stop this send's does:
+this is an in-place operational action on the Mail queue, not an editor's
+[review dialog](../ui-conventions/spec.md#review-dialog), whose **Apply** it
+does not use. **Keep it stopped** closes the preview, saying "Still
+stopped; nothing was sent.", and focus returns to the offer line's Send to
+the rest button. A preview with nothing to confirm has only Keep it
+stopped.
+
+**See the email.** After the buttons, so opening it never moves them, a
+collapsed **See the email** disclosure shows one sample of the email the
+new send uses: the applied email the schedule sends, compiled by the real
+send's own renderer (`render_family_mail`), with the campaign banner and,
+in Testing, the TEST banner. It names no real Family: the Family's name,
+code and link are made-up sample values, its links are shown as text
+without their addresses, and it says so ("A sample with made-up Family
+details. Its links are shown here as text."). It is left out when the email
+cannot be compiled now (in Testing without a Testing recipient).
+
+**A change to the email's text.** The email a stopped send uses is changed
+on Pages and emails, as any email is. That change switches every schedule
+that sends the email, the stopped one included, so once applied it is
+itself a new send of the email, owed to the Families the stop skipped (see
+[Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)).
+While such a change is recorded but not yet applied, the offer line and
+the preview say so (above), the preview offers no confirm button, and the
+server refuses a confirmation, so Send to the rest never sends text other
+than what the preview showed.
+
+**Confirming** records the schedule change as a
 [configuration request](#review-apply-and-change-status), exactly as a
 reviewed schedule edit is recorded, and it applies the same way, usually
-within a minute. The outcome line says the send is starting, names its new
-send time and links to the change's status; once the change applies, the
-panel shows the new send. A preview lasts five minutes. An expired
-preview, a send that changed (its schedule was edited, the mode changed,
-or a Testing rehearsal ended) or a send already sent to the rest is
-refused in place with its error code, and the preview must be requested
-again. A preview made by another Administrator is refused in place as
-theirs; any other permission refusal is the usual closed refusal, and a
-sign-in that ended is the signed-out refusal. None of these changes
-anything. No page reload and no jump: every form posts in place, focus
-moves to the region's heading with the preview or the outcome, and the
+within a minute. The outcome takes the region's heading, **Send to the rest
+recorded**, which takes focus, and its line: "Send to the rest recorded for
+590 Families. Its emails start once the change is applied. See the change's
+status." (", and once live delivery resumes" before the full stop in
+Production while live delivery is paused; "Send to the rest recorded." when
+the count is not known), with a link to the change's status. The count is
+the one the confirmation recounted under the work lock, not the preview's.
+It never says the emails were sent: until the change is applied, the offer
+line says Send to the rest is being applied; then the panel shows the new
+send. A preview lasts five minutes. An expired preview, a send that
+changed (its schedule was changed, the mode changed, a Testing rehearsal
+ended, or it was already sent to the rest), another change to the schedule
+that is waiting, an email of the stopped send going out again or not sure
+it arrived since the preview, and no Family left to email are each refused
+in place,
+with the reason in words and "Nothing was sent.", and the preview must be
+requested again. A preview made by another Administrator is refused in
+place as theirs; any other permission refusal is the usual closed refusal,
+and a sign-in that ended is the signed-out refusal. None of these changes
+anything. No page reload and no jump: every form posts in place, and the
 hover hold of Stop this send (above) applies unchanged, since both share
 the region.
 
 **Recorded.** Confirming records one `family_send_rest_requested` audit
 event naming the Administrator, the configuration request (its subject)
-and the Families counted at that moment (`count`, left out while not
-known). The request itself is recorded and applied as any schedule edit's
-is, with its own events (`configuration_requested`, `schedule_selected`
-with the old and new revisions and the counts it cancelled).
+and the Families the new send was owed when the confirmation recounted
+them under the work lock (`count`, left out while not known). The request
+itself is recorded and applied as any schedule edit's is, with its own
+events (`configuration_requested`, `schedule_selected` with the old and new
+revisions and the counts it cancelled).
 
 **Command line.** `pk-admin send rest-preview` and `pk-admin send
 rest-confirm` run the same preview and confirm functions; see
@@ -8052,7 +8137,7 @@ in this order, the first that applies:
 | `task_running` | Its latest background task has not failed | This email's background task has not finished, so it can be answered once it has. |
 | `notice_held` | A notice or Ministry leader email; the deployment has no active configuration, or a restore is under review | This email can be settled once the system's setup is active and no restore is waiting for review. |
 | `notice_task_running` | A notice or Ministry leader email; its latest background task has not failed | This email's background task has not finished, so it can be settled once it has. |
-| `send_stopped` | A Family invitation or reminder of a send an Administrator [stopped](#stop-this-send) (in Testing, in the current rehearsal) | This send was stopped, so this email is not sent again. Send to the rest, on the Mail queue, emails the Families it skipped. |
+| `send_stopped` | A Family invitation or reminder of a send an Administrator [stopped](#stop-this-send) (in Testing, in the current rehearsal) | This send was stopped, so this email is not sent again. "Send to the rest", below the Mail queue's Family send panel, emails the Families a stopped send skipped. |
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
@@ -8066,8 +8151,12 @@ too, with the same words (409; `stale_version` with the reason
 `send_stopped` on the command line), and Sent mail's **Send again** leaves
 such emails out (Administrator decision, 2026-12-02, on
 [#2532](https://github.com/epiphany40223/parishkit/pull/2532)). A
-deliberate [Send to the rest](#send-to-the-rest), or a schedule edit,
-emails the Families a stop skipped. The other five apply only after
+deliberate [Send to the rest](#send-to-the-rest) emails the Families a
+stop skipped (for the other changes that do, see
+[Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)).
+The words name the control in quotation marks, since the reason is
+plain text on the page and on the command line. The other five apply
+only after
 `stewardship_delivery_retry_admitted_v1` has refused them: the page never
 diagnoses an admitted resend, so the admitted or refused answer is always
 the server's own. The diagnosis reads only columns the web login already

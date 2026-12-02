@@ -2999,7 +2999,8 @@ stopped, is `stale_version`, and another Administrator's is `denied`.
 The Mail queue's [Send to the rest](../admin-portal/spec.md#send-to-the-rest)
 control is `send rest-preview` and `send rest-confirm --token TOKEN|-`
 ([#2546](https://github.com/epiphany40223/parishkit/issues/2546)), for the
-stopped send the Family send progress panel shows. They run the page's own
+stopped send the Mail queue's offer line names (the most recent one not
+yet sent to the rest). They run the page's own
 functions in `family_send_rest_commands` (`preview` and `confirm`) with the
 command's caller, so every check the page makes applies unchanged, and the
 schedule change they record is the one `schedule preview` and `schedule
@@ -3008,14 +3009,18 @@ confirm` would record (see
 They need the role that may stop a send. `send rest-preview` needs a
 full-scope session, as the page's preview post records activity, records no
 event, and prints `campaign_id`, `definition_id`, `revision_id`, `kind`,
-`mode`, `due_at`, `stopped_at`, `send_at` (the new send time), `families`
-(the Families who get it now, `null` while the Family list is being
-refreshed), `blocking` (the stopped send's work that blocks the change),
-`problems` (the schedule rules' refusals, in the page's words),
-`expires_at` and `preview` (`{"token"}`, or `null` when there is nothing to
-confirm: no Family left, blocking work or a refusal). With no stopped send
-to send (none shown, its schedule already changed, a change to it still
-being applied, or a campaign that no longer sends it) it is
+`mode`, `due_at`, `stopped_at`, `send_at` (the new send time), `sent` (the
+Families who got the stopped send), `families` (the Families who get it,
+`null` while the Family list is being refreshed), `failed` (how many of
+them had their email of the stopped send fail), `blocking` (the stopped
+send's work that blocks the change), `reason` (why there is nothing to
+confirm, or `null`: `changing` for another change to the schedule still
+waiting, `sending`, `unknown`, `nobody` or `rule`, as the page's offer line
+words them), `problems` (the schedule rules' refusals, in the page's
+words), `expires_at` and `preview` (`{"token"}`, or `null` when there is
+nothing to confirm). With no stopped send to send (none, its schedule
+already changed, its own Send to the rest still being applied, a campaign
+that no longer sends it, or a due time still to come) it is
 `stale_version`. `send rest-confirm` is
 [fresh-gated](#fresh-gated-actions-from-the-command-line) and always asks
 at the [prompt](#command-line-confirmation) (`--yes` answers it), naming the
@@ -3025,12 +3030,14 @@ after the role check and the token's signature check (an altered token is
 configuration request and the page's own `family_send_rest_requested`
 event, and its `attach` hook records the command's
 `admin_cmd_send_rest_confirm` beside them in that transaction. It prints
-`created`, `definition_id`, `revision_id`, `send_at`, `families` and
-`request`, the configuration request's status as `config request show`
-reads it. An expired or out of date token, or a send already sent to the
-rest, is `stale_version`, and another Administrator's is `denied`. Repeating
-a confirmed token returns the same request with `created` false and records
-nothing.
+`created`, `definition_id`, `revision_id`, `send_at`, `families` (the
+count the confirmation recounted under the work lock, as its event
+records) and `request`, the configuration request's status as `config
+request show` reads it. An expired or out of date token, a send already
+sent to the rest, another change to the schedule still waiting, or no
+Family left is `stale_version`, and another Administrator's is `denied`.
+Repeating a confirmed token passes the fresh gate again, returns the same
+request with `created` false and records nothing.
 
 The page's controls are `send pause-preview --reason TEXT|-`,
 `send resume-preview --reason TEXT|-`,
