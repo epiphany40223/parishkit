@@ -291,7 +291,7 @@ def test_the_read_keeps_only_addresses_a_user_could_have(cursor):
         '{"email": "not an address", "name": "X", "member_duid": 3,'
         ' "ministries": [4]}]}'
     )
-    assert ministry_leaders.read_leader_list("key") == [
+    assert ministry_leaders.read_leader_list("key").rows == [
         {
             "email": "ann@example.org",
             "name": "Garcia, Ana",
@@ -299,6 +299,21 @@ def test_the_read_keeps_only_addresses_a_user_could_have(cursor):
             "ministries": [4],
         }
     ]
+
+
+def test_the_read_names_the_ministries_led_without_a_usable_email(cursor):
+    """The definer's no-email Ministries, plus those an address the users
+    schema refuses leads; an older answer without them names none."""
+    cursor["cursor"] = Cursor(
+        value='{"leaders": ['
+        '{"email": "ann@example.org", "name": "Garcia, Ana", "member_duid": 1,'
+        ' "ministries": [4]},'
+        '{"email": "not an address", "name": "X", "member_duid": 3,'
+        ' "ministries": [9]}], "no_email": [12]}'
+    )
+    assert ministry_leaders.read_leader_list("key").no_email == {9, 12}
+    cursor["cursor"] = Cursor(value='{"leaders": []}')
+    assert ministry_leaders.read_leader_list("key").no_email == frozenset()
 
 
 def page(context, tab="catalog"):
@@ -360,6 +375,25 @@ def test_the_leaders_tab_draws_each_column():
     assert "1 leader isn" in region and "a user yet, so can" in region
 
 
+def by_ministry(ministries, leaders, no_email=frozenset()):
+    """The Leaders by Ministry tab drawn for these Ministries and leaders."""
+    rows = ministry_leaders.ministry_rows(ministries, leaders, no_email)
+    coverage = paginate(
+        rows,
+        {},
+        prefix=ministry_views.BY_MINISTRY_PREFIX,
+        carry=(("tab", "by-ministry"),),
+        sorting=ministry_leaders.MINISTRY_SORTING,
+    )
+    return page({"coverage": coverage}, "by-ministry")
+
+
+def cell(html, ministry):
+    """The Leaders cell of one Ministry's row."""
+    at = html.index(f'<th scope="row">{ministry}</th>')
+    return html[at : html.index("</tr>", at)]
+
+
 def test_the_by_ministry_tab_marks_a_ministry_with_no_user():
     """Each leader says whether they are a user; a Ministry with leaders but
     no user is marked, one with none says so."""
@@ -384,7 +418,30 @@ def test_the_by_ministry_tab_marks_a_ministry_with_no_user():
     ) in html
     assert ">Garcia, Ana</a>" not in html
     assert "No leader is a user" in html
-    assert "No leader with a usable email in ParishSoft" in html
+    assert "No leader in ParishSoft" in cell(html, "Ushers")
+    assert "usable email" not in cell(html, "Ushers")
+
+
+def test_no_leader_is_told_from_leaders_without_a_usable_email():
+    """A Ministry ParishSoft lists no leader for says "No leader in
+    ParishSoft"; one whose leaders all lack a usable email says that; one
+    with a listed leader says neither, even if another leader lacks one."""
+    leaders = ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES)
+    html = by_ministry(
+        [
+            {"duid": 4, "name": "Choir"},
+            {"duid": 7, "name": "Ushers"},
+            {"duid": 8, "name": "Lectors"},
+        ],
+        leaders,
+        frozenset({4, 8}),
+    )
+    assert "No leader in ParishSoft" in cell(html, "Ushers")
+    assert "usable email" not in cell(html, "Ushers")
+    assert "No leader with a usable email in ParishSoft" in cell(html, "Lectors")
+    assert "No leader in ParishSoft" not in cell(html, "Lectors")
+    choir = cell(html, "Choir")
+    assert "Brown, Bo" in choir and "No leader" not in choir
 
 
 def test_a_leader_without_a_usable_email_leaves_the_ministry_without_one(cursor):
@@ -396,19 +453,13 @@ def test_a_leader_without_a_usable_email_leaves_the_ministry_without_one(cursor)
         ' "member_duid": 5, "ministries": [7]}]}'
     )
     listed = ministry_leaders.read_leader_list("key")
-    assert listed == []
-    rows = ministry_leaders.ministry_rows(
-        [{"duid": 7, "name": "Ushers"}], ministry_leaders.leader_rows(listed, [], [])
+    assert listed.rows == []
+    html = by_ministry(
+        [{"duid": 7, "name": "Ushers"}],
+        ministry_leaders.leader_rows(listed.rows, [], []),
+        listed.no_email,
     )
-    coverage = paginate(
-        rows,
-        {},
-        prefix=ministry_views.BY_MINISTRY_PREFIX,
-        carry=(("tab", "by-ministry"),),
-        sorting=ministry_leaders.MINISTRY_SORTING,
-    )
-    html = page({"coverage": coverage}, "by-ministry")
-    assert "No leader with a usable email in ParishSoft" in html
+    assert "No leader with a usable email in ParishSoft" in cell(html, "Ushers")
     assert "Nobody, N" not in html
 
 

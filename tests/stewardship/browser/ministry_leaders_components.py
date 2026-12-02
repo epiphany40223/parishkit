@@ -111,11 +111,16 @@ def leaders_table(parameters):
 
 
 def coverage_table():
-    """The Leaders by Ministry tab's table: every Ministry plus one unled."""
+    """The Leaders by Ministry tab's table: every Ministry plus two unled.
+
+    Youth group has no leader in ParishSoft; Lectors' leaders have no usable
+    email (the definer's ``no_email``).
+    """
     ministries = [{"duid": duid, "name": name} for duid, name in NAMES.items()]
     ministries.append({"duid": 99, "name": "Youth group"})
+    ministries.append({"duid": 98, "name": "Lectors"})
     return paginate(
-        ministry_leaders.ministry_rows(ministries, leaders()),
+        ministry_leaders.ministry_rows(ministries, leaders(), frozenset({98})),
         {},
         prefix=BY_MINISTRY_PREFIX,
         carry=(("tab", "by-ministry"),),

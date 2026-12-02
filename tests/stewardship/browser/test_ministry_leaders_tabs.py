@@ -53,7 +53,10 @@ def test_the_leaders_tabs_open_in_place(page, component_origin):
     visible(leaders.get_by_text("None in ParishSoft"))
     page.locator("#ministry-tabs-tab-by-ministry").click()
     coverage = page.locator("#ministry-tabs-panel-by-ministry")
-    visible(coverage.get_by_text("No leader with a usable email in ParishSoft"))
+    visible(coverage.get_by_text("No leader in ParishSoft", exact=True))
+    visible(
+        coverage.get_by_text("No leader with a usable email in ParishSoft", exact=True)
+    )
     # There, too, a leader who is not a user is named without a link and
     # their "not a user" links to the import table.
     link = coverage.get_by_role("link", name="Not a user: import on Users").first

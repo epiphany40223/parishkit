@@ -273,7 +273,7 @@ def _leaders_context(request, chosen, selected, catalog, campaign, people):
                 PARTS[chosen], shown=shown, retry=not passive_read(request)
             )
         }
-    leaders = leader_rows(listed, *people)
+    leaders = leader_rows(listed.rows, *people)
     carry = (("tab", chosen),)
     if chosen == "leaders":
         return {
@@ -287,7 +287,7 @@ def _leaders_context(request, chosen, selected, catalog, campaign, people):
     ]
     return {
         "coverage": paginate(
-            ministry_rows(ministries, leaders),
+            ministry_rows(ministries, leaders, listed.no_email),
             selected,
             prefix=prefix,
             carry=carry,

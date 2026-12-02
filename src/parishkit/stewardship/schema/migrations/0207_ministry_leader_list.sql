@@ -22,7 +22,9 @@
 --                                     the leader Member the Name default
 --                                     order puts first, and the ascending
 --                                     DUIDs of the Ministries the address
---                                     leads; for a live Administrator
+--                                     leads, and the Ministries whose
+--                                     leaders include one with no usable
+--                                     address; for a live Administrator
 --                                     session, audited (definer; web)
 --
 -- Who leads what is stewardship_ministry_leaders_v1's answer, read whole,
@@ -40,6 +42,17 @@
 -- stewardship_address_leader_scope_v1 answers for that address, and a
 -- PostgreSQL test pins the two (and the other rows to the import table's).
 --
+-- Leaders by Ministry must also tell a Ministry ParishSoft lists no leader
+-- for from one whose leaders list no usable address ("No leader in
+-- ParishSoft" against "No leader with a usable email in ParishSoft"). The
+-- leaders definition drops a leader Member without an address, so that one
+-- answer reads the leader Members as 0054's import table reads them to
+-- count the leaders with no usable email (its "unreachable", as 0179 last
+-- redefined it): 0042's joins and conditions with the contact record
+-- optional, and a valid address of 3 to 254 characters. It returns only
+-- the DUIDs of the Ministries such a Member leads, never a Member, and a
+-- PostgreSQL test pins it to that count.
+--
 -- The caller passes its Admin session's key and its correlation ID, as
 -- 0054's leaders read does, and the definer refuses (SQLSTATE 42501) under
 -- the same rule: the key's digest (0057) names a session that is not
@@ -53,8 +66,9 @@
 -- Administrator session key (#995), what it discloses is what the page
 -- shows an Administrator. Like 0054's read it has no rate cap: one call
 -- already returns everything. The answer is {"leaders": [{"email", "name",
--- "member_duid", "ministries"}, ...]} in address order; no current campaign
--- with Ministries, or no promoted data, means no rows. Web gets EXECUTE
+-- "member_duid", "ministries"}, ...], "no_email": [ministry DUID, ...]},
+-- leaders in address order and DUIDs ascending; no current campaign with
+-- Ministries, or no promoted data, means no rows and no DUIDs. Web gets EXECUTE
 -- through `database-grants` (runtime_grants.LEADER_LIST_FUNCTION).
 -- Reversing needs its own forward migration.
 SET LOCAL check_function_bodies = false;
@@ -68,6 +82,9 @@ AS $$
 DECLARE
     actor uuid;
     answer jsonb;
+    current_values jsonb; current_snapshot uuid;
+    leader_keys text[];
+    no_email jsonb := '[]'::jsonb;
     event uuid := gen_random_uuid();
 BEGIN
     -- Who asks: a live Admin session whose user is an Administrator now,
@@ -131,6 +148,83 @@ BEGIN
         ORDER BY ranked.email), '[]'::jsonb))
       INTO answer
     FROM ranked WHERE ranked.position=1;
+    -- The Ministries a leader Member with no usable address leads, read as
+    -- 0054's import table reads its leader Members (0179's body): the
+    -- current campaign asking about Ministries and the promoted snapshot,
+    -- then the roster once.
+    SELECT campaign.values, pointer.snapshot_id
+      INTO current_values, current_snapshot
+    FROM public.stewardship_system_configuration runtime
+    JOIN public.stewardship_campaign_configuration campaign
+        ON campaign.record_id=runtime.current_campaign_id
+       AND campaign.configuration_id=runtime.active_configuration_id
+    CROSS JOIN public.stewardship_source_current pointer
+    WHERE pointer.singleton AND campaign.values->'modules' OPERATOR(pg_catalog.?) 'ministry';
+    IF current_snapshot IS NOT NULL THEN
+        SELECT array_agg(DISTINCT public.stewardship_ministry_leader_role_key_v1(role.name))
+          INTO leader_keys
+        FROM jsonb_array_elements_text(
+            public.stewardship_ministry_leader_roles_v1(current_values)) role(name);
+        WITH roster AS MATERIALIZED (
+            SELECT payload.member_key, payload.ministry_key, payload.canonical::jsonb AS doc
+            FROM public.stewardship_snapshot_roster rm
+            JOIN public.stewardship_source_roster payload ON payload.id=rm.payload_id
+            WHERE rm.snapshot_id=current_snapshot
+        ), labels AS MATERIALIZED (
+            SELECT DISTINCT roster.doc->>'ministryRoleName' AS label FROM roster
+        ), leader_labels AS MATERIALIZED (
+            SELECT labels.label FROM labels
+            WHERE public.stewardship_ministry_leader_role_key_v1(labels.label)=ANY(leader_keys)
+        ), held AS MATERIALIZED (
+            SELECT roster.member_key, roster.ministry_key
+            FROM roster JOIN leader_labels ON leader_labels.label=roster.doc->>'ministryRoleName'
+            WHERE roster.doc->'schema_version'='1'::jsonb
+              AND roster.doc->'current'='true'::jsonb
+        ), led AS MATERIALIZED (
+            -- 0042's joins and conditions, with the contact record optional.
+            SELECT duid.ministry AS ministry_duid,
+                CASE WHEN contact.canonical::jsonb->'schema_version'='1'::jsonb
+                     AND jsonb_typeof(contact.canonical::jsonb->'emails')='array'
+                    THEN contact.canonical::jsonb->'emails' ELSE '[]'::jsonb END AS emails
+            FROM held
+            JOIN public.stewardship_snapshot_member mm
+                ON mm.snapshot_id=current_snapshot AND mm.source_key=held.member_key
+            JOIN public.stewardship_source_member member ON member.id=mm.payload_id
+            JOIN public.stewardship_snapshot_family fm
+                ON fm.snapshot_id=current_snapshot AND fm.source_key=member.family_key
+            JOIN public.stewardship_source_family family ON family.id=fm.payload_id
+            JOIN public.stewardship_snapshot_ministry tm
+                ON tm.snapshot_id=current_snapshot AND tm.source_key=held.ministry_key
+            JOIN public.stewardship_source_ministry ministry ON ministry.id=tm.payload_id
+            LEFT JOIN public.stewardship_snapshot_contact cm
+                ON cm.snapshot_id=current_snapshot AND cm.source_key='member:' || member.source_key
+            LEFT JOIN public.stewardship_source_contact contact ON contact.id=cm.payload_id
+            CROSS JOIN LATERAL (SELECT member.canonical::jsonb AS member_doc,
+                family.canonical::jsonb AS family_doc,
+                ministry.canonical::jsonb AS ministry_doc) parsed
+            CROSS JOIN LATERAL (SELECT CASE WHEN ministry.source_key ~ '^[0-9]{1,10}$'
+                THEN ministry.source_key::bigint END AS ministry) duid
+            WHERE parsed.member_doc->'schema_version'='1'::jsonb
+              AND parsed.family_doc->'schema_version'='1'::jsonb
+              AND parsed.ministry_doc->'schema_version'='1'::jsonb
+              AND parsed.member_doc->'active'='true'::jsonb
+              AND parsed.family_doc->'active'='true'::jsonb
+              AND parsed.ministry_doc->'catalog_present'='true'::jsonb
+              AND duid.ministry BETWEEN 1 AND 2147483647
+              AND current_values->'ministry_duids' OPERATOR(pg_catalog.@>) jsonb_build_array(duid.ministry)
+        )
+        -- A Member lists the same addresses on every Ministry it leads, so
+        -- a row with no valid address is a Member the import table counts.
+        SELECT coalesce(jsonb_agg(DISTINCT led.ministry_duid ORDER BY led.ministry_duid),
+                        '[]'::jsonb)
+          INTO no_email
+        FROM led
+        WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(led.emails) listed(value)
+            WHERE listed.value->'valid'='true'::jsonb
+              AND jsonb_typeof(listed.value->'value')='string'
+              AND length(btrim(listed.value->>'value')) BETWEEN 3 AND 254);
+    END IF;
+    answer := answer || jsonb_build_object('no_email', no_email);
     -- The trace: who listed and how many rows came back, never an address.
     INSERT INTO public.stewardship_audit_event(
         id,created_at,actor_id,correlation_id,event_type,subject_id,ownership_scope)
@@ -153,7 +247,7 @@ BEGIN
     -- The one definer: SECURITY DEFINER, the fixed search_path, no EXECUTE
     -- for PUBLIC, its two arguments and jsonb answer, the digest session,
     -- recovery and Administrator checks, the one leaders definition, the
-    -- audit event, and no other overload.
+    -- no-email Ministries, the audit event, and no other overload.
     IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
             WHERE n.nspname='public' AND p.proname='stewardship_ministry_leader_list_v1'
               AND p.prosecdef AND NOT p.proretset AND p.provolatile='v'
@@ -166,6 +260,7 @@ BEGIN
               AND p.prosrc LIKE '%WHERE r.created_at>login.created_at);%'
               AND p.prosrc LIKE '%OR NOT public.stewardship_export_authorized_v1(actor, true) THEN%'
               AND p.prosrc LIKE '%FROM public.stewardship_ministry_leaders_v1() leader%'
+              AND p.prosrc LIKE '%answer := answer || jsonb_build_object(''no_email'', no_email);%'
               AND p.prosrc LIKE '%VALUES(event,clock_timestamp(),actor,correlation,''ministry_leaders_listed'',NULL,''deployment'');%')
        OR (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
            WHERE n.nspname='public' AND p.proname='stewardship_ministry_leader_list_v1')<>1

@@ -11,6 +11,9 @@ later command could read through the same functions:
   answers only a live Administrator session, takes no address and records
   its own count-only audit event. SQL alone decides who leads what (it
   reads the one leaders definition whole); nothing here restates that rule.
+  The same answer names the Ministries whose leaders include one with no
+  usable address, so Leaders by Ministry can tell them from a Ministry
+  ParishSoft lists no leader for.
 - ``leader_rows`` joins those rows to the users the page already reads
   (Name, role, last sign-in, and whether an identity that can still sign in
   has signed in) and adds each Ministry leader user who leads nothing;
@@ -18,6 +21,7 @@ later command could read through the same functions:
 """
 
 import json
+from dataclasses import dataclass
 
 from django.db import DatabaseError, connection, transaction
 from django.urls import reverse
@@ -33,6 +37,21 @@ from .user_rows import ROLE_LABELS
 
 class LeaderListRefused(PermissionError):
     """The definer refused the session: not a live Administrator's."""
+
+
+@dataclass(frozen=True)
+class LeaderList:
+    """The leader rows and the Ministries a leader without an address leads.
+
+    Each row is ``{"email", "name", "member_duid", "ministries"}``.
+    ``no_email`` holds the DUIDs of the Ministries ParishSoft lists a leader
+    for who has no usable email address: one whose contact record lists no
+    valid address (the leaders the Users page's import table counts), or
+    one whose address the users schema refuses.
+    """
+
+    rows: list
+    no_email: frozenset
 
 
 # How the definer words its session refusal (SQLSTATE 42501, which a login
@@ -51,11 +70,11 @@ def read_leader_list(session_key):
     """Every ParishSoft Ministry leader address, for this Admin session.
 
     Calls the definer in its own savepoint (it writes its audit event) and
-    returns its rows as the users schema would accept them
-    (``leader_import.definer_row``), each ``{"email", "name", "member_duid",
-    "ministries"}``. A session the definer refuses raises
-    ``LeaderListRefused``; any other database failure, a login without
-    EXECUTE included, propagates.
+    returns a ``LeaderList``: its rows as the users schema would accept them
+    (``leader_import.definer_row``), and the Ministries led by a leader with
+    no usable address, an address the users schema refuses included. A
+    session the definer refuses raises ``LeaderListRefused``; any other
+    database failure, a login without EXECUTE included, propagates.
     """
     try:
         with transaction.atomic(), connection.cursor() as cursor:
@@ -71,13 +90,18 @@ def read_leader_list(session_key):
         ):
             raise LeaderListRefused("Ministry leader list refused.") from None
         raise
+    answer = json.loads(value)
     rows, seen = [], set()
-    for item in json.loads(value).get("leaders", []):
+    no_email = set(answer.get("no_email", []))
+    for item in answer.get("leaders", []):
         row = definer_row(item)
-        if row is not None and row["email"] not in seen:
+        if row is None:
+            # Listed, but by an address nobody could sign in with.
+            no_email.update(item.get("ministries") or [])
+        elif row["email"] not in seen:
             seen.add(row["email"])
             rows.append(row)
-    return rows
+    return LeaderList(rows=rows, no_email=frozenset(no_email))
 
 
 def _status(user, signed_in):
@@ -98,7 +122,7 @@ def _status(user, signed_in):
 def leader_rows(listed, users, identities):
     """The Leaders tab's rows: each leader, matched to their user if any.
 
-    ``listed`` is ``read_leader_list``'s answer, ``users`` the
+    ``listed`` is ``read_leader_list``'s rows, ``users`` the
     ``user_reads.user_list`` rows the page already read and ``identities``
     the ``user_reads.policy_identities`` rows those users came from. A
     leader who is a user takes the leader Member's name (falling back to
@@ -155,13 +179,15 @@ def leader_rows(listed, users, identities):
     return rows
 
 
-def ministry_rows(ministries, leaders):
+def ministry_rows(ministries, leaders, no_email=frozenset()):
     """The Leaders by Ministry tab's rows, from the same leaders.
 
     ``ministries`` are the campaign's Ministries the current ParishSoft data
     lists, each ``{"duid", "name"}``; ``leaders`` are ``leader_rows``'
-    rows. Each row lists its leaders in name order and counts those who
-    are users.
+    rows; ``no_email`` is ``LeaderList.no_email``. Each row lists its
+    leaders in name order and counts those who are users; a row with no
+    leader says whether ParishSoft lists one without a usable email
+    (``no_email``) or lists none at all.
     """
     rows = []
     for ministry in ministries:
@@ -171,7 +197,11 @@ def ministry_rows(ministries, leaders):
         )
         rows.append(
             ministry
-            | {"leaders": led_by, "users": sum(1 for row in led_by if row["user"])}
+            | {
+                "leaders": led_by,
+                "users": sum(1 for row in led_by if row["user"]),
+                "no_email": ministry["duid"] in no_email,
+            }
         )
     return rows
 

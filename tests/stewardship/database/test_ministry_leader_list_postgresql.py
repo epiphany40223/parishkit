@@ -60,7 +60,12 @@ def listed(email="admin@example.org"):
 
 
 def as_web(key):
-    """``read_leader_list`` under the real web login."""
+    """``read_leader_list``'s rows under the real web login."""
+    return as_web_list(key).rows
+
+
+def as_web_list(key):
+    """``read_leader_list`` under the real web login, no-email Ministries too."""
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         return read_leader_list(key)
 
@@ -119,6 +124,12 @@ def as_web_import(key):
     """The Users page's import table rows under the real web login."""
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         return read_leaders(key).rows
+
+
+def as_web_import_count(key):
+    """The Users page's count of leaders with no usable email, under web."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        return read_leaders(key).unreachable
 
 
 def test_no_campaign_lists_nobody(auth_service, google):
@@ -276,6 +287,36 @@ def test_a_ministry_whose_leaders_lack_a_usable_email_has_none(auth_service, goo
     assert "Example 0, Leader" not in region
     region = panel(page(browser, "?tab=leaders"), "leaders")
     assert "Example, Member" in region and "Example 0, Leader" not in region
+
+
+def test_a_ministry_with_no_leader_says_so(auth_service, google):
+    """Ministry 9 lists only a Member in a role that is not a leader role, so
+    it has no leader in ParishSoft at all: "No leader in ParishSoft", never
+    the no-usable-email wording; nothing is no-email."""
+    store = auth_service.store
+    convert(store)
+    leaders_source(store, [leader("member@example.org", 9, role="Member")])
+    browser, login = signed_in()
+    assert login.status_code == 302
+    assert as_web_list(live_key(browser)).no_email == frozenset()
+    region = panel(page(browser, "?tab=by-ministry"), "by-ministry")
+    pantry = row(region, ">Ministry 9<")
+    assert "No leader in ParishSoft" in pantry and "usable email" not in pantry
+    choir = row(region, ">Choir<")
+    assert "No leader in ParishSoft" not in choir and "usable email" not in choir
+
+
+def test_the_no_email_ministries_are_the_import_tables_unreachable(
+    deployment,  # noqa: F811
+):
+    """The Ministries the definer names as led without a usable address are
+    those of the leader Members the Users import table counts as having none:
+    the fixture's one such leader (909) leads Food pantry (9) alone, and
+    0054's read counts that one Member; inactive, ended, non-leader and
+    out-of-campaign Members count in neither."""
+    key = live_key(deployment[1])
+    assert as_web_list(key).no_email == frozenset({9})
+    assert as_web_import_count(key) == 1
 
 
 def test_unreadable_leaders_come_in_by_themselves(deployment, monkeypatch):  # noqa: F811

@@ -651,7 +651,7 @@ FROZEN = {
         "6492777bffdc44bdc10fae1b794db12ff447a29e597c19cd29c33b5fe5556314"
     ),
     "0207_ministry_leader_list.sql": (
-        "949decbfacd213d535ae8fdd4cfe7faa18e4d08735481498fb64528d78c6b9b5"
+        "9e4baa990d9e987f36d75cd53843957b7f317a8b7fa502efa8758b23ce5553e1"
     ),
 }
 
