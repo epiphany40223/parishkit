@@ -3668,8 +3668,12 @@ Member DUID and Ministries, read exactly as the import table's no-email
 count reads them (0054's leader Members, contact record optional); a
 PostgreSQL test pins the two reads to the same Members (every Member either
 read must leave out lacks an address too). An address row whose address
-the users schema refuses is shown as a leader with no usable email too. It
-answers only a
+the users schema refuses is shown as a leader with no usable email too,
+merged with that Member's other no-email entries so each Member is named
+once with every Ministry they lead. Such a row names the Member the Name
+default order puts first for that address, so a refused address two
+Members share names only that Member (rare: ParishSoft marks the address
+valid while the users schema refuses it). It answers only a
 live Admin session whose user is an Administrator now, as the import table's
 `stewardship_leaders_without_user_v1` does, takes no address, and records
 its own `ministry_leaders_listed` audit event with the number of rows (both
