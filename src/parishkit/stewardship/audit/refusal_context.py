@@ -89,7 +89,8 @@ REASONS = frozenset(
         # for it or resolves it on Sent mail, then saves again.
         "send_work_blocks",
         # Sent mail's resend of a Family email whose send an Administrator
-        # stopped (#531): INFO, a schedule edit emails the Family again.
+        # stopped (#531): INFO, Send to the rest (#2546) emails the
+        # Families the stop skipped.
         "send_stopped",
         # Update ParishSoft's Check ParishSoft (#528, ADM-09; #1688): the
         # switch off, nothing Ready to update, a run unfinished, or other

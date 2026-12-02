@@ -672,3 +672,193 @@ def confirm_stop(caller, service, *, token, context):
         mode=stop.mode,
         impact=dict(stop.impact),
     )
+
+
+# ------------------------------------------------ Send to the rest (#2546)
+#
+# ``send rest-preview`` and ``send rest-confirm`` are the Mail queue's Send
+# to the rest preview and its confirm button. Each runs the page's own
+# function in ``family_send_rest_commands`` (``preview`` and ``confirm``)
+# with the command's caller, so every check the page makes applies
+# unchanged; the schedule change they record is the one ``schedule
+# preview`` and ``schedule confirm`` would record. The preview admits as the
+# page's preview post does (recording activity, so a full-scope session),
+# records no event and prints the preview plus ``preview.token``, the
+# page's own five-minute signed binding, so a token from either channel
+# confirms on the other. ``send rest-confirm`` is privileged, as ``send
+# stop-confirm`` is, and the command's ``admin_cmd_send_rest_confirm`` is
+# recorded in the request's own transaction through ``confirm``'s
+# ``record`` hook. An exact repeat of a confirmed token returns the
+# original request and records nothing.
+
+
+@dataclass(frozen=True)
+class SendRestPreview(ReadModel):
+    """A Send to the rest preview, as the Mail queue's preview panel.
+
+    The stopped send is one revision (``revision_id``) of one invitation or
+    reminder schedule (``definition_id``, ``kind``) in ``mode``, due at
+    ``due_at`` and stopped at ``stopped_at``. ``send_at`` is the new send
+    time; ``families`` the Families who get it now (null while that cannot
+    be known); ``blocking`` the stopped send's work that blocks the change;
+    ``problems`` the schedule rules' refusals, in the page's words.
+    ``preview`` is ``{"token"}``, or null when there is nothing to confirm.
+    """
+
+    campaign_id: UUID
+    definition_id: UUID
+    revision_id: UUID
+    kind: str
+    mode: str
+    due_at: str
+    stopped_at: str
+    send_at: str
+    families: int | None
+    blocking: int
+    problems: list
+    expires_at: str
+    preview: dict | None
+
+
+@dataclass(frozen=True)
+class SendRestConfirm(ReadModel):
+    """``send rest-confirm``: the schedule change recorded.
+
+    ``created`` is false for an exact repeat of a token already confirmed,
+    which records nothing new. ``request`` is the configuration request's
+    status, as ``config request show`` reads it.
+    """
+
+    created: bool
+    definition_id: UUID
+    revision_id: UUID
+    send_at: str
+    families: int | None
+    request: dict
+
+
+def preview_rest(caller, service):
+    """``send rest-preview``: the Mail queue's Send to the rest preview.
+
+    Admits as the page's preview post does (an ended session is exit 5,
+    Staff ``denied``), then runs the page's own preview: no stopped send to
+    send is ``stale_version``. Changes nothing and records no event.
+    """
+    from .accounts import family_send_rest_commands as rests
+    from .admin_changes import _admit_change, _ended_or_raise
+    from .admin_report_reads import _instant
+
+    actor = _admit_change(caller, service)
+    try:
+        result = _page_refusals(lambda: _held(lambda: rests.preview(caller, service)))
+    except (PermissionError, NotAvailable) as error:
+        _ended_or_raise(caller, service, actor, error)
+    _recheck(caller, service.store, actor)
+    return SendRestPreview(
+        campaign_id=result.campaign_id,
+        definition_id=result.definition_id,
+        revision_id=result.revision_id,
+        kind=result.kind,
+        mode=result.mode,
+        due_at=_instant(result.due_at),
+        stopped_at=_instant(result.stopped_at),
+        send_at=_instant(result.send_at),
+        families=result.families,
+        blocking=result.blocking,
+        problems=[str(problem) for problem in result.problems],
+        expires_at=_instant(result.expires_at),
+        preview=None if result.token is None else {"token": result.token},
+    )
+
+
+def rest_prompt_lines(token):
+    """The confirmation prompt's summary, from the token's signed binding.
+
+    The page's preview panel in words: the send, its new send time and the
+    Families who get it ("not known yet" while that count cannot be known),
+    and that those who already got it are not emailed again. A token that is
+    not one of the page's is ``invalid`` before the prompt; its expiry and
+    the send are checked when it is confirmed.
+    """
+    from .accounts import family_send_rest_commands as rests
+
+    binding = _page_refusals(lambda: rests.binding(token))
+    name = "invitation" if binding["kind"] == "initial" else "reminder"
+    families = binding["families"]
+    families = rests.NOT_KNOWN if families is None else families
+    lines = [
+        f"Send the stopped {name} email in {binding['mode']} to the Families it "
+        f"skipped: its send time becomes now ({binding['send_at']}), as a new "
+        "send.",
+        f"Families who get it now: {families}. {rests.NOT_AGAIN}",
+    ]
+    if binding["kind"] == "initial":
+        lines.append(str(rests.REMINDERS_FOLLOW))
+    return tuple(lines)
+
+
+def confirm_rest(caller, service, *, token, context):
+    """``send rest-confirm``: the page's confirm button for a reviewed Send
+    to the rest.
+
+    Admits as the page does, then runs the page's own ``confirm``: it
+    passes the privileged check, rechecks the token's age (five minutes),
+    the send, the applied configuration and the campaign's work, and records
+    the schedule change. Expired, out of date or already sent to the rest is
+    ``stale_version``; altered ``invalid``; another Administrator's
+    ``denied``. The command's ``admin_cmd_send_rest_confirm`` is recorded
+    with the request. ``context["request_id"]`` names the request before it
+    is recorded, and ``context["committed"]`` is set once it may have
+    committed (exit 6 then).
+    """
+    from django.core import signing
+    from django.db import DatabaseError
+
+    from .accounts import family_send_rest_commands as rests
+    from .accounts.configuration_requests import policy_operation_id
+    from .accounts.schedule_changes import preview_salt
+    from .admin_changes import _admit_change, _ended_or_raise
+    from .admin_integration_actions import _command_event
+    from .admin_reads import config_request
+    from .admin_report_reads import _instant
+    from .audit.schemas import Action
+    from .observability import _guard_refusal
+
+    actor = _admit_change(caller, service)
+    try:
+        value = rests.binding(token)
+        key = UUID(
+            signing.loads(value["intent"], salt=preview_salt(value["campaign"]))["key"]
+        )
+    except (signing.BadSignature, KeyError, TypeError, ValueError):
+        key = None
+    if key is not None:
+        # Fixed before intake, so an exit-6 document names the request.
+        context["request_id"] = str(policy_operation_id(actor.identity, key))
+    recorded = []
+
+    def record(request):
+        """The command's own event, in the request's transaction."""
+        _command_event(Action.ADMIN_CMD_SEND_REST_CONFIRM, caller, actor)
+        recorded.append(request.pk)
+
+    try:
+        sent = _page_refusals(
+            lambda: rests.confirm(caller, service, token=token, record=record)
+        )
+    except PermissionError as error:
+        _ended_or_raise(caller, service, actor, error)
+    except DatabaseError as error:
+        # A failure at the commit itself may have committed.
+        if recorded and not _guard_refusal(error):
+            context["committed"] = True
+        raise
+    context["committed"] = True
+    return SendRestConfirm(
+        created=sent.created,
+        definition_id=sent.definition_id,
+        revision_id=sent.revision_id,
+        send_at=_instant(sent.send_at),
+        families=sent.families,
+        request=config_request(sent.receipt).to_document(),
+    )

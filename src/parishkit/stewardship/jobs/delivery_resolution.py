@@ -37,9 +37,10 @@ class SendStopped(UserFacingStale):
     The stop covers the whole send, so dispatch would only cancel the
     email; Sent mail and ``pk-admin delivery resolve`` refuse it instead,
     with ``SEND_STOPPED_TEXT`` (HTTP 409, ``stale_version`` with the reason
-    ``send_stopped``). Only a schedule edit emails the Family again. The
-    Administrator may later choose to let such a resend go out: removing
-    this refusal (and the page's matching reason) is then the whole change.
+    ``send_stopped``). Send to the rest (#2546), the deliberate whole-send
+    way, or a schedule edit emails the Families a stop skipped; the
+    Administrator kept this refusal (2026-12-02), so a stop is never undone
+    one Family at a time.
     """
 
     # The command line's code, closed reason and words (admin_cli).

@@ -214,6 +214,10 @@ class Action(StrEnum):
     # Stop this send (#531); the subject is the stop, which holds the send
     # and every count it applied; ``count`` is the emails it cancelled.
     FAMILY_SEND_STOPPED = "family_send_stopped"
+    # Send to the rest (#2546); the subject is the configuration request
+    # that moves the stopped schedule's send time to now; ``count`` is the
+    # Families the new send was owed then (left out while not known).
+    FAMILY_SEND_REST_REQUESTED = "family_send_rest_requested"
     # Accept this change once (ADM-13 PR 5b); the subject is the acceptance.
     SOURCE_DROP_ACCEPTED = "source_drop_accepted"
     PRESENCE_VIEWED = "family_presence_viewed"
@@ -373,6 +377,8 @@ class Action(StrEnum):
     ADMIN_CMD_SEND_CONFIRM = "admin_cmd_send_confirm"
     # send stop-confirm: the Mail queue's Stop this send (#531).
     ADMIN_CMD_SEND_STOP_CONFIRM = "admin_cmd_send_stop_confirm"
+    # send rest-confirm: the Mail queue's Send to the rest (#2546).
+    ADMIN_CMD_SEND_REST_CONFIRM = "admin_cmd_send_rest_confirm"
     # The Go live page's actions (ADM-11 PR 12, #1809): Start go-live, a
     # step's Retry, Refresh and prepare again, Stop go-live, Confirm
     # Production and Cancel go-live.

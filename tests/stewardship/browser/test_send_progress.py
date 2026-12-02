@@ -9,6 +9,11 @@ import pytest
 from .send_progress_components import (
     FINISHED,
     PAGE,
+    REST_DONE,
+    REST_PAGE,
+    REST_PENDING_STATUS,
+    REST_PREVIEW,
+    REST_STATUS,
     STATUS,
     STOP_DONE,
     STOP_PAGE,
@@ -359,7 +364,7 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
     visible(preview)
     visible(
         preview.get_by_text(
-            "Their reminders also wait until you edit this invitation's schedule.",
+            "Their reminders also wait until the invitation reaches them.",
             exact=False,
         )
     )
@@ -425,3 +430,146 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
     next_poll()
     expect(page.locator(OFFER)).to_have_count(0)
     visible(region.locator("[data-stop-done]"))
+
+
+REST_OFFER = STOP_REGION + " form.send-rest-offer button[type=submit]"
+
+
+@pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
+def test_send_to_the_rest_previews_cancels_and_confirms_in_place(
+    page, component_origin
+):
+    """Send to the rest, Cancel, Send to the rest again and confirm (#2546).
+
+    As Stop this send's steps: each answer is swapped in place, the page is
+    never reloaded, the reader's place is kept, and the preview and the
+    outcome take focus at the region's heading. The preview counts the
+    Families who get it now and promises no repeat to those who already got
+    it; its confirm button names the count. Cancel brings the button back,
+    and polls keep it; after the confirmation the change waits for the
+    installer, so the polled copy of the button is gone.
+    """
+    from playwright.sync_api import expect
+
+    answers = {
+        "rest_preview": REST_PREVIEW,
+        "rest_cancel": REST_PAGE,
+        "rest_confirm": REST_DONE,
+    }
+    bodies = {
+        path: page.request.get(component_origin + path).text()
+        for path in (*answers.values(), REST_STATUS, REST_PENDING_STATUS)
+    }
+    posts, polls, confirmed = [], [], []
+
+    def answer(route):
+        """Answer the Mail queue's address: the page itself, or for a step's
+        POST, that step's page."""
+        if route.request.method != "POST":
+            route.fulfill(
+                content_type="text/html; charset=utf-8", body=bodies[REST_PAGE]
+            )
+            return
+        action = dict(
+            pair.split("=", 1) for pair in route.request.post_data.split("&")
+        )["action"]
+        posts.append(action)
+        if action == "rest_confirm":
+            confirmed.append(True)
+        route.fulfill(
+            content_type="text/html; charset=utf-8", body=bodies[answers[action]]
+        )
+
+    def poll(route):
+        """Answer each poll with the stopped send, offered until confirmed."""
+        polls.append(monotonic())
+        route.fulfill(
+            content_type="text/html; charset=utf-8",
+            body=bodies[REST_PENDING_STATUS if confirmed else REST_STATUS],
+        )
+
+    page.route("**" + ADDRESS, answer)
+    page.route("**" + REST_STATUS, poll)
+    page.set_viewport_size(VIEWPORT)
+    page.goto(component_origin + ADDRESS)
+    page.evaluate(MARK)
+    offset = scroll_below(page, REST_OFFER)
+    region = page.locator(STOP_REGION)
+
+    def kept_place():
+        """No reload and no scroll jump since the page was opened."""
+        assert page.evaluate(MARKED) == "kept"
+        assert abs(page.evaluate("window.scrollY") - offset) < 40
+
+    def focused_heading():
+        """The region's heading takes focus once the answer is swapped in."""
+        expect(page.locator(FOCUSED_HEADING)).to_be_focused(timeout=3000)
+        expect(page.locator(FOCUSED_HEADING)).to_have_text("Send to the rest")
+
+    def next_poll():
+        """Wait for the page's next poll (every 5 s), and for its swap."""
+        seen = len(polls)
+        deadline = monotonic() + 15
+        while len(polls) == seen and monotonic() < deadline:
+            page.wait_for_timeout(250)
+        assert len(polls) > seen, "the page did not poll"
+        page.wait_for_timeout(500)
+
+    expect(page.locator(OFFER)).to_have_count(0)
+    page.locator(REST_OFFER).click()
+    preview = region.locator("[data-rest-preview]")
+    visible(preview)
+    visible(preview.get_by_text("Families who get it now: 590.", exact=False))
+    visible(
+        preview.get_by_text(
+            "Families who already got it are not emailed again.", exact=False
+        )
+    )
+    focused_heading()
+    kept_place()
+    preview.get_by_role("button", name="Cancel").click()
+    expect(preview).to_have_count(0)
+    visible(page.locator(REST_OFFER))
+    kept_place()
+    # A poll keeps the button: the send can still be sent to the rest.
+    page.mouse.move(1, 1)
+    next_poll()
+    visible(page.locator(REST_OFFER))
+    page.locator(REST_OFFER).click()
+    visible(preview)
+    preview.get_by_role("button", name="Send to 590 Families").click()
+    done = region.locator("[data-rest-done]")
+    visible(done)
+    focused_heading()
+    assert page.evaluate(MARKED) == "kept"
+    visible(done.get_by_role("link", name="See the change's status"))
+    assert done.evaluate(
+        "node => { const box = node.getBoundingClientRect();"
+        " return box.top >= 0 && box.bottom <= innerHeight; }"
+    )
+    assert posts == ["rest_preview", "rest_cancel", "rest_preview", "rest_confirm"]
+    expect(page.locator(REST_OFFER)).to_have_count(0)
+    # The polled copy of the button is empty while the change waits.
+    next_poll()
+    expect(page.locator(REST_OFFER)).to_have_count(0)
+    visible(done)
+
+
+@pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
+@pytest.mark.parametrize("width", [320, 1280])
+def test_send_to_the_rest_passes_axe_and_fits_the_phone(
+    page, component_origin, axe_source, width
+):
+    """The offer, the preview and the outcome of Send to the rest (#2546)
+    pass axe and fit a phone's width."""
+    page.set_viewport_size({"width": width, "height": 900})
+    for path in (REST_PAGE, REST_PREVIEW, REST_DONE):
+        page.goto(component_origin + path)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.evaluate(axe_source)
+        assert (
+            page.evaluate("""async () => (await axe.run(document, {
+            runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+        })).violations.map(({id,impact}) => ({id,impact}))""")
+            == []
+        ), path

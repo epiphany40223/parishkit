@@ -11,8 +11,9 @@ are read in ``read_transaction``, so watching the launch send never slows it
 down. The page records one audited view; the fragment, polled for as long as
 the page is open, records none and never renews the Admin's idle time.
 
-Stop this send's steps (#531) post to the page itself (``_act``), which
-answers with the page so ui-v1.js swaps its ``#send-stop`` region in place.
+Stop this send's steps (#531) and Send to the rest's (#2546) post to the
+page itself (``_act``), which answers with the page so ui-v1.js swaps its
+``#send-stop`` region in place.
 """
 
 from django.core import signing
@@ -104,11 +105,16 @@ def _load():
     shows the next emails by itself. ``upcoming`` (a Production send about
     to start) only changes what the idle Family send panel says.
     """
+    from parishkit.stewardship.accounts.family_send_rest_commands import offer
+
     data = read_mail_queue()
     if data is None:
         return None
     queue = data["queue"]
     return data | {
+        # Send to the rest (#2546) under a stopped send's panel: None,
+        # "ready" or "wait" (shown unavailable, with its reason).
+        "rest_offer": offer(data["send"], data["campaign"], queue.mode),
         "tiles": _tiles(queue, data["paused"]),
         "other_mode": other_mode(queue.mode),
         "follow": True,
@@ -196,12 +202,16 @@ def mail_queue(request):
     return _read(request, "stewardship/mail-queue.html", page=True)
 
 
-# The form fields each Stop this send step accepts (#531): the preview, the
-# confirmation, which carries the preview's signed binding, and Cancel.
+# The form fields each Stop this send step (#531) and Send to the rest step
+# (#2546) accepts: the preview, the confirmation, which carries the
+# preview's signed binding, and Cancel.
 _STOP_FIELDS = {
     "stop_preview": {"action"},
     "stop_confirm": {"action", "token"},
     "stop_cancel": {"action"},
+    "rest_preview": {"action"},
+    "rest_confirm": {"action", "token"},
+    "rest_cancel": {"action"},
 }
 # What a refused step is answered with (HTTP status; the words are the
 # region's).
@@ -216,9 +226,22 @@ def _stop_step(action, request, service):
     and check the Administrator themselves. Cancel only closes the preview,
     so it only rechecks the Administrator.
     """
+    from parishkit.stewardship.accounts import family_send_rest_commands as rests
     from parishkit.stewardship.accounts import family_send_stop_commands as stops
     from parishkit.stewardship.accounts.admin_editing import principal
 
+    if action == "rest_preview":
+        return {"rest_preview": rests.preview(request, service)}
+    if action == "rest_confirm":
+        try:
+            sent = rests.confirm(request, service, token=request.POST.get("token", ""))
+        except IntegrityError as error:
+            # A database check refused the request: something moved
+            # between the checks and the write.
+            if getattr(error.__cause__, "sqlstate", None) in {"23514", "23505"}:
+                raise StaleRecordError(rests.SEND_CHANGED) from error
+            raise
+        return {"rest_sent": sent}
     if action == "stop_preview":
         preview = stops.preview(request, service)
         return {"preview": preview, "caution": stops.caution(preview.kind)}
@@ -256,7 +279,8 @@ def _guard_refusal(error):
 
 
 def _act(request):
-    """A Stop this send step, posted to the Mail queue page itself (#531).
+    """A Stop this send (#531) or Send to the rest (#2546) step, posted to
+    the Mail queue page itself.
 
     The answer is the whole page at its own address, so ui-v1.js swaps the
     ``#send-stop`` region (and, after a confirmation, the polled panel) in
@@ -271,7 +295,8 @@ def _act(request):
     Administrator, including the guard finding the actor no longer one, any
     other permission refusal, the system unavailable) is the usual closed
     refusal. No step records a page
-    view; confirming records ``family_send_stopped``.
+    view; confirming records ``family_send_stopped`` (Stop this send) or
+    ``family_send_rest_requested`` (Send to the rest).
     """
     from parishkit.config import ConfigError
     from parishkit.stewardship.accounts import family_send_stop_commands as stops
@@ -282,6 +307,8 @@ def _act(request):
     from parishkit.stewardship.web.refusals import unexpected_fields
 
     action = request.POST.get("action", "")
+    # Which control's region answers: Send to the rest's or Stop this send's.
+    flow = "rest" if action.startswith("rest_") else "stop"
     result, status, refused_error = None, 200, None
     try:
         service = runtime()
@@ -320,6 +347,8 @@ def _act(request):
             if refusal == "denied":
                 raise PermissionError("The send stop guard refused.") from error
             result = {"refused": "signed_out"}
+        if result:
+            result["flow"] = flow
         if result and "refused" in result:
             status = _STOP_REFUSALS[result["refused"]]
             # The page itself is still only for an Administrator.

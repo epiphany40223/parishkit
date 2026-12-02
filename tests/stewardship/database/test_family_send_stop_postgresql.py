@@ -378,9 +378,11 @@ def test_a_stop_before_planning_owes_nothing(
         after = read_send(harness.campaign.pk, "production", cycle, _now())
     assert not ScheduleOccurrence.objects.exists()
     assert provider.calls == []
-    # Nothing is in progress, and no Family was emailed, so the panel has
-    # no send to show.
-    assert after is None
+    # Nothing is in progress and no Family was emailed, but the panel still
+    # shows the stopped send, so it can be sent to the rest (#2546).
+    assert after is not None and not after.in_progress
+    assert after.stopped_at is not None and after.restartable
+    assert (after.sent, after.remaining) == (0, 0)
 
 
 def test_a_stop_racing_a_send_never_sends_twice(

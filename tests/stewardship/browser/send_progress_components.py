@@ -2,8 +2,9 @@
 
 The Mail queue page carries the Family send panel that was the Family email
 progress page; these components give it a small queue of every kind too.
-The STOP_* pages are Stop this send's steps (#531): the page each step's
-POST answers with, which test_send_progress.py serves for the POST.
+The STOP_* pages are Stop this send's steps (#531), and the REST_* pages
+Send to the rest's (#2546): the page each step's POST answers with, which
+test_send_progress.py serves for the POST.
 """
 
 from datetime import timedelta
@@ -13,6 +14,10 @@ from uuid import UUID
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.actor_names import Actor
+from parishkit.stewardship.accounts.family_send_rest_commands import (
+    RestPreview,
+    RestRequest,
+)
 from parishkit.stewardship.accounts.family_send_stop_commands import (
     StopPreview,
     caution,
@@ -47,6 +52,15 @@ STOPPED_STATUS = "/mail-queue-stop/stopped-status"
 STOP_TALLER_STATUS = "/mail-queue-stop/taller-status"
 STOP_PREVIEW = "/mail-queue-stop/preview"
 STOP_DONE = "/mail-queue-stop/done"
+# Send to the rest (#2546): the page with a stopped send, its polls before
+# and after the confirmation (the change then waits for the installer, so
+# the button is gone), and the answers to the preview and its confirm.
+# Cancel is answered with REST_PAGE itself.
+REST_PAGE = "/mail-queue-rest"
+REST_STATUS = "/mail-queue-rest/status"
+REST_PENDING_STATUS = "/mail-queue-rest/pending-status"
+REST_PREVIEW = "/mail-queue-rest/preview"
+REST_DONE = "/mail-queue-rest/done"
 STOPPER = Actor("Administrator, IT", "itadmin@example.org")
 # A launch in flight: invitations queued, sending and retrying, one daily
 # report waiting, and a Testing email left over in the other mode.
@@ -213,24 +227,100 @@ def components(context, admin):
             ),
         ),
     }
-    return stop_pages | {
-        PAGE: (
+    # Send to the rest: the stopped send, settled, its last emails gone out.
+    settled = _send(
+        now,
+        sent=490,
+        uncertain=0,
+        remaining=0,
+        recent=0,
+        stopped=590,
+        stopped_at=now - timedelta(minutes=30),
+        last_settled_at=now - timedelta(minutes=29),
+    )
+    rest = RestPreview(
+        campaign_id=UUID(int=413),
+        definition_id=UUID(int=531),
+        revision_id=UUID(int=532),
+        kind="initial",
+        mode="production",
+        due_at=now - timedelta(hours=1),
+        stopped_at=now - timedelta(minutes=30),
+        send_at=now.replace(second=0, microsecond=0),
+        families=590,
+        blocking=0,
+        problems=(),
+        paused=False,
+        expires_at=now + timedelta(minutes=5),
+        token="synthetic-token",
+    )
+    sent = RestRequest(
+        receipt=SimpleNamespace(request_id=UUID(int=2546)),
+        created=True,
+        definition_id=rest.definition_id,
+        revision_id=rest.revision_id,
+        kind="initial",
+        send_at=rest.send_at,
+        families=590,
+    )
+    rest_pages = {
+        REST_PAGE: stop_page(
+            settled, REST_STATUS, stopped_by=STOPPER, rest_offer="ready"
+        ),
+        REST_PREVIEW: stop_page(
+            settled,
+            REST_STATUS,
+            stopped_by=STOPPER,
+            rest_offer="ready",
+            stop={"flow": "rest", "rest_preview": rest},
+        ),
+        # The same status address: the test answers it with
+        # REST_PENDING_STATUS once confirmed.
+        REST_DONE: stop_page(
+            settled,
+            REST_STATUS,
+            stopped_by=STOPPER,
+            stop={"flow": "rest", "rest_sent": sent},
+        ),
+        REST_STATUS: (
             "text/html",
             render_to_string(
-                "stewardship/mail-queue.html",
-                values(running, status_url=STATUS),
+                "stewardship/mail-queue-status.html",
+                values(settled, stopped_by=STOPPER, rest_offer="ready"),
             ),
         ),
-        FINISHED: (
-            "text/html",
-            render_to_string("stewardship/mail-queue.html", values(finished, EMPTY)),
-        ),
-        # What the next poll of the running page reads: the send has finished
-        # and the queue has emptied.
-        STATUS: (
+        REST_PENDING_STATUS: (
             "text/html",
             render_to_string(
-                "stewardship/mail-queue-status.html", values(finished, EMPTY)
+                "stewardship/mail-queue-status.html",
+                values(settled, stopped_by=STOPPER),
             ),
         ),
     }
+    return (
+        stop_pages
+        | rest_pages
+        | {
+            PAGE: (
+                "text/html",
+                render_to_string(
+                    "stewardship/mail-queue.html",
+                    values(running, status_url=STATUS),
+                ),
+            ),
+            FINISHED: (
+                "text/html",
+                render_to_string(
+                    "stewardship/mail-queue.html", values(finished, EMPTY)
+                ),
+            ),
+            # What the next poll of the running page reads: the send has finished
+            # and the queue has emptied.
+            STATUS: (
+                "text/html",
+                render_to_string(
+                    "stewardship/mail-queue-status.html", values(finished, EMPTY)
+                ),
+            ),
+        }
+    )

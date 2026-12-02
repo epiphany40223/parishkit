@@ -900,6 +900,31 @@ def send_stop_confirm(args, preamble, runtime, context):
     return confirm_stop(context["caller"], runtime, token=token, context=context)
 
 
+def send_rest_preview(args, preamble, runtime, context):
+    """Review sending a stopped Family send to the Families it skipped, as
+    the Mail queue's Send to the rest (#2546)."""
+    from .admin_delivery_control import preview_rest
+
+    return preview_rest(context["caller"], runtime)
+
+
+def send_rest_confirm(args, preamble, runtime, context):
+    """Confirm a reviewed Send to the rest, as the Mail queue's (#2546).
+
+    The confirmation is privileged, so this always prompts (``--yes``
+    answers it) with the send, its new send time and the Families who get
+    it, after checking the Administrator role and then the token's
+    signature, and before any transaction.
+    """
+    from .admin_changes import TOKEN_LIMIT
+    from .admin_delivery_control import confirm_rest, rest_prompt_lines
+
+    _role_first(context, runtime)
+    token = _input(args.token, context, TOKEN_LIMIT)
+    confirm(context, rest_prompt_lines(token))
+    return confirm_rest(context["caller"], runtime, token=token, context=context)
+
+
 # --- end of Pause and resume mail's controls ----------------------------------
 
 
@@ -3843,6 +3868,16 @@ def _send_stop_confirm_options(parser):
     )
 
 
+def _send_rest_confirm_options(parser):
+    """Options of ``send rest-confirm``: the reviewed preview's token."""
+    parser.add_argument(
+        "--token",
+        required=True,
+        help="preview.token from send rest-preview, or - for standard input "
+        "(needs --yes)",
+    )
+
+
 # --- end of the options of Pause and resume mail's controls -------------------
 
 
@@ -6124,6 +6159,8 @@ def _send_control_specs():
     from .admin_delivery_control import (
         ControlConfirm,
         ControlPreview,
+        SendRestConfirm,
+        SendRestPreview,
         SendStopConfirm,
         SendStopPreview,
     )
@@ -6195,6 +6232,30 @@ def _send_control_specs():
             SendStopConfirm.field_names(),
             7,
             options=(_send_stop_confirm_options,),
+            fresh_gated=True,
+            prompts=True,
+        ),
+        # The Mail queue's Send to the rest (#2546).
+        CommandSpec(
+            "send rest-preview",
+            "Review sending a stopped Family email send to the Families it skipped.",
+            send_rest_preview,
+            "full",
+            False,
+            SendRestPreview.field_names(),
+            7,
+            audit_event=None,
+        ),
+        CommandSpec(
+            "send rest-confirm",
+            "Confirm a reviewed send of a stopped Family email send to the "
+            "Families it skipped.",
+            send_rest_confirm,
+            "full",
+            True,
+            SendRestConfirm.field_names(),
+            7,
+            options=(_send_rest_confirm_options,),
             fresh_gated=True,
             prompts=True,
         ),

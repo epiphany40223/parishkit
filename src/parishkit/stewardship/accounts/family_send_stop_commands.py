@@ -9,7 +9,8 @@ keep from going out now; it changes nothing. Confirm records one
 ``FamilySendStop`` row, whose SQL guard rechecks the Administrator's live
 session and the counts, and whose effect skips the send's unused work in
 the same transaction (frozen file 0208). The Families the stop skips get
-nothing more from this send; only a later schedule edit emails them. See
+nothing more from this send; only Send to the rest (#2546,
+``family_send_rest_commands``) or a later schedule edit emails them. See
 the background-processing spec, "Stopping a Family send".
 """
 
@@ -48,15 +49,14 @@ SALT = "stewardship-family-send-stop-v1"
 CAUTION = _(
     "Email may keep going out while you read this. Confirming stops every "
     "email of this send that has not gone out at that moment and records "
-    "the counts. The Families it skips get nothing from this send unless "
-    "you edit the schedule afterwards."
+    "the counts. The Families it skips get nothing from this send until "
+    "you choose Send to the rest."
 )
 # Its added line for an invitation: planning holds the reminders of a
-# Family whose invitation a stop skipped (initial_unfulfilled) until a
-# schedule edit makes a new invitation send.
-REMINDERS_WAIT = _(
-    "Their reminders also wait until you edit this invitation's schedule."
-)
+# Family whose invitation a stop skipped (initial_unfulfilled) until Send
+# to the rest (#2546) or a schedule edit makes a new invitation send that
+# reaches the Family.
+REMINDERS_WAIT = _("Their reminders also wait until the invitation reaches them.")
 # How a count that cannot be known yet reads (Families not reached yet,
 # while the Family population is being refreshed).
 NOT_KNOWN = _("not known yet")

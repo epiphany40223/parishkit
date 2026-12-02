@@ -1,0 +1,39 @@
+{% load i18n stewardship %}{% comment %}
+  Send to the rest (#2546), inside Stop this send's #send-stop region
+  (mail-queue-stop.html), under its heading, which takes focus. ``stop``
+  holds the step's result, its ``flow`` "rest": ``rest_preview`` (a
+  family_send_rest_commands.RestPreview: the send, the new send time, the
+  Families who get it now, None while not known yet, the blocking work,
+  the schedule rules' refusals and the signed binding, None when there is
+  nothing to confirm), ``rest_sent`` (the schedule change recorded, a
+  RestRequest) or ``refused`` (as Stop this send's: ``busy``,
+  ``signed_out``, ``denied``, ``invalid``).
+
+  The preview is open (data-live-hold-open), so the panel's polls wait, as
+  for Stop this send's preview, and its lines are always drawn in one
+  order. Its confirm button names what it does (Send to N Families), as
+  Stop this send's does: an in-place operational action, not an editor's
+  review dialog. It is drawn only when there is something to confirm;
+  otherwise one notice says why, and Cancel closes the preview.
+{% endcomment %}{% if stop.rest_preview %}{% with preview=stop.rest_preview %}<div data-rest-preview data-live-hold-open>
+<p>{% if preview.kind == 'initial' %}{% translate "Invitation email" %}{% else %}{% translate "Reminder email" %}{% endif %}, {% translate "scheduled for" %} <time datetime="{{ preview.due_at|instant }}" data-local-instant>{{ preview.due_at|instant }}</time>, {% translate "stopped" %} <time datetime="{{ preview.stopped_at|instant }}" data-local-instant>{{ preview.stopped_at|instant }}</time>{% if preview.mode == 'testing' %} ({% translate "Testing" %}){% endif %}.</p>
+<ul>
+<li data-rest-count="families">{% if preview.families is None %}{% translate "Families who get it now: not known yet, because the Family list is being refreshed." %}{% else %}{% blocktranslate with count=preview.families|number trimmed %}Families who get it now: {{ count }}.{% endblocktranslate %}{% endif %}</li>
+<li>{% translate "Families who already got it are not emailed again." %}</li>
+<li>{% translate "New send time: now," %} <time datetime="{{ preview.send_at|instant }}" data-local-instant>{{ preview.send_at|instant }}</time>. {% translate "It goes out as a new send, which this panel then shows." %}</li>
+{% if preview.kind == 'initial' %}<li>{% translate "Their reminders then go out at their own times, once the invitation reaches them." %}</li>{% endif %}
+{% if preview.mode == 'testing' %}<li>{% translate "Testing mode: these emails go only to the Testing recipient." %}</li>{% elif preview.paused %}<li>{% translate "Live delivery is paused, so these emails wait until it resumes." %}</li>{% endif %}
+</ul>
+{% if preview.blocking %}<p class="notice" data-rest-blocked>{% url 'admin:deliveries' as outgoing_url %}{% blocktranslate count count=preview.blocking trimmed %}{{ count }} email of this send is still going out or not sure it arrived, so its schedule can't change yet. Wait for it to finish, or resolve it on <a href="{{ outgoing_url }}?state=delivery_unknown">Sent mail</a>, then review again.{% plural %}{{ count }} emails of this send are still going out or not sure they arrived, so its schedule can't change yet. Wait for them to finish, or resolve them on <a href="{{ outgoing_url }}?state=delivery_unknown">Sent mail</a>, then review again.{% endblocktranslate %}</p>
+{% elif preview.problems %}<p class="notice" data-rest-refused-rule>{% translate "This can't be sent now:" %} {% for problem in preview.problems %}{{ problem }}{% if not forloop.last %} {% endif %}{% endfor %} {% url 'admin:schedule_settings' as schedules_url %}{% blocktranslate %}Change the other schedules on <a href="{{ schedules_url }}">Dates and mail schedules</a>, then review again.{% endblocktranslate %}</p>
+{% elif preview.families == 0 %}<p class="notice" data-rest-nobody>{% translate "No Family is left to email from this send." %}</p>{% endif %}
+<div class="actions">{% if preview.token %}<form method="post" action="{% url 'admin:mail_queue' %}#send-stop" data-in-place="rest-confirm" data-in-place-only="mail-queue" data-in-place-message="{% translate 'Sending to the rest.' %}">{% csrf_token %}<input type="hidden" name="action" value="rest_confirm"><input type="hidden" name="token" value="{{ preview.token }}">{% button type="submit" data-submit-waits %}{% if preview.families is None %}{% translate "Send to the rest" %}{% else %}{% blocktranslate with count=preview.families|number count families=preview.families trimmed %}Send to {{ count }} Family{% plural %}Send to {{ count }} Families{% endblocktranslate %}{% endif %}{% endbutton %}</form>
+{% endif %}<form method="post" action="{% url 'admin:mail_queue' %}#send-stop" data-in-place="rest-cancel" data-in-place-only data-in-place-message="{% translate 'Nothing was sent.' %}">{% csrf_token %}<input type="hidden" name="action" value="rest_cancel">{% button type="submit" variant="secondary" %}{% translate "Cancel" %}{% endbutton %}</form></div>
+</div>{% endwith %}
+{% else %}{% if stop.rest_sent %}{% with sent=stop.rest_sent %}<p data-rest-done>{% if sent.kind == 'initial' %}{% translate "Sending the invitation to the rest." %}{% else %}{% translate "Sending the reminder to the rest." %}{% endif %} {% translate "New send time:" %} <time datetime="{{ sent.send_at|instant }}" data-local-instant>{{ sent.send_at|instant }}</time>. {% translate "Its emails start once this change is applied, usually within a minute, and this panel then shows the new send." %} <a href="{% url 'admin:configuration_request' sent.receipt.request_id %}">{% translate "See the change's status" %}</a>.</p>{% endwith %}
+{% elif stop.refused == "signed_out" %}{% translate "Nothing was sent." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="rest-refused" outcome=signed_out_outcome %}
+{% elif stop.refused == "busy" %}<p class="notice" data-rest-refused="changed">{% if stop.refusal_text %}{{ stop.refusal_text }}{% else %}{% translate "This changed since you looked; review it again." %}{% endif %} {% translate "Nothing was sent." %}</p>
+{% elif stop.refused == "denied" %}<p class="notice notice-error" data-rest-refused="denied">{% translate "This preview belongs to another Administrator, so nothing was sent. Review the send again." %}</p>
+{% elif stop.refused == "invalid" %}<p class="notice notice-error" data-rest-refused="invalid">{% if stop.refusal_text %}{{ stop.refusal_text }}{% else %}{% translate "That request could not be read. Nothing was sent; review it again." %}{% endif %}</p>
+{% endif %}
+<div data-live-mirror-target="send-stop-offer" data-live-mirror-hold>{% include 'stewardship/mail-queue-stop-offer.html' %}</div>{% endif %}

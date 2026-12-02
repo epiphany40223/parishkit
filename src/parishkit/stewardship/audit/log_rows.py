@@ -281,6 +281,8 @@ ACTIVITY_TYPES = {
         "admin_cmd_send_confirm",
         "family_send_stopped",
         "admin_cmd_send_stop_confirm",
+        "family_send_rest_requested",
+        "admin_cmd_send_rest_confirm",
         "submission_receipt_skipped",
         *built_types("campaign_", "pause", "resume", "first_delivery"),
         *built_types("family_mail_test_"),
