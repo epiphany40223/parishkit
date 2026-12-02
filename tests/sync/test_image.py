@@ -812,9 +812,19 @@ STEWARDSHIP_CALLS = [
 FAKE_GRYPE = """#!/bin/sh
 # Records each call, then answers as grype would: the JSON report for
 # --output json, a table otherwise, and FAKE_GATE_STATUS for a --fail-on gate.
+# FAKE_JSON_MODE makes the JSON scan fail (exit 3, no output), print nothing,
+# print malformed JSON, or print JSON with no matches list.
 printf 'grype %s\\n' "$*" >> "$FAKE_CALLS"
 case "$*" in
-  *"--output json"*) cat "$FAKE_REPORT" ;;
+  *"--output json"*)
+    case "${FAKE_JSON_MODE:-report}" in
+      fail) exit 3 ;;
+      empty) ;;
+      malformed) echo "{not json" ;;
+      nomatches) echo "{}" ;;
+      *) cat "$FAKE_REPORT" ;;
+    esac
+    ;;
   *--fail-on*) echo "table gate"; exit "${FAKE_GATE_STATUS:-0}" ;;
   *) echo "full table" ;;
 esac
@@ -828,7 +838,9 @@ def scan_step():
     return step
 
 
-def run_scan_step(tmp_path, image, report=None, accepted=None, gate_status=0):
+def run_scan_step(
+    tmp_path, image, report=None, accepted=None, gate_status=0, json_mode="report"
+):
     """Run the Security scan's "Scan the image" step for one matrix entry
     exactly as GitHub runs it (its own script, under ``bash -e``), in a copy
     of the files it reads, with a fake grype that records its calls and
@@ -836,7 +848,8 @@ def run_scan_step(tmp_path, image, report=None, accepted=None, gate_status=0):
     its call and runs the real interpreter. The step's own command lines
     run unchanged: release_check.py's default acceptance file is the copy's
     deploy/sync/scan-accepted.json, the committed one unless ACCEPTED (a
-    replacement {"accepted": [...]} document) is given.
+    replacement {"accepted": [...]} document) is given. JSON_MODE is the
+    fake grype's FAKE_JSON_MODE (see FAKE_GRYPE).
 
     Returns (completed process, calls in order, the run summary).
     """
@@ -878,6 +891,7 @@ def run_scan_step(tmp_path, image, report=None, accepted=None, gate_status=0):
             "FAKE_CALLS": str(calls),
             "FAKE_REPORT": str(reports),
             "FAKE_GATE_STATUS": str(gate_status),
+            "FAKE_JSON_MODE": json_mode,
         },
         capture_output=True,
         text=True,
@@ -913,7 +927,9 @@ def test_the_step_is_the_same_for_every_event():
     job = workflow["jobs"]["images"]
     assert "if" not in job
     for step in job["steps"]:
-        assert "if" not in step
+        # A step may depend on the matrix entry (Sync's Python), never on
+        # the event or anything else in the github context.
+        assert "github." not in step.get("if", "")
         assert "github.event" not in json.dumps(step)
     # A change to the check or to the acceptances runs the scan.
     paths = triggers["pull_request"]["paths"]
@@ -926,9 +942,18 @@ def test_stewardships_scan_entries_are_unchanged(tmp_path):
     """Each Stewardship entry still runs only grype, with .grype.yaml, and
     grype's own --fail-on gate decides the step; the acceptance check is
     Sync's alone."""
-    entries = yaml.safe_load(SCAN.read_text())["jobs"]["images"]["strategy"]
-    stewardship = set(entries["matrix"]["image"]) - {"sync", "sync-caddy"}
+    job = yaml.safe_load(SCAN.read_text())["jobs"]["images"]
+    stewardship = set(job["strategy"]["matrix"]["image"]) - {"sync", "sync-caddy"}
     assert stewardship == {"application", "postgres", "valkey", "caddy"}
+    # Their steps are the ones they had before #2516: the Python set-up is
+    # Sync's alone (test_python_is_pinned_for_syncs_entries_only).
+    assert [step["name"] for step in job["steps"] if "if" not in step] == [
+        "Check out repository",
+        "Install grype",
+        "Pull Docker Hub images through a mirror",
+        "Build or pull the image",
+        "Scan the image",
+    ]
     for image in sorted(stewardship):
         for gate_status in (0, 1):
             done, calls, summary = run_scan_step(
@@ -938,6 +963,65 @@ def test_stewardships_scan_entries_are_unchanged(tmp_path):
             assert calls == STEWARDSHIP_CALLS
             assert summary.startswith(f"### {image}: `{REFERENCE}`")
             assert "Acceptance check" not in summary
+
+
+def test_python_is_pinned_for_syncs_entries_only():
+    """Sync's two entries run the acceptance check on Python 3.12 from the
+    same setup-python pin as sync-release.yml, not on the runner image's
+    python3; the step's condition leaves Stewardship's entries out."""
+    job = yaml.safe_load(SCAN.read_text())["jobs"]["images"]
+    (step,) = [step for step in job["steps"] if "if" in step]
+    assert step["name"] == "Set up Python"
+    assert set(re.findall(r"matrix\.image == '([\w-]+)'", step["if"])) == {
+        "sync",
+        "sync-caddy",
+    }
+    assert step["if"] == "matrix.image == 'sync' || matrix.image == 'sync-caddy'"
+    assert step["with"] == {"python-version": "3.12"}
+    release = [
+        s["uses"]
+        for job in yaml.safe_load(RELEASE.read_text())["jobs"].values()
+        for s in job["steps"]
+        if s.get("uses", "").startswith("actions/setup-python@")
+    ]
+    assert release and set(release) == {step["uses"]}
+    names = [s["name"] for s in job["steps"]]
+    assert names.index("Set up Python") < names.index("Scan the image")
+
+
+@pytest.mark.parametrize("image", ["sync", "sync-caddy"])
+@pytest.mark.parametrize("json_mode", ["fail", "empty", "malformed", "nomatches"])
+def test_syncs_scan_entries_fail_closed(tmp_path, image, json_mode):
+    """A JSON scan that fails stops the step before the acceptance check
+    runs; an empty or malformed report, or one with no matches list, is
+    refused. None of them may read as a clean scan."""
+    done, calls, _summary = run_scan_step(
+        tmp_path,
+        image,
+        accepted={"accepted": committed_acceptances(**STILL_ACCEPTED)},
+        json_mode=json_mode,
+    )
+    assert done.returncode != 0
+    ran_check = any(call.startswith("python3 ") for call in calls)
+    if json_mode == "fail":
+        assert done.returncode == 3
+        assert not ran_check
+    else:
+        assert done.returncode == 1
+        assert ran_check
+        assert "refused: cannot read the scan inputs" in done.stderr
+        if json_mode == "nomatches":
+            assert "the report has no matches list" in done.stderr
+
+
+def test_an_empty_matches_list_passes_the_sync_image(tmp_path):
+    """The limit inherited from the release gate, pinned so a change to it
+    is deliberate: a well-formed report with an empty matches list passes
+    the Sync image, which has no acceptances, because the check cannot tell
+    a clean image from a scan that saw nothing. It relies on grype exiting
+    non-zero when it cannot scan (test_syncs_scan_entries_fail_closed)."""
+    done, _calls, _summary = run_scan_step(tmp_path, "sync", {"matches": []})
+    assert done.returncode == 0, done.stderr
 
 
 def release_gate_scans():

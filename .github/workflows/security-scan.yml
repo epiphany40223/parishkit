@@ -136,6 +136,16 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        # Sync's acceptance check (release_check.py) runs on a pinned
+        # Python, as sync-release.yml's jobs pin it, rather than on whatever
+        # python3 the runner image ships. Stewardship's entries do not run
+        # it, so they keep exactly the steps they had.
+        if: matrix.image == 'sync' || matrix.image == 'sync-caddy'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
       - name: Install grype
         run: |
           archive="grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
@@ -246,10 +256,19 @@ jobs:
               # passes a finding only if deploy/sync/scan-accepted.json
               # accepts that image, package, version and ID and its
               # review_by date has not passed, and refuses an acceptance
-              # that matches no finding. So a red run means a new, expired
-              # or stale one, never the Administrator's standing
-              # acceptances. scan-accepted.json names the Caddy image
-              # "caddy": ${IMAGE#sync-} maps sync-caddy to it, sync to sync.
+              # that matches no finding. So the run fails only on a new
+              # finding or an expired or stale acceptance, never on the
+              # Administrator's standing ones. scan-accepted.json names the
+              # Caddy image "caddy": ${IMAGE#sync-} maps sync-caddy to it,
+              # sync to sync.
+              #
+              # It fails closed: a grype call that fails stops the step here
+              # (bash -e), before the check runs, and the check refuses an
+              # empty or malformed report, or one with no matches list. As
+              # in the release gate, a well-formed report with an empty
+              # matches list passes: the check cannot tell a clean image
+              # from a scan that saw nothing, so it relies on grype exiting
+              # non-zero when it cannot scan the image.
               grype "docker:${REFERENCE}" "${config[@]}" \
                 --only-fixed --output json > "${RUNNER_TEMP}/gate.json"
               status=0
