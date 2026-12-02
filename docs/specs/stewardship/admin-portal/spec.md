@@ -6878,7 +6878,8 @@ replaces a failed invitation is not counted twice.
 - a total that cannot be known yet.
 
 Sent, failed and uncertain emails are settled. Families not emailed, and
-reminders held behind a failed or uncertain invitation, are not work to do.
+reminders held behind a failed, uncertain or stopped invitation, are not
+work to do.
 A finished send is therefore not in progress, and neither is one whose
 remaining emails were cancelled, for example because its schedule was moved
 to a later time. A [stopped](#stop-this-send) send owes no Family, so it
@@ -6922,12 +6923,16 @@ its outbox message state, or, before preparation, by its occurrence:
 - **Remaining**: pending, waiting to retry or submitting, or not yet
   prepared, including the Families planning still owes. The part not yet
   prepared is shown beside it, in brackets.
-- **Held: invitation failed or not sure it arrived** (reminders only, shown
-  when non-zero): a reminder not yet prepared for a Family whose newest
-  invitation failed or may not have arrived. Planning holds such a reminder
-  until the invitation is resolved (`initial_unfulfilled` or
-  `delivery_unresolved`), so it is not remaining and the send can still
-  finish. A reminder whose own preparation
+- **Held: invitation failed, stopped or not sure it arrived** (reminders
+  only, shown when non-zero): a reminder not yet prepared for a Family whose
+  newest invitation failed or may not have arrived, or whose invitation an
+  Administrator [stopped](#stop-this-send) before it reached them: the
+  invitation's current send is stopped (in Testing, in the current
+  rehearsal), its slot is neither fulfilled nor restore-held for the Family,
+  and no invitation was delivered to them. Planning holds such a reminder
+  until the invitation is resolved, or, for a stopped one, until a schedule
+  edit makes a new send (`initial_unfulfilled` or `delivery_unresolved`), so
+  it is not remaining and the send can still finish. A reminder whose own preparation
   failed counts as Failed, not held. This is a narrower test than
   planning's own: a reminder held for rarer reasons (a newest invitation
   skipped or coalesced without delivery, an unreviewed restore hold, or
@@ -7050,7 +7055,9 @@ the send (its kind and due time) and how many emails will not go out:
   that no worker is using. These are the emails the stop cancels when it is
   confirmed.
 - **Families not reached yet**: Families planning still owes the send, as
-  the panel counts them. They get nothing from it.
+  the panel counts them. They get nothing from it. While the Family list is
+  being refreshed this count cannot be known, and the preview says **not
+  known yet**, never 0.
 - **Being handed to the mail service now** (shown when non-zero): emails a
   worker is sending at this moment. Each one either goes out, with its
   outcome recorded, or is stopped before it is sent.
@@ -7062,15 +7069,30 @@ the send (its kind and due time) and how many emails will not go out:
 The preview's caution says that email may keep going out while it is open,
 that confirming stops every email of the send that has not gone out at that
 moment, and that the Families it skips get nothing from this send unless
-the schedule is edited afterwards. **Stop this send** confirms and
+the schedule is edited afterwards. For an invitation it adds that those
+Families' reminders also wait until the invitation's schedule is edited:
+they are held, not sent ([Family send progress](#family-send-progress)).
+**Stop this send** confirms and
 **Cancel** closes the preview. Confirming records the stop with the counts
 it applied at that moment, which may differ from the preview's while the
 send moves; the outcome line says how many emails it cancelled. A preview
 lasts five minutes. An expired preview, a send that changed (a schedule
 edit made a new revision, the mode changed or the send finished) or a
 stop already made is refused in place with its error code, and the preview
-must be requested again. No page reload and no jump: both forms post in
-place, and focus moves to the outcome.
+must be requested again. A preview made by another Administrator is refused
+in place as theirs; any other permission refusal is the usual closed
+refusal. A sign-in that ended before the stop was recorded, including one
+the database's own check finds ended after the page's checks passed, is
+the signed-out refusal. None of these stops anything. No page reload and no
+jump: both forms post in place, and focus moves to the outcome. While the
+pointer is over the button, the copy of it the panel's polls keep current
+is not swapped in or out. Confirming also redraws the panel above at once,
+with its Stopped line and count, so the panel can change height and move
+the outcome. The [no layout shift](../ui-conventions/spec.md#no-layout-shift)
+rule allows this one: the confirmation has replaced both of the preview's
+buttons with its outcome, which has focus, so no control is left under the
+pointer to move, and the change is the confirmed action's own report. The
+panel's height follows its polls, so it cannot be reserved.
 
 **Recorded.** A stop records one `family_send_stopped` audit event naming the
 Administrator, the stop record (which keeps the schedule definition and

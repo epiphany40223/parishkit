@@ -2985,7 +2985,10 @@ either channel confirms on the other. With no send to stop it is
 `stale_version`. `send stop-confirm` is
 [fresh-gated](#fresh-gated-actions-from-the-command-line) and always asks
 at the [prompt](#command-line-confirmation) (`--yes` answers it), naming
-the send, its counts and the page's own caution, after the role check and
+the send, its counts (the Families not reached yet as "not known yet", and
+`null` in the preview's `impact`, while the Family list is being refreshed)
+and the page's own caution (for an invitation, that its Families' reminders
+also wait), after the role check and
 the token's signature check (an altered token is `invalid` before the
 prompt). The page's `confirm` records the stop and the page's own
 `family_send_stopped` event, and its `record` hook records the command's

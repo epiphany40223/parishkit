@@ -714,8 +714,10 @@ withdrawal never makes an already covered semantic slot deliverable again.
 `FamilySendStop` records that an Administrator stopped one Family send
 ([#531](https://github.com/epiphany40223/parishkit/issues/531); see
 [Stopping a Family send](../background-processing/spec.md#stopping-a-family-send)).
-It is immutable and unique by schedule definition, revision, mode and
-Production cycle (0 in Testing). It holds the campaign, the actor and the
+It is immutable and unique by schedule definition, revision, mode,
+Production cycle (0 in Testing) and `rehearsal_epoch`: in Testing the
+campaign's rehearsal it was made in, in Production always null. A Testing
+stop is in force only during its rehearsal. It holds the campaign, the actor and the
 live session and sign-in instant the stop was made from, the preview's time
 and expiry, the runtime version the preview read, and `impact`: the counts
 the stop applied (emails cancelled and occurrences skipped now, and those

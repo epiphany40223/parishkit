@@ -1028,12 +1028,14 @@ to the mail service now: each goes out with its outcome recorded, or is
 stopped before it is sent), `unknown` (not sure it arrived: they stay for
 you to resolve on Sent mail), `busy` (being prepared: the worker stops
 them) and `unreached` (Families planning has not reached: they get
-nothing from this send).
+nothing from this send; `null` while the Family list is being refreshed,
+when that count is not known yet).
 
 `send stop-confirm --token TOKEN` is the preview's Stop this send button.
 The token is the page's own and lasts five minutes, so a preview made on
 the page confirms here and the other way round. It is a privileged action
-and always asks, naming the send, its counts and the page's caution;
+and always asks, naming the send, its counts and the page's caution
+(for an invitation, that its Families' reminders also wait);
 `--yes` answers, and `--token -` needs it. The page then checks everything
 again and records the stop with the counts it applied at that moment. The
 result is `created`, `stop_id`, `definition_id`, `revision_id`, `mode` and

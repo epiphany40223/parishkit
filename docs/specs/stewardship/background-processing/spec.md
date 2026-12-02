@@ -2368,8 +2368,9 @@ SQL the same live-session and authority check as the pause control.
 
 **The stop record.** A stop is one immutable `FamilySendStop` row (see
 [Schedule revisions and fulfillment](../data/spec.md#schedule-revisions-and-fulfillment)),
-unique per send: schedule definition, revision, mode and Production cycle
-(0 in Testing). Its guard (`stewardship_family_send_stop_guard_v1`) admits it
+unique per send: schedule definition, revision, mode, Production cycle
+(0 in Testing) and, in Testing, the rehearsal it was made in (see below).
+Its guard (`stewardship_family_send_stop_guard_v1`) admits it
 only from the web login, or the schema owner, while that transaction holds
 the campaign and work-order locks. It also requires:
 
@@ -2378,6 +2379,8 @@ the campaign and work-order locks. It also requires:
 - the current campaign's current revision of an invitation or reminder
   schedule, in the current mode and Production cycle, with the revision
   already due or planned ahead;
+- in Testing, the campaign's current rehearsal, which the stop names (a
+  Production stop names none);
 - a campaign that sends in that mode: a draft in Testing, or scheduled,
   active or closed in Production;
 - no restore review, no closed go-live gate and no unreleased work gate;
@@ -2386,6 +2389,16 @@ the campaign and work-order locks. It also requires:
 
 A second stop of the same send is refused. The row stays as history; it is
 never changed or removed while its campaign exists.
+
+**A Testing stop belongs to its rehearsal.** A Testing stop is in force only
+while the rehearsal it was made in is the campaign's current one, as a
+Testing preparation is (`RehearsalEpoch`; see
+[Family campaign identity](../data/spec.md#family-campaign-identity)). A
+go-live clears the campaign's rehearsal, and its cleanup deletes that
+rehearsal's Testing occurrences but never a stop. So after a go-live is cancelled or
+withdrawn, the new rehearsal owes the send again, as it would have without
+the stop, and can be stopped on its own. A Production stop names no
+rehearsal and is always in force.
 
 **What the stop settles at once.** In the same transaction, the stop's
 effect (`stewardship_family_send_stop_effect_v1`) settles every part of the
@@ -2438,7 +2451,10 @@ change. The paused-delivery resume plan does the same
 stopped send and skips its pending occurrences as `send_stopped`. A Family
 whose invitation was stopped is treated like one whose invitation was
 skipped: its reminders wait behind it (`initial_unfulfilled`), so a stop
-never makes a reminder a Family's first email. Beneath all of these, the
+never makes a reminder a Family's first email. The Family send panel counts
+those reminders as held, not remaining, so the reminder send can finish
+([Family send progress](../admin-portal/spec.md#family-send-progress)).
+Beneath all of these, the
 database refuses a new occurrence of a stopped send, and any claim that
 would move one of its occurrences to `running`
 (`stewardship_family_send_stop_occurrence_v1`). No worker can therefore
