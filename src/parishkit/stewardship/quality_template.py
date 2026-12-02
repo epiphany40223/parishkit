@@ -589,8 +589,10 @@ class Clusters:
         The image stops PostgreSQL with SIGINT, a fast shutdown that writes
         a final checkpoint; only then is the data directory copyable.
         ``docker stop`` exits 0 even when it had to kill the cluster after
-        its grace, so the container's own exit code decides: PostgreSQL
-        exits 0 only after a clean shutdown. A killed (137) or otherwise
+        its grace, so the container's own exit code decides: after
+        ``docker stop``'s SIGINT, exit 0 means the fast shutdown completed.
+        (An immediate shutdown by SIGQUIT also exits 0 without a clean
+        checkpoint, but nothing here sends one.) A killed (137) or otherwise
         failed cluster is logged with its grace and elapsed time, and never
         copied.
         """
