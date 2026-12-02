@@ -18,6 +18,7 @@ from .test_components import axe_violations
 from .test_family_ministry import begin, ministry_form
 from .test_family_response import expect, show
 from .test_family_reviewed import capture, field, send_unchanged
+from .waits import same_place
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -92,21 +93,30 @@ def test_a_parish_added_value_is_in_its_field_with_a_badge(
     # Typing changes nothing about the badge: same place under the field
     # (measured from the field, as typing may scroll the page), same words.
     def offset():
-        """The badge's place and size relative to the field."""
-        field_box, badge_box = box(nickname), box(badge)
-        return (
-            badge_box[0] - field_box[0],
-            badge_box[1] - field_box[1],
-            *badge_box[2:],
+        """The badge's place and size relative to the field, both measured
+        in one script run, so in the same frame.
+
+        Two separate ``bounding_box`` calls are two round trips: Firefox
+        scrolls the typed-in field's caret into view at its next refresh,
+        and a scroll landing between them moved the field's box but not
+        yet the badge's, so the offset was off by the scroll (#2509).
+        """
+        return badge.evaluate(
+            """(node, field) => {
+                const own = node.getBoundingClientRect();
+                const from = document.getElementById(field).getBoundingClientRect();
+                return [own.x - from.x, own.y - from.y, own.width, own.height];
+            }""",
+            nickname.get_attribute("id"),
         )
 
     before = offset()
     nickname.fill("Davey")
     expect(badge).to_have_text("Added by the parish")
     # Under half a pixel is sub-pixel layout noise; a real shift is >= 1 px.
-    assert offset() == pytest.approx(before, abs=0.5)
+    assert same_place(offset(), before), (offset(), before)
     nickname.fill(ADDED_NICKNAME)
-    assert offset() == pytest.approx(before, abs=0.5)
+    assert same_place(offset(), before), (offset(), before)
     mailing = page.locator("#family-mailing_address-added")
     show(page, mailing)
     expect(mailing).to_have_text("Added by the parish")
