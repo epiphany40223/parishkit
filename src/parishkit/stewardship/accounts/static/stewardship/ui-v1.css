@@ -2668,6 +2668,22 @@ details.by-ministry > section { display: block; margin-block: 0 .5rem; }
 .compact-review li + li { margin-top: 0.25rem; }
 .compact-review-field { font-weight: 600; }
 .review-outcome { min-height: 1.6em; margin: .5rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A status line with its reserved action slot (components/review-outcome.html
+   action=True; a two-step review's Email them now, #2419): one row, the
+   line's text cut short before the button is, and the button as tall as
+   the reserved line, so filling the slot moves nothing (no layout shift)
+   while the button keeps a 24px target. */
+.review-outcome-row { display: flex; align-items: baseline; gap: .75rem; min-height: 1.6em; margin: .5rem 0; }
+.review-outcome-row > .review-outcome { flex: 0 1 auto; min-width: 0; margin: 0; }
+.review-outcome-action { flex: none; }
+.review-outcome-action .link-button { display: block; margin: 0; line-height: 1.6; min-height: 1.6em; white-space: nowrap; }
+/* A two-step review's place, the first line of its dialog's title
+   (confirm-dialog.html steps=True, #2419). */
+.review-step:not([hidden]) { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .875rem; font-weight: 600; }
+/* Email Ministry leaders' See the email sample (#2419): a light card, as
+   a report email's preview is. */
+.review-dialog [data-email-sample] { padding: 1rem; border-radius: var(--radius-small); }
+.email-sample > summary { cursor: pointer; }
 /* The one segmented-pair look (ui-conventions spec, "Binary choices",
    #1535): a visible label and two segments, the chosen one filled. A binary
    choice (components/segmented-choice.html) draws its segments as links,

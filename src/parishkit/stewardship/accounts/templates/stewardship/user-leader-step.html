@@ -1,0 +1,15 @@
+{% load i18n %}{% comment %}
+The Import Ministry leaders review's email step (#2419; admin-portal spec
+"Import, then email", UX conventions "Review dialog", a two-step review),
+included by user-leader-import.html. With ``next_step`` it says, after the
+review's own sentence, that the email follows, and names that second step
+in a <template data-review-next>: the address its review posts to, its two
+fields (follow_on=import and this import's request key; never an address,
+since the email view reads the applied change itself) and its words: its
+step label, its title should its review be refused, the working line while
+it is read, the status line kept when it is not sent (with {time}, the
+import's), its dismiss label and the action that offers it again. A
+template's fields are never part of the import's own Apply. With
+``step_blocked`` it says instead why no email follows (paused mail, no
+current campaign with Ministries, an archived campaign), and names no step.
+{% endcomment %}{% if next_step %} {% translate "Next, you can review an email telling them how to sign in." %}<template data-review-next="{{ next_step.url }}" data-review-next-step="{% translate 'Step 2 of 2: Email' %}" data-review-next-title="{% blocktranslate count count=added|length trimmed %}{{ count }} leader imported. Email them now about how to sign in?{% plural %}{{ count }} leaders imported. Email them now about how to sign in?{% endblocktranslate %}" data-review-next-working="{% translate 'Imported. Preparing the email…' %}" data-review-next-pending="{% blocktranslate count count=added|length trimmed %}{{ count }} leader imported at {time}, not emailed yet.{% plural %}{{ count }} leaders imported at {time}, not emailed yet.{% endblocktranslate %}" data-review-next-cancel="{% translate 'Not now' %}" data-review-next-again="{% translate 'Email them now' %}"><input type="hidden" name="follow_on" value="import"><input type="hidden" name="import" value="{{ next_step.key }}"></template>{% elif step_blocked %} {{ step_blocked }}{% endif %}

@@ -24,7 +24,14 @@ A change reviewed in the shared review dialog (#750) ends here: New and
 Edit user return to this page, whose reserved status line above the users
 table says what was applied and when, and takes focus; Import Ministry
 leaders redraws both tables in place, and its own line, just above the
-leaders table where the reader acted, says so instead. Both lines
+leaders table where the reader acted, says so instead. The import is Step 1
+of 2 in its dialog (#2419, a two-step review): once applied, the same
+dialog goes on to emailing the leaders it added, and that step ends on the
+same line ("3 leaders imported at 3:42 PM and emailed at 3:43 PM."), never
+the email table's own. Not now leaves "…, not emailed yet." there with an
+Email them now button in the line's reserved action slot (action=True). The
+import's dialog sits outside the leaders region, so redrawing the tables
+behind it between the steps keeps it open. Both lines
 (components/review-outcome.html) sit outside the table regions, so a
 redraw keeps them.
 The line under the table counts Ministry leader users who never signed in,
@@ -43,8 +50,9 @@ time zone (data-compact, date-format-v1.js), as other dense tables do
 <p>{% translate "New user adds someone; Edit changes a user's Name or role. Either shows what would change before you apply it, and nothing takes effect until the status says Applied. Delete asks first; the person can no longer sign in, and their open sessions end on their next request. To change an address, delete the user and add the new address." %}</p>
 <p>{% translate "A successful sign-in is one that was allowed and opened a session; a refused attempt is not counted. Times are shown in your computer's time zone." %}</p>
 <p>{% translate "Below the users, ParishSoft Ministry leaders without a user lists the people who lead one of this campaign's Ministries in ParishSoft but can't sign in yet. Import selected or Import all shows them as new Ministry leader users before anything is saved; anyone who became a user meanwhile is skipped. Import never changes an existing user." %}</p>
+<p>{% translate "Once an import is applied, the same dialog offers to email exactly those leaders how to sign in. Not now skips that, and Email them now, beside the import's status line, offers it again." %}</p>
 <p>{% translate "Email Ministry leaders, at the foot of the page, sends each chosen Ministry leader user one email saying they can sign in, which address to sign in with, and how many requests are open in each Ministry they lead. It names no parishioner. Nothing is sent until you apply its review, and nothing is ever sent automatically, on import or on a schedule. Last emailed says when a leader was last emailed here and how that email has ended so far; Sent mail lists these emails too." %}</p>
-{% if google_sign_in or not local_environment %}<p>{% translate "Users sign in with a Google Account for their own address. It need not be a Gmail address, but many Ministry leaders' addresses have no Google Account yet, and Import doesn't tell them anything, so let them know:" %}</p>
+{% if google_sign_in or not local_environment %}<p>{% translate "Users sign in with a Google Account for their own address. It need not be a Gmail address, but many Ministry leaders' addresses have no Google Account yet, and Import alone doesn't tell them anything, so let them know:" %}</p>
 {% google_account_help %}{% endif %}
 <p>{% translate "The line under the users table counts the Ministry leaders who have never signed in; their Last successful sign-in reads Never." %}</p>{% endaboutpage %}
 <p id="users-sign-in-activity"><a href="{% url 'admin:logs' %}?applied=yes&amp;audit=yes&amp;activity=sign_in">{% translate "See sign-in activity in System logs" %}</a></p>
@@ -104,7 +112,7 @@ whole (#2342), each name one nowrap unit in the shared name-list, so the
 list wraps only between names; the numeric Member DUID never wraps.
 {% endcomment %}
 {% translate "Leader pages" as leader_navigator_label %}
-{% include "stewardship/components/review-outcome.html" with outcome_id="leaders-outcome" %}
+{% include "stewardship/components/review-outcome.html" with outcome_id="leaders-outcome" action=True %}
 <section id="{{ leaders.anchor|default:'leaders-table' }}" class="panel" data-table-region data-refresh-url="{{ refresh_url }}" aria-labelledby="leaders-table-title">
 <h2 id="leaders-table-title" tabindex="-1">{% translate "ParishSoft Ministry leaders without a user" %}</h2>
 <p class="help">{% translate "People ParishSoft lists as leaders of this campaign's Ministries who can't sign in yet. Importing makes each one a user with the role Ministry leader named as the Member column shows; you can change the Name later with Edit." %}</p>
@@ -142,9 +150,10 @@ list wraps only between names; the numeric Member DUID never wraps.
   </div>
 </form>
 {% include "stewardship/table-navigator.html" with table=leaders label=leader_navigator_label %}
-{% translate "Review Ministry leader import" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="leader-review" title=review_title apply_url=apply_url outcome_id="leaders-outcome" fallback="leaders-table-title" %}
 {% if leaders_unreachable %}<p class="help" id="leaders-unreachable">{% blocktranslate count count=leaders_unreachable %}{{ count }} ParishSoft Ministry leader has no email address in ParishSoft, so can't sign in and isn't listed here. The Ministries page's Leaders tab names them.{% plural %}{{ count }} ParishSoft Ministry leaders have no email address in ParishSoft, so can't sign in and aren't listed here. The Ministries page's Leaders tab names them.{% endblocktranslate %}</p>{% endif %}{% endif %}
 </section>
+{# Outside the leaders region, so the tables redrawn behind it between its two steps keep it open (#2419). #}
+{% translate "Import Ministry leaders" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="leader-review" steps=True title=review_title apply_url=apply_url outcome_id="leaders-outcome" fallback="leaders-table-title" %}
 {% comment %}
 Email Ministry leaders (#1592; leader_email_views.emails_context,
 admin-portal spec "Email Ministry leaders"). A third table region, which
@@ -197,7 +206,7 @@ automatically.
   </div>
 </form>
 {% include "stewardship/table-navigator.html" with table=emails label=emails_navigator_label %}
-{% translate "Review Ministry leader emails" as emails_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="emails-review" title=emails_title apply_url=emails_url outcome_id="emails-outcome" fallback="emails-table-title" %}
+{% translate "Email Ministry leaders" as emails_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="emails-review" title=emails_title apply_url=emails_url outcome_id="emails-outcome" fallback="emails-table-title" %}
 {% endif %}
 </section>
 {% endblock %}

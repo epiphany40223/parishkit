@@ -5,10 +5,18 @@ leaders become Ministry leader users and which are skipped; the views and
 ``pk-admin users import-leaders`` share them.
 """
 
+import re
+from uuid import uuid4
+
 import pytest
 from django.http import QueryDict
+from django.template.loader import render_to_string
 
-from parishkit.stewardship.accounts import leader_import, leader_import_views
+from parishkit.stewardship.accounts import (
+    leader_email_views,
+    leader_import,
+    leader_import_views,
+)
 from parishkit.stewardship.accounts.leader_import import (
     Leaders,
     definer_row,
@@ -16,6 +24,7 @@ from parishkit.stewardship.accounts.leader_import import (
     plan_import,
 )
 from parishkit.stewardship.accounts.user_changes import ENTRY_LIMIT
+from parishkit.stewardship.jobs.leader_email_models import REQUEST_LIMIT
 from parishkit.stewardship.web.refusals import UserFacingError
 
 
@@ -104,6 +113,87 @@ def test_one_change_adds_at_most_the_entry_limit():
     plan = plan_import(RECORDS, many)
     assert len(plan.patch) == ENTRY_LIMIT and plan.remaining == 5
     assert plan.added[0]["email"] == "leader000@example.org"
+
+
+def test_the_email_step_follows_only_an_import_with_something_to_apply(monkeypatch):
+    """#2419 ("Import, then email"): the import names its email step, the
+    email review's address and this import's request key, only with a
+    preview, and says why instead while no email could be sent now."""
+    # One import's limit is one email Apply's, so the step covers every
+    # leader one import adds.
+    assert ENTRY_LIMIT == REQUEST_LIMIT
+    monkeypatch.setattr(leader_import_views, "step_blocked", lambda: None)
+    monkeypatch.setattr(leader_import_views, "reverse", lambda name: f"/{name}/")
+    key = uuid4()
+    assert leader_import_views.email_step("preview", key) == (
+        {"url": "/admin:user_leader_emails/", "key": key},
+        None,
+    )
+    assert leader_import_views.email_step(None, key) == (None, None)
+    monkeypatch.setattr(leader_import_views, "step_blocked", lambda: "Paused.")
+    assert leader_import_views.email_step("preview", key) == (None, "Paused.")
+    assert leader_import_views.email_step(None, key) == (None, None)
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_the_import_review_names_its_email_step(count):
+    """The step's template: its address, the marker and key as its only
+    fields (never an address), and its words in the right number; the
+    first step's own place, question and done line."""
+    added = LEADERS.rows[:1] * count
+    key = uuid4()
+    text = render_to_string(
+        "stewardship/user-leader-import.html",
+        {
+            "added": added,
+            "skipped": [],
+            "preview": "signed",
+            "limit": ENTRY_LIMIT,
+            "confirmation": True,
+            "next_step": {"url": "/admin/users/leader-emails/", "key": key},
+        },
+    )
+    leaders = "1 leader" if count == 1 else f"{count} leaders"
+    assert 'data-review-step="Step 1 of 2: Import"' in text
+    assert f'data-review-done="{leaders} imported at {{time}}."' in text
+    assert "Next, you can review an email telling them how to sign in." in text
+    template = re.search(r"<template (.*?)>(.*?)</template>", text, flags=re.S)
+    assert 'data-review-next="/admin/users/leader-emails/"' in template[1]
+    assert 'data-review-next-step="Step 2 of 2: Email"' in template[1]
+    assert (
+        f'data-review-next-title="{leaders} imported. Email them now about how '
+        'to sign in?"' in template[1]
+    )
+    assert 'data-review-next-working="Imported. Preparing the email…"' in template[1]
+    assert (
+        f'data-review-next-pending="{leaders} imported at {{time}}, not emailed '
+        'yet."' in template[1]
+    )
+    assert 'data-review-next-cancel="Not now"' in template[1]
+    assert 'data-review-next-again="Email them now"' in template[1]
+    assert re.findall(r'name="([^"]+)" value="([^"]+)"', template[2]) == [
+        ("follow_on", "import"),
+        ("import", str(key)),
+    ]
+    # The step's fields are not the import's own: one preview only.
+    assert text.count('name="preview"') == 1
+
+
+def test_a_blocked_email_step_is_said_instead(monkeypatch):
+    """Paused mail (or no email possible): no step, no promise, the reason."""
+    text = render_to_string(
+        "stewardship/user-leader-import.html",
+        {
+            "added": LEADERS.rows[:2],
+            "skipped": [],
+            "preview": "signed",
+            "limit": ENTRY_LIMIT,
+            "step_blocked": leader_email_views.STEP_PAUSED,
+        },
+    )
+    assert "Nothing changes until you choose Apply. Mail is paused, so email" in text
+    assert "<template" not in text and "data-review-step" not in text
+    assert "Next, you can review" not in text
 
 
 def test_rows_the_users_schema_refuses_are_shaped_or_dropped():

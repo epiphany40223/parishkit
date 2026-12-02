@@ -5807,10 +5807,39 @@
       // the key stays only in its field and Apply's one request (#1568).
       if (state?.review?.key) dialog.querySelector("[data-review-body]")?.replaceChildren();
       if (!state || state.done) return;
+      // A two-step review's dismissed second step keeps its line and offers
+      // the step again (#2419), and that line takes focus.
+      if (state.review?.step) offerAgain(state.review.step);
       const back = state.opener.isConnected ? state.opener
         : document.getElementById(dialog.dataset.confirmFallback || "");
       back?.focus();
+      // A review with nothing left to apply brings the lists up to date in
+      // place when it closes (data-review-refresh), rather than asking for
+      // a reload; focus then goes to the region's heading if the redraw
+      // replaced the control that had it.
+      if (state.review?.refresh) refreshInPlace(state.form, dialog);
     });
+    // A sample in a collapsed disclosure inside a review (Email Ministry
+    // leaders' See the email, data-keep-dialog-height, #2419) opens without
+    // moving the dialog's buttons: the body is held at the height it had
+    // before the summary's click (or Enter or Space, which click it) opens
+    // it, so no frame is drawn taller, and then scrolls to the disclosure.
+    // Toggle events do not bubble, so that one is heard in the capture phase.
+    const keptBody = (node) => node instanceof Element
+      && node.closest("details[data-keep-dialog-height]")?.closest("[data-review-body]");
+    dialog.addEventListener("click", (event) => {
+      const summary = event.target instanceof Element
+        && event.target.closest("details[data-keep-dialog-height] > summary");
+      const body = summary && keptBody(summary);
+      if (body && !body.style.height) body.style.height = `${body.getBoundingClientRect().height}px`;
+    }, true);
+    dialog.addEventListener("toggle", (event) => {
+      const body = event.target instanceof HTMLDetailsElement && event.target.open
+        && keptBody(event.target);
+      if (!body) return;
+      if (!body.style.height) body.style.height = `${body.getBoundingClientRect().height}px`;
+      body.scrollTop += event.target.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    }, true);
     dialog.addEventListener("keydown", (event) => {
       if (event.key !== "Tab") return;
       const nodes = focusable(dialog);
@@ -6286,6 +6315,9 @@
   // whose control's answer this is (a review dialog's form's region, #750),
   // which is swapped even when it is marked so.
   const redrawFrom = (fresh, own = null) => {
+    // An applied change is the next change on the page: a two-step review's
+    // offer to do its second step again (offerAgain, #2419) goes.
+    document.querySelectorAll("[data-outcome-action]").forEach((slot) => slot.replaceChildren());
     document.querySelectorAll(REGIONS).forEach((other) => {
       if (ownedElsewhere(other, own)) return;
       const copy = fresh.getElementById(other.id);
@@ -6295,6 +6327,25 @@
     // A redrawn form takes its new saved values (and version) at once, so
     // its Review changes waits for the next real change (#1119).
     gateChanges();
+  };
+  // Bring the page's lists up to date in place once a review that found
+  // nothing left to apply is closed (data-review-refresh, #2419; UX
+  // conventions, "Review dialog"), instead of asking for a reload: every
+  // region is redrawn from the form's region's address. Focus, if the
+  // redraw replaced the control that had it, goes to the dialog's fallback
+  // (the region's heading), without scrolling.
+  const refreshInPlace = async (form, dialog) => {
+    const region = form.closest(REGIONS);
+    let page;
+    try {
+      page = await readPage(region?.dataset.refreshUrl || window.location.href, {method: "GET"});
+    } catch { return; /* the page stays as it was */ }
+    if (!page.response.ok) return;
+    const had = document.activeElement;
+    redrawFrom(new DOMParser().parseFromString(page.text, "text/html"), region);
+    if (had && !had.isConnected) {
+      document.getElementById(dialog.dataset.confirmFallback || "")?.focus({preventScroll: true});
+    }
   };
   const acceptConfirm = async (state) => {
     const {dialog, form, chosen} = state;
@@ -6418,6 +6469,28 @@
   // redraw, so the redraw never wipes it. Across a page change that line's text waits in sessionStorage,
   // for that address only and for a minute: it is the review's short
   // sentence and a time, never an answer, a value or a credential.
+  //
+  // A two-step review (#2419; UX conventions, "Review dialog"): an answer
+  // may name a second step in a <template data-review-next="<address>"> of
+  // hidden fields and words (nextStep, below; Users' Import Ministry
+  // leaders names its email step). The template is never posted by this
+  // answer's Apply. Once that Apply's change is applied the dialog stays
+  // open and busy: the page is redrawn behind it, the first status line
+  // written without focus, the form that opened it kept inert, and the
+  // dialog's status line says the first result while the second review is
+  // read (beginNext). After at least STEP_DWELL_MS, so a screen reader
+  // finishes that line, the second review replaces the body and focus moves
+  // to its heading (openNext). Its Apply posts to the step's own address
+  // and ends on the first status line; dismissing it (or closing it after a
+  // refusal) writes the step's kept line with an action in the line's
+  // reserved slot that opens the step again (offerAgain), until the next
+  // applied change on the page redraws it (redrawFrom) or a reload.
+  // An answer may also name, for itself only, its place in the steps
+  // (data-review-step, in the title's step line), its accept label
+  // (data-review-accept: "Send 3 emails", for a review that sends email)
+  // and its dismiss label (data-review-cancel: "Not now"). An answer with
+  // nothing to apply marked data-review-refresh redraws the page in place
+  // when it is closed, so its lists are current without a reload.
   //
   // A form marked data-review-key="<field>" holds a secret (an
   // integration's new key, #1568; UX conventions, "Review dialog", its
@@ -6638,7 +6711,33 @@
     if (missing && status.id) accept.setAttribute("aria-describedby", status.id);
     else accept.removeAttribute("aria-describedby");
   };
-  const openReview = (dialog, form, opener, answer, refusal) => {
+  // The second step an answer names (a two-step review, #2419), read from
+  // its <template data-review-next>: the address its review posts to, the
+  // fields it posts, and its words (step label, title should its review be
+  // refused, working line, the line kept when it is not applied, dismiss
+  // label, and the action that offers it again); or null. The template's
+  // fields stay out of the answer's own Apply: querySelectorAll never
+  // reaches a template's content.
+  const nextStep = (answer) => {
+    const template = answer?.querySelector("template[data-review-next]");
+    if (!template || !sameOrigin(template.dataset.reviewNext || "")) return null;
+    const words = template.dataset;
+    return {url: words.reviewNext, step: words.reviewNextStep || "",
+      title: words.reviewNextTitle || "", working: words.reviewNextWorking || "",
+      pending: words.reviewNextPending || "", cancel: words.reviewNextCancel || "",
+      again: words.reviewNextAgain || "",
+      fields: [...template.content.querySelectorAll("input[name]")]
+        .map((field) => [field.name, field.value])};
+  };
+  // How long the dialog's status line between two steps is shown at least
+  // before focus moves to the second step's heading, so a screen reader
+  // finishes it rather than being cut off by the focus change (#2419).
+  const STEP_DWELL_MS = 1500;
+  // step (a two-step review's second step only, openNext) is that step's
+  // context: {dialog, form, next, imported, outcome}: the dialog, the form
+  // that opened its first step, the step nextStep read, the first step's
+  // applied time and its status line's id.
+  const openReview = (dialog, form, opener, answer, refusal, step = null) => {
     wireDialog(dialog);
     const apply = dialog.querySelector("form[data-review-apply]");
     apply.querySelectorAll("[data-review-carried]").forEach((node) => node.remove());
@@ -6650,9 +6749,14 @@
       field.remove();
     });
     const token = carried.find((field) => field.hasAttribute("data-review-preview"))?.value || "";
+    const next = nextStep(answer);
     const body = dialog.querySelector("[data-review-body]");
     body.replaceChildren(
       ...(answer ? [...answer.childNodes].map((node) => document.importNode(node, true)) : []));
+    body.querySelectorAll("template[data-review-next]").forEach((node) => node.remove());
+    // A body a sample's disclosure held at its height (data-keep-dialog-height)
+    // starts free again with each answer.
+    body.style.height = "";
     // The answer's <time data-local-instant> send times arrive as the
     // server's UTC instants; the page localized only what it loaded with,
     // so the review's own are shown in this browser's time zone here.
@@ -6663,9 +6767,19 @@
     // confirmation's question (data-review-title) and the sentence that
     // describes the dialog (data-review-describedby). Any other answer, or a
     // refusal, gets the dialog's own title and description back.
-    const title = dialog.querySelector("[data-review-title]");
+    // A dialog drawn with steps (confirm-dialog.html steps=True) keeps its
+    // title's text in a span after the step line; a second step's refused
+    // review keeps the step's own title (step.next.title).
+    const heading = dialog.querySelector("[data-review-title]");
+    const title = heading.querySelector("[data-review-title-text]") || heading;
     title.dataset.reviewDefault ??= title.textContent;
-    title.textContent = answer?.getAttribute("data-review-title") || title.dataset.reviewDefault;
+    title.textContent = answer?.getAttribute("data-review-title") || step?.next.title
+      || title.dataset.reviewDefault;
+    const place = heading.querySelector("[data-review-step]");
+    if (place) {
+      place.textContent = answer?.getAttribute("data-review-step") || step?.next.step || "";
+      place.hidden = !place.textContent;
+    }
     dialog.dataset.reviewDescribed ??= dialog.getAttribute("aria-describedby") || "";
     const described = answer?.getAttribute("data-review-describedby") || dialog.dataset.reviewDescribed;
     if (described) dialog.setAttribute("aria-describedby", described);
@@ -6673,12 +6787,25 @@
     const error = dialog.querySelector("[data-confirm-error]");
     error.hidden = true;
     error.replaceChildren();
-    dialog.querySelector("[data-confirm-status]").textContent = "";
+    const said = dialog.querySelector("[data-confirm-status]");
+    said.textContent = "";
+    // Focusable only while it holds focus between a two-step review's steps.
+    said.removeAttribute("tabindex");
     dialog.querySelectorAll("[data-confirm-accept], [data-confirm-cancel]").forEach((button) => {
       button.disabled = false;
       button.removeAttribute("aria-disabled");
+      button.removeAttribute("aria-busy");
       button.removeAttribute("data-recorded");
       button.classList.remove("is-busy");
+      // An answer may name either button for itself only: a review that
+      // sends email accepts with "Send 3 emails" (UX conventions, "Review
+      // dialog", an accept label that names a send), a second step is
+      // dismissed with "Not now"; any other answer gets the dialog's own.
+      button.dataset.labelDefault ??= button.textContent;
+      const own = button.hasAttribute("data-confirm-accept")
+        ? answer?.getAttribute("data-review-accept")
+        : answer?.getAttribute("data-review-cancel") || step?.next.cancel;
+      button.textContent = own || button.dataset.labelDefault;
     });
     // A key's confirmation (data-review-key) has no preview: its Apply
     // posts the form itself. Its sentence names the key by its last four
@@ -6702,7 +6829,10 @@
     accept.hidden = !token && !key && !unavailable;
     confirming = {dialog, opener, form, busy: false, done: false,
       unavailable: Boolean(unavailable),
-      review: {apply, key, done: answer?.getAttribute("data-review-done") || "",
+      review: {apply, key, next, step, done: answer?.getAttribute("data-review-done") || "",
+        // A second step applies at its own address, not the dialog's.
+        applyUrl: step?.next.url || "",
+        refresh: Boolean(answer?.hasAttribute("data-review-refresh")),
         // An answer may name where Apply's applied change leads and that
         // page's status line (Create the campaign opens the next Campaign
         // setup step, #1404), in place of the dialog's own.
@@ -6716,10 +6846,12 @@
       accept.setAttribute("aria-disabled", "true");
       if (status.id) accept.setAttribute("aria-describedby", status.id);
     }
-    dialog.showModal();
+    // A two-step review's second step opens in the dialog already open.
+    if (!dialog.open) dialog.showModal();
     if (refusal) refuseConfirm(confirming, refusal);
-    // The title first, so the reader hears what is reviewed.
-    dialog.querySelector("[data-review-title]").focus();
+    // The title first, so the reader hears what is reviewed (a step's
+    // heading starts with its place).
+    heading.focus();
   };
   const prepareReview = async (form, dialog, submitter) => {
     reviewing.add(form);
@@ -6819,8 +6951,11 @@
       || form.dataset.reviewOpen);
     if (!(dialog instanceof HTMLDialogElement) || !sameOrigin(formUrl(form))) return;
     event.preventDefault();
-    // A repeat (Enter pressed twice) while a Review is prepared is ignored.
-    if (reviewing.has(form)) return;
+    // A repeat (Enter pressed twice) while a Review is prepared is ignored,
+    // and so is a form outside a review or confirmation dialog that is
+    // open (between a two-step review's steps, #2419): one dialog at a time,
+    // so no Apply is ever left answering for another dialog's state.
+    if (reviewing.has(form) || (confirming?.dialog.open && !confirming.dialog.contains(form))) return;
     prepareReview(form, dialog, event.submitter);
   }, true);
   // Two views of one thing in a dialog, a binary choice (UX conventions,
@@ -6900,11 +7035,18 @@
       dialog.querySelector("[data-review-title]").focus();
     };
     const body = new URLSearchParams(new FormData(review.apply));
-    const answer = await followChange(state, formUrl(review.apply), body, recorded);
+    const answer = await followChange(state, review.applyUrl || formUrl(review.apply), body, recorded);
     if (!answer) return;
     dialog.querySelector("[data-confirm-status]").textContent = dialog.dataset.applied || "Applied.";
-    const appliedAt = fillIn(dialog.dataset.appliedAt || "Applied at {time}.", {time: clockTime()});
-    let text = [review.done, appliedAt].filter(Boolean).join(" ");
+    const time = clockTime();
+    const appliedAt = fillIn(dialog.dataset.appliedAt || "Applied at {time}.", {time});
+    // Done words that place the time themselves ("3 leaders imported at
+    // {time}."; a two-step review's second step adds the first's,
+    // {imported}, #2419) are the whole line; any other is followed by
+    // "Applied at 3:42 PM.".
+    let text = review.done.includes("{time}")
+      ? fillIn(review.done, {time, imported: review.step?.imported || ""})
+      : [review.done, appliedAt].filter(Boolean).join(" ");
     // A dialog marked data-review-redraw="leave" (Start go-live, #1585)
     // ends on the page Apply's answer redirected to, opened as a page: its
     // address, not this one, is then the history entry a reload shows.
@@ -6916,7 +7058,8 @@
     }
     const own = review.back && sameOrigin(review.back) ? review.back : "";
     const back = own || dialog.dataset.reviewReturn;
-    const outcome = (own && review.backOutcome) || state.form.dataset.reviewOutcome || dialog.dataset.reviewOutcome || "";
+    const outcome = review.step?.outcome || (own && review.backOutcome)
+      || state.form.dataset.reviewOutcome || dialog.dataset.reviewOutcome || "";
     if (back) {
       const target = new URL(back, document.baseURI);
       try {
@@ -6949,14 +7092,115 @@
     // review (#2296).
     const said = fresh.querySelector("[data-review-applied]")?.textContent.trim();
     if (said) text = [said, appliedAt].join(" ");
+    if (fromAnswer) window.history.replaceState(window.history.state, "", fromAnswer);
+    if (review.next) {
+      beginNext(state, fresh, region, outcome, text, time);
+      return;
+    }
     state.done = true;
     dialog.close();
-    if (fromAnswer) window.history.replaceState(window.history.state, "", fromAnswer);
     // The Apply is the answer to the form's own Review, so the form's region
     // is redrawn even when only its own controls replace it (data-in-place-own:
     // an integration's settings, which Dismiss and Test access leave alone).
     redrawFrom(fresh, region);
     if (!showOutcome(outcome, text)) announce(text);
+  };
+  // A two-step review's first change is applied (#2419; UX conventions,
+  // "Review dialog"): the dialog stays open and busy, so it cannot be
+  // dismissed between the steps. The page is redrawn behind it, the first
+  // status line written without taking focus (the dialog holds it), and the
+  // form that opened it kept inert until the second step is shown, so a
+  // second Review can never race it. The dialog's own reserved status line
+  // says the first result while the second review is read.
+  const beginNext = async (state, fresh, region, outcome, text, time) => {
+    const {dialog, review} = state;
+    redrawFrom(fresh, region);
+    const line = outcome ? document.getElementById(outcome) : null;
+    if (line) {
+      line.textContent = text;
+      line.title = text;
+    }
+    const form = (state.form.id && document.getElementById(state.form.id)) || state.form;
+    form.inert = true;
+    // Focus moves from the heading (where Apply left it) to the status line
+    // before it is written, so the line is heard once, as focus and live
+    // region agree; focus then moves on to the second step's heading,
+    // which is heard in turn (a focus() on the element already focused
+    // would say nothing).
+    const status = dialog.querySelector("[data-confirm-status]");
+    status.tabIndex = -1;
+    status.focus();
+    status.textContent = review.next.working || text;
+    try {
+      await openNext({dialog, form, next: review.next, imported: time, outcome}, Date.now());
+    } finally {
+      form.inert = false;
+    }
+  };
+  // Read and show a two-step review's second step in its dialog: right
+  // after the first is applied (since, when the dialog's status line began
+  // saying so) or again from the kept line's action (offerAgain; since is
+  // then 0). The step's own fields are posted, with the dialog's CSRF
+  // token, to the step's own address, never the page's forms, so nothing
+  // the reader ticked elsewhere is touched. An accepted review fills the
+  // dialog's body; a refusal is said in the dialog under the step's own
+  // title. Focus then moves to the step's heading, never before the status
+  // line had STEP_DWELL_MS to be heard.
+  const openNext = async (step, since) => {
+    const {dialog, next} = step;
+    const body = new URLSearchParams();
+    const csrf = dialog.querySelector('form[data-review-apply] input[name="csrfmiddlewaretoken"]')?.value;
+    if (csrf) body.append("csrfmiddlewaretoken", csrf);
+    next.fields.forEach(([name, value]) => body.append(name, value));
+    let answer = null;
+    try {
+      answer = await readPage(next.url, {method: "POST", body});
+    } catch { /* no answer: said in the dialog below */ }
+    const wait = since ? STEP_DWELL_MS - (Date.now() - since) : 0;
+    if (wait > 0) await pause(wait);
+    // Where focus returns when the step is dismissed: the first step's
+    // status line, else the dialog's fallback, else the form.
+    const back = (step.outcome && document.getElementById(step.outcome))
+      || document.getElementById(dialog.dataset.confirmFallback || "") || step.form;
+    const parsed = answer && new DOMParser().parseFromString(answer.text, "text/html");
+    const review = answer?.response.ok && parsed.querySelector("[data-review-answer]");
+    if (review) openReview(dialog, step.form, back, review, null, step);
+    else {
+      openReview(dialog, step.form, back, null, !answer ? REVIEW_UNREACHABLE
+        : refusalMarkup(answer.text) || refusalText(answer.response.status, answer.text), step);
+    }
+  };
+  // A two-step review's second step was dismissed (Not now, Escape, or
+  // closed after a refusal): the first step's status line says what was
+  // kept ("3 leaders imported at 3:42 PM, not emailed yet.") and takes
+  // focus, and the line's reserved action slot (review-outcome.html
+  // action=True) offers the step again ("Email them now"), opening it in
+  // the same dialog through the same server checks. The slot keeps its
+  // height either way, so nothing moves; the next applied change on the
+  // page (redrawFrom) or a reload clears it.
+  const offerAgain = (step) => {
+    const text = fillIn(step.next.pending, {time: step.imported});
+    if (text && !showOutcome(step.outcome, text)) announce(text);
+    const slot = step.outcome && document.getElementById(`${step.outcome}-action`);
+    if (!slot || !step.next.again) return;
+    const again = document.createElement("button");
+    again.type = "button";
+    again.className = "link-button";
+    again.textContent = step.next.again;
+    again.addEventListener("click", async () => {
+      if (again.getAttribute("aria-disabled") === "true" || confirming) return;
+      again.setAttribute("aria-disabled", "true");
+      busyStatus.textContent = "Working…";
+      // The form that opened the first step, as the page now draws it.
+      const form = (step.form.id && document.getElementById(step.form.id)) || step.form;
+      try {
+        await openNext({...step, form}, 0);
+      } finally {
+        busyStatus.textContent = "";
+        again.removeAttribute("aria-disabled");
+      }
+    });
+    slot.replaceChildren(again);
   };
 
   // A campaign wizard step's direct save (#1404 PR 4; UX conventions,

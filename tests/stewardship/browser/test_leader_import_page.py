@@ -62,7 +62,7 @@ def test_the_leaders_table_and_review_are_accessible(
         assert axe_violations(page, axe_source) == [], path
     page.goto(component_origin + LIST)
     page.get_by_role("button", name="Import all").click()
-    visible(page.get_by_role("dialog", name="Review Ministry leader import"))
+    visible(page.get_by_role("dialog", name="Import 2 Ministry leaders?"))
     assert axe_violations(page, axe_source) == []
 
 
@@ -181,7 +181,7 @@ def test_import_selected_posts_only_the_ticked_addresses(page, component_origin)
     assert fields["scope"] == ["selected"]
     assert fields["email"] == ["bob.smith@example.org"]
     assert set(fields) == {"csrfmiddlewaretoken", "scope", "email"}
-    dialog = page.get_by_role("dialog", name="Review Ministry leader import")
+    dialog = page.get_by_role("dialog", name="Import 2 Ministry leaders?")
     visible(dialog)
     visible(dialog.get_by_role("heading", name="2 new users"))
     visible(dialog.get_by_role("heading", name="Skipped"))
@@ -216,9 +216,9 @@ def test_header_checkbox_selects_every_leader(page, component_origin):
 def test_importing_every_ticked_leader_is_a_confirmation(
     page, component_origin, axe_source
 ):
-    """Nobody skipped or left over (#1356): the dialog asks "Import the
-    selected leaders?" with one sentence, its description, and lists none of
-    the ticked rows; a full review after it has the dialog's own title back
+    """Nobody skipped or left over (#1356): the dialog asks "Import 1
+    Ministry leader?" with one sentence, its description, and lists none of
+    the ticked rows; a full review after it has its own question (#2419)
     and no description."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + LIST_CONFIRM)
@@ -228,7 +228,7 @@ def test_importing_every_ticked_leader_is_a_confirmation(
         "checkbox", name="Select Smith, Bob (bob.smith@example.org)"
     ).check()
     page.get_by_role("button", name="Import selected").click()
-    dialog = page.get_by_role("dialog", name="Import the selected leaders?")
+    dialog = page.get_by_role("dialog", name="Import 1 Ministry leader?")
     visible(dialog)
     assert page.evaluate("document.activeElement.id") == "leader-review-title"
     assert dialog.get_attribute("aria-describedby") == "leader-import-summary"
@@ -247,7 +247,7 @@ def test_importing_every_ticked_leader_is_a_confirmation(
         f"document.getElementById('leader-import').setAttribute('action', '{IMPORT}')"
     )
     page.get_by_role("button", name="Import all").click()
-    full = page.get_by_role("dialog", name="Review Ministry leader import")
+    full = page.get_by_role("dialog", name="Import 2 Ministry leaders?")
     visible(full)
     visible(full.get_by_role("heading", name="Skipped"))
     assert full.get_attribute("aria-describedby") is None

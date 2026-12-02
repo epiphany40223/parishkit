@@ -11,4 +11,11 @@
   forms naming it with data-review-outcome (Campaign images' slots), so the
   page never scrolls to a line elsewhere. A line inside a redrawn region is
   written after the redraw.
-{% endcomment %}<p class="review-outcome" id="{{ outcome_id }}" role="status" tabindex="-1" data-review-outcome></p>
+  With action=True the line has a reserved action slot after it, on the
+  same line (<outcome_id>-action, data-outcome-action), outside the live
+  region so its button is not read as part of the status: a two-step
+  review's "Email them now" (#2419; UX conventions, "Review dialog"). The
+  row keeps the button's height whether or not one is there, and the
+  line's text, not the button, is cut short, so filling the slot moves
+  nothing.
+{% endcomment %}{% if action %}<div class="review-outcome-row"><p class="review-outcome" id="{{ outcome_id }}" role="status" tabindex="-1" data-review-outcome></p><span class="review-outcome-action" id="{{ outcome_id }}-action" data-outcome-action></span></div>{% else %}<p class="review-outcome" id="{{ outcome_id }}" role="status" tabindex="-1" data-review-outcome></p>{% endif %}
