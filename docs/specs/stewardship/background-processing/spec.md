@@ -1821,7 +1821,7 @@ message.
 Its tries are not added to the 24-hour send count. The addresses it sends
 to were already counted with the message's routed recipients when the
 message was sent, so a try within 24 hours of the message is already in
-that count, and each try must fit under the bulk limit (1,600 recipients
+that count, and each try must fit under the bulk limit (8,800 recipients
 a day, as invitations and reminders do). A try that holds push past 24
 hours after the message goes uncounted in Stewardship's 24-hour total,
 though Google still counts it. Such tries are few, a handful of addresses
@@ -2071,8 +2071,13 @@ failure for one Family records an error and does not block others.
 
 Mail dispatch respects the sending mailbox's daily limits. It sends nothing
 more once the recipients of the last 24 hours' accepted or uncertain
-submissions reach a fixed 1,800 (a little under Google Workspace's 2,000
-unique external recipients), stopping invitations, reminders and Family test
+submissions reach a fixed 9,000, a margin under the 10,000 recipients per
+user per rolling 24 hours of the Google Workspace SMTP relay, which all
+Stewardship mail goes through
+([#2541](https://github.com/epiphany40223/parishkit/issues/2541)); the
+margin covers sends the count cannot see, such as an address retry more
+than 24 hours after its message. It stops invitations, reminders and
+Family test
 mail 200 earlier so receipts, report emails and alerts keep a reserve; capped mail
 waits as a hold, not a failed attempt. A provider refusal at Gmail's own
 daily or rate limit defers the message without spending its attempt budget,

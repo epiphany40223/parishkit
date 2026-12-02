@@ -415,20 +415,22 @@ mailbox**:
 
 ### Larger parishes: turn on the SMTP relay service
 
-Gmail lets one user send to about 2,000 different outside addresses in any
-24 hours. Stewardship stays under that: Family invitations, reminders and
-tests stop at 1,600 recipients in 24 hours, and everything else stops at
-1,800, so receipts, report emails and alerts keep a reserve of 200. A message
+Google Workspace's **SMTP relay service** lets one user send to 10,000
+different recipients in any 24 hours, and Stewardship's own daily limit is
+set for it: Family invitations, reminders and tests stop at 8,800
+recipients in 24 hours, and everything else stops at 9,000, so receipts,
+report emails and alerts keep a reserve of 200
+([#2541](https://github.com/epiphany40223/parishkit/issues/2541)). A message
 to a Family with two head-of-household addresses counts as two recipients.
 When a send reaches the limit, the rest of it waits and goes out
-automatically as the 24-hour window moves on, so a large send can spread
-over two days.
+automatically as the 24-hour window moves on.
 
-Google Workspace's **SMTP relay service** has its own, separate limit of
-10,000 different recipients per user in 24 hours. A parish whose Family
-emails come close to 1,600 addresses (count each head of household's
-address once) should turn it on, so a whole invitation or reminder goes
-out the same day.
+Ordinary Gmail lets one user send to only about 2,000 different outside
+addresses in 24 hours; past that, Gmail refuses and the rest waits for
+Gmail's own limit, so a large send can spread over two days. A parish whose
+Family emails come close to 2,000 addresses (count each head of
+household's address once) should turn the relay on, so a whole invitation
+or reminder goes out the same day.
 
 Stewardship support for the relay is tracked in
 [#2512](https://github.com/epiphany40223/parishkit/issues/2512): until it
