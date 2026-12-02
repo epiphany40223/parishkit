@@ -875,12 +875,14 @@ never scrolls to show it (Administrator, pk-local review of
   answer, but only once the page has finished loading, so the ordinary
   load never replaces a page still loading
   ([#2511](https://github.com/epiphany40223/parishkit/issues/2511)). A
-  page whose load has still not finished after 10 seconds (a resource that
-  never arrives) falls back then, rather than keep the read's old state.
-  While it waits, anything newer drops it: an in-place request (a sort of
-  a report's daily table, which applies the zone itself), or the reader
-  leaving the page, even for a download. So it never undoes a newer
-  choice or takes over the reader's own navigation. On Send to chosen
+  periodic re-read never falls back; it simply tries again later. If the
+  page's load has still not finished 10 seconds after the read failed (a
+  resource that never arrives), it falls back then, rather than keep the
+  read's old state. While it waits, a newer in-place request drops it (a
+  sort of a report's daily table, which applies the zone itself), and so
+  does the reader leaving the page, even for a download; a read that
+  fails while the reader is leaving never falls back. So it never undoes
+  a newer choice or takes over the reader's own navigation. On Send to chosen
   Families, Check these Families and Send these Family tests act in place.
   That page's recent tests update by themselves only inside their status region, so
   Family DUIDs typed but not yet checked are kept, and after
