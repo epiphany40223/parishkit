@@ -90,20 +90,21 @@
     var cancel = dialog.querySelector("[data-dialog-close]");
     var confirm = dialog.querySelector("[data-delete-confirm]");
     var dialogStatus = dialog.querySelector("[data-delete-status]");
+    // The family dialog (parishkit.js): held open while the delete is out;
+    // focus returns to Delete when it closes without deleting.
+    var deleteDialog = window.ParishKit.dialog(dialog, {
+      held: function () {
+        return unavailable(confirm);
+      }
+    });
     opener.addEventListener("click", function () {
       if (!unavailable(opener)) {
-        dialog.showModal();
+        deleteDialog.open(opener);
       }
     });
     cancel.addEventListener("click", function () {
       if (!unavailable(cancel)) {
         dialog.close();
-      }
-    });
-    // Escape fires "cancel"; while the delete is out it must not close.
-    dialog.addEventListener("cancel", function (event) {
-      if (unavailable(confirm)) {
-        event.preventDefault();
       }
     });
     confirm.addEventListener("click", function () {

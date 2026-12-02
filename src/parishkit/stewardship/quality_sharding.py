@@ -342,16 +342,48 @@ def partition(
     return sorted(groups[index - 1])
 
 
+# Scheduling hints for the non-database baseline's parts (#2508): the median
+# seconds of its slowest cases in the 46 job-one logs of 2026-11-30 and
+# 2026-12-01, keyed by exact case like CASE_SECONDS. Every other baseline
+# node, the database tests it only skips included, costs the measured
+# average of about 1/16 s. Unweighted, the first of these landed wherever
+# the node digest dealt it, and the slowest of three parts ran 4 to 14% over
+# their mean. Like the database hints, these change placement only.
+BASELINE_CASE_SECONDS = {
+    "test_each_site_lists_exactly_its_importers": 155,
+    "test_annual_and_multi_year_documents_render_all_observations[3653]": 95,
+    "test_every_validation_error_the_tests_draw_has_a_code": 52,
+    "test_real_suite_import_graph_traces_shared_test_helpers": 38,
+    "test_the_scan_reads_every_kind_of_admin_text": 38,
+    "test_every_spec_section_package_and_scenario_has_an_owner": 30,
+    "test_every_validation_error_in_the_package_has_a_code": 21,
+    "test_statically_named_task_types_match_their_entries": 21,
+    "test_no_new_retired_words_in_admin_text": 20,
+    "test_no_product_imports_another_and_shared_code_imports_neither": 20,
+    "test_reference_volume_preserves_latest_pledges_and_first_responses"
+    "[historical]": 18,
+    "test_release_refuses_a_tree_that_needs_an_earlier_release": 16,
+    "test_only_the_gateway_builds_the_put_session_and_only_the_worker_writes": 15,
+}
+BASELINE_DEFAULT_SECONDS = Fraction(1, 16)
+
+
+def baseline_seconds(nodeid):
+    """Estimate one baseline node's seconds for the part split."""
+    case = nodeid.rsplit("::", 1)[-1]
+    return BASELINE_CASE_SECONDS.get(case, BASELINE_DEFAULT_SECONDS)
+
+
 def baseline_partition(nodeids: list[str], index: int, count: int) -> list[str]:
     """Split the non-database baseline into ``count`` parts by node ID (#1205).
 
-    Every node weighs the same. The database hints above would misweight
-    the database tests, which the baseline collects and only skips, and no
-    non-database test is slow enough to unbalance a part on its own. The
-    stable digest order then deals the nodes out evenly, whatever order
-    pytest collected them in.
+    The database hints above would misweight the database tests, which the
+    baseline collects and only skips, so the baseline has its own
+    (``baseline_seconds``): the hinted slow cases go first, heaviest first,
+    each into the least-loaded part, and the stable digest order then deals
+    the rest out evenly, whatever order pytest collected them in.
     """
-    return partition(nodeids, index, count, cost=lambda node: 1, first_share=1)
+    return partition(nodeids, index, count, cost=baseline_seconds, first_share=1)
 
 
 def nodes_digest(nodeids) -> str:

@@ -46,6 +46,11 @@ Stewardship release or deployment window.
 
 ## When the release refuses
 
+The weekly Security scan (`security-scan.yml`) runs the same check on the
+same scan of both images (#2516), so its `sync` or `sync-caddy` job fails,
+with the same messages, on anything that would refuse a release: clear it
+the same way, before the next release needs to.
+
 - **Lock drift** ("refused: requirements/sync.txt: ..."): Stewardship's
   lock moved (a security bump, say). Regenerate Sync's lock with the
   command the refusal prints, in a pull request, and start again at step 2.
