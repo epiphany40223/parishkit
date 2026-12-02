@@ -114,9 +114,11 @@ def test_a_parish_added_value_is_in_its_field_with_a_badge(
     nickname.fill("Davey")
     expect(badge).to_have_text("Added by the parish")
     # Under half a pixel is sub-pixel layout noise; a real shift is >= 1 px.
-    assert same_place(offset(), before), (offset(), before)
+    after = offset()
+    assert same_place(after, before), (after, before)
     nickname.fill(ADDED_NICKNAME)
-    assert same_place(offset(), before), (offset(), before)
+    after = offset()
+    assert same_place(after, before), (after, before)
     mailing = page.locator("#family-mailing_address-added")
     show(page, mailing)
     expect(mailing).to_have_text("Added by the parish")
