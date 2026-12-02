@@ -42,13 +42,16 @@
   // 1-based: saved[n] is step n's last saved field values, serialized.
   var saved = [];
   var savedProvider = "google"; // the provider step 1 last saved
+  var savedApp = "";            // its client ID and tenant (set at load)
   var savedKey = false;     // whether step 4 has saved a ParishSoft API key
   var saving = false;       // true while a save request is in flight
   var checking = false;     // true while Check connection waits for ParishSoft
   var connected = "";      // the key + name pair whose check passed
   var checkRun = 0;         // bumped when a check's answer stops applying
   var pendingAction = null; // what "Discard" does in the open dialog
-  var dialogReturn = null;  // the control that opened the dialog
+  // The family dialog (parishkit.js): Stay or Escape puts focus back on
+  // the control that opened it.
+  var discard = window.ParishKit.dialog(dialog);
 
   function $(sel, scope) {
     return (scope || root).querySelector(sel);
@@ -132,6 +135,7 @@
     restore(n);
     if (n === 1) {
       savedProvider = provider();
+      savedApp = appIds();
     } else if (n === 4) {
       savedKey = true;
       // The zone is saved now, so it was no longer filled in from the browser.
@@ -427,21 +431,12 @@
       line.innerHTML = '<svg class="icon" aria-hidden="true"><use href="' + ICON + 'error"/></svg>';
       line.appendChild(document.createTextNode(err.message));
       var li = document.createElement("li");
-      var a = document.createElement("a");
-      a.href = "#" + err.id;
-      a.textContent = err.label + ": " + err.message;
-      a.addEventListener("click", function (event) {
-        event.preventDefault();
-        field.focus();
-      });
       li.setAttribute("data-error-for", err.id);
-      li.appendChild(a);
+      li.appendChild(window.ParishKit.errorLink(field, err.label + ": " + err.message));
       list.appendChild(li);
     });
     retitleSummary();
-    summary.classList.remove("is-cleared");
-    summary.hidden = false;
-    summary.focus();
+    window.ParishKit.showErrorSummary(summary);
   }
 
   /** Keeps the summary's title in step with its entries still showing. */
@@ -491,7 +486,7 @@
       check("w-client-id", entra ? "Application (client) ID" : "Client ID",
         entra ? guid.test(cid) : /\.apps\.googleusercontent\.com$/.test(cid),
         entra ? "Paste the ID from the app's Overview page." : "Paste the client ID; it ends in .apps.googleusercontent.com.");
-      check("w-secret", "Client secret", provider() === savedProvider || $("#w-secret").value.trim(),
+      check("w-secret", "Client secret", sameApp() || $("#w-secret").value.trim(),
         "Enter the client secret for the new provider.");
       if (entra) {
         check("w-tenant", "Directory (tenant) ID", guid.test($("#w-tenant").value.trim()),
@@ -519,18 +514,35 @@
     return picked ? picked.value : savedProvider;
   }
 
+  /** The chosen app's client ID and tenant, trimmed as they are sent. */
+  function appIds() {
+    return $("#w-client-id").value.trim() + "|" +
+      (provider() === "entra" ? $("#w-tenant").value.trim().toLowerCase() : "");
+  }
+
+  /**
+   * Says whether the saved secret still belongs to the app chosen: a secret
+   * belongs to one provider, client ID and tenant (the server refuses a
+   * blank one otherwise).
+   */
+  function sameApp() {
+    return provider() === savedProvider && appIds() === savedApp;
+  }
+
   /** Shows only the chosen provider's labels and fields, and its redirect URI and secret help. */
   function syncProvider() {
     var chosen = provider();
     $all("[data-provider]", panel(1)).forEach(function (el) {
       el.hidden = el.getAttribute("data-provider") !== chosen;
     });
-    $("[data-redirect]").value = "https://sync.stexample.org/accounts/" +
-      (chosen === "entra" ? "microsoft" : "google") + "/login/callback/";
-    $("#w-secret-help").textContent = chosen === savedProvider ?
+    // The route Sync registers: /sign-in/<provider>/callback/.
+    $("[data-redirect]").value = "https://sync.stexample.org/sign-in/" + chosen + "/callback/";
+    var same = sameApp();
+    // Only Microsoft Entra lists a secret's Value beside its Secret ID.
+    $("#w-secret-help").textContent = same ?
       "A client secret is saved. " + STORED + " Enter a new one only to replace it." :
-      "Paste the secret's Value, not its Secret ID. " + STORED;
-    $("#w-secret").placeholder = chosen === savedProvider ? "Saved" : "";
+      (chosen === "entra" ? "Paste the secret's Value, not its Secret ID. " : "Paste the client secret. ") + STORED;
+    $("#w-secret").placeholder = same ? "Saved" : "";
   }
 
   /** The prototype's fake ParishSoft: any key works for St. Example Parish. */
@@ -579,8 +591,7 @@
     $("[data-discard-body]", dialog).textContent = body;
     $("[data-discard-go]", dialog).textContent = action;
     pendingAction = onDiscard;
-    dialogReturn = trigger;
-    dialog.showModal();
+    discard.open(trigger);
   }
 
   // ---- Wiring ----------------------------------------------------------
@@ -754,15 +765,10 @@
   $("[data-discard-go]", dialog).addEventListener("click", function () {
     var action = pendingAction;
     pendingAction = null;
-    dialogReturn = null;
-    dialog.close();
+    // Discarding moves on: the action places focus itself.
+    discard.close(false);
     if (action) {
       action();
-    }
-  });
-  dialog.addEventListener("close", function () {
-    if (dialogReturn) {
-      dialogReturn.focus();
     }
   });
 
@@ -910,7 +916,14 @@
   for (var n = 1; n <= 5; n += 1) {
     saved[n] = serialize(n, true);
   }
+  // The app the server rendered is the saved one (defaults, as above).
+  savedApp = $("#w-client-id").defaultValue.trim() + "|" +
+    (savedProvider === "entra" ? $("#w-tenant").defaultValue.trim().toLowerCase() : "");
   syncProvider();
+  // A new client ID or tenant means a new app, which needs a new secret.
+  ["#w-client-id", "#w-tenant"].forEach(function (id) {
+    $(id).addEventListener("input", syncProvider);
+  });
   show(current);
   // UI-R-013/UI-R-014: re-check the primary when the page comes back from
   // the back/forward cache, as its fields may differ from when it left.

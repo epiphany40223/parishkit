@@ -125,15 +125,17 @@ Core settings are configured once and shared by every module:
   [deployment](../deployment/spec.md#updater)).
 - Logging retention (see [logging](../logging/spec.md#retention); the
   page's Logs section is in the
-  [UI spec](../ui/spec.md#logs-and-audit)).
+  [UI spec](../ui/spec.md#settings)).
 - Maximum concurrent module runs (see [jobs](../jobs/spec.md#concurrency)).
 
 These replace the blocks every legacy YAML file repeated (`common`,
 `logging`, `slack`, `parishsoft`, `google`, `email`).
 
-The **Settings page** has a section for each, under Administration in
-the menu. Its UI follows the [Sync UI spec](../ui/spec.md) (the in-place
-helper, the configuration form and the collection table):
+**Settings**, under Administration in the menu, has a section for each,
+each on its own page with its own address and reached from a row of
+section links. Its UI follows the [Sync UI spec](../ui/spec.md#settings)
+(the sections and their order, the in-place helper, the configuration
+form and the collection table):
 
 - **Saving.** Each section saves in place
   ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)), and
@@ -150,7 +152,9 @@ helper, the configuration form and the collection table):
 - **Sign-in provider.** As in the wizard: the secret is shown only as set
   or not set, with a field that replaces it. A new provider, client ID or
   tenant signs every administrator out (bindings reset), and the page says
-  so before saving; a new secret alone does not.
+  so before saving; a new secret alone does not. A saved secret belongs to
+  one app, so a new provider, client ID or tenant needs a new secret too,
+  and the secret's help asks for one.
 - **Administrators.** A table with Remove and Unlink account, each asking
   first in a dialog. The last administrator cannot be removed: its Remove
   stays in place, unavailable, with the reason. Removing or unlinking your
@@ -161,10 +165,9 @@ helper, the configuration form and the collection table):
 - **Logs.** How long logs and audit records are kept, and the size cap,
   each refused at its field outside the limits the
   [logging spec](../logging/spec.md#retention) sets.
-- **Not yet built.** The settings later issues own (the parish name and
-  logo, the ParishSoft connection, notifications and mail, updates,
-  concurrent runs) are listed as not available in this version until each
-  adds its section.
+- **Not yet built.** Settings that later issues own are listed, each with
+  its issue, on the Coming later page until each arrives (the
+  [Sync UI spec](../ui/spec.md#settings) lists them).
 
 ## Pages
 
