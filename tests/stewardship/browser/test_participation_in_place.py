@@ -393,6 +393,87 @@ def test_a_waiting_fallback_never_takes_over_a_navigation(page, component_origin
     expect(page.get_by_text("Arrived")).to_be_visible()
 
 
+@pytest.mark.parametrize(
+    ("loaded", "failure"),
+    [(False, "abort"), (True, "abort"), (True, "error")],
+    ids=["loading-aborted", "loaded-aborted", "loaded-error"],
+)
+def test_a_read_failing_during_a_slow_navigation_never_takes_it_over(
+    page, component_origin, loaded, failure
+):
+    """The zone's read failing after the reader has followed a link never
+    loads the fallback over their navigation, even once that navigation
+    has taken longer than the 2 s ``unloading`` flag lasts (#2511), whether
+    the first page was still loading or had loaded, and whether the read
+    got no answer or an error answer."""
+    # The read and the reader's page are both held: the read fails only
+    # once the click is 2.5 s old, past the ``unloading`` flag. A loaded
+    # page would fall back at once; a page still loading (its image held,
+    # then released) would fall back from its load or, if a navigation
+    # under way keeps that from firing, from the 10 s wait limit, so that
+    # case is watched for 10.5 s. Real time, not Playwright's clock, and
+    # the page is not read after the click: script run in a page stalls
+    # while its navigation is under way. Only Chromium lets the read run on
+    # once the navigation starts; Firefox and WebKit cut it off then, while
+    # ``unloading`` still holds, so there it can never fall back.
+    elsewhere = component_origin + "/elsewhere-2511"
+    reads, images, held, fallbacks = [], [], [], []
+
+    def read(route):
+        """Hold the zone's in-place read; let any later request through."""
+        if route.request.resource_type == "fetch" and not reads:
+            reads.append(route)
+        else:
+            route.continue_()
+
+    def image(route):
+        """Hold a loading page's image, holding back its load event."""
+        if loaded or images:
+            route.fulfill(status=404)
+        else:
+            images.append(route)
+
+    page.add_init_script(PAGE_STEPS)
+    page.route(lambda url: url.endswith(HELD_IMAGE), image)
+    page.route(lambda url: ZONE in url, read)
+    page.route(elsewhere, lambda route: held.append(route))
+    page.on(
+        "request",
+        lambda request: (
+            fallbacks.append(request.url)
+            if request.resource_type == "document" and ZONE in request.url
+            else None
+        ),
+    )
+    page.goto(component_origin + REAL, wait_until="commit")
+    _wait_for(page, lambda: reads and (loaded or images))
+    eventually(page, "document.readyState === 'complete'", loaded)
+    page.evaluate(
+        """(href) => {
+          const link = document.createElement("a");
+          link.href = href;
+          link.textContent = "Elsewhere";
+          document.body.append(link);
+        }""",
+        elsewhere,
+    )
+    page.get_by_role("link", name="Elsewhere").click(no_wait_after=True)
+    _wait_for(page, lambda: held)
+    page.wait_for_timeout(2_500)
+    if failure == "abort":
+        reads[0].abort()
+    else:
+        reads[0].fulfill(status=500, content_type="text/html", body="<p>Failed</p>")
+    if not loaded:
+        images[0].fulfill(status=404)
+    page.wait_for_timeout(1_000 if loaded else 10_500)
+    assert fallbacks == []
+    held[0].fulfill(status=200, content_type="text/html", body="<p>Arrived</p>")
+    expect(page).to_have_url(elsewhere)
+    expect(page.get_by_text("Arrived")).to_be_visible()
+    assert fallbacks == []
+
+
 def test_a_fallback_stops_waiting_after_a_while(page, component_origin):
     """A load that never ends (an image that never arrives) holds the
     fallback back only for a while (10 s), so the page does not stay in
