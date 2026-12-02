@@ -5779,6 +5779,10 @@
   // done}, and for a review dialog (below) review: {apply, done} instead of
   // chosen and values.
   let confirming = null;
+  // True while a two-step review's second step is being read (openNext,
+  // #2419): the page's review forms and confirmation openers do nothing
+  // until it is shown, so no other dialog can open while it is prepared.
+  let stepping = false;
   const wiredDialogs = new WeakSet();
   const wireDialog = (dialog) => {
     if (wiredDialogs.has(dialog)) return;
@@ -5808,8 +5812,14 @@
       if (state?.review?.key) dialog.querySelector("[data-review-body]")?.replaceChildren();
       if (!state || state.done) return;
       // A two-step review's dismissed second step keeps its line and offers
-      // the step again (#2419), and that line takes focus.
-      if (state.review?.step) offerAgain(state.review.step);
+      // the step again (#2419), and that line takes focus: not when the
+      // step had nothing left to apply (data-review-refresh), and with a
+      // neutral line and no offer when its Apply may have reached the
+      // server without an answer (state.reached), so it is never sent twice.
+      if (state.review?.step) {
+        offerAgain(state.review.step,
+          state.reached ? "unknown" : state.review.refresh ? "none" : "again");
+      }
       const back = state.opener.isConnected ? state.opener
         : document.getElementById(dialog.dataset.confirmFallback || "");
       back?.focus();
@@ -6061,6 +6071,8 @@
     const dialog = document.getElementById(opener.dataset.confirmOpen);
     if (!(dialog instanceof HTMLDialogElement)) return;
     event.preventDefault();
+    // Not while a two-step review's second step is read (#2419).
+    if (stepping) return;
     openConfirm(dialog, opener);
   });
   // Show why the action was not done, below the dialog's buttons; ``link``
@@ -6259,7 +6271,9 @@
     try {
       answer = await readPage(url, {method: "POST", body});
     } catch {
-      // It may have reached the server: never send it again.
+      // It may have reached the server: never send it again (state.reached
+      // words a two-step review's kept line so, #2419).
+      state.reached = true;
       refuseConfirm(state, CONFIRM_UNREACHABLE);
       return false;
     }
@@ -6333,16 +6347,15 @@
   // conventions, "Review dialog"), instead of asking for a reload: every
   // region is redrawn from the form's region's address. Focus, if the
   // redraw replaced the control that had it, goes to the dialog's fallback
-  // (the region's heading), without scrolling.
+  // (the region's heading), without scrolling. A failed read loads the
+  // address instead (freshPage), as after any applied change, so the lists
+  // are never left stale without a word.
   const refreshInPlace = async (form, dialog) => {
     const region = form.closest(REGIONS);
-    let page;
-    try {
-      page = await readPage(region?.dataset.refreshUrl || window.location.href, {method: "GET"});
-    } catch { return; /* the page stays as it was */ }
-    if (!page.response.ok) return;
+    const fresh = await freshPage(region?.dataset.refreshUrl || window.location.href);
+    if (!fresh) return;
     const had = document.activeElement;
-    redrawFrom(new DOMParser().parseFromString(page.text, "text/html"), region);
+    redrawFrom(fresh, region);
     if (had && !had.isConnected) {
       document.getElementById(dialog.dataset.confirmFallback || "")?.focus({preventScroll: true});
     }
@@ -6484,7 +6497,11 @@
   // and ends on the first status line; dismissing it (or closing it after a
   // refusal) writes the step's kept line with an action in the line's
   // reserved slot that opens the step again (offerAgain), until the next
-  // applied change on the page redraws it (redrawFrom) or a reload.
+  // applied change on the page redraws it (redrawFrom) or a reload. A
+  // second step whose Apply may have reached the server without an answer
+  // ends on its neutral line (data-review-next-unknown) with no action, and
+  // one with nothing left to apply offers none either. Its read is given
+  // STEP_READ_MS, and no other dialog opens while it runs (stepping).
   // An answer may also name, for itself only, its place in the steps
   // (data-review-step, in the title's step line), its accept label
   // (data-review-accept: "Send 3 emails", for a review that sends email)
@@ -6714,8 +6731,9 @@
   // The second step an answer names (a two-step review, #2419), read from
   // its <template data-review-next>: the address its review posts to, the
   // fields it posts, and its words (step label, title should its review be
-  // refused, working line, the line kept when it is not applied, dismiss
-  // label, and the action that offers it again); or null. The template's
+  // refused, working line, the line kept when it is not applied, the
+  // neutral line kept when its Apply's answer was lost, dismiss label, and
+  // the action that offers it again); or null. The template's
   // fields stay out of the answer's own Apply: querySelectorAll never
   // reaches a template's content.
   const nextStep = (answer) => {
@@ -6725,7 +6743,7 @@
     return {url: words.reviewNext, step: words.reviewNextStep || "",
       title: words.reviewNextTitle || "", working: words.reviewNextWorking || "",
       pending: words.reviewNextPending || "", cancel: words.reviewNextCancel || "",
-      again: words.reviewNextAgain || "",
+      unknown: words.reviewNextUnknown || "", again: words.reviewNextAgain || "",
       fields: [...template.content.querySelectorAll("input[name]")]
         .map((field) => [field.name, field.value])};
   };
@@ -6955,7 +6973,10 @@
     // and so is a form outside a review or confirmation dialog that is
     // open (between a two-step review's steps, #2419): one dialog at a time,
     // so no Apply is ever left answering for another dialog's state.
-    if (reviewing.has(form) || (confirming?.dialog.open && !confirming.dialog.contains(form))) return;
+    // While a two-step review's second step is read (stepping) none opens
+    // either: its answer would replace this one's dialog.
+    if (reviewing.has(form) || stepping
+      || (confirming?.dialog.open && !confirming.dialog.contains(form))) return;
     prepareReview(form, dialog, event.submitter);
   }, true);
   // Two views of one thing in a dialog, a binary choice (UX conventions,
@@ -7030,7 +7051,9 @@
     const accept = dialog.querySelector("[data-confirm-accept]");
     const recorded = () => {
       // Recorded: Apply is done with, so it goes, keeping its space; the
-      // status line says the rest.
+      // status line says the rest. Should it not be applied after all, it
+      // may still be carried out (state.reached, #2419).
+      state.reached = true;
       accept.setAttribute("data-recorded", "");
       dialog.querySelector("[data-review-title]").focus();
     };
@@ -7094,7 +7117,10 @@
     if (said) text = [said, appliedAt].join(" ");
     if (fromAnswer) window.history.replaceState(window.history.state, "", fromAnswer);
     if (review.next) {
-      beginNext(state, fresh, region, outcome, text, time);
+      // Not awaited: any failure while the step is prepared still ends in
+      // the dialog, never in a dialog left busy (stepFailed).
+      const step = {dialog, form: state.form, next: review.next, imported: time, outcome};
+      beginNext(state, fresh, region, step, text).catch((error) => stepFailed(step, error));
       return;
     }
     state.done = true;
@@ -7111,16 +7137,20 @@
   // status line written without taking focus (the dialog holds it), and the
   // form that opened it kept inert until the second step is shown, so a
   // second Review can never race it. The dialog's own reserved status line
-  // says the first result while the second review is read.
-  const beginNext = async (state, fresh, region, outcome, text, time) => {
-    const {dialog, review} = state;
+  // says the first result while the second review is read. ``step`` is the
+  // second step's context (openReview's step), ``first`` the applied
+  // first step's dialog state.
+  const beginNext = async (first, fresh, region, step, text) => {
+    const {dialog} = step;
     redrawFrom(fresh, region);
-    const line = outcome ? document.getElementById(outcome) : null;
+    const line = step.outcome ? document.getElementById(step.outcome) : null;
     if (line) {
       line.textContent = text;
       line.title = text;
     }
-    const form = (state.form.id && document.getElementById(state.form.id)) || state.form;
+    // The form that opened the first step, as the page now draws it.
+    const form = (step.form.id && document.getElementById(step.form.id)) || step.form;
+    step.form = form;
     form.inert = true;
     // Focus moves from the heading (where Apply left it) to the status line
     // before it is written, so the line is heard once, as focus and live
@@ -7130,45 +7160,94 @@
     const status = dialog.querySelector("[data-confirm-status]");
     status.tabIndex = -1;
     status.focus();
-    status.textContent = review.next.working || text;
+    status.textContent = step.next.working || text;
     try {
-      await openNext({dialog, form, next: review.next, imported: time, outcome}, Date.now());
+      await openNext(step, Date.now(), first);
     } finally {
       form.inert = false;
     }
   };
+  // How long the second step's review is waited for before it is abandoned
+  // as unreachable (#2419): the dialog is busy until it answers, so a hung
+  // read would otherwise leave Cancel and Escape dead. A window timer (not
+  // AbortSignal.timeout), so a test's fake clock can run it out.
+  const STEP_READ_MS = 30000;
   // Read and show a two-step review's second step in its dialog: right
   // after the first is applied (since, when the dialog's status line began
-  // saying so) or again from the kept line's action (offerAgain; since is
-  // then 0). The step's own fields are posted, with the dialog's CSRF
-  // token, to the step's own address, never the page's forms, so nothing
-  // the reader ticked elsewhere is touched. An accepted review fills the
-  // dialog's body; a refusal is said in the dialog under the step's own
-  // title. Focus then moves to the step's heading, never before the status
-  // line had STEP_DWELL_MS to be heard.
-  const openNext = async (step, since) => {
+  // saying so; first, that step's dialog state) or again from the kept
+  // line's action (offerAgain; since is then 0, first null). The step's
+  // own fields are posted, with the dialog's CSRF token, to the step's own
+  // address, never the page's forms, so nothing the reader ticked
+  // elsewhere is touched. While it is read (stepping) the page's other
+  // reviews and confirmations do nothing; should another dialog be open
+  // anyway when the answer arrives, the answer is dropped and the action
+  // stays offered. An accepted review fills the dialog's body; a refusal,
+  // no answer or no answer within STEP_READ_MS (logged: what, the limit
+  // and how long it ran) is said in the dialog under the step's own title.
+  // Focus then moves to the step's heading, never before the status line
+  // had STEP_DWELL_MS to be heard. Any failure ends in stepFailed.
+  const openNext = async (step, since, first = null) => {
     const {dialog, next} = step;
-    const body = new URLSearchParams();
-    const csrf = dialog.querySelector('form[data-review-apply] input[name="csrfmiddlewaretoken"]')?.value;
-    if (csrf) body.append("csrfmiddlewaretoken", csrf);
-    next.fields.forEach(([name, value]) => body.append(name, value));
-    let answer = null;
+    stepping = true;
     try {
-      answer = await readPage(next.url, {method: "POST", body});
-    } catch { /* no answer: said in the dialog below */ }
-    const wait = since ? STEP_DWELL_MS - (Date.now() - since) : 0;
-    if (wait > 0) await pause(wait);
-    // Where focus returns when the step is dismissed: the first step's
-    // status line, else the dialog's fallback, else the form.
-    const back = (step.outcome && document.getElementById(step.outcome))
-      || document.getElementById(dialog.dataset.confirmFallback || "") || step.form;
-    const parsed = answer && new DOMParser().parseFromString(answer.text, "text/html");
-    const review = answer?.response.ok && parsed.querySelector("[data-review-answer]");
-    if (review) openReview(dialog, step.form, back, review, null, step);
-    else {
-      openReview(dialog, step.form, back, null, !answer ? REVIEW_UNREACHABLE
-        : refusalMarkup(answer.text) || refusalText(answer.response.status, answer.text), step);
+      const body = new URLSearchParams();
+      const csrf = dialog.querySelector('form[data-review-apply] input[name="csrfmiddlewaretoken"]')?.value;
+      if (csrf) body.append("csrfmiddlewaretoken", csrf);
+      next.fields.forEach(([name, value]) => body.append(name, value));
+      const started = Date.now();
+      const limit = new AbortController();
+      const timer = window.setTimeout(() => limit.abort(), STEP_READ_MS);
+      let answer = null;
+      try {
+        answer = await readPage(next.url, {method: "POST", body, signal: limit.signal});
+      } catch {
+        // No answer: said in the dialog below. A timeout kill is logged
+        // with what, its limit and how long it ran (the browser keeps no
+        // other log of a review's read).
+        if (limit.signal.aborted) {
+          console.warn(`Stewardship: abandoned the review read for "${next.step || "the second step"}" `
+            + `(${next.url}): limit ${STEP_READ_MS} ms, elapsed ${Date.now() - started} ms.`);
+        }
+      } finally {
+        window.clearTimeout(timer);
+      }
+      const wait = since ? STEP_DWELL_MS - (Date.now() - since) : 0;
+      if (wait > 0) await pause(wait);
+      if (confirming && confirming !== first && confirming.dialog.open) return;
+      // Where focus returns when the step is dismissed: the first step's
+      // status line, else the dialog's fallback, else the form.
+      const back = (step.outcome && document.getElementById(step.outcome))
+        || document.getElementById(dialog.dataset.confirmFallback || "") || step.form;
+      const parsed = answer && new DOMParser().parseFromString(answer.text, "text/html");
+      const review = answer?.response.ok && parsed.querySelector("[data-review-answer]");
+      if (review) openReview(dialog, step.form, back, review, null, step);
+      else {
+        openReview(dialog, step.form, back, null, !answer ? REVIEW_UNREACHABLE
+          : refusalMarkup(answer.text) || refusalText(answer.response.status, answer.text), step);
+      }
+    } catch (error) {
+      stepFailed(step, error);
+    } finally {
+      stepping = false;
     }
+  };
+  // Anything that went wrong while a two-step review's second step was
+  // prepared (#2419): said in its dialog, if that is still open, as an
+  // unreachable review, with Cancel and Escape working again, and closing
+  // it then keeps the first change's line with the step offered again.
+  const stepFailed = (step, error) => {
+    console.warn("Stewardship: the review's second step could not be shown.", error);
+    stepping = false;
+    const state = confirming?.dialog === step.dialog && step.dialog.open ? confirming : null;
+    if (!state) return;
+    // Still the first step's state: closing it then keeps the first
+    // change's line with the step offered (its own Apply was applied, so
+    // nothing of the step's may have been sent).
+    if (state.review && !state.review.step) {
+      state.review.step = step;
+      state.reached = false;
+    }
+    refuseConfirm(state, REVIEW_UNREACHABLE);
   };
   // A two-step review's second step was dismissed (Not now, Escape, or
   // closed after a refusal): the first step's status line says what was
@@ -7177,18 +7256,26 @@
   // action=True) offers the step again ("Email them now"), opening it in
   // the same dialog through the same server checks. The slot keeps its
   // height either way, so nothing moves; the next applied change on the
-  // page (redrawFrom) or a reload clears it.
-  const offerAgain = (step) => {
-    const text = fillIn(step.next.pending, {time: step.imported});
-    if (text && !showOutcome(step.outcome, text)) announce(text);
+  // page (redrawFrom) or a reload clears it. ``how`` is "again" for that;
+  // "unknown" when the step's Apply may have reached the server without an
+  // answer: a neutral line ("…; the email may have been sent. Check Last
+  // emailed.") and no offer, so nothing is sent twice; "none" when the
+  // step had nothing left to apply: the line stays as the first step left
+  // it, and no offer.
+  const offerAgain = (step, how = "again") => {
     const slot = step.outcome && document.getElementById(`${step.outcome}-action`);
-    if (!slot || !step.next.again) return;
+    if (how !== "again") slot?.replaceChildren();
+    if (how === "none") return;
+    const text = fillIn(how === "unknown" ? step.next.unknown : step.next.pending,
+      {time: step.imported});
+    if (text && !showOutcome(step.outcome, text)) announce(text);
+    if (how !== "again" || !slot || !step.next.again) return;
     const again = document.createElement("button");
     again.type = "button";
     again.className = "link-button";
     again.textContent = step.next.again;
     again.addEventListener("click", async () => {
-      if (again.getAttribute("aria-disabled") === "true" || confirming) return;
+      if (again.getAttribute("aria-disabled") === "true" || confirming || stepping) return;
       again.setAttribute("aria-disabled", "true");
       busyStatus.textContent = "Working…";
       // The form that opened the first step, as the page now draws it.

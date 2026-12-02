@@ -49,6 +49,8 @@ from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
 
+from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.audit.schemas import Action
 from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.jobs.leader_email_content import (
     LeaderEmailFacts,
@@ -296,26 +298,37 @@ def _choice(parameters):
 
 
 def imported_addresses(actor, key):
-    """The Ministry leader users an applied import added: its second step's leaders.
+    """The Ministry leader users an applied import added, and when it was recorded.
 
-    ``key`` is the import's request key (its signed review's, which Users'
-    Apply recorded the change under). Only this Administrator's own change
-    is found, and only once it is applied: the addresses are the applied
-    change's own additions with the role Ministry leader (#2419, "the
-    applied result"), in the change's order, never the import review's plan.
-    A change applies only onto the configuration it was reviewed against,
-    so a leader another Administrator imported meanwhile refuses the
-    import's Apply instead. Anything else is refused (``NOT_IMPORTED``).
+    ``(addresses, recorded_at)``: the second step's leaders (#2419). ``key``
+    is the import's request key (its signed review's, which Users' Apply
+    recorded the change under). Only this Administrator's own change is
+    found, only a leader import (Users' Apply recorded it with its
+    ``user_leaders_import_requested`` audit event, from the review signed
+    with ``leader_import``; never another change that happened to add
+    Ministry leader users), and only once it is applied: the addresses are
+    the applied change's own additions with the role Ministry leader ("the
+    applied result"), in the change's order, never the import review's
+    plan. A change applies only onto the configuration it was reviewed
+    against, so a leader another Administrator imported meanwhile refuses
+    the import's Apply instead. Anything else is refused (``NOT_IMPORTED``).
     """
     change = (
         ConfigurationChangeRequest.objects.filter(
             actor_id=actor.identity, request_key=key
         )
-        .only("id", "patch")
+        .only("id", "patch", "created_at")
         .first()
     )
-    if change is None or (
-        request_status(request_id=change.pk, actor_id=actor.identity).state != "applied"
+    if (
+        change is None
+        or not AuditEvent.objects.filter(
+            event_type=Action.USER_LEADERS_IMPORT_REQUESTED.value,
+            actor_id=actor.identity,
+            subject_id=change.pk,
+        ).exists()
+        or request_status(request_id=change.pk, actor_id=actor.identity).state
+        != "applied"
     ):
         raise UserFacingError(NOT_IMPORTED, fix=NOT_IMPORTED_FIX)
     addresses = [
@@ -327,7 +340,25 @@ def imported_addresses(actor, key):
     ]
     if not addresses:
         raise UserFacingError(NOT_IMPORTED, fix=NOT_IMPORTED_FIX)
-    return addresses
+    return addresses, change.created_at
+
+
+def emailed_since(addresses, since):
+    """Whether any of ``addresses`` has a leader email request since ``since``.
+
+    An import's second step drops the email table's re-send warning only
+    while none of its leaders has been emailed since the import (#2419): a
+    Send from another tab, or one whose answer was lost and may have been
+    recorded, keeps "Each one sends again, so check Last emailed first."
+    Requests are few, so their address lists are compared here.
+    """
+    wanted = {address.lower() for address in addresses}
+    return any(
+        wanted.intersection(address.lower() for address in recorded)
+        for recorded in LeaderEmailRequest.objects.filter(
+            created_at__gte=since
+        ).values_list("addresses", flat=True)
+    )
 
 
 def after_import(error):
@@ -447,9 +478,11 @@ def _review(request, service, actor):
     """
     chosen, key = _choice(request.POST)
     follow_on = key is not None
+    resend = False
     try:
         if follow_on:
-            chosen = imported_addresses(actor, key)
+            chosen, recorded_at = imported_addresses(actor, key)
+            resend = emailed_since(chosen, recorded_at)
         facts = review_facts(request.session.session_key)
     except (UserFacingError, UserFacingStale) as error:
         if follow_on and error.refusal.message is not NOT_IMPORTED:
@@ -476,6 +509,9 @@ def _review(request, service, actor):
             # and done line (UX conventions, "Review dialog", a two-step
             # review).
             "imported": len(chosen) if follow_on else None,
+            # Any of them emailed since the import: the step keeps the
+            # table's re-send warning (#2419).
+            "resend": resend,
             "sample": sample_email(plan, configuration, runtime_row),
         },
     )

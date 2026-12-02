@@ -2677,6 +2677,16 @@ details.by-ministry > section { display: block; margin-block: 0 .5rem; }
 .review-outcome-row > .review-outcome { flex: 0 1 auto; min-width: 0; margin: 0; }
 .review-outcome-action { flex: none; }
 .review-outcome-action .link-button { display: block; margin: 0; line-height: 1.6; min-height: 1.6em; white-space: nowrap; }
+/* On a phone the line and its action do not fit side by side, and the
+   line's words matter more than one row ("…, not emailed yet."; #2547's
+   review): the line wraps within three reserved lines and the action has
+   a reserved line of its own under it, so nothing is cut short and the
+   row's height never changes when the slot is filled or emptied. */
+@media (max-width: 40rem) {
+  .review-outcome-row { flex-direction: column; align-items: stretch; gap: 0; }
+  .review-outcome-row > .review-outcome { flex: none; white-space: normal; min-height: 3lh; }
+  .review-outcome-action { min-height: 1.6em; }
+}
 /* A two-step review's place, the first line of its dialog's title
    (confirm-dialog.html steps=True, #2419). */
 .review-step:not([hidden]) { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .875rem; font-weight: 600; }

@@ -25,8 +25,10 @@ With ``imported`` (the import's Step 2 of 2, #2419; admin-portal spec
 "Import, then email") the title says the import first ("3 leaders
 imported. Email them now about how to sign in?"), the first line that Not
 now (data-review-cancel) keeps them as users, the last line drops "check
-Last emailed first" (they were never emailed), and the status line says
-both times ({imported} is the import's).
+Last emailed first" (they have not been emailed yet) unless ``resend``
+says one of them has had an email request since the import (another tab,
+or a Send whose answer was lost), and the status line says both times
+({imported} is the import's).
 {% endcomment %}{% if imported is not None %}{% if imported == emailed|length %}{% blocktranslate count count=imported trimmed asvar done %}{{ count }} leader imported at {imported} and emailed at {time}.{% plural %}{{ count }} leaders imported at {imported} and emailed at {time}.{% endblocktranslate %}{% else %}{% blocktranslate count count=imported with sent=emailed|length trimmed asvar done %}{{ count }} leader imported at {imported}; {{ sent }} emailed at {time}.{% plural %}{{ count }} leaders imported at {imported}; {{ sent }} emailed at {time}.{% endblocktranslate %}{% endif %}{% blocktranslate count count=imported trimmed asvar question %}{{ count }} leader imported. Email them now about how to sign in?{% plural %}{{ count }} leaders imported. Email them now about how to sign in?{% endblocktranslate %}{% else %}{% blocktranslate count count=emailed|length trimmed asvar done %}{{ count }} leader emailed at {time}.{% plural %}{{ count }} leaders emailed at {time}.{% endblocktranslate %}{% blocktranslate count count=emailed|length trimmed asvar question %}Email {{ count }} Ministry leader?{% plural %}Email {{ count }} Ministry leaders?{% endblocktranslate %}{% endif %}{% blocktranslate count count=emailed|length trimmed asvar accept %}Send {{ count }} email{% plural %}Send {{ count }} emails{% endblocktranslate %}<div data-review-answer data-review-done="{{ done }}"{% if imported is not None or emailed %} data-review-title="{{ question }}"{% endif %}{% if imported is not None %} data-review-step="{% translate 'Step 2 of 2: Email' %}" data-review-cancel="{% translate 'Not now' %}" data-review-describedby="leader-emails-context"{% endif %}{% if preview %} data-review-accept="{{ accept }}"{% else %} data-review-refresh{% endif %}>
 {% if imported is not None %}<p id="leader-emails-context">{% translate "They are users now. Not now keeps them as users and sends nothing." %}</p>
 {% endif %}
@@ -59,7 +61,7 @@ both times ({imported} is the import's).
   </tbody>
 </table>
 </div>{% endif %}
-{% if preview %}<p>{% if imported is not None %}{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}. Each one sends again, so check Last emailed first.{% endblocktranslate %}{% endif %}</p>
+{% if preview %}<p>{% if imported is not None and not resend %}{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}. Each one sends again, so check Last emailed first.{% endblocktranslate %}{% endif %}</p>
 <input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endif %}
 {% if sample %}<details class="email-sample" data-keep-dialog-height>
 <summary>{% translate "See the email" %}</summary>

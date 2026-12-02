@@ -169,6 +169,10 @@ def test_the_import_review_names_its_email_step(count):
         f'data-review-next-pending="{leaders} imported at {{time}}, not emailed '
         'yet."' in template[1]
     )
+    assert (
+        f'data-review-next-unknown="{leaders} imported at {{time}}; the email may '
+        'have been sent. Check Last emailed."' in template[1]
+    )
     assert 'data-review-next-cancel="Not now"' in template[1]
     assert 'data-review-next-again="Email them now"' in template[1]
     assert re.findall(r'name="([^"]+)" value="([^"]+)"', template[2]) == [

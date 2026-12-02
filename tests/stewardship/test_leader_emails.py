@@ -377,6 +377,18 @@ def test_an_imports_email_step_says_the_import_first(count, leaders):
     assert 'data-review-done="2 leaders imported at {imported}; 1 emailed' in fewer
 
 
+def test_an_imports_email_step_warns_again_once_one_was_emailed():
+    """#2547's review: a step whose leaders have had an email request since
+    the import (another tab, or a Send whose answer was lost) keeps the
+    table's re-send warning."""
+    text = review(count=2, imported=2, resend=True)
+    assert 'data-review-step="Step 2 of 2: Email"' in text
+    assert (
+        "Nothing is sent until you choose Send 2 emails. Each one sends again, "
+        "so check Last emailed first." in text
+    )
+
+
 def test_nobody_to_email_brings_the_lists_up_to_date_in_place():
     """No preview: no accept label, and closing it redraws in place."""
     text = review(count=0, preview=None)

@@ -42,6 +42,7 @@ from .user_builders import (
     installed,
     post,
     token,
+    user_change,
     users,
     web,
 )
@@ -728,6 +729,81 @@ def test_the_email_step_takes_only_its_own_applied_import(deployment):
         # Its own applied import's marker and key, and only those, review it.
         assert post(browser, EMAILS, fields).status_code == 200
     assert not LeaderEmailRequest.objects.exists()
+
+
+def test_another_administrators_import_is_no_email_step(auth_service, google):
+    """#2547's review: a second Administrator who posts the first one's real,
+    applied import key is refused like an unknown key, and nothing is sent;
+    the first Administrator's own step still reviews."""
+    from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRequest
+
+    store = auth_service.store
+    add_rules(
+        store,
+        address("staff@example.org", ("staff",)),
+        address("second@example.org", ("administrator",)),
+    )
+    convert(store)
+    leaders_source(store)
+    browser, login = signed_in()
+    assert login.status_code == 302
+    response = import_and_apply(store, browser, ["ann@example.org"])
+    _address, fields = email_step(response)
+    google[0].update(email="second@example.org", sub="second-subject")
+    second, login = signed_in()
+    assert login.status_code == 302
+    with web():
+        refused = post(second, EMAILS, fields)
+        assert refused.status_code == 400
+        assert refusal(refused)[0].startswith("That import is not applied")
+        assert post(browser, EMAILS, fields).status_code == 200
+    assert not LeaderEmailRequest.objects.exists()
+
+
+def test_only_a_leader_import_is_an_email_step(deployment):
+    """#2547's review: a change that added a Ministry leader user some other
+    way (New user) has no leader-import audit event, so its key is refused."""
+    from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRequest
+
+    store, browser = deployment
+    added = user_change(
+        store,
+        browser,
+        "/admin/users/new/",
+        {"email": "lee@example.org", "name": "Leader, Lee", "role": "ministry_leader"},
+    )
+    with web():
+        refused = post(
+            browser, EMAILS, {"follow_on": "import", "import": str(added.request_key)}
+        )
+    assert refused.status_code == 400
+    assert refusal(refused)[0].startswith("That import is not applied")
+    assert not LeaderEmailRequest.objects.exists()
+
+
+def test_the_email_step_warns_again_once_a_leader_was_emailed(deployment):
+    """#2547's review: once one of the imported leaders has an email request
+    since the import (here from the email table; a Send whose answer was
+    lost is the same), the step keeps the re-send warning."""
+    store, browser = deployment
+    response = import_and_apply(store, browser, ["ann@example.org"])
+    _address, fields = email_step(response)
+    with web():
+        first = post(browser, EMAILS, fields)
+    assert first.status_code == 200
+    assert "Each one sends again" not in first.content.decode()
+    with web():
+        table = post(browser, EMAILS, {"email": "ann@example.org"})
+        sent = post(browser, EMAILS, {"action": "confirm", "preview": token(table)})
+        assert sent.status_code == 200, sent.content
+        again = post(browser, EMAILS, fields)
+    body = again.content.decode()
+    assert again.status_code == 200, body
+    assert 'data-review-step="Step 2 of 2: Email"' in body
+    assert (
+        "Nothing is sent until you choose Send 1 email. Each one sends again, so "
+        "check Last emailed first." in body
+    )
 
 
 def test_the_full_import_review_also_says_the_email_step_follows(deployment):
