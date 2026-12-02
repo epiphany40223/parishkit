@@ -9676,6 +9676,10 @@ def run(args, *, stdin, stdout, stderr):
             if code in COMMAND_CODES and getattr(error, "command_reason", None):
                 # The page's closed reason code for its refusal (#1755).
                 output["error"]["reason"] = error.command_reason
+            if code in COMMAND_CODES and getattr(error, "command_message", None):
+                # The page's own words for that refusal, where they say more
+                # than the code's (a stopped send's resend, #531).
+                output["error"]["message"] = str(error.command_message)
             if code == "outcome_unknown" and context.get("request_id"):
                 # The request the command may have recorded, fixed before it
                 # acted, so the operator can read it (config request show) or

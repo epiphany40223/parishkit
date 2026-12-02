@@ -36,11 +36,14 @@ from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
     ScheduleOccurrence,
 )
+from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import (
+    delivery_bulk,
     family_mail_bulk,
     family_mail_delivery_tasks,
     family_mail_dispatch,
 )
+from parishkit.stewardship.jobs.delivery_reads import SEND_STOPPED_TEXT
 from parishkit.stewardship.jobs.family_mail_dispatch import TASK_TYPE
 from parishkit.stewardship.jobs.family_mail_tasks import TASK_TYPE as PREPARE
 from parishkit.stewardship.jobs.models import TaskRun
@@ -1074,3 +1077,69 @@ def test_a_stop_refusal_names_another_administrator_only_for_their_preview(
         assert 'data-stop-refused="signed_out"' in ended.content.decode()
     assert not FamilySendStop.objects.exists()
     assert not AuditEvent.objects.filter(event_type="family_send_stopped").exists()
+
+
+def test_a_stopped_sends_email_is_not_sent_again(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """Sent mail offers no resend of a stopped send's email, says why, and
+    refuses one on the page and the command line; Send again leaves it out
+    (#531 review; pending the Administrator's decision)."""
+    from parishkit.stewardship.jobs.delivery_resolution_models import (
+        DeliveryResolution,
+    )
+
+    from .test_admin_delivery_cli_postgresql import resolve
+    from .test_admin_task_retry_cli_postgresql import runner as keyed_runner
+
+    harness, path = families
+    admin, _ = signed_in()
+    _one_batch(monkeypatch)
+    failed = Provider(Status.PERMANENT)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", failed)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        # One Family's invitation fails for good before the stop.
+        first = OutboxMessage.objects.order_by("created_at", "id").first()
+        single(harness, path, first.task_id)
+        first.refresh_from_db()
+        assert first.state == "permanent_failure"
+        assert first.pk in {
+            row["id"] for row in delivery_bulk.candidates("retry_failed")
+        }
+        offer = 'name="action" value="retry_failed"'
+        assert offer in admin.get(f"/admin/mail/sent/{first.pk}/").content.decode()
+        stop(harness.campaign)
+        page = admin.get(f"/admin/mail/sent/{first.pk}/").content.decode()
+        assert escape(str(SEND_STOPPED_TEXT)) in page
+        assert offer not in page
+        assert delivery_bulk.candidates("retry_failed") == []
+        response = admin.post(
+            f"/admin/mail/sent/{first.pk}/resolution/",
+            {
+                "command_id": str(uuid4()),
+                "expected_version": str(first.version),
+                "action": "retry_failed",
+                "note": "checked",
+            },
+            HTTP_X_CSRFTOKEN=admin.cookies["pk_admin_csrf"].value,
+        )
+        assert response.status_code == 409
+        assert escape(str(SEND_STOPPED_TEXT)) in response.content.decode()
+        command = keyed_runner(
+            auth_service,
+            monkeypatch,
+            lambda: (harness.rings.general, harness.rings.public),
+        )
+        _, secret, _ = paired(auth_service)
+        code, refused, _ = resolve(command, secret, first, "retry_failed", uuid4())
+        assert code == 1 and refused["error"]["code"] == "stale_version"
+        assert refused["error"]["reason"] == "send_stopped"
+        assert refused["error"]["message"] == str(SEND_STOPPED_TEXT)
+    first.refresh_from_db()
+    assert first.state == "permanent_failure"
+    assert not DeliveryResolution.objects.exists()

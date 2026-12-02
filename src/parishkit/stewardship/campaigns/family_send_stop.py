@@ -87,3 +87,34 @@ def occurrence_stopped(occurrence, mode):
         )
         .exists()
     )
+
+
+# Whether the outbox message whose id is the SQL expression ``{message}``
+# is a Family email (an invitation or reminder) of a stopped send. Sent mail
+# offers no resend of one and refuses it (#531; ``message_send_stopped``);
+# its bulk Send again leaves it out. Rows the web login reads.
+MESSAGE_STOPPED_SQL = (
+    "EXISTS (SELECT 1 FROM stewardship_outbox_message sm "
+    "JOIN stewardship_schedule_occurrence so ON so.id=sm.semantic_key "
+    "JOIN stewardship_family_send_stop x ON x.definition_id=so.definition_id "
+    "AND x.revision_id=so.revision_id AND x.mode=so.mode "
+    "AND x.production_cycle=so.production_cycle AND "
+    + IN_FORCE_SQL.format(x="x")
+    + " WHERE sm.id={message} AND sm.purpose IN ('initial','reminder'))"
+)
+
+
+def message_send_stopped(message_id):
+    """Whether a Family email (invitation or reminder) belongs to a stopped send.
+
+    Sent mail refuses to send such an email again (#531): the stop covers
+    the whole send, so dispatch would only cancel it. False for any other
+    email.
+    """
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT " + MESSAGE_STOPPED_SQL.format(message="%s"), [message_id]
+        )
+        return cursor.fetchone()[0]
