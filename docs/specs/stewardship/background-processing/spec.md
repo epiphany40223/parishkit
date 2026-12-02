@@ -269,16 +269,28 @@ the [restore specification](../operations/spec.md#restore). Clearing the gate
 atomically installs the state/mode-specific admission policy before normal
 workers can claim preserved work.
 
-For a `production` OutboxMessage linked to the current Campaign, dispatch also
-locks/rechecks the durable live-delivery-pause version immediately before
-provider submission. While paused, schedulers and submission transactions may
-materialize idempotent due occurrences/receipts, but they attach a pause hold
-and create no dispatch hint. A worker holding an older hint leaves the message
-pending/held without counting an attempt. `operational` messages and explicit
-test-recipient sends are exempt by immutable type; no Admin/caller flag can
-claim the exemption.
+For an OutboxMessage of the current Campaign in the deployment's current
+mode (`production`, or `testing` mail while
+[paused in Testing](../admin-portal/spec.md#pause-and-resume-in-testing)),
+dispatch also locks/rechecks the durable live-delivery-pause version
+immediately before provider submission. While paused, schedulers and
+submission transactions may materialize idempotent due occurrences/receipts,
+but they attach a pause hold and create no dispatch hint. A worker holding an
+older hint leaves the message pending/held without counting an attempt.
+`operational` messages and explicit test-recipient sends are exempt by
+immutable type; no Admin/caller flag can claim the exemption.
 
-Resume first computes the recovery/coalescing plan under the affected schedule,
+The pause control belongs to the campaign, and its holds to the current
+mode: pausing, the new-message hold and resuming each act on the campaign's
+messages of the mode the deployment is in. Neither mode change is admitted
+while the pause is on (Start go-live refuses a paused campaign, Cancel
+go-live a paused Production one), so a hold never outlives its mode. A
+Testing pause stops sending only: Testing planning and preparation go on
+and their new mail is held as it is created, and a Testing resume releases
+every held Testing message with no recovery plan
+([#531](https://github.com/epiphany40223/parishkit/issues/531)).
+
+Production resume first computes the recovery/coalescing plan under the affected schedule,
 occurrence, fulfillment, and outbox locks. Coalesced originals receive their
 coverage rows, redundant pending messages become `cancelled`, distinct held
 receipts remain selected, and only then does the transaction clear pause holds
@@ -2576,8 +2588,9 @@ under its own compiled owner:
   the unsent email is cancelled (`recipient_revoked`), never redirected. A
   restore under review holds it, and so does
   [Pause and resume mail](../admin-portal/spec.md#live-delivery-pause)
-  while the current campaign's delivery is paused: a Production leader
-  email stays pending and is sent after resume. Python and the outbox state
+  while the current campaign's delivery is paused: a leader email (a
+  Testing one too, [#531](https://github.com/epiphany40223/parishkit/issues/531))
+  stays pending and is sent after resume. Python and the outbox state
   guard both check this. While it is held, mail dispatch does not claim it
   at all (as for held campaign mail), so a long pause writes no Task
   activity; the scheduler offers it again after resume. A provider refusal for now, a sending

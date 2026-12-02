@@ -2960,11 +2960,15 @@ names. The facts print whatever the campaign: `paused`, `paused_at`,
 `reason`, the live mail `inventory` by state and type, `next_due` and the
 provider and sender check (`health`). What the page draws only under its
 `available` check (a current Production campaign that is scheduled, active
-or closed) follows the page's nesting: `pause_available`,
+or closed, or in Testing the current draft campaign before go-live starts,
+[#531](https://github.com/epiphany40223/parishkit/issues/531)) follows the
+page's nesting: `pause_available`,
 `resume_available` and `resolve_available` are false without it; the
 Resolve held messages choices (`resolution`) are null unless
 `resolve_available`; and `family_recovery` and `report_recovery` (the
-overdue report emails) are null unless the campaign is also paused. The
+overdue report emails) are null unless the campaign is also paused, and
+always in Testing, which has no recovery plan. In Testing no sender check
+applies: `health` is `ready` exactly while paused and never `required`. The
 fingerprints a preview binds are internal, so they do not print. The
 [operator guide](../../../guides/stewardship-admin-automation.md#pause-and-resume-mail)
 lists the fields.
@@ -2978,8 +2982,9 @@ current campaign only. They run the page's own functions in
 `delivery_control_commands` with the command's caller (`preview_pause`,
 `preview_resume`, `preview_resolution` and `confirm`), so every check the
 page makes, and `stewardship_delivery_control_guard_v1` beneath `confirm`,
-apply unchanged; in particular a resume is refused while any mail is still
-being handed to the mail service or not sure it arrived. They add no send
+apply unchanged; in particular a Production resume is refused while any
+mail is still being handed to the mail service or not sure it arrived (a
+Testing resume is not, as on the page). They add no send
 path: a resume or a release lets held mail go through the ordinary delivery
 workers, as the page's does. The previews need a full-scope session, as
 the page's preview posts record activity, and record no event; `--type` is
@@ -2989,7 +2994,8 @@ the Resolve held messages form's message types (`receipt` and
 error, as the form cannot send either). Each prints `action`, `campaign_id`, the
 `reason`, `expires_at`, the bound `inventory` as `send controls` prints it,
 a resume's `plan` (`before_start` or `family`, with `family_recovery` and
-`report_recovery`), a resolution's `resolution` (`decision`, `types` and
+`report_recovery`; `testing` in Testing, which releases every held Testing
+email), a resolution's `resolution` (`decision`, `types` and
 each type's follow-up `coverage`) and `preview.token`, the page's own
 five-minute signed binding, so a token from either channel confirms on the
 other; the binding's fingerprints are no document member and travel only

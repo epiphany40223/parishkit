@@ -942,17 +942,17 @@ pk-admin send controls
 | Field | What it holds |
 | --- | --- |
 | `campaign_id` | The current campaign |
-| `available` | Whether the page offers its controls: the current campaign is live (Production) and scheduled, active or closed |
-| `paused` | Whether live delivery is paused |
+| `available` | Whether the page offers its controls: the current campaign is live (Production) and scheduled, active or closed, or in Testing it is the current draft and go-live has not started |
+| `paused` | Whether the campaign's email is paused (live email in Production, Testing email in Testing) |
 | `paused_at`, `reason` | When it was paused and the reason the pausing Administrator gave (both null when not paused) |
 | `inventory` | Live mail by state: `queued` (unsent, held or not), `held` (stopped by the pause), `submitting` (being handed to the mail service), `unknown` (not sure it arrived), `stranded` (held invitations and reminders a closed campaign will not send), and `types`, one entry per mail type: its `kind` and the same four counts |
 | `next_due` | The next scheduled send: `at` (null when none remain), `count` (schedules due then) and `types` (each `kind` and `count`); it counts schedules, not emails |
-| `health` | The [sender check](../specs/stewardship/admin-portal/spec.md#live-delivery-pause) a resume or release needs: `ready` (true while paused when no check is needed or it has passed), `required`, `trouble` (why one is needed: `test_in_progress`, `provider_failure`, `test_failed` or `sender_changed`; null when not), `checked_at` and `expires_at` |
+| `health` | The [sender check](../specs/stewardship/admin-portal/spec.md#live-delivery-pause) a resume or release needs: `ready` (true while paused when no check is needed or it has passed; in Testing, which needs no check, true exactly while paused), `required`, `trouble` (why one is needed: `test_in_progress`, `provider_failure`, `test_failed` or `sender_changed`; null when not), `checked_at` and `expires_at` |
 | `pause_available` | Whether the page offers Preview pause: `available` and not paused |
 | `resume_available`, `resolve_available` | Whether the page offers Preview resume, or Resolve held messages (a paused, closed campaign); both false unless `available` |
 | `resolution` | The Resolve held messages choices, null unless `resolve_available`: `types` (each `kind`, `name`, `held` and `cancellable`), and whether `release`, `cancel` and `clear` are offered |
-| `family_recovery` | While paused, the page's overdue Family email counts: `selected`, `coalesced`, `skipped`, `blocked`, `deferred` and `unmaterialized` (null unless `available` and paused) |
-| `report_recovery` | While paused, the page's overdue Admin digest counts: `selected`, `slots`, `unmaterialized`, `prepared` and `blocked` (null unless `available` and paused) |
+| `family_recovery` | While paused, the page's overdue Family email counts: `selected`, `coalesced`, `skipped`, `blocked`, `deferred` and `unmaterialized` (null unless `available` and paused, and always null in Testing) |
+| `report_recovery` | While paused, the page's overdue Admin digest counts: `selected`, `slots`, `unmaterialized`, `prepared` and `blocked` (null unless `available` and paused, and always null in Testing) |
 
 `paused`, `paused_at`, `reason`, `inventory`, `next_due` and `health` print
 whatever `available` says; the controls and choices follow the page, which
@@ -963,7 +963,7 @@ Pausing, resuming and resolving held messages work as on the page: a
 preview first, then its confirmation. Each preview asks for a reason (the
 page shows it), needs a full-scope session and records nothing; each runs
 the page's own preview, so it is refused exactly where the page offers no
-such button (exit 1, `stale_version`), for example a resume while any
+such button (exit 1, `stale_version`), for example a Production resume while any
 email is still being handed to the mail service or not sure it arrived, or
 before a needed sender check has passed.
 
@@ -982,7 +982,7 @@ closed campaign: `--decision release` or `cancel` takes one or more
 none. A preview prints `action`, `campaign_id`, the `reason`, `expires_at`, the
 `inventory` it bound (as `send controls` prints it), for a resume its
 `plan` (`before_start`: nothing is overdue yet; `family`: the overdue
-`family_recovery` and `report_recovery` counts), for a resolution its
+`family_recovery` and `report_recovery` counts; `testing`: every held Testing email is released to the Testing recipient), for a resolution its
 `resolution` (`decision`, `types` and each type's follow-up `coverage`),
 and `preview.token`.
 

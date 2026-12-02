@@ -1539,7 +1539,7 @@ these groups, each listing the entries the viewer's role may open:
 | Campaign setup | No-reminders WorkGroup | `/admin/campaign/no-reminders-workgroup/` | Administrator | No current campaign, or it is archived |
 | Campaign setup | Go live | `/admin/campaign/go-live/` | Administrator | The campaign is not a draft (it points to Production activation) |
 | Campaign setup | Production activation | `/admin/campaign/production/` | Administrator | Production has not been confirmed for this campaign |
-| Mail and Family portal | Pause and resume mail | `/admin/mail/controls/` | Administrator | Testing mode |
+| Mail and Family portal | Pause and resume mail | `/admin/mail/controls/` | Administrator | No current campaign, or it is archived |
 | Mail and Family portal | Mail queue | `/admin/mail/queue/` | Administrator | Never |
 | Mail and Family portal | Family email history | `/admin/mail/family-history/` | Administrator | No current campaign |
 | Mail and Family portal | Sent mail | `/admin/mail/sent/` | Administrator | Never |
@@ -5839,6 +5839,9 @@ Going live is a dedicated workflow, not a toggle. It requires:
   `permanent_failure`, or `cancelled`), with none `pending`, `submitting`,
   `retry_wait`, or `delivery_unknown`, plus a terminal-delivery summary ready
   for aggregation;
+- Testing email not paused
+  ([Pause and resume in Testing](#pause-and-resume-in-testing)), so the
+  campaign enters Production unpaused;
 - a cleanup inventory of all Testing submissions/workflows, sensitive test
   audit payloads, Testing outbox detail, Testing
   [Family engagement](../data/spec.md#family-engagement) rows, and Testing
@@ -6662,8 +6665,11 @@ session).
 ### Live delivery pause
 
 An Admin may pause production delivery without changing global mode or Campaign
-lifecycle state. Pause and resume mail is available only in Production, for
-the current campaign while it is `scheduled`, `active` or `closed`. The action
+lifecycle state. Pause and resume mail is available in Production, for
+the current campaign while it is `scheduled`, `active` or `closed`, and in
+Testing, for the current `draft` campaign until go-live starts, as
+[Pause and resume in Testing](#pause-and-resume-in-testing) describes; the
+rest of this section describes Production. The action
 requires a reason, explicit
 confirmation, and a preview of queued, submitting, delivery-unknown, and next-
 due counts. It atomically sets the Campaign's durable delivery-pause control and
@@ -6694,7 +6700,7 @@ unknown and resume can proceed (see the
 Workers recheck the pause immediately before provider submission, so no later
 production attempt crosses the pause.
 Every Admin page shows a persistent "Live campaign email delivery is paused."
-banner; for an Administrator it also names who paused and why, since when
+banner ("Testing email is paused." in Testing); for an Administrator it also names who paused and why, since when
 (and for how long), the held, still-being-handed-to-the-mail-service and
 not-sure-it-arrived counts, and links to Pause and resume mail, which shows the
 held counts by message type.
@@ -6766,6 +6772,63 @@ still being prepared is checked only by the server, when the preview is built.
 Preview otherwise follows the
 [complete-before-submit rule](../ui-conventions/spec.md#prerequisite-gates).
 
+#### Pause and resume in Testing
+
+In Testing, Pause and resume mail works on the current draft campaign's
+Testing email, with the same reason, preview and confirmation as in
+Production ([#531](https://github.com/epiphany40223/parishkit/issues/531)),
+so an Administrator can stop a rehearsal's email and let it go again
+later. The command line's `send` controls work the same way
+([admin automation](../admin-automation/spec.md#family-email-sends-and-delivery-controls)).
+
+- **What it holds.** The same kinds of email as in Production: Testing
+  invitations and reminders, submission receipts, report emails (and
+  digests held from before them) and Ministry leader emails, and new
+  Ministry leader emails are refused until resume. Administrator and
+  security notices, and the test emails an Administrator sends (Preview and
+  test email, Send this email to chosen Families, report email tests),
+  still go out. Every Testing email goes to the Testing recipient anyway;
+  the pause changes when it goes, never where.
+- **Preparation goes on.** Unlike Production's, a Testing pause does not
+  stop Testing email from being planned and prepared: each new Testing
+  email is held as it is created, so the held count is everything Resume
+  will send. Production stops preparing so that its Resume can merge
+  overdue sends; Testing's Resume merges nothing.
+- **Resume.** Preview resume shows how many held emails it releases, and
+  confirming releases every held Testing email to the Testing recipient,
+  with no catch-up merging and nothing skipped (Administrator decision,
+  2026-12-01). It needs no sender check and no test email first: Testing
+  email reaches only the Testing recipient, so a sender problem reaches no
+  Family, and each email still gets the ordinary delivery retries. It does
+  not wait for email still being handed to the mail service or not sure it
+  arrived: Resume touches only held email, and those keep their own
+  handling on [Sent mail](#sent-mail). Confirming rechecks the held counts
+  and the Administrator's session; if the counts changed (a receipt or a
+  newly prepared email was held meanwhile), it releases nothing and asks
+  for a new preview.
+- **Keyed to the campaign and the current mode.** The pause belongs to the
+  campaign (its pause control and pause version), not to a Production
+  cycle or a rehearsal, and it holds only the email of the mode the
+  deployment is in. The mode cannot change while the pause is on: going
+  live is refused while Testing email is paused (below), and Cancel go-live
+  already refuses while Production email is paused. So a pause always ends
+  in the mode it began in, and a Testing pause never holds Production
+  email. Email of an earlier rehearsal is never sent, paused or not.
+- **Going live.** While Testing email is paused, Go live's Check lists
+  "Resume Testing email on Pause and resume mail before going live."
+  (readiness problem `testing_mail_paused`, linking Pause and resume mail),
+  and Start go-live is refused, in the database too. Once go-live has
+  started, the go-live gate refuses a pause, as it refuses other Testing
+  campaign work, and the page says that mail cannot be paused while
+  go-live is in progress. The campaign therefore always enters Production
+  unpaused.
+- **Words.** The page, the banner and the Mail queue say Testing where
+  Production says live: the page's headings, fields and buttons name
+  Testing email ("Testing email is paused", "Preview resume", "Confirm
+  resume of Testing email"), its help says that everything goes to the
+  Testing recipient, and it leaves out the sender check and the overdue
+  recovery panels, which Testing does not use.
+
 ### Mail queue
 
 The read-only **Mail queue** page (`/admin/mail/queue/`, Mail and Family
@@ -6811,7 +6874,9 @@ operating mode's queued emails of every kind:
   [live delivery pause](#live-delivery-pause) (the message carries a pause
   hold). Its explanation line says whether live delivery is paused now
   ("Live delivery is paused" or "Live delivery is not paused"; in Testing,
-  "Testing email is never paused", since only Production mail can be),
+  "Testing email is paused" or "Testing email is not paused", since Testing
+  email can be paused too, see
+  [Pause and resume in Testing](#pause-and-resume-in-testing)),
   so the tile never changes height. Workers
   hold messages only as they reach them, so while the pause is on, Queued
   still counts the emails no worker has reached yet.

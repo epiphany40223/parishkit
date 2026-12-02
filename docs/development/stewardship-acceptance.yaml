@@ -118,6 +118,7 @@ sections:
     "Go live page": [ADM-05]
     "Restore release": [ADM-06, OPS-06]
     "Live delivery pause": [ADM-06]
+    "Pause and resume in Testing": [ADM-06]
     "Mail queue": [ADM-06]
     "Family send progress": [ADM-06]
     "Family email sends": [ADM-06]
