@@ -1923,7 +1923,7 @@ instead, so it is not repeated here):
 | Draft in Testing | Continue campaign setup (the Campaign setup stepper's first step not done yet, #1404), Campaign settings, Pages and emails, Dates and mail schedules, Preview and test email (for the initial invitation's current revision), Go live |
 | Production being activated | Production activation, Sent mail (while the campaign is still a draft, Go live leads) |
 | Active | Census changes, Ministry requests to enter by hand, Additional information and Ministry requests (each with its count), Mail queue, Sent mail problems (with count) |
-| Mail paused | Pause and resume mail first, then the Active list |
+| Mail paused | Pause and resume mail first, then the Active list (for a paused Testing draft, the Draft in Testing list) |
 | Closed or archived | Census changes, Ministry requests to enter by hand, Additional information, Ministry requests (each with its count), Report emails |
 | No current campaign | Create the campaign when the deployment has never had one; otherwise says so, with no next steps |
 
@@ -1975,7 +1975,9 @@ do"), and its start bar is the warning colour while the count is above
 zero and the accent at zero; a card without a count has the plain edge.
 "Production being activated" is a scheduled campaign, or Production
 preparation in progress; "Mail paused" is
-Production with live mail paused, in any state not closed. Sent mail
+Production with live mail paused, in any state not closed, or a Testing
+draft with Testing email paused
+([Pause and resume in Testing](#pause-and-resume-in-testing)). Sent mail
 problems are the emails that may not have arrived (the header's "Not sure
 it arrived — review needed" counts), and the card links Sent mail filtered
 to the operating mode's, counted as "N may not have arrived", or plain Sent
@@ -4171,7 +4173,9 @@ sends move with the new dates is reviewed here too, its sides listed as
 sends: this email's time has passed."), where it showed nothing before.
 While [live delivery is paused](#live-delivery-pause) the sends are
 listed under the component's paused notice, with a link to Pause and
-resume mail, which shows what resume's recovery plan sends. The
+resume mail, which shows what resume's recovery plan sends (while
+[Testing email is paused](#pause-and-resume-in-testing), the notice says
+Testing email is paused instead). The
 daylight-saving sentence is shown only when a listed send is affected. The
 page takes the browser's zone with the post, as it does for typed times,
 so the server groups the sends by the browser's day; a posted zone it
@@ -6791,21 +6795,32 @@ later. The command line's `send` controls work the same way
   the pause changes when it goes, never where.
 - **Preparation goes on.** Unlike Production's, a Testing pause does not
   stop Testing email from being planned and prepared: each new Testing
-  email is held as it is created, so the held count is everything Resume
-  will send. Production stops preparing so that its Resume can merge
-  overdue sends; Testing's Resume merges nothing.
+  email is held as it is created, so the held count includes it.
+  Production stops preparing so that its Resume can merge overdue sends;
+  Testing's Resume merges nothing.
+- **What the held count leaves out.** The held count is the held campaign
+  email, not quite everything that goes out after Resume. Ministry leader
+  emails waiting for the pause carry no pause hold, so they are not
+  counted, and they go out after Resume too. A held invitation or reminder
+  that no longer applies when its turn comes (for example, one for an
+  earlier rehearsal) is cancelled then instead of sent, as it would be
+  without a pause.
 - **Resume.** Preview resume shows how many held emails it releases, and
   confirming releases every held Testing email to the Testing recipient,
-  with no catch-up merging and nothing skipped (Administrator decision,
-  2026-12-01). It needs no sender check and no test email first: Testing
-  email reaches only the Testing recipient, so a sender problem reaches no
-  Family, and each email still gets the ordinary delivery retries. It does
-  not wait for email still being handed to the mail service or not sure it
-  arrived: Resume touches only held email, and those keep their own
-  handling on [Sent mail](#sent-mail). Confirming rechecks the held counts
-  and the Administrator's session; if the counts changed (a receipt or a
-  newly prepared email was held meanwhile), it releases nothing and asks
-  for a new preview.
+  with no catch-up merging (Administrator decision, 2026-12-01). It needs
+  no sender check and no test email first: Testing email reaches only the
+  Testing recipient, so a sender problem reaches no Family, and each email
+  still gets the ordinary delivery retries. It does not wait for email
+  still being handed to the mail service or not sure it arrived: Resume
+  touches only held email, and those keep their own handling on
+  [Sent mail](#sent-mail). Confirming rechecks the held counts and the
+  Administrator's session; if the counts changed (a receipt or a newly
+  prepared email was held meanwhile), it releases nothing and asks for a
+  new preview. So while a send is still preparing its emails, each newly
+  held one changes the counts; the resume preview always says that Resume
+  can be confirmed once the send has finished preparing. The binding is
+  not narrowed to let a confirmation through meanwhile, since every newly
+  held email is one more that Resume would release.
 - **Keyed to the campaign and the current mode.** The pause belongs to the
   campaign (its pause control and pause version), not to a Production
   cycle or a rehearsal, and it holds only the email of the mode the
@@ -6828,6 +6843,21 @@ later. The command line's `send` controls work the same way
   resume of Testing email"), its help says that everything goes to the
   Testing recipient, and it leaves out the sender check and the overdue
   recovery panels, which Testing does not use.
+- **Where else it shows.** Every place that shows Production's pause shows
+  a Testing pause too: Home's Next steps
+  ([Mail paused](#home-page): Pause and resume mail first, then the Draft
+  in Testing list), the link to Pause and resume mail on
+  [Family portal maintenance](#family-portal-maintenance), the paused
+  notice above the sends a schedule review lists ("Testing email is
+  paused, so these sends are held."), System health's
+  [why sends are waiting](#why-sends-are-waiting) line and Mail tile, the
+  Mail queue's Family send panel and Family email history (Paused, with no
+  estimated finish), and the outcome panel on an email's
+  [Sent mail](#sent-mail) page ("Campaign email is paused, so it waits
+  until mail is resumed"). One explanation stays Production's by design:
+  Sent mail's reason `paused` for a refused send again. A Testing email's
+  send again is not refused for the pause: the email is queued again and
+  held at once, so that refusal never comes from a Testing pause.
 
 ### Mail queue
 
@@ -7085,7 +7115,9 @@ is emails finished per minute over the last five minutes (or since the send
 started, if that is sooner, with at least 30 seconds to measure). When
 nothing finished in that window, the panel says so instead of showing a zero
 rate. The estimated finish assumes the rate continues; there is none while
-nothing is finishing or while live delivery is paused. A pause is read from
+nothing is finishing or while the campaign's email is paused (live
+delivery, or [Testing email](#pause-and-resume-in-testing) in Testing). A
+pause is read from
 the campaign's pause control, not from held messages, which workers hold
 only as they reach them, and the panel then says **Paused**. The panel also
 shows when the send started (its first email was prepared). The summary's
@@ -7968,7 +8000,7 @@ in this order, the first that applies:
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
-| `paused` | Production campaign email is paused, and the email is not Not sure it arrived | Campaign email is paused; it can be sent again once mail is resumed. |
+| `paused` | Production campaign email is paused, and the email is not Not sure it arrived (Production only: a Testing pause never refuses a send again, [Pause and resume in Testing](#pause-and-resume-in-testing)) | Campaign email is paused; it can be sent again once mail is resumed. |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
 The last five apply only to the two send-again answers, and only after
@@ -8099,7 +8131,9 @@ every Admin page, for every Admin role, says the portal is closed.
 The switch does not stop email. No new receipt can arise while no Family can
 submit, and receipts already queued are still sent. Scheduled invitations and
 reminders continue unless an Administrator also uses [Live delivery
-pause](#live-delivery-pause), which the page links to.
+pause](#live-delivery-pause), which the page links to whenever there is a
+current campaign, in Testing too
+([Pause and resume in Testing](#pause-and-resume-in-testing)).
 
 ### Reopen and archive
 
@@ -8900,9 +8934,14 @@ queues nothing more, while a new Apply emails the chosen leaders again, so
 Last emailed is the place to check first. A review lasts fifteen minutes,
 as every review does. While
 [Pause and resume mail](#live-delivery-pause) has the current campaign's
-delivery paused in Production, the review and Apply are refused with that
-reason and nothing is queued; an email already queued waits and is sent
-after resume. A replayed Apply that lands during the pause says instead
+delivery paused, in Production or
+([#531](https://github.com/epiphany40223/parishkit/issues/531)) in Testing,
+the review and Apply are refused with that reason and nothing is queued;
+an email already queued waits and is sent after resume. In Production the
+request's database guard refuses it too; in Testing only the page's own
+check does, which is enough, since a Testing leader email reaches only the
+Testing recipient and the outbox state guard refuses to send any Testing
+leader email while paused. A replayed Apply that lands during the pause says instead
 that its first Apply's emails are queued and held. An expired review gets
 the shared expired-review refusal.
 
@@ -11267,8 +11306,9 @@ every reason Family email is waiting right now, with a count, when the
 reason ends (if known), and a link to act on it:
 
 - **Mail is paused by an Administrator** ([live delivery
-  pause](#live-delivery-pause)): who paused it, when, the reason they gave,
-  and a link to Pause and resume mail.
+  pause](#live-delivery-pause), or in Testing a
+  [Testing pause](#pause-and-resume-in-testing)): who paused it, when, the
+  reason they gave, and a link to Pause and resume mail.
 - **Waiting for the daily limit:** the recipients sent in the last 24 hours,
   the limit, and, while the count is at the limit, when sending resumes.
   For example: "Emails went to 1,612 recipients in the last 24 hours.

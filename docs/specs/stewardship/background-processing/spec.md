@@ -288,7 +288,14 @@ go-live a paused Production one), so a hold never outlives its mode. A
 Testing pause stops sending only: Testing planning and preparation go on
 and their new mail is held as it is created, and a Testing resume releases
 every held Testing message with no recovery plan
-([#531](https://github.com/epiphany40223/parishkit/issues/531)).
+([#531](https://github.com/epiphany40223/parishkit/issues/531)). In Testing
+the pause is enforced by the pause hold, the Python dispositions and the
+outbox state guard, which refuses to submit Testing campaign mail and
+Ministry leader email while paused ("Testing delivery is paused"). The
+database's dispatch and resend admission functions
+(`stewardship_*_dispatch_live_v1`, `stewardship_delivery_retry_admitted_v1`)
+keep checking Production's pause only: a Testing email they admit while
+paused is held, or refused at submission, by those checks instead.
 
 Production resume first computes the recovery/coalescing plan under the affected schedule,
 occurrence, fulfillment, and outbox locks. Coalesced originals receive their

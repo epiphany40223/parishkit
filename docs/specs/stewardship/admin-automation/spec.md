@@ -2919,8 +2919,10 @@ action's own transaction, so nothing is recorded when the action is not.
 `mail queue` is the [Mail queue](../admin-portal/spec.md#mail-queue) page's
 read, through the same request-free function (`jobs.send_reads`), and
 records the page's `delivery_viewed` event on its first read only, as the
-page does. Its document holds the operating `mode`, whether live delivery
-is `paused`, the current `campaign_id` (null with none), the four
+page does. Its document holds the operating `mode`, whether the current
+campaign's email is `paused` (live email, or in Testing Testing email,
+[#531](https://github.com/epiphany40223/parishkit/issues/531)), the
+current `campaign_id` (null with none), the four
 headline counts as `counts` (`queued`, `sending`, `retry_wait`, `paused`),
 `other_mode_queued`, and `kinds`: one row per row of the page's By kind
 table (a purpose kept only for past emails has none), in that order, with the
