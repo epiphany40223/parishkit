@@ -787,7 +787,11 @@ class Clusters:
 
     def __init__(self, fail=False, launched=None):
         self.fail, self.launched = fail, launched
-        self.provided = self.finished = None
+        self.provided = self.finished = self.run = None
+
+    def name(self, slot):
+        """Name a slot's cluster, as the real one does, by this run."""
+        return f"pk-ci-postgres-{self.run}-{slot}"
 
     def provide(self, slots, valkey_port, digest, check=None):
         """Record the request; every slot gets a template copy."""
@@ -807,7 +811,14 @@ class Clusters:
 def fake_clusters(monkeypatch):
     """Never start real PostgreSQL containers from these tests."""
     clusters = Clusters()
-    monkeypatch.setattr(ci.template, "Clusters", lambda root: clusters)
+
+    def build(root, run):
+        """Hand run_job the fake, recording the run id it named."""
+        clusters.run = run
+        return clusters
+
+    monkeypatch.setattr(ci.template, "Clusters", build)
+    monkeypatch.setattr(ci.template, "run_id", lambda job: f"run-{job}")
     monkeypatch.setattr(ci.template, "migration_digest", lambda: "d" * 64)
     return clusters
 
@@ -851,7 +862,7 @@ def test_packed_job_runs_isolated_partitions_and_fails_on_any(
     # Each partition has its own cluster on its slot's port; only a failed
     # partition's cluster log is printed (#2534).
     slots = [
-        (f"pk-ci-postgres-{slot + 1}", int(ports["PARISHKIT_TEST_POSTGRES_PORT"]))
+        (f"pk-ci-postgres-run-2-{slot + 1}", int(ports["PARISHKIT_TEST_POSTGRES_PORT"]))
         for slot, ports in enumerate(map(ci.slot_ports, range(3)))
     ]
     assert fake_clusters.provided == (slots, 26379, "d" * 64)

@@ -770,20 +770,25 @@ jobs:
           test "$BROWSER_RESULT" = success
 
   # Each job runs PARTITIONS_PER_JOB (quality_ci.py) of the 28 coverage
-  # partitions concurrently, each against its own PostgreSQL/Valkey pair
-  # (service pair N on the ports quality_ci.slot_ports assigns slot N-1,
-  # kept below the ephemeral port range, #2085), because SQL roles are
-  # cluster-wide fixtures. Packing leaves runner slots for other runs (#625). Job 1 runs only partition 1, with half a share,
-  # beside the non-database baseline's parts (#1200, #1205, #2065). Sixteen
-  # partitions left the slowest only 2-10% under SHARD_TIMEOUT, so the count
-  # became 22 (#1529); slow runners took 22 to 29 minutes, so it is 28
-  # (#2065). To retune, change that constant or the count; the contract
-  # tests then name the matrix and service pairs to update here.
+  # partitions concurrently, each against its own Valkey service (valkey-N)
+  # and its own PostgreSQL cluster, which quality_ci job starts itself from
+  # one migrated template (quality_template, #2534). Slot N-1 uses the ports
+  # quality_ci.slot_ports assigns, kept below the ephemeral port range
+  # (#2085), because SQL roles are cluster-wide fixtures. Packing leaves
+  # runner slots for other runs (#625). Job 1 runs only partition 1, with
+  # half a share, beside the non-database baseline's parts (#1200, #1205,
+  # #2065). Sixteen partitions left the slowest only 2-10% under
+  # SHARD_TIMEOUT, so the count became 22 (#1529); slow runners took 22 to
+  # 29 minutes, so it is 28 (#2065). To retune, change that constant or the
+  # count; the contract tests then name the matrix and Valkey services to
+  # update here.
   stewardship-postgresql-shard:
     needs: validate
     if: ${{ needs.validate.outputs.postgresql != 'false' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
     runs-on: ubuntu-latest
     # Setup plus quality_ci.SHARD_TIMEOUT (30 minutes) and artifact upload.
+    # A partition's wait for its PostgreSQL cluster is inside SHARD_TIMEOUT
+    # (quality_template.READY_WAIT_SECONDS; test_quality_template pins it).
     timeout-minutes: 40
     strategy:
       fail-fast: false

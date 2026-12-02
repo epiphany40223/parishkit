@@ -33,29 +33,62 @@ def sql_plan_mode(request):
             )
 
 
+def _say(config, text):
+    """Write one ``Test database:`` line to the session's terminal.
+
+    Fixture setup runs with output captured; this puts the line in the job
+    log, not in a discarded capture.
+    """
+    plugins = config.pluginmanager
+    reporter = plugins.get_plugin("terminalreporter")
+    if reporter is not None:
+        with plugins.get_plugin("capturemanager").global_and_fixture_disabled():
+            reporter.write_line(f"Test database: {text}")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_finish(session):
+    """Hold every test until this CI job's PostgreSQL clusters are up (#2534).
+
+    ``quality_ci job`` starts its partitions before their clusters, so
+    collection overlaps the template migrate. Waiting here, after
+    collection and before the first test, holds every test of the
+    partition, whether or not it uses a database fixture, and keeps the
+    wait outside every test's stack-dump timer. It runs first, before any
+    other plugin reports the collection. Only database sessions
+    wait (a baseline part beside partition one collects this directory
+    too), and only inside ``quality_ci job``. A wait that gives up ends the
+    session, naming its limit and the elapsed time.
+    """
+    from parishkit.stewardship import quality_template
+
+    if settings.SETTINGS_MODULE != quality_template.SETTINGS:
+        return
+    try:
+        quality_template.wait_for_clusters(lambda text: _say(session.config, text))
+    except RuntimeError as error:
+        pytest.exit(str(error), returncode=1)
+
+
 @pytest.fixture(scope="session")
 def django_db_keepdb(request):
     """Keep the test database only when it is this tree's untouched template.
 
     pytest-django's own fixture returns ``--reuse-db``. In a CI job that
     migrated one template and copied it to every partition's cluster
-    (``quality_template``, #2534), this first waits for this partition's
-    cluster, then keeps the database only if its label matches the digest
-    of every migration input and clears that label. Otherwise pytest-django
-    drops any existing test database and migrates from scratch.
+    (``quality_template``, #2534), the session has already waited for this
+    partition's cluster (``pytest_collection_finish``); this keeps the
+    database only if its label matches the digest of every migration input
+    and clears that label. Otherwise pytest-django drops any existing test
+    database and migrates from scratch.
     """
     from parishkit.stewardship.quality_template import keep_database
 
     keep, reason = keep_database(
         request.config.getvalue("reuse_db"), settings.DATABASES["default"]
     )
-    plugins = request.config.pluginmanager
-    reporter = plugins.get_plugin("terminalreporter")
-    if reason and reporter is not None:
-        # Fixture setup runs with output captured; say which path the
-        # session took in the job log, not in a discarded capture.
-        with plugins.get_plugin("capturemanager").global_and_fixture_disabled():
-            reporter.write_line(f"Test database: {reason}")
+    if reason:
+        _say(request.config, reason)
     return keep
 
 

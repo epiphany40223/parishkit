@@ -15,8 +15,12 @@ once and gives every partition an exact copy:
   migration can read (``migration_digest``): the whole ``parishkit`` package
   (frozen SQL, Django migration modules, the schema baseline, models,
   settings) and every installed distribution's version.
-* Each partition's session (``keep_database``, through the database
-  conftest's ``django_db_keepdb``) keeps that database only when its label
+* Each partition's session first waits, after collection and before any
+  test, for the job to write its ready file (``wait_for_clusters``, through
+  the database conftest's ``pytest_collection_finish``), so no test of the
+  partition, database fixture or not, runs before its cluster is up.
+* The session (``keep_database``, through the database conftest's
+  ``django_db_keepdb``) then keeps that database only when its label
   equals the digest of the tree it runs, and clears the label first, so a
   database is reused once and only while untouched. Anything else (no label,
   another digest, any error) falls back to pytest-django's normal path,
@@ -29,15 +33,21 @@ matches ``schema-baseline.json``. ``CREATE DATABASE ... TEMPLATE`` would be
 exact, but partitions never share a cluster (SQL roles are cluster-wide). A
 cluster copied from a clean shutdown is identical to the template's.
 
-If the template cannot be built or a copy cannot start, that partition's
+If the template cannot be built, is not stopped cleanly, misses its
+deadline (``TEMPLATE_SECONDS``), or a copy cannot start, that partition's
 cluster starts empty instead, as the workflow's service containers did, and
 its session migrates normally. Only a cluster that cannot start at all fails
 the job.
+
+Every container and the template volume carry this job's run id in their
+names and a label (``run_id``), so two runs on one host never remove each
+other's clusters.
 """
 
 import hashlib
 import importlib.metadata
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -72,10 +82,11 @@ TEMPLATE_MOUNT = "/template"
 COPY_THEN_START = (
     f"cp -a {TEMPLATE_MOUNT}/. {DATA}/ && exec docker-entrypoint.sh postgres"
 )
-# Container and volume names are fixed: a CI job owns its runner, and
-# ``provide`` removes any leftover of the same name before it starts.
+# Every container and volume name starts with this and the job's run id
+# (``run_id``), and carries the run id in this label, so a job removes only
+# its own clusters, never another run's on the same host.
 PREFIX = "pk-ci-postgres"
-TEMPLATE = f"{PREFIX}-template"
+LABEL = "org.parishkit.ci-run"
 # The template cluster's host port: below the slots' ports and, like them,
 # below Linux's ephemeral range (#2085).
 TEMPLATE_PORT = 25431
@@ -87,17 +98,56 @@ MARKER = "parishkit-migrated-template:"
 READY_ENV = "PARISHKIT_TEST_DATABASE_READY"
 
 # Time limits. A pull normally takes seconds; the template's migrate took
-# about 34 s locally (#2526) and is bounded well above CI's slower runners;
-# a cluster normally accepts connections within seconds of starting. A
-# partition waits for every cluster, so its wait covers the whole of
-# ``provide`` with margin, inside the 30-minute shard deadline.
+# about 34 s locally (#2526); other docker commands take about a second; a
+# cluster normally accepts connections within seconds of starting.
 PULL_ATTEMPTS = 3
 PULL_SECONDS = 3 * 60
-DOCKER_SECONDS = 2 * 60
-BUILD_SECONDS = 10 * 60
+DOCKER_SECONDS = 60
+BUILD_SECONDS = 5 * 60
 START_SECONDS = 2 * 60
+# The template cluster's grace for a clean shutdown before docker kills it.
+STOP_SECONDS = 60
+# The whole template path (pull, start, migrate, clean stop and every copy's
+# start) must finish within this, or the job drops the template and starts
+# the remaining clusters empty: an empty cluster's migrate costs a partition
+# a minute or two, a stuck template the whole job. Every step's limit is cut
+# to what remains of it.
+TEMPLATE_SECONDS = 6 * 60
+# What the steps can overrun their limits by in all: each readiness poll's
+# last connect timeout and pause, and each copy's label check.
+SLACK_SECONDS = 60
+# A partition's wait for every cluster (``wait_for_clusters``). It must
+# exceed ``worst_case_seconds`` for a job's partitions, so a slow but
+# working ``provide`` is never cut off, and stay below quality_ci's
+# SHARD_TIMEOUT and the shard job's timeout-minutes, so a stuck one fails
+# with this reason first. test_quality_template pins that order.
 READY_WAIT_SECONDS = 25 * 60
 POLL_SECONDS = 0.5
+
+
+def worst_case_seconds(clusters):
+    """The longest ``Clusters.provide`` can take for ``clusters`` clusters.
+
+    The template path is cut off at ``TEMPLATE_SECONDS`` (plus slack); then
+    the template's log and removal, and for each cluster the removal of a
+    failed copy, an empty start and its readiness wait, each at its limit.
+    """
+    after_template = 2 * DOCKER_SECONDS
+    per_cluster = 2 * DOCKER_SECONDS + START_SECONDS
+    return TEMPLATE_SECONDS + SLACK_SECONDS + after_template + clusters * per_cluster
+
+
+def run_id(job, environ=None):
+    """A name part unique to this job's run, for its containers and volume.
+
+    In GitHub Actions: the workflow run, the job's matrix number and the
+    attempt. Elsewhere (a local ``quality_ci job``): a random token.
+    """
+    environ = os.environ if environ is None else environ
+    run = environ.get("GITHUB_RUN_ID")
+    if run:
+        return f"{run}-{job}-{environ.get('GITHUB_RUN_ATTEMPT', '1')}"
+    return f"local-{job}-{secrets.token_hex(4)}"
 
 
 def log(message):
@@ -186,17 +236,24 @@ def write_marker(connection, name, text):
     )
 
 
+# The advisory lock ``claim`` holds while it reads and clears a label.
+CLAIM_LOCK = 2534
+
+
 def claim(settings_dict, digest, opener=connect):
     """Take the migrated template if it carries ``digest``; return why or None.
 
     On a match the label is cleared before the session uses the database,
-    so no later session can mistake it for an untouched copy. Any other
+    so no later session can mistake it for an untouched copy. The read and
+    the clear are one transaction under an advisory lock (COMMENT is
+    transactional), so two sessions can never both take one copy. Any other
     label, no database, or any error returns None, and the session migrates
     as usual: a stale or unknown database is never kept.
     """
     name = test_database(settings_dict)
     try:
-        with opener(settings_dict) as connection:
+        with opener(settings_dict) as connection, connection.transaction():
+            connection.execute("SELECT pg_advisory_xact_lock(%s)", [CLAIM_LOCK])
             found = read_marker(connection, name)
             if found != MARKER + digest:
                 return None
@@ -221,18 +278,36 @@ def wait_ready(path, timeout=READY_WAIT_SECONDS, clock=time.monotonic, pause=Non
         pause(POLL_SECONDS)
 
 
+def wait_for_clusters(say, environ=None, wait=wait_ready):
+    """In a provisioned CI job, hold the session until its clusters are up.
+
+    Called once collection is done and before any test runs (the database
+    conftest's ``pytest_collection_finish``), so every test of the
+    partition waits, whatever fixtures it uses, and the wait is outside
+    every test's stack-dump timer. ``say`` reports progress to the job log.
+    Without ``READY_ENV`` (any run but ``quality_ci job``) it does nothing.
+    """
+    environ = os.environ if environ is None else environ
+    ready = environ.get(READY_ENV)
+    if not ready or Path(ready).exists():
+        return
+    say("waiting for this job's PostgreSQL clusters")
+    started = time.monotonic()
+    wait(Path(ready))
+    say(f"PostgreSQL clusters ready after {time.monotonic() - started:.0f}s")
+
+
 def keep_database(reuse_db, settings_dict, environ=None, digest=migration_digest):
     """Decide pytest-django's ``keepdb`` for this session; say why.
 
     Returns ``(keep, reason)``. Outside a CI job that provisioned clusters
     (no ``READY_ENV``), this is exactly pytest-django's own choice, the
-    ``--reuse-db`` option. Inside one, the session first waits for its
-    cluster, then keeps the database only if ``claim`` takes it.
+    ``--reuse-db`` option. Inside one, the session has already waited for
+    its cluster (``wait_for_clusters``) and keeps the database only if
+    ``claim`` takes it.
     """
     environ = os.environ if environ is None else environ
     ready = environ.get(READY_ENV)
-    if ready:
-        wait_ready(Path(ready))
     if reuse_db or not ready:
         return reuse_db, None
     reason = claim(settings_dict, digest())
@@ -270,12 +345,14 @@ def build():
     log(f"migrated {test_database(original)}; digest {digest[:12]}")
 
 
-def docker(*arguments, timeout=DOCKER_SECONDS, show=False):
-    """Run one docker command; return whether it succeeded, logging why not.
+def run_docker(arguments, timeout, show):
+    """Run one docker command; return its result, or None, logging why.
 
-    A command killed at its limit logs what was stopped, the limit and the
-    elapsed time. With ``show``, its output goes to the job log as is.
+    A command killed at its limit logs the whole command (so the cluster it
+    concerned), the limit and the elapsed time. A failure logs the command
+    and its error. With ``show``, its output goes to the job log as is.
     """
+    command = " ".join(["docker", *arguments])
     started = time.monotonic()
     try:
         result = subprocess.run(
@@ -287,17 +364,29 @@ def docker(*arguments, timeout=DOCKER_SECONDS, show=False):
         )
     except subprocess.TimeoutExpired:
         log(
-            f"killed 'docker {arguments[0]}' after "
-            f"{time.monotonic() - started:.0f}s (limit {timeout}s)"
+            f"killed '{command}' after {time.monotonic() - started:.0f}s "
+            f"(limit {timeout:.0f}s)"
         )
-        return False
+        return None
     except OSError as error:
         log(f"cannot run docker ({error})")
-        return False
+        return None
     if result.returncode:
         detail = "" if show else f": {result.stderr[-2000:].strip()}"
-        log(f"'docker {arguments[0]}' exited {result.returncode}{detail}")
-    return result.returncode == 0
+        log(f"'{command}' exited {result.returncode}{detail}")
+        return None
+    return result
+
+
+def docker(*arguments, timeout=DOCKER_SECONDS, show=False):
+    """Run one docker command; return whether it succeeded (see run_docker)."""
+    return run_docker(arguments, timeout, show) is not None
+
+
+def docker_output(*arguments, timeout=DOCKER_SECONDS):
+    """Run one docker command; return its stripped output, or None on failure."""
+    result = run_docker(arguments, timeout, show=False)
+    return None if result is None else result.stdout.strip()
 
 
 def server_up(port, settings_dict, timeout=START_SECONDS, clock=time.monotonic):
@@ -317,7 +406,7 @@ def server_up(port, settings_dict, timeout=START_SECONDS, clock=time.monotonic):
         if elapsed >= timeout:
             log(
                 f"PostgreSQL on port {port} not ready after {elapsed:.0f}s "
-                f"(limit {timeout}s)"
+                f"(limit {timeout:.0f}s)"
             )
             return False
         time.sleep(POLL_SECONDS)
@@ -345,7 +434,7 @@ def run_build(root, port, valkey_port, timeout=BUILD_SECONDS):
     except subprocess.TimeoutExpired:
         log(
             f"killed the template migrate after {time.monotonic() - started:.0f}s "
-            f"(limit {timeout}s)"
+            f"(limit {timeout:.0f}s)"
         )
         return False
     return result.returncode == 0
@@ -363,35 +452,81 @@ def postgres_settings():
     }
 
 
-def run_arguments(name, port):
-    """``docker run`` options every cluster here shares."""
+def run_arguments(name, port, run):
+    """``docker run`` options every cluster here shares, labelled with ``run``."""
     environment = [f"--env={key}={value}" for key, value in ENVIRONMENT.items()]
-    return ["run", "--detach", f"--name={name}", *environment, f"--publish={port}:5432"]
+    return [
+        "run",
+        "--detach",
+        f"--name={name}",
+        f"--label={LABEL}={run}",
+        *environment,
+        f"--publish={port}:5432",
+    ]
+
+
+class Late(Exception):
+    """The template path ran out of its ``TEMPLATE_SECONDS``."""
 
 
 class Clusters:
     """Start this job's PostgreSQL clusters; each step is replaceable in tests.
 
-    ``docker``, ``build`` (``run_build``'s signature without ``root``) and
-    ``ready`` (``server_up``'s) do the work; the defaults are the real ones.
+    ``docker`` and ``output`` (``docker``'s and ``docker_output``'s
+    signatures), ``build`` (``run_build``'s without ``root``), ``ready``
+    (``server_up``'s) and ``clock`` do the work; the defaults are the real
+    ones. ``run`` (``run_id``) is in every name and label this job uses.
     """
 
-    def __init__(self, root, docker=docker, build=None, ready=server_up):
+    def __init__(
+        self,
+        root,
+        run,
+        docker=docker,
+        output=docker_output,
+        build=None,
+        ready=server_up,
+        clock=time.monotonic,
+    ):
         """Bind the steps; ``build`` defaults to ``run_build`` in ``root``."""
-        self.docker = docker
-        self.build = build or (lambda port, valkey: run_build(root, port, valkey))
-        self.ready = ready
+        self.docker, self.output, self.ready, self.clock = docker, output, ready, clock
+        self.build = build or (
+            lambda port, valkey, timeout: run_build(root, port, valkey, timeout)
+        )
+        self.run = run
+        # The template's container and its volume share this name.
+        self.template_name = f"{PREFIX}-{run}-template"
         self.settings = postgres_settings()
+        self.deadline = None
+
+    def name(self, slot):
+        """The container name of the cluster for slot ``slot`` (from one)."""
+        return f"{PREFIX}-{self.run}-{slot}"
+
+    def limit(self, seconds, step):
+        """``seconds``, cut to what remains of the template's deadline.
+
+        Raises Late, naming ``step``, the elapsed time and the limit, once
+        nothing remains.
+        """
+        left = self.deadline - self.clock()
+        if left <= 0:
+            raise Late(
+                f"out of time before {step} after {TEMPLATE_SECONDS - left:.0f}s "
+                f"(limit {TEMPLATE_SECONDS}s)"
+            )
+        return min(seconds, left)
 
     def remove(self, *names):
-        """Remove containers (and their anonymous volumes) left by any run."""
-        for name in names:
-            self.docker("rm", "--force", "--volumes", name)
+        """Remove this run's containers (and their anonymous volumes) by name."""
+        if names:
+            self.docker("rm", "--force", "--volumes", *names)
 
     def pull(self):
         """Pull the image, retrying a transient failure."""
         for attempt in range(1, PULL_ATTEMPTS + 1):
-            if self.docker("pull", "--quiet", IMAGE, timeout=PULL_SECONDS):
+            timeout = self.limit(PULL_SECONDS, "the image pull")
+            if self.docker("pull", "--quiet", IMAGE, timeout=timeout):
                 return True
             log(f"pull attempt {attempt} of {PULL_ATTEMPTS} failed")
         return False
@@ -400,36 +535,102 @@ class Clusters:
         """Build the migrated template volume; return whether it is usable.
 
         The template cluster keeps its data in a named volume, so it
-        survives the clean stop that makes it safe to copy.
+        survives the clean stop that makes it safe to copy. Whenever the
+        template is not usable, its log ends up in the job log before the
+        container is removed.
         """
-        self.remove(TEMPLATE)
-        self.docker("volume", "rm", "--force", TEMPLATE)
-        if not self.docker("volume", "create", TEMPLATE):
+        name = self.template_name
+        step = "the template start"
+        self.docker(
+            "volume", "rm", "--force", name, timeout=self.limit(DOCKER_SECONDS, step)
+        )
+        created = self.docker(
+            "volume",
+            "create",
+            f"--label={LABEL}={self.run}",
+            name,
+            timeout=self.limit(DOCKER_SECONDS, step),
+        )
+        if not created:
             return False
-        arguments = run_arguments(TEMPLATE, TEMPLATE_PORT)
-        if not self.docker(*arguments, f"--volume={TEMPLATE}:{DATA}", IMAGE):
-            return False
+        arguments = [*run_arguments(name, TEMPLATE_PORT, self.run)]
+        arguments += [f"--volume={name}:{DATA}", IMAGE]
+        started = self.docker(*arguments, timeout=self.limit(DOCKER_SECONDS, step))
+        usable = False
         try:
-            if not self.ready(TEMPLATE_PORT, self.settings):
-                return False
-            started = time.monotonic()
-            if not self.build(TEMPLATE_PORT, valkey_port):
-                log("the template migrate failed")
-                return False
-            log(f"template migrated in {time.monotonic() - started:.1f}s")
-            # The image stops PostgreSQL with SIGINT, a fast shutdown that
-            # writes a final checkpoint; only then is the data copyable.
-            return self.docker("stop", "--time=60", TEMPLATE, timeout=90)
+            usable = started and self.migrate(valkey_port)
+            return usable
         finally:
-            self.remove(TEMPLATE)
+            # A ``docker run`` that failed or was killed may still have
+            # created the container, so it is removed either way.
+            if not usable:
+                log(f"last lines of the template cluster's log ({name}):")
+                self.docker("logs", "--tail=200", name, show=True)
+            self.remove(name)
+
+    def migrate(self, valkey_port):
+        """Migrate the running template cluster, then stop it cleanly."""
+        step = "the template start"
+        if not self.ready(
+            TEMPLATE_PORT, self.settings, timeout=self.limit(START_SECONDS, step)
+        ):
+            return False
+        started = self.clock()
+        timeout = self.limit(BUILD_SECONDS, "the template migrate")
+        if not self.build(TEMPLATE_PORT, valkey_port, timeout=timeout):
+            log("the template migrate failed")
+            return False
+        log(f"template migrated in {self.clock() - started:.1f}s")
+        return self.stop()
+
+    def stop(self):
+        """Stop the template cluster; return whether PostgreSQL shut down cleanly.
+
+        The image stops PostgreSQL with SIGINT, a fast shutdown that writes
+        a final checkpoint; only then is the data directory copyable.
+        ``docker stop`` exits 0 even when it had to kill the cluster after
+        its grace, so the container's own exit code decides: PostgreSQL
+        exits 0 only after a clean shutdown. A killed (137) or otherwise
+        failed cluster is logged with its grace and elapsed time, and never
+        copied.
+        """
+        name = self.template_name
+        timeout = self.limit(STOP_SECONDS + 30, "the template stop")
+        grace = max(1, int(timeout) - 30)
+        started = self.clock()
+        stopped = self.docker("stop", f"--time={grace}", name, timeout=timeout)
+        code = self.output(
+            "container",
+            "inspect",
+            "--format={{.State.ExitCode}}",
+            name,
+            timeout=self.limit(DOCKER_SECONDS, "the template stop"),
+        )
+        if stopped and code == "0":
+            return True
+        how = "killed" if code == "137" else f"exit code {code}"
+        log(
+            f"the template cluster {name} did not shut down cleanly ({how}) "
+            f"after {self.clock() - started:.0f}s (limit {grace}s for a clean "
+            "shutdown); not copying it"
+        )
+        return False
 
     def start(self, name, port, *, copy):
-        """Start one partition's cluster, from the template copy or empty."""
-        self.remove(name)
-        arguments = [*run_arguments(name, port), f"--tmpfs={TMPFS}"]
+        """Start one partition's cluster, from the template copy or empty.
+
+        A copy is part of the template path, so its limits are cut to the
+        template's deadline (``limit``); an empty start has its own.
+        """
+
+        def cut(seconds):
+            """The step's limit: cut to the deadline only for a copy."""
+            return self.limit(seconds, f"the copy on port {port}") if copy else seconds
+
+        arguments = [*run_arguments(name, port, self.run), f"--tmpfs={TMPFS}"]
         if copy:
             arguments += [
-                f"--volume={TEMPLATE}:{TEMPLATE_MOUNT}:ro",
+                f"--volume={self.template_name}:{TEMPLATE_MOUNT}:ro",
                 "--entrypoint=sh",
                 IMAGE,
                 "-c",
@@ -437,7 +638,9 @@ class Clusters:
             ]
         else:
             arguments.append(IMAGE)
-        return self.docker(*arguments) and self.ready(port, self.settings)
+        if not self.docker(*arguments, timeout=cut(DOCKER_SECONDS)):
+            return False
+        return self.ready(port, self.settings, timeout=cut(START_SECONDS))
 
     def copied(self, port, digest):
         """Whether the cluster on ``port`` holds the labelled template."""
@@ -452,43 +655,63 @@ class Clusters:
     def provide(self, slots, valkey_port, digest, check=None):
         """Start one cluster per ``(name, port)`` in ``slots``; return how.
 
-        Returns ``{port: "template" | "empty"}``. A copy that does not start,
-        or does not hold the labelled template (``check``, ``copied`` by
-        default), is replaced by an empty cluster. Raises RuntimeError only
-        when an empty cluster cannot start either.
+        Returns ``{port: "template" | "empty"}``. The template path (pull,
+        migrate, clean stop and every copy) has ``TEMPLATE_SECONDS`` in all;
+        past that, or on any failure, the template is dropped. A copy that
+        does not start, or does not hold the labelled template (``check``,
+        ``copied`` by default), is removed and replaced by an empty
+        cluster. Raises RuntimeError only when an empty cluster cannot start
+        either. ``worst_case_seconds`` bounds the whole call.
         """
         check = check or self.copied
+        self.deadline = self.clock() + TEMPLATE_SECONDS
+        usable = False
         try:
             usable = self.pull() and self.template(valkey_port)
+        except Late as late:
+            log(f"dropped the template: {late}")
         except Exception as error:  # noqa: BLE001 - any failure migrates instead
             log(f"the template failed ({type(error).__name__}: {error})")
-            usable = False
         if not usable:
             log("no template; every partition migrates its own database")
         result = {}
         for name, port in slots:
-            if usable and self.start(name, port, copy=True) and check(port, digest):
-                result[port] = "template"
-                continue
             if usable:
-                log(f"the copy on port {port} is unusable; starting it empty")
+                try:
+                    if self.start(name, port, copy=True) and check(port, digest):
+                        result[port] = "template"
+                        continue
+                    log(f"the copy on port {port} is unusable; starting it empty")
+                except Late as late:
+                    log(f"dropped the template: {late}; starting the rest empty")
+                    usable = False
+                self.remove(name)
             if not self.start(name, port, copy=False):
                 raise RuntimeError(f"PostgreSQL for port {port} did not start")
             result[port] = "empty"
         return result
 
     def finish(self, slots, failed=()):
-        """Print failed partitions' cluster logs, then remove every cluster.
+        """Print failed partitions' cluster logs, then remove this run's clusters.
 
         The workflow's service containers printed their logs when the job
         ended; this keeps that diagnostic for the partitions that failed.
+        Only containers labelled with this run are removed (by name if
+        listing them fails), never another run's on the same host.
         """
         for name, port in slots:
             if port in failed:
-                log(f"last lines of the PostgreSQL log for port {port}:")
+                log(f"last lines of the PostgreSQL log for port {port} ({name}):")
                 self.docker("logs", "--tail=200", name, show=True)
-        self.remove(*(name for name, _ in slots))
-        self.docker("volume", "rm", "--force", TEMPLATE)
+        found = self.output(
+            "container", "ls", "--all", "--quiet", f"--filter=label={LABEL}={self.run}"
+        )
+        if found is None:
+            names = [name for name, _ in slots] + [self.template_name]
+        else:
+            names = found.split()
+        self.remove(*names)
+        self.docker("volume", "rm", "--force", self.template_name)
 
 
 def main(argv=None):
