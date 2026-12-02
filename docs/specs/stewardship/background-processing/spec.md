@@ -2618,9 +2618,10 @@ same limits, under the leader email owner:
   drain, with the hinted email first. It takes only due leader emails,
   never Family mail, and a Family drain never takes a leader email. Every
   email of a request is prepared at once, so a drain that finds nothing due
-  returns to its queue at once instead of waiting for more. After the drain
-  the hinted Task runs on the per-task path if no batch took it, as for
-  Family mail.
+  returns to its queue at once instead of waiting for more; one whose batch
+  took nothing because every email it tried was refused goes on to the
+  next due emails. After the drain the hinted Task runs on the per-task
+  path if no batch took it, as for Family mail.
 - **Batches.** In one work-order transaction, a mail consumer claims up to B
   leader emails (`bulk_send_batch`, the bulk Family send's setting) and
   commits each as `submitting`, ending early at the same 0.75-second
@@ -2644,15 +2645,22 @@ same limits, under the leader email owner:
 - **Checks before each send.** Just before each email the consumer checks
   the leader mail circuit and, without the lock, the per-task path's
   submission checks again: restore review, pause, mode, Testing recipient,
-  role and the active configuration. Once one email of a batch meets
-  Google's daily or rate limit, the batch launches no more. An email not
-  launched is recorded as definitely unsent, as a hold: it spends none of
-  its attempt budget, and its Task retries it on the per-task path, which
-  cancels it if it can no longer be sent.
+  role and the active configuration. Once one email meets Google's daily or
+  rate limit, the consumer launches no more leader emails until the limit
+  has passed: the rest of its batch is held and its drain ends, as in the
+  bulk Family send. An email not launched is recorded as definitely
+  unsent, as a hold: it spends none of its attempt budget, and its Task's
+  next hint batches it again; a batch leaves one that can no longer be
+  sent, and the per-task path then cancels it.
 - **Outcomes.** Every outcome is recorded, and every Task settled, in
   budget-bounded transactions before the next batch, with the per-task
   path's outcome rules: a limit or outage defers it as a hold, a lost answer
-  leaves it "Not sure it arrived" and it is never resent automatically. A
+  leaves it "Not sure it arrived" and it is never resent automatically.
+  Go-live does not wait for leader emails, and a Testing email may not be
+  retried once the deployment is in Production, so an unsent email whose
+  deployment mode changed since it was prepared (on either path) is
+  recorded as failed, definitely unsent, as Family mail is, never left
+  for recovery to mark "Not sure it arrived". A
   consumer that dies after the `submitting` commit leaves at most one batch
   uncertain; recovery records each `delivery_unknown` once its lease and
   deadline pass.

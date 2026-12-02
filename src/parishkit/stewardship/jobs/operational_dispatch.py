@@ -231,6 +231,8 @@ def finish_submission(identifier, claim, result, owner=OPERATIONAL, *, hold=Fals
     submitting but released before launching it (a pause, a changed
     recipient, a limit, its deadline): it was definitely never sent, so,
     like a hold before submission, it does not spend the attempt budget.
+    A leader email whose deployment mode has changed since it was prepared
+    is never retried: it is recorded as failed, definitely unsent.
     """
     if not isinstance(result, FamilyDeliveryResult) or result.recipient_count != 1:
         raise TypeError(
@@ -261,6 +263,21 @@ def finish_submission(identifier, claim, result, owner=OPERATIONAL, *, hold=Fals
             action is DeliveryAction.RETRY_UNACCEPTED
             and not hold
             and budget_spent(message, result)
+        ):
+            action = DeliveryAction.FAIL_UNACCEPTED
+        # A Ministry leader email belongs to no campaign, so go-live neither
+        # waits for nor retires it, and SQL admits a retry of its Testing
+        # work only while the deployment is still in Testing
+        # (stewardship_outbox_state_v1). Once the mode has changed a retry
+        # could never be sent (the per-task path would cancel it), and a
+        # refused one would leave the email "submitting" for recovery to mark
+        # "Not sure it arrived". Record it definitely unsent, as Family mail
+        # does (family_mail_dispatch.finish_submission).
+        if (
+            action is DeliveryAction.RETRY_UNACCEPTED
+            and message.purpose == "leader_email"
+            and SystemConfiguration.objects.values_list("mode", flat=True).get()
+            != message.mode
         ):
             action = DeliveryAction.FAIL_UNACCEPTED
 

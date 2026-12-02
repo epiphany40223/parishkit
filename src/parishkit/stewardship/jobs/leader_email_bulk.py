@@ -139,6 +139,9 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
             return None, ()
         context = {"work": []}
         with work_transaction():
+            # The lock is held from here: the reads before the first item
+            # count against the hold budget and in its timing line.
+            locked = monotonic()
             try:
                 runtime = mail_authority(store)
             except ConfigError:
@@ -163,6 +166,7 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
                 ids,
                 lambda run_id, position: begin_item(run_id, position, context, current),
                 limit=batch,
+                started=locked,
             )
             # The clock the provider deadlines were written on, read just
             # before commit, paired with this process's monotonic clock.
@@ -178,12 +182,12 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
 
         Until launched an email is definitely unsent, a hold (see
         finish_item). Past the launch cutoff, short of its deadline, while
-        the circuit blocks, after a mailbox limit in this batch, or when the
+        the circuit blocks or holds for a mailbox limit, or when the
         per-task path's checks would no longer send it, it is not launched.
         """
         base = context["workspace"].settings
         claimed = context["mono"]
-        cut, short, limited = [], [], None
+        cut, short = [], []
         for item in context["items"]:
             bulk._beat(pulse)
             started = monotonic()
@@ -203,11 +207,12 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
             if circuit.blocks_new_send():
                 item.held = "circuit"
                 continue
-            if limited is not None:
-                # Google refused an earlier email of this batch at a mailbox
-                # limit: offering it the rest would only be refused too.
+            wait = circuit.limit_remaining()
+            if wait:
+                # Google refused an email at a mailbox limit: offering it
+                # more would only be refused too. Wait the limit out.
                 item.held = "limit"
-                item.retry_seconds = LIMIT_RETRY_SECONDS[limited]
+                item.retry_seconds = max(60, int(wait))
                 continue
             reason = held_now(item.message_id, context["configuration_id"], leader)
             if reason is not None:
@@ -244,7 +249,16 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
                     leader.label,
                 )
             if item.result.limit in MAILBOX_LIMITS:
-                limited = item.result.limit
+                # As the bulk Family send: hold this consumer's leader drain
+                # (this batch and later ones) until the limit has passed.
+                circuit.hold(LIMIT_RETRY_SECONDS[item.result.limit])
+        held = [item for item in context["items"] if item.held]
+        if held:
+            bulk.DEBUG.debug(
+                "leader email batch: %d emails released unsent: %s",
+                len(held),
+                ", ".join(sorted({item.held for item in held})),
+            )
         if cut:
             bulk._record_timeout(
                 "lease",
@@ -269,8 +283,12 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
         An email held before launch is recorded as definitely unsent with
         ``hold=True``: it spends none of its attempt budget, and its Task
         waits in the RECONCILING phase, as after a limit or outage, which
-        the attempt counts leave out. Its next claim takes the per-task path,
-        which cancels it if its recipient, mode or Testing recipient changed.
+        the attempt counts leave out. Its next hint starts a leader drain
+        again, which batches it if it can still be sent; one whose
+        recipient or Testing recipient changed is left by the batch, and the
+        per-task path then cancels it. One whose deployment mode changed is
+        recorded failed here instead (finish_submission), since SQL admits
+        no retry of it.
         """
         result = _with_stats(item.result, item.stats or {})
         held = item.held is not None
@@ -337,7 +355,8 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
 
         def step(exclude):
             """One batch: submitting commit, sends, outcome commit."""
-            if circuit.blocks_new_send():
+            if circuit.blocks_new_send() or circuit.limit_remaining():
+                # A limit ends the drain (idle_seconds=0) until it passes.
                 return 0, ()
             candidate = read_private(credential_path)
             # Settle retired helpers before anything commits "submitting":
@@ -357,7 +376,11 @@ def leader_bulk(handler, *, leader, store, credential_path, circuit, session, se
                 for item in items:
                     if item.result is None:
                         item.result, item.held = bulk._unsent(item), "stopped"
-                bulk.record_outcomes(items, lambda item: finish_item(item, current))
+                bulk.record_outcomes(
+                    items,
+                    lambda item: finish_item(item, current),
+                    label="Ministry leader email",
+                )
             return len(items), tried
 
         try:

@@ -234,10 +234,16 @@ class _Pace:
     by it would end nearly every batch after one item.
     """
 
-    def __init__(self, seconds=None):
-        """Start timing a transaction that has just taken the lock."""
+    def __init__(self, seconds=None, started=None):
+        """Start timing a transaction that has just taken the lock.
+
+        ``started`` (monotonic) is when the lock was taken, if earlier than
+        now: work done under it before the first item then counts against
+        the budget and in the hold.
+        """
         self.seconds = HOLD_SECONDS if seconds is None else seconds
-        self.started, self.count, self.spent = monotonic(), 0, 0.0
+        self.started = monotonic() if started is None else started
+        self.count, self.spent = 0, 0.0
         # Each item's seconds, for the rehearsal's timing line (BG-12).
         self.durations = []
 
@@ -260,7 +266,7 @@ class _Pace:
         return monotonic() - self.started
 
 
-def _run_batch(ids, item, *, limit, seconds=None):
+def _run_batch(ids, item, *, limit, seconds=None, started=None):
     """Run ``item(run_id, position)`` for each id in one lock transaction.
 
     Each item runs in its own savepoint; ``position`` is how many items
@@ -270,11 +276,12 @@ def _run_batch(ids, item, *, limit, seconds=None):
     that would likely take the hold past ``seconds`` (see _Pace). Returns
     ``(done, tried, pace)``: what ``item`` returned for each success, every
     id tried, and the batch's _Pace (how long the lock was held, and each
-    item's time).
+    item's time). ``started`` is when the caller took the lock, if it did
+    work under it before calling (see _Pace).
     """
     done, tried, refusals = [], [], 0
     with work_transaction():
-        pace = _Pace(seconds)
+        pace = _Pace(seconds, started)
         for run_id in ids:
             if len(done) >= limit or refusals >= REFUSALS_TO_STOP:
                 break
@@ -311,8 +318,9 @@ def _timing(kind, pace, *, items, tried, work=(), built=(), prebuilt=0, rebuilt=
       chunk counts every outcome it tried to record, including one that
       could not be recorded and is left to recovery);
     - ``hold_ms``: the lock hold, from the batch's first item through the
-      commit, since this is called just after it (a send batch's
-      configuration reads before its first item are left out);
+      commit, since this is called just after it (a bulk Family send
+      batch's configuration reads before its first item are left out; a
+      Ministry leader email batch's are counted, see _Pace);
     - ``item_ms``: each item's time under the lock;
     - ``work_ms``: the part of each item that renders, decrypts or seals,
       the work BG-12 moves outside the lock;
@@ -369,7 +377,10 @@ def _drain(step, stop, pulse, *, idle_seconds=None):
     with nothing finished, or at DRAIN_SECONDS. The heartbeat is beaten
     after every batch and poll, as the lease renewal thread does during one
     task. A Ministry leader email drain (#2417) passes 0: a request's
-    emails are all prepared at once, so none is coming.
+    emails are all prepared at once, so none is coming. Such a drain still
+    goes on while its batches find emails to try, even if every one was
+    refused (REFUSALS_TO_STOP ends a batch, not the drain): other due
+    emails may lie beyond them.
     """
     wait = IDLE_SECONDS if idle_seconds is None else idle_seconds
     started, tried, total, idle = monotonic(), set(), 0, None
@@ -380,7 +391,7 @@ def _drain(step, stop, pulse, *, idle_seconds=None):
         _beat(pulse)
         tried.update(attempted)
         total += finished
-        if finished:
+        if finished or (attempted and idle_seconds == 0):
             idle = None
             continue
         idle = monotonic() if idle is None else idle
@@ -951,7 +962,7 @@ def delivery_bulk(
     return run
 
 
-def record_outcomes(items, finish_item):
+def record_outcomes(items, finish_item, *, label="Family mail"):
     """Record every outcome, in lock-budget chunks, one savepoint each.
 
     ``finish_item(item)`` records one outcome and settles its Task. An
@@ -959,7 +970,8 @@ def record_outcomes(items, finish_item):
     live claim; once the lease and provider deadline pass, recovery records
     it delivery_unknown, as after a crash. If a chunk's transaction itself
     fails, each of its outcomes is tried in its own. Shared by the bulk
-    Family send and Ministry leader email batches (#2417).
+    Family send and Ministry leader email batches (#2417); ``label`` names
+    the mail in the log line of an outcome that could not be recorded.
     """
     left = list(items)
     # A PostgreSQL restart during the sends ends the drain's session:
@@ -978,7 +990,7 @@ def record_outcomes(items, finish_item):
                         with transaction.atomic():
                             finish_item(item)
                     except Exception as error:
-                        _unrecorded(error)
+                        _unrecorded(error, label)
                     pace.ran(begun)
         except Exception:
             for item in chunk:
@@ -986,7 +998,7 @@ def record_outcomes(items, finish_item):
                     with work_transaction():
                         finish_item(item)
                 except Exception as error:
-                    _unrecorded(error)
+                    _unrecorded(error, label)
         else:
             _timing("outcome", pace, items=len(chunk), tried=len(chunk))
 
@@ -1000,11 +1012,11 @@ def _unsent(item):
     )
 
 
-def _unrecorded(error):
-    """Log an outcome the bulk send could not record (recovery settles it)."""
+def _unrecorded(error, label):
+    """Log an outcome a batch could not record (recovery settles it)."""
     LOG.error(
-        "A Family mail outcome could not be recorded; recovery will mark it "
-        "delivery unknown.",
+        "A %s outcome could not be recorded; recovery will mark it delivery unknown.",
+        label,
         exc_info=error,
     )
 
