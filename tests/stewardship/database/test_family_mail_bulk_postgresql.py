@@ -1,4 +1,5 @@
-"""Bulk Family send (#430): batched planning, preparation and sending.
+"""Bulk Family send (#430, the only path since #2520): batched planning,
+preparation and sending.
 
 Each test runs the real restricted logins (scheduler, worker, mail) against
 several synthetic Families, with a fake provider standing in for Gmail.
@@ -55,7 +56,7 @@ from .test_outbox_boundaries_postgresql import control
 pytestmark = pytest.mark.django_db(transaction=True)
 # Synthetic Families added to the response corpus's one mailable Family.
 EXTRA = 5
-ON = BulkSettings(True, 20)
+ON = BulkSettings(20)
 
 
 @pytest.fixture
@@ -119,10 +120,10 @@ class Provider:
         return FamilyDeliveryResult(self.status, len(mail.recipients))
 
 
-def plan(bulk=True):
+def plan():
     """Run one scheduler Family sweep under the real scheduler login."""
     with task_login(ServiceRole.SCHEDULER, exact=True), scheduler_session() as guard:
-        FamilyScheduleProducer(uuid4(), bulk=bulk)(guard)
+        FamilyScheduleProducer(uuid4())(guard)
 
 
 def prepare_owner(harness, bulk=ON):
@@ -183,7 +184,7 @@ def send_all(harness, path, owner=None):
 
 
 def single(harness, path, run_id, owner=None):
-    """The one-at-a-time hint path for one task (execute, else recover)."""
+    """The per-task hint path for one task (execute, else recover)."""
     owner = owner or mail_owner(harness, path, bulk=None)
     options = dict(queue=WorkQueue.MAIL, worker_id=uuid4(), handlers={TASK_TYPE: owner})
     with task_login(ServiceRole.MAIL_DISPATCH, exact=True, reconnect=True):
@@ -197,20 +198,30 @@ def due():
     return ScheduleDefinition.objects.get().current_revision.due_at
 
 
-def test_switch_off_builds_no_bulk_path(families):
-    """Off (the default), both consumers keep exactly the one-at-a-time path."""
+def test_the_bulk_entry_points_are_built_where_they_can_run(families):
+    """Worker and batched mail consumers get them; scheduler and per_message not."""
     harness, path = families
-    assert prepare_owner(harness, None).bulk is None
-    assert prepare_owner(harness, BulkSettings()).bulk is None
-    assert mail_owner(harness, path, None).bulk is None
-    assert mail_owner(harness, path, BulkSettings()).bulk is None
-    assert preparation_handler(scheduler=True, bulk=ON).bulk is None
     assert prepare_owner(harness).bulk is not None
     assert mail_owner(harness, path).bulk is not None
+    assert preparation_handler(scheduler=True, bulk=ON).bulk is None
+    # The per_message transport has no SMTP session to batch over: every
+    # Family message takes the per-task path with its own helper (#2520).
+    per_message = delivery_handler(
+        harness.service.store,
+        private=harness.rings.private,
+        public_origin="http://localhost:8000",
+        credential_path=path,
+        batched=False,
+        bulk=ON,
+    )
+    assert per_message.bulk is None
+    # A direct caller without settings gets only the per-task path.
+    assert prepare_owner(harness, None).bulk is None
+    assert mail_owner(harness, path, None).bulk is None
     with pytest.raises(ValueError):
-        BulkSettings(True, 0)
+        BulkSettings(0)
     with pytest.raises(ValueError):
-        BulkSettings(True, 101)
+        BulkSettings(101)
 
 
 @pytest.mark.parametrize("production", [False, True])
@@ -249,15 +260,19 @@ def test_bulk_send_delivers_each_family_exactly_once(families, monkeypatch, prod
 
 
 def test_bulk_and_single_paths_finish_each_others_work(families, monkeypatch):
-    """Work prepared in bulk is sent by the single path, and vice versa."""
+    """Bulk and per-task paths finish each other's work (#430, #2520).
+
+    The per-task path is what a batch leaves an item to, and what an earlier
+    release's one-at-a-time work looks like: the same Tasks and rows.
+    """
     harness, path = families
     provider = Provider()
     monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
     with campaign_clock(due()):
-        plan(bulk=False)
+        plan()
         prepare_all(harness)
         first, *rest = OutboxMessage.objects.order_by("id")
-        # The switch turned off mid-send: one message goes the old way.
+        # One message goes the per-task way, as one a batch left would.
         single(harness, path, first.task_id)
         send_all(harness, path)
     assert set(OutboxMessage.objects.values_list("state", flat=True)) == {"delivered"}
@@ -286,7 +301,7 @@ def test_a_refused_family_does_not_hold_up_the_batch(families, monkeypatch):
         prepare_all(harness)
     assert OutboxMessage.objects.count() == EXTRA
     assert not OutboxMessage.objects.filter(family_id=bad[0]).exists()
-    # The refused task is untouched, left queued for the one-at-a-time path.
+    # The refused task is untouched, left queued for the per-task path.
     states = list(
         TaskRun.objects.filter(task_type=PREPARE).values_list("state", flat=True)
     )

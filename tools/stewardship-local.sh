@@ -13,12 +13,11 @@
 #   vm create | vm start | vm stop   create (and start), start or stop the VM
 #   up [--families N]                first-time install from this checkout
 #   start                            start a stopped deployment's services
-#   deploy [--schema-change] [--bulk on|off] [--smtp-latency-ms N] [--parishsoft real|fake]
+#   deploy [--schema-change] [--smtp-latency-ms N] [--parishsoft real|fake]
 #          [--mail-redirect ADDRESS|off]
 #                                    build this checkout and upgrade the running
 #                                    deployment to it by the Production upgrade's steps;
-#                                    --bulk renders the bulk Family send on or off,
-#                                    --smtp-latency-ms the rehearsal's modeled Gmail
+#                                    --smtp-latency-ms renders the rehearsal's modeled Gmail
 #                                    latency, --parishsoft which ParishSoft it reads,
 #                                    never writes, and --mail-redirect the one address
 #                                    every message goes to, which a real Workspace key
@@ -332,24 +331,20 @@ case "$command" in
         # still runs, then the VM half runs the same host half Production's
         # tools/stewardship-upgrade.sh runs. --schema-change is Production's
         # STEWARDSHIP_SCHEMA_CHANGE=1; --rollback is its --rollback.
-        # --bulk and --smtp-latency-ms (BG-12's rehearsal) choose what the
-        # host half renders in local mode, --parishsoft (#1399) whether it
-        # reads the fake or the real ParishSoft API, and --mail-redirect
+        # --smtp-latency-ms (BG-12's rehearsal) chooses the modeled latency
+        # the host half renders in local mode, --parishsoft (#1399) whether
+        # it reads the fake or the real ParishSoft API, and --mail-redirect
         # (#1399) the one address every message goes to; "keep" carries the
         # current value.
         # The users upgrade's four STEWARDSHIP_USERS_* variables (#952) are
         # passed through as Production's laptop half passes them; the host
         # half validates them.
-        schema_change=0 rollback=0 bulk=keep latency=keep parishsoft=keep redirect=keep
+        schema_change=0 rollback=0 latency=keep parishsoft=keep redirect=keep
         users_env=$(users_env_prefix)
         while [ $# -gt 0 ]; do
             case "$1" in
                 --schema-change) schema_change=1 ;;
                 --rollback) rollback=1 ;;
-                --bulk)
-                    [ $# -ge 2 ] || usage
-                    case "$2" in on|off) bulk=$2 ;; *) usage ;; esac
-                    shift ;;
                 --smtp-latency-ms)
                     [ $# -ge 2 ] || usage
                     # Base 10 whatever the leading zeros (0600 is 600, not octal).
@@ -374,7 +369,7 @@ case "$command" in
         # A rollback never converts.
         if [ "$rollback" = 1 ] && [ -n "$users_env" ]; then usage; fi
         # A rollback renders nothing new: it takes neither rendering flag.
-        if [ "$rollback" = 1 ] && [ "$bulk$latency$parishsoft$redirect" != keepkeepkeepkeep ]; then usage; fi
+        if [ "$rollback" = 1 ] && [ "$latency$parishsoft$redirect" != keepkeepkeep ]; then usage; fi
         require_running
         if [ "$rollback" = 1 ]; then
             upload_host_script
@@ -385,14 +380,14 @@ case "$command" in
             upload_host_script
             # Only the deploy itself carries the users upgrade's inputs.
             remote_env=$users_env
-            if [ "$bulk$latency$parishsoft$redirect" = keepkeepkeepkeep ]; then
+            if [ "$latency$parishsoft$redirect" = keepkeepkeep ]; then
                 run_remote deploy "$tag" "$schema_change" "$host_remote"
             elif [ "$parishsoft$redirect" = keepkeep ]; then
-                run_remote deploy "$tag" "$schema_change" "$host_remote" "$bulk" "$latency"
+                run_remote deploy "$tag" "$schema_change" "$host_remote" "$latency"
             elif [ "$redirect" = keep ]; then
-                run_remote deploy "$tag" "$schema_change" "$host_remote" "$bulk" "$latency" "$parishsoft"
+                run_remote deploy "$tag" "$schema_change" "$host_remote" "$latency" "$parishsoft"
             else
-                run_remote deploy "$tag" "$schema_change" "$host_remote" "$bulk" "$latency" "$parishsoft" "$redirect"
+                run_remote deploy "$tag" "$schema_change" "$host_remote" "$latency" "$parishsoft" "$redirect"
             fi
             remote_env=""
         fi ;;

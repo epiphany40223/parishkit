@@ -29,12 +29,13 @@
 #   seed-testing HOST_SCRIPT            switch to the post-setup snapshot and move it to
 #                                       real time: a Testing-mode draft campaign
 #   wipe                                remove the containers and the root (marker required)
-#   deploy TAG SCHEMA_CHANGE HOST_SCRIPT [BULK LATENCY [PARISHSOFT]]
+#   deploy TAG SCHEMA_CHANGE HOST_SCRIPT [LATENCY [PARISHSOFT [MAIL_REDIRECT]]]
 #                                       upgrade the running deployment to TAG with the
 #                                       scripted upgrade's host half in local mode (OPS-10.10);
-#                                       BULK on|off|keep and LATENCY ms|keep choose what it
-#                                       renders for BG-12's rehearsal, PARISHSOFT
-#                                       real|fake|keep which ParishSoft it reads (#1399)
+#                                       LATENCY ms|keep chooses what it renders for BG-12's
+#                                       rehearsal, PARISHSOFT real|fake|keep which ParishSoft
+#                                       it reads and MAIL_REDIRECT ADDRESS|off|keep where
+#                                       every message goes (#1399)
 #   rollback HOST_SCRIPT                its image-only rollback to the image deploy replaced
 #   seed RESPONSE_SCALE                 seed the campaign through the local seeder's
 #                                       phases under the fake clock (OPS-10.07)
@@ -1009,7 +1010,7 @@ switch_to() {
     # the stop is reported by the EXIT trap with the whole restore that
     # recovers (the deployment record stays truthful throughout).
     local name=$1 host_script=$2 dir="$snapshots/$1" plan snap_image clock
-    local run_image run_previous bulk latency parishsoft
+    local run_image run_previous latency parishsoft
     check_name "$name"
     require_marker
     load_env
@@ -1059,8 +1060,6 @@ switch_to() {
         # pending migrations. The users upgrade's inputs (#952), when the
         # laptop half was given them, reach the host half from this
         # environment as on a deploy.
-        bulk=$(jq -r '.deployment.bulk_family_send // false' "$services/worker.yaml")
-        if [ "$bulk" = true ]; then bulk=on; else bulk=off; fi
         latency=$(jq -r '.deployment.local_smtp_latency_ms // 0' "$services/worker.yaml")
         # The ParishSoft choice (#1399): unset is the fake, and the only
         # other value the host half renders is the real API.
@@ -1085,7 +1084,7 @@ switch_to() {
         load_env
         [ "$clock" = normal ] || build_faketime_images
         start_services --force-recreate
-        export PARISHKIT_LOCAL_BULK_FAMILY_SEND=$bulk PARISHKIT_LOCAL_SMTP_LATENCY_MS=$latency
+        export PARISHKIT_LOCAL_SMTP_LATENCY_MS=$latency
         export PARISHKIT_LOCAL_PARISHSOFT=$parishsoft PARISHKIT_LOCAL_MAIL_REDIRECT=$redirect
         # The host half reports its own failures; the trap adds the recovery.
         phase="" phase_advice=""
@@ -1187,14 +1186,13 @@ cmd_deploy() {
     # host half in local mode, which is the Production upgrade's steps with
     # the local differences the host half's header lists (specification,
     # "Operator script"). load_env exported the deployment's debug-logging
-    # setting, which the host half keeps. BULK and LATENCY (BG-12's
-    # rehearsal), PARISHSOFT and MAIL_REDIRECT (#1399) reach the host half as
-    # the local-mode variables it reads; "keep" carries the current value over.
+    # setting, which the host half keeps. LATENCY (BG-12's rehearsal),
+    # PARISHSOFT and MAIL_REDIRECT (#1399) reach the host half as the
+    # local-mode variables it reads; "keep" carries the current value over.
     local tag=$1 schema_change=$2 host_script=$3 previous
-    export PARISHKIT_LOCAL_BULK_FAMILY_SEND=${4:-keep}
-    export PARISHKIT_LOCAL_SMTP_LATENCY_MS=${5:-keep}
-    export PARISHKIT_LOCAL_PARISHSOFT=${6:-keep}
-    export PARISHKIT_LOCAL_MAIL_REDIRECT=${7:-keep}
+    export PARISHKIT_LOCAL_SMTP_LATENCY_MS=${4:-keep}
+    export PARISHKIT_LOCAL_PARISHSOFT=${5:-keep}
+    export PARISHKIT_LOCAL_MAIL_REDIRECT=${6:-keep}
     require_marker
     load_env
     [ -f "$host_script" ] || refuse "No uploaded upgrade host script at $host_script; refusing."
@@ -1675,7 +1673,7 @@ mailpit_total() {
 
 cmd_rehearse() {
     local due_in=$1 send_only=$2 limit=$3 label=$4
-    local started due bulk latency consumers before after mail_before mail_after rc=0
+    local started due latency consumers before after mail_before mail_after rc=0
     local stopped_at="" resumed_at="" timed_out=false
     # The laptop half checks these too; this half is the one that uses them
     # in a path and in SQL.
@@ -1703,10 +1701,9 @@ cmd_rehearse() {
     # Whole minutes: DUE_IN minutes after the next minute boundary, so the
     # schedule's wall-clock minute is the due instant exactly.
     due=$(date -u -d "@$(( ($(date -u +%s) / 60 + 1 + due_in) * 60 ))" +%FT%TZ)
-    bulk=$(jq -r '.deployment.bulk_family_send // false' "$services/worker.yaml")
     latency=$(jq -r '.deployment.local_smtp_latency_ms // 0' "$services/mail-dispatch.yaml")
     consumers=$(jq -r '.deployment.mail_consumers // 2' "$services/mail-dispatch.yaml")
-    step "Rehearsal $label: Reminder due $due; bulk $bulk, SMTP latency ${latency} ms, $consumers mail consumers, $FAMILIES Families"
+    step "Rehearsal $label: Reminder due $due; SMTP latency ${latency} ms, $consumers mail consumers, $FAMILIES Families"
     echo "    files: $rehearsal_out"
     before=$(psql_query "SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")
     mail_before=$(mailpit_total)
@@ -1747,13 +1744,13 @@ cmd_rehearse() {
     seed_step 600 measure migration migration.yaml --due-at "$due"
     printf '%s\n' "$seed_result" >"$rehearsal_out/measure.json"
     jq -n --arg label "$label" --arg image "$IMAGE" --argjson families "$FAMILIES" \
-        --argjson bulk "$bulk" --argjson latency "$latency" --argjson consumers "$consumers" \
+        --argjson latency "$latency" --argjson consumers "$consumers" \
         --argjson send_only "$( [ "$send_only" = 1 ] && echo true || echo false )" \
         --arg due "$due" --arg started "$started" --arg finished "$(date -u +%FT%TZ)" \
         --arg stopped "$stopped_at" --arg resumed "$resumed_at" --argjson timed_out "$timed_out" \
         --argjson before "${before:-null}" --argjson after "${after:-null}" \
         --argjson mail_before "$mail_before" --argjson mail_after "$mail_after" \
-        '{label: $label, image: $image, families: $families, bulk: $bulk,
+        '{label: $label, image: $image, families: $families,
           smtp_latency_ms: $latency, mail_consumers: $consumers, send_only: $send_only,
           due_at: $due, started_at: $started, finished_at: $finished,
           dispatch_stopped_at: (if $stopped == "" then null else $stopped end),
@@ -2186,8 +2183,8 @@ case "$command" in
     reset) cmd_reset "${1:?reset needs NAME}" ;;
     wipe) cmd_wipe ;;
     deploy)
-        [ $# -eq 3 ] || [ $# -eq 5 ] || [ $# -eq 6 ] || [ $# -eq 7 ] ||
-            refuse "deploy needs TAG SCHEMA_CHANGE HOST_SCRIPT [BULK LATENCY [PARISHSOFT [MAIL_REDIRECT]]]"
+        [ $# -ge 3 ] && [ $# -le 6 ] ||
+            refuse "deploy needs TAG SCHEMA_CHANGE HOST_SCRIPT [LATENCY [PARISHSOFT [MAIL_REDIRECT]]]"
         cmd_deploy "$@" ;;
     rehearse) [ $# -eq 4 ] || refuse "rehearse needs DUE_IN SEND_ONLY TIMEOUT LABEL"; cmd_rehearse "$@" ;;
     spike) [ $# -eq 5 ] || refuse "spike needs FAMILIES SOURCES DURING_SEND WAIT LABEL"; cmd_spike "$@" ;;

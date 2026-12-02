@@ -34,13 +34,12 @@
 #     instead of Production's unconditional 0;
 #   - the public origin is probed through Caddy's own CA, by the Server
 #     header, since before the wizard the application answers 503;
-#   - for BG-12's rehearsal, the caller may choose the bulk Family send
-#     (PARISHKIT_LOCAL_BULK_FAMILY_SEND=on|off) and the modeled SMTP latency
+#   - for BG-12's rehearsal, the caller may choose the modeled SMTP latency
 #     (PARISHKIT_LOCAL_SMTP_LATENCY_MS, milliseconds) the retarget renders;
-#     unset or "keep" carries the current value over, as Production does
-#     for the bulk switch. A rollback never renders the latency (the
-#     previous release may not know the setting, and its loader would refuse
-#     it after web had stopped). Production mode never reads either variable;
+#     unset or "keep" carries the current value over. A rollback never
+#     renders the latency (the previous release may not know the setting,
+#     and its loader would refuse it after web had stopped). Production mode
+#     never reads the variable;
 #   - the caller may choose which ParishSoft pk-local reads (#1399):
 #     PARISHKIT_LOCAL_PARISHSOFT=real|fake, unset or "keep" carrying the
 #     current choice over. Like the latency, a rollback never renders the
@@ -60,6 +59,12 @@
 # PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES (15-240) changes it.
 # A rollback never renders it, for the same reason as the latency: it is
 # 60 minutes there until the next upgrade sets it again.
+#
+# An upgrade carries the bulk send batch (`bulk_send_batch`, #2520) over
+# when it is not the default 20. The bulk Family send is the only path since
+# #2520, so there is no switch to carry; a v1.33.0 deployment with the switch
+# off moves to the bulk path by a normal upgrade. A rollback passes no bulk
+# variable at all and renders the previous release's own default.
 #
 # In both modes, the release that converts sign-in rules to users (#952)
 # needs the offline conversion between two migrations (operations
@@ -779,37 +784,43 @@ database=$(jq -er '.deployment.postgres.name' "$services/web.yaml")
 origin=$(jq -er '.deployment.public_origin' "$services/web.yaml")
 
 # Runtime fallbacks set by a prefixed `up` (per-message transport, one mail
-# consumer, bulk send quick-stop) would be lost when the services are
-# recreated below; the runbook says to repeat them by hand, so refuse and
-# let the operator decide rather than silently undo one.
+# consumer) would be lost when the services are recreated below; the
+# runbook says to repeat them by hand, so refuse and let the operator
+# decide rather than silently undo one. The v1.33.0 bulk send quick-stop
+# (PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND) is not such a fallback any more:
+# since #2520 the bulk Family send is the only path and no release from
+# here on can honour the variable, so a set value is only reported. An
+# empty value (what a v1.33.0 render with the switch on passes) is ignored.
 for role in mail-dispatch worker scheduler; do
     id=$("${dc[@]}" ps -q "$role" 2>/dev/null || true)
     [ -n "$id" ] || continue
-    if docker inspect --format '{{join .Config.Env "\n"}}' "$id" |
-        grep -E '^PARISHKIT_STEWARDSHIP_(FAMILY_MAIL_TRANSPORT|MAIL_CONSUMERS|BULK_FAMILY_SEND)=.' ; then
+    # A container gone between ps and inspect has no fallback to keep.
+    container_env=$(docker inspect --format '{{join .Config.Env "\n"}}' "$id") || container_env=
+    if grep -E '^PARISHKIT_STEWARDSHIP_(FAMILY_MAIL_TRANSPORT|MAIL_CONSUMERS)=.' <<<"$container_env"; then
         echo "$role runs with a runtime fallback (above); $mode by hand per the runbook." >&2
         exit 1
     fi
+    quickstop=$(grep -m1 '^PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=.' <<<"$container_env" || true)
+    [ -z "$quickstop" ] ||
+        echo "    $role ran with $quickstop; this release has no such switch and always sends in bulk"
 done
 
-# Carry the current bulk Family send switch over (runbook step 6 note): a
-# retarget-image without the variable renders the documents with it off.
 [ -r "$services/worker.yaml" ] || { echo "Cannot read $services/worker.yaml; refusing." >&2; exit 1; }
-# Plain -r: -e would fail on the legitimate answer false.
-bulk=$(jq -r '.deployment.bulk_family_send // false' "$services/worker.yaml")
-if [ "$profile" = local ]; then
-    case "${PARISHKIT_LOCAL_BULK_FAMILY_SEND:-keep}" in
-        keep) ;;
-        on) bulk=true ;;
-        off) bulk=false ;;
-        *) echo "PARISHKIT_LOCAL_BULK_FAMILY_SEND must be on, off or keep; refusing." >&2; exit 1 ;;
-    esac
-fi
 switches=()
-if [ "$bulk" = true ]; then
+batch=20
+if [ "$mode" = upgrade ]; then
+    # Carry the bulk send batch over (runbook step 6 note): a retarget-image
+    # without the variable renders the default 20 (no bulk key at all).
     batch=$(jq -er '.deployment.bulk_send_batch // 20' "$services/worker.yaml")
-    switches=(-e PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=1 -e "PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=$batch")
-    echo "    bulk Family send is on (batch $batch); keeping it on"
+    if [ "$batch" != 20 ]; then
+        switches=(-e "PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=$batch")
+        echo "    bulk send batch is $batch; keeping it"
+    fi
+else
+    # Like the settings the previous release may not know, a rollback passes
+    # no bulk variable (not even the batch): the previous release renders
+    # its own bulk defaults.
+    echo "    a rollback renders the previous release's bulk Family send default (off in releases that had the switch)"
 fi
 # Carry the export download window over too (#1398): a retarget-image
 # without the variable renders the documents with the 60-minute default.
@@ -1914,13 +1925,13 @@ for id in $("${dc[@]}" ps --quiet); do
     case "$value" in ""|"PARISHKIT_DEBUG_LOGGING=$debug") ;; *) problems+=("$name: $value") ;; esac
 done
 [ "$(jq -r '.services.web.image' "$compose")" = "$image" ] || problems+=("web does not name $image")
-if [ "$bulk" = true ]; then
-    for role in worker mail-dispatch scheduler; do
-        [ "$(jq -r '.deployment.bulk_family_send // false' "$services/$role.yaml")" = true ] ||
-            problems+=("$role: bulk Family send is off")
+if [ "$mode" = upgrade ]; then
+    # The worker drains preparation and the mail consumers send in batches
+    # of B; both must render the batch carried over (or the default).
+    for role in worker mail-dispatch; do
+        rendered=$(jq -r '.deployment.bulk_send_batch // 20' "$services/$role.yaml")
+        [ "$rendered" = "$batch" ] || problems+=("$role: bulk send batch is $rendered, not $batch")
     done
-    rendered=$(jq -r '.deployment.bulk_send_batch // 20' "$services/worker.yaml")
-    [ "$rendered" = "$batch" ] || problems+=("worker: bulk send batch is $rendered, not $batch")
 fi
 # Every role's document is rendered from the same inputs; web (which
 # enforces the window on pages and downloads), the worker and the

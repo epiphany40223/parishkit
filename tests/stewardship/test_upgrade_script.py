@@ -410,7 +410,9 @@ case "$*" in
     *" ps --services --status running")
         printf '%s\n' "${all[@]}" | grep -vxF -f "$stopped" || true ;;
     *" config --services") printf '%s\n' "${all[@]}" ;;
-    *" ps -q "*) ;;
+    # FAKE_RUNNING_ENV: the mail-dispatch, worker and scheduler containers
+    # run, and their environment carries these lines (a runtime fallback).
+    *" ps -q "*) [ -z "$FAKE_RUNNING_ENV" ] || echo "id-$last" ;;
     *" ps --quiet") printf '%s\n' id-web id-worker ;;
     "compose ls"*)
         files=${FAKE_COMPOSE_FILES:-$FAKE_COMPOSE}
@@ -420,7 +422,11 @@ case "$*" in
     *"Config.Env"*)
         on=${FAKE_DEBUG_VALUE:-0}
         [ -z "$FAKE_DEBUG_ON" ] || [ "$last" != id-worker ] || on=1
-        echo "PARISHKIT_DEBUG_LOGGING=$on" ;;
+        echo "PARISHKIT_DEBUG_LOGGING=$on"
+        case "$last" in
+            id-mail-dispatch|id-worker|id-scheduler)
+                [ -z "$FAKE_RUNNING_ENV" ] || printf '%s\n' "$FAKE_RUNNING_ENV" ;;
+        esac ;;
     *" collect-static --destination "*)
         echo "collected" >"$last/new.js"
         echo "collected 1 file" ;;
@@ -478,14 +484,16 @@ case "$*" in
         else json "${FAKE_OFFSITE:-uploaded}"; fi ;;
     *" retarget-image --config "*)
         [ -z "$FAKE_RETARGET_FAIL" ] || { echo "retarget refused" >&2; exit 1; }
-        bulk=false batch=20 latency="" window="" minutes="" publication=false
+        batch="" latency="" window="" minutes="" publication=false
         for arg in "$@"; do
             case "$arg" in
-                PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=1) bulk=true ;;
                 PARISHKIT_STEWARDSHIP_EXPORT_DOWNLOAD_WINDOW_MINUTES=*)
                     minutes=${arg#*=}
                     window=', "export_download_window_minutes": '"$minutes" ;;
-                PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=*) batch=${arg#*=} ;;
+                # Rendered only when given, as the default 20 renders no
+                # bulk key at all (#2520).
+                PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=*)
+                    batch=', "bulk_send_batch": '"${arg#*=}" ;;
                 PARISHKIT_STEWARDSHIP_LOCAL_SMTP_LATENCY_MS=*)
                     latency=', "local_smtp_latency_ms": '"${arg#*=}" ;;
                 PARISHKIT_STEWARDSHIP_PARISHSOFT_BASE_URL=*)
@@ -524,9 +532,12 @@ case "$*" in
                 '"postgres": {"image": "faketime-postgres:x"},' \
                 '"valkey": {"image": "faketime-valkey:x"}}}' >"$FAKE_OVERRIDE"
         fi
+        # FAKE_RETARGET_BATCH: a retarget that rendered another batch.
+        [ -z "$FAKE_RETARGET_BATCH" ] ||
+            batch=', "bulk_send_batch": '"$FAKE_RETARGET_BATCH"
+        fields=$batch$latency$window
         for role in worker mail-dispatch scheduler; do
-            doc='{"deployment": {"bulk_family_send": '"$bulk"','
-            echo "$doc"' "bulk_send_batch": '"$batch$latency$window"'}}' \
+            echo '{"deployment": {'"${fields#, }"'}}' \
                 >"$(dirname "$FAKE_COMPOSE")/$role.yaml"
         done
         # web.yaml keeps its other inputs; only the window and the
@@ -666,7 +677,7 @@ def runbook_unit(block="172.29.242.0/24"):
     return unit.replace("OFFLINE_BLOCK", block)
 
 
-def lay_out(tmp_path, local, current, target, clock, bulk, kept, prepare):
+def lay_out(tmp_path, local, current, target, clock, bulk, batch, kept, prepare):
     """Lay the runtime root out as a set-up deployment, before the first run."""
     root = tmp_path / "root"
     services = root / "config" / "services"
@@ -708,12 +719,16 @@ def lay_out(tmp_path, local, current, target, clock, bulk, kept, prepare):
                     }
                 )
             )
+    # A v1.33.0 deployment's documents: the bulk switch (#2520 retired it;
+    # None renders no key, as a later release does) and the batch (None:
+    # no key, the default 20).
+    deployment = {}
+    if bulk is not None:
+        deployment["bulk_family_send"] = bulk
+    if batch is not None:
+        deployment["bulk_send_batch"] = batch
     for role in ("worker", "mail-dispatch", "scheduler"):
-        (services / f"{role}.yaml").write_text(
-            json.dumps(
-                {"deployment": {"bulk_family_send": bulk, "bulk_send_batch": 25}}
-            )
-        )
+        (services / f"{role}.yaml").write_text(json.dumps({"deployment": deployment}))
     (root / "cache" / "static").mkdir(parents=True)
     (root / "cache" / "static" / "old.js").write_text("old")
     if kept is not None:
@@ -735,6 +750,7 @@ def run_host(
     status=0,
     kept=None,
     bulk=True,
+    batch=25,
     prepare=None,
     profile=None,
     clock="normal",
@@ -749,8 +765,9 @@ def run_host(
     Returns the recorded docker calls, the combined output and the runtime
     root. `noop` is the upgrade check's answer; `status` the exit status
     the script must end with; `kept` is the content of a kept static tree
-    for the target digest, when there is one; `bulk` sets the deployment's
-    bulk Family send switch; `prepare(root)` may alter the runtime root
+    for the target digest, when there is one; `bulk` and `batch` set the
+    v1.33.0 bulk Family send switch and the bulk send batch the services'
+    documents render (None renders no key); `prepare(root)` may alter the runtime root
     before the run; `fake` sets the stand-in's FAKE_* switches. `profile`
     None runs the eight-argument Production invocation; "local" appends
     `local BUILD` and lays the root out as the local environment's `up`
@@ -779,7 +796,7 @@ def run_host(
     yaml = tmp_path / "deployment.yaml"
     build = tmp_path / "build"
     if not again:
-        lay_out(tmp_path, local, current, target, clock, bulk, kept, prepare)
+        lay_out(tmp_path, local, current, target, clock, bulk, batch, kept, prepare)
     bin_dir = tmp_path / "bin"
     executable_stub(bin_dir, "docker", FAKE_DOCKER)
     # Root-only `install -o`, real waiting and the public-origin probe are
@@ -960,11 +977,11 @@ def test_an_upgrade_follows_the_runbook_order(tmp_path):
     assert retarget < start_web < first(calls, "up --detach --wait caddy") < start_rest
     assert "skipped: the upgrade check answered t" in output
     assert "web was down for" in output
-    # The bulk switch is carried into the retarget, and the new documents
-    # show it on; debug logging is off in the environment the retarget sees.
-    assert "PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=1" in calls[retarget]
+    # The v1.33.0 deployment's batch of 25 is carried into the retarget
+    # (#2520), and its bulk switch is not: the bulk path is the only one.
     assert "PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=25" in calls[retarget]
-    assert "bulk Family send is on (batch 25); keeping it on" in output
+    assert "BULK_FAMILY_SEND" not in calls[retarget]
+    assert "    bulk send batch is 25; keeping it\n" in output
     # Static: refreshed in place from static.next, previous tree kept by digest.
     cache = root / "cache"
     assert not (cache / "static.next").exists()
@@ -1267,12 +1284,13 @@ def test_a_rollback_restores_the_kept_tree_without_migrating(tmp_path):
     assert "a rollback never migrates" in output
     assert "Migration: not repeated by a rollback" in output
     assert not any(" migration" in call or "database-grants" in call for call in calls)
-    # Retargeted in the previous image, to the previous digest, bulk kept on.
+    # Retargeted in the previous image, to the previous digest, with no
+    # bulk variable (#2520).
     retarget_call = (
         f" {TARGET} retarget-image --config /run/operator.yaml --image {TARGET}"
     )
     assert retarget_call in calls[retarget]
-    assert "PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=1" in calls[retarget]
+    assert "BULK" not in calls[retarget]
     cache = root / "cache"
     assert (cache / "static" / "kept.js").read_text() == "kept"
     assert not (cache / "static" / "old.js").exists()
@@ -1319,13 +1337,104 @@ def test_a_rollback_whose_decisive_check_fails_starts_everything_again(tmp_path)
     assert stop_web < restart == len(calls) - 1
 
 
-def test_a_rollback_carries_a_switched_off_bulk_send_too(tmp_path):
-    """With the switch off, no variable is passed and no check expects it."""
-    calls, output, _ = run_host(tmp_path, "rollback", bulk=False)
+def test_a_rollback_passes_no_bulk_variable_and_says_so(tmp_path):
+    """Not even a non-default batch: the previous release renders its default.
+
+    The batch is not checked afterwards either, so a rendering that differs
+    from the running documents' batch is no problem (#2520).
+    """
+    calls, output, _ = run_host(tmp_path, "rollback", retarget_batch=30)
     retarget = first(calls, " retarget-image ")
-    assert "BULK_FAMILY_SEND" not in calls[retarget]
-    assert "keeping it on" not in output
-    assert f"Rolled back to {TARGET}" in output
+    assert not any("BULK" in call for call in calls)
+    assert (
+        "    a rollback renders the previous release's bulk Family send default"
+        " (off in releases that had the switch)\n"
+    ) in output
+    assert "keeping it" not in output and "bulk send batch is" not in output
+    assert first(calls, " stop web") < retarget
+    assert f"Rolled back to {TARGET} in" in output
+
+
+@pytest.mark.parametrize(
+    "bulk, batch, carried",
+    [
+        # v1.33.0 with the switch on and a batch of 25: the batch is kept.
+        (True, 25, "25"),
+        # The switch on with the default batch: nothing bulk is passed.
+        (True, None, None),
+        (True, 20, None),
+        # The switch off (no batch rendered): the bulk path, by this upgrade.
+        (False, None, None),
+        # A deployment already past #2520, with a batch of 40.
+        (None, 40, "40"),
+    ],
+)
+def test_an_upgrade_carries_only_a_non_default_batch(tmp_path, bulk, batch, carried):
+    """The bulk switch is never carried; the batch only when it is not 20."""
+    calls, output, root = run_host(tmp_path, "upgrade", bulk=bulk, batch=batch)
+    assert not any("BULK_FAMILY_SEND" in call for call in calls)
+    retarget = calls[first(calls, " retarget-image ")]
+    services = root / "config" / "services"
+    if carried is None:
+        assert "BULK" not in retarget and "bulk send batch" not in output
+    else:
+        assert f"-e PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH={carried} " in retarget
+        assert f"    bulk send batch is {carried}; keeping it\n" in output
+    # The rendered documents carry no switch, and the batch only when kept.
+    for role in ("worker", "mail-dispatch", "scheduler"):
+        deployment = json.loads((services / f"{role}.yaml").read_text())["deployment"]
+        assert "bulk_family_send" not in deployment
+        assert deployment.get("bulk_send_batch") == (
+            None if carried is None else int(carried)
+        )
+    assert "NOT healthy" not in output and f"Upgraded to {TARGET} in" in output
+
+
+def test_a_running_bulk_quick_stop_is_a_note_not_a_refusal(tmp_path):
+    """v1.33.0's PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=0 cannot be honoured."""
+    calls, output, _ = run_host(
+        tmp_path,
+        "upgrade",
+        running_env="PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=0",
+    )
+    for role in ("mail-dispatch", "worker", "scheduler"):
+        assert (
+            f"    {role} ran with PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=0; this "
+            "release has no such switch and always sends in bulk\n"
+        ) in output
+    assert "runtime fallback" not in output
+    retarget = calls[first(calls, " retarget-image ")]
+    assert "BULK_FAMILY_SEND" not in retarget
+    assert f"Upgraded to {TARGET} in" in output
+
+
+def test_an_empty_bulk_variable_in_a_running_container_is_ignored(tmp_path):
+    """What a v1.33.0 render with the switch on passes: no note, no refusal."""
+    _, output, _ = run_host(
+        tmp_path, "upgrade", running_env="PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND="
+    )
+    assert "ran with" not in output and "runtime fallback" not in output
+    assert f"Upgraded to {TARGET} in" in output
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message",
+        "PARISHKIT_STEWARDSHIP_MAIL_CONSUMERS=1",
+    ],
+)
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+def test_a_running_mail_fallback_still_refuses(tmp_path, mode, line):
+    """Per-message transport and one mail consumer would be undone; refused."""
+    calls, output, _ = run_host(tmp_path, mode, status=1, running_env=line)
+    assert f"{line}\n" in output
+    assert (
+        f"mail-dispatch runs with a runtime fallback (above); {mode} by hand"
+        " per the runbook.\n"
+    ) in output
+    assert not any(" stop " in call for call in calls)
+    assert not any(" retarget-image " in call for call in calls)
 
 
 @pytest.mark.parametrize("mode", ["upgrade", "rollback"])
@@ -1401,14 +1510,16 @@ def test_a_rollback_does_not_name_a_service_the_old_release_lacks(tmp_path):
     assert "all 4 online services healthy" in output
 
 
-def test_a_changed_batch_size_is_a_named_problem(tmp_path):
-    """The rendered worker document must carry the batch size that was read."""
-    calls, output, _ = run_host(tmp_path, "upgrade")
-    assert (
-        "PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=25"
-        in calls[first(calls, " retarget-image ")]
+@pytest.mark.parametrize("batch, expected", [(25, "25"), (None, "20")])
+def test_a_changed_batch_size_is_a_named_problem(tmp_path, batch, expected):
+    """The worker and mail-dispatch documents must render the batch carried."""
+    _, output, _ = run_host(
+        tmp_path, "upgrade", status=1, batch=batch, retarget_batch=30
     )
-    assert "bulk send batch is" not in output
+    assert "NOT healthy" in output
+    assert f"    worker: bulk send batch is 30, not {expected}\n" in output
+    assert f"    mail-dispatch: bulk send batch is 30, not {expected}\n" in output
+    assert "scheduler: bulk send batch" not in output
 
 
 def _window(minutes):
@@ -1701,28 +1812,26 @@ def test_a_local_rollback_uses_the_kept_tree_and_refuses_a_changed_schema(tmp_pa
     assert not any(" stop " in call for call in calls)
 
 
-# BG-12's rehearsal: local mode renders the bulk switch and the modeled SMTP
-# latency the caller chose; Production mode never reads either variable.
-REHEARSAL = {
-    "PARISHKIT_LOCAL_BULK_FAMILY_SEND": "on",
-    "PARISHKIT_LOCAL_SMTP_LATENCY_MS": "600",
-}
+# BG-12's rehearsal: local mode renders the modeled SMTP latency the
+# caller chose; Production mode never reads the variable.
+REHEARSAL = {"PARISHKIT_LOCAL_SMTP_LATENCY_MS": "600"}
 
 
-def test_local_mode_renders_the_chosen_bulk_switch_and_latency(tmp_path):
-    """on and 600 reach retarget-image; the checks find them rendered."""
-    calls, output, _ = run_host(
-        tmp_path, "upgrade", profile="local", bulk=False, env=REHEARSAL
-    )
+def test_local_mode_renders_the_chosen_latency(tmp_path):
+    """600 reaches retarget-image; the checks find it rendered."""
+    calls, output, _ = run_host(tmp_path, "upgrade", profile="local", env=REHEARSAL)
     retarget = calls[first(calls, " retarget-image ")]
-    assert "PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=1" in retarget
     assert "PARISHKIT_STEWARDSHIP_LOCAL_SMTP_LATENCY_MS=600" in retarget
     assert "modeled SMTP latency 600 ms per message" in output
     assert "NOT healthy" not in output
 
 
-def test_local_mode_turns_the_bulk_send_off_and_carries_the_latency(tmp_path):
-    """off drops the switch; an unset latency keeps the rendered one."""
+def test_local_mode_ignores_the_old_bulk_choice_and_carries_the_latency(tmp_path):
+    """The retired PARISHKIT_LOCAL_BULK_FAMILY_SEND is ignored (#2520).
+
+    The batch is carried as in Production, and an unset latency keeps the
+    rendered one.
+    """
 
     def rendered_latency(root):
         for role in ("worker", "mail-dispatch", "scheduler"):
@@ -1736,10 +1845,11 @@ def test_local_mode_turns_the_bulk_send_off_and_carries_the_latency(tmp_path):
         "upgrade",
         profile="local",
         prepare=rendered_latency,
-        env={"PARISHKIT_LOCAL_BULK_FAMILY_SEND": "off"},
+        env={"PARISHKIT_LOCAL_BULK_FAMILY_SEND": "maybe"},
     )
     retarget = calls[first(calls, " retarget-image ")]
-    assert "BULK_FAMILY_SEND" not in retarget and "keeping it on" not in output
+    assert "BULK_FAMILY_SEND" not in retarget and "refusing" not in output
+    assert "-e PARISHKIT_STEWARDSHIP_BULK_SEND_BATCH=25 " in retarget
     assert "PARISHKIT_STEWARDSHIP_LOCAL_SMTP_LATENCY_MS=450" in retarget
     assert "NOT healthy" not in output
 
@@ -1766,7 +1876,6 @@ def test_local_latency_is_base_ten_and_never_rendered_into_a_rollback(tmp_path):
 @pytest.mark.parametrize(
     "name, value",
     [
-        ("PARISHKIT_LOCAL_BULK_FAMILY_SEND", "maybe"),
         ("PARISHKIT_LOCAL_SMTP_LATENCY_MS", "fast"),
         ("PARISHKIT_LOCAL_SMTP_LATENCY_MS", "5001"),
     ],
@@ -1781,8 +1890,11 @@ def test_local_mode_refuses_an_unclear_rehearsal_choice(tmp_path, name, value):
 
 
 def test_production_mode_never_reads_the_rehearsal_choices(tmp_path):
-    """Eight arguments: the switch carries over and no latency is rendered."""
-    env = REHEARSAL | {"PARISHKIT_LOCAL_PARISHSOFT": "real"}
+    """Eight arguments: no latency, ParishSoft or bulk choice is rendered."""
+    env = REHEARSAL | {
+        "PARISHKIT_LOCAL_PARISHSOFT": "real",
+        "PARISHKIT_LOCAL_BULK_FAMILY_SEND": "on",
+    }
     calls, output, _ = run_host(tmp_path, "upgrade", bulk=False, env=env)
     retarget = calls[first(calls, " retarget-image ")]
     assert "BULK_FAMILY_SEND" not in retarget and "LATENCY" not in retarget

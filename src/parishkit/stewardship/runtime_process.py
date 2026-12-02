@@ -572,12 +572,31 @@ def independent_producer(guard, operation, *args):
     return result
 
 
-def scheduler_producer(store, *, bulk=False, web_health=None):
+def drained_task_types(configuration):
+    """The task types whose consumers drain their own due rows (#430).
+
+    The bulk Family send's consumers find their due rows themselves, so the
+    scheduler's hints only have to wake them (jobs.scanning.RecentHints).
+    Preparation is always drained. Family delivery is drained only with the
+    batched transport: under the ``per_message`` fallback rendered into the
+    deployment the mail consumers send one message per hint (the bulk send
+    needs the batched helper), so every due delivery Task is hinted as
+    before. A ``per_message`` exported for one mail-dispatch recreation
+    never reaches the scheduler, which then still wakes the consumers with
+    a few hints per scan; the rendered setting is the full fallback.
+    """
+    if configuration.family_mail_transport == "batched":
+        return frozenset({"family_mail_prepare", "outbox_delivery"})
+    return frozenset({"family_mail_prepare"})
+
+
+def scheduler_producer(store, *, web_health=None):
     """Compile the scheduler's producers into one ``produce(guard)`` pass.
 
     The stateful producers (cursors, last-plan fingerprints, cached clocks)
-    are built once here and kept for the process's lifetime. ``bulk`` builds
-    the Family sweep for the bulk Family send (#430). ``web_health`` is the
+    are built once here and kept for the process's lifetime; the Family
+    sweep is the bulk Family send's (#430, the only path since #2520).
+    ``web_health`` is the
     web probe producer (#392 L1), built by the caller from its replica count;
     None runs no probe (tests of the compiled producer). Model-dependent owners
     are imported only now: a fresh process must have configured Django and
@@ -614,9 +633,7 @@ def scheduler_producer(store, *, bulk=False, web_health=None):
     producer = SourceProducer(uuid4())
     # Go-live sequencing (#462): idle unless a go-live attempt is open.
     go_live = GoLiveProducer()
-    # The bulk sweep only when the bulk Family send is on (#430); off,
-    # the producer is built exactly as before.
-    schedules = FamilyScheduleProducer(uuid4(), **({"bulk": True} if bulk else {}))
+    schedules = FamilyScheduleProducer(uuid4())
     # Report emails (#1786): each send's own preparation plans its slots.
     reports = ReportEmailProducer(uuid4())
     report_finalization = ReportEmailFinalizeProducer(uuid4())
@@ -1094,7 +1111,6 @@ def serve_background(configuration, lease, *, source=False, mail=False):
         # records finished results, so it never waits on HTTP.
         produce = scheduler_producer(
             assembled.store,
-            bulk=configuration.bulk_family_send,
             web_health=WebHealthProducer(
                 replica_hosts(configuration.runtime_budget.replicas)
             ),
@@ -1107,13 +1123,7 @@ def serve_background(configuration, lease, *, source=False, mail=False):
             stop=stop,
             heartbeat=heartbeat,
             produce=produce,
-            # The bulk Family send's consumers drain these task types
-            # themselves (#430), so a hint only has to wake them.
-            **(
-                {"drained": frozenset({"family_mail_prepare", "outbox_delivery"})}
-                if configuration.bulk_family_send
-                else {}
-            ),
+            drained=drained_task_types(configuration),
         )
     finally:
         stop.set()
