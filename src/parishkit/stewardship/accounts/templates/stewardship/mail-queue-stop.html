@@ -9,17 +9,18 @@
   this page; ui-v1.js swaps this region in place, and a confirmation also
   redraws the panel (#mail-queue), so its Stopped line shows at once.
 
-  The region is a data-live-hover-hold ancestor, so the button's polled
-  copy (data-live-mirror-hold) is not swapped in or out while the pointer
-  is over it (no layout shift). The confirmation's redraw of the panel above
-  can change the panel's height (its running line becomes the Stopped line,
-  and a Stopped count appears), which moves this region. The no-layout-shift
-  rule (ui-conventions spec) is about a control moving as the reader
-  reaches for it; here the confirmation has just replaced both of the
-  preview's buttons with its outcome, which takes focus, so no control is
-  left under the pointer to move, and the panel's change is the confirmed
-  action's own report. The panel's height also follows its polls, so
-  reserving it is not possible.
+  The region is the Mail queue panel's data-live-hover-hold="mail-queue"
+  holder (live-status-v1.js), so no layout shift (UI-R-011) moves its
+  controls under the pointer: while the pointer is over it, or while a
+  preview is open (data-live-hold-open), the panel's polls are not swapped
+  in, since a change of the panel's height (the "not prepared yet" note
+  going, a Held line coming, the send finishing) would move this region;
+  the button's polled copy (data-live-mirror-hold) is not swapped in or out
+  either. The held update arrives at once when the pointer leaves and no
+  preview is open, or when Cancel's answer closes the preview. The
+  confirmation's own redraw of the panel can change its height too; by
+  then the outcome, which takes focus, has replaced both of the preview's
+  buttons, so no control is left under the pointer to move.
 
   ``stop`` holds the step's result: ``preview`` (a
   family_send_stop_commands.StopPreview: the send's kind and due time, its
@@ -31,10 +32,10 @@
   preview expired, the send changed or was already stopped, in the service
   function's words ``refusal_text``; ``signed_out``; ``denied``: another
   Administrator's preview; ``invalid``).
-{% endcomment %}<div id="send-stop" data-in-place-region data-live-hover-hold>{% if not stop %}<div data-live-mirror-target="send-stop-offer" data-live-mirror-hold>{% include 'stewardship/mail-queue-stop-offer.html' %}</div>
+{% endcomment %}<div id="send-stop" data-in-place-region data-live-hover-hold="mail-queue">{% if not stop %}<div data-live-mirror-target="send-stop-offer" data-live-mirror-hold>{% include 'stewardship/mail-queue-stop-offer.html' %}</div>
 {% else %}<section class="panel" aria-labelledby="send-stop-heading">
 <h2 id="send-stop-heading" tabindex="-1" data-in-place-focus>{% translate "Stop this send" %}</h2>
-{% if stop.preview %}{% with preview=stop.preview impact=stop.preview.impact %}<div data-stop-preview>
+{% if stop.preview %}{% with preview=stop.preview impact=stop.preview.impact %}<div data-stop-preview data-live-hold-open>
 <p>{% if preview.kind == 'initial' %}{% translate "Invitation email" %}{% else %}{% translate "Reminder email" %}{% endif %}, {% translate "scheduled for" %} <time datetime="{{ preview.due_at|instant }}" data-local-instant>{{ preview.due_at|instant }}</time>{% if preview.mode == 'testing' %} ({% translate "Testing" %}){% endif %}.</p>
 <ul>
 <li data-stop-count="skipped">{% blocktranslate count count=impact.skipped trimmed %}Cancelled now: {{ count }} email that is planned or prepared and that no worker is using.{% plural %}Cancelled now: {{ count }} emails that are planned or prepared and that no worker is using.{% endblocktranslate %}</li>

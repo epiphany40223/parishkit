@@ -14,6 +14,7 @@ from .send_progress_components import (
     STOP_PAGE,
     STOP_PREVIEW,
     STOP_STATUS,
+    STOP_TALLER_STATUS,
     STOPPED_STATUS,
     status,
 )
@@ -273,7 +274,10 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
     Each step's answer is swapped in place: the page is never reloaded (a
     mark outside every region stays), the reader's place is kept, and the
     preview and the outcome take focus at the region's heading. The preview
-    warns that an invitation's reminders wait too. Cancel brings the button
+    warns that an invitation's reminders wait too. While the preview is
+    open, a poll that would make the panel above taller is held, so the
+    preview's buttons never move (UI-R-011); it arrives as soon as the
+    preview is closed and the pointer has left. Cancel brings the button
     back, and polls keep it; after Confirm the panel shows the Stopped line
     at once and the polled copy of the button is gone.
     """
@@ -286,10 +290,10 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
     }
     bodies = {
         path: page.request.get(component_origin + path).text()
-        for path in (*answers.values(), STOP_STATUS, STOPPED_STATUS)
+        for path in (*answers.values(), STOP_STATUS, STOP_TALLER_STATUS, STOPPED_STATUS)
     }
     posts, polls = [], []
-    stopped = []
+    stopped, taller = [], []
 
     def answer(route):
         """Answer the Mail queue's address: the page itself, or for a step's
@@ -310,11 +314,13 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
         )
 
     def poll(route):
-        """Answer each poll with the send running, or stopped once confirmed."""
+        """Answer each poll with the send running (with a Held line once
+        ``taller``), or stopped once confirmed."""
         polls.append(monotonic())
+        running = STOP_TALLER_STATUS if taller else STOP_STATUS
         route.fulfill(
             content_type="text/html; charset=utf-8",
-            body=bodies[STOPPED_STATUS if stopped else STOP_STATUS],
+            body=bodies[STOPPED_STATUS if stopped else running],
         )
 
     page.route("**" + ADDRESS, answer)
@@ -358,9 +364,43 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
     )
     focused_heading()
     kept_place()
+    # A poll that would make the panel taller (a Held line comes) is held
+    # while the preview is open, even with the pointer elsewhere, so the
+    # preview's buttons stay where they are.
+    held = page.locator("#mail-queue dt", has_text="Held: invitation failed")
+    buttons = preview.locator("button")
+
+    def places():
+        """Where the preview's buttons are in the page."""
+        return buttons.evaluate_all(
+            "nodes => nodes.map(node => node.getBoundingClientRect().top"
+            " + window.scrollY)"
+        )
+
+    before = places()
+    page.mouse.move(1, 1)
+    taller.append(True)
+    next_poll()
+    assert places() == before
+    expect(held).to_have_count(0)
+    # Closing the preview, with the pointer off the region, brings the held
+    # update in without waiting for the next poll.
     preview.get_by_role("button", name="Cancel").click()
     expect(preview).to_have_count(0)
     visible(page.locator(OFFER))
+    kept_place()
+    page.mouse.move(1, 1)
+    visible(held)
+    # The pointer over the button holds a poll that would move it (the Held
+    # line going), until the pointer leaves: then it is checked at once.
+    page.locator(OFFER).hover()
+    taller.clear()
+    next_poll()
+    visible(held)
+    seen = len(polls)
+    page.mouse.move(1, 1)
+    expect(held).to_have_count(0, timeout=2000)
+    assert len(polls) > seen
     kept_place()
     # A poll keeps the button: the send can still be stopped.
     next_poll()

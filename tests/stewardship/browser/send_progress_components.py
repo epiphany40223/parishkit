@@ -43,6 +43,8 @@ STATUS = "/mail-queue/status"
 STOP_PAGE = "/mail-queue-stop"
 STOP_STATUS = "/mail-queue-stop/status"
 STOPPED_STATUS = "/mail-queue-stop/stopped-status"
+# A poll of the running send that makes the panel taller: a Held line comes.
+STOP_TALLER_STATUS = "/mail-queue-stop/taller-status"
 STOP_PREVIEW = "/mail-queue-stop/preview"
 STOP_DONE = "/mail-queue-stop/done"
 STOPPER = Actor("Administrator, IT", "itadmin@example.org")
@@ -195,6 +197,13 @@ def components(context, admin):
         STOP_STATUS: (
             "text/html",
             render_to_string("stewardship/mail-queue-status.html", values(running)),
+        ),
+        STOP_TALLER_STATUS: (
+            "text/html",
+            render_to_string(
+                "stewardship/mail-queue-status.html",
+                values(_send(now, remaining=560, waiting=40)),
+            ),
         ),
         STOPPED_STATUS: (
             "text/html",
