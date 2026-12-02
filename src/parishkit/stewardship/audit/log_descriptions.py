@@ -271,6 +271,15 @@ DESCRIPTIONS = {
         "An automation session cancelled go-live before the campaign "
         "started, as Production activation's Cancel go-live does."
     ),
+    "family_send_stopped": _(
+        "An Administrator stopped a Family email send: its emails not yet "
+        "sent were cancelled, and the Families it had not reached get "
+        "nothing more from it unless the schedule is edited."
+    ),
+    "admin_cmd_send_stop_confirm": _(
+        "An automation session stopped a Family email send, as the Mail "
+        "queue's Stop this send does."
+    ),
     "admin_cmd_send_confirm": _(
         "An automation session confirmed a reviewed pause, resume or "
         "resolution of held email, as the Pause and resume mail page does."

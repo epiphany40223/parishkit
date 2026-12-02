@@ -1257,6 +1257,20 @@ CLOSURE_CREATED = {
         "stewardship_accounts",
         "0044_setup_final_load_again",
     ),
+    # 0208 (#531): the Family send stop's readers, guard, effect and
+    # occurrence trigger. Its table is in CLOSURE_TABLES; the predicate the
+    # resume plan reads (stewardship_family_send_stopped_v1) is in the
+    # baseline too and stays, so the plan's views are not dropped.
+    **dict.fromkeys(
+        (
+            "public.stewardship_family_send_stop_rows_v1(uuid,uuid,text,bigint)",
+            "public.stewardship_family_send_stop_impact_v1(uuid,uuid,text,bigint)",
+            "public.stewardship_family_send_stop_guard_v1()",
+            "public.stewardship_family_send_stop_effect_v1()",
+            "public.stewardship_family_send_stop_occurrence_v1()",
+        ),
+        ("stewardship_campaigns", "0022_family_send_stop"),
+    ),
 }
 
 

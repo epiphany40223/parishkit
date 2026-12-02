@@ -650,6 +650,9 @@ FROZEN = {
     "0205_setup_final_load_again.sql": (
         "6492777bffdc44bdc10fae1b794db12ff447a29e597c19cd29c33b5fe5556314"
     ),
+    "0208_family_send_stop.sql": (
+        "60bd271f39561f289078054342e02f78ab5ff08efa8c1d121b5e2879203144cb"
+    ),
 }
 
 

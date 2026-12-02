@@ -19,6 +19,10 @@ from parishkit.stewardship.campaigns.family_schedule_planning import (
     _planning_scope,
     plan_family,
 )
+from parishkit.stewardship.campaigns.family_send_stop import (
+    SEND_STOPPED,
+    occurrence_stopped,
+)
 from parishkit.stewardship.campaigns.models import RestoreDeliveryHold
 from parishkit.stewardship.campaigns.restore_review import later_reminder_reached
 from parishkit.stewardship.campaigns.schedule_models import (
@@ -535,6 +539,12 @@ def disposition(message, *, check_recipient=False):
         and occurrence.production_cycle != scope.campaign.production_cycle
     ):
         return "scope_replaced"
+    # An Administrator stopped this send (#531): its unsent email is
+    # cancelled, including one a bulk batch held before launch and a resend
+    # authorized after the stop. An email already handed over keeps its
+    # outcome; this runs only before a submission.
+    if occurrence_stopped(occurrence, message.mode):
+        return SEND_STOPPED
     if (
         scope.instant >= scope.campaign.active_configuration.ends_at
         or scope.campaign.state in {"closed", "archived"}

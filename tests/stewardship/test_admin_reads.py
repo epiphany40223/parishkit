@@ -119,6 +119,8 @@ FINISHED_SEND = {
     "unreachable": 2,
     "not_needed": 3,
     "workgroup_skipped": 0,
+    "stopped": 0,
+    "stopped_at": None,
     "rate_per_minute": 0.5,
     "started_at": iso(NOW - timedelta(minutes=30)),
     "last_settled_at": iso(NOW - timedelta(minutes=10)),

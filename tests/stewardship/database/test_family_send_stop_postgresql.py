@@ -1,0 +1,833 @@
+"""Stop this send (#531): a stop takes effect no later than the next email.
+
+Each test runs the real restricted logins (scheduler, worker, mail) against
+several synthetic Families with a fake provider, as the bulk send's tests
+do, and records the stop through frozen file 0208's guard and effect, from
+a live Administrator session. The one email being handed over when the stop
+lands keeps its outcome; no email is sent twice; the Families the stop
+skipped get nothing more from that send, until a schedule edit makes a new
+one. See the background-processing spec, "Stopping a Family send".
+"""
+
+import json
+import re
+from datetime import timedelta
+from threading import Event, Thread
+from uuid import uuid4
+
+import pytest
+from django.db import DatabaseError, connection, connections, transaction
+
+from parishkit.stewardship.accounts import family_send_stop_commands as stops
+from parishkit.stewardship.accounts.models import PortalSession
+from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.campaigns.delivery_control_models import FamilySendStop
+from parishkit.stewardship.campaigns.runtime import _now, campaign_transaction
+from parishkit.stewardship.campaigns.schedule_models import (
+    ScheduleDefinition,
+    ScheduleOccurrence,
+)
+from parishkit.stewardship.jobs import (
+    family_mail_bulk,
+    family_mail_delivery_tasks,
+    family_mail_dispatch,
+)
+from parishkit.stewardship.jobs.family_mail_dispatch import TASK_TYPE
+from parishkit.stewardship.jobs.family_mail_tasks import TASK_TYPE as PREPARE
+from parishkit.stewardship.jobs.models import TaskRun
+from parishkit.stewardship.jobs.outbox_models import OutboxMessage
+from parishkit.stewardship.jobs.send_progress import read_send
+
+from ..policy_factory import address
+from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
+from .automation_builders import paired
+from .campaign_builders import campaign_clock, change, complete_empty_catchup
+from .response_builders import activate_response_service
+from .test_admin_test_sample_cli_postgresql import runner
+from .test_family_mail_bulk_postgresql import (
+    EXTRA,
+    Provider,
+    _never,
+    _one_batch,
+    _reconciling,
+    _wait_for_lease_expiry,
+    due,
+    families,  # noqa: F401
+    plan,
+    prepare_all,
+    send_all,
+    single,
+)
+from .test_family_mail_preparation_postgresql import family_mail  # noqa: F401
+from .test_family_mail_worker_postgresql import dispatch_worker  # noqa: F401
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+STOPPED = "send_stopped"
+
+
+def impact(definition, mode, cycle):
+    """The counts a stop of ``definition``'s current send applies now."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT stewardship_family_send_stop_impact_v1(%s,%s,%s,%s)",
+            [definition.pk, definition.current_revision_id, mode, cycle],
+        )
+        value = cursor.fetchone()[0]
+    return json.loads(value) if isinstance(value, str) else value
+
+
+def stop(campaign, *, definition=None, unreached=0, changed=None):
+    """Stop the current send of ``definition`` (the invitation by default).
+
+    Recorded as the web's confirm records it: in the campaign's own
+    transaction, from the newest live Administrator session, with the
+    counts the guard requires. ``changed`` overrides row values, for the
+    guard's refusals. Returns the stop row.
+    """
+    definition = definition or ScheduleDefinition.objects.get(kind="initial")
+    login = PortalSession.objects.order_by("-authenticated_at").first()
+    with campaign_transaction(campaign.pk, correlation_id=uuid4()) as (
+        current,
+        runtime,
+    ):
+        mode = runtime.mode
+        cycle = current.production_cycle if mode == "production" else 0
+        now = _now()
+        values = dict(
+            id=uuid4(),
+            campaign_id=current.pk,
+            definition_id=definition.pk,
+            revision_id=definition.current_revision_id,
+            mode=mode,
+            production_cycle=cycle,
+            session_id=login.pk,
+            authenticated_at=login.authenticated_at,
+            preview_at=now,
+            expires_at=now + timedelta(minutes=4),
+            expected_runtime_version=runtime.version,
+            impact=impact(definition, mode, cycle) | {"unreached": unreached},
+            actor_id=login.principal_id,
+            correlation_id=uuid4(),
+        )
+        return FamilySendStop.objects.create(**(values | (changed or {})))
+
+
+def stop_as_admin(campaign, **options):
+    """``stop`` from a mail login's idle connection, then back to the login.
+
+    The stop is an Administrator's, not the mail login's: step out of the
+    mail role for it, as the pause tests do.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute("RESET SESSION AUTHORIZATION")
+    try:
+        return stop(campaign, **options)
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute("SET SESSION AUTHORIZATION pk_stewardship_mail_dispatch")
+
+
+def retry_now(messages):
+    """Make each held message's task due now (its 30-second hold is real
+    time on the database clock), as only the owner could."""
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_task_run SET not_before=clock_timestamp() "
+            "WHERE root_id = ANY(%s) AND state='retry_wait'",
+            [[message.task_id for message in messages]],
+        )
+
+
+def assert_stopped(message):
+    """``message`` was cancelled unsent and its occurrence skipped, as stopped."""
+    message.refresh_from_db()
+    occurrence = ScheduleOccurrence.objects.get(pk=message.semantic_key)
+    assert message.state == "cancelled"
+    assert (occurrence.state, occurrence.reason) == ("skipped", STOPPED)
+
+
+def production(harness):
+    """Switch the fixture to Production, with its catch-up done."""
+    harness = activate_response_service(harness)
+    complete_empty_catchup(harness.campaign, uuid4())
+    return harness
+
+
+@pytest.mark.parametrize("mode", ["testing", "production"])
+def test_a_stop_mid_batch_sends_nothing_more(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+    mode,
+):
+    """A stop after the batch's first send: the rest of the batch is not sent.
+
+    The batch committed every message "submitting" before the first send.
+    The pre-launch check reads the stop, so each later message is recorded
+    definitely unsent (a hold that spends no attempt), and the single path
+    then cancels it as send_stopped. The sent one keeps its outcome. In
+    Testing every email went to the Testing recipient only.
+    """
+    harness, path = families
+    if mode == "production":
+        harness = production(harness)
+    signed_in()
+    _one_batch(monkeypatch)
+
+    def stop_after_first(count):
+        """Stop the send as soon as the first message is sent."""
+        if count == 1:
+            stop_as_admin(harness.campaign)
+
+    provider = Provider(on_call=stop_after_first)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+        assert len(provider.calls) == 1
+        held = list(OutboxMessage.objects.exclude(state="delivered"))
+        assert len(held) == EXTRA
+        assert {message.state for message in held} == {"retry_wait"}
+        assert all(_reconciling(message) for message in held)
+        # The stop counted the whole batch as being sent: the first one was
+        # still with the provider when it landed.
+        recorded = FamilySendStop.objects.get()
+        assert recorded.impact["sending"] == EXTRA + 1
+        assert recorded.impact["skipped"] == recorded.impact["cancelled"] == 0
+    # The single path, once each hold is due, cancels them; another bulk
+    # pass and the hold retries send nothing.
+    retry_now(held)
+    with campaign_clock(due() + timedelta(hours=1)):
+        for message in held:
+            single(harness, path, message.task_id)
+        send_all(harness, path)
+    assert len(provider.calls) == 1
+    for message in held:
+        assert_stopped(message)
+    sent = OutboxMessage.objects.get(state="delivered")
+    assert ScheduleOccurrence.objects.get(pk=sent.semantic_key).state == "succeeded"
+    if mode == "testing":
+        assert set(provider.calls) == {("test@example.org",)}
+
+
+def test_a_stop_cancels_prepared_messages_at_once(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """Prepared, unused messages: the stop itself cancels each one and its
+    task, and skips its occurrence, in the stop's own transaction; the
+    counts it records are exactly those."""
+    harness, path = families
+    signed_in()
+    provider = Provider()
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        assert OutboxMessage.objects.filter(state="pending").count() == EXTRA + 1
+        recorded = stop(harness.campaign)
+        assert recorded.impact == {
+            "skipped": EXTRA + 1,
+            "cancelled": EXTRA + 1,
+            "sending": 0,
+            "unknown": 0,
+            "busy": 0,
+            "unreached": 0,
+        }
+        for message in OutboxMessage.objects.all():
+            assert_stopped(message)
+        assert set(
+            TaskRun.objects.filter(task_type=TASK_TYPE).values_list("state", flat=True)
+        ) == {"cancelled"}
+        send_all(harness, path)
+        plan()
+        # The panel's counts: everything stopped, nothing owed, not in
+        # progress.
+        counts = read_send(harness.campaign.pk, "testing", 0, _now())
+    assert provider.calls == []
+    assert counts.stopped == EXTRA + 1 and counts.stopped_at is not None
+    assert counts.unplanned == 0 and not counts.in_progress
+
+
+def test_a_stop_during_planning_plans_nothing_more(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """Before any Family is planned, and again with preparation queued: the
+    stop skips the queued work, and later sweeps, preparation and the
+    database itself create nothing more for the stopped send."""
+    harness, path = families
+    signed_in()
+    provider = Provider()
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    definition = ScheduleDefinition.objects.get(kind="initial")
+    with campaign_clock(due()):
+        # Planned, with preparation tickets queued but not run.
+        plan()
+        assert FamilyMailPreparation_count() == EXTRA + 1
+        recorded = stop(harness.campaign)
+        assert recorded.impact["skipped"] == EXTRA + 1
+        assert recorded.impact["cancelled"] == 0
+        assert set(ScheduleOccurrence.objects.values_list("state", "reason")) == {
+            ("skipped", STOPPED)
+        }
+        assert set(
+            TaskRun.objects.filter(task_type=PREPARE).values_list("state", flat=True)
+        ) == {"cancelled"}
+        prepare_all(harness)
+        plan()
+        send_all(harness, path)
+    assert not OutboxMessage.objects.exists()
+    assert provider.calls == []
+    assert ScheduleOccurrence.objects.count() == EXTRA + 1
+    # Beneath every planner: the database refuses a new occurrence of the
+    # stopped send, and a claim of one of its occurrences.
+    occurrence = ScheduleOccurrence.objects.first()
+    with (
+        pytest.raises(DatabaseError, match="was stopped"),
+        transaction.atomic(),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute(
+            "INSERT INTO stewardship_schedule_occurrence SELECT (r).* FROM "
+            "(SELECT o AS r FROM stewardship_schedule_occurrence o "
+            "WHERE o.id=%s) s",
+            [occurrence.pk],
+        )
+    assert definition.current_revision_id == occurrence.revision_id
+
+
+def FamilyMailPreparation_count():  # noqa: N802
+    """How many preparation tickets planning queued."""
+    from parishkit.stewardship.jobs.family_mail_models import FamilyMailPreparation
+
+    return FamilyMailPreparation.objects.count()
+
+
+def test_a_stop_before_planning_owes_nothing(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """Due, nobody planned yet: every Family is unreached, and stays so.
+
+    In Production, where planning owes the send as soon as it is due (a
+    Testing send owes nothing before its rehearsal starts).
+    """
+    harness, path = families
+    harness = production(harness)
+    signed_in()
+    provider = Provider()
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    with campaign_clock(due()):
+        cycle = harness.campaign.production_cycle
+        before = read_send(harness.campaign.pk, "production", cycle, _now())
+        assert before.unplanned == EXTRA + 1 and before.in_progress
+        recorded = stop(harness.campaign, unreached=before.unplanned)
+        assert recorded.impact["skipped"] == 0
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+        after = read_send(harness.campaign.pk, "production", cycle, _now())
+    assert not ScheduleOccurrence.objects.exists()
+    assert provider.calls == []
+    # Nothing is in progress, and no Family was emailed, so the panel has
+    # no send to show.
+    assert after is None
+
+
+def test_a_stop_racing_a_send_never_sends_twice(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """A stop on its own connection while a bulk send runs: every email is
+    sent once or not at all, and after the stop commits at most the one
+    email already being handed over is sent."""
+    harness, path = families
+    signed_in()
+    _one_batch(monkeypatch)
+    started, committed, after, errors = Event(), Event(), [], []
+
+    def watch(count):
+        """Note each send that reaches the provider after the stop committed."""
+        started.set()
+        if committed.is_set():
+            after.append(count)
+
+    def stopper():
+        """Stop the send from another connection once the batch is sending.
+
+        Its connection starts as the mail login (the test login's hook);
+        the Administrator's stop steps out of it first.
+        """
+        try:
+            assert started.wait(30)
+            with connection.cursor() as cursor:
+                cursor.execute("RESET SESSION AUTHORIZATION")
+            stop(harness.campaign)
+            committed.set()
+        except Exception as error:  # noqa: BLE001
+            errors.append(error)
+        finally:
+            connections.close_all()
+
+    provider = Provider(on_call=watch, delay=0.3)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        thread = Thread(target=stopper)
+        thread.start()
+        send_all(harness, path)
+        thread.join(60)
+    assert not errors and committed.is_set()
+    assert len(after) <= 1
+    assert len(provider.keys) == len(set(provider.keys))
+    delivered = OutboxMessage.objects.filter(state="delivered").count()
+    assert delivered == len(provider.calls) < EXTRA + 1
+    rest = list(OutboxMessage.objects.exclude(state="delivered"))
+    retry_now(rest)
+    with campaign_clock(due() + timedelta(hours=1)):
+        for message in rest:
+            single(harness, path, message.task_id)
+    assert len(provider.calls) == delivered
+    for message in rest:
+        assert_stopped(message)
+
+
+def test_a_crash_after_a_stop_never_resends(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """A batch dies after its "submitting" commit and its first send; the
+    stop lands meanwhile. Recovery records the batch delivery_unknown, as
+    after any crash: nothing is resent, and the stop cancelled only work no
+    worker held."""
+    harness, path = families
+    signed_in()
+    provider = Provider()
+    monkeypatch.setattr(family_mail_bulk, "SEND_LEASE_SECONDS", 5)
+    monkeypatch.setattr(family_mail_bulk, "LEASE_MARGIN_SECONDS", 1)
+    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 4)
+    monkeypatch.setattr(family_mail_bulk, "DEADLINE_STEP_SECONDS", 0)
+    monkeypatch.setattr(family_mail_bulk, "MIN_LAUNCH_SECONDS", 1)
+
+    class Killed(BaseException):
+        """Stands in for the process being killed mid-send."""
+
+    def killed(*args, **kwargs):
+        """Kill the consumer after sending, before any outcome is recorded."""
+        provider(*args, **kwargs)
+        raise Killed
+
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", killed)
+    real_finish = family_mail_dispatch.finish_submission
+    monkeypatch.setattr(family_mail_dispatch, "finish_submission", _never)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        with pytest.raises(Killed):
+            send_all(harness, path)
+        submitting = list(OutboxMessage.objects.filter(state="submitting"))
+        assert submitting
+        recorded = stop(harness.campaign)
+    assert recorded.impact["sending"] == len(submitting)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    monkeypatch.setattr(family_mail_dispatch, "finish_submission", real_finish)
+    _wait_for_lease_expiry()
+    with campaign_clock(due()):
+        for message in OutboxMessage.objects.exclude(state="delivered"):
+            single(harness, path, message.task_id)
+        send_all(harness, path)
+    assert len(provider.calls) == 1
+    unknown = {message.pk for message in submitting}
+    for message in OutboxMessage.objects.all():
+        message.refresh_from_db()
+        if message.pk in unknown:
+            assert message.state == "delivery_unknown"
+        else:
+            assert_stopped(message)
+
+
+def test_a_schedule_edit_after_a_stop_emails_the_skipped_families(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """Only a deliberate schedule edit emails the Families a stop skipped:
+    its new revision is a new send, owed to every Family whose slot is not
+    fulfilled; the one the stopped send reached is not emailed again."""
+    harness, path = families
+    signed_in()
+    _one_batch(monkeypatch)
+
+    def stop_after_first(count):
+        """Stop the send as soon as the first message is sent."""
+        if count == 1:
+            stop_as_admin(harness.campaign)
+
+    provider = Provider(on_call=stop_after_first)
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+    retry_now(OutboxMessage.objects.exclude(state="delivered"))
+    with campaign_clock(due() + timedelta(hours=1)):
+        for message in OutboxMessage.objects.exclude(state="delivered"):
+            single(harness, path, message.task_id)
+    reached = OutboxMessage.objects.get(state="delivered").family_id
+    provider.on_call = None
+    definition = ScheduleDefinition.objects.select_related("current_revision").get(
+        kind="initial"
+    )
+    moved = definition.current_revision.values["date"]
+    from datetime import date
+
+    result = change(
+        harness.service.store,
+        harness.service.store.active(),
+        uuid4(),
+        [
+            {
+                "operation": "update",
+                "section": "schedules",
+                "id": str(definition.pk),
+                "values": {
+                    "date": (date.fromisoformat(moved) + timedelta(days=1)).isoformat()
+                },
+            }
+        ],
+    )
+    assert result.state == "applied"
+    definition.refresh_from_db()
+    with campaign_clock(definition.current_revision.due_at):
+        plan()
+        prepare_all(harness)
+        send_all(harness, path)
+    again = OutboxMessage.objects.filter(
+        semantic_key__in=ScheduleOccurrence.objects.filter(
+            revision_id=definition.current_revision_id
+        ).values("pk")
+    )
+    assert again.count() == EXTRA
+    assert {message.state for message in again} == {"delivered"}
+    assert reached not in {message.family_id for message in again}
+    assert len(provider.calls) == 1 + EXTRA
+
+
+def test_the_stop_guard_admits_only_an_exact_live_administrator_stop(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+):
+    """Without the locks, from another actor or session, with other counts,
+    an expired or overlong preview, another mode or cycle, or a second time,
+    the guard refuses the stop and nothing changes. A stop is never changed
+    or removed."""
+    harness, _ = families
+    signed_in()
+    with campaign_clock(due()):
+        plan()
+        definition = ScheduleDefinition.objects.get(kind="initial")
+        login = PortalSession.objects.order_by("-authenticated_at").first()
+        with (
+            pytest.raises(DatabaseError, match="ordered web owner"),
+            transaction.atomic(),
+        ):
+            FamilySendStop.objects.create(
+                id=uuid4(),
+                campaign_id=harness.campaign.pk,
+                definition_id=definition.pk,
+                revision_id=definition.current_revision_id,
+                mode="testing",
+                production_cycle=0,
+                session_id=login.pk,
+                authenticated_at=login.authenticated_at,
+                preview_at=_now(),
+                expires_at=_now() + timedelta(minutes=4),
+                expected_runtime_version=1,
+                impact={},
+                actor_id=login.principal_id,
+                correlation_id=uuid4(),
+            )
+        now = _now()
+        for changed, message in (
+            ({"actor_id": uuid4()}, "live Admin session"),
+            ({"session_id": uuid4()}, "live Admin session"),
+            ({"impact": {"skipped": 0, "unreached": 0}}, "changed"),
+            ({"preview_at": now - timedelta(minutes=6)}, "stale or blocked"),
+            ({"expires_at": now + timedelta(minutes=6)}, "stale or blocked"),
+            ({"mode": "production"}, "stale or blocked"),
+            ({"production_cycle": 1, "mode": "production"}, "stale or blocked"),
+            ({"expected_runtime_version": 999}, "stale or blocked"),
+            ({"revision_id": uuid4()}, "stale or blocked"),
+        ):
+            with pytest.raises(DatabaseError, match=message):
+                stop(harness.campaign, changed=changed)
+        assert set(ScheduleOccurrence.objects.values_list("state", flat=True)) == {
+            "pending"
+        }
+        recorded = stop(harness.campaign)
+        with pytest.raises(DatabaseError, match="family_send_stop_once"):
+            stop(harness.campaign)
+        for statement in (
+            "UPDATE stewardship_family_send_stop SET impact='{}' WHERE id=%s",
+            "DELETE FROM stewardship_family_send_stop WHERE id=%s",
+        ):
+            with (
+                pytest.raises(DatabaseError, match="immutable"),
+                transaction.atomic(),
+                connection.cursor() as cursor,
+            ):
+                cursor.execute(statement, [recorded.pk])
+    assert not AuditEvent.objects.filter(event_type="family_send_stopped").exists()
+
+
+PAGE = "/admin/mail/queue/"
+
+
+def post(client, **fields):
+    """Post one Stop this send step to the Mail queue page, as its forms do."""
+    return client.post(
+        PAGE, {"csrfmiddlewaretoken": client.cookies["pk_admin_csrf"].value, **fields}
+    )
+
+
+def token_of(response):
+    """The preview's signed binding, from its Confirm form."""
+    return re.search(r'name="token" value="([^"]+)"', response.content.decode())[1]
+
+
+def test_the_mail_queue_previews_and_stops_a_send_in_place(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """The button, the preview and its counts, Cancel, Confirm, the panel's
+    Stopped line and count, the audit event, a replay and the refusals.
+
+    Nothing moves between the preview and the confirmation, so the counts
+    the stop applies are exactly the preview's, and they are what it
+    cancelled.
+    """
+    harness, path = families
+    admin, _ = signed_in()
+    provider = Provider()
+    monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
+    offer = 'value="stop_preview"'
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        page = admin.get(PAGE)
+        assert page.status_code == 200 and offer in page.content.decode()
+        preview = post(admin, action="stop_preview")
+        assert preview.status_code == 200
+        body = preview.content.decode()
+        assert "data-stop-preview" in body and str(stops.CAUTION) in body
+        token = token_of(preview)
+        counted = stops.binding(token)["impact"]
+        assert counted == {
+            "skipped": EXTRA + 1,
+            "cancelled": EXTRA + 1,
+            "sending": 0,
+            "unknown": 0,
+            "busy": 0,
+            "unreached": 0,
+        }
+        # Cancel only closes the preview.
+        cancelled = post(admin, action="stop_cancel")
+        assert cancelled.status_code == 200
+        assert "data-stop-preview" not in cancelled.content.decode()
+        assert not FamilySendStop.objects.exists()
+        # A malformed form or token is refused in place; nothing is stopped.
+        assert post(admin, action="stop_confirm", token=token + "x").status_code == 400
+        assert post(admin, action="stop_nothing").status_code == 400
+        assert post(admin, action="stop_preview", token=token).status_code == 400
+        assert not FamilySendStop.objects.exists()
+        done = post(admin, action="stop_confirm", token=token)
+        assert done.status_code == 200 and "data-stop-done" in done.content.decode()
+        recorded = FamilySendStop.objects.get()
+        assert recorded.impact == counted
+        assert (
+            OutboxMessage.objects.filter(state="cancelled").count()
+            == (counted["cancelled"])
+        )
+        assert (
+            ScheduleOccurrence.objects.filter(state="skipped", reason=STOPPED).count()
+            == (counted["skipped"])
+        )
+        [event] = AuditEvent.objects.filter(event_type="family_send_stopped")
+        assert event.subject_id == recorded.pk
+        assert event.actor_id == recorded.actor_id
+        assert event.auditcontext.context == {
+            "outcome": "succeeded",
+            "count": counted["skipped"],
+        }
+        # The panel says who stopped it and counts the stopped emails; the
+        # button is gone.
+        after = admin.get(PAGE).content.decode()
+        assert "data-send-stopped" in after and offer not in after
+        assert "admin@example.org" in after
+        # An exact replay returns the stop it made and records nothing.
+        assert post(admin, action="stop_confirm", token=token).status_code == 200
+        assert FamilySendStop.objects.count() == 1
+        assert AuditEvent.objects.filter(event_type="family_send_stopped").count() == 1
+        # Nothing is left to stop.
+        refused = post(admin, action="stop_preview")
+        assert refused.status_code == 409
+        assert 'data-stop-refused="changed"' in refused.content.decode()
+        send_all(harness, path)
+    assert provider.calls == []
+
+
+def test_an_expired_or_overtaken_preview_stops_nothing(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """A preview older than its five minutes, or one whose send a schedule
+    edit replaced, is refused in place (409) and stops nothing."""
+    harness, _ = families
+    admin, _ = signed_in()
+    with campaign_clock(due()):
+        plan()
+        token = token_of(post(admin, action="stop_preview"))
+        later = _now() + timedelta(minutes=6)
+        monkeypatch.setattr(stops, "_now", lambda: later)
+        expired = post(admin, action="stop_confirm", token=token)
+        assert expired.status_code == 409
+        assert 'data-stop-refused="changed"' in expired.content.decode()
+        monkeypatch.undo()
+        definition = ScheduleDefinition.objects.select_related("current_revision").get(
+            kind="initial"
+        )
+        moved = definition.current_revision.values["date"]
+        from datetime import date
+
+        result = change(
+            harness.service.store,
+            harness.service.store.active(),
+            uuid4(),
+            [
+                {
+                    "operation": "update",
+                    "section": "schedules",
+                    "id": str(definition.pk),
+                    "values": {
+                        "date": (
+                            date.fromisoformat(moved) + timedelta(days=1)
+                        ).isoformat()
+                    },
+                }
+            ],
+        )
+        assert result.state == "applied"
+        overtaken = post(admin, action="stop_confirm", token=token)
+        assert overtaken.status_code == 409
+    assert not FamilySendStop.objects.exists()
+
+
+def test_only_an_administrator_may_stop_a_send(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+):
+    """Staff, who may not pause live delivery, are refused the page's steps
+    (403) and stop nothing."""
+    harness, _ = families
+    store = auth_service.store
+    change(
+        store,
+        store.active(),
+        uuid4(),
+        [
+            {
+                "operation": "add",
+                "section": "login_rules",
+                **address("reader@example.org", roles=("staff",)),
+            }
+        ],
+    )
+    google[0]["email"] = "reader@example.org"
+    reader, _ = signed_in()
+    with campaign_clock(due()):
+        plan()
+        for action in ("stop_preview", "stop_confirm", "stop_cancel"):
+            fields = {"token": "x"} if action == "stop_confirm" else {}
+            assert post(reader, action=action, **fields).status_code == 403
+    assert not FamilySendStop.objects.exists()
+
+
+def test_the_command_line_stops_a_send_as_the_page_does(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """``send stop-preview`` prints the page's counts and token; ``send
+    stop-confirm`` asks, then records the stop, the page's event and its
+    own; a repeat records nothing; nothing left is stale_version."""
+    harness, _ = families
+    command = runner(auth_service, monkeypatch)
+    _, secret, _ = paired(auth_service)
+    with campaign_clock(due()):
+        plan()
+        prepare_all(harness)
+        code, document, _ = command("send", "stop-preview", secret=secret)
+        assert code == 0, document
+        result = document["result"]
+        assert result["kind"] == "initial" and result["mode"] == "testing"
+        assert result["impact"]["skipped"] == EXTRA + 1
+        token = result["preview"]["token"]
+        assert not FamilySendStop.objects.exists()
+        for answer in (b"", b"no\n"):
+            code, refused, errors = command(
+                "send", "stop-confirm", "--token", token, secret=secret, answer=answer
+            )
+            assert code == 4 and refused["error"]["code"] == "confirmation_required"
+            assert "Stop the invitation email send in testing" in errors
+            assert f"Emails to cancel now: {EXTRA + 1}." in errors
+        code, refused, _ = command(
+            "send", "stop-confirm", "--token", token + "x", "--yes", secret=secret
+        )
+        assert code == 1 and refused["error"]["code"] == "invalid"
+        assert not FamilySendStop.objects.exists()
+        code, document, _ = command(
+            "send", "stop-confirm", "--token", token, secret=secret, answer=b"yes\n"
+        )
+        assert code == 0, document
+        recorded = FamilySendStop.objects.get()
+        assert document["result"]["created"] is True
+        assert document["result"]["stop_id"] == str(recorded.pk)
+        assert document["result"]["impact"] == recorded.impact
+        assert AuditEvent.objects.filter(event_type="family_send_stopped").count() == 1
+        assert (
+            AuditEvent.objects.filter(event_type="admin_cmd_send_stop_confirm").count()
+            == 1
+        )
+        code, document, _ = command(
+            "send", "stop-confirm", "--token", token, "--yes", secret=secret
+        )
+        assert code == 0 and document["result"]["created"] is False
+        assert (
+            AuditEvent.objects.filter(event_type="admin_cmd_send_stop_confirm").count()
+            == 1
+        )
+        code, document, _ = command("send", "stop-preview", secret=secret)
+        assert code == 1 and document["error"]["code"] == "stale_version", document

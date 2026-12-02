@@ -875,6 +875,31 @@ def send_confirm(args, preamble, runtime, context):
     return confirm_control(context["caller"], runtime, token=token, context=context)
 
 
+def send_stop_preview(args, preamble, runtime, context):
+    """Review stopping the Family send in progress, as the Mail queue's Stop
+    this send (#531)."""
+    from .admin_delivery_control import preview_stop
+
+    return preview_stop(context["caller"], runtime)
+
+
+def send_stop_confirm(args, preamble, runtime, context):
+    """Confirm a reviewed stop, as the Mail queue's Stop this send (#531).
+
+    The confirmation is privileged, so this always prompts (``--yes``
+    answers it) with the send, its counts and the page's caution, after
+    checking the Administrator role and then the token's signature, and
+    before any transaction.
+    """
+    from .admin_changes import TOKEN_LIMIT
+    from .admin_delivery_control import confirm_stop, stop_prompt_lines
+
+    _role_first(context, runtime)
+    token = _input(args.token, context, TOKEN_LIMIT)
+    confirm(context, stop_prompt_lines(token))
+    return confirm_stop(context["caller"], runtime, token=token, context=context)
+
+
 # --- end of Pause and resume mail's controls ----------------------------------
 
 
@@ -3808,6 +3833,16 @@ def _send_confirm_options(parser):
     )
 
 
+def _send_stop_confirm_options(parser):
+    """Options of ``send stop-confirm``: the reviewed preview's token."""
+    parser.add_argument(
+        "--token",
+        required=True,
+        help="preview.token from send stop-preview, or - for standard input "
+        "(needs --yes)",
+    )
+
+
 # --- end of the options of Pause and resume mail's controls -------------------
 
 
@@ -6086,7 +6121,12 @@ def _send_control_specs():
     need a full-scope session, and record no event. ``send confirm`` is
     privileged, so it always prompts.
     """
-    from .admin_delivery_control import ControlConfirm, ControlPreview
+    from .admin_delivery_control import (
+        ControlConfirm,
+        ControlPreview,
+        SendStopConfirm,
+        SendStopPreview,
+    )
 
     preview = ControlPreview.field_names()
     return (
@@ -6132,6 +6172,29 @@ def _send_control_specs():
             ControlConfirm.field_names(),
             7,
             options=(_send_confirm_options,),
+            fresh_gated=True,
+            prompts=True,
+        ),
+        # The Mail queue's Stop this send (#531).
+        CommandSpec(
+            "send stop-preview",
+            "Review stopping the Family email send in progress.",
+            send_stop_preview,
+            "full",
+            False,
+            SendStopPreview.field_names(),
+            7,
+            audit_event=None,
+        ),
+        CommandSpec(
+            "send stop-confirm",
+            "Confirm a reviewed stop of a Family email send.",
+            send_stop_confirm,
+            "full",
+            True,
+            SendStopConfirm.field_names(),
+            7,
+            options=(_send_stop_confirm_options,),
             fresh_gated=True,
             prompts=True,
         ),

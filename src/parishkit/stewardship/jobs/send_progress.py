@@ -160,6 +160,7 @@ _COUNTS = (
     "WHEN l.state IN ('skipped','coalesced') AND l.reason=ANY(%(unreachable)s) "
     "THEN 'unreachable' "
     "WHEN l.state='skipped' AND l.reason='workgroup_excluded' THEN 'workgroup' "
+    "WHEN l.state='skipped' AND l.reason='send_stopped' THEN 'stopped' "
     "WHEN l.state IN ('skipped','coalesced') THEN 'not_needed' "
     "WHEN l.state='failed' THEN 'failed' "
     "WHEN l.state='delivery_unknown' THEN 'uncertain' "
@@ -171,6 +172,7 @@ _COUNTS = (
     "WHEN m.state='delivery_unknown' THEN 'uncertain' "
     "WHEN m.state='cancelled' AND l.reason=ANY(%(unreachable)s) THEN 'unreachable' "
     "WHEN m.state='cancelled' AND l.reason='workgroup_excluded' THEN 'workgroup' "
+    "WHEN m.state='cancelled' AND l.reason='send_stopped' THEN 'stopped' "
     "WHEN m.state='cancelled' THEN 'not_needed' "
     "ELSE 'remaining' END AS bucket, "
     "m.id IS NULL AS unprepared, m.created_at, m.updated_at "
@@ -186,6 +188,7 @@ _COUNTS = (
     "count(*) FILTER (WHERE bucket='unreachable'), "
     "count(*) FILTER (WHERE bucket='not_needed'), "
     "count(*) FILTER (WHERE bucket='workgroup'), "
+    "count(*) FILTER (WHERE bucket='stopped'), "
     "min(created_at), "
     "max(updated_at) FILTER (WHERE bucket IN ('sent','failed','uncertain')), "
     "count(*) FILTER (WHERE bucket IN ('sent','failed','uncertain') "
@@ -223,9 +226,9 @@ _WAITING = (
 # campaign clock as planning reads it (``_planning_scope``):
 # - planning still creates the send's emails: the send is in the current mode
 #   and Production cycle, its revision is the schedule's current one and is
-#   due, the campaign has not closed, and a Testing send has an active
+#   due, the campaign has not closed, a Testing send has an active
 #   rehearsal (without one, Testing planning and sending are both held, so
-#   nothing more is owed);
+#   nothing more is owed), and no Administrator stopped it (#531);
 # - planning is held for now: a restore review, a campaign change in
 #   progress (an unreleased work gate), a campaign not yet started or not in
 #   a sending state, or no current credentials;
@@ -238,7 +241,11 @@ _SCOPE = (
     "AND d.current_revision_id IS NOT NULL AND r.id=%(revision)s "
     "AND r.due_at<=public.stewardship_campaign_now_v1() "
     "AND public.stewardship_campaign_now_v1()<cc.ends_at "
-    "AND (%(mode)s<>'testing' OR e.id IS NOT NULL), "
+    "AND (%(mode)s<>'testing' OR e.id IS NOT NULL) "
+    # A stopped send (#531): planning creates none of its emails.
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_family_send_stop x "
+    "WHERE x.definition_id=d.id AND x.revision_id=%(revision)s "
+    "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s), "
     "s.restore_review_required OR k.campaign_id IS NULL "
     "OR public.stewardship_campaign_now_v1()<cc.starts_at "
     "OR (%(mode)s='testing' AND c.state<>'draft') "
@@ -315,6 +322,14 @@ _INVITED = (
 )
 
 
+# Whether an Administrator stopped the send (#531), when and who.
+_STOP = (
+    "SELECT created_at, actor_id FROM stewardship_family_send_stop "
+    "WHERE definition_id=%(definition)s AND revision_id=%(revision)s "
+    "AND mode=%(mode)s AND production_cycle=%(cycle)s"
+)
+
+
 def owed_statement(mode, kind):
     """The ``_OWED`` count for one mode and send kind."""
     return _OWED.format(
@@ -344,6 +359,11 @@ class SendCounts:
     only the planned Families, and the send's total is unknown. ``held``
     is whether planning is held for now. ``workgroup`` counts reminders
     skipped because the Family is in the campaign's Reminder WorkGroup.
+
+    ``definition_id`` and ``revision_id`` name the send, which ``mode`` and
+    ``cycle`` complete. ``stopped`` counts emails not sent because an
+    Administrator stopped the send (#531), and ``stopped_at`` and
+    ``stopped_by`` say when and who, or are None while it is not stopped.
     """
 
     kind: str
@@ -364,6 +384,13 @@ class SendCounts:
     unplanned: int | None = 0
     held: bool = False
     workgroup: int = 0
+    definition_id: UUID | None = None
+    revision_id: UUID | None = None
+    mode: str = ""
+    cycle: int = 0
+    stopped: int = 0
+    stopped_at: datetime | None = None
+    stopped_by: UUID | None = None
 
     @property
     def outbox_failed(self):
@@ -377,9 +404,14 @@ class SendCounts:
 
     @property
     def not_sent(self):
-        """Families the send did not email: unreachable, no longer needed or
-        in the Reminder WorkGroup."""
-        return self.unreachable + self.not_needed + self.workgroup
+        """Families the send did not email: unreachable, no longer needed,
+        in the Reminder WorkGroup or skipped by a stop."""
+        return self.unreachable + self.not_needed + self.workgroup + self.stopped
+
+    @property
+    def stoppable(self):
+        """Whether Stop this send applies: work left and not stopped (#531)."""
+        return self.in_progress and self.stopped_at is None
 
 
 def read_send(campaign_id, mode, cycle, now):
@@ -437,6 +469,25 @@ def read_send(campaign_id, mode, cycle, now):
     return last
 
 
+def count_send(campaign_id, definition_id, revision_id, kind, mode, cycle, now):
+    """Count one named send, as ``read_send`` counts the one it returns.
+
+    Stop this send (#531) reads the send its preview names with it, in
+    whatever transaction its caller holds.
+    """
+    values = {
+        "campaign": campaign_id,
+        "mode": mode,
+        "cycle": cycle,
+        "since": now - RATE_WINDOW,
+        "unreachable": list(UNREACHABLE_REASONS),
+        "definition": definition_id,
+        "revision": revision_id,
+    }
+    with connection.cursor() as cursor:
+        return _count(cursor, values, kind, now)
+
+
 def _count(cursor, values, kind, now):
     """Count one send: its occurrences, held reminders and owed Families."""
     cursor.execute(_COUNTS, values)
@@ -450,6 +501,7 @@ def _count(cursor, values, kind, now):
         unreachable,
         not_needed,
         workgroup,
+        stopped,
         started_at,
         last_settled_at,
         recent,
@@ -459,6 +511,8 @@ def _count(cursor, values, kind, now):
         cursor.execute(_WAITING, values)
         waiting = cursor.fetchone()[0]
     unplanned, held = _owed(cursor, values, kind)
+    cursor.execute(_STOP, values)
+    stop = cursor.fetchone() or (None, None)
     return SendCounts(
         kind=kind,
         sent=sent,
@@ -478,6 +532,13 @@ def _count(cursor, values, kind, now):
         unplanned=unplanned,
         held=held,
         workgroup=workgroup,
+        definition_id=values["definition"],
+        revision_id=values["revision"],
+        mode=values["mode"],
+        cycle=values["cycle"],
+        stopped=stopped,
+        stopped_at=stop[0],
+        stopped_by=stop[1],
     )
 
 

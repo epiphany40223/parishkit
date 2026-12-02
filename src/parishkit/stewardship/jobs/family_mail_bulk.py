@@ -1040,6 +1040,12 @@ SELECT CASE
     OR (m.mode='production' AND o.production_cycle <> c.production_cycle)
     OR (m.mode='testing' AND (c.state <> 'draft'
         OR k.rehearsal_epoch_id IS DISTINCT FROM m.rehearsal_epoch_id)) THEN 'scope'
+  -- An Administrator stopped this send (#531): held, so it is recorded as
+  -- definitely unsent and the single path then cancels it (send_stopped).
+  WHEN EXISTS (SELECT 1 FROM stewardship_family_send_stop x
+        WHERE x.definition_id=o.definition_id AND x.revision_id=o.revision_id
+          AND x.mode=m.mode AND x.production_cycle=o.production_cycle)
+    THEN 'send_stopped'
   WHEN c.state IN ('closed','archived')
     OR stewardship_campaign_now_v1() >= p.ends_at THEN 'closed'
   WHEN m.mode='production' AND (c.delivery_paused
@@ -1080,9 +1086,10 @@ LEFT JOIN stewardship_source_current s ON s.singleton
 def _held_now(message_id):
     """Why this message must not be launched now, or None (one lock-free read).
 
-    A pause, a mode change, a close, the go-live gate or a schedule change is
-    a transition under the work-order lock, so a batch committed before it
-    may still hold "submitting" messages. Each later message is checked here
+    A pause, a mode change, a close, the go-live gate, a schedule change or
+    an Administrator's stop of the send (#531) is a transition under the
+    work-order lock, so a batch committed before it may still hold
+    "submitting" messages. Each later message is checked here
     just before its send against what family_mail_dispatch.disposition and
     the planning scope check under the lock (HELD_NOW_SQL), and, if held,
     recorded as definitely unsent instead (retried, or cancelled by the
