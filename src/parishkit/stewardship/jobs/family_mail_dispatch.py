@@ -84,11 +84,13 @@ DAY = timedelta(hours=24)
 # All Stewardship mail goes through the Google Workspace SMTP relay (#2541),
 # which limits one sending user, per rolling 24 hours, to 10,000 messages and
 # 10,000 unique recipients (Google Workspace Admin Help, "Route outgoing SMTP
-# relay messages through Google"). Recipients are always at least messages,
-# and every recipient counts here even when repeated, so Stewardship counts
-# RECIPIENTS and stops at 9,000. The 1,000 left over covers what this count
-# cannot see: an address retry more than 24 hours after its message (see
-# address_retry), the other mail consumer's one message in flight (at most
+# relay messages through Google"). Every recipient counts here even when
+# repeated, so this count is never below Google's unique-recipient count;
+# Stewardship counts RECIPIENTS and stops at 9,000. The 1,000 left over covers
+# what this count cannot see: an address retry's extra SMTP tries, which
+# Google counts as new messages although their recipients were counted once
+# with the original message, and any try more than 24 hours after its message
+# (see address_retry), the other mail consumer's one message in flight (at most
 # 100 recipients past the limit), and timing differences between this
 # count's window and Google's. RESERVED_SENDS of that is held back for
 # receipts, digests and alerts, so a large bulk send (invitations,
