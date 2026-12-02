@@ -1401,11 +1401,13 @@ columns (0200), `PortalUser.sign_in_email` (0200), the `address_check` and
 trigger, which named a grant target's matched account (0204). Frozen
 migration 0206 drops all of them: a security event comes from an
 activation again, a portal user has one address, `email`, and the portal
-user guards and the security alert content are as they were before 0200.
-The migration refuses to run, and drops nothing, while any match, match
-column value, account acting as another address than its sign-in address,
-or audit context with either key exists; none can, since no release that
-wrote them had the setting on in Production. Their earlier design is in
+user guards and the security alert content are as they were before 0200,
+except that the update guard keeps the fixed `search_path` 0200 gave it,
+as a deliberate hardening. The migration refuses to run, and drops
+nothing, while any match, match column value, account acting as another
+address than its sign-in address, or audit context with either key
+exists; none can, since no release that wrote them had the setting on in
+Production. Their earlier design is in
 this file's git history from before #2387.
 
 ### Ministry leaders
