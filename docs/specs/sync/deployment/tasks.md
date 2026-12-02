@@ -156,6 +156,11 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   Administrator's risk acceptance; Sync's grype configuration ignores
   nothing), naming every finding in the log; test the refusal. A Sync release then never ships a known fixable
   finding silently: a re-pin clears it, or the Administrator accepts it.
+- [x] 3.5 Make `security-scan.yml`'s `sync` and `sync-caddy` entries run
+  the release gate's grype call and `release_check.py scan` (#2516), so the
+  weekly run fails only on a new, expired or stale acceptance, never on the
+  Administrator's standing ones; test both directions by running the step
+  itself against a fake grype, and that Stewardship's entries are unchanged.
 
 ## Installer and host runtime (#2225)
 
