@@ -1740,8 +1740,11 @@ from the box to the results, Up and Down move between them, and Escape closes
 them and returns to the box. Because it is the directory's search, it also
 finds a Family by any active Member's name and by its envelope number
 ([#664](https://github.com/epiphany40223/parishkit/issues/664)). Its route
-(`find_family`) is a non-page action. A current session whose role lacks
-the search is answered with the shared
+(`find_family`) is a non-page action. Send this email to chosen Families
+uses the same route for its own Find a Family to add box, whose results add
+a Family's DUID instead of opening its Timeline (see
+[Production transition](#production-transition), #531). A current
+session whose role lacks the search is answered with the shared
 [role refusal](../ui-conventions/spec.md#pages-the-role-may-not-open), and
 the box shows a refusal's own sentence and fix whenever a refused search's
 answer carries one (not its link), so a signed-in reader is never told to
@@ -5970,7 +5973,7 @@ Check step says so beside the check.
 
 For staff validation, a Testing-mode draft campaign also offers a link from the
 test send, **Send this email to chosen real Families (Testing recipient only)**,
-to the page **Send this email to chosen Families**: an Administrator enters up to ten Family IDs, reviews each Family's eligibility
+to the page **Send this email to chosen Families**: an Administrator enters up to ten Family IDs (or finds them by name, below), reviews each Family's eligibility
 (each reviewed row names the Family as the Campaign Family directory does, the
 surname then the heads of household), and confirms that real Family data goes to the Testing recipient. Each eligible
 Family's real message for a template its invitation or reminder schedules use is
@@ -5988,6 +5991,28 @@ send, the page confirms how many tests were requested and refreshes their
 status while any is still on its way. A test waiting behind another Testing
 email to the same Family that is marked "Not sure it arrived" says so and
 points to Sent mail; until that email is resolved there, the test waits.
+
+Families can be chosen by name
+([#531](https://github.com/epiphany40223/parishkit/issues/531)). Above the
+Family IDs box, a **Find a Family to add** search box runs the header's
+[Find a Family](#admin-navigation) search (the same route, query, permission
+checks, audit, pause in typing, 2-character minimum and keyboard use) and
+lists its first 8 matches in place, each with its name, DUID and envelope
+number and an **Add** button. Add puts that Family's DUID on a new line of the
+Family IDs box, which the page then checks as if it were typed, and the box's
+status line says so; a DUID already in the box, or a box already holding ten,
+is left as it is and the status line says why. A Family with no campaign
+record is listed without Add, saying so, since it cannot be tested. The list
+offers no "See all" (leaving the page would lose the Families chosen so far);
+when more match, it says to type more of the name. Adding never checks or
+sends anything: the Administrator still selects **Check these Families**,
+reviews and confirms as before. The search box sits outside the region that
+Check replaces, so a review never clears it. The search reaches the route as
+the header's does, with one extra field that asks for these Add results
+instead of Timeline links; the route refuses any other field.
+Choosing rows in the Campaign Family directory instead (the issue's other
+option) is not built: the search reaches the same Families from the page
+that sends the test.
 
 The transition changes the global system mode. Because only one campaign can be
 active, the selected campaign is the sole target of the readiness calculation;
