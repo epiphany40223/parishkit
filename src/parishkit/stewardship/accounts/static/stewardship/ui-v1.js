@@ -1226,11 +1226,6 @@
     address.hash = window.location.hash;
     return address.href;
   };
-  // Run ``act`` now if the page has finished loading, else once it has.
-  const afterPageLoad = (act) => {
-    if (document.readyState === "complete") act();
-    else window.addEventListener("load", act, {once: true});
-  };
   // Every answer refreshes every region on the page, unless the link is
   // marked data-in-place-only: then only the region it names is swapped (a
   // history pager nested in a panel whose form holds unsaved typing), plus
@@ -1865,6 +1860,11 @@
       }
       return;
     }
+    // A request the reader (or a page script on their behalf) starts is
+    // newer than a quiet link's fallback still waiting for the page's
+    // load, so that fallback is dropped (see afterPageLoad). A periodic
+    // re-read is not: it never navigates, and the reader did not act.
+    if (!options.background) pendingFallback = null;
     if (isBox(control)) sentState.set(control, String(control.checked));
     tableRequest?.abort();
     const controller = new AbortController();
@@ -1930,18 +1930,57 @@
       box.form.requestSubmit();
     });
   };
+  // A quiet link's fallback (its ordinary load) waits for the page's own
+  // load (#2511; see the link handler below). While it waits it is the
+  // pending fallback, and anything newer cancels it for good: any in-place
+  // request the reader starts (refreshTable clears it: a sort may already
+  // have applied the zone, and loading the older address would undo the
+  // sort), or the reader leaving the page (beforeunload clears it, so it
+  // never takes over their own navigation, however long that takes). Not
+  // ``leaving``: the reader's next key press clears that, which would let
+  // the fallback run after all. A download also starts leaving, and the
+  // page stays: the fallback is dropped then too, and the report keeps the
+  // server's zone until the reader's next choice applies the zone again
+  // (report-v1.js), which is better than loading over their navigation.
+  let pendingFallback = null;
   // Set while the reader is leaving the page (see refreshRegions). A
   // navigation that never leaves (a download, a cancelled prompt) clears it
   // again after a moment, since this page then keeps running.
   let unloading = false;
   window.addEventListener("beforeunload", () => {
     unloading = true;
+    pendingFallback = null;
     window.setTimeout(() => { unloading = false; }, 2000);
   });
   // A page brought back from the back/forward cache is running again.
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) unloading = false;
   });
+  // How long a fallback waits for the page's load. An image or other
+  // resource that never arrives would otherwise hold it forever, leaving
+  // the report in the server's zone (UTC) with no zone named; after this
+  // the ordinary load goes ahead, still only if nothing newer happened.
+  const LOAD_WAIT_MS = 10000;
+  // Run ``act`` now if the page has finished loading, else once it has (or
+  // after LOAD_WAIT_MS), unless something newer cancelled it meanwhile.
+  const afterPageLoad = (act) => {
+    if (document.readyState === "complete") {
+      act();
+      return;
+    }
+    const token = {};
+    pendingFallback = token;
+    let timer = 0;
+    const run = () => {
+      window.removeEventListener("load", run);
+      window.clearTimeout(timer);
+      if (pendingFallback !== token || unloading) return;
+      pendingFallback = null;
+      act();
+    };
+    window.addEventListener("load", run);
+    timer = window.setTimeout(run, LOAD_WAIT_MS);
+  };
   // How to find the focused element again after a quiet refresh replaces
   // the region it is in: its id, else its nearest ancestor with an id (the
   // region itself at most) and its position among that ancestor's elements
@@ -2342,7 +2381,9 @@
     // fetch before the page's own load ends. Its ordinary load then waits
     // for that load to end rather than replacing a page still loading,
     // which once left WebKit loading neither page (#2511). The page is
-    // usable meanwhile.
+    // usable meanwhile, and anything newer the reader does cancels the
+    // wait (afterPageLoad). This also covers an error answer, which falls
+    // back the same way.
     const load = () => window.location.assign(target);
     const fallback = quiet ? () => afterPageLoad(load) : load;
     refreshTable(region, link, link.href, init, fallback, {owner, quiet});
