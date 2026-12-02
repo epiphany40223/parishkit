@@ -697,7 +697,9 @@ never scrolls to show it (Administrator, pk-local review of
   every other parameter and the address's own fragment are kept, focus
   stays where it is and nothing is announced (the request is a link marked
   `data-in-place-quiet`), and if it gets no answer the same address is
-  loaded the ordinary way, without a jump to a panel. Because the chart,
+  loaded the ordinary way, without a jump to a panel, once the page has
+  finished loading, so that load never replaces a page still loading
+  ([#2511](https://github.com/epiphany40223/parishkit/issues/2511)). Because the chart,
   statistics and export panels are all regions, paging or sorting the daily
   table refreshes all three from the same answer: an open "Technical
   details" returns to its default, as an ordinary load would leave it. A
