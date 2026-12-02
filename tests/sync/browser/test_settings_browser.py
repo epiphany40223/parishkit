@@ -649,6 +649,7 @@ def test_a_dialog_refused_by_an_update_stays_open(
         "Changes are paused"
     )
     expect(dialog).to_be_visible()
+    barrier_shown(page)
     cancel = dialog.get_by_role("button", name="Cancel")
     expect(cancel).not_to_have_attribute("aria-disabled", "true")
     cancel.click()
