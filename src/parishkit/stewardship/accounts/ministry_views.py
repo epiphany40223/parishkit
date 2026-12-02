@@ -273,21 +273,25 @@ def _leaders_context(request, chosen, selected, catalog, campaign, people):
                 PARTS[chosen], shown=shown, retry=not passive_read(request)
             )
         }
-    leaders = leader_rows(listed.rows, *people)
+    leaders = leader_rows(listed.rows, *people, no_email=listed.no_email)
     carry = (("tab", chosen),)
     if chosen == "leaders":
+        # The line under the table counts the leaders the Users page can
+        # import apart from those with no usable email, who it cannot.
+        no_email = sum(1 for row in leaders if row["no_email"])
         return {
             "leaders": paginate(
                 leaders, selected, prefix=prefix, carry=carry, sorting=sorting
             ),
-            "not_users": sum(1 for row in leaders if not row["user"]),
+            "not_users": sum(1 for row in leaders if not row["user"]) - no_email,
+            "no_email": no_email,
         }
     ministries = [
         {"duid": row["duid"], "name": row["name"]} for row in catalog if row["included"]
     ]
     return {
         "coverage": paginate(
-            ministry_rows(ministries, leaders, listed.no_email),
+            ministry_rows(ministries, leaders),
             selected,
             prefix=prefix,
             carry=carry,

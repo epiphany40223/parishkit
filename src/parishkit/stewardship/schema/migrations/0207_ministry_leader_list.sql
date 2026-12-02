@@ -22,10 +22,11 @@
 --                                     the leader Member the Name default
 --                                     order puts first, and the ascending
 --                                     DUIDs of the Ministries the address
---                                     leads, and the Ministries whose
---                                     leaders include one with no usable
---                                     address; for a live Administrator
---                                     session, audited (definer; web)
+--                                     leads, and each leader Member with
+--                                     no usable address, with their Name,
+--                                     Member DUID and Ministries; for a
+--                                     live Administrator session, audited
+--                                     (definer; web)
 --
 -- Who leads what is stewardship_ministry_leaders_v1's answer, read whole,
 -- so this file restates no leader rule: the rows are exactly its addresses
@@ -42,16 +43,19 @@
 -- stewardship_address_leader_scope_v1 answers for that address, and a
 -- PostgreSQL test pins the two (and the other rows to the import table's).
 --
--- Leaders by Ministry must also tell a Ministry ParishSoft lists no leader
--- for from one whose leaders list no usable address ("No leader in
--- ParishSoft" against "No leader with a usable email in ParishSoft"). The
--- leaders definition drops a leader Member without an address, so that one
--- answer reads the leader Members as 0054's import table reads them to
+-- Both tabs also name the leaders whose contact record lists no usable
+-- address, so the Administrator can fix them in ParishSoft (Administrator,
+-- 2026-12-02), and Leaders by Ministry tells a Ministry ParishSoft lists
+-- no leader for from one whose leaders list no usable address ("No leader
+-- in ParishSoft" against "No leader with a usable email in ParishSoft").
+-- The leaders definition drops a leader Member without an address, so that
+-- one answer reads the leader Members as 0054's import table reads them to
 -- count the leaders with no usable email (its "unreachable", as 0179 last
 -- redefined it): 0042's joins and conditions with the contact record
--- optional, and a valid address of 3 to 254 characters. It returns only
--- the DUIDs of the Ministries such a Member leads, never a Member, and a
--- PostgreSQL test pins it to that count.
+-- optional, and a valid address of 3 to 254 characters. It returns each
+-- such Member's "Last, first" name, Member DUID and Ministries (never an
+-- address: it has none), and a PostgreSQL test pins its Members to that
+-- count.
 --
 -- The caller passes its Admin session's key and its correlation ID, as
 -- 0054's leaders read does, and the definer refuses (SQLSTATE 42501) under
@@ -66,9 +70,11 @@
 -- Administrator session key (#995), what it discloses is what the page
 -- shows an Administrator. Like 0054's read it has no rate cap: one call
 -- already returns everything. The answer is {"leaders": [{"email", "name",
--- "member_duid", "ministries"}, ...], "no_email": [ministry DUID, ...]},
--- leaders in address order and DUIDs ascending; no current campaign with
--- Ministries, or no promoted data, means no rows and no DUIDs. Web gets EXECUTE
+-- "member_duid", "ministries"}, ...], "no_email": [{"name", "member_duid",
+-- "ministries"}, ...]}, leaders in address order, no_email in Member DUID
+-- order and Ministry DUIDs ascending; no current campaign with Ministries,
+-- or no promoted data, means no rows. The audit count is both kinds of
+-- row. Web gets EXECUTE
 -- through `database-grants` (runtime_grants.LEADER_LIST_FUNCTION).
 -- Reversing needs its own forward migration.
 SET LOCAL check_function_bodies = false;
@@ -181,8 +187,12 @@ BEGIN
             WHERE roster.doc->'schema_version'='1'::jsonb
               AND roster.doc->'current'='true'::jsonb
         ), led AS MATERIALIZED (
-            -- 0042's joins and conditions, with the contact record optional.
-            SELECT duid.ministry AS ministry_duid,
+            -- 0042's joins and conditions, with the contact record optional,
+            -- and the Member's DUID and "Last, first" name as 0054 words it.
+            SELECT duid.ministry AS ministry_duid, member.source_key AS member_key,
+                concat_ws(', ',
+                    nullif(btrim(parsed.member_doc->>'lastName'), ''),
+                    nullif(btrim(parsed.member_doc->>'firstName'), '')) AS name,
                 CASE WHEN contact.canonical::jsonb->'schema_version'='1'::jsonb
                      AND jsonb_typeof(contact.canonical::jsonb->'emails')='array'
                     THEN contact.canonical::jsonb->'emails' ELSE '[]'::jsonb END AS emails
@@ -214,18 +224,27 @@ BEGIN
               AND current_values->'ministry_duids' OPERATOR(pg_catalog.@>) jsonb_build_array(duid.ministry)
         )
         -- A Member lists the same addresses on every Ministry it leads, so
-        -- a row with no valid address is a Member the import table counts.
-        SELECT coalesce(jsonb_agg(DISTINCT led.ministry_duid ORDER BY led.ministry_duid),
-                        '[]'::jsonb)
+        -- a row with no valid address is a Member the import table counts:
+        -- one entry per such Member, with every Ministry it leads.
+        SELECT coalesce(jsonb_agg(jsonb_build_object(
+                'name', unreached.name, 'member_duid', unreached.member_duid,
+                'ministries', unreached.ministries)
+                ORDER BY unreached.member_duid, unreached.member_key), '[]'::jsonb)
           INTO no_email
-        FROM led
-        WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(led.emails) listed(value)
-            WHERE listed.value->'valid'='true'::jsonb
-              AND jsonb_typeof(listed.value->'value')='string'
-              AND length(btrim(listed.value->>'value')) BETWEEN 3 AND 254);
+        FROM (SELECT led.member_key, min(led.name) AS name,
+                  CASE WHEN led.member_key ~ '^[0-9]{1,10}$'
+                      THEN led.member_key::bigint END AS member_duid,
+                  jsonb_agg(DISTINCT led.ministry_duid ORDER BY led.ministry_duid) AS ministries
+              FROM led
+              WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(led.emails) listed(value)
+                  WHERE listed.value->'valid'='true'::jsonb
+                    AND jsonb_typeof(listed.value->'value')='string'
+                    AND length(btrim(listed.value->>'value')) BETWEEN 3 AND 254)
+              GROUP BY led.member_key) unreached;
     END IF;
     answer := answer || jsonb_build_object('no_email', no_email);
-    -- The trace: who listed and how many rows came back, never an address.
+    -- The trace: who listed and how many rows came back (both kinds),
+    -- never an address or a name.
     INSERT INTO public.stewardship_audit_event(
         id,created_at,actor_id,correlation_id,event_type,subject_id,ownership_scope)
     VALUES(event,clock_timestamp(),actor,correlation,'ministry_leaders_listed',NULL,'deployment');
@@ -233,7 +252,7 @@ BEGIN
         id,created_at,actor_id,correlation_id,event_id,actor_kind,schema,context)
     VALUES(gen_random_uuid(),clock_timestamp(),actor,correlation,event,'portal_user','action',
         jsonb_build_object('outcome','succeeded',
-            'count',jsonb_array_length(answer->'leaders')));
+            'count',jsonb_array_length(answer->'leaders')+jsonb_array_length(no_email)));
     RETURN answer;
 END
 $$;

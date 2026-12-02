@@ -143,7 +143,7 @@ list wraps only between names; the numeric Member DUID never wraps.
 </form>
 {% include "stewardship/table-navigator.html" with table=leaders label=leader_navigator_label %}
 {% translate "Review Ministry leader import" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="leader-review" title=review_title apply_url=apply_url outcome_id="leaders-outcome" fallback="leaders-table-title" %}
-{% if leaders_unreachable %}<p class="help" id="leaders-unreachable">{% blocktranslate count count=leaders_unreachable %}{{ count }} ParishSoft Ministry leader has no email address in ParishSoft, so can't sign in and isn't listed.{% plural %}{{ count }} ParishSoft Ministry leaders have no email address in ParishSoft, so can't sign in and aren't listed.{% endblocktranslate %}</p>{% endif %}{% endif %}
+{% if leaders_unreachable %}<p class="help" id="leaders-unreachable">{% blocktranslate count count=leaders_unreachable %}{{ count }} ParishSoft Ministry leader has no email address in ParishSoft, so can't sign in and isn't listed here. The Ministries page's Leaders tab names them.{% plural %}{{ count }} ParishSoft Ministry leaders have no email address in ParishSoft, so can't sign in and aren't listed here. The Ministries page's Leaders tab names them.{% endblocktranslate %}</p>{% endif %}{% endif %}
 </section>
 {% comment %}
 Email Ministry leaders (#1592; leader_email_views.emails_context,

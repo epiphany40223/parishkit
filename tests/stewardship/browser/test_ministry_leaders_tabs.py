@@ -2,10 +2,11 @@
 
 The fixture (ministry_leaders_components.py) draws the real page on each
 tab. Choosing a leaders tab fetches its panel in place (no reload, no jump,
-the tab row held still); the Leaders table sorts in place; and at phone
-width each table scrolls sideways in its own box while the page never
-does. Axe and the 320 px page-width check for each tab are in
-test_components.py's list.
+the tab row held still); both name a leader with no usable email; the
+Leaders table sorts in place; and at narrow widths (320 and 400 px) the
+page never scrolls sideways, the Leaders table scrolling in its own box.
+Axe and the 320 px page-width check for each tab are in test_components.py's
+list.
 """
 
 import pytest
@@ -51,12 +52,23 @@ def test_the_leaders_tabs_open_in_place(page, component_origin):
     link = leaders.get_by_role("link", name="Not a user: import on Users")
     assert link.get_attribute("href") == "/admin/users/#leaders-table"
     visible(leaders.get_by_text("None in ParishSoft"))
+    # A leader with no usable email is named, with no address and no link.
+    visible(leaders.get_by_text("No usable email in ParishSoft", exact=True))
+    grace = leaders.locator("tr", has_text="White, Grace")
+    assert grace.locator("a").count() == 0
     page.locator("#ministry-tabs-tab-by-ministry").click()
     coverage = page.locator("#ministry-tabs-panel-by-ministry")
     visible(coverage.get_by_text("No leader in ParishSoft", exact=True))
     visible(
         coverage.get_by_text("No leader with a usable email in ParishSoft", exact=True)
     )
+    council = coverage.locator("tr", has_text="Parish council")
+    assert "White, Grace: no usable email" in council.inner_text()
+    assert council.locator("a").count() == 0
+    # The Leaders who are users count column is gone.
+    headings = coverage.locator("thead th").all_inner_texts()
+    assert len(headings) == 2 and headings[0].startswith("Ministry")
+    assert headings[1] == "Leaders"
     # There, too, a leader who is not a user is named without a link and
     # their "not a user" links to the import table.
     link = coverage.get_by_role("link", name="Not a user: import on Users").first
@@ -74,16 +86,22 @@ def test_the_leaders_table_sorts_in_place(page, component_origin):
     assert page.evaluate(FIRST) == "Brown, Bo"
     with page.expect_request(lambda request: "leaders_sort=-name" in request.url):
         region.locator("thead a").first.click()
-    eventually(page, FIRST, "Staff, Sam")
+    eventually(page, FIRST, "White, Grace")
     assert page.evaluate(MARKED) == "kept"
     assert page.evaluate(ADDRESS) == SORTED
 
 
+@pytest.mark.parametrize("width", [320, 400])
 @pytest.mark.parametrize("tab", ["leaders", "by-ministry"])
-def test_tables_scroll_in_their_own_box_at_phone_width(page, component_origin, tab):
-    """At 320 px the page never scrolls sideways; a wide table does, inside
-    its own box."""
-    open_page(page, component_origin, f"{PAGE}?tab={tab}", width=320)
+def test_tables_scroll_in_their_own_box_at_phone_width(
+    page, component_origin, tab, width
+):
+    """At 320 and 400 px the page never scrolls sideways. The six-column
+    Leaders table scrolls inside its own box; Leaders by Ministry, now two
+    columns, wraps its cells and stays inside its box."""
+    open_page(page, component_origin, f"{PAGE}?tab={tab}", width=width)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     box = page.locator(f"#ministry-tabs-panel-{tab} .table-scroll")
-    assert box.evaluate("box => box.scrollWidth > box.clientWidth")
+    assert box.evaluate("box => box.getBoundingClientRect().right") <= width
+    if tab == "leaders":
+        assert box.evaluate("box => box.scrollWidth > box.clientWidth")

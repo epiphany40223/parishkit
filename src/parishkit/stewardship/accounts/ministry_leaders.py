@@ -11,13 +11,14 @@ later command could read through the same functions:
   answers only a live Administrator session, takes no address and records
   its own count-only audit event. SQL alone decides who leads what (it
   reads the one leaders definition whole); nothing here restates that rule.
-  The same answer names the Ministries whose leaders include one with no
-  usable address, so Leaders by Ministry can tell them from a Ministry
-  ParishSoft lists no leader for.
+  The same answer names each leader Member with no usable address, so both
+  tabs can list them for the Administrator to fix in ParishSoft
+  (Administrator, 2026-12-02).
 - ``leader_rows`` joins those rows to the users the page already reads
   (Name, role, last sign-in, and whether an identity that can still sign in
-  has signed in) and adds each Ministry leader user who leads nothing;
-  ``ministry_rows`` turns the same rows around, per Ministry.
+  has signed in), adds each Ministry leader user who leads nothing and
+  each leader with no usable email; ``ministry_rows`` turns the same rows
+  around, per Ministry.
 """
 
 import json
@@ -41,17 +42,17 @@ class LeaderListRefused(PermissionError):
 
 @dataclass(frozen=True)
 class LeaderList:
-    """The leader rows and the Ministries a leader without an address leads.
+    """The leader rows, and the leaders who have no usable email address.
 
-    Each row is ``{"email", "name", "member_duid", "ministries"}``.
-    ``no_email`` holds the DUIDs of the Ministries ParishSoft lists a leader
-    for who has no usable email address: one whose contact record lists no
-    valid address (the leaders the Users page's import table counts), or
-    one whose address the users schema refuses.
+    Each row is ``{"email", "name", "member_duid", "ministries"}``. Each
+    ``no_email`` entry is ``{"name", "member_duid", "ministries"}``: a leader
+    Member whose contact record lists no valid address (the leaders the
+    Users page's import table counts), or an address row whose address the
+    users schema refuses. Neither can sign in or be imported.
     """
 
     rows: list
-    no_email: frozenset
+    no_email: list
 
 
 # How the definer words its session refusal (SQLSTATE 42501, which a login
@@ -71,10 +72,12 @@ def read_leader_list(session_key):
 
     Calls the definer in its own savepoint (it writes its audit event) and
     returns a ``LeaderList``: its rows as the users schema would accept them
-    (``leader_import.definer_row``), and the Ministries led by a leader with
-    no usable address, an address the users schema refuses included. A
-    session the definer refuses raises ``LeaderListRefused``; any other
-    database failure, a login without EXECUTE included, propagates.
+    (``leader_import.definer_row``), and the leaders with no usable address,
+    an address the users schema refuses included. A refused address whose
+    Member also names an accepted row is dropped, since that Member does
+    have a usable address. A session the definer refuses raises
+    ``LeaderListRefused``; any other database failure, a login without
+    EXECUTE included, propagates.
     """
     try:
         with transaction.atomic(), connection.cursor() as cursor:
@@ -91,17 +94,33 @@ def read_leader_list(session_key):
             raise LeaderListRefused("Ministry leader list refused.") from None
         raise
     answer = json.loads(value)
-    rows, seen = [], set()
-    no_email = set(answer.get("no_email", []))
+    rows, seen, refused = [], set(), []
     for item in answer.get("leaders", []):
         row = definer_row(item)
         if row is None:
             # Listed, but by an address nobody could sign in with.
-            no_email.update(item.get("ministries") or [])
+            refused.append(item)
         elif row["email"] not in seen:
             seen.add(row["email"])
             rows.append(row)
-    return LeaderList(rows=rows, no_email=frozenset(no_email))
+    # The Members with an accepted address, whose refused ones don't count.
+    usable = {row["member_duid"] for row in rows} - {None}
+    no_email = [
+        _unreached(item)
+        for item in [*answer.get("no_email", []), *refused]
+        if item.get("member_duid") not in usable
+    ]
+    return LeaderList(rows=rows, no_email=no_email)
+
+
+def _unreached(item):
+    """One leader with no usable address, as ``LeaderList.no_email`` holds it."""
+    name = item.get("name")
+    return {
+        "name": name.strip() if isinstance(name, str) else "",
+        "member_duid": item.get("member_duid"),
+        "ministries": [duid for duid in item.get("ministries") or [] if duid],
+    }
 
 
 def _status(user, signed_in):
@@ -119,7 +138,7 @@ def _status(user, signed_in):
     return _("user, not signed in yet")
 
 
-def leader_rows(listed, users, identities):
+def leader_rows(listed, users, identities, no_email=()):
     """The Leaders tab's rows: each leader, matched to their user if any.
 
     ``listed`` is ``read_leader_list``'s rows, ``users`` the
@@ -130,9 +149,12 @@ def leader_rows(listed, users, identities):
     sign-in and Edit address; one who is not links to the Users page's
     import table instead. Each user whose role is Ministry leader and who
     leads nothing is added with no Ministries and their Name (Staff and
-    Administrators see every Ministry, so they are not). ``ministry_names``
-    lists the Ministries by name, alphabetically, as the import table's
-    column does.
+    Administrators see every Ministry, so they are not). Each ``no_email``
+    leader (``LeaderList.no_email``) is added with no address, no link and
+    the "no usable email" status: they cannot sign in or be imported.
+    ``ministry_names`` lists the Ministries by name, alphabetically, as the
+    import table's column does. Every row has ``no_email`` (True only for
+    those leaders).
     """
     # The addresses with an identity that is not disabled and has signed
     # in: Leaders by Ministry's "user, signed in" (see ``_status``).
@@ -150,7 +172,13 @@ def leader_rows(listed, users, identities):
         for user in users
         if user["role"] == "ministry_leader" and user["email"] not in led
     ]
-    names = ministry_names({duid for item, _ in leaders for duid in item["ministries"]})
+    names = ministry_names(
+        {
+            duid
+            for item in [*(item for item, _ in leaders), *no_email]
+            for duid in item["ministries"]
+        }
+    )
     import_url = reverse("admin:users") + f"#{IMPORT_ANCHOR}"
     rows = []
     for item, user in leaders:
@@ -174,33 +202,66 @@ def leader_rows(listed, users, identities):
                 if user
                 else import_url,
                 "status": _status(user, signed_in),
+                "no_email": False,
+            }
+        )
+    for item in no_email:
+        rows.append(
+            {
+                "email": None,
+                # A Member with no name in ParishSoft is named by its DUID,
+                # so the row header is never empty.
+                "name": item["name"]
+                or _("Member %(duid)s") % {"duid": item["member_duid"]},
+                "member_duid": item["member_duid"],
+                "ministries": item["ministries"],
+                "ministry_names": sorted(
+                    (names[duid] for duid in item["ministries"]), key=fold
+                ),
+                "role": None,
+                "role_label": _("Not a user"),
+                "last_login": None,
+                "user": False,
+                "url": None,
+                "status": _("no usable email"),
+                "no_email": True,
             }
         )
     return rows
 
 
-def ministry_rows(ministries, leaders, no_email=frozenset()):
+def _order(row):
+    """A leader row's default order: name, Member DUID, then address."""
+    return name_order(row["name"], row["member_duid"], row["email"] or "")
+
+
+def ministry_rows(ministries, leaders):
     """The Leaders by Ministry tab's rows, from the same leaders.
 
     ``ministries`` are the campaign's Ministries the current ParishSoft data
     lists, each ``{"duid", "name"}``; ``leaders`` are ``leader_rows``'
-    rows; ``no_email`` is ``LeaderList.no_email``. Each row lists its
-    leaders in name order and counts those who are users; a row with no
-    leader says whether ParishSoft lists one without a usable email
-    (``no_email``) or lists none at all.
+    rows, those with no usable email included. Each row lists its leaders
+    in name order. A row with leaders but no user says why nobody but Staff
+    and Administrators reviews its requests: ``no_email`` when none of its
+    leaders has a usable email (importing would not help), else
+    ``no_user``. A row with no leader at all says "No leader in ParishSoft"
+    in the template.
     """
     rows = []
     for ministry in ministries:
         led_by = sorted(
             (row for row in leaders if ministry["duid"] in row["ministries"]),
-            key=lambda row: name_order(row["name"], row["member_duid"], row["email"]),
+            key=_order,
         )
+        no_email = bool(led_by) and all(row["no_email"] for row in led_by)
         rows.append(
             ministry
             | {
                 "leaders": led_by,
-                "users": sum(1 for row in led_by if row["user"]),
-                "no_email": ministry["duid"] in no_email,
+                "no_email": no_email,
+                "no_user": bool(led_by)
+                and not no_email
+                and not any(row["user"] for row in led_by),
             }
         )
     return rows
@@ -229,10 +290,11 @@ class LeaderSorting(Sorting):
         )
 
 
-# The Leaders tab's sort: Name by default, then Member DUID, Email, User
-# (Administrator first) or Last successful sign-in (newest first, "Never"
-# and then the leaders who are not users last); ties keep the name order,
-# so equal rows never move between pages.
+# The Leaders tab's sort: Name by default, then Member DUID, Email (a leader
+# with no usable email last either way), User (Administrator first) or Last
+# successful sign-in (newest first, "Never" and then the leaders who are not
+# users last); ties keep the name order, so equal rows never move between
+# pages.
 LEADER_SORTING = LeaderSorting.by_column(
     {
         "name": lambda row: fold(row["name"]),
@@ -243,16 +305,13 @@ LEADER_SORTING = LeaderSorting.by_column(
     },
     default="name",
     descending_first={"last_login"},
-    then=lambda row: name_order(row["name"], row["member_duid"], row["email"]),
+    then=_order,
 )
-# The Leaders by Ministry tab's sort: Ministry by default, or Leaders who
-# are users (largest first); ties keep the Ministry name order.
+# The Leaders by Ministry tab's sort: Ministry, either way; ties keep the
+# Ministry name order. (Its Leaders who are users count column was removed
+# at the Administrator's request, 2026-12-02.)
 MINISTRY_SORTING = Sorting.by_column(
-    {
-        "name": lambda row: fold(row["name"]),
-        "users": lambda row: row["users"],
-    },
+    {"name": lambda row: fold(row["name"])},
     default="name",
-    descending_first={"users"},
     then=lambda row: (fold(row["name"]), row["duid"]),
 )

@@ -1,12 +1,14 @@
 {% load i18n stewardship %}{% comment %}
   The Ministries page's Leaders tab (#2418; ministry_views._leaders_context,
   admin-portal spec "Ministry leaders tabs"): each ParishSoft Ministry leader
-  with the Ministries they lead, and each Ministry leader user who leads
-  none. A user's Name opens their Edit page; Not a user opens the Users
+  with the Ministries they lead, each Ministry leader user who leads none,
+  and each leader with no usable email (row.no_email: no address, and Not
+  a user without a link, since the import table cannot import them). A
+  user's Name opens their Edit page; any other Not a user opens the Users
   page's import table. The line under the table, counting the leaders who
-  are not users, is drawn only when the table has rows. If the leaders
-  cannot be read, the part-status notice stands in for the table and brings
-  them in by itself.
+  can be imported (not_users) and those with no usable email (no_email), is
+  drawn only when the table has rows. If the leaders cannot be read, the
+  part-status notice stands in for the table and brings them in by itself.
 {% endcomment %}{% if no_campaign %}<p id="ministry-leaders-none">{% translate "Nobody leads a Ministry now, because there is no current campaign that asks about Ministries." %}</p>{% elif leaders_status %}{% include "stewardship/components/part-status.html" with part_status=leaders_status %}{% else %}
 {% translate "Leader pages" as navigator_label %}
 <div id="{{ leaders.anchor }}" data-table-region>
@@ -26,8 +28,8 @@
     {% for row in leaders.rows %}<tr>
       <th scope="row">{% if row.user %}<a href="{{ row.url }}" class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</a>{% else %}<span class="cell-ellipsis" title="{{ row.name }}">{{ row.name }}</span>{% endif %}</th>
       <td class="numeric">{{ row.member_duid|default_if_none:"" }}</td>
-      <td><span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span></td>
-      <td class="nowrap">{% if row.user %}{{ row.role_label }}{% else %}<a href="{{ row.url }}" aria-label="{% translate 'Not a user: import on Users' %}">{{ row.role_label }}</a>{% endif %}</td>
+      <td>{% if row.no_email %}{% translate "No usable email in ParishSoft" %}{% else %}<span class="cell-ellipsis" title="{{ row.email }}">{{ row.email }}</span>{% endif %}</td>
+      <td class="nowrap">{% if row.user or row.no_email %}{{ row.role_label }}{% else %}<a href="{{ row.url }}" aria-label="{% translate 'Not a user: import on Users' %}">{{ row.role_label }}</a>{% endif %}</td>
       <td class="nowrap">{% if row.last_login %}<time datetime="{{ row.last_login|instant }}" data-local-instant data-compact>{{ row.last_login|instant }}</time>{% elif row.user %}{% translate "Never" %}{% endif %}</td>
       <td>{% if row.ministry_names %}<span class="name-list">{% for name in row.ministry_names %}<span class="nowrap">{{ name }}{% if not forloop.last %},{% endif %}</span>{% if not forloop.last %} {% endif %}{% endfor %}</span>{% else %}{% translate "None in ParishSoft" %}{% endif %}</td>
     </tr>{% empty %}<tr><td colspan="6">{% translate "Nobody leads this campaign's Ministries in ParishSoft, and no user has the role Ministry leader. Leaders appear here after the next full refresh once ParishSoft lists them in the campaign's Ministry leader roles." %}</td></tr>{% endfor %}
@@ -36,4 +38,4 @@
   </div>
 {% include "stewardship/table-navigator.html" with table=leaders label=navigator_label %}
 </div>
-{% if leaders.rows %}<p class="help" id="ministry-leaders-not-users">{% if not_users %}{% blocktranslate count count=not_users %}{{ count }} leader isn't a user yet, so can't sign in. Import leaders on Users.{% plural %}{{ count }} leaders aren't users yet, so can't sign in. Import leaders on Users.{% endblocktranslate %}{% else %}{% translate "Every leader listed is a user." %}{% endif %}</p>{% endif %}{% endif %}
+{% if leaders.rows %}<p class="help" id="ministry-leaders-not-users">{% if not_users %}{% blocktranslate count count=not_users %}{{ count }} leader isn't a user yet, so can't sign in. Import leaders on Users.{% plural %}{{ count }} leaders aren't users yet, so can't sign in. Import leaders on Users.{% endblocktranslate %}{% if no_email %} {% endif %}{% endif %}{% if no_email %}{% blocktranslate count count=no_email %}{{ count }} leader has no usable email in ParishSoft, so can't sign in or be imported until one is added there.{% plural %}{{ count }} leaders have no usable email in ParishSoft, so can't sign in or be imported until one is added there.{% endblocktranslate %}{% endif %}{% if not not_users and not no_email %}{% translate "Every leader listed is a user." %}{% endif %}</p>{% endif %}{% endif %}

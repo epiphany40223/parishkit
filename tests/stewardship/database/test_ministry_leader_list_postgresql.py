@@ -49,6 +49,9 @@ MIGRATION = (
 # Every leader address the fixture's leaders definition gives: the import
 # table's (none of them a user) and the Staff user, who leads Ministry 9.
 EVERY = LISTED | {"staff@example.org": ("Example 3, Leader", 903, [9])}
+# The fixture's one leader Member with no valid address, who leads Food
+# pantry (9): the import table only counts them; both tabs name them.
+UNREACHED = [{"name": "Example 9, Leader", "member_duid": 909, "ministries": [9]}]
 
 
 def listed(email="admin@example.org"):
@@ -71,9 +74,13 @@ def as_web_list(key):
 
 
 def test_the_definer_lists_every_leader_address(deployment):  # noqa: F811
-    """One row per address, users included, named as the import names them;
-    one audit event per read, by count alone, never an address."""
-    rows = as_web(live_key(deployment[1]))
+    """One row per address, users included, named as the import names them,
+    and each leader Member with no usable address by name, Member DUID and
+    Ministries; one audit event per read, counting both kinds of row, never
+    an address or a name."""
+    answer = as_web_list(live_key(deployment[1]))
+    rows = answer.rows
+    assert answer.no_email == UNREACHED
     assert {
         row["email"]: (row["name"], row["member_duid"], row["ministries"])
         for row in rows
@@ -83,9 +90,10 @@ def test_the_definer_lists_every_leader_address(deployment):  # noqa: F811
     events = listed()
     assert events.count() == 1
     context = AuditContext.objects.get(event__in=events)
-    assert context.context == {"outcome": "succeeded", "count": len(EVERY)}
+    assert context.context == {"outcome": "succeeded", "count": len(EVERY) + 1}
     assert (context.actor_kind, context.schema) == ("portal_user", "action")
-    assert "@" not in str(list(events.values())) + str(context.context)
+    trace = str(list(events.values())) + str(context.context)
+    assert "@" not in trace and "Leader" not in trace
 
 
 def test_the_definer_agrees_with_the_definition_the_scope_and_the_import(
@@ -275,7 +283,22 @@ def test_the_leaders_tab_lists_each_leader_with_their_ministries(deployment):  #
     ann = row(region, "Example 0, Leader")
     assert 'href="/admin/users/#leaders-table" aria-label=' in ann
     assert ">900<" in ann and "Ministry 9" in ann
+    # The leader with no usable address: named, no address, no link.
+    unreached = row(region, "Example 9, Leader")
+    assert "No usable email in ParishSoft" in unreached and ">909<" in unreached
+    assert "href" not in unreached and "Ministry 9" in unreached
+    # The line counts those who can be imported apart from them; the
+    # Users page's count says where they are named.
     assert "4 leaders aren't users yet" in region
+    assert "1 leader has no usable email in ParishSoft" in region
+    assert listed().count() == 1
+    with web():
+        users_page = deployment[1].get("/admin/users/").content.decode()
+    assert (
+        "1 ParishSoft Ministry leader has no email address in ParishSoft, so "
+        "can't sign in and isn't listed here. The Ministries page's Leaders tab "
+        "names them."
+    ) in users_page.replace("&#x27;", "'")
     assert listed().count() == 1
     # Sorted on the server by any of its columns; an unknown sort is refused
     # before the leaders are read.
@@ -289,13 +312,17 @@ def test_the_leaders_tab_lists_each_leader_with_their_ministries(deployment):  #
 
 
 def test_the_by_ministry_tab_marks_a_ministry_without_a_user(deployment):  # noqa: F811
-    """Choir's leaders are none of them users; Ministry 9's Staff user is."""
+    """Choir's leaders are none of them users; Ministry 9's Staff user is,
+    and its leader with no usable address is named. No count column."""
     region = panel(page(deployment[1], "?tab=by-ministry"), "by-ministry")
+    assert "Leaders who are users" not in region and "by_ministry_sort=" in region
+    assert "by_ministry_sort=users" not in region and "sort=-users" not in region
     choir = row(region, ">Choir<")
     assert "No leader is a user" in choir and "not a user" in choir
     pantry = row(region, ">Ministry 9<")
     assert "No leader is a user" not in pantry
     assert "Example 3, Leader</a>: user, not signed in yet" in pantry
+    assert "Example 9, Leader: no usable email" in pantry
     # A leader who is not a user is named without a link; their "not a
     # user" is the link to the import table.
     assert (
@@ -305,21 +332,31 @@ def test_the_by_ministry_tab_marks_a_ministry_without_a_user(deployment):  # noq
     assert listed().count() == 1
 
 
-def test_a_ministry_whose_leaders_lack_a_usable_email_has_none(auth_service, google):
-    """Ministry 9's only leader lists no usable address, so neither tab lists
-    them and Ministry 9 has no leader, in Ministry requests' "No leader"
-    sense; Choir keeps its own leader."""
+def test_leaders_without_a_usable_email_are_named_on_both_tabs(auth_service, google):
+    """Ministry 9's only leader lists no usable address: both tabs name them
+    (one Leaders row for the Member, though they lead two Ministries), and
+    Ministry 9 says no leader has a usable email, in Ministry requests' "No
+    leader" sense; Choir's other leader has an address, so Choir does not."""
     store = auth_service.store
     convert(store)
-    leaders_source(store, [leader("not an address", 9)])
+    leaders_source(store, [leader("not an address", 9, 4)])
     browser, login = signed_in()
     assert login.status_code == 302
     region = panel(page(browser, "?tab=by-ministry"), "by-ministry")
-    assert "No leader with a usable email in ParishSoft" in row(region, ">Ministry 9<")
-    assert "No leader with a usable email" not in row(region, ">Choir<")
-    assert "Example 0, Leader" not in region
+    pantry = row(region, ">Ministry 9<")
+    assert "Example 0, Leader: no usable email" in pantry
+    assert "No leader with a usable email in ParishSoft" in pantry
+    assert "No leader is a user" not in pantry
+    choir = row(region, ">Choir<")
+    assert "Example 0, Leader: no usable email" in choir
+    assert "No leader with a usable email" not in choir
+    assert "No leader is a user" in choir
     region = panel(page(browser, "?tab=leaders"), "leaders")
-    assert "Example, Member" in region and "Example 0, Leader" not in region
+    assert "Example, Member" in region and region.count("Example 0, Leader") == 2
+    unreached = row(region, "Example 0, Leader")
+    assert "No usable email in ParishSoft" in unreached and ">900<" in unreached
+    assert "Choir" in unreached and "Ministry 9" in unreached
+    assert "1 leader has no usable email in ParishSoft" in region
 
 
 def test_a_ministry_with_no_leader_says_so(auth_service, google):
@@ -331,7 +368,7 @@ def test_a_ministry_with_no_leader_says_so(auth_service, google):
     leaders_source(store, [leader("member@example.org", 9, role="Member")])
     browser, login = signed_in()
     assert login.status_code == 302
-    assert as_web_list(live_key(browser)).no_email == frozenset()
+    assert as_web_list(live_key(browser)).no_email == []
     region = panel(page(browser, "?tab=by-ministry"), "by-ministry")
     pantry = row(region, ">Ministry 9<")
     assert "No leader in ParishSoft" in pantry and "usable email" not in pantry
@@ -339,11 +376,9 @@ def test_a_ministry_with_no_leader_says_so(auth_service, google):
     assert "No leader in ParishSoft" not in choir and "usable email" not in choir
 
 
-def test_the_no_email_ministries_are_the_import_tables_unreachable(
-    auth_service, google
-):
-    """The Ministries the definer names as led without a usable address are
-    those of the leader Members the Users import table counts as having none.
+def test_the_no_email_leaders_are_the_import_tables_unreachable(auth_service, google):
+    """The leaders the definer names as having no usable address are the
+    leader Members the Users import table counts as having none.
 
     Two counted Members (no usable address, active, current leader role,
     in-campaign) lead Food pantry (9) alone. Every Member that must count in
@@ -372,8 +407,10 @@ def test_the_no_email_ministries_are_the_import_tables_unreachable(
     browser, login = signed_in()
     assert login.status_code == 302
     key = live_key(browser)
-    counted_ministries = {9}
-    assert as_web_list(key).no_email == counted_ministries
+    assert as_web_list(key).no_email == [
+        {"name": "Example 1, Leader", "member_duid": 901, "ministries": [9]},
+        {"name": "Example 2, Leader", "member_duid": 902, "ministries": [9]},
+    ]
     assert as_web_import_count(key) == 2
 
 

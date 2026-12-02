@@ -7,7 +7,8 @@ panel in place. ``LEADERS`` are the leader rows the view would join from the
 definer and the users: a leader of every Ministry in ``MANY`` with a long
 address (the table scrolls in its own box at phone width), a Ministry
 leader user who signed in, a Staff user who never did, a leader who is not
-a user, and a Ministry leader user who leads nothing.
+a user, a Ministry leader user who leads nothing, and a leader with no
+usable email (``NO_EMAIL``) who leads Choir and, alone, Parish council.
 The Leaders table's Member heading, sorted the other way, is served at its
 own address (``SORTED``).
 """
@@ -41,7 +42,7 @@ MANY = [
     "Prayer shawl ministry",
     "Ushers",
 ]
-NAMES = dict(enumerate(MANY, start=1))
+NAMES = dict(enumerate(MANY, start=1)) | {98: "Parish council"}
 SIGNED_IN = datetime(2026, 11, 30, 15, 0, tzinfo=UTC)
 
 
@@ -62,7 +63,7 @@ LISTED = [
         "email": "a.very.long.leader.address@parish-example.org",
         "name": "Garcia-Lopez, Anastasia",
         "member_duid": 1234567,
-        "ministries": list(NAMES),
+        "ministries": list(range(1, len(MANY) + 1)),
     },
     {
         "email": "bo@example.org",
@@ -82,6 +83,8 @@ USERS = [
     _user(2, "staff@example.org", "staff", "Sam"),
     _user(3, "idle@example.org", "ministry_leader", "Idle Ida"),
 ]
+# ``LeaderList.no_email``: a leader Member with no usable email address.
+NO_EMAIL = [{"name": "White, Grace", "member_duid": 905, "ministries": [3, 98]}]
 # Their ``user_reads.policy_identities`` rows: Bo's signed in, Sam's never.
 IDENTITIES = [
     {"email": "bo@example.org", "disabled": False, "last_login": SIGNED_IN},
@@ -96,7 +99,7 @@ def leaders():
         "ministry_names",
         lambda duids: {duid: NAMES[duid] for duid in duids},
     ):
-        return ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES)
+        return ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES, NO_EMAIL)
 
 
 def leaders_table(parameters):
@@ -111,16 +114,15 @@ def leaders_table(parameters):
 
 
 def coverage_table():
-    """The Leaders by Ministry tab's table: every Ministry plus two unled.
+    """The Leaders by Ministry tab's table: every Ministry plus Youth group.
 
-    Youth group has no leader in ParishSoft; Lectors' leaders have no usable
-    email (the definer's ``no_email``).
+    Youth group has no leader in ParishSoft; Parish council's one leader
+    has no usable email.
     """
     ministries = [{"duid": duid, "name": name} for duid, name in NAMES.items()]
     ministries.append({"duid": 99, "name": "Youth group"})
-    ministries.append({"duid": 98, "name": "Lectors"})
     return paginate(
-        ministry_leaders.ministry_rows(ministries, leaders(), frozenset({98})),
+        ministry_leaders.ministry_rows(ministries, leaders()),
         {},
         prefix=BY_MINISTRY_PREFIX,
         carry=(("tab", "by-ministry"),),
@@ -156,7 +158,7 @@ def components(context, admin):
         ),
         "query": "",
     }
-    with_leaders = {"leaders": leaders_table({}), "not_users": 1}
+    with_leaders = {"leaders": leaders_table({}), "not_users": 1, "no_email": 1}
     return {
         PAGE: render({}, catalog),
         f"{PAGE}?tab=catalog": render({"tab": "catalog"}, catalog),
@@ -166,6 +168,10 @@ def components(context, admin):
         ),
         SORTED: render(
             {"tab": "leaders"},
-            {"leaders": leaders_table({"leaders_sort": "-name"}), "not_users": 1},
+            {
+                "leaders": leaders_table({"leaders_sort": "-name"}),
+                "not_users": 1,
+                "no_email": 1,
+            },
         ),
     }

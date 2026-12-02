@@ -5,12 +5,13 @@
   whether it is a user and has signed in. A user's name opens their Edit
   page; a leader who is not a user is named without a link, and their
   "not a user" links to the Users page's import table, as the Leaders tab's
-  Not a user does. A Ministry whose leaders include no user is marked,
-  since only Staff and Administrators review its requests then. The
-  definer lists only leaders with a usable email, so a Ministry whose
-  leaders all lack one has no leader here, as on Ministry requests; it
-  says so (no_email), and a Ministry ParishSoft lists no leader for says
-  that instead.
+  Not a user does; a leader with no usable email is named with "no usable
+  email" and no link. A Ministry whose leaders include no user is marked,
+  since only Staff and Administrators review its requests then: "No leader
+  with a usable email in ParishSoft" when none of them has one
+  (ministry.no_email; importing would not help), else "No leader is a user"
+  (ministry.no_user). A Ministry ParishSoft lists no leader for says that.
+  There is no count column (Administrator, 2026-12-02).
 {% endcomment %}{% if no_campaign %}<p id="ministry-coverage-none">{% translate "Nobody leads a Ministry now, because there is no current campaign that asks about Ministries." %}</p>{% elif leaders_status %}{% include "stewardship/components/part-status.html" with part_status=leaders_status %}{% else %}
 {% translate "Leaders by Ministry pages" as navigator_label %}
 <div id="{{ coverage.anchor }}" data-table-region>
@@ -21,14 +22,12 @@
     <thead><tr>
       {% translate "Ministry" as heading %}{% sort_heading coverage "name" heading %}
       <th scope="col">{% translate "Leaders" %}</th>
-      {% translate "Leaders who are users" as heading %}{% sort_heading coverage "users" heading "numeric" %}
     </tr></thead>
     <tbody>
     {% for ministry in coverage.rows %}<tr>
       <th scope="row">{{ ministry.name }}</th>
-      <td>{% if ministry.leaders %}<span class="name-list">{% for leader in ministry.leaders %}{% if leader.user %}<a href="{{ leader.url }}">{{ leader.name }}</a>: {{ leader.status }}{% else %}{{ leader.name }}: <a href="{{ leader.url }}" aria-label="{% translate 'Not a user: import on Users' %}">{{ leader.status }}</a>{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}{% if not ministry.users %}<br><strong>{% translate "No leader is a user" %}</strong>{% endif %}</span>{% elif ministry.no_email %}{% translate "No leader with a usable email in ParishSoft" %}{% else %}{% translate "No leader in ParishSoft" %}{% endif %}</td>
-      <td class="numeric">{{ ministry.users }}</td>
-    </tr>{% empty %}<tr><td colspan="3">{% translate "This campaign has no Ministries that ParishSoft still lists. Choose them in Campaign settings → Ministry selections." %}</td></tr>{% endfor %}
+      <td>{% if ministry.leaders %}<span class="name-list">{% for leader in ministry.leaders %}{% if leader.user %}<a href="{{ leader.url }}">{{ leader.name }}</a>: {{ leader.status }}{% elif leader.no_email %}{{ leader.name }}: {{ leader.status }}{% else %}{{ leader.name }}: <a href="{{ leader.url }}" aria-label="{% translate 'Not a user: import on Users' %}">{{ leader.status }}</a>{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}{% if ministry.no_email %}<br><strong>{% translate "No leader with a usable email in ParishSoft" %}</strong>{% elif ministry.no_user %}<br><strong>{% translate "No leader is a user" %}</strong>{% endif %}</span>{% else %}{% translate "No leader in ParishSoft" %}{% endif %}</td>
+    </tr>{% empty %}<tr><td colspan="2">{% translate "This campaign has no Ministries that ParishSoft still lists. Choose them in Campaign settings → Ministry selections." %}</td></tr>{% endfor %}
     </tbody>
   </table>
   </div>
