@@ -28,7 +28,6 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 
 from parishkit.stewardship.accounts import delivery_control_commands as commands
 from parishkit.stewardship.accounts import go_live_commands
-from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import sign_in_instant
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyCampaign,
@@ -43,13 +42,11 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.family_delivery import FamilyDeliveryResult
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
-from parishkit.stewardship.jobs import leader_email_owner
 from parishkit.stewardship.jobs.family_mail_dispatch import (
     begin_submission,
     disposition,
     finish_submission,
 )
-from parishkit.stewardship.jobs.leader_email_bulk import held_now
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.outbox_storage import create_message
 from parishkit.stewardship.jobs.outbox_validation import (
@@ -339,21 +336,17 @@ def test_the_go_live_gate_refuses_a_testing_pause(family_service):
 
 
 def test_a_held_testing_invitation_is_never_submitted(family_mail):
-    """A real Testing invitation meets the pause: the dispositions and the
-    leader email checks read it, mail dispatch holds the message without an
-    attempt, and only Resume lets it go."""
+    """A real Testing invitation meets the pause: the dispositions read it,
+    mail dispatch holds the message without an attempt, and only Resume lets
+    it go. The leader email checks have their own test."""
     harness = family_mail
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
         message = prepare(harness)
         assert message.mode == "testing" and message.pause_hold_id is None
-        assert not leader_email_owner._held(message)
         # The pause ledger alone: dispatch, not the page's effect, holds it.
         ledger_control(harness.campaign, "pause")
         with work_transaction():
             assert disposition(message) == "delivery_paused"
-        assert leader_email_owner._held(message)
-        configuration = SystemConfiguration.objects.get().active_configuration_id
-        assert held_now(message.pk, configuration, None) == "paused"
         with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
             execution = dispatch_claim(message)
             assert (

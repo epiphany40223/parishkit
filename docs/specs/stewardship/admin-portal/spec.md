@@ -6855,9 +6855,12 @@ later. The command line's `send` controls work the same way
   estimated finish), and the outcome panel on an email's
   [Sent mail](#sent-mail) page ("Campaign email is paused, so it waits
   until mail is resumed"). One explanation stays Production's by design:
-  Sent mail's reason `paused` for a refused send again. A Testing email's
-  send again is not refused for the pause: the email is queued again and
-  held at once, so that refusal never comes from a Testing pause.
+  Sent mail's reason `paused` for a refused send again. A Testing campaign
+  email's send again is not refused for the pause: the email is queued
+  again and held at once, so that refusal never comes from a Testing pause.
+  A Testing Ministry leader email sent again is not held that way: it stays
+  unsent because the leader email check or the outbox state guard stops it
+  while mail is paused, and it goes out after Resume.
 
 ### Mail queue
 

@@ -10,7 +10,7 @@
 <dl><dt>{% translate "Queued" %}</dt><dd>{% translate "Waiting for their turn to be sent." %}</dd>
 <dt>{% translate "Sending now" %}</dt><dd>{% translate "Being handed to the mail service right now." %}</dd>
 <dt>{% translate "Waiting to retry" %}</dt><dd>{% translate "The mail service refused them for now; they are tried again by themselves." %}</dd>
-<dt>{% translate "Paused" %}</dt><dd>{% translate "Held while live delivery is paused. They go out when delivery resumes." %}</dd></dl>
+<dt>{% translate "Paused" %}</dt><dd>{% translate "Held while email is paused. They go out when email resumes." %}</dd></dl>
 <p>{% url 'admin:deliveries' as outgoing_url %}{% blocktranslate %}Emails that may not have arrived are not waiting to be sent: they are never retried by themselves. Review them on <a href="{{ outgoing_url }}">Sent mail</a>.{% endblocktranslate %}</p>
 <p>{% translate "The Family send panel shows how far the invitation or reminder being sent to Families right now has got. When no send is in progress, it says so and sums up the last one. A send is in progress while it still has emails to prepare or send; if its schedule is moved or edited, its emails from then on are a new send." %}</p>
 <p>{% translate "Emails are prepared a few Families at a time, but the total counts every Family the send will email from the start. Each Family counts once. If the Family list is being refreshed, the total is shown once it is known." %}</p>
