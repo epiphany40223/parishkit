@@ -1824,9 +1824,9 @@ message was sent, so a try within 24 hours of the message is already in
 that count, and each try must fit under the bulk limit (8,800 recipients
 a day, as invitations and reminders do). A try that holds push past 24
 hours after the message goes uncounted in Stewardship's 24-hour total,
-though Google still counts it. Such tries are few, a handful of addresses
-against the 200 recipients the count holds back for receipts, report emails and
-alerts, so they fit within that margin in practice; nothing enforces it.
+though Google still counts it, and Google also counts every try as a new
+message. Such tries are few, a handful of addresses, and the daily limit
+stays 1,000 below the relay's 10,000 to cover them; nothing enforces it.
 
 ### Family schedule sweep
 
