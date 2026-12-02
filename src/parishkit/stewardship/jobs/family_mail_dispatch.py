@@ -87,7 +87,9 @@ DAY = timedelta(hours=24)
 # relay messages through Google"). Every recipient counts here even when
 # repeated, so this count is never below Google's unique-recipient count;
 # Stewardship counts RECIPIENTS and stops at 9,750. The 250 left under 10,000
-# covers what this count cannot see: an address retry's extra SMTP tries, which
+# covers what this count cannot see: mail that never goes through the outbox
+# (security alerts, the setup Test email and readiness samples, and smoke
+# --send-to, all few), an address retry's extra SMTP tries, which
 # Google counts as new messages although their recipients were counted once
 # with the original message, and any try more than 24 hours after its message
 # (see address_retry), the other mail consumer's one message in flight, and
