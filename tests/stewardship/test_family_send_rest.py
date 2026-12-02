@@ -564,3 +564,68 @@ def test_a_preview_not_due_or_waiting_on_a_schedule_change_says_why():
         }
     )
     assert str(rests.CHANGE_WAITING) in html
+
+
+def test_a_poll_with_no_stopped_send_does_no_further_query(reads):
+    """No stop: the offer is None before the campaign's timezone is read."""
+
+    class Untouched:
+        """A configuration whose values must not be read."""
+
+        @property
+        def values(self):
+            """Fail: nothing should ask for the timezone."""
+            raise AssertionError("read the configuration with no stops")
+
+    campaign = SimpleNamespace(
+        pk=uuid4(), state="draft", active_configuration=Untouched()
+    )
+    reads.run([])  # installs the cursor; its campaign has a timezone
+    assert send_rest_offer.read_offer(campaign, "testing", 0, NOW) is None
+
+
+def test_a_renderer_key_error_is_not_taken_for_a_missing_sample(monkeypatch):
+    """Only a missing sender or reply-to, or a ValueError, leaves the sample
+    out; a KeyError raised by the renderer is a bug and surfaces."""
+    from parishkit.stewardship.accounts import (
+        configuration_models,
+        content_models,
+        hosted_files,
+    )
+    from parishkit.stewardship.jobs import family_mail_content
+
+    def first(value):
+        """A manager whose every filter finds ``value``."""
+        return SimpleNamespace(filter=lambda **_: SimpleNamespace(first=lambda: value))
+
+    # The body must pass FamilyMailTemplate's own check (code and link).
+    body = "{{family_code}} {{family_url}}"
+    template = SimpleNamespace(pk=1, subject="s", html=body, text=body, slot="a")
+    settings = {"sender": "a@example.org", "reply_to": "b@example.org"}
+    email = SimpleNamespace(settings=settings)
+    monkeypatch.setattr(
+        content_models, "ContentVersion", SimpleNamespace(objects=first(template))
+    )
+    monkeypatch.setattr(
+        configuration_models,
+        "AppliedIntegration",
+        SimpleNamespace(objects=first(email)),
+    )
+    monkeypatch.setattr(hosted_files, "public_origin", lambda: "https://x.example.org")
+
+    def boom(**_):
+        """A renderer bug."""
+        raise KeyError("renderer bug")
+
+    monkeypatch.setattr(family_mail_content, "render_family_mail", boom)
+    version = SimpleNamespace(pk=1, canonical_document={})
+    runtime = SimpleNamespace(active_configuration=version, testing_recipient=None)
+    campaign = SimpleNamespace(
+        pk=uuid4(), active_configuration=SimpleNamespace(values={"name": "C"})
+    )
+    given = SimpleNamespace(template_id=1, mode="production", kind="initial")
+    with pytest.raises(KeyError):
+        rests.sample_email(runtime, campaign, given)
+    # A missing reply-to is no sample, and the renderer is never reached.
+    del settings["reply_to"]
+    assert rests.sample_email(runtime, campaign, given) is None

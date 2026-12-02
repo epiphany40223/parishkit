@@ -318,6 +318,13 @@ def sample_email(runtime, campaign, offer):
     testing = offer.mode == "testing"
     if template is None or email is None:
         return None
+    # An email integration without a sender or reply-to: no sample. Read
+    # here, outside the ``try``, so a KeyError from the renderer itself is
+    # a bug that surfaces rather than a missing sample.
+    sender = email.settings.get("sender")
+    reply_to = email.settings.get("reply_to")
+    if not sender or not reply_to:
+        return None
     values = campaign.active_configuration.values
     origin = public_origin()
     try:
@@ -345,8 +352,8 @@ def sample_email(runtime, campaign, offer):
                 if name in FAMILY_NAME_PLACEHOLDERS and name not in PRIVATE_NAMES
             }
             | {"generic_family_url": SAMPLE_ORIGIN + "/", "pronoun": "We"},
-            sender=email.settings["sender"],
-            reply_to=email.settings["reply_to"],
+            sender=sender,
+            reply_to=reply_to,
             intended_recipients=(SAMPLE_ADDRESS,),
             testing_recipient=runtime.testing_recipient if testing else None,
             banner=email_banner(
@@ -354,9 +361,9 @@ def sample_email(runtime, campaign, offer):
             ),
             files=links_for(origin, template.html, template.text),
         )
-    except (KeyError, ValueError):
-        # An email integration without a sender or reply-to, or an email
-        # the renderer refuses: the sample is left out, never a 500.
+    except ValueError:
+        # An email the renderer refuses: the sample is left out, never a
+        # 500.
         return None
     # The redacted code and link slots get the sample's made-up values.
     html = render.html.replace(CODE_PLACEHOLDER, SAMPLE_FAMILY["family_code"])

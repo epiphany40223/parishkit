@@ -2554,9 +2554,13 @@ Within each, the invitation comes before a reminder (a Family's reminders
 are held behind its stopped invitation, so the invitation goes first),
 then the most recently stopped. Once the named send is sent to the rest
 its revision is replaced, and the offer names the next. So every stopped
-send with Families left is reached in turn, and Sent mail's `send_stopped`
-reason, which names Send to the rest, always points at a line that is
-there. The offer stops at the first ready send and reads each send's
+send with Families left is reached in turn, except that an invitation the
+invitation-before-reminder rule holds is named but cannot be sent to the
+rest from the page until its reminder is moved (`pk-admin schedule
+confirm`). Sent mail's `send_stopped` reason, which names Send to the
+rest, points at a line that is there while a stopped send is left; once
+every stop has been sent to the rest, older reasons describe a control no
+longer shown. The offer stops at the first ready send and reads each send's
 counts only as far as its state needs: the panel's own counts when it is
 the panel's send, and the Families owed only once no earlier state
 applies. The preview and `pk-admin send rest-preview` make the same

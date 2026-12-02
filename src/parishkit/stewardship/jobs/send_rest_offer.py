@@ -234,6 +234,9 @@ def read_offer(campaign, mode, cycle, now, shown=None, full=False):
     with connection.cursor() as cursor:
         cursor.execute(_STOPPED, values)
         rows = cursor.fetchall()
+    if not rows:
+        # Nothing stopped: no further query (the timezone read below).
+        return None
     zone = campaign.active_configuration.values["timezone"]
     offers = (_offer(row, mode, cycle, now, zone) for row in rows)
     best = pick(_read(campaign, offer, now, shown) for offer in offers)
