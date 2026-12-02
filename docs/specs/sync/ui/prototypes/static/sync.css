@@ -84,7 +84,7 @@
   font-size: var(--text-md);
 }
 .nav a:hover { background: var(--surface-hover); }
-.nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.nav a[aria-current="page"], .nav a[aria-current="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .nav a[aria-disabled="true"] { color: var(--text-subtle); cursor: not-allowed; }
 .nav a[aria-disabled="true"]:hover { background: none; }
 .nav .nav-count { margin-inline-start: auto; }

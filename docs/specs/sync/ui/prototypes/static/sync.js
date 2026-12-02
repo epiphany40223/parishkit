@@ -220,7 +220,44 @@
     });
   }
 
+  /**
+   * A row of section links (family tabs) scrolls sideways on a narrow
+   * screen. Scroll the row itself, never the page, so the current link is
+   * in view: on the last section of a long row it would otherwise be off
+   * the edge. Measured with client rectangles, so the row's positioning
+   * does not matter. Checked again when the window changes size, and only
+   * when the link is out of view, so a row the person scrolled by hand
+   * stays where they left it.
+   */
+  function initTabRows() {
+    var EDGE = 16; // px of room left beside the current link
+    var rows = [];
+    document.querySelectorAll(".tabs").forEach(function (row) {
+      var current = row.querySelector('[aria-current="page"], [aria-selected="true"]');
+      if (current) {
+        rows.push([row, current]);
+      }
+    });
+    /** Scrolls each row just enough to show its current link. */
+    function reveal() {
+      rows.forEach(function (pair) {
+        var box = pair[0].getBoundingClientRect();
+        var link = pair[1].getBoundingClientRect();
+        if (link.right > box.right) {
+          pair[0].scrollLeft += link.right - box.right + EDGE;
+        } else if (link.left < box.left) {
+          pair[0].scrollLeft -= box.left - link.left + EDGE;
+        }
+      });
+    }
+    if (rows.length) {
+      reveal();
+      window.addEventListener("resize", reveal);
+    }
+  }
+
   initNavDrawer();
   initAppearance();
   initInplaceForms();
+  initTabRows();
 })();

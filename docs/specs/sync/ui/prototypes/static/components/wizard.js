@@ -525,8 +525,8 @@
     $all("[data-provider]", panel(1)).forEach(function (el) {
       el.hidden = el.getAttribute("data-provider") !== chosen;
     });
-    $("[data-redirect]").value = "https://sync.stexample.org/accounts/" +
-      (chosen === "entra" ? "microsoft" : "google") + "/login/callback/";
+    // The route Sync registers: /sign-in/<provider>/callback/.
+    $("[data-redirect]").value = "https://sync.stexample.org/sign-in/" + chosen + "/callback/";
     $("#w-secret-help").textContent = chosen === savedProvider ?
       "A client secret is saved. " + STORED + " Enter a new one only to replace it." :
       "Paste the secret's Value, not its Secret ID. " + STORED;
