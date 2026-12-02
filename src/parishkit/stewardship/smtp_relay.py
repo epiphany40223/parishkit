@@ -50,12 +50,14 @@ _RELAY_REFUSAL = re.compile(rb"(?i)mail relay denied|invalid credentials for rel
 def ehlo_name(public_origin):
     """The EHLO name for a deployment: its public origin's host, lowercased.
 
-    An origin whose host is not a DNS name with a dot (``localhost`` or an
-    IP address) gives ``FALLBACK_EHLO_NAME`` instead, so no deployment ever
-    greets the relay as ``localhost``.
+    A fully qualified origin's trailing dot (``example.org.``) is dropped
+    first. An origin whose host is not then a DNS name of two or more labels
+    (a loopback name such as ``localhost``, an IP address, or a single-label
+    name) gives ``FALLBACK_EHLO_NAME`` instead, so no deployment ever greets
+    the relay as ``localhost``.
     """
     try:
-        host = (urlsplit(public_origin).hostname or "").lower()
+        host = (urlsplit(public_origin).hostname or "").lower().rstrip(".")
     except (ValueError, TypeError, AttributeError):
         host = ""
     return host if _EHLO_NAME.fullmatch(host) else FALLBACK_EHLO_NAME

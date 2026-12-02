@@ -6,6 +6,7 @@ that the shared ParishKit provider (used by ParishKit Sync) keeps its own
 ``smtp.gmail.com`` default. Nothing here contacts a real server.
 """
 
+import smtplib
 import ssl
 from dataclasses import replace
 from types import SimpleNamespace
@@ -17,8 +18,14 @@ from parishkit.config import ConfigError
 from parishkit.stewardship import provider_check_worker as worker
 from parishkit.stewardship import smtp_relay
 from parishkit.stewardship.deployment import load_deployment, recorded_ehlo_name
-from parishkit.stewardship.family_delivery import FamilyDeliveryResult
+from parishkit.stewardship.family_delivery import (
+    FamilyDeliveryResult,
+    ProviderHealth,
+    _handshake,
+    sending_limit,
+)
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
+from parishkit.stewardship.jobs import family_mail_delivery_tasks as tasks
 from parishkit.stewardship.jobs.outbox_validation import recipients
 from parishkit.stewardship.runtime_database import profile_settings
 
@@ -67,6 +74,12 @@ def test_open_relay_refuses_an_unusable_name_before_connecting(name):
     [
         ("https://stewardship.example.org", "stewardship.example.org"),
         ("https://Stewardship.Example.ORG:8443/", "stewardship.example.org"),
+        # A fully qualified origin's trailing dot is dropped, not refused.
+        ("https://stewardship.example.org.", "stewardship.example.org"),
+        ("https://stewardship.example.org.:8443/", "stewardship.example.org"),
+        ("https://localhost.:8443", "stewardship.parishkit.invalid"),
+        ("https://stewardship", "stewardship.parishkit.invalid"),
+        ("https://stewardship.", "stewardship.parishkit.invalid"),
         ("https://localhost:8443", "stewardship.parishkit.invalid"),
         ("http://localhost:8000", "stewardship.parishkit.invalid"),
         ("http://127.0.0.1:8000", "stewardship.parishkit.invalid"),
@@ -161,6 +174,64 @@ def test_a_relay_refusal_of_mail_from_halts(monkeypatch):
     result, seen = delivery(monkeypatch, replies={"mail": DENIED})
     assert result == FamilyDeliveryResult(Status.SYSTEMIC, 2)
     assert seen == ["ehlo", "auth", "mail"]
+
+
+def test_a_relay_refusal_at_the_end_of_data_halts(monkeypatch):
+    """A relay refusal answering the message content is systemic too, and
+    keeps no address evidence, not even an earlier RCPT refusal."""
+    result, seen = delivery(monkeypatch, replies={"rcpt0": 550, "data": DENIED})
+    assert result == FamilyDeliveryResult(Status.SYSTEMIC, 2)
+    assert result.health is ProviderHealth.SYSTEMIC
+    assert seen[-1] == "data"
+
+
+def test_a_relay_refusal_raised_at_data_halts(monkeypatch):
+    """smtplib raises SMTPDataError when DATA itself is refused; the relay's
+    wording there is systemic, never one message's permanent refusal."""
+    result, _ = delivery(
+        monkeypatch, failure="data", stage_error=smtplib.SMTPDataError(*DENIED)
+    )
+    assert result == FamilyDeliveryResult(Status.SYSTEMIC, 2)
+
+
+@pytest.mark.parametrize(
+    "code,text,status",
+    [
+        (550, b"5.7.1 Message rejected as spam.", Status.PERMANENT),
+        (451, b"4.7.0 Mail relay denied", Status.TRANSIENT),
+    ],
+)
+def test_other_data_refusals_keep_their_meaning(monkeypatch, code, text, status):
+    """Only the relay's wording on a 5xx reply halts; others stay per message,
+    whether DATA answers with a reply or smtplib raises."""
+    raised, _ = delivery(
+        monkeypatch, failure="data", stage_error=smtplib.SMTPDataError(code, text)
+    )
+    answered, _ = delivery(monkeypatch, replies={"data": (code, text)})
+    assert raised == answered == FamilyDeliveryResult(status, 2)
+
+
+RELAY_SIGN_IN_TROUBLE = (
+    454,
+    b"4.7.0 Cannot sign in due to a temporary problem or too many sign-in "
+    b"attempts. Try again later.",
+)
+
+
+def test_the_relays_sign_in_outage_counts_toward_the_outage_pause(monkeypatch):
+    """The relay's 454 sign-in wording is an outage, not a healthy rate limit:
+    three in a row pause sending, as Gmail's own wording does (#382)."""
+    assert sending_limit(RELAY_SIGN_IN_TROUBLE, stage="auth") is None
+    clock = [100.0]
+    monkeypatch.setattr(tasks, "monotonic", lambda: clock[0])
+    circuit = tasks.DeliveryCircuit()
+    for number in range(1, 4):
+        result = _handshake("auth", RELAY_SIGN_IN_TROUBLE, 235, 1)
+        assert result.status is Status.UNAVAILABLE and result.limit is None
+        assert result.health is ProviderHealth.UNAVAILABLE
+        assert circuit.observe(result.health) is (number == 3)
+        clock[0] += 60
+    assert circuit.blocks_new_send()
 
 
 def test_a_family_send_without_an_ehlo_name_contacts_nothing(monkeypatch):

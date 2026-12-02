@@ -90,9 +90,16 @@ _PROVIDER_TROUBLE = re.compile(rb"(?m)^[ \t]*4\.[34]\.[0-9]{1,3}(?=\s|$)")
 # Too many login attempts" at its login-rate limit. Both carry 4.7.0, so only
 # this documented wording tells them apart (#382). The first is a shared
 # outage, not a healthy rate limit: it must count toward the outage streak
-# that pauses sending and raises mail_provider_failed. If Gmail ever rewords
-# it, the reply falls back to being read as the login-rate limit, as before.
-_AUTH_TROUBLE = re.compile(rb"(?i)temporary system problem")
+# that pauses sending and raises mail_provider_failed. The SMTP relay
+# (#2541) words its sign-in outage "454 4.7.0 Cannot sign in due to a
+# temporary problem or too many sign-in attempts" (Google's "SMTP relay
+# service error messages" page). It names the attempt limit too, but each
+# connection signs in once and is reused for many messages, so it is read
+# as the outage. If Google ever rewords either, the reply falls back to
+# being read as the login-rate limit, as before.
+_AUTH_TROUBLE = re.compile(
+    rb"(?i)temporary system problem|cannot sign in due to a temporary problem"
+)
 SENDING_LIMITS = frozenset({"daily", "rate", "message"})
 # A batched helper (#284) replaces its SMTP connection after this long or this
 # many accepted messages, and refreshes its OAuth token (valid for an hour)
@@ -170,9 +177,8 @@ def sending_limit(reply, *, stage=""):
     limit; "data" makes a rate limit "message"; "rcpt" and "data" admit
     provider trouble as "message"). Only the enhanced
     status code at the start of a reply line is inspected, with one
-    exception: a 454 to AUTH also has its text read for Gmail's "temporary
-    system problem" wording (see _AUTH_TROUBLE). Nothing from the reply is
-    kept.
+    exception: a 454 to AUTH also has its text read for Google's sign-in
+    outage wording (see _AUTH_TROUBLE). Nothing from the reply is kept.
     """
     if type(reply) is not tuple or len(reply) != 2 or type(reply[0]) is not int:
         return None
@@ -477,7 +483,8 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
     redirect address ever is) gets one RCPT, whose answer stands for every
     index it fills. A refusal of the redirect address is a configuration
     fault (SYSTEMIC), never per-recipient evidence: it says nothing about
-    the real addresses, so none of them is marked refused. A sending limit
+    the real addresses, so none of them is marked refused. So is an SMTP
+    relay refusal (#2541) at MAIL, RCPT or DATA. A sending limit
     stays a limit. Without them the mail's own recipients are used.
     """
     count = len(mail.recipients)
@@ -566,6 +573,7 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
             code = _reply(reply)
         except smtplib.SMTPDataError as error:
             code = error.smtp_code
+            reply = (code, error.smtp_error)
             # A limit refusal of DATA is still definitive non-acceptance.
             if kind := _limit_error(error, "data"):
                 return limited(kind)
@@ -573,6 +581,14 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
             # 354. An anomalous 250 exception is not final message acceptance.
             if type(code) is not int or not 400 <= code <= 599:
                 return result(FamilyDeliveryStatus.UNKNOWN, ProviderHealth.SYSTEMIC)
+        if relay_refused(reply):
+            # The SMTP relay refused the message at DATA (#2541), either at
+            # the command or at the end of the content: definitely not
+            # accepted, and its rule is wrong, as at MAIL or RCPT. That halts
+            # sending and says nothing about any address.
+            permanent.clear()
+            transient.clear()
+            return result(FamilyDeliveryStatus.SYSTEMIC)
         if type(code) is int:
             if code == 250:
                 return result(FamilyDeliveryStatus.ACCEPTED)
