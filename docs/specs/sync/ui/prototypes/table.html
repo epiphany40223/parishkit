@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="static/sync.css">
 <link rel="stylesheet" href="static/proto.css">
 <link rel="stylesheet" href="static/components/table.css">
+<script src="static/parishkit.js" defer></script>
 <script src="static/sync.js" defer></script>
 <script src="static/components/table.js" defer></script>
 </head>
@@ -59,7 +60,7 @@
         <h2 class="nav-heading">Administration</h2>
         <ul>
           <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-key"/></svg>Credentials</a></li>
-          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
+          <li><a href="settings-administrators.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
         </ul>
       </div>
     </nav>
@@ -99,7 +100,7 @@
       <!-- Recounted in place; at zero it becomes a quiet success line. -->
       <div class="notice notice-warning rules-notice" data-broken-notice><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning" data-broken-icon/></svg><div class="notice-body"><p data-broken-some><strong><span data-broken-count>2 rules use</span> a ministry that is no longer in ParishSoft.</strong> Fix them before the next run at 2:00 PM; until then those rules stop, and their groups keep their members.</p><p data-broken-none hidden>No rules are broken.</p></div><button class="btn btn-sm notice-action" type="button" data-show-broken>Show broken rules</button></div>
 
-      <nav class="tabs" aria-label="Google Groups"><a href="table.html" aria-current="page">Rules</a><a href="#">Schedule</a><a href="#">History</a></nav>
+      <nav class="tabs" aria-label="Google Groups sections"><a href="table.html" aria-current="page">Rules</a><a href="#">Schedule</a><a href="#">History</a></nav>
 
       <div data-rules>
 <div class="toolbar">

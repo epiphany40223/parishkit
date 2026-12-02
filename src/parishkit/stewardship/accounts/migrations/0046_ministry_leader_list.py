@@ -30,10 +30,9 @@ FROZEN_SQL = (
 
 class Migration(migrations.Migration):
     dependencies = [
-        # The accounts app's previous migration, which installs 0205. 0206
-        # is assigned to another open change; whichever merges last
-        # re-points this so the files apply in prefix order.
-        ("stewardship_accounts", "0044_setup_final_load_again"),
+        # The accounts app's previous migration, which installs 0206, so
+        # the frozen files apply in prefix order.
+        ("stewardship_accounts", "0045_drop_address_match"),
     ]
 
     operations = [migrations.RunSQL(FROZEN_SQL.read_text(encoding="utf-8"))]

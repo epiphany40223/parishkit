@@ -37,11 +37,18 @@ BASELINE_TESTS = "tests"
 # database tests, each with its own SHARD_TIMEOUT (#1205). In October 2026
 # the whole baseline took 765 to 1,310 s depending on the runner, and gained
 # about 900 tests a day. By 2026-10-23 each of two parts took 1,284 to
-# 1,549 s, so there are three (#2065). Job one holds only partition one, with
-# half a database share (quality_sharding.FIRST_SHARE), so three parts make
-# four pytest processes on its 4 vCPUs but only one PostgreSQL cluster. When a
-# part nears its deadline, raise this; combine requires every part's evidence.
-BASELINE_PARTS = 3
+# 1,549 s, so there were three (#2065). By 2026-12-01 three took 750 to
+# 1,670 s, again mostly by runner; the slowest part of a run took a median
+# 9% over their mean, and one was killed at the deadline (#2508). Each part
+# also spends 140 to 260 s collecting the whole suite. So there are four,
+# weighted by quality_sharding.BASELINE_CASE_SECONDS, projected on that
+# slowest runner at about 1,280 s, or 1,520 s if all five processes on job
+# one's 4 vCPUs were CPU-bound until partition one ended. Job one holds only
+# partition one, with half a database share (quality_sharding.FIRST_SHARE),
+# which took 605 to 1,183 s, beside one PostgreSQL cluster rather than three.
+# When a part nears its deadline, raise this; combine requires every part's
+# evidence.
+BASELINE_PARTS = 4
 # Collecting the whole baseline took about 35 s locally for 27,677 tests.
 BASELINE_COLLECTION_SECONDS = 5 * 60
 # Partitions one CI job runs concurrently, each against its own PostgreSQL/

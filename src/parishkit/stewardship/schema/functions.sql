@@ -4527,40 +4527,16 @@ CREATE FUNCTION public.stewardship_portal_user_mutable_v1() RETURNS trigger
                     RAISE EXCEPTION 'A disabled portal user cannot be re-enabled'
                         USING ERRCODE = '23514';
                 END IF;
-                -- #306 M2: the sign-in address and hosted-domain claims
-                -- change only with a re-verification stamped in this same
-                -- transaction, as the Google sign-in callback does;
-                -- verified_at only advances. The acted-as email (#2343)
-                -- needs one too, except a return to the sign-in address,
-                -- which only lowers what the account may do and is how every
-                -- end of a match puts the account back.
-                IF ((NEW."sign_in_email", NEW."hosted_domain", NEW."verified_at")
-                    IS DISTINCT FROM (OLD."sign_in_email", OLD."hosted_domain", OLD."verified_at")
-                    OR (NEW."email" IS DISTINCT FROM OLD."email"
-                        AND NEW."email" IS DISTINCT FROM NEW."sign_in_email"))
+                -- #306 M2: the email and hosted-domain claims change only with
+                -- a re-verification stamped in this same transaction, as the
+                -- Google sign-in callback does; verified_at only advances.
+                IF (NEW."email", NEW."hosted_domain", NEW."verified_at")
+                   IS DISTINCT FROM (OLD."email", OLD."hosted_domain", OLD."verified_at")
                    AND (NEW."verified_at" <= OLD."verified_at"
                         OR NEW."verified_at" < transaction_timestamp()
                         OR NEW."verified_at" > statement_timestamp()) THEN
                     RAISE EXCEPTION 'Identity claims change only with a fresh verification'
                         USING ERRCODE = '23514';
-                END IF;
-                -- #2343: the account acts as another address than its
-                -- sign-in address only while a standing verified-address
-                -- match of the account names that address and was confirmed
-                -- less than 30 days ago. The nested IF keeps the match table
-                -- out of every other update's plan, so a login that updates
-                -- portal users without matching needs no grant on it.
-                IF NEW."email" IS DISTINCT FROM NEW."sign_in_email"
-                   AND (NEW."email", NEW."sign_in_email")
-                       IS DISTINCT FROM (OLD."email", OLD."sign_in_email") THEN
-                    IF NOT EXISTS (
-                        SELECT 1 FROM public.stewardship_address_match m
-                        WHERE m.portal_user_id = NEW."id" AND m.ended_at IS NULL
-                          AND m.email = NEW."email"
-                          AND m.confirmed_at > statement_timestamp() - interval '30 days') THEN
-                        RAISE EXCEPTION 'An account acts as another address only through a confirmed match'
-                            USING ERRCODE = '23514';
-                    END IF;
                 END IF;
                 IF NEW.version IS DISTINCT FROM OLD.version + 1 THEN
                     RAISE EXCEPTION 'Every update must advance the record version'
@@ -5781,13 +5757,11 @@ BEGIN
             -- The setup wizard's ParishSoft organization choice (#1554;
             -- audit.schemas): the chosen organization ID and how many
             -- organizations the key reached, held no Families or were
-            -- unknown, integers as every unlisted key.
+            -- unknown, integers as every unlisted key. The verified-address
+            -- check's two action keys (#2343), which followed these, were
+            -- retired with that sign-in (#2387).
             'organization','organizations_reached','organizations_without_families',
-            'organizations_unknown',
-            -- A check of a Google account's other verified addresses
-            -- (#2343; audit.schemas): its closed outcome word, and the
-            -- verified-address match a re-check or a matched sign-in used.
-            'address_check','match_id']
+            'organizations_unknown']
         WHEN 'boundary' THEN ARRAY['occurrence_id','kind','intended_unix_microseconds','actual_unix_microseconds','lag_microseconds','before_state','after_state']
         WHEN 'schedule' THEN ARRAY['definition_id','previous_revision_id','selected_revision_id','cancelled_messages','skipped_occurrences','failed_occurrences','delivered_slots']
         WHEN 'timeout' THEN ARRAY['task_id','task_type','attempt','limit_seconds','elapsed_seconds','what','helper','count','outcome']
@@ -5930,11 +5904,6 @@ BEGIN
         -- load had ended (audit.schemas.VOID_REASONS, VOIDED_TASK_STATES).
         ELSIF key='void_reason' THEN
             IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('key_changed','organization_changed','reload') THEN RETURN false; END IF;
-        -- A verified-address check's outcome (#2343;
-        -- audit.schemas.ADDRESS_CHECKS).
-        ELSIF key='address_check' THEN
-            IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('rechecked','declined','none',
-                'several','own_account_only','taken') THEN RETURN false; END IF;
         ELSIF key='task_state' THEN
             IF jsonb_typeof(value)<>'string' OR text_value NOT IN ('succeeded','failed') THEN RETURN false; END IF;
         -- An export's report kind and file format (#1398): the closed sets

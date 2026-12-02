@@ -156,7 +156,7 @@ class RecentHints:
 
 
 def _bulk_rows(page, drained):
-    """The page's rows that the bulk Family send drains (#430), if it is on.
+    """The page's rows of the ``drained`` types the bulk Family send drains (#430).
 
     Preparation tasks all are; delivery tasks only for scheduled Family mail
     (receipts, digests, tests and alerts keep one hint per row).

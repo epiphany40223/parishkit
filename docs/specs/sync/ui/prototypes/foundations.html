@@ -7,6 +7,7 @@
 <script src="static/theme.js"></script>
 <link rel="stylesheet" href="static/sync.css">
 <link rel="stylesheet" href="static/proto.css">
+<script src="static/parishkit.js" defer></script>
 <script src="static/sync.js" defer></script>
 </head>
 <body>
@@ -57,7 +58,7 @@
         <h2 class="nav-heading">Administration</h2>
         <ul>
           <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-key"/></svg>Credentials</a></li>
-          <li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
+          <li><a href="settings-administrators.html"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-settings"/></svg>Settings</a></li>
         </ul>
       </div>
     </nav>
@@ -286,7 +287,15 @@
           </div>
         </div>
         <div class="section">
-          <div class="tabs"><a href="#" aria-current="page">Rules</a><a href="#">Schedule</a><a href="#">Credentials</a><a href="#">History</a></div>
+          <p class="proto-label">Section navigation: links, each section its own page</p>
+          <nav class="tabs" aria-label="Example sections"><a href="#" aria-current="page">Rules</a><a href="#">Schedule</a><a href="#">Credentials</a><a href="#">History</a></nav>
+          <p class="proto-label">Tabs: panels of one view, arrow keys move between them</p>
+          <div class="tabs" role="tablist" aria-label="Example views" data-tabs>
+            <button type="button" role="tab" id="tab-ex-summary" aria-selected="true" aria-controls="panel-ex-summary">Summary</button>
+            <button type="button" role="tab" id="tab-ex-details" aria-selected="false" aria-controls="panel-ex-details" tabindex="-1">Details</button>
+          </div>
+          <div role="tabpanel" id="panel-ex-summary" aria-labelledby="tab-ex-summary"><p>The first panel.</p></div>
+          <div role="tabpanel" id="panel-ex-details" aria-labelledby="tab-ex-details" hidden><p>The second panel.</p></div>
         </div>
       </section>
     </div>

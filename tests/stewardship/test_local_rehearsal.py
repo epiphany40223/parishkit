@@ -498,6 +498,7 @@ def test_the_report_reads_a_run_directory_and_writes_its_summary(tmp_path, capsy
         "label": "baseline",
         "image": "img",
         "families": 100,
+        # A run recorded before #2520 named the bulk switch; it is ignored.
         "bulk": True,
         "smtp_latency_ms": 600,
         "mail_consumers": 2,
@@ -527,6 +528,7 @@ def test_the_report_reads_a_run_directory_and_writes_its_summary(tmp_path, capsy
     text = capsys.readouterr().out
     for fragment in (
         "Rehearsal baseline",
+        "  Families 100, SMTP latency 600 ms, mail consumers 2, send-only False\n",
         "Due to last outcome: 2.0 min, 2.0 accepted/min",
         "commit: 1 batches, 2 items",
         "Lease renewal waits (ms): n=1",
@@ -535,7 +537,9 @@ def test_the_report_reads_a_run_directory_and_writes_its_summary(tmp_path, capsy
         "Correctness PASSED",
     ):
         assert fragment in text, fragment
+    assert "bulk True" not in text
     summary = json.loads((tmp_path / "summary.json").read_text())
+    assert "bulk" not in summary["run"]
     assert summary["send"]["correctness"]["deadlocks"] == 1
     assert summary["holds"]["commit"]["work_ms"]["max"] == 120
 

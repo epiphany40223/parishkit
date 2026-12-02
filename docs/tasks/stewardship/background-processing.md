@@ -443,3 +443,5 @@ Specification: [bulk send work outside the lock](../../specs/stewardship/backgro
 - [ ] BG-12.05 — PR 4: record the rehearsal evidence and deploy to Production at an Administrator-approved time.
 
 Evidence: BG-12.03 (PR 2) is covered by `tests/stewardship/database/test_family_mail_prepare_ahead_postgresql.py` and `tests/stewardship/test_prepare_ahead.py`; its timing is measured by PR 4's rehearsal.
+
+Note (2026-12-01, [#2520](https://github.com/epiphany40223/parishkit/issues/2520)): the `bulk_family_send` switch was removed; the bulk path is the only path for scheduled Family mail, and the one-at-a-time path and its rehearsal option no longer exist.

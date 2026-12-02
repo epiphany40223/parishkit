@@ -628,29 +628,23 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # ``CLOSURE_REPLACED_ONLY`` entries restore 0198's bodies in their place.
 # 0199 (#2362) creates two definers, granted to the general worker
 # (runtime_grants.CLOSURE_FUNCTIONS); it replaces nothing.
-# 0200 (#2343) creates the verified-address match table (in CLOSURE_TABLES)
-# with its two guards and the granted in-use definer
-# (runtime_grants.CLOSURE_FUNCTIONS), adds columns its file adds again only
-# if missing (portal users' sign_in_email, the security event's match
-# columns), and replaces the portal user guards and the security content
-# compiler, which no closure file installs again. The columns stay while
-# the swap is pending, so fixtures that create portal users keep working
-# and the replaced bodies stay valid; ``before_address_match`` drops the
-# security event's constraints on them, which the file adds again, and its
-# file, whole, puts all of it back.
-# 0203 (#2343) creates nothing: it widens 0174's safe context in place, which
-# the reruns above bring back older, so its ``CLOSURE_REPLACED_ONLY`` entry
-# takes the place of 0174's and restores 0203's body instead.
-# 0204 (#2363) creates the grant match definer trigger (``CLOSURE_CREATED``;
-# not granted, so its file, whole, puts it back after 0200's, which
-# ``before_address_match`` and 0200's rerun leave with 0200's account check
-# and content compiler: 0204's file drops that check if present and replaces
-# both again).
+# 0200 (#2343) created the verified-address match table, its guards and
+# the in-use definer and added the portal user's and the security event's
+# match columns; 0203 widened 0174's safe context in place; 0204 created
+# the grant match trigger. 0206 (#2387) drops all of it again, so none is
+# registered: every database in the closure's tests has none of them. A
+# full migration in a test runs 0200, 0203 and 0204 again (each still
+# installs on a database without their objects) and then 0206.
 # 0205 (#2506) creates Load again's plain predicate (``CLOSURE_CREATED``:
 # not granted and no definer) and replaces 0173's task-type creator map and
 # the baseline's task login guard in place. 0173's rerun brings the map back
 # without web for setup_finalize, so 0205's entry comes after 0173's and its
 # file, whole, puts all three back.
+# 0206 (#2387) drops what 0200, 0203 and 0204 made (see the note on 0200)
+# and replaces in place the portal user guards and the security content
+# compiler, which no closure file installs again, and 0203's safe context,
+# so its ``CLOSURE_REPLACED_ONLY`` entry takes the place of 0203's and
+# restores 0206's body instead.
 # 0207 (#2418) creates one definer, granted to web
 # (runtime_grants.CLOSURE_FUNCTIONS), and replaces nothing.
 # The columns 0185 (#2202) adds, by table.
@@ -1239,21 +1233,6 @@ CLOSURE_CREATED = {
         ),
         ("stewardship_accounts", "0040_family_session_purge"),
     ),
-    # 0200 (#2343): the verified-address match guards and in-use definer;
-    # see the note above.
-    **dict.fromkeys(
-        (
-            "public.stewardship_address_in_use_v1(text,uuid)",
-            "public.stewardship_address_match_mutable_v1()",
-            "public.stewardship_address_match_guard_v1()",
-        ),
-        ("stewardship_accounts", "0041_address_match"),
-    ),
-    # 0204 (#2363): the grant match trigger; see the note above.
-    "public.stewardship_grant_match_v1()": (
-        "stewardship_accounts",
-        "0043_grant_match",
-    ),
     # 0205 (#2506): Load again's predicate; see the note above.
     "public.stewardship_setup_final_retry_v1(uuid,uuid,bigint,uuid)": (
         "stewardship_accounts",
@@ -1262,7 +1241,7 @@ CLOSURE_CREATED = {
     # 0207 (#2418): the Ministries page's Leaders tabs' definer.
     "public.stewardship_ministry_leader_list_v1(text,uuid)": (
         "stewardship_accounts",
-        "0045_ministry_leader_list",
+        "0046_ministry_leader_list",
     ),
 }
 
@@ -1701,11 +1680,12 @@ CLOSURE_REPLACED_ONLY = {
     # key; the reruns above bring back 0106's, so 0122's replacement, whose
     # body holds both, runs alone (0109's discard table cannot be made twice).
     # 0174 (#1554) widens 0122's with the organization choice's four keys,
-    # and 0203 (#2343) widens 0174's with the verified-address check's two,
-    # so 0203's replacement, whose body holds every earlier key, runs alone.
+    # and 0203 (#2343) widened 0174's with the verified-address check's two,
+    # which 0206 (#2387) takes out again, so 0206's replacement, whose body
+    # holds every other earlier key, runs alone.
     "stewardship_safe_context_v1": (
-        ("stewardship_accounts", "0042_address_check_context"),
-        "'address_check','match_id']",
+        ("stewardship_accounts", "0045_drop_address_match"),
+        "were retired with that sign-in (#2387)",
     ),
     # 0109 also lets each capture trigger, the export history trigger and
     # the request guard admit the discard; the reruns of the files that made
@@ -2552,29 +2532,6 @@ def before_setup_source_check():
     ]
 
 
-# Closure columns that stay while the swap is pending: 0200's portal user
-# sign_in_email (see the 0200 note above), which the worker and scheduler
-# are granted only once 0200 is applied (runtime_grants.CLOSURE_COLUMNS).
-KEPT_WHILE_PENDING = {("stewardship_portal_user", "sign_in_email")}
-
-
-def before_address_match():
-    """The security event constraints 0200 adds, dropped while it is pending.
-
-    #2343's 0200 adds the event's match columns only if missing, and they
-    stay (see the note above ``CLOSURE_CREATED``); its foreign key to the
-    match table goes with that table. These drop its unique constraint and
-    three checks, which its file adds again unconditionally.
-    """
-    return [
-        "ALTER TABLE public.stewardship_policy_security_event "
-        "DROP CONSTRAINT stewardship_policy_security_event_address_match_id_key, "
-        "DROP CONSTRAINT policy_security_event_source, "
-        "DROP CONSTRAINT policy_security_event_account, "
-        "DROP CONSTRAINT policy_security_event_replaced"
-    ]
-
-
 @contextmanager
 def swap_pending():
     """Put the database in the state `migrate --users-upgrade-base` leaves.
@@ -2659,7 +2616,6 @@ def swap_pending():
             *before_reviewed_form_shown_items(),
             *before_setup_source_check(),
             *before_series_in_force(),
-            *before_address_match(),
         ):
             cursor.execute(statement)
         before_report_conversion(cursor, views_before)
@@ -2906,7 +2862,7 @@ def test_database_grants_wait_for_the_swap_closures_functions(tmp_path, monkeypa
         assert scalar("SELECT to_regprocedure(%s)", [lookup]) is None
         for table in CLOSURE_TABLES:
             assert scalar("SELECT to_regclass(%s)", [f"public.{table}"]) is None
-        for table, column in set(CLOSURE_COLUMNS) - KEPT_WHILE_PENDING:
+        for table, column in CLOSURE_COLUMNS:
             assert not scalar(
                 "SELECT count(*) FROM pg_attribute WHERE attrelid=%s::regclass "
                 "AND attname=%s AND NOT attisdropped",

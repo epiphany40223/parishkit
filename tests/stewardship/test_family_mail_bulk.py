@@ -1,4 +1,4 @@
-"""Bulk Family send switch (#430): configuration, Compose and scheduler scans."""
+"""Bulk Family send (#430, the only path since #2520): settings, Compose, scans."""
 
 import json
 from dataclasses import replace
@@ -9,54 +9,62 @@ import pytest
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.deployment import (
-    BULK_FAMILY_SEND_VARIABLE,
     BULK_SEND_BATCH_VARIABLE,
     load_deployment,
 )
 from parishkit.stewardship.jobs.family_mail_bulk import BulkSettings
 from parishkit.stewardship.jobs.scanning import RecentHints
+from parishkit.stewardship.runtime_process import drained_task_types
 from parishkit.stewardship.runtime_topology import render_runtime
 
 from .test_deployment import config_file
 from .test_runtime_topology import IMAGE, configuration_at
 
+# The retired switch (#2520) and its variable, as a v1.33.0 deployment's
+# rendered documents, operator YAML and upgrade environment may carry them.
+RETIRED = "bulk_family_send"
+RETIRED_VARIABLE = "PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND"
 
-def test_bulk_send_is_off_by_default_and_turned_on_by_one_setting(tmp_path):
-    """Off unless set; YAML or the environment turns it on; the document keeps it."""
+
+def test_the_batch_size_is_the_only_bulk_setting(tmp_path):
+    """B defaults to 20; YAML or the environment sets it; the document keeps it."""
     from parishkit.stewardship.deployment_documents import deployment_document
 
     default = load_deployment(environ={})
-    assert default.bulk_family_send is False and default.bulk_send_batch == 20
-    name = BULK_FAMILY_SEND_VARIABLE
-    assert load_deployment(environ={name: "1"}).bulk_family_send is True
-    assert load_deployment(environ={name: "0"}).bulk_family_send is False
-    # Compose passes the variable empty unless the operator exports it.
-    assert load_deployment(environ={name: ""}).bulk_family_send is False
-    path = config_file(tmp_path, {"bulk_family_send": True, "bulk_send_batch": 10})
+    assert default.bulk_send_batch == 20
+    assert not hasattr(default, RETIRED)
+    path = config_file(tmp_path, {"bulk_send_batch": 10})
     configuration = load_deployment(path, environ={})
-    assert configuration.bulk_family_send and configuration.bulk_send_batch == 10
+    assert configuration.bulk_send_batch == 10
     (tmp_path / "rendered").mkdir()
     rendered = config_file(
         tmp_path / "rendered", deployment_document(configuration)["deployment"]
     )
-    again = load_deployment(rendered, environ={})
-    assert again.bulk_family_send and again.bulk_send_batch == 10
-    # The environment overrides the YAML: "0" turns it back off.
-    assert load_deployment(path, environ={name: "0"}).bulk_family_send is False
+    assert load_deployment(rendered, environ={}).bulk_send_batch == 10
     batch = BULK_SEND_BATCH_VARIABLE
     assert load_deployment(environ={batch: "100"}).bulk_send_batch == 100
+    # Empty means unset, as for the other rendered variables.
+    assert load_deployment(path, environ={batch: ""}).bulk_send_batch == 10
 
 
-@pytest.mark.parametrize("value", ["yes", "true", "2", 1])
-def test_an_unclear_bulk_switch_is_rejected(tmp_path, value):
-    """Only 1/0 in the environment and true/false in YAML."""
-    if isinstance(value, str):
-        with pytest.raises(ConfigError, match="bulk_family_send"):
-            load_deployment(environ={BULK_FAMILY_SEND_VARIABLE: value})
-    else:
-        path = config_file(tmp_path, {"bulk_family_send": value})
-        with pytest.raises(ConfigError, match="bulk_family_send"):
-            load_deployment(path, environ={})
+@pytest.mark.parametrize("value", [True, False, "yes", 1, None])
+def test_an_old_document_with_the_retired_switch_still_loads(tmp_path, value):
+    """A v1.33.0 render (or operator YAML) keeps its switch: accepted, ignored."""
+    from parishkit.stewardship.deployment_documents import deployment_document
+
+    path = config_file(tmp_path, {RETIRED: value, "bulk_send_batch": 25})
+    configuration = load_deployment(path, environ={})
+    assert configuration.bulk_send_batch == 25
+    # Re-rendered, the switch is gone and B stays.
+    document = deployment_document(configuration)["deployment"]
+    assert RETIRED not in document and document["bulk_send_batch"] == 25
+
+
+@pytest.mark.parametrize("value", ["0", "1", "", "yes"])
+def test_the_retired_variable_is_accepted_and_ignored(value):
+    """Neither the old quick-stop "0" nor "1" changes anything, nor is refused."""
+    configuration = load_deployment(environ={RETIRED_VARIABLE: value})
+    assert configuration == load_deployment(environ={})
 
 
 @pytest.mark.parametrize("value", ["0", "101", "x"])
@@ -64,29 +72,6 @@ def test_a_send_batch_outside_one_to_a_hundred_is_rejected(value):
     """B is bounded: every message in a crashed batch needs manual settling."""
     with pytest.raises(ConfigError, match="bulk_send_batch"):
         load_deployment(environ={BULK_SEND_BATCH_VARIABLE: value})
-
-
-def test_the_switch_reaches_the_scheduler_worker_and_mail_dispatch(tmp_path):
-    """Rendered on, the one-command off switch reaches exactly its services."""
-    configuration = replace(
-        configuration_at(tmp_path, production=True), bulk_family_send=True
-    )
-    compose, documents = render_runtime(configuration, image=IMAGE)
-    services = compose["services"]
-    for name, expected in (
-        (BULK_FAMILY_SEND_VARIABLE, ["mail-dispatch", "scheduler", "worker"]),
-        (BULK_SEND_BATCH_VARIABLE, ["mail-dispatch"]),
-    ):
-        assert (
-            sorted(
-                service
-                for service, values in services.items()
-                if name in values.get("environment", {})
-            )
-            == expected
-        )
-        assert services["mail-dispatch"]["environment"][name] == "${" + name + ":-}"
-    assert any(b"bulk_family_send" in _bytes(value) for value in documents.values())
 
 
 def _bytes(value):
@@ -98,8 +83,8 @@ def _bytes(value):
     return json.dumps(value, sort_keys=True).encode()
 
 
-# The deployment document's keys before #430: a switch-off render must keep
-# exactly these, so the release before it can load every rendered document.
+# The deployment document's keys before #430, which a default deployment
+# still renders: the bulk send needs no key unless B is not the default.
 PRE_BULK_KEYS = {
     "schema_version",
     "profile",
@@ -119,12 +104,11 @@ PRE_BULK_KEYS = {
 }
 
 
-def test_a_switch_off_render_is_the_pre_bulk_render(tmp_path):
-    """Off, no rendered byte mentions the bulk send (rollback to v0.3.7)."""
+def test_a_default_render_mentions_no_bulk_setting(tmp_path):
+    """No rendered byte of a default deployment names a bulk key or variable."""
     from parishkit.stewardship.deployment_documents import deployment_document
 
     configuration = configuration_at(tmp_path, production=True)
-    assert configuration.bulk_family_send is False
     for mode in ("configured", "initial", "configured-slack"):
         compose, documents = render_runtime(
             configuration, image=IMAGE, provider_mode=mode
@@ -139,22 +123,49 @@ def test_a_switch_off_render_is_the_pre_bulk_render(tmp_path):
     assert set(document) - {"credential_target"} == PRE_BULK_KEYS
 
 
-def test_the_provisioning_record_never_holds_the_switch(tmp_path):
-    """Switched on or off, the recorded inputs (and a rollback's) are the same."""
+def test_a_chosen_batch_is_rendered_into_documents_not_compose(tmp_path):
+    """B reaches every service through its document; Compose passes no bulk
+    variable, so there is nothing a recreation could switch (#2520)."""
+    configuration = replace(
+        configuration_at(tmp_path, production=True), bulk_send_batch=10
+    )
+    compose, documents = render_runtime(configuration, image=IMAGE)
+    assert not any(
+        "BULK" in name
+        for service in compose["services"].values()
+        for name in service.get("environment", {})
+    )
+    rendered = [_bytes(value) for value in documents.values()]
+    assert any(b"bulk_send_batch" in value for value in rendered)
+    assert not any(RETIRED.encode() in value for value in rendered)
+
+
+def test_the_provisioning_record_never_holds_the_batch_size(tmp_path):
+    """Whatever B is, the recorded inputs (and a rollback's) are the same."""
     from parishkit.stewardship.deployment_documents import deployment_document
 
     configuration = configuration_at(tmp_path, production=True)
-    on = replace(configuration, bulk_family_send=True, bulk_send_batch=10)
-    assert deployment_document(on, switches=False) == deployment_document(configuration)
-    assert deployment_document(on)["deployment"]["bulk_family_send"] is True
+    chosen = replace(configuration, bulk_send_batch=10)
+    assert deployment_document(chosen, switches=False) == deployment_document(
+        configuration
+    )
+    assert deployment_document(chosen)["deployment"]["bulk_send_batch"] == 10
 
 
 def test_bulk_settings_are_validated():
-    """A malformed switch or batch size fails before any task runs."""
-    assert BulkSettings() == BulkSettings(False, 20)
-    for enabled, batch in ((1, 20), (True, 0), (True, 101), (True, "20")):
+    """A malformed batch size fails before any task runs."""
+    assert BulkSettings() == BulkSettings(20)
+    for batch in (0, 101, "20", True):
         with pytest.raises(ValueError):
-            BulkSettings(enabled, batch)
+            BulkSettings(batch)
+
+
+def test_the_scheduler_drains_delivery_only_with_the_batched_transport():
+    """Preparation is always drained; per_message mail is hinted per Task."""
+    batched = SimpleNamespace(family_mail_transport="batched")
+    per_message = SimpleNamespace(family_mail_transport="per_message")
+    assert drained_task_types(batched) == {"family_mail_prepare", "outbox_delivery"}
+    assert drained_task_types(per_message) == {"family_mail_prepare"}
 
 
 def row(task_type="outbox_delivery"):
@@ -180,7 +191,7 @@ def test_a_scan_hints_only_a_few_bulk_rows_per_type_and_page():
 
 
 def test_without_bulk_rows_the_scan_is_unchanged():
-    """Off (nothing drained), only the 45 s republication window applies."""
+    """Nothing drained, only the 45 s republication window applies."""
     recent = RecentHints()
     recent.start_page()
     first = row()
