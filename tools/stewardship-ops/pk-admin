@@ -145,16 +145,82 @@ valid_name() {
     [ "${#1}" -le 32 ]
 }
 
-# Stop a process and its descendants, deepest first; without pgrep, only the
-# process itself. Called from the traps, so shellcheck sees it as unused
-# (SC2329) or, before 0.10, unreachable (SC2317).
+# Report a refused value ($1, from $2; see refused_line) on standard error;
+# this script keeps no log of its own. It never fails the cleanup or changes
+# an exit status; the subshell takes the SIGPIPE of a standard error nobody
+# reads any more.
+# shellcheck disable=SC2317,SC2329
+refused_pid() {
+    (
+        line=$(refused_line "$1" "$2") || :
+        printf 'pk-admin: %s\n' "$line" >&2
+    ) || :
+    return 0
+}
+
+# BEGIN process tree (#2562). This block is kept identical in pk-admin and
+# pk-restore, and is_pid and refused_line in lib.sh too: each is a
+# self-contained host script, copied without lib.sh, so it cannot source it
+# (tests/stewardship/test_ops_pid_checks.py compares the copies). It calls
+# `refused_pid`, each script's own. Called from the traps, so shellcheck sees
+# these as unused (SC2329) or, before 0.10, unreachable (SC2317).
+NEWLINE='
+'
+# Whether $1 is a process ID that may be stopped: a decimal number above 1
+# with no sign or leading zero, at most 9 digits (so no kill can wrap it into
+# another number, such as -1, every process), and not this script.
+# shellcheck disable=SC2317,SC2329
+is_pid() {
+    case ${1-} in
+        "" | 0* | 1 | *[!0123456789]* | ??????????* | "$$") return 1 ;;
+    esac
+    return 0
+}
+# Print the one line that reports a value is_pid refused: $1 the value, $2
+# where it came from. Only its digits are shown, every other byte is masked,
+# and at most 32 bytes of it: a garbled file may hold a secret.
+# shellcheck disable=SC2317,SC2329
+refused_line() {
+    (
+        export LC_ALL=C
+        printf "not a process ID: %s (length %s), from %s; not stopped: a process may have been left running\n" \
+            "$(printf "%.32s" "$1" | tr -c 0123456789 "?")" "${#1}" "$2"
+    )
+}
+# Stop every child of process $1, each with its descendants. pgrep's answer is
+# taken a line at a time and each line is one value, never split into words.
+# $2 becomes the parent, named as a refused line's source. Positional
+# parameters are local to each call, which the recursion needs (sh has no
+# other locals); a pipe or here-document is avoided, since it would add a
+# child process to the tree, could need a temporary file, and a signal could
+# end its `read` early.
+# shellcheck disable=SC2317,SC2329
+stop_children() {
+    set -- "$(pgrep -P "$1" 2>/dev/null)" "$1"
+    while [ -n "$1" ]; do
+        stop_tree "${1%%"$NEWLINE"*}" "pgrep's list of process $2's children"
+        case $1 in
+            *"$NEWLINE"*) set -- "${1#*"$NEWLINE"}" "$2" ;;
+            *) set -- "" "$2" ;;
+        esac
+    done
+    return 0
+}
+# Stop process $1 (from $2, for a refusal) and its descendants, deepest first;
+# without pgrep, only the process itself. Every value that reaches the kill,
+# or pgrep, is checked here; anything else is refused and skipped, and the
+# rest goes on.
 # shellcheck disable=SC2317,SC2329
 stop_tree() {
-    for child in $(pgrep -P "$1" 2>/dev/null); do
-        stop_tree "$child"
-    done
-    kill "$1" 2>/dev/null || true
+    if ! is_pid "${1-}"; then
+        refused_pid "${1-}" "${2-unknown}" || :
+        return 0
+    fi
+    stop_children "$1"
+    kill "$1" 2>/dev/null || :
+    return 0
 }
+# END process tree (#2562).
 
 # Stop the input writer's key reader (`head`, its PID in key-reader), so
 # nothing is left reading the key's terminal or pipe; the process tree walk
@@ -162,8 +228,15 @@ stop_tree() {
 # it as unused or unreachable.
 # shellcheck disable=SC2317,SC2329
 stop_key_reader() {
-    if [ -n "${work:-}" ] && [ -s "$work/key-reader" ]; then
-        kill "$(cat "$work/key-reader")" 2>/dev/null || :
+    if [ -n "${work:-}" ] && [ -s "$work/key-reader" ] \
+        && key_reader=$(LC_ALL=C tr '\000' '?' 2>/dev/null <"$work/key-reader"); then
+        # The whole file is one value: a NUL byte, which $(...) would drop,
+        # is read as "?".
+        if is_pid "$key_reader"; then
+            kill "$key_reader" 2>/dev/null || :
+        else
+            refused_pid "$key_reader" "the key-reader file" || :
+        fi
     fi
 }
 
@@ -334,7 +407,7 @@ if [ "$1" = export ] && [ "${2:-}" = fetch ]; then
     # shellcheck disable=SC2317,SC2329
     stop_fetch() {
         if [ -n "$download" ]; then
-            stop_tree "$download"
+            stop_tree "$download" "the download's own job"
         fi
         if [ "$fetching" = yes ]; then
             rm -f "$partial"
@@ -453,13 +526,35 @@ stopper=""
 
 # Run inside the web container with the token as $1: SIGINT to every process
 # whose environment holds PK_ADMIN_RUN=TOKEN, which is this run's watch
-# alone (the container has no pgrep). Exit 3 when none was found (docker
-# itself fails with 1 or 125 to 127). Expanded only in the container.
+# alone (the container has no pgrep). Exit 0 when any was signalled; else 4
+# when any was refused (is_pid and refused_line, as above), even if another
+# could not be signalled; else 3 (docker itself fails with 1 or 125 to 127).
+# Expanded only in the container.
 # shellcheck disable=SC2016
-STOP_WATCH='found=3
+STOP_WATCH='
+is_pid() {
+    case ${1-} in
+        "" | 0* | 1 | *[!0123456789]* | ??????????* | "$$") return 1 ;;
+    esac
+    return 0
+}
+refused_line() {
+    (
+        export LC_ALL=C
+        printf "not a process ID: %s (length %s), from %s; not stopped: a process may have been left running\n" \
+            "$(printf "%.32s" "$1" | tr -c 0123456789 "?")" "${#1}" "$2"
+    )
+}
+found=3
 for process in /proc/[0-9]*; do
     if tr "\000" "\n" <"$process/environ" 2>/dev/null | grep -qxF "PK_ADMIN_RUN=$1"; then
-        kill -INT "${process#/proc/}" 2>/dev/null && found=0
+        pid=${process#/proc/}
+        if is_pid "$pid"; then
+            kill -INT "$pid" 2>/dev/null && found=0
+        else
+            refused_line "$pid" "/proc in the web container" >&2
+            [ "$found" -eq 0 ] || found=4
+        fi
     fi
 done
 exit "$found"'
@@ -523,6 +618,13 @@ interrupted() {
         if await "$work/stop-status" 100; then
             stop=$(cat "$work/stop-status")
         fi
+        # What the stop refused to signal: the last case below shows the
+        # whole output, this included, so it is shown here in the others.
+        case $stop in
+            0 | none)
+                sed -n 's/^not a process ID: /pk-admin:   &/p' "$work/stop" >&2 2>/dev/null || :
+                ;;
+        esac
         case $stop in
             0) ;;
             3)
@@ -547,9 +649,7 @@ interrupted() {
             fi
         fi
     fi
-    for child in $(pgrep -P "$$" 2>/dev/null); do
-        stop_tree "$child"
-    done
+    stop_children "$$"
     if [ -n "$running" ]; then
         kill "$running" 2>/dev/null || :
     fi
@@ -947,7 +1047,7 @@ running=$!
 wait "$running" || true
 running=""
 status=$(cat "$work/status")
-stop_tree "$writer"
+stop_tree "$writer" "the input writer's own job"
 stop_key_reader
 wait "$writer" 2>/dev/null || true
 writer=""

@@ -43,6 +43,17 @@ time elapsed, appends that line to `STEWARDSHIP_OPS_LOG` (default
 A refusal or failure exits with 1, a usage error with 2, and Ctrl-C with
 130 at once, even during a limited call.
 
+A value that is not a process ID is never signalled. The script says where
+the value came from and that a process may have been left running, shows
+only the value's digits, and goes on with its usual exit status. The scripts
+that use `lib.sh` print that line on standard error and append it to
+`STEWARDSHIP_OPS_LOG`; the log is skipped when it exists and is not a
+regular file. Where a script captures a call's standard error (`release.sh`
+asking `gh` for its help), a refusal during that call reaches only the log;
+showing it there too is tracked in #2564. `pk-restore` prints it on standard
+error, which its run log keeps. `pk-admin` only prints it on standard error:
+it keeps no log.
+
 ## Releases
 
 - [`tools/stewardship-ops/merge-train.sh`](../../tools/stewardship-ops/merge-train.sh)
