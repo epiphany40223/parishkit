@@ -221,24 +221,269 @@ def test_browser_zone_keeps_the_address_and_its_fragment(page, component_origin)
     assert zones(page) == ["America/Los_Angeles"]
 
 
-def test_browser_zone_falls_back_without_a_jump(page, component_origin):
-    """When the in-place request gets no answer, the same address with the
-    zone is loaded the ordinary way, landing at the top of the page rather
-    than at a panel."""
-    failed = []
+# Appends "load" to the tab's sessionStorage "steps" when a page finishes
+# loading, and "leave" when it starts to leave for another (beforeunload,
+# which fires as a navigation starts), so a test can see whether a page
+# started its replacement before its own load event. Recorded in the pages
+# themselves: Playwright's load, request and navigation events can reach
+# the test out of order across two documents (Firefox). Each page also
+# starts loading an image (HELD_IMAGE), kept referenced so it is not
+# collected: an image the page is loading holds back its load event, so a
+# test that holds the image's request holds the page's load.
+HELD_IMAGE = "/held-image-2511.gif"
+PAGE_STEPS = """(() => {
+  const step = (name) => sessionStorage.setItem("steps",
+    [sessionStorage.getItem("steps"), name].filter(Boolean).join(" "));
+  addEventListener("load", () => step("load"));
+  addEventListener("beforeunload", () => step("leave"));
+  window.heldImage = new Image();
+  window.heldImage.src = "HELD_IMAGE";
+})();""".replace("HELD_IMAGE", HELD_IMAGE)
+STEPS = "sessionStorage.getItem('steps')"
+
+
+def _wait_for(page, condition):
+    """Let Playwright run route handlers until ``condition()`` holds."""
+    import time
+
+    deadline = time.monotonic() + 30
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        page.wait_for_timeout(50)
+
+
+def open_with_the_load_held(page, component_origin):
+    """Open the dashboard without a zone while its load is held back.
+
+    The first page's image is held, so its load event cannot fire, and the
+    in-place request that applies the browser's zone gets no answer (it is
+    aborted; later zone requests and images are answered). Waits until the
+    page has handled that failure, and checks that nothing has left the
+    page yet: the fallback is waiting for the load (#2511). Returns the
+    function that releases the image, letting the first page finish
+    loading.
+    """
+    held, failed = [], []
+
+    def image(route):
+        """Hold the first page's image; answer any later page's at once."""
+        if held:
+            route.fulfill(status=404)
+        else:
+            held.append(route)
 
     def answer(route):
-        """Drop the in-place fetch; let the ordinary load through."""
+        """Drop the in-place fetch; let any later request through."""
         if route.request.resource_type == "fetch" and not failed:
             failed.append(route.request.url)
             route.abort()
         else:
             route.continue_()
 
+    page.add_init_script(PAGE_STEPS)
+    page.route(lambda url: url.endswith(HELD_IMAGE), image)
     page.route(lambda url: ZONE in url, answer)
-    page.goto(component_origin + REAL)
-    expect(page).to_have_url(component_origin + REAL + "?" + ZONE)
+    page.goto(component_origin + REAL, wait_until="commit")
+    _wait_for(page, lambda: held and failed)
     assert failed == [component_origin + REAL + "?" + ZONE]
+    # The region is no longer busy once the page has handled the failure;
+    # an immediate fallback would have started leaving by then, and a
+    # moment later its beforeunload has surely been recorded.
+    eventually(
+        page,
+        "document.getElementById('response-dashboard').hasAttribute('aria-busy')",
+        False,
+    )
+    page.wait_for_timeout(500)
+    assert page.evaluate(STEPS) is None
+    assert page.evaluate("document.readyState") != "complete"
+    return lambda: held[0].fulfill(status=404)
+
+
+def test_browser_zone_falls_back_without_a_jump(page, component_origin):
+    """When the in-place request gets no answer, the same address with the
+    zone is loaded the ordinary way, landing at the top of the page rather
+    than at a panel. That load starts only once the first page has
+    finished loading (#2511): the failed fetch can be reported before then
+    (WebKit, Firefox), and an ordinary load started at once replaced a page
+    still loading, which once left WebKit loading neither page."""
+    release = open_with_the_load_held(page, component_origin)
+    release()
+    expect(page).to_have_url(component_origin + REAL + "?" + ZONE)
+    page.wait_for_load_state()
+    assert page.evaluate(STEPS) == "load leave load"
+    assert page.evaluate("window.scrollY") == 0
+    assert zones(page) == ["America/Los_Angeles"]
+
+
+def test_a_newer_choice_cancels_a_waiting_fallback(page, component_origin):
+    """A choice the reader makes while the fallback waits for the page's
+    load cancels it: sorting the daily table applies the zone in place
+    too, and the fallback's older address would undo the sort with a
+    reload (#2511)."""
+    utc = page.request.get(component_origin + REAL).text()
+    zoned = page.request.get(component_origin + REAL + "?" + ZONE).text()
+    release = open_with_the_load_held(page, component_origin)
+
+    def answer(route):
+        """The sort link's page without a zone, then with this browser's."""
+        body = zoned if ZONE in route.request.url else utc
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=body)
+
+    page.route(lambda url: "sort=" in url, answer)
+    page.evaluate(MARK)
+    page.locator("#table a.sort-link").first.click()
+    eventually(
+        page,
+        f"() => location.href.includes('{ZONE}') && location.href.includes('sort=')",
+        True,
+    )
+    address = page.url
+    release()
+    eventually(page, STEPS, "load")
+    # The fallback would run from that same load event; give its
+    # navigation a moment to show.
+    page.wait_for_timeout(500)
+    assert page.evaluate(STEPS) == "load"
+    assert page.evaluate(MARKED) == "kept"
+    assert page.url == address
+    assert zones(page) == ["America/Los_Angeles"]
+
+
+def test_a_waiting_fallback_never_takes_over_a_navigation(page, component_origin):
+    """The reader leaving the page while the fallback waits for its load
+    cancels the fallback, so their own navigation goes ahead, however long
+    it takes (#2511)."""
+    # The reader's page is held while the first page's load is released and
+    # then until the wait's 10 s limit has passed, so the fallback would
+    # run, from either, while their navigation is under way: a navigation
+    # under way can keep the first page's load from firing, and the limit
+    # fires after the 2 s ``unloading`` mark is gone. Real time, not
+    # Playwright's clock: moving the clock runs script in the page, which
+    # stalls while its navigation is under way.
+    elsewhere = component_origin + "/elsewhere-2511"
+    held, fallbacks = [], []
+    page.route(elsewhere, lambda route: held.append(route))
+    page.on(
+        "request",
+        lambda request: (
+            fallbacks.append(request.url)
+            if request.resource_type == "document" and ZONE in request.url
+            else None
+        ),
+    )
+    release = open_with_the_load_held(page, component_origin)
+    page.evaluate(
+        """(href) => {
+          const link = document.createElement("a");
+          link.href = href;
+          link.textContent = "Elsewhere";
+          document.body.append(link);
+        }""",
+        elsewhere,
+    )
+    page.get_by_role("link", name="Elsewhere").click(no_wait_after=True)
+    _wait_for(page, lambda: held)
+    release()
+    # The page is not read meanwhile, for the same reason.
+    page.wait_for_timeout(11_000)
+    assert fallbacks == []
+    held[0].fulfill(status=200, content_type="text/html", body="<p>Arrived</p>")
+    expect(page).to_have_url(elsewhere)
+    expect(page.get_by_text("Arrived")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    ("loaded", "failure"),
+    [(False, "abort"), (True, "abort"), (True, "error")],
+    ids=["loading-aborted", "loaded-aborted", "loaded-error"],
+)
+def test_a_read_failing_during_a_slow_navigation_never_takes_it_over(
+    page, component_origin, loaded, failure
+):
+    """The zone's read failing after the reader has followed a link never
+    loads the fallback over their navigation, even once that navigation
+    has taken longer than the 2 s ``unloading`` flag lasts (#2511), whether
+    the first page was still loading or had loaded, and whether the read
+    got no answer or an error answer."""
+    # The read and the reader's page are both held: the read fails only
+    # once the click is 2.5 s old, past the ``unloading`` flag. A loaded
+    # page would fall back at once; a page still loading (its image held,
+    # then released) would fall back from its load or, if a navigation
+    # under way keeps that from firing, from the 10 s wait limit, so that
+    # case is watched for 10.5 s. Real time, not Playwright's clock, and
+    # the page is not read after the click: script run in a page stalls
+    # while its navigation is under way. Only Chromium lets the read run on
+    # once the navigation starts; Firefox and WebKit cut it off then, while
+    # ``unloading`` still holds, so there it can never fall back.
+    elsewhere = component_origin + "/elsewhere-2511"
+    reads, images, held, fallbacks = [], [], [], []
+
+    def read(route):
+        """Hold the zone's in-place read; let any later request through."""
+        if route.request.resource_type == "fetch" and not reads:
+            reads.append(route)
+        else:
+            route.continue_()
+
+    def image(route):
+        """Hold a loading page's image, holding back its load event."""
+        if loaded or images:
+            route.fulfill(status=404)
+        else:
+            images.append(route)
+
+    page.add_init_script(PAGE_STEPS)
+    page.route(lambda url: url.endswith(HELD_IMAGE), image)
+    page.route(lambda url: ZONE in url, read)
+    page.route(elsewhere, lambda route: held.append(route))
+    page.on(
+        "request",
+        lambda request: (
+            fallbacks.append(request.url)
+            if request.resource_type == "document" and ZONE in request.url
+            else None
+        ),
+    )
+    page.goto(component_origin + REAL, wait_until="commit")
+    _wait_for(page, lambda: reads and (loaded or images))
+    eventually(page, "document.readyState === 'complete'", loaded)
+    page.evaluate(
+        """(href) => {
+          const link = document.createElement("a");
+          link.href = href;
+          link.textContent = "Elsewhere";
+          document.body.append(link);
+        }""",
+        elsewhere,
+    )
+    page.get_by_role("link", name="Elsewhere").click(no_wait_after=True)
+    _wait_for(page, lambda: held)
+    page.wait_for_timeout(2_500)
+    if failure == "abort":
+        reads[0].abort()
+    else:
+        reads[0].fulfill(status=500, content_type="text/html", body="<p>Failed</p>")
+    if not loaded:
+        images[0].fulfill(status=404)
+    page.wait_for_timeout(1_000 if loaded else 10_500)
+    assert fallbacks == []
+    held[0].fulfill(status=200, content_type="text/html", body="<p>Arrived</p>")
+    expect(page).to_have_url(elsewhere)
+    expect(page.get_by_text("Arrived")).to_be_visible()
+    assert fallbacks == []
+
+
+def test_a_fallback_stops_waiting_after_a_while(page, component_origin):
+    """A load that never ends (an image that never arrives) holds the
+    fallback back only for a while (10 s), so the page does not stay in
+    the server's zone (#2511)."""
+    page.clock.install()
+    open_with_the_load_held(page, component_origin)
+    page.clock.fast_forward(10_000)
+    expect(page).to_have_url(component_origin + REAL + "?" + ZONE)
+    page.wait_for_load_state()
+    assert page.evaluate(STEPS) == "leave load"
     assert zones(page) == ["America/Los_Angeles"]
 
 

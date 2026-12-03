@@ -283,7 +283,7 @@ def test_the_import_applies_and_redraws_users_in_place(page, component_origin):
     page.goto(component_origin + LIST)
     failures = watch(page)
     page.get_by_role("button", name="Import all").click()
-    dialog = page.get_by_role("dialog", name="Review Ministry leader import")
+    dialog = page.get_by_role("dialog", name="Import 2 Ministry leaders?")
     visible(dialog)
     assert page.evaluate(FOCUSED) == "leader-review-title"
     with page.expect_request(lambda request: request.method == "POST") as sent:
@@ -296,8 +296,10 @@ def test_the_import_applies_and_redraws_users_in_place(page, component_origin):
     # The line above the leaders table, where the reader acted; the users
     # table's own line stays empty.
     line = page.locator("#leaders-outcome")
-    assert line.inner_text().startswith("Leaders imported. ")
-    assert APPLIED_LINE.search(line.inner_text())
+    # Its done words place the time themselves (#2419).
+    assert re.fullmatch(
+        r"2 leaders imported at \d{1,2}:\d{2}\s?[AP]M\.", line.inner_text()
+    )
     assert page.evaluate(FOCUSED) == "leaders-outcome"
     assert page.locator("#users-outcome").inner_text() == ""
     # Redrawn in place from the refresh address (the Ministry leader gone).

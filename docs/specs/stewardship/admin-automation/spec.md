@@ -2100,7 +2100,8 @@ none.
 | `share_settings` | `campaign shares`, `campaign shares-preview`, `campaign shares-confirm` ([#463](https://github.com/epiphany40223/parishkit/issues/463)), Share options' read, Review and Apply |
 | `reminder_workgroup` (its review and apply, #750) | `workgroup show`, `workgroup preview`, `workgroup confirm` ([#463](https://github.com/epiphany40223/parishkit/issues/463)) |
 | `content_catalog`, `content_edit`, `content_revision`, `content_delete`, `content_history`, `content_history_revision`, `content_plain_text` | `content list`, `content show`, `content history`, `content preview` (the editor's Preview changes, the Delete and the plain-text preview), `content confirm` (the review dialog's Apply and the Delete's) ([#463](https://github.com/epiphany40223/parishkit/issues/463), [#1873](https://github.com/epiphany40223/parishkit/issues/1873)) |
-| `parish_settings`, `ministries` | `parish show`, `parish preview`, `parish confirm`, `ministries list` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); Ministries changes nothing since [#1267](https://github.com/epiphany40223/parishkit/issues/1267) |
+| `parish_settings`, `ministries` | `parish show`, `parish preview`, `parish confirm`, `ministries list` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); Ministries changes nothing since [#1267](https://github.com/epiphany40223/parishkit/issues/1267). Its Leaders tabs ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)) have no command of their own yet: see `ministry_leaders_status` below |
+| `ministry_leaders_status` (the Ministries page's Leaders tabs' passive status, [#2418](https://github.com/epiphany40223/parishkit/issues/2418)) | `users import-leaders --preview`, which lists the leaders who are not users yet with the Ministries they lead; `users list` gives each user's role and last sign-in. The command for which Ministries each user leads (the Leaders tabs' other half) is missing and tracked in [#2523](https://github.com/epiphany40223/parishkit/issues/2523) |
 | `hosted_files`, `hosted_file_delete`, `hosted_file_rename` | `files list`, `files delete`, `files rename` ([#463](https://github.com/epiphany40223/parishkit/issues/463)) |
 | `artwork_settings` (its upload and removal reviews, #750) | `artwork show`, `artwork remove-preview`, `artwork remove` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); uploads are `artwork_upload`'s, below |
 | `branding_settings` (its upload, review dialog and **Apply**, #750) | `branding show`, `branding preview`, `branding confirm` ([#1865](https://github.com/epiphany40223/parishkit/issues/1865)); the preview takes the image on standard input |
@@ -4081,7 +4082,10 @@ checks, audit and alerts:
   read under the command's own session, as the page reads them, so each
   listing is audited and a session the definer refuses is `session_ended`.
   The confirmation records `admin_cmd_users_import_leaders` and the page's
-  import audit events.
+  import audit events. It sends nothing: the page's second step, the email
+  review ([import, then email](../admin-portal/spec.md#import-then-email)),
+  is `users email-leaders` with the imported addresses as `--email`, run
+  once the import is applied.
 - `users email-leaders --preview` is the
   [Email Ministry leaders](../admin-portal/spec.md#email-ministry-leaders)
   review: `--all` or repeated `--email` choose whom (one is required), and

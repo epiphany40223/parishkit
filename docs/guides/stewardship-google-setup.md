@@ -37,7 +37,7 @@ this repository.
 | A mail service account and its JSON key | Pasted into the setup wizard's **Google Workspace connection** step |
 | Domain-wide delegation for that service account | Workspace Admin console only |
 | The sending mailbox, From address and Reply-to address | The setup wizard's **Outgoing email settings** step |
-| Optional, for larger parishes: the SMTP relay service for the host's IP address | Workspace Admin console only (step 5) |
+| The SMTP relay service, for the host's fixed public IP address | Workspace Admin console only (step 5) |
 | Optional: a Google Drive folder for off-site backups | The setup wizard's **Off-site backups (optional)** step, or later under Integrations |
 
 Nothing here involves GitHub: the release image is public (since
@@ -47,7 +47,10 @@ You need three kinds of access: **Owner** (or Editor) of the Google Cloud
 project, **super administrator** of the parish's Google Workspace (for
 domain-wide delegation), and control of the parish domain's DNS records
 (for Search Console). One person can hold all three; if not, line the
-others up before you start.
+others up before you start. The server also needs a **fixed public IP
+address**: Stewardship sends all its mail through the Workspace SMTP
+relay service, which accepts mail only from the addresses listed for it
+(step 5).
 
 ## 1. Choose the Google Cloud project
 
@@ -281,11 +284,14 @@ the host by hand.
 
 ## 5. The mail service account
 
-Stewardship sends all its email as one real Workspace mailbox. It does so
-with a service account authorized through domain-wide delegation, over
-Gmail's SMTP server (`smtp.gmail.com`, with OAuth 2.0 `XOAUTH2`
-authentication). It does **not** use the Gmail API, so nothing needs
-enabling for mail.
+Stewardship sends all its email as one real Workspace mailbox, through
+Google Workspace's SMTP relay service (`smtp-relay.gmail.com`, port 465
+with TLS). It signs in to the relay as that mailbox with OAuth 2.0
+`XOAUTH2`, using a service account authorized through domain-wide
+delegation, so no password is stored. It does **not** use the Gmail
+API, so nothing needs enabling for mail; the relay itself is turned on
+in the Workspace Admin console
+([below](#turn-on-the-smtp-relay-service)).
 
 ### APIs to enable
 
@@ -398,9 +404,9 @@ mailbox**:
   not the service account's own `…iam.gserviceaccount.com` address.
 - Sign in to it once, so its mailbox exists. Copies of everything
   Stewardship sends appear in its **Sent** folder.
-- Google limits one user to about 2,000 messages a day, so a dedicated
-  mailbox keeps Stewardship from sharing that limit with a person's own
-  mail.
+- The relay's limits count per sending user
+  ([below](#turn-on-the-smtp-relay-service)), so a dedicated mailbox
+  keeps Stewardship from sharing them with a person's own mail.
 - If Families should see a different From address, add it in that
   mailbox's Gmail settings as a **Send mail as** address and complete
   Gmail's verification first. Otherwise the From address is the mailbox
@@ -411,30 +417,30 @@ mailbox**:
   Family's details.
 
 (Google:
-[Gmail sending limits in Google Workspace](https://knowledge.workspace.google.com/admin/gmail/gmail-sending-limits-in-google-workspace).)
+[Route outgoing SMTP relay messages through Google](https://knowledge.workspace.google.com/admin/gmail/advanced/route-outgoing-smtp-relay-messages-through-google).)
 
-### Larger parishes: turn on the SMTP relay service
+### Turn on the SMTP relay service
 
-Gmail lets one user send to about 2,000 different outside addresses in any
-24 hours. Stewardship stays under that: Family invitations, reminders and
-tests stop at 1,600 recipients in 24 hours, and everything else stops at
-1,800, so receipts, report emails and alerts keep a reserve of 200. A message
-to a Family with two head-of-household addresses counts as two recipients.
-When a send reaches the limit, the rest of it waits and goes out
-automatically as the 24-hour window moves on, so a large send can spread
-over two days.
+Stewardship sends every email through Google Workspace's **SMTP relay
+service**, and only through it, so the relay must be turned on before the
+setup wizard can send its test email.
 
-Google Workspace's **SMTP relay service** has its own, separate limit of
-10,000 different recipients per user in 24 hours. A parish whose Family
-emails come close to 1,600 addresses (count each head of household's
-address once) should turn it on, so a whole invitation or reminder goes
-out the same day.
+**When to do this:** right after authorizing domain-wide delegation above,
+and at least a day before the setup wizard's **Test email** step. Google
+says a relay change can take up to 24 hours to apply, though it is usually
+sooner; until it applies, every test email is refused.
 
-Stewardship support for the relay is tracked in
-[#2512](https://github.com/epiphany40223/parishkit/issues/2512): until it
-ships, Stewardship keeps sending through Gmail as above. The Google side
-below can be set up ahead of time, since it changes nothing until
-Stewardship uses it.
+**Limits.** The relay lets one user send to 10,000 different recipients in
+any 24 hours, and takes at most 100 recipients in one SMTP transaction.
+Stewardship stays inside both: it sends each email as its own transaction,
+to at most 100 addresses, and stops at 9,750 recipients in 24 hours, with
+Family invitations, reminders and tests stopping at 9,550 so receipts,
+report emails and alerts keep a reserve of 200. A message to a Family with
+two head-of-household addresses counts as two recipients. When a send
+reaches the limit, the rest of it waits and goes out by itself as the
+24-hour window moves on. The
+[background processing spec](../specs/stewardship/background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+describes how Stewardship uses the relay.
 
 **What you need:**
 
@@ -445,8 +451,8 @@ Stewardship uses it.
   network. For a server in the parish office it is usually the office
   internet connection's public address, which the firewall's WAN or
   internet settings show. For a cloud server it is the server's public
-  address. If the address can change, don't use the relay: Google would
-  refuse mail as soon as it changes.
+  address. Stewardship needs this address to stay the same: Google refuses
+  mail from any address the rule doesn't list.
 
 **In the Google Admin console** (`https://admin.google.com`):
 
@@ -460,46 +466,107 @@ Stewardship uses it.
    another rule** rather than changing that one.
 3. **Name:** for example `Stewardship relay`.
 4. **Allowed senders:** select **Only registered Apps users in my
-   domains**. Stewardship sends as the delegated mailbox above, which is a
-   registered user. Google counts the 10,000 limit against that mailbox,
-   and only when the sender is a registered user.
-5. **Authentication:** check **Only accept mail from the specified IP
-   addresses**, then select **Add**:
-   - **Description:** for example `Stewardship server`.
-   - **IP address or range:** the host's public IP address alone, such as
-     `203.0.113.10`, not a wider range.
-   - Leave **Enable** checked, then select **Save**.
-6. Leave **Require SMTP Authentication** unchecked if the server has its
-   own public address. If other computers share that address, read **A
-   shared public address** below first.
-7. **Encryption:** check **Require TLS encryption**. Stewardship always
+   domains**. Stewardship sends as the delegated mailbox above, which must
+   be a registered user. Google counts the 10,000 limit against that
+   mailbox.
+5. **Authentication:** check **both** boxes:
+   - **Only accept mail from the specified IP addresses**, then select
+     **Add**: a **Description** such as `Stewardship server`, the host's
+     public IP address alone as **IP address or range** (such as
+     `203.0.113.10`, not a wider range), leave **Enable** checked, and
+     select **Save**.
+   - **Require SMTP Authentication**. Stewardship signs in to the relay as
+     the delegated mailbox with the same service-account key and
+     domain-wide delegation it uses for everything else, so no password is
+     needed. Google's documentation doesn't say whether this sign-in
+     satisfies **Require SMTP Authentication**; the first **Test email**
+     confirms it. If the relay refuses that email, see
+     [If the relay refuses mail](#if-the-relay-refuses-mail).
+6. **Encryption:** check **Require TLS encryption**. Stewardship always
    uses TLS.
-8. Select **Save**.
+7. Select **Save**.
+8. **Keep copies in the Sent folder.** Mail sent through the relay is
+   stored in the sending mailbox only when comprehensive mail storage is
+   on. Stewardship's runbooks rely on those copies, for example to settle
+   an email marked **Not sure it arrived**. Go to **Menu** → **Apps** →
+   **Google Workspace** → **Gmail** → **Compliance**, select the top-level
+   organization (or the one that holds the delegated mailbox), scroll to
+   **Comprehensive mail storage**, check **Ensure that a copy of all sent
+   and received mail is stored in associated users' mailboxes**, and
+   select **Save**.
 
-Google says a change can take up to 24 hours to apply, though it is
-usually sooner, so do this well before the first Family send.
+**Why both checks.** The IP address limits where mail can come from. The
+sign-in ties each message to the sending mailbox, which matters when the
+server shares its public address with other computers: in a parish office,
+every computer usually reaches the internet through the same address, and
+IP checking alone would let any of them, including one infected with
+malware, send mail through the relay as any registered user.
 
-**A shared public address.** When the server sits in the parish office,
-every computer in that office usually reaches the internet through the
-same public address. With IP-address authentication alone, any of them,
-including one infected with malware, could then send mail through the
-relay as any registered user in the parish's domains. Check **Require SMTP
-Authentication** as well if other computers share the address. Stewardship
-must then sign in to the relay too, which #2512 will add before the relay
-is used. A cloud server with its own public address doesn't have this
-problem.
+**If the public IP address changes,** add the new address to the rule (and
+remove the old one) before the change if you can. Mail is refused from the
+moment the address changes until the rule lists the new one and Google has
+applied it.
 
 **What changes for Families:** nothing visible. Mail still comes from the
-same delegated mailbox and From address, still goes through Google, and
-copies still appear in the mailbox's **Sent** folder.
+same delegated mailbox and From address and still goes through Google.
+With comprehensive mail storage on (step 8), copies still appear in the
+mailbox's **Sent** folder.
 
 **Record in the parish's private notes:** the rule's name, the IP address
-it allows, whether SMTP authentication is required, and the date it was
-saved.
+it allows, and the date it was saved.
+
+#### If the relay refuses mail
+
+The relay accepts the mailbox's sign-in from any address. It checks its
+rule only when Stewardship offers it an email, so a missing or wrong rule
+usually shows up as a refused email, not as a refused sign-in. Here is what
+each page shows:
+
+- **Setup wizard, Test email step:** "The latest test was not sent",
+  followed by advice that names both the service-account key and the SMTP
+  relay service.
+- **Integrations › Google Workspace mail:** saving a new key checks only
+  the sign-in, so it usually succeeds even when the relay rule is wrong.
+  When the relay does refuse the sign-in, the page says Google did not
+  accept the key or the SMTP relay refused it.
+- **System health:** Family email stops, and the **Mail sender** line says
+  **Halted**. Its help names a Google Workspace SMTP relay rule that doesn't
+  allow this server as a likely cause. **Clear the halt** first checks the
+  mailbox. That check usually passes, because it tests only the sign-in;
+  the page says that the probe email after the clear tests the rest,
+  including the SMTP relay rule. If the rule is still wrong, the relay
+  refuses the probe email and sending halts again.
+
+The usual causes, in the order to check them:
+
+- **The relay is not turned on,** or the rule was saved in a child
+  organization instead of the top-level one.
+- **The server's public IP address is not listed** in the rule, or it
+  changed.
+- **The sender is not a registered user:** the delegated mailbox must be a
+  real, licensed user in one of the parish's domains, and the rule must
+  allow **Only registered Apps users in my domains**.
+- **The change has not applied yet:** Google can take up to 24 hours.
+- **The relay doesn't accept Stewardship's sign-in** for **Require SMTP
+  Authentication** (step 5). Suspect this only when all of the above are
+  right and the first Test email is still refused. If the server's public
+  IP address is used by no other computer, you can turn **Require SMTP
+  Authentication** off and rely on the IP address alone; otherwise, don't,
+  and report it to the ParishKit maintainers.
+
+Google's replies for these are usually `550 5.7.0 Mail relay denied` or
+`Invalid credentials for relay`. Stewardship treats them as a setup fault,
+whether the relay sends them before or after the email's contents: it
+stops sending and never marks a Family's address as refused because of
+one. Once the rule is fixed, send the test again (during setup) or clear
+the halt on System health, as the
+[mail-provider outage runbook](stewardship-launch-runbooks.md#mail-provider-outage)
+describes.
 
 (Google:
 [Route outgoing SMTP relay messages through Google](https://knowledge.workspace.google.com/admin/gmail/advanced/route-outgoing-smtp-relay-messages-through-google);
-[SMTP relay service error messages](https://knowledge.workspace.google.com/admin/gmail/advanced/smtp-relay-service-error-messages).)
+[SMTP relay service error messages](https://knowledge.workspace.google.com/admin/gmail/advanced/smtp-relay-service-error-messages);
+[Set up comprehensive mail storage](https://knowledge.workspace.google.com/admin/gmail/advanced/set-up-comprehensive-mail-storage).)
 
 ### Where each value is entered
 
@@ -513,7 +580,7 @@ on-page help repeats these points:
 | **Outgoing email settings** | **Delegated mailbox** (the sending mailbox), **From address** (the mailbox or its verified Send mail as address), sender name, **Reply-to address** |
 | **Testing recipient** | The trusted staff mailbox for Testing mode |
 | **Google Workspace connection** | The whole service-account JSON key file, pasted from `{` to `}` unchanged |
-| **Test email** | Nothing to enter: select **Send test email**; it goes to the Testing recipient |
+| **Test email** | Nothing to enter: select **Send test email**; it goes to the Testing recipient, through the [SMTP relay](#turn-on-the-smtp-relay-service), which must be on by then |
 | **Off-site backups (optional)** | The Google Drive folder link, after the Drive setup in the [backup runbook](stewardship-backup-runbook.md#off-site-copies-to-google-drive) (a shared-drive folder with the delegated mailbox user as Content manager) |
 
 The key is stored encrypted, never shown again, and installed by the
@@ -540,7 +607,8 @@ field: the operator gives it to the bootstrap command
 - **Failures:** the wizard's Test email and the off-site backups' **Test
   access** name the cause in plain language. A delegation or scope problem
   usually means the Unique ID or scope list in step 5 is wrong, or Google
-  has not applied the change yet.
+  has not applied the change yet. A refused test email can also be the
+  relay: see [If the relay refuses mail](#if-the-relay-refuses-mail).
 
 ### If parish staff cannot sign in
 

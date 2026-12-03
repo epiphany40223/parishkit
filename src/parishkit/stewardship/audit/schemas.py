@@ -115,6 +115,10 @@ class Action(StrEnum):
     # definer records itself (``count`` is the Ministries answered, never an
     # address).
     MINISTRY_LEADER_COVERAGE_VIEWED = "ministry_leader_coverage_viewed"
+    # The Ministries page's Leaders tabs (#2418): each read, which the
+    # definer records itself (``count`` is the leader rows, never an
+    # address).
+    MINISTRY_LEADERS_LISTED = "ministry_leaders_listed"
     # The queue's Export these requests download (#1157).
     MINISTRY_FOLLOWUP_EXPORTED = "ministry_followup_exported"
     MINISTRY_REQUEST_UPDATED = "ministry_request_updated"

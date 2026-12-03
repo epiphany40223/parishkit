@@ -6,7 +6,6 @@ keep ownership alive, impose a total deadline and reconcile missing outcomes.
 """
 
 import smtplib
-import ssl
 from enum import StrEnum
 from types import SimpleNamespace
 
@@ -24,6 +23,7 @@ from .mail_catcher import (
 )
 from .provider_check_worker import CheckSession
 from .readiness_mail import ReadinessMail
+from .smtp_relay import admitted_ehlo_name, open_relay
 
 
 class DeliveryOutcome(StrEnum):
@@ -59,6 +59,7 @@ def deliver_sample(
     mail,
     *,
     profile,
+    ehlo_name=None,
     smtp_factory=smtplib.SMTP_SSL,
     session_factory=CheckSession,
     redirect=None,
@@ -71,8 +72,9 @@ def deliver_sample(
     even if connection shutdown subsequently fails.
 
     The transport follows the installed document and ``profile`` (see
-    ``mail_catcher.workspace_transport``): Gmail with XOAUTH2 for a service
-    account (in LOCAL only beside a mail redirect, #1399), the plain
+    ``mail_catcher.workspace_transport``): the Workspace SMTP relay with
+    XOAUTH2 for a service account, greeting it with ``ehlo_name``
+    (``smtp_relay``, #2541; in LOCAL only beside a mail redirect, #1399), the plain
     mail-catcher connection for the mail-catcher document in LOCAL. A
     document the profile does not admit is definitively not sent.
 
@@ -104,11 +106,12 @@ def deliver_sample(
                 outcome = DeliveryOutcome.UNKNOWN
                 outcome = _submit(smtp, message, mail.sender, recipient)
             return outcome
+        # A missing or malformed greeting is refused before any token
+        # exchange: definitively not sent.
+        admitted_ehlo_name(ehlo_name)
         with session_factory() as session:
             credentials = _credentials(value, settings, session)
-        with smtp_factory(
-            "smtp.gmail.com", 465, timeout=10, context=ssl.create_default_context()
-        ) as smtp:
+        with open_relay(smtp_factory, ehlo_name) as smtp:
             code, _ = smtp.ehlo()
             if code != 250:
                 return DeliveryOutcome.NOT_SENT

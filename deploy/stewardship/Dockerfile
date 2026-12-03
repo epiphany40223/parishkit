@@ -1,4 +1,7 @@
-FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+# The default (last) stage is the application image that releases ship. The
+# tests stage adds the development tools for the in-image test baseline
+# (compose.development.yaml's tests service) and is never released (#2494).
+FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS application
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -24,8 +27,7 @@ RUN apt-get update \
     && apt-get purge -y --auto-remove curl \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements/stewardship.txt requirements/stewardship-build.txt requirements/
-# Phase 0 keeps the locked test tools in the same image for local/CI parity.
-# Release size/scanning and the artifact build pipeline are owned by OPS-09.
+# Only Stewardship's own runtime lock: no development, Sync or Slack tools.
 RUN python -m pip install --no-cache-dir -r requirements/stewardship-build.txt \
     && python -m pip install --no-cache-dir -r requirements/stewardship.txt
 COPY pyproject.toml README.md ./
@@ -42,3 +44,16 @@ USER 10001:10001
 EXPOSE 8000
 ENTRYPOINT ["pk-stewardship"]
 CMD ["service", "--profile", "production", "--service-role", "web"]
+
+# The in-image test baseline runs pytest, so it needs the development lock,
+# whose pins for every package the application lock shares are identical
+# (test_build.py checks), so nothing the application uses is replaced.
+FROM application AS tests
+USER root
+COPY requirements/dev.txt requirements/
+COPY requirements/dev.txt baked-build-inputs/requirements/
+RUN python -m pip install --no-cache-dir -r requirements/dev.txt
+USER 10001:10001
+
+# Last, so a build without --target produces the application image.
+FROM application

@@ -1514,6 +1514,19 @@ signed in. It answers only a live Staff or Administrator Admin session and
 audits each read; the Ministry requests page's
 [Leaders column](../reports/spec.md#ministry-change-summary) shows it.
 
+`stewardship_ministry_leader_list_v1(session, correlation)` (frozen
+migration 0207, [#2418](https://github.com/epiphany40223/parishkit/issues/2418))
+is a definer the web login may execute that reads this definition whole for
+an Administrator: one row per leader address, with the Name and Member DUID
+of the leader Member the Name default order puts first and the ascending
+DUIDs of the Ministries the address leads, plus one row per leader Member
+whose contact record lists no usable address (the leaders
+`stewardship_leaders_without_user_v1` counts as unreachable), with that
+Member's Name, Member DUID and the ascending DUIDs of the Ministries they
+lead. It answers only a live Administrator Admin session, takes no
+address and audits each read (`ministry_leaders_listed`, a count only).
+The Ministries page's [Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs) show it.
+
 #### Ministry leader changes
 
 Because Ministry scope is derived on every request, a full refresh or a

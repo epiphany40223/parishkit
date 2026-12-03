@@ -9,17 +9,35 @@ cannot drift:
   names, each with its latest successful sign-in;
 - ``user_list`` shapes the users ``users list`` prints and the Users table
   shows, in either policy form, each with the recorded Google identities
-  of its address.
+  of its address;
+- ``applied_users`` reads the applied configuration's user records, which
+  the Users page and the Ministries page's Leaders tabs both list.
 """
 
 from django.db.models import Max, Q
 
+from parishkit.config import ConfigError
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.web.tables import Sorting
 
+from .admin_editing import editable_configuration
 from .policy_models import PortalUser
-from .users_schema import ROLE_LEVELS
+from .users_schema import ROLE_LEVELS, uses_users
 from .users_upgrade import highest_role
+
+
+def applied_users(service):
+    """The applied configuration and its user records (``login_rules``).
+
+    Users exist only in a configuration in the users form, which every
+    deployment past setup is once the users release starts (#952 slice 4);
+    any other form refuses as unavailable.
+    """
+    configuration = editable_configuration(service)
+    document = configuration.active_configuration.canonical_document
+    if not uses_users(document):
+        raise ConfigError("Configuration is unavailable.")
+    return configuration, document["sections"]["login_rules"]
 
 
 def policy_identities(records):

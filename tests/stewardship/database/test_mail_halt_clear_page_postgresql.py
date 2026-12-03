@@ -138,6 +138,8 @@ def test_preview_check_and_confirm_clear_the_halt(auth_service, google):
     dispatch_settle(check, "passed")
     status = get(browser, STATUS)
     assert 'data-clear-check="passed"' in status
+    # A passed sign-in says nothing about the SMTP relay's rule (#2541).
+    assert "including the SMTP relay rule." in status
     assert 'data-clear-reason="ready"' in status
     assert not re.search(r'value="clear_confirm" disabled', status)
     # No recent sign-in is needed (#1547).

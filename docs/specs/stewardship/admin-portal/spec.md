@@ -216,6 +216,9 @@ configured ([#142](https://github.com/epiphany40223/parishkit/issues/142)):
    and US main phone.
 2. Google Workspace email service-account/delegated mailbox, sender/reply
    address, optional From name, Testing recipient, and test delivery.
+   The test, like all mail, goes through the Workspace SMTP relay, which
+   must already be turned on
+   ([sending through the relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)).
 3. Optional Slack channel and bot token, on one step, and test notification.
    The channel ID and token fields are shown only while Slack notifications
    are enabled.
@@ -393,7 +396,11 @@ it is Continue to the next step, with sending another test kept as a
 secondary button. When the newest test of the current settings was not sent,
 the test page says so after its action row, in plain language, with the
 same advice about a rejected key as the provider's
-[integration settings](#parish-and-integration-configuration), and links the
+[integration settings](#parish-and-integration-configuration) (for Google
+Workspace that advice also names the likely relay causes: the relay is not
+turned on, the server's public IP address is not listed, the delegated
+mailbox is not a registered user, or a change has not applied yet, which
+can take up to 24 hours), and links the
 steps that fix it: Outgoing email settings, Testing recipient and Google
 Workspace connection for the email test, and Slack notifications for the
 Slack test, which also offers
@@ -1740,8 +1747,11 @@ from the box to the results, Up and Down move between them, and Escape closes
 them and returns to the box. Because it is the directory's search, it also
 finds a Family by any active Member's name and by its envelope number
 ([#664](https://github.com/epiphany40223/parishkit/issues/664)). Its route
-(`find_family`) is a non-page action. A current session whose role lacks
-the search is answered with the shared
+(`find_family`) is a non-page action. Send this email to chosen Families
+uses the same route for its own Find a Family to add box, whose results add
+a Family's DUID instead of opening its Timeline (see
+[Production transition](#production-transition), #531). A current
+session whose role lacks the search is answered with the shared
 [role refusal](../ui-conventions/spec.md#pages-the-role-may-not-open), and
 the box shows a refusal's own sentence and fix whenever a refused search's
 answer carries one (not its link), so a signed-in reader is never told to
@@ -2190,7 +2200,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `daily_digest_snapshot` | Daily report | Report emails | Administrator, Staff | (report document title) daily report | `/admin/reports/emailed/daily/<snapshot>/` | (same) | Its old address, which daily report emails sent before NAV-12 link, is gone, with no redirect (#864). |
 | `parish_settings` | Parish settings | Menu: Parish settings | Administrator | (same) | `/admin/parish/settings/` | (same) | Hand-written Administration link removed. |
 | `branding_settings` | Parish logos | Menu: Parish logos | Administrator | (same) | `/admin/parish/logos/` | (same) | An upload answers with the review dialog's review of the staged logos, and the dialog's Apply posts here (#750); a refused upload re-renders Parish logos (status 400). The page takes no query: the old Review parish logos address and the `?review=` and `?request=` addresses are gone. |
-| `ministries` | Ministries | Menu: Ministries | Administrator | Ministry activity | `/admin/parish/ministries/` | (same) | A read-only catalog: no Activity column, sort, filter or Review activation / inactivation, and every POST is refused (Administrator, 2026-10-13, #1267). |
+| `ministries` | Ministries | Menu: Ministries | Administrator | Ministry activity | `/admin/parish/ministries/` | (same) | A read-only catalog: no Activity column, sort, filter or Review activation / inactivation, and every POST is refused (Administrator, 2026-10-13, #1267). Tabs (`?tab=`): Catalog, Leaders and Leaders by Ministry ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)). |
 | `hosted_files` | Hosted files | Menu: Hosted files | Administrator | (same) | `/admin/parish/files/` | (same) |  |
 | `hosted_file_delete` | Delete hosted files | Hosted files | Administrator | (same) | `/admin/parish/files/deletion/` (POST only) | (same) | The table's confirmation dialog posts here (#879); it answers with a redirect or a refusal, never a page. |
 | `hosted_file_rename` | Change placeholder name | Hosted files | Administrator | (same) | `/admin/parish/files/<file>/name/` | (same) |  |
@@ -3487,7 +3497,10 @@ The command line offers the same schedule, validation and preview (see the
 
 ### Ministries page
 
-The Ministries page lists the current ParishSoft Ministry catalog with each
+The Ministries page has three [tabs](../ui-conventions/spec.md#tabs):
+**Catalog** (the default, described here), and **Leaders** and **Leaders
+by Ministry** ([below](#ministry-leaders-tabs)). The Catalog tab lists the
+current ParishSoft Ministry catalog with each
 Ministry's name and whether it is in the current campaign, and supports
 searching by name, in a shared
 [Admin table](../ui-conventions/spec.md#admin-tables); it shows no Ministry
@@ -3558,6 +3571,162 @@ Ministries are those present in the current catalog and chosen for the
 campaign, so removing a Ministry from the selections removes it from its
 leaders' Ministries on their next request. It does not change any
 [user's](#portal-user-management) role.
+
+#### Ministry leaders tabs
+
+The Leaders and Leaders by Ministry tabs answer who leads which of the
+current campaign's Ministries, in both directions
+([#2418](https://github.com/epiphany40223/parishkit/issues/2418)): which
+Ministries each leader can open, who leads a given Ministry, which leader
+user leads nothing (and so signs in to no Ministry), and which Ministry has
+no leader who is a user (so only Staff and Administrators review its
+requests). Leaders come only from ParishSoft, by the
+[leaders definition](../data/spec.md#ministry-leaders)
+([Ministry leaders from ParishSoft](#ministry-leaders-from-parishsoft));
+nothing on these tabs is entered or changed here. A leader changes in
+ParishSoft or in the campaign's
+[Ministry leader roles](#ministry-leader-roles), and the tabs show it after
+the next full refresh.
+
+**Leaders** has one row per leader: each address a leader Member lists, as
+the [import table](#parishsoft-ministry-leaders-without-a-user) counts them
+(one row per address; when several leader Members list one address, the
+Member the [Name default order](#name-from-parishsoft) puts first gives the
+Member and Member DUID, and Ministries led is the union, as their sign-in
+scope is), each leader Member with no usable email address (one row per
+Member), and each user whose role is Ministry leader who leads none of
+the campaign's Ministries. A leader has no usable email address when their
+ParishSoft contact record lists no valid one (the leaders the import table
+counts as having none) or lists only one the users schema refuses; they
+cannot sign in or be imported, so the tabs name them for the Administrator
+to fix in ParishSoft (Administrator, 2026-12-02). Its columns, in the
+[shared order](../ui-conventions/spec.md#table-column-order), are:
+
+- **Member**, the row header: the leader Member's name, worded as the
+  import table words it (a Ministry leader user who leads nothing has no
+  Member, so their Name), linked to that user's Edit page when the leader is
+  a user;
+- **Member DUID**, so staff can find the leader in ParishSoft, as on the
+  import table; blank for a user who leads nothing;
+- **Email**, or "No usable email in ParishSoft" for a leader without one;
+- **User**: the user's role (Administrator, Staff or Ministry leader), or
+  **Not a user**, which links to the Users page's import table, where the
+  Administrator imports them; a leader with no usable email is **Not a
+  user** without the link, since the import table cannot import them;
+- **Last successful sign-in**, as the Users table shows it, in the
+  browser's own time zone, or "Never" for a user who never signed in;
+  empty for a leader who is not a user; and
+- **Ministries led**: every Ministry the leader leads, by name in
+  alphabetical order, wrapping as the import table's column does (#2342),
+  or **None in ParishSoft** for a Ministry leader user who leads none.
+
+Member (the default), Member DUID, Email, User (Administrator first, Not a
+user last) and Last successful sign-in (newest first) sort. A leader with
+no usable email sorts among the others by Member, Member DUID and User,
+and last by Email in either direction, as
+[every Admin table](../ui-conventions/spec.md#admin-tables) lists rows
+without a value. Last successful
+sign-in lists rows without a sign-in last in either direction, as
+every Admin table does: first
+the users who never signed in ("Never"), then the leaders who are not
+users (empty), each group in the default order. A Staff or
+Administrator user who leads nothing is not listed, since they see every
+Ministry anyway. When the table has rows, a line under it counts the
+leaders who are not users yet but can be imported, and the leaders with no
+usable email, who cannot.
+
+**Leaders by Ministry** has one row for each Ministry of the current
+campaign that the current ParishSoft data lists. Its columns are
+**Ministry** (the row header) and **Leaders**. Leaders names each leader
+as the Leaders tab does, in name order, with
+"user, signed in", "user, not signed in yet", "not a user" or "no usable
+email". "Signed in"
+means what Ministry requests' Leaders column
+([#1594](https://github.com/epiphany40223/parishkit/issues/1594)) counts:
+a Google identity of the user's address that is not disabled has signed
+in, so a user who signed in only through an identity since disabled is not
+signed in yet. A user's name links to their Edit page; a leader who is not
+a user is named without a link, and their "not a user" links to the import
+table, as the Leaders tab's **Not a user** does. A leader with no usable
+email is named without a link, followed by "no usable email" (for example
+"White, Grace: no usable email"). A Ministry ParishSoft lists nobody in the
+campaign's [Ministry leader roles](#ministry-leader-roles) on says "No
+leader in ParishSoft". A Ministry with leaders but none who is a user ends
+with a line that says why only Staff and Administrators can review its
+requests: "No leader with a usable email in ParishSoft" when none of its
+leaders has a usable email address (Ministry requests' "No leader"), so
+importing would not help, or "No leader is a user" otherwise. Ministry
+sorts (the default); the table has no count column.
+
+With no current campaign, or one that does not ask about Ministries, both
+tabs say that nobody leads a Ministry and why. Both tables are shared
+[Admin tables](../ui-conventions/spec.md#admin-tables): they sort and page
+in place, wrap their cells and scroll sideways inside their own box at
+phone width, and the page never does. The tabs show the leaders' names
+only: open request counts per Ministry are on
+[Ministry requests](../reports/spec.md#ministry-change-summary).
+
+Only the chosen tab's panel is drawn ([tabs](../ui-conventions/spec.md#tabs)),
+so the Catalog tab never reads leaders. Each draw of a leaders tab reads
+them once, through one SECURITY DEFINER function,
+`stewardship_ministry_leader_list_v1(session, correlation)` (frozen
+migration 0207). It reads the one leaders definition whole, never
+restating it, plus each leader Member's name and Member DUID, and returns
+one row per address with its Ministries. It also returns each leader
+Member whose contact record lists no usable address, with their name,
+Member DUID and Ministries, read exactly as the import table's no-email
+count reads them (0054's leader Members, contact record optional); a
+PostgreSQL test pins the two reads to the same Members (every Member either
+read must leave out lacks an address too). An address row whose address
+the users schema refuses is shown as a leader with no usable email too,
+merged with that Member's other no-email entries so each Member is named
+once with every Ministry they lead. Such a row names the Member the Name
+default order puts first for that address, so a refused address two
+Members share names only that Member (rare: ParishSoft marks the address
+valid while the users schema refuses it). It answers only a
+live Admin session whose user is an Administrator now, as the import table's
+`stewardship_leaders_without_user_v1` does, takes no address, and records
+its own `ministry_leaders_listed` audit event with the number of rows (both
+kinds) and never an address or name. The page joins those rows to the users
+it already reads
+(role, last sign-in, Edit page, and whether an identity that is not
+disabled has signed in); it never decides who leads what. A PostgreSQL
+test pins each user's row to `stewardship_address_leader_scope_v1`, which
+is what that user sees once signed in, and the rows that are not users to
+the import table's read. The tabs need user management as well as the
+page's configuration access; both are Administrator-only, so Staff get
+the standard Administrators-only refusal.
+
+If the leaders cannot be read, the tab says so in place of its table, and
+it never asks for a reload: like the import table, it
+[brings them in by itself](../ui-conventions/spec.md#pages-that-update-themselves).
+Its notice is a status region that reads the passive status
+`/admin/parish/ministries/leaders/status/` (`ministry_leaders_status`)
+every 60 seconds, with the same `shown` and `retry` rules as
+`user_leaders_status`; it admits Administrators only, never extends the
+sign-in, records no audit event and never reads a leader.
+
+The Administrator's open choices on #2418 were settled this way: the tabs
+sit on Ministries rather than on Users, because the subject is the
+campaign's Ministries and Users is already three tables long; they are for
+Administrators only, as the page is, since Staff see leader counts only on
+Ministry requests (#1594); and they cover only the current campaign's
+Ministries, the only ones the leaders definition covers. A download and a
+`pk-admin` command, optional in the issue, are not built
+([#2523](https://github.com/epiphany40223/parishkit/issues/2523)). After
+checking the tabs (2026-12-02) the Administrator asked for the leaders with
+no usable email to be named on both tabs, removed a "Leaders who are users"
+count column from Leaders by Ministry, and left out a Ministry DUID column
+(Ministry DUIDs are not visible in ParishSoft's own screens) and an open
+requests column.
+
+Rejected: a section of Users (the Users page already holds three tables,
+and the question is about Ministries); a separate page with its own menu
+entry (one subject across two pages); a binary choice between the two
+leaders views (the page already has a third view, the Catalog, and a page
+has at most one row of tabs); and naming leaders in Ministry requests'
+Leaders column, which Staff also see and which was kept to counts on
+purpose (#1594).
 
 ### ParishSoft Ministry catalog changes
 
@@ -5970,7 +6139,7 @@ Check step says so beside the check.
 
 For staff validation, a Testing-mode draft campaign also offers a link from the
 test send, **Send this email to chosen real Families (Testing recipient only)**,
-to the page **Send this email to chosen Families**: an Administrator enters up to ten Family IDs, reviews each Family's eligibility
+to the page **Send this email to chosen Families**: an Administrator enters up to ten Family IDs (or finds them by name, below), reviews each Family's eligibility
 (each reviewed row names the Family as the Campaign Family directory does, the
 surname then the heads of household), and confirms that real Family data goes to the Testing recipient. Each eligible
 Family's real message for a template its invitation or reminder schedules use is
@@ -5988,6 +6157,36 @@ send, the page confirms how many tests were requested and refreshes their
 status while any is still on its way. A test waiting behind another Testing
 email to the same Family that is marked "Not sure it arrived" says so and
 points to Sent mail; until that email is resolved there, the test waits.
+
+Families can be chosen by name
+([#531](https://github.com/epiphany40223/parishkit/issues/531)). Above the
+Family IDs box, a **Find a Family to add** search box runs the header's
+[Find a Family](#admin-navigation) search (the same route, query, permission
+checks, audit, pause in typing, 2-character minimum and keyboard use) and
+lists its first 8 matches in place, each with its name, DUID and envelope
+number and an **Add** button. Add puts that Family's DUID on a new line of the
+Family IDs box, which the page then checks as if it were typed, and the box's
+status line says so ("Added DUID 1234."); a DUID already in the box, or a box
+already holding ten DUIDs, is left as it is and the status line says why. Add
+reads the box as the page's own DUID check does, so an entry that is no DUID
+(such as "0x66") is neither a match nor counted toward the ten. The status
+line names only the DUID and keeps a reserved height (two lines, three on a
+phone), so filling it moves nothing
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)); a repeated
+sentence is announced again. The results open under the search field and end
+above the Family IDs box, so the list being built stays in view: they are at
+least about two results tall and scroll inside. A Family with no campaign
+record is listed without Add, saying so, since it cannot be tested. The list
+offers no "See all" (leaving the page would lose the Families chosen so far);
+when more match, it says to type more of the name. Adding never checks or
+sends anything: the Administrator still selects **Check these Families**,
+reviews and confirms as before. The search box sits outside the region that
+Check replaces, so a review never clears it. The search reaches the route as
+the header's does, with one extra field that asks for these Add results
+instead of Timeline links; the route refuses any other field.
+Choosing rows in the Campaign Family directory instead (the issue's other
+option) is not built: the search reaches the same Families from the page
+that sends the test.
 
 The transition changes the global system mode. Because only one campaign can be
 active, the selected campaign is the sole target of the readiness calculation;
@@ -8926,6 +9125,10 @@ Ministry pages to show, never the generic sign-in denial. The
 [data specification](../data/spec.md#ministry-leaders) defines the rule. A
 change in ParishSoft reaches the portal with the next full refresh.
 
+The Ministries page's [Leaders tabs](#ministry-leaders-tabs) show the
+answer as a whole: each leader with the Ministries they lead, and each
+Ministry with its leaders and whether each is a user (#2418).
+
 The Ministry assignments editor and the Chairperson suggestion, confirmation
 and review pages are removed (#922); what became of their records is in the
 [data specification](../data/spec.md#administration-user-and-policy).
@@ -8942,7 +9145,16 @@ address, it is one row: the Member that the
 [Name default order](#name-from-parishsoft) puts first gives the Name and
 Member DUID, and Ministries led is the union, as their sign-in scope would
 be. Leaders with no usable email are not rows; a muted line under the table
-counts them, since they cannot sign in.
+counts them, since they cannot sign in or be imported, and says that the
+Ministries page's [Leaders tab](#ministry-leaders-tabs) names them.
+
+A line under the section's heading links to the Ministries page's
+[Leaders tab](#ministry-leaders-tabs), which lists every leader, users
+included, with the Ministries each leads (#2418). The link follows the
+menu's Ministries entry: while the menu greys Ministries out (before the
+first ParishSoft download), the line is greyed out the same way, with the
+menu's reason
+([navigation rule 6](../ui-conventions/spec.md#navigation-rules)).
 
 The columns, in the [shared order](../ui-conventions/spec.md#table-column-order),
 are the selection checkbox, Member (the Member's name, worded as the
@@ -8972,19 +9184,128 @@ with the role Ministry leader and their default Name, and lists separately
 anyone skipped because they became a user meanwhile. When Import selected
 imports every ticked row, with nobody skipped and none left over for the
 per-change limit, the dialog is a
-[confirmation](../ui-conventions/spec.md#review-dialog) instead (#1356),
-"Import the selected leaders?": the ticked rows are on the page behind it,
-so it says only "This adds the 2 chosen leaders as users with the role
-Ministry leader." Import all (which takes rows on other pages), a skipped
-row or the limit keeps the full review. **Apply** records one
+[confirmation](../ui-conventions/spec.md#review-dialog) instead (#1356): the
+ticked rows are on the page behind it, so it says only "This adds the 2
+chosen leaders as users with the role Ministry leader." Import all (which
+takes rows on other pages), a skipped row or the limit keeps the full
+review. Either way the dialog's title asks "Import 2 Ministry leaders?"
+("Import 1 Ministry leader?"); with nobody left to import it is "Import
+Ministry leaders", the review says so, and closing it brings the lists up
+to date in place. **Apply** records one
 configuration change for the whole batch, with one audit entry naming the
 count and one audit row per new user, and both tables then refresh in place.
 Import never changes an existing user, never grants more than Ministry
 leader, and so raises no security alert; the last-Administrator guard is
 unaffected. Each imported Name stays editable on that user's Edit page.
-Import sends nothing to the leaders, so the Administrator tells them; the
-About panel's [Google Account guidance](#login-and-denial-behavior) is what
-to pass on to a leader whose address has no Google Account (#1593).
+Import itself sends nothing to the leaders; the About panel's
+[Google Account guidance](#login-and-denial-behavior) is what to pass on to
+a leader whose address has no Google Account (#1593).
+
+#### Import, then email
+
+Bringing a leader in is one flow, not two searches
+([#2419](https://github.com/epiphany40223/parishkit/issues/2419)): the
+import and the [Email Ministry leaders](#email-ministry-leaders) email for
+exactly the leaders it imported are the two steps of one
+[two-step review](../ui-conventions/spec.md#review-dialog) in the same
+dialog, so the Administrator never picks the same people again in the
+email table. Each step's heading starts with its place, **Step 1 of 2:
+Import** and **Step 2 of 2: Email**. Each step is applied, or dismissed, on
+its own, so nothing is sent unless the Administrator chooses to send it, as
+the [by-hand rule](#email-ministry-leaders) requires (Administrator
+decision, 2026-12-02, adopting a design critique of PR #2547 in full).
+
+1. **Step 1 of 2: Import.** The import review (or its confirmation) says,
+   after its own sentence, "Next, you can review an email telling them how
+   to sign in." While the server can already tell that no email could be
+   sent, the review promises none and says why instead, and there is no
+   second step: "Mail is paused, so email them from Email Ministry leaders
+   once it resumes." while [Pause and resume mail](#live-delivery-pause)
+   holds the current campaign's Production mail; "The campaign is
+   archived, so no email follows." or "There is no current campaign with
+   Ministries, so no email follows." while the email section shows nothing
+   to email. Apply then imports only.
+2. **Between the steps.** Once the import is applied the dialog stays
+   open. Behind it the tables are redrawn in place and the status line
+   above the leaders table, where the Administrator acted, says "3 leaders
+   imported at 3:42 PM." ("1 leader imported at 3:42 PM."); the leaders
+   table's form stays inert until the step finishes, so a second import
+   cannot race it. The dialog's own reserved status line says "Imported.
+   Preparing the email…" while the email step's review is read, long
+   enough to be heard, and then the body is swapped for the email step and
+   focus moves to its heading. No email step follows when the import was
+   saved but is not applied yet (the dialog says it is still waiting, as
+   for any change), or when the page could not be redrawn in place and is
+   reloaded instead.
+3. **Step 2 of 2: Email.** Its title gives the context, "3 leaders
+   imported. Email them now about how to sign in?" ("1 leader imported.
+   …"), and its first line says "They are users now. Not now keeps them as
+   users and sends nothing." Below that is the Email Ministry leaders
+   review of exactly those leaders: their Ministries and open requests,
+   the Testing notice, anyone skipped, and the **See the email** sample.
+   Its last line is "Nothing is sent until you choose Send 3 emails.",
+   without the email table's "check Last emailed first", since these
+   leaders have not been emailed yet. The warning stays when any of them
+   has had an Email Ministry leaders request since the import (from
+   another tab, or a Send whose answer was lost): "Each one sends again,
+   so check Last emailed first." Its accept button says what it does,
+   **Send 3 emails** (**Send 1 email**), and its dismiss button is **Not
+   now**.
+4. **The outcome.** Send ends on the import's status line, which takes
+   focus: "3 leaders imported at 3:42 PM and emailed at 3:43 PM." (with
+   "; 2 emailed at 3:43 PM" instead when the review skipped someone). Not
+   now, or closing the step after a refusal, ends there too: "3 leaders
+   imported at 3:42 PM, not emailed yet.", followed in the line's reserved
+   space by an **Email them now** button. It opens the email step again in
+   the same dialog, for the same leaders and through the same server
+   checks. It stays until the next change applied on the page (any
+   review's or table action's Apply redraws the page and clears it) or the
+   page is reloaded: by then the Email Ministry leaders table is the place
+   to email them. The page never jumps to the email table at its foot.
+   While the step is read again, the page's other reviews (Import selected,
+   Email selected) and confirmations do nothing.
+   When Send's answer was lost ("The server could not be reached. Reload
+   the page to check whether this was done."), the emails may have been
+   queued, so closing the step says "3 leaders imported at 3:42 PM; the
+   email may have been sent. Check Last emailed." and offers no Email them
+   now. When the step finds nobody left to email (each imported user has
+   been removed since), it offers no Email them now either, and closing it
+   brings the lists up to date.
+5. **Refusals.** An email step refused after the import was applied (mail
+   paused in between, the campaign archived, a change since the review, an
+   expired review) is shown in the dialog and starts "The leaders were
+   imported."; its fix never asks to pick the leaders again, but to choose
+   Not now and then Email them now (once mail is resumed, when paused).
+   A step whose review never answers is abandoned after 30 seconds and
+   said as an unreachable server ("The server could not be reached, so
+   nothing was reviewed."), with Not now working again.
+
+The email step's review is posted with `follow_on=import` and the import's
+own request key, never with addresses. The server reads that request (the
+same Administrator's, and applied) and emails the Ministry leader users its
+applied change added: the applied result, not the review's plan. A change
+applies only onto the configuration it was reviewed against, so a leader
+another Administrator imported between the review and Apply makes the
+import's Apply refused, and no email step follows. A request that is not
+this Administrator's, not an import of ParishSoft leaders (Users' Apply
+records it with its `user_leaders_import_requested` audit event), not
+applied or added no Ministry leader user is refused, and nothing is sent.
+The marker changes only the review's wording
+(its title, first line, dismiss label, done line and refusals), never what
+may be sent: the email review, its 100-row limit, its skipped rows, its
+Testing notice, its pause refusal, its guard and its audit are unchanged,
+and the signed review records the marker only to word an Apply's refusal.
+One import adds at most 100 users, the same as one email Apply's limit, so
+the email step covers every imported leader. The import and the email
+request keep their own audit events, and the command line keeps its two
+commands, `users import-leaders --confirm` and then `users email-leaders`
+([admin automation](../admin-automation/spec.md#users-and-follow-up)).
+One Apply for both is not built: the email review reads, and its guard
+admits, only Ministry leader users, which the imported leaders become only
+once the import is applied, so a single Apply would need a schema change.
+The chained flow is kept as a step toward one combined leaders view (#2419
+suggestions A and D), and the email step is always offered rather than
+opted into.
 
 The bulk bar is the [shared one](../ui-conventions/spec.md#admin-tables):
 while no row is ticked, its reserved reason line under the buttons says
@@ -9054,8 +9375,9 @@ are waiting for them
 leaders table, a third section, **Email Ministry leaders**, lets an
 Administrator send each chosen Ministry leader user one email that says so.
 It is sent **by hand only** (Administrator decision, 2026-10-17, on #1592):
-only when an Administrator applies this section's review, never on import,
-on a schedule or after any other change, and never to Staff or
+only when an Administrator applies this section's review (which an applied
+import offers as its second step, [import, then email](#import-then-email)), never on
+import itself, on a schedule or after any other change, and never to Staff or
 Administrators, who see every Ministry and have no "Staff copy". A scheduled
 "new requests in your Ministries" email is not built.
 
@@ -9094,12 +9416,25 @@ ParishSoft (their email would have nothing to show). In Testing mode the
 review says that every email goes to the Testing recipient instead, naming
 that address. One Apply emails at most 100 leaders; when more are chosen, the review emails
 the first 100 by Name and says how many remain for another Apply. With
-nobody left to email the review says so and offers no Apply. **Apply**
-queues one email per listed leader, then the section is redrawn in place,
-and its status line, above the table, says the emails were queued. Each
-Apply is one request: replaying it (a double click, a resent request)
-queues nothing more, while a new Apply emails the chosen leaders again, so
-Last emailed is the place to check first. A review lasts fifteen minutes,
+nobody left to email the review says so and offers no Apply, and closing it
+brings the lists up to date in place. The dialog's title asks "Email 2
+Ministry leaders?" ("Email 1 Ministry leader?"), and its accept button says
+what it does, **Send 2 emails** (**Send 1 email**), rather than Apply
+([an accept label that names a
+send](../ui-conventions/spec.md#review-dialog)). A collapsed **See the
+email** disclosure at the end of the review shows one sample email, the
+first listed leader's, rendered by the same code as the real send (so it
+cannot drift), Google Account guidance included. It has no per-person
+link or code, and its two links (sign-in and Ministry requests) are shown
+as text, not followed from the dialog. Opening it moves neither the
+review's buttons nor anything above it: the review keeps its height and
+scrolls to the sample. **Send** queues one email per listed leader, then
+the section is redrawn in place, and its status line, above the table,
+says "2 leaders emailed at 3:43 PM." ("1 leader emailed …"). Each Apply is
+one request: replaying it (a double click, a resent request) queues
+nothing more, while a new one emails the chosen leaders again, so the
+review ends "Nothing is sent until you choose Send 2 emails. Each one
+sends again, so check Last emailed first." A review lasts fifteen minutes,
 as every review does. While
 [Pause and resume mail](#live-delivery-pause) has the current campaign's
 delivery paused in Production, the review and Apply are refused with that
@@ -11473,8 +11808,8 @@ reason ends (if known), and a link to act on it:
   and a link to Pause and resume mail.
 - **Waiting for the daily limit:** the recipients sent in the last 24 hours,
   the limit, and, while the count is at the limit, when sending resumes.
-  For example: "Emails went to 1,612 recipients in the last 24 hours.
-  Family invitations, reminders and Family tests stop at 1,600. Sending
+  For example: "Emails went to 9,562 recipients in the last 24 hours.
+  Family invitations, reminders and Family tests stop at 9,550. Sending
   resumes at about 3:10 PM." The limit shown is the share Family
   invitations, reminders and Family tests may use (the daily limit less
   the sends kept for receipts, reports and alerts). The resume time is
@@ -11489,8 +11824,9 @@ reason ends (if known), and a link to act on it:
   shown. It needs each counted send's time and recipient count, which the
   web login cannot read, so it comes from a second argument-free
   `SECURITY DEFINER` function, `stewardship_family_daily_resume_v1()`
-  (frozen migration 0076), with the limit fixed in its body, that returns
-  one instant (#530). The count is the same count the mail
+  (frozen migration 0076; 0209 replaced it with the 9,550 limit, #2541),
+  with the limit fixed in its body, that returns one instant (#530). The
+  count is the same count the mail
   sender compares with the limit, read by a definer function
   (see [bulk Family send](../background-processing/spec.md#bulk-family-send)
   and the
@@ -11565,7 +11901,12 @@ from its [service status record](#service-status-records):
 - **Paused after an outage**, until the time shown.
 - **Held at Gmail's limit**, until the time shown.
 - **Waiting for the daily limit.**
-- **Halted:** a fault that waiting cannot fix stopped all sending. The panel
+- **Halted:** a fault that waiting cannot fix stopped all sending. Its help
+  names two examples in plain words: a mail password that no longer works,
+  and a Google Workspace SMTP relay rule that doesn't allow this server
+  (the [relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  refuses mail only once it is offered, so a mailbox check can pass while
+  the rule is wrong). The panel
   shows when the halt began and its kind, from its halt record, which copies
   the kind from the outcome that caused the halt (see
   [clear a halted mail sender](#clear-a-halted-mail-sender)), and offers
@@ -12132,14 +12473,18 @@ time: waiting or running, and less than two
 minutes old. Requests are made only while a halt is current. The
 `mail-dispatch` main process claims a waiting request in its idle loop
 (about every 30 seconds) and runs it through its private provider-check
-helper (`provider_check_worker`): it signs in to Gmail with the current
+helper (`provider_check_worker`): it signs in to the Google Workspace SMTP
+relay with the current
 credential as the integration's delegated user (`delegated_email`), sends
 no mail, stops at its 20-second time limit (logged as every time limit is),
 and stores the helper's outcome, which is one of three:
 
 - **Passed:** Google accepted the credential and the delegation.
-- **Refused:** Google refused the credential or its delegation. A revoked
-  delegation, a suspended mailbox and a mistyped address all look the same,
+- **Refused:** Google refused the credential or its delegation, or the
+  [SMTP relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  refused the sign-in. A revoked
+  delegation, a suspended mailbox, a mistyped address and a relay that is
+  not set up for this server all look the same,
   and replacing the key fixes none of them, so the page links the
   [mail-provider outage runbook](../../../guides/stewardship-launch-runbooks.md#mail-provider-outage)'s
   diagnosis steps instead of suggesting a fix.
@@ -12160,9 +12505,13 @@ says that the mail sender did not answer, and that a sender answers only
 while it is running and halted (so a check never claimed because nothing
 is halted ends there, not in a spinner); a request it never claimed stays
 waiting and is no longer live. **Check again** starts a new one.
-A passed check proves only that signing in works. It cannot show that Gmail
-accepts the sending address, or rule out a fault after `DATA`; the preview
-says so, and the probe message after a clear is what tests those.
+A passed check proves only that signing in works. It cannot show that the
+[SMTP relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)'s
+rule allows this server (the relay accepts the sign-in from any address
+and checks its rule only once mail is offered), that Google accepts the
+sending address, or rule out a fault after `DATA`; the preview says so,
+naming the relay rule, and the probe message after a clear is what tests
+those.
 
 **Preview.** When the halt began and its kind, how many emails in Sent
 mail are waiting to be sent, whether mail is also paused by an

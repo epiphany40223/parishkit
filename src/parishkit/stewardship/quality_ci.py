@@ -1,11 +1,12 @@
 """Parallel CI coverage with complete, same-source execution evidence.
 
-Each shard runs against its own PostgreSQL/Valkey cluster, on separate CI
-runners or isolated local disposable services. Never run shards concurrently
-against a shared cluster: SQL roles and schemas are cluster-wide test fixtures.
-A CI job packs several shards onto one runner (`run_job`), each with its own
-service pair on its own ports. The ordinary quality command remains the
-serial, all-in-one developer gate.
+Each shard runs against its own PostgreSQL cluster and Valkey, on separate
+CI runners or isolated local disposable services. Never run shards
+concurrently against a shared cluster: SQL roles and schemas are cluster-wide
+test fixtures. A CI job packs several shards onto one runner (`run_job`), each
+with its own Valkey service and its own PostgreSQL cluster, which the job
+starts itself (`quality_template`), on its own ports. The ordinary quality
+command remains the serial, all-in-one developer gate.
 """
 
 import hashlib
@@ -23,6 +24,7 @@ from pathlib import Path
 from coverage import Coverage, CoverageData
 from coverage.exceptions import CoverageException
 
+from . import quality_template as template
 from .arguments import StewardshipArgumentParser
 from .quality import FLOOR, coverage_percentages, load_scope
 from .quality_pytest import baseline_receipt
@@ -51,16 +53,18 @@ BASELINE_TESTS = "tests"
 BASELINE_PARTS = 4
 # Collecting the whole baseline took about 35 s locally for 27,677 tests.
 BASELINE_COLLECTION_SECONDS = 5 * 60
-# Partitions one CI job runs concurrently, each against its own PostgreSQL/
-# Valkey pair (issue #625). This is the one tuning knob: the contract tests
-# derive the workflow's job matrix and its service pairs from it, and fail
-# naming what to change. Three per job keeps a full run's PostgreSQL group to
-# ten of the account's twenty concurrent job slots for twenty-eight
-# partitions (#625, #1200, #1529, #2065). It also fits a 4 vCPU / 16 GB hosted
-# runner: the partitions spend much of their time waiting on PostgreSQL and
-# on real lease and drain deadlines, and three 2 GiB tmpfs clusters plus
-# three pytest processes stay well inside 16 GB. Job one holds partition one
-# and the BASELINE_PARTS baseline parts, which need no cluster.
+# Partitions one CI job runs concurrently, each against its own PostgreSQL
+# cluster and Valkey (issue #625). This is the one tuning knob: the contract
+# tests derive the workflow's job matrix and its Valkey services from it, and
+# fail naming what to change (the job starts one PostgreSQL cluster per
+# partition itself, quality_template). Three per job keeps a full run's
+# PostgreSQL group to ten of the account's twenty concurrent job slots for
+# twenty-eight partitions (#625, #1200, #1529, #2065). It also fits a 4 vCPU
+# / 16 GB hosted runner: the partitions spend much of their time waiting on
+# PostgreSQL and on real lease and drain deadlines, and three 2 GiB tmpfs
+# clusters plus three pytest processes stay well inside 16 GB. Job one holds
+# partition one and the BASELINE_PARTS baseline parts, which need no
+# cluster.
 PARTITIONS_PER_JOB = 3
 # Each pytest child's deadline: a partition's database run, and each
 # baseline part beside partition one's. Packed fourteen ways, partitions took
@@ -74,9 +78,10 @@ PARTITIONS_PER_JOB = 3
 # suite: when a partition nears it, add partitions; when a baseline part
 # does, add parts (BASELINE_PARTS).
 SHARD_TIMEOUT = 30 * 60
-# CI's service pairs publish host ports below Linux's ephemeral range
-# (32768-60999). Inside it, any outbound connection open on the host (for
-# example during the service image pulls) can hold the port at the moment
+# CI's Valkey services and job-started PostgreSQL clusters publish host
+# ports below Linux's ephemeral range (32768-60999). Inside it, any outbound
+# connection open on the host (for example during the image pulls) can hold
+# the port at the moment
 # Docker binds it, and the job fails before any step (#2085). The local
 # defaults (55432 and 56379 in the test settings) stay as they are: `job` is
 # CI-only and always sets both ports. Valkey port 56380 stays unused: the
@@ -577,7 +582,7 @@ def job_partitions(job, count, per_job=PARTITIONS_PER_JOB):
 
 
 def slot_ports(slot):
-    """Map a packed job's zero-based slot to its own service pair's ports."""
+    """Map a packed job's zero-based slot to its own PostgreSQL/Valkey ports."""
     valkey = VALKEY_PORT + slot
     if valkey >= RESERVED_VALKEY_PORT:
         valkey += 1
@@ -625,17 +630,55 @@ def terminated(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def run_job(root, output, job, count, *, coverage=True, select=None):
+def start_clusters(clusters, slots, ready, job):
+    """Start a job's PostgreSQL clusters, then let its waiting sessions run.
+
+    ``slots`` are the ``(container, port)`` pairs, one per partition. Once
+    every cluster is up, template copy or not, the file ``ready`` is
+    written; each partition's session waits for it (``quality_template``).
+    Return False, after saying why, when a cluster cannot start at all.
+    """
+    started = time.monotonic()
+    try:
+        kinds = clusters.provide(
+            slots,
+            int(slot_ports(0)["PARISHKIT_TEST_VALKEY_PORT"]),
+            template.migration_digest(),
+        )
+    except RuntimeError as error:
+        print(f"ERROR: {error}; stopping this job's partitions", flush=True)
+        return False
+    described = ", ".join(f"port {port}: {kind}" for port, kind in kinds.items())
+    print(
+        f"CI job {job}: PostgreSQL clusters ready in "
+        f"{time.monotonic() - started:.0f}s ({described})",
+        flush=True,
+    )
+    ready.write_text("ready\n", encoding="utf-8")
+    return True
+
+
+def run_job(root, output, job, count, *, coverage=True, select=None, clusters=None):
     """Run one CI job's partitions concurrently and require every one to pass.
 
     Each partition is an ordinary `shard` child with its own deadline,
     receipt and output directory (``partition-N`` under ``output``), pointed
-    at its own PostgreSQL/Valkey pair by port and given its own pytest
-    temporary root beside ``output``. The combiner later reads those
+    at its own Valkey service and PostgreSQL cluster by port and given its
+    own pytest temporary root beside ``output``. The combiner later reads those
     directories exactly as it reads single-partition artifacts. ``coverage``
     and ``select`` pass through to every partition (see ``run_shard``). If
     starting a child fails, or the job is interrupted or terminated,
     children already started are stopped rather than orphaned.
+
+    The job starts its own PostgreSQL clusters (``quality_template``, #2534;
+    ``clusters`` replaces ``quality_template.Clusters`` in tests), named
+    and labelled with this run's id so two runs on one host never touch
+    each other's: it migrates one template and gives each partition a
+    copy, or an empty cluster that migrates itself. The children start
+    first, so collection overlaps that work; each session waits for the
+    file named in ``READY_ENV`` after collection, before its first test.
+    If a cluster cannot start at all, the children are stopped and the job
+    fails.
     """
     indexes = job_partitions(job, count)
     output = outside(root, output)
@@ -643,6 +686,13 @@ def run_job(root, output, job, count, *, coverage=True, select=None):
     # Beside, not inside, output: the artifact uploads output in full.
     temporary = outside(root, output.with_name(output.name + "-tmp"))
     temporary.mkdir(mode=0o700, exist_ok=False)
+    ready = temporary / "databases-ready"
+    clusters = clusters or template.Clusters(root, template.run_id(job))
+    slots = [
+        (clusters.name(slot + 1), int(slot_ports(slot)["PARISHKIT_TEST_POSTGRES_PORT"]))
+        for slot in range(len(indexes))
+    ]
+    failed = set()
     lock = threading.Lock()
     children = []
     previous = signal.signal(signal.SIGTERM, terminated)
@@ -650,6 +700,7 @@ def run_job(root, output, job, count, *, coverage=True, select=None):
         for slot, index in enumerate(indexes):
             env = environment()
             env.update(slot_ports(slot))
+            env[template.READY_ENV] = str(ready)
             process = subprocess.Popen(
                 [
                     sys.executable,
@@ -681,21 +732,28 @@ def run_job(root, output, job, count, *, coverage=True, select=None):
             )
             thread.start()
             children.append((index, process, thread))
+        if not start_clusters(clusters, slots, ready, job):
+            failed.update(port for _, port in slots)
+            stop_children(children)
+            return 1
         status = 0
-        for index, process, thread in children:
+        for (index, process, thread), (_, port) in zip(children, slots, strict=True):
             # Each child enforces its own partition deadline; the job's
             # timeout-minutes is the backstop for a child that never returns.
             code = process.wait()
             thread.join(timeout=RELAY_DRAIN_SECONDS)
             if code:
                 status = 1
+                failed.add(port)
                 reason = f"signal {-code}" if code < 0 else f"status {code}"
                 print(f"CI partition {index}/{count} failed ({reason})", flush=True)
     except BaseException:
         stop_children(children)
+        failed.update(port for _, port in slots)
         raise
     finally:
         signal.signal(signal.SIGTERM, previous)
+        clusters.finish(slots, failed)
     if not status:
         print(f"CI job {job}: partitions {indexes} passed", flush=True)
     return status

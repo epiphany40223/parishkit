@@ -16,6 +16,7 @@ from types import MappingProxyType
 from uuid import uuid4
 
 import pytest
+from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts import google_account_help
 from parishkit.stewardship.accounts.leader_emails import (
@@ -307,3 +308,105 @@ def test_the_review_digest_matches_only_the_same_recorded_facts():
     fewer = json.loads(json.dumps(RECIPIENTS[:1]))
     del fewer[0]["ministries"][0]
     assert plan.digest != facts_digest(recorded_ministries(fewer))
+
+
+def review(**context):
+    """The Email Ministry leaders review fragment for two leaders (#1592)."""
+    ministries = recorded_ministries(RECIPIENTS[:1])["ann@example.org"]
+    emailed = [
+        {
+            "email": email,
+            "name": name,
+            "facts": LeaderFacts(email, ministries),
+        }
+        for email, name in (("ann@example.org", "Jones, Ann"), ("cy@example.org", "Y"))
+    ][: context.pop("count", 2)]
+    return render_to_string(
+        "stewardship/user-leader-emails.html",
+        {"emailed": emailed, "skipped": [], "remaining": 0, "preview": "signed"}
+        | context,
+    )
+
+
+@pytest.mark.parametrize(
+    ("count", "send", "leaders"),
+    [(1, "Send 1 email", "1 leader"), (2, "Send 2 emails", "2 leaders")],
+)
+def test_the_email_review_asks_and_accepts_with_the_send(count, send, leaders):
+    """The table's own review (#2419 critique): its question, its accept
+    label naming the send (UX conventions, an accept label that names a
+    send), its done line in plain words with the time, and the re-send
+    warning; no step, no Not now."""
+    text = review(count=count)
+    noun = "Ministry leader" if count == 1 else "Ministry leaders"
+    assert f'data-review-title="Email {count} {noun}?"' in text
+    assert f'data-review-accept="{send}"' in text
+    assert f'data-review-done="{leaders} emailed at {{time}}."' in text
+    assert (
+        f"Nothing is sent until you choose {send}. Each one sends again, so "
+        "check Last emailed first." in text
+    )
+    for absent in ("data-review-step", "data-review-cancel", "queued", "Apply"):
+        assert absent not in text
+
+
+@pytest.mark.parametrize(("count", "leaders"), [(1, "1 leader"), (2, "2 leaders")])
+def test_an_imports_email_step_says_the_import_first(count, leaders):
+    """Step 2 of 2 (#2419): the import's result and the question in its
+    title, Not now keeping them as users, no re-send warning (they were
+    never emailed), and both times in its done line."""
+    text = review(count=count, imported=count)
+    assert 'data-review-step="Step 2 of 2: Email"' in text
+    assert (
+        f'data-review-title="{leaders} imported. Email them now about how to '
+        'sign in?"' in text
+    )
+    assert 'data-review-cancel="Not now"' in text
+    assert 'data-review-describedby="leader-emails-context"' in text
+    assert (
+        '<p id="leader-emails-context">They are users now. Not now keeps them '
+        "as users and sends nothing.</p>" in text
+    )
+    assert (
+        f'data-review-done="{leaders} imported at {{imported}} and emailed at '
+        '{time}."' in text
+    )
+    assert "Each one sends again" not in text and "Last emailed" not in text
+    # A leader the review skipped is said in the done line.
+    fewer = review(count=1, imported=2)
+    assert 'data-review-done="2 leaders imported at {imported}; 1 emailed' in fewer
+
+
+def test_an_imports_email_step_warns_again_once_one_was_emailed():
+    """#2547's review: a step whose leaders have had an email request since
+    the import (another tab, or a Send whose answer was lost) keeps the
+    table's re-send warning."""
+    text = review(count=2, imported=2, resend=True)
+    assert 'data-review-step="Step 2 of 2: Email"' in text
+    assert (
+        "Nothing is sent until you choose Send 2 emails. Each one sends again, "
+        "so check Last emailed first." in text
+    )
+
+
+def test_nobody_to_email_brings_the_lists_up_to_date_in_place():
+    """No preview: no accept label, and closing it redraws in place."""
+    text = review(count=0, preview=None)
+    assert "data-review-refresh" in text and "data-review-accept" not in text
+    assert "Closing this brings the lists up to date." in text
+    assert "reload" not in text
+
+
+def test_the_sample_email_is_collapsed_at_the_end_of_the_review():
+    """See the email: one sample, last, in a light card, its height kept."""
+    sample = {"name": "Jones, Ann", "subject": "Sign in — X", "html": "<p>Hi</p>"}
+    text = review(sample=sample)
+    details = text[text.index("<details") :]
+    assert details.startswith('<details class="email-sample" data-keep-dialog-height>')
+    assert "<summary>See the email</summary>" in details
+    assert "the email to Jones, Ann" in details
+    assert "<span data-sample-subject>Sign in — X</span>" in details
+    # Autoescaped unless the view marks the compiled markup safe.
+    assert "&lt;p&gt;Hi&lt;/p&gt;" in details
+    assert text.rstrip().endswith("</details>\n</div>")
+    assert "<details" not in review()

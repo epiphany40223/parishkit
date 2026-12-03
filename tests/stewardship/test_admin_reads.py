@@ -522,8 +522,8 @@ def system_health():
         retry_waiting=2,
         retry_waiting_other=0,
         next_retry_at=NOW,
-        daily_sent=1612,
-        daily_limit=1600,
+        daily_sent=9562,
+        daily_limit=9550,
         daily_resume_at=NOW,
         incidents={"backup_rpo_breach": NOW},
         refresh=FullRefreshStatus(
@@ -712,8 +712,8 @@ GOLDEN = {
             "retry_waiting": 2,
             "retry_waiting_other": 0,
             "next_retry_at": iso(NOW),
-            "daily_sent": 1612,
-            "daily_limit": 1600,
+            "daily_sent": 9562,
+            "daily_limit": 9550,
             "daily_resume_at": iso(NOW),
             "incidents": [{"kind": "backup_rpo_breach", "since": iso(NOW)}],
             "refresh": {

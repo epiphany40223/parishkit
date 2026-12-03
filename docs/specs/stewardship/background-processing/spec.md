@@ -1828,12 +1828,12 @@ message.
 Its tries are not added to the 24-hour send count. The addresses it sends
 to were already counted with the message's routed recipients when the
 message was sent, so a try within 24 hours of the message is already in
-that count, and each try must fit under the bulk limit (1,600 recipients
+that count, and each try must fit under the bulk limit (9,550 recipients
 a day, as invitations and reminders do). A try that holds push past 24
 hours after the message goes uncounted in Stewardship's 24-hour total,
-though Google still counts it. Such tries are few, a handful of addresses
-against the 200 recipients the count holds back for receipts, report emails and
-alerts, so they fit within that margin in practice; nothing enforces it.
+though Google still counts it, and Google also counts every try as a new
+message. Such tries are few, a handful of addresses, and the 250 the daily
+limit leaves under the relay's 10,000 covers them; nothing enforces it.
 
 ### Family schedule sweep
 
@@ -1912,6 +1912,75 @@ stay queued for the next loop (#394). Each such page logs
 `work_budget_reached` with the budget and the elapsed seconds; with debug
 logging on, every page also logs how many Families it visited. A loop with
 nothing queued plans nothing and takes no work-order lock.
+
+### Sending through the Workspace SMTP relay
+
+Every email Stewardship sends goes through Google Workspace's SMTP relay
+service, `smtp-relay.gmail.com`
+([#2541](https://github.com/epiphany40223/parishkit/issues/2541)). This
+covers Family invitations, reminders and receipts, Family tests, report
+emails, operational and security notices, setup and readiness tests, the
+mailbox check that clears a halt, and the `smoke` command. There is no
+second path: Stewardship never connects to `smtp.gmail.com`. The shared
+ParishKit email provider keeps `smtp.gmail.com` as its default for other
+tools (see the [intro spec](../../intro/spec.md)).
+
+- **Connection.** Port 465, TLS from the first byte, certificate checked,
+  10-second connect limit; one constant names the host, port and limit
+  for every caller (`smtp_relay`).
+- **Greeting.** `EHLO` carries the deployment's public host name, the
+  host of `public_origin` lowercased and without a trailing dot, as Google
+  recommends, never `localhost`. An origin whose host is not a DNS name of
+  two or more labels greets as `stewardship.parishkit.invalid` instead:
+  a loopback name such as `localhost` (the local, development and test
+  profiles), an IP address, or a single-label name. The parent process
+  records the name and passes it to each environment-free mail helper in
+  its request.
+- **Sign-in.** `AUTH XOAUTH2` as the delegated mailbox, with a token the
+  service account obtains through domain-wide delegation, exactly as
+  before the relay; no password is stored.
+- **Admin console setup.** The relay must be turned on for the parish's
+  domain before any email can go out. The
+  [Google setup guide](../../../guides/stewardship-google-setup.md#turn-on-the-smtp-relay-service)
+  gives the steps: allowed senders "Only registered Apps users in my
+  domains", both "Only accept mail from the specified IP addresses" (the
+  server's fixed public IP address) and "Require SMTP Authentication", and
+  "Require TLS encryption". Google says a change can take up to 24 hours
+  to apply. Comprehensive mail storage must also be on, or relayed mail is
+  not kept in the delegated mailbox's Sent folder, which the runbooks use
+  to settle uncertain deliveries.
+- **Limits.** The relay lets one sending user reach 10,000 recipients per
+  rolling 24 hours and takes at most 100 recipients in one SMTP
+  transaction. Each message is its own transaction, and a message has at
+  most 100 recipients (`smtp_relay.MAX_RECIPIENTS`, checked when the
+  message is admitted), so no transaction can pass the relay's limit.
+  Stewardship's own daily limit (below, under
+  [Bulk Family send](#bulk-family-send)) stays well inside the relay's.
+- **Refusals.** A relay refusal ("Mail relay denied" or "Invalid
+  credentials for relay", with a 5xx reply) is a configuration fault, not
+  a verdict on an address. At `MAIL`, `RCPT` or the end of `DATA` it is a
+  systemic failure that halts sending; the email is definitely not sent,
+  and no Family's address is marked refused. The mailbox check reads such
+  a refusal of its sign-in as Refused. The relay accepts the sign-in from
+  any address and checks its rule only once mail is offered, so a missing
+  or wrong rule usually passes the mailbox check and shows only as a halt.
+  System health's halt help and the clear-the-halt check therefore name
+  the relay rule as a likely cause, and the probe email after a clear is
+  what tests it. The Administrator sees the likely causes in plain words:
+  the relay is not turned on, the server's public IP address is not
+  listed, the delegated mailbox is not a registered user, or the change
+  has not applied yet (up to 24 hours). Google's daily and rate limits on
+  the relay keep the existing limit handling below. The relay's
+  `454 4.7.0 Cannot sign in due to a temporary problem or too many sign-in
+  attempts` in reply to `AUTH` counts toward the outage pause, like Gmail's
+  "temporary system problem" wording (see
+  [Bulk Family send](#bulk-family-send) and the
+  [Family mail dispatch guide](../../../guides/stewardship-family-mail-dispatch.md)).
+- **Local profile.** The mail catcher (Mailpit) and the
+  `mail_catcher` transport are unchanged, and tests never reach the relay.
+  A real key beside a [mail redirect](../local-environment/spec.md#safety-guarantees)
+  goes through the relay like Production, so the relay must list the
+  public IP address the local machine sends from.
 
 ### Send statistics
 
@@ -2033,7 +2102,9 @@ lease expiry.
   consumer runs the hinted Task on the per-task path if no batch took it.
   Any other hint, such as a receipt, report email, Family test send or
   alert, is handled at once on the per-task path, as non-bulk mail always
-  is. The process heartbeat is beaten between batches and between sends.
+  is; a Ministry leader email starts its own
+  [leader email drain](#leader-email-batches) instead. The process
+  heartbeat is beaten between batches and between sends.
 - **Mailbox key changes.** While the Workspace mailbox key is being
   replaced, or the key a batch would use does not match, a send batch leaves
   every message to the per-task path.
@@ -2080,10 +2151,14 @@ failure for one Family records an error and does not block others.
 
 Mail dispatch respects the sending mailbox's daily limits. It sends nothing
 more once the recipients of the last 24 hours' accepted or uncertain
-submissions reach a fixed 1,800 (a little under Google Workspace's 2,000
-unique external recipients), stopping invitations, reminders and Family test
+submissions reach a fixed 9,750, a margin under the
+[relay's](#sending-through-the-workspace-smtp-relay) 10,000 recipients per
+user per rolling 24 hours, which all Stewardship mail goes through; the
+margin covers sends the count cannot see, such as an address retry more
+than 24 hours after its message. It stops invitations, reminders and
+Family test
 mail 200 earlier so receipts, report emails and alerts keep a reserve; capped mail
-waits as a hold, not a failed attempt. A provider refusal at Gmail's own
+waits as a hold, not a failed attempt. A provider refusal at Google's own
 daily or rate limit defers the message without spending its attempt budget,
 suppressing an address, or counting as a provider outage; a rate limit in
 reply to one message's DATA holds only that message, not all sending. It
@@ -2764,7 +2839,9 @@ under its own compiled owner:
   deployment's public address for the two links. The recipient row keeps
   that compiled subject and bodies, so every attempt sends exactly what
   preparation compiled.
-- Mail dispatch sends each message alone. Before each submission it checks
+- Mail dispatch sends a request's messages in batches over one SMTP
+  connection, as [below](#leader-email-batches); each message is still its
+  own Task and its own submission. Before each submission it checks
   again that the address is still a user whose role is Ministry leader,
   that the deployment mode is still the request's and, in Testing, that the
   Testing recipient is still the one the request recorded; if any changed,
@@ -2797,6 +2874,74 @@ Production transition never select it.
 email ([#1562](https://github.com/epiphany40223/parishkit/issues/1562)), and
 the section's Last emailed column shows each address's latest outcome. Unlike an Administrator notice's, a failed or
 uncertain leader email writes no System logs error; Last emailed shows it.
+
+### Leader email batches
+
+Until [#2417](https://github.com/epiphany40223/parishkit/issues/2417)
+mail dispatch sent each leader email alone, the way it sends an
+Administrator notice: about six turns on the work-order lock, and a new
+private helper, sign-in token and SMTP connection, for every message.
+Production sent about 15 a minute, so 66 leaders took more than four
+minutes, the rate the [bulk Family send](#bulk-family-send) had before it
+batched. Leader emails now use the bulk Family send's batches, with the
+same limits, under the leader email owner:
+
+- **Who drains.** Only a hint for a Ministry leader email starts a leader
+  drain, with the hinted email first. It takes only due leader emails,
+  never Family mail, and a Family drain never takes a leader email. Every
+  email of a request is prepared at once, so a drain that finds nothing due
+  returns to its queue at once instead of waiting for more; one whose batch
+  took nothing because every email it tried was refused goes on to the
+  next due emails. After the drain the hinted Task runs on the per-task
+  path if no batch took it, as for Family mail.
+- **Batches.** In one work-order transaction, a mail consumer claims up to B
+  leader emails (`bulk_send_batch`, the bulk Family send's setting) and
+  commits each as `submitting`, ending early at the same 0.75-second
+  lock-hold budget. Each email gets the per-task path's claim admission and
+  submission checks, unchanged: still a Ministry leader user, the request's
+  mode and, in Testing, its Testing recipient, a complete cohort, no
+  restore under review and, for a Production email, no
+  [pause](../admin-portal/spec.md#live-delivery-pause). It is sent with
+  exactly the content preparation kept. An email any check refuses, holds
+  or would cancel rolls back to its savepoint untouched; the per-task path
+  then cancels, holds or sends it as it always has.
+- **Sending.** The consumer then sends the batch one email after another,
+  outside any transaction, over one private helper with one sign-in token
+  and one SMTP connection: the weekly report helper in the batched helper's
+  session mode, with the same certainty rules (a helper that ends before it
+  starts an email leaves it definitely unsent, and one that ends after
+  leaves it uncertain). Provider deadlines, the launch cutoff and the
+  lease margin are the bulk Family send's, and the cutoff, a deadline
+  shortfall and a helper stopped at the lease margin are logged as
+  timeouts.
+- **Checks before each send.** Just before each email the consumer checks
+  the leader mail circuit and, without the lock, the per-task path's
+  submission checks again: restore review, pause, mode, Testing recipient,
+  role and the active configuration. Once one email meets Google's daily or
+  rate limit, the consumer launches no more leader emails until the limit
+  has passed: the rest of its batch is held and its drain ends, as in the
+  bulk Family send. An email not launched is recorded as definitely
+  unsent, as a hold: it spends none of its attempt budget, and its Task's
+  next hint batches it again; a batch leaves one that can no longer be
+  sent, and the per-task path then cancels it.
+- **Outcomes.** Every outcome is recorded, and every Task settled, in
+  budget-bounded transactions before the next batch, with the per-task
+  path's outcome rules: a limit or outage defers it as a hold, a lost answer
+  leaves it "Not sure it arrived" and it is never resent automatically.
+  Go-live does not wait for leader emails, and a Testing email may not be
+  retried once the deployment is in Production, so an unsent email whose
+  deployment mode changed since it was prepared (on either path) is
+  recorded as failed, definitely unsent, as Family mail is, never left
+  for recovery to mark "Not sure it arrived". A
+  consumer that dies after the `submitting` commit leaves at most one batch
+  uncertain; recovery records each `delivery_unknown` once its lease and
+  deadline pass.
+- **Unchanged.** Replaying an Apply queues nothing more. Testing routing,
+  Last emailed, Outgoing mail, Sent mail and the audit read the same rows.
+  Leader emails count toward the daily sending limit's last-24-hour total
+  as before, and, like Administrator notices, Stewardship's own Family cap
+  does not hold them. With the per-message transport fallback there is no
+  session to batch over, and each leader email is sent alone, as before.
 
 ## Exports and graph rendering
 

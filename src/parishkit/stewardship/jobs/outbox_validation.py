@@ -18,6 +18,7 @@ from parishkit.stewardship.accounts.cryptography import (
     CryptographicError,
     envelope_header,
 )
+from parishkit.stewardship.smtp_relay import MAX_RECIPIENTS
 
 
 def identifier(value, *, optional=False):
@@ -44,8 +45,12 @@ def mailbox(value):
 
 
 def recipients(values):
-    """Freeze an ordered nonempty recipient list without silently dropping any."""
-    if type(values) not in (tuple, list) or not 1 <= len(values) <= 100:
+    """Freeze an ordered nonempty recipient list without silently dropping any.
+
+    A message is one SMTP transaction, so it may have no more recipients
+    than the Workspace SMTP relay takes in one (``MAX_RECIPIENTS``, #2541).
+    """
+    if type(values) not in (tuple, list) or not 1 <= len(values) <= MAX_RECIPIENTS:
         raise ValueError("Invalid delivery recipients.")
     result = tuple(mailbox(value) for value in values)
     if len({value.casefold() for value in result}) != len(result):

@@ -378,7 +378,8 @@ def test_local_caddyfile_keeps_the_production_body(tmp_path):
         assert MAINTENANCE_PAGE.replace("\n", "\n            ") in text
         assert HOSTED_FILE_UPLOAD in text
         assert "request delete" in text
-        assert "max_size 11MB" in text and "max_size 6MB" in text
+        assert "max_size 12MiB" in text and "max_size 6MB" in text
+        assert "handle_errors 413 {" in text
 
 
 @pytest.mark.parametrize("profile", PROFILES)

@@ -41,10 +41,9 @@ class Migration(migrations.Migration):
     dependencies = [
         # The campaigns app's previous migration, so the app keeps one leaf.
         ("stewardship_campaigns", "0021_archive_settles_mail"),
-        # The migration that installs the previous frozen file on main
-        # (0206); 0207 belongs to an open pull request and is ordered at
-        # merge time.
-        ("stewardship_accounts", "0045_drop_address_match"),
+        # The migration that installs the previous frozen file (0207), so
+        # the frozen files apply in prefix order.
+        ("stewardship_accounts", "0046_ministry_leader_list"),
     ]
 
     operations = [

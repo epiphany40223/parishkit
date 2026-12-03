@@ -48,8 +48,9 @@ from .hosted_file_models import (
 )
 from .limiting import LimiterUnavailable
 
-# The one request body larger than the 6 MB default: a 10 MB file plus form
-# overhead. Caddy admits the same bound on this route only.
+# The one request body larger than the 6 MB default: a 10 MiB file plus form
+# overhead. Caddy admits a larger body on this route only, up to one MiB more
+# (runtime_ingress, #2435), so this view is the one that refuses and explains.
 MAX_UPLOAD_REQUEST = 11 * 1024 * 1024
 # The widest image the email column shows; the copied image tag uses it.
 EMAIL_WIDTH = 600

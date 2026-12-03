@@ -403,6 +403,11 @@ REPORT_WAITING_FUNCTION = "stewardship_report_email_waiting_v1(uuid)"
 # users it has. Like the leaders read it takes no address, answers only a
 # live Admin session (Staff or an Administrator here) and audits every call.
 LEADER_COVERAGE_FUNCTION = "stewardship_ministry_leader_coverage_v1(text, uuid)"
+# The Ministries page's Leaders tabs (0207, #2418): every ParishSoft leader
+# address with its Member's Name and DUID and the Ministries it leads. Like
+# the leaders read it takes no address, answers only a live Administrator
+# session and audits every call.
+LEADER_LIST_FUNCTION = "stewardship_ministry_leader_list_v1(text, uuid)"
 # One email's recipient addresses for its Mail message page (#1024): web
 # reads them, for an Administrator only, without any grant on the email's
 # rendering (its subject and body).
@@ -708,6 +713,8 @@ CLOSURE_FUNCTIONS = {
         (FAMILY_SESSION_PURGE_FUNCTION, ANONYMOUS_SESSION_PURGE_FUNCTION),
         ("stewardship_accounts", "0040_family_session_purge"),
     ),
+    # The Ministries page's Leaders tabs (0207, #2418).
+    LEADER_LIST_FUNCTION: ("stewardship_accounts", "0046_ministry_leader_list"),
     # Stop this send's preview (0208, #531).
     SEND_STOP_IMPACT_FUNCTION: ("stewardship_campaigns", "0022_family_send_stop"),
 }
@@ -1065,7 +1072,9 @@ def runtime_functions(role, *, target=None):
     leaders who are no user yet for the Users page's import, and each
     Ministry leader user's Ministries and open request counts for its Email
     Ministry leaders review (#1592), and each Ministry's count-only leader
-    coverage for Ministry requests' Leaders column (#1594). Web reads the
+    coverage for Ministry requests' Leaders column (#1594), and every
+    leader address with its Ministries for the Ministries page's Leaders
+    tabs (#2418). Web reads the
     campaign comparison report's aggregates (#1018), and so does the general
     worker, for the daily digest's Compared with past campaigns section.
     The general worker also reads the archive's parts of each live answer
@@ -1125,6 +1134,7 @@ def runtime_functions(role, *, target=None):
                 LEADERS_WITHOUT_USER_FUNCTION,
                 LEADER_EMAILS_FUNCTION,
                 LEADER_COVERAGE_FUNCTION,
+                LEADER_LIST_FUNCTION,
                 RECIPIENTS_FUNCTION,
                 COMPARISON_FUNCTION,
                 ARCHIVE_RENEWAL_FUNCTION,

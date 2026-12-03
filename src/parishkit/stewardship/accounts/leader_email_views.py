@@ -21,8 +21,22 @@ Ministry leader users read now; the request's guard reads them again itself.
 review and records the same request through ``review_facts``,
 ``review_plan``, ``review_token`` and ``apply_review``, so the page and the
 command line sign one binding and refuse alike.
+
+The review is also the second step of Users' import of Ministry leaders
+(#2419, admin-portal spec "Import, then email"; UX conventions, "Review
+dialog", a two-step review). That step posts ``follow_on=import`` and the
+import's own request key (``import``) instead of addresses: the leaders are
+the Ministry leader users that applied change added (``imported_addresses``),
+never the import review's plan. The marker changes only the wording (the
+step's title, first line, Not now, done line and refusals, which start "The
+leaders were imported."); every check and the request's guard are the same.
+
+Every review also shows one sample email (``sample_email``), compiled by the
+send's own ``render_leader_email`` so it cannot drift, with its links shown
+as text.
 """
 
+import re
 from uuid import UUID, uuid4
 
 from django.core import signing
@@ -30,10 +44,18 @@ from django.db import IntegrityError
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.safestring import mark_safe
+from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
 
+from parishkit.stewardship.audit.models import AuditEvent
+from parishkit.stewardship.audit.schemas import Action
 from parishkit.stewardship.campaigns.work_locks import read_transaction
+from parishkit.stewardship.jobs.leader_email_content import (
+    LeaderEmailFacts,
+    render_leader_email,
+)
 from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRequest
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
@@ -47,6 +69,8 @@ from parishkit.stewardship.web.tables import paginate
 from .admin_editing import error_response, principal
 from .authentication import runtime
 from .campaign_mail import recipient_digest
+from .configuration_models import Parish
+from .configuration_requests import request_status
 from .leader_emails import (
     EMAIL_SORTING,
     SKIP_REASONS,
@@ -57,6 +81,7 @@ from .leader_emails import (
     request_emails,
 )
 from .policy import Capability
+from .request_models import ConfigurationChangeRequest
 from .runtime_models import SystemConfiguration
 from .user_changes import UserRefused, clean_email
 
@@ -97,6 +122,36 @@ PAUSED_QUEUED = _(
 )
 PAUSED_QUEUED_FIX = _("Resume mail on Pause and resume mail to send them.")
 
+# The import's second step (#2419): the marker it posts, and what the import
+# review says instead of offering the step when no email could be sent now.
+FOLLOW_ON = "import"
+STEP_NO_CAMPAIGN = _(
+    "There is no current campaign with Ministries, so no email follows."
+)
+STEP_ARCHIVED = _("The campaign is archived, so no email follows.")
+STEP_PAUSED = _(
+    "Mail is paused, so email them from Email Ministry leaders once it resumes."
+)
+# A refusal of the second step starts with the import that was made, and
+# never asks to pick the leaders again (admin-portal spec, "Import, then
+# email", refusals): Not now, then Email them now, offers the step again.
+IMPORTED = _("The leaders were imported.")
+AGAIN_FIX = _("Choose Not now, then Email them now to review the email again.")
+PAUSED_AGAIN_FIX = _(
+    "Choose Not now; once mail is resumed on Pause and "
+    "resume mail, choose Email them now."
+)
+NOT_IMPORTED = _(
+    "That import is not applied, or added no Ministry leader user, so there "
+    "is nobody to email from it. Nothing was sent."
+)
+NOT_IMPORTED_FIX = _("Email them from the Email Ministry leaders table instead.")
+# The sample email's links are shown as text, never followed from the
+# dialog, so the sample is compiled for a placeholder address (only the
+# hrefs, which are removed, would carry it).
+SAMPLE_ORIGIN = "https://stewardship.example"
+_HREF = re.compile(r' href="[^"]*"')
+
 
 def unavailable():
     """Why no email can be sent now, or None while one can.
@@ -124,6 +179,29 @@ def unavailable():
     return None
 
 
+def mail_paused():
+    """Whether Pause and resume mail holds the current campaign's Production mail."""
+    return SystemConfiguration.objects.filter(
+        mode="production", current_campaign__delivery_paused=True
+    ).exists()
+
+
+def step_blocked():
+    """Why an import's email step can't be offered now, in the import's words.
+
+    None while it can. The import review (#2419) says this sentence instead
+    of promising the step, and its Apply then imports only: no current
+    campaign with Ministries or an archived one (``unavailable``), or paused
+    mail, the refusals the email review itself would give now.
+    """
+    blocked = unavailable()
+    if blocked is NO_CAMPAIGN:
+        return STEP_NO_CAMPAIGN
+    if blocked is ARCHIVED:
+        return STEP_ARCHIVED
+    return STEP_PAUSED if mail_paused() else None
+
+
 def refuse_while_paused(key=None):
     """Refuse a review or Apply while the current campaign's mail is paused.
 
@@ -135,9 +213,7 @@ def refuse_while_paused(key=None):
     request was recorded before the pause (a replayed Apply), the refusal
     says its emails are queued and held rather than that nothing was sent.
     """
-    if SystemConfiguration.objects.filter(
-        mode="production", current_campaign__delivery_paused=True
-    ).exists():
+    if mail_paused():
         if key is not None and LeaderEmailRequest.objects.filter(pk=key).exists():
             raise UserFacingError(PAUSED_QUEUED, fix=PAUSED_QUEUED_FIX)
         raise UserFacingError(PAUSED, fix=PAUSED_FIX)
@@ -167,13 +243,38 @@ def emails_context(rows, paging, carry):
     }
 
 
+def _import_key(parameters):
+    """The import request key an import's second step posts, or refuse the form.
+
+    The step (#2419) posts exactly ``follow_on=import`` and ``import``, the
+    import's own request key, besides the CSRF token, and no address.
+    """
+    allowed = {"csrfmiddlewaretoken", "follow_on", "import"}
+    if (
+        set(parameters) - allowed
+        or not {"follow_on", "import"} <= set(parameters)
+        or any(len(values) != 1 for _name, values in parameters.lists())
+        or parameters.get("follow_on") != FOLLOW_ON
+    ):
+        raise unexpected_fields(parameters, allowed=allowed)
+    try:
+        return UUID(parameters["import"])
+    except ValueError:
+        # No sources: the fields were allowed; the key is malformed.
+        raise unexpected_fields() from None
+
+
 def _choice(parameters):
-    """The chosen addresses, or refuse the form.
+    """``(chosen addresses, import key)``, or refuse the form.
 
     The table's form posts the ticked rows as ``email`` and nothing else
     (there is no Email all on the page; ``pk-admin users email-leaders --all``
-    plans every leader without this form).
+    plans every leader without this form): the key is then None. An
+    import's second step posts its marker and key instead (``_import_key``),
+    and the addresses are then None until ``imported_addresses`` reads them.
     """
+    if "follow_on" in parameters or "import" in parameters:
+        return None, _import_key(parameters)
     allowed = {"csrfmiddlewaretoken", "email"}
     if set(parameters) - allowed or any(
         len(values) != 1 for name, values in parameters.lists() if name != "email"
@@ -193,7 +294,97 @@ def _choice(parameters):
             _("No leader was chosen."),
             fix=_("Tick the leaders to email."),
         )
-    return chosen
+    return chosen, None
+
+
+def imported_addresses(actor, key):
+    """The Ministry leader users an applied import added, and when it was recorded.
+
+    ``(addresses, recorded_at)``: the second step's leaders (#2419). ``key``
+    is the import's request key (its signed review's, which Users' Apply
+    recorded the change under). Only this Administrator's own change is
+    found, only a leader import (Users' Apply recorded it with its
+    ``user_leaders_import_requested`` audit event, from the review signed
+    with ``leader_import``; never another change that happened to add
+    Ministry leader users), and only once it is applied: the addresses are
+    the applied change's own additions with the role Ministry leader ("the
+    applied result"), in the change's order, never the import review's
+    plan. A change applies only onto the configuration it was reviewed
+    against, so a leader another Administrator imported meanwhile refuses
+    the import's Apply instead. Anything else is refused (``NOT_IMPORTED``).
+    """
+    change = (
+        ConfigurationChangeRequest.objects.filter(
+            actor_id=actor.identity, request_key=key
+        )
+        .only("id", "patch", "created_at")
+        .first()
+    )
+    if (
+        change is None
+        or not AuditEvent.objects.filter(
+            event_type=Action.USER_LEADERS_IMPORT_REQUESTED.value,
+            actor_id=actor.identity,
+            subject_id=change.pk,
+        ).exists()
+        or request_status(request_id=change.pk, actor_id=actor.identity).state
+        != "applied"
+    ):
+        raise UserFacingError(NOT_IMPORTED, fix=NOT_IMPORTED_FIX)
+    addresses = [
+        operation["values"]["email"]
+        for operation in change.patch
+        if operation.get("operation") == "add"
+        and operation.get("section") == "login_rules"
+        and operation.get("values", {}).get("role") == "ministry_leader"
+    ]
+    if not addresses:
+        raise UserFacingError(NOT_IMPORTED, fix=NOT_IMPORTED_FIX)
+    return addresses, change.created_at
+
+
+def emailed_since(addresses, since):
+    """Whether any of ``addresses`` has a leader email request since ``since``.
+
+    An import's second step drops the email table's re-send warning only
+    while none of its leaders has been emailed since the import (#2419): a
+    Send from another tab, or one whose answer was lost and may have been
+    recorded, keeps "Each one sends again, so check Last emailed first."
+    Requests are few, so their address lists are compared here.
+    """
+    wanted = {address.lower() for address in addresses}
+    return any(
+        wanted.intersection(address.lower() for address in recorded)
+        for recorded in LeaderEmailRequest.objects.filter(
+            created_at__gte=since
+        ).values_list("addresses", flat=True)
+    )
+
+
+def after_import(error):
+    """``error`` said after an applied import (#2419): a refusal of its second step.
+
+    The same refusal type and reason (so its status code and refusal log
+    stay), its message starting "The leaders were imported.", and a fix that
+    offers the step again (Not now, then Email them now), never asking to
+    pick the leaders again. ``error`` without a refusal is returned as is.
+    """
+    refusal = getattr(error, "refusal", None)
+    if refusal is None or not isinstance(error, UserFacingError | UserFacingStale):
+        return error
+    message = refusal.message
+    if message is PAUSED:
+        fix = PAUSED_AGAIN_FIX
+    elif any(message is known for known in (PAUSED_QUEUED, NO_CAMPAIGN, ARCHIVED)):
+        # Held emails wait for Resume; an unavailable campaign stays so.
+        fix = refusal.fix
+    else:
+        fix = AGAIN_FIX
+    return type(error)(
+        format_lazy("{} {}", IMPORTED, refusal.message),
+        fix=fix,
+        reason=refusal.reason,
+    )
 
 
 def _recheck(request, service, actor):
@@ -243,11 +434,14 @@ def review_plan(service, facts, chosen):
     return plan, configuration, runtime_row
 
 
-def review_token(actor, configuration, runtime_row, plan):
+def review_token(actor, configuration, runtime_row, plan, *, follow_on=False):
     """The signed review one Apply records, or None with nobody to email.
 
     The page and the command line sign the same intent, bound to the
     Administrator (not the channel), so either may apply the other's.
+    ``follow_on`` (an import's second step, #2419) adds a marker that only
+    words Apply's refusals (``after_import``); it never changes what Apply
+    may record.
     """
     if not plan.emailed:
         return None
@@ -268,15 +462,32 @@ def review_token(actor, configuration, runtime_row, plan):
             # What the review showed each leader's email would state;
             # Apply is refused when the guard works out anything else.
             "facts": plan.digest,
-        },
+        }
+        | ({"follow_on": FOLLOW_ON} if follow_on else {}),
         salt=SALT,
     )
 
 
 def _review(request, service, actor):
-    """Answer Email selected with the review fragment."""
-    chosen = _choice(request.POST)
-    facts = review_facts(request.session.session_key)
+    """Answer Email selected, or an import's second step, with the review fragment.
+
+    The second step (#2419) reviews the leaders its applied import added
+    (``imported_addresses``); its refusals say first that the leaders were
+    imported (``after_import``). Either way the plan, the checks and the
+    signed review are the email table's own.
+    """
+    chosen, key = _choice(request.POST)
+    follow_on = key is not None
+    resend = False
+    try:
+        if follow_on:
+            chosen, recorded_at = imported_addresses(actor, key)
+            resend = emailed_since(chosen, recorded_at)
+        facts = review_facts(request.session.session_key)
+    except (UserFacingError, UserFacingStale) as error:
+        if follow_on and error.refusal.message is not NOT_IMPORTED:
+            raise after_import(error) from None
+        raise
     plan, configuration, runtime_row = review_plan(service, facts, chosen)
     request._stewardship_display_configuration = configuration
     testing = runtime_row.mode == "testing"
@@ -291,9 +502,69 @@ def _review(request, service, actor):
             ],
             "remaining": plan.remaining,
             "testing_recipient": runtime_row.testing_recipient if testing else None,
-            "preview": review_token(actor, configuration, runtime_row, plan),
+            "preview": review_token(
+                actor, configuration, runtime_row, plan, follow_on=follow_on
+            ),
+            # The import's second step: how many it imported, for its title
+            # and done line (UX conventions, "Review dialog", a two-step
+            # review).
+            "imported": len(chosen) if follow_on else None,
+            # Any of them emailed since the import: the step keeps the
+            # table's re-send warning (#2419).
+            "resend": resend,
+            "sample": sample_email(plan, configuration, runtime_row),
         },
     )
+
+
+def sample_email(plan, configuration, runtime_row):
+    """The review's See the email sample: ``{"name", "subject", "html"}``, or None.
+
+    One email, the first listed leader's, compiled by the send's own
+    ``render_leader_email`` from the review's facts, so the sample cannot
+    drift from what is sent: in Testing it carries the same TEST banner.
+    It has no per-person link or code; its two links (sign-in and Ministry
+    requests, the same for everyone) are shown as text, without their
+    addresses, so nothing is followed from the dialog and the sample is
+    compiled for a placeholder origin. None with nobody to email, or when
+    the email could not be compiled now (no parish name yet, a Testing mode
+    without its recipient), which the send itself would refuse.
+    """
+    if not plan.emailed:
+        return None
+    first = plan.emailed[0]
+    testing = runtime_row.mode == "testing"
+    parish = (
+        Parish.objects.filter(configuration_id=configuration.active_configuration.pk)
+        .values_list("name", flat=True)
+        .first()
+    )
+    if not parish:
+        return None
+    campaign = runtime_row.current_campaign
+    try:
+        facts = LeaderEmailFacts(
+            parish=parish,
+            campaign=campaign.active_configuration.name if campaign else "",
+            public_origin=SAMPLE_ORIGIN,
+            mode=runtime_row.mode,
+            testing_recipient=runtime_row.testing_recipient if testing else None,
+            ministries={first["email"]: first["facts"].ministries},
+        )
+        subject, html, _text, _routed = render_leader_email(facts, first["email"])
+    except ValueError:
+        return None
+    return {"name": first["name"], "subject": subject, "html": strip_links(html)}
+
+
+def strip_links(html):
+    """A compiled leader email's markup to draw as a sample: its links as text.
+
+    The markup is the report emails' closed, escaped set (the private mail
+    helper's validator admits it unchanged), so it is safe to draw; only its
+    link addresses are removed, so nothing is followed from the dialog.
+    """
+    return mark_safe(_HREF.sub("", html))
 
 
 def _recipient_binding(testing_recipient):
@@ -361,18 +632,40 @@ def _confirm(request, actor):
     by ``_current_recipient``, and one whose Ministries or counts the guard
     works out differently from the review is refused here; either way nothing is
     sent. While mail is paused Apply is refused with its plain reason, and
-    an expired review gets the shared expired-review refusal.
+    an expired review gets the shared expired-review refusal. An import's
+    second step (its review signed with ``follow_on``, #2419) words each
+    refusal after the import (``after_import``).
     """
     allowed = {"csrfmiddlewaretoken", "action", "preview"}
     if set(request.POST) - allowed or any(
         len(values) != 1 for _, values in request.POST.lists()
     ):
         raise unexpected_fields(request.POST, allowed=allowed)
-    intent, created = apply_review(actor, request.POST.get("preview", ""))
+    token = request.POST.get("preview", "")
+    try:
+        intent, created = apply_review(actor, token)
+    except (UserFacingError, UserFacingStale) as error:
+        if _follows_import(token):
+            raise after_import(error) from None
+        raise
     count = len(intent["addresses"])
     return HttpResponse(
         f'<p data-leader-emails-queued="{count}" data-created="{int(created)}"></p>'
     )
+
+
+def _follows_import(token):
+    """Whether a signed review is an import's second step (wording only).
+
+    Read without the lifetime check, since an expired review is refused
+    anyway and is still worded after the import; a tampered token is
+    simply not one.
+    """
+    try:
+        intent = signing.loads(token, salt=SALT)
+    except signing.BadSignature:
+        return False
+    return isinstance(intent, dict) and intent.get("follow_on") == FOLLOW_ON
 
 
 @require_POST

@@ -9,7 +9,6 @@ import base64
 import json
 import logging
 import smtplib
-import ssl
 import sys
 import time
 from pathlib import Path
@@ -48,6 +47,7 @@ from .mail_catcher import (
     request_redirect,
     workspace_transport,
 )
+from .smtp_relay import admitted_ehlo_name, open_relay, relay_refused
 from .source.credentials import SourceCredential
 
 MAX_INPUT = MAX_FILE_BYTES * 2 + 4096
@@ -61,7 +61,11 @@ MAX_ORGANIZATION_RESPONSE = 1024 * 1024
 # is permanent, so it is never retried, but it has its own word so the smoke
 # check names it.
 OUTCOMES = frozenset({"valid", "invalid", "mismatch", "unavailable"})
-REQUEST_FIELDS = frozenset({"target", "settings", "candidate", "profile", "base_url"})
+# ``ehlo_name`` is the name the parent recorded for the SMTP relay's EHLO
+# (#2541); every request carries it, whatever the target.
+REQUEST_FIELDS = frozenset(
+    {"target", "settings", "candidate", "profile", "base_url", "ehlo_name"}
+)
 FIXED_ENDPOINTS = frozenset(
     {
         ("POST", GOOGLE_TOKEN_URI),
@@ -95,7 +99,8 @@ class CheckSession(requests.Session):
     factory for Google token exchanges; only the provider-check and smoke
     paths, which may reach ParishSoft, bind a deployment profile. A check
     also carries the request's mail ``redirect`` (#1399), which the
-    Workspace check needs before it may reach Google from LOCAL.
+    Workspace check needs before it may reach Google from LOCAL, and the
+    ``ehlo_name`` it greets the SMTP relay with (#2541).
     """
 
     def __init__(
@@ -106,6 +111,7 @@ class CheckSession(requests.Session):
         *,
         families=False,
         members=False,
+        ehlo_name=None,
     ):
         """Bind the session to the request's profile, base URL and allowlist.
 
@@ -122,6 +128,7 @@ class CheckSession(requests.Session):
         self.trust_env = False
         self.profile = profile
         self.redirect = redirect
+        self.ehlo_name = ehlo_name
         self.base_url = None if profile is None else source_base_url(profile, base_url)
         self.endpoints = endpoints(profile, self.base_url)
         if families:
@@ -198,8 +205,9 @@ def _workspace(value, settings, session):
     The transport follows the document and the request's profile (#476,
     ``mail_catcher.workspace_transport``): the mail-catcher document is valid
     only for a LOCAL request and is checked by reaching Mailpit; a Google
-    service account is checked against Google and Gmail as before, and in a
-    LOCAL request only beside a mail redirect on the normal clock (#1399),
+    service account is checked against Google and the Workspace SMTP relay
+    (#2541), and in a LOCAL request only beside a mail redirect on the
+    normal clock (#1399),
     else it is invalid before Google is contacted. The session carries the
     request's profile and redirect; a check with no profile is a defect, not
     a verdict.
@@ -246,22 +254,26 @@ def _workspace(value, settings, session):
         if rejected:
             return False
         raise CredentialValidationUnavailable() from None
-    with smtplib.SMTP_SSL(
-        "smtp.gmail.com", 465, timeout=10, context=ssl.create_default_context()
-    ) as smtp:
-        code, _ = smtp.ehlo()
-        if code != 250:
+    with open_relay(smtplib.SMTP_SSL, session.ehlo_name) as smtp:
+        reply = smtp.ehlo()
+        if relay_refused(reply):
+            return False
+        if reply[0] != 250:
             raise CredentialValidationUnavailable()
-        code, _ = smtp.docmd(
+        reply = smtp.docmd(
             "AUTH",
             "XOAUTH2 " + xoauth2_string(settings["delegated_email"], credentials.token),
         )
-        if code == 334:
+        if reply[0] == 334:
             # Gmail's SASL error challenge requires an empty continuation before
             # its definitive 535 reply. Never decode or log the private challenge.
-            code, _ = smtp.docmd("")
-        if code in {235, 535}:
-            return code == 235
+            reply = smtp.docmd("")
+        # A relay that refuses this server or sender (#2541) is a refusal the
+        # Administrator fixes in the Admin console, not an outage.
+        if relay_refused(reply):
+            return False
+        if reply[0] in {235, 535}:
+            return reply[0] == 235
         raise CredentialValidationUnavailable()
 
 
@@ -322,21 +334,32 @@ def decode_request(raw):
     base_url = source_base_url(profile, request["base_url"])
     # Refused here too beside any profile but ``local``.
     redirect = request_redirect(request, profile)
-    return request["target"], settings, value, profile, base_url, redirect
+    ehlo_name = admitted_ehlo_name(request["ehlo_name"])
+    return request["target"], settings, value, profile, base_url, redirect, ehlo_name
 
 
 def check_request(raw):
     """Return a fixed classification; transport outages are not rejected credentials."""
     try:
-        target, settings, value, profile, base_url, redirect = decode_request(raw)
+        target, settings, value, profile, base_url, redirect, ehlo_name = (
+            decode_request(raw)
+        )
     except (ValueError, TypeError, ConfigError, RecursionError):
         return "invalid"
     return classify(
-        target, value, settings, profile=profile, base_url=base_url, redirect=redirect
+        target,
+        value,
+        settings,
+        profile=profile,
+        base_url=base_url,
+        redirect=redirect,
+        ehlo_name=ehlo_name,
     )
 
 
-def classify(target, value, settings, *, profile, base_url=None, redirect=None):
+def classify(
+    target, value, settings, *, profile, base_url=None, redirect=None, ehlo_name=None
+):
     """Run one provider check in the restricted session and name its outcome.
 
     The installer's helper and the human-run smoke command share this
@@ -344,12 +367,13 @@ def classify(target, value, settings, *, profile, base_url=None, redirect=None):
     same in both. ``profile`` and ``base_url`` (the deployment's ParishSoft
     choice; None is the profile's default) select the endpoints the check
     may reach, and ``redirect`` (the deployment's mail redirect, #1399)
-    whether a real Workspace key may be checked from LOCAL. "mismatch" is a
+    whether a real Workspace key may be checked from LOCAL; ``ehlo_name`` is
+    the name a Workspace check greets the SMTP relay with (#2541). "mismatch" is a
     ParishSoft key that does not reach the configured organization (#1554:
     reaching others too is fine): permanent, never a temporary outage (#1492).
     """
     try:
-        with CheckSession(profile, base_url, redirect) as session:
+        with CheckSession(profile, base_url, redirect, ehlo_name=ehlo_name) as session:
             check = {
                 "parishsoft": _parishsoft,
                 "google_workspace": _workspace,
