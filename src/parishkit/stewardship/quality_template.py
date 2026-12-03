@@ -47,6 +47,7 @@ other's clusters.
 import hashlib
 import importlib.metadata
 import os
+import random
 import secrets
 import subprocess
 import sys
@@ -100,18 +101,23 @@ READY_ENV = "PARISHKIT_TEST_DATABASE_READY"
 # Time limits. A pull normally takes seconds; the template's migrate took
 # about 34 s locally (#2526); other docker commands take about a second; a
 # cluster normally accepts connections within seconds of starting.
-PULL_ATTEMPTS = 3
 PULL_SECONDS = 3 * 60
+# The waits between pull attempts (so one more attempt than waits): the mirror
+# can briefly answer HTTP 429 when many shards pull at once (#2570). Each wait
+# is spread by this share either way, so the shards do not retry together.
+PULL_WAITS = (5, 15, 40)
+PULL_ATTEMPTS = len(PULL_WAITS) + 1
+PULL_JITTER = 0.25
 DOCKER_SECONDS = 60
 BUILD_SECONDS = 5 * 60
 START_SECONDS = 2 * 60
 # The template cluster's grace for a clean shutdown before docker kills it.
 STOP_SECONDS = 60
-# The whole template path (pull, start, migrate, clean stop and every copy's
-# start) must finish within this, or the job drops the template and starts
-# the remaining clusters empty: an empty cluster's migrate costs a partition
-# a minute or two, a stuck template the whole job. Every step's limit is cut
-# to what remains of it.
+# The whole template path (pull and its waits, start, migrate, clean stop and
+# every copy's start) must finish within this, or the job drops the template
+# and starts the remaining clusters empty: an empty cluster's migrate costs a
+# partition a minute or two, a stuck template the whole job. Every step's
+# limit is cut to what remains of it.
 TEMPLATE_SECONDS = 6 * 60
 # What the steps can overrun their limits by in all: each readiness poll's
 # last connect timeout and pause, and each copy's label check.
@@ -474,8 +480,9 @@ class Clusters:
 
     ``docker`` and ``output`` (``docker``'s and ``docker_output``'s
     signatures), ``build`` (``run_build``'s without ``root``), ``ready``
-    (``server_up``'s) and ``clock`` do the work; the defaults are the real
-    ones. ``run`` (``run_id``) is in every name and label this job uses.
+    (``server_up``'s), ``clock`` and ``pause`` (the wait between pulls) do
+    the work; the defaults are the real ones. ``run`` (``run_id``) is in
+    every name and label this job uses.
     """
 
     def __init__(
@@ -487,9 +494,11 @@ class Clusters:
         build=None,
         ready=server_up,
         clock=time.monotonic,
+        pause=time.sleep,
     ):
         """Bind the steps; ``build`` defaults to ``run_build`` in ``root``."""
         self.docker, self.output, self.ready, self.clock = docker, output, ready, clock
+        self.pause = pause
         self.build = build or (
             lambda port, valkey, timeout: run_build(root, port, valkey, timeout)
         )
@@ -498,6 +507,9 @@ class Clusters:
         self.template_name = f"{PREFIX}-{run}-template"
         self.settings = postgres_settings()
         self.deadline = None
+        # Whether the image is known to be here (pulled, or run), so that
+        # ``provide``'s error blames a failed pull only when it is the cause.
+        self.have_image = False
 
     def name(self, slot):
         """The container name of the cluster for slot ``slot`` (from one)."""
@@ -523,13 +535,29 @@ class Clusters:
             self.docker("rm", "--force", "--volumes", *names)
 
     def pull(self):
-        """Pull the image, retrying a transient failure."""
-        for attempt in range(1, PULL_ATTEMPTS + 1):
+        """Pull the image, retrying a transient failure after a growing wait.
+
+        ``docker`` has already logged why an attempt failed. A wait that
+        would reach the template's deadline raises Late instead.
+        """
+        for attempt, wait in enumerate((*PULL_WAITS, None), start=1):
             timeout = self.limit(PULL_SECONDS, "the image pull")
             if self.docker("pull", "--quiet", IMAGE, timeout=timeout):
+                self.have_image = True
                 return True
-            log(f"pull attempt {attempt} of {PULL_ATTEMPTS} failed")
-        return False
+            failed = f"pull attempt {attempt} of {PULL_ATTEMPTS} failed (see above)"
+            if wait is None:
+                log(failed)
+                return False
+            wait *= random.uniform(1 - PULL_JITTER, 1 + PULL_JITTER)
+            left = self.deadline - self.clock()
+            if wait >= left:
+                raise Late(
+                    f"{failed}; a {wait:.0f}s wait would pass the template's limit "
+                    f"({TEMPLATE_SECONDS}s, {TEMPLATE_SECONDS - left:.0f}s elapsed)"
+                )
+            log(f"{failed}; retrying in {wait:.0f}s")
+            self.pause(wait)
 
     def template(self, valkey_port):
         """Build the migrated template volume; return whether it is usable.
@@ -642,6 +670,8 @@ class Clusters:
             arguments.append(IMAGE)
         if not self.docker(*arguments, timeout=cut(DOCKER_SECONDS)):
             return False
+        # ``docker run`` pulls a missing image itself.
+        self.have_image = True
         return self.ready(port, self.settings, timeout=cut(START_SECONDS))
 
     def copied(self, port, digest):
@@ -689,7 +719,8 @@ class Clusters:
                     usable = False
                 self.remove(name)
             if not self.start(name, port, copy=False):
-                raise RuntimeError(f"PostgreSQL for port {port} did not start")
+                cause = "" if self.have_image else " after the image pull failed"
+                raise RuntimeError(f"PostgreSQL for port {port} did not start{cause}")
             result[port] = "empty"
         return result
 

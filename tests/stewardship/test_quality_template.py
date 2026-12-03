@@ -372,9 +372,16 @@ def clusters(docker, *, build=True, ready=True, now=None):
     """A Clusters with fake docker, migrate and readiness steps.
 
     With ``now`` (a one-item list), the clock reads it, and the migrate and
-    every readiness wait take their whole limits.
+    every readiness wait take their whole limits. Waits between pulls are
+    recorded in ``waits`` (and move ``now``), never slept.
     """
-    built = []
+    built, waits = [], []
+
+    def pause(seconds):
+        """Record a wait between pulls instead of sleeping."""
+        waits.append(seconds)
+        if now is not None:
+            now[0] += seconds
 
     def run_build(port, valkey, timeout):
         """Record the template migrate."""
@@ -399,8 +406,9 @@ def clusters(docker, *, build=True, ready=True, now=None):
         build=run_build,
         ready=up,
         clock=(lambda: now[0]) if now is not None else time.monotonic,
+        pause=pause,
     )
-    result.built = built
+    result.built, result.waits = built, waits
     return result
 
 
@@ -497,7 +505,9 @@ def test_a_failed_template_leaves_every_partition_to_migrate(docker, build, caps
     err = capsys.readouterr().err
     assert "no template; every partition migrates" in err
     if "pull" in docker.failing:
-        assert sum(command[0] == "pull" for command in docker.commands) == 3
+        pulls = sum(command[0] == "pull" for command in docker.commands)
+        assert pulls == qt.PULL_ATTEMPTS == 4
+        assert "pull attempt 4 of 4 failed (see above)\n" in err
     if docker.outputs["container"] == "137":
         assert f"the template cluster {TEMPLATE} did not shut down cleanly " in err
         assert "(killed) after" in err and "(limit 60s for a clean shutdown)" in err
@@ -537,7 +547,80 @@ def test_an_unusable_copy_is_removed_and_started_empty(capsys):
 def test_a_cluster_that_cannot_start_even_empty_fails():
     """Only when the fallback fails too does provisioning fail, loudly."""
     provider = clusters(Docker("--tmpfs"), build=False)
-    with pytest.raises(RuntimeError, match="port 25432 did not start"):
+    with pytest.raises(RuntimeError, match="port 25432 did not start$"):
+        provider.provide(SLOTS, 26379, DIGEST)
+
+
+def test_a_rate_limited_pull_waits_longer_before_each_retry(capsys, monkeypatch):
+    """A failed pull is retried after a growing, spread wait that the log
+    names, and a later success still provides the template (#2570)."""
+
+    class Limited(Docker):
+        """Fails every pull but the last allowed attempt."""
+
+        def __call__(self, *arguments, **options):
+            """Run the command; a pull succeeds only on the last attempt."""
+            done = super().__call__(*arguments, **options)
+            pulls = sum(command[0] == "pull" for command in self.commands)
+            return done and (arguments[0] != "pull" or pulls == qt.PULL_ATTEMPTS)
+
+    bounds = []
+
+    def uniform(low, high):
+        """Record the spread's bounds and take its upper one."""
+        bounds.append((low, high))
+        return high
+
+    monkeypatch.setattr(qt.random, "uniform", uniform)
+    provider = clusters(Limited())
+    result = provider.provide(SLOTS, 26379, DIGEST, check=lambda *a: True)
+    assert set(result.values()) == {"template"}
+    assert bounds == [(0.75, 1.25)] * 3
+    assert provider.waits == [6.25, 18.75, 50]
+    err = capsys.readouterr().err
+    for attempt, wait in enumerate(provider.waits, start=1):
+        assert (
+            f"pull attempt {attempt} of 4 failed (see above); retrying in {wait:.0f}s"
+        ) in err
+
+
+def test_a_pull_never_waits_past_the_template_deadline(capsys, monkeypatch):
+    """A wait that would pass the deadline ends the pull, saying so, and the
+    clusters start empty (#2570)."""
+    monkeypatch.setattr(qt, "PULL_JITTER", 0)
+    now = [0.0]
+    docker = Docker("pull", now=now)
+    # Two pulls and the first wait leave 10 s, less than the second wait.
+    monkeypatch.setattr(qt, "PULL_SECONDS", (qt.TEMPLATE_SECONDS - 5 - 10) / 2)
+    provider = clusters(docker, now=now)
+    provider.deadline = qt.TEMPLATE_SECONDS
+    with pytest.raises(qt.Late, match="a 15s wait would pass .*360s, 350s elapsed"):
+        provider.pull()
+    assert provider.waits == [5] and now[0] < provider.deadline
+    now[0] = 0.0
+    result = provider.provide(SLOTS, 26379, DIGEST)
+    assert set(result.values()) == {"empty"}
+    err = capsys.readouterr().err
+    assert "dropped the template: pull attempt 2 of 4 failed (see above); a 15s" in err
+
+
+@pytest.mark.parametrize(
+    "failing,ready,expected",
+    [
+        (("pull", "--tmpfs"), True, "port 25432 did not start after the image pull"),
+        # A container that ran had its image, whatever the pulls did.
+        (("pull", SLOTS[1][0]), True, "port 25433 did not start$"),
+        (("pull",), False, "port 25432 did not start$"),
+    ],
+    ids=["no image", "second slot", "not ready"],
+)
+def test_a_cluster_that_cannot_start_blames_the_pull_only_without_an_image(
+    failing, ready, expected
+):
+    """The port's error names a failed pull only when no container has run
+    since, so the image may really be missing (#2570)."""
+    provider = clusters(Docker(*failing), ready=ready)
+    with pytest.raises(RuntimeError, match=expected):
         provider.provide(SLOTS, 26379, DIGEST)
 
 
