@@ -3197,8 +3197,10 @@ X25519 key. This page's part:
      fingerprint. Never paste it into any web page." Then, as its own
      paragraph, the [key-holder rule](../operations/spec.md#backup-encryption-key):
      "Give a copy of the private key, with its fingerprint, to at least one
-     other trusted person (for example the parish's IT administrator), so
-     it is never held by one person only."
+     other trusted person (for example whoever runs the server), so it is
+     never held by one person only." (Not "IT administrator": an Admin page
+     calls no one an administrator who is not the portal role,
+     [capitalization](../ui-conventions/spec.md#capitalization).)
 
   Then **New public key**, a text area of 14 lines in a fixed-width font,
   required, with `backup_key.MAX_KEY_TEXT` (16,384) as its `maxlength`,
