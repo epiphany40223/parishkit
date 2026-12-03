@@ -50,8 +50,11 @@ validating exactly eight ASCII letters; digits and other characters remain
 invalid. An entered candidate containing `I`, `L`, or `O` still follows the
 ordinary mode-scoped lookup/denial path; a reserved-leading-`I` rehearsal code
 can succeed only in its current Testing epoch. Production and Testing
-credentials are not interchangeable. Every Family request checks the session's
-mode and rehearsal epoch where applicable, including keepalive and Submit.
+credentials are not interchangeable (until the
+[#205 design](../architecture/spec.md#real-family-credentials-in-testing)
+lands; afterwards one code and one link work in both modes). Every Family
+request checks the session's mode and rehearsal epoch where applicable,
+including keepalive and Submit.
 Unknown, inactive, non-Parishioner, earlier-campaign,
 and revoked codes use the same "This Family code cannot be found or used"
 result and retry link, except after the campaign ends (see
@@ -673,7 +676,12 @@ submission.
 During Testing mode every otherwise eligible Family may use the portal during
 campaign dates through its current rehearsal-epoch code or token under the
 [credential policy](../architecture/spec.md#family-credential-security).
-Production credentials are not accepted in Testing. Testing has no
+Production credentials are not accepted in Testing. Under the
+[#205 design](../architecture/spec.md#testing-use-of-real-credentials) (not
+built yet) this reverses: Testing accepts each Family's real code and link,
+the same ones that work after go-live, and no Testing-only code or link
+exists. The session is still a Testing session of the current rehearsal,
+and everything below about Testing answers is unchanged. Testing has no
 interstitial: the form opens straight away, exactly as in Production (see
 [Form state and navigation](#form-state-and-navigation)), and the Testing
 banner (below) is the only mode notice.

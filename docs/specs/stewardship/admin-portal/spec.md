@@ -6055,6 +6055,10 @@ existing authenticated pages explain that go-live is in progress. The same
 transaction invalidates the rehearsal epoch and its sessions; the cleanup
 inventory includes rehearsal credential detail under the
 [credential lifecycle](../architecture/spec.md#family-credential-security).
+Under the [#205 design](../architecture/spec.md#real-credential-lifecycle)
+there is no rehearsal credential detail: Testing used each Family's real
+code and link, and go-live ends the Testing sessions but keeps every code
+and link.
 Readiness/final confirmation verify that invalidation and completed credential
 cleanup without changing stable Production Family codes. Operational
 notifications and ParishSoft refreshes continue; with the Go live page,
@@ -6155,8 +6159,13 @@ scheduled Testing mail already issued for that Family, which later scheduled
 Testing mail also reuses), carries the Testing banner and goes only to the
 Testing recipient. It needs an active Testing credential set, which exists once
 the campaign dates include today and the source population is current; at most
-ten such sends are in progress per campaign. It creates and satisfies no
-scheduled occurrence or fulfillment, does not satisfy the readiness check,
+ten such sends are in progress per campaign. Under the
+[#205 design](../architecture/spec.md#testing-use-of-real-credentials) each
+test carries the Family's real code and link instead, which keep working
+after go-live, and it needs the campaign's active link generation and
+current rehearsal in place of a Testing credential set. It creates and
+satisfies no scheduled occurrence or fulfillment, does not satisfy the
+readiness check,
 cannot be resent, and is deleted by Testing cleanup like all other Testing mail.
 It does not open the portal outside the campaign dates.
 A stale confirmation is refused with a page that says nothing was sent. After a
@@ -6242,6 +6251,37 @@ go-live gate, the irreversible cleanup, the state machine and confirmation
 guard, Cancel go-live's reason and pre-start-only rule, and the honoring of
 every emailed Family code and link (prepared links stay inactive until
 Confirm Production).
+
+**Under #205 (not built yet).** With
+[real Family credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing),
+the links are active before go-live and go-live never prepares, replaces or
+discards one ([go-live sequencing](../background-processing/spec.md#go-live-sequencing)).
+The steps below change only as follows:
+
+- The **Start go-live dialog**'s second line becomes "the system refreshes
+  ParishSoft data and checks that every Family has its link", and its
+  caution ends "Testing sign-ins end now. Family codes and links keep
+  working, so a code or link in a Testing email now opens that Family's
+  real form." in place of "Testing links and codes stop working now."
+- **Prepare**'s third stage box is **Check Family links**, Done once
+  cleanup is complete, the attempt's refresh has promoted and the
+  campaign's active link generation holds a link for every Portal-eligible
+  Family (detail line "Checking Family links" while it waits). If the
+  draft had no links, that refresh makes them; if the refresh promoted but
+  the links are still missing (their step failed), the box fails with
+  "Family links couldn't be made. Refresh ParishSoft data and check again."
+  and the step offers **Refresh and check again**. The detail "ParishSoft data
+  changed, so new links are being prepared (2 of 4)", the **Links keep
+  going stale** state, Confirm Production's **Links went stale** state and
+  its line "…so the Family links were prepared again." retire, because a
+  refresh never makes links stale. **Refresh and prepare again** is renamed
+  **Refresh and check again**.
+- **Stop go-live** discards no links: its dialog keeps only the cleanup
+  sentence, and Check's **Stopping** and **Stop failed** states name only
+  stopping the Testing data deletion. No go-live preparation is left from
+  before the upgrade, which refuses to run while a go-live is in progress.
+- **Cancel go-live** keeps every code and link; its dialog's caution is
+  unchanged.
 
 **Addresses.** Each step has its own address, and none carries a request or
 preparation id: the open ProductionTransitionRequest is found from the

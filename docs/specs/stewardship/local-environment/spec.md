@@ -1162,8 +1162,10 @@ Initial follows, through that page's own review and confirmation, to the
 first five Portal-eligible Families with an email by DUID, and the step waits
 until each message is delivered. Each Family then signs in with the rehearsal
 code its message carried, read from its rehearsal credential with the web
-keyring as the live code is read in `drive`. Three submit Testing responses,
-one opens the form only, and one never signs in. The step stops before
+keyring as the live code is read in `drive` (under the
+[#205 design](../architecture/spec.md#testing-use-of-real-credentials), the
+Family's real code, which that message then carries). Three submit Testing
+responses, one opens the form only, and one never signs in. The step stops before
 go-live. Every message goes only to the Testing recipient.
 
 A snapshot saved after the `testing` step is good for under a week of real

@@ -138,7 +138,11 @@ credential files, including every retained data-backup decryption key version,
 and collision-only MAC keys required by RehearsalCodeReservation records,
 are protected by the separately authorized operator secret-escrow process below;
 copying them into an application database, report, or ordinary backup task is
-prohibited.
+prohibited. Once the
+[#205 design](../architecture/spec.md#retired-rehearsal-credentials) drops
+the reservation records, no new key needs a collision-only copy, but the
+escrowed collision-only MAC keys are kept until every retained backup that
+still holds reservations has aged out.
 
 Scheduled, operator-requested, and purge-triggered application backups are
 claimed only by `backup-worker` through its dedicated queue. The web and general
@@ -2982,6 +2986,27 @@ Required suites include:
   withdrawal/new rehearsal, future campaigns, stale mail workers, and unchanged
   Production codes; verify sensitive cleanup, retained unlinked reservations,
   and HMAC-key migration without old credential revival;
+- real-credential Testing tests for the
+  [#205 design](../architecture/spec.md#production-safety-with-real-testing-credentials),
+  which replace the rehearsal-credential tests above when it lands: a real
+  code and link sign in during Testing into a Testing session of the current
+  rehearsal and, unchanged, after go-live; the draft's population run makes
+  a link for every Portal-eligible Family or none, as the worker login,
+  without upgrading the runtime lock, and a failed link step lets the
+  refresh commit; a go-live started before the draft had links gets them
+  from its own refresh; Testing Family mail
+  carries them and reaches only the Testing recipient; Start go-live ends
+  Testing sessions but changes no code, fingerprint, generation or token;
+  Confirm Production releases the go-live gate with the same generation and
+  is refused while Testing data or a current rehearsal remains; Stop
+  go-live, Cancel go-live, going live again, restore and the upgrades keep
+  them; cleanup never selects them; Testing submissions made with them
+  never count as live; Production test sends carry only placeholders;
+  unsent rehearsal-sealed Testing mail is cancelled by dispatch after the
+  upgrade, and the upgrade fails closed, changing nothing, while any is
+  `submitting` or `delivery_unknown`; links are made on a draft that
+  already has a rehearsal and Testing data; and rehearsal codes and
+  `test.` links are refused in both modes after it;
 - reusable-token tests for digest-only exchange, public-key sealing,
   dispatch/rotation-only private-key mounts and decryption, failure to decrypt
   from web/general-worker service profiles, repeat-mail rendering, atomic token

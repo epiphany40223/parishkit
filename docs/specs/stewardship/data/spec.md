@@ -1217,6 +1217,17 @@ credential-bearing OutboxMessages capture the generation/epoch used for their
 sealed substitutions so dispatch can reject stale material independently of
 their delivery state.
 
+Under [Real Family credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing)
+(#205, not built yet), the population owner creates, fills and activates the
+campaign's generation in the transaction that records the Testing draft's
+current population (in a savepoint, through one `SECURITY DEFINER`
+function), with no preparation task, and that same generation
+stays active through go-live, Stop go-live and Cancel go-live, until close.
+Promotion then adds missing tokens to it in Testing as in Production, and
+Testing Family mail captures it as Production mail does. Confirm Production
+requires that active generation to cover every Portal-eligible Family,
+instead of a separately prepared one.
+
 A prepared generation grants no access until the Campaign points to it and all
 ordinary campaign/mode/Family admission checks pass. Lookup and mail dispatch
 select only that generation, regardless of whether staged digests are present
@@ -1228,6 +1239,15 @@ confirmation transaction. Failed or cancelled preparation is never selected;
 its ciphertext/digests are scrubbed asynchronously and cannot be resurrected
 by a stale task. Retry uses the same preparation revision/checkpoints only
 while its pinned inputs remain valid; replacement supersedes the old revision.
+
+The #205 design retires the rehearsal credential records below
+(`RehearsalCredential`, `RehearsalCodeFingerprint` and
+`RehearsalCodeReservation`), as
+[Retired rehearsal credentials](../architecture/spec.md#retired-rehearsal-credentials)
+lists. `RehearsalEpoch` stays and then scopes only Testing data: sessions,
+submissions, engagement rows, Testing occurrences, digests and exports.
+Until that code lands, the rest of this subsection describes the built
+records.
 
 Rehearsal credentials live separately from Production FamilyCampaign credentials.
 `RehearsalEpoch` stores campaign, random immutable epoch ID, creation/invalidation
