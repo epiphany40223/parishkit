@@ -2051,7 +2051,8 @@ cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-b
 ```
 
 It writes `-----BEGIN ENCRYPTED PRIVATE KEY-----`. `openssl` asks for the
-passphrase twice, then once more for the public key, and again in every
+passphrase twice when it makes the key, once more when it writes the public
+key file, and again in every
 later command that reads the private key (the proof and the manifest's key
 check), and `backup-open` needs it too. Every build tested protects the
 key with PBKDF2 of only 2,048 iterations (HMAC-SHA-256 on OpenSSL,

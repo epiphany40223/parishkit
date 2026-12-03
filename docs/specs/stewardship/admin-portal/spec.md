@@ -3180,9 +3180,10 @@ X25519 key. This page's part:
      ([operations](../operations/spec.md#backup-encryption-key)):
      - "Without a passphrase (the usual choice):" the making command, whose
        **Copy command** is named "Copy command without a passphrase";
-     - "With a passphrase: openssl asks for the passphrase twice, then once
-       more, and again each time the key is used. Use a long passphrase: at
-       least five random words or 20 random characters." "If it is
+     - "With a passphrase: openssl asks for the passphrase twice when it
+       makes the key, once more when it writes the public key file, and
+       again each time the key is used. Use a long passphrase: at least five
+       random words or 20 random characters." "If it is
        forgotten, no backup made with this key can ever be opened. Keep it
        with the parish's recovery records, never in the key folder." The
        passphrase making command, whose **Copy command** is named "Copy
