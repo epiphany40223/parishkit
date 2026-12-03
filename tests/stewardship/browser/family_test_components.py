@@ -1,6 +1,6 @@
 """Send to chosen Families at its real addresses, for in-place Check and Send.
 
-#519 PR 7c: Check these Families and Send these Family tests post to the
+#519 PR 7c: Check these Families and Send (Send 1 Family test) post to the
 page itself. Check's answer is the page again (200 with the review, 400
 with a refused list), which a test answers from a route with one of the
 pages here. Send's answer is a Post/Redirect/Get redirect back to the page,

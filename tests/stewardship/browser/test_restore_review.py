@@ -230,7 +230,8 @@ def test_a_superseded_resend_is_explained_in_place(page, component_origin):
     region = page.locator(REGION)
     region.get_by_role("button", name="Send these again", exact=True).first.click()
     region.get_by_label("Why (kept in the System logs)").fill("Not in the log.")
-    region.get_by_role("button", name="Confirm: send again").click()
+    # The confirm names the send, as its heading does (#2549).
+    region.get_by_role("button", name="Send 40 emails again").click()
     expect(region.get_by_text("would arrive out of order")).to_be_visible()
     assert kept()
 
@@ -244,6 +245,8 @@ def test_a_send_with_only_inert_holds_says_so(page, component_origin):
         )
     ).to_be_visible()
     expect(page.get_by_role("heading", name="Send 0 emails again")).to_have_count(0)
+    # Nor a confirm that names a send: it settles them, sending nothing.
+    expect(page.get_by_role("button", name="Confirm: send again")).to_be_visible()
 
 
 def test_a_blocked_resend_is_unavailable_with_its_reason(page, component_origin):

@@ -287,7 +287,7 @@ def test_follow_up_saves_are_in_place():
 
 
 def test_family_test_check_and_send_are_in_place():
-    """Check these Families and Send these Family tests act in place (#519
+    """Check these Families and Send (Send N Family tests) act in place (#519
     PR 7c): each is a data-in-place POST landing on the review region, which
     holds the notices, the allowance, Check and the review. Send's redirect
     leaves no review, so the requested notice takes focus and is announced.
