@@ -21,6 +21,15 @@ status ``user_leaders_status`` (#1863, ``web.part_status``), which never
 reads a leader, is never audited and never extends the sign-in; once it is
 ready, the Users page re-reads its own address once, passively, and that
 view is audited marked automatic.
+
+The import is the first step of a two-step review (#2419, admin-portal
+spec "Import, then email"; UX conventions, "Review dialog"): once it is
+applied, the same dialog goes on to the Email Ministry leaders review of
+the leaders that applied change added. The import's answer names that step
+(``email_step``): ``user_leader_emails`` and this import's request key,
+which the browser posts there with ``follow_on=import``; the email view
+reads the applied change itself. Nothing is sent unless that step is
+applied. While no email could be sent now, the review says so instead.
 """
 
 from uuid import uuid4
@@ -54,6 +63,7 @@ from .admin_editing import (
     sign_preview,
 )
 from .authentication import runtime
+from .leader_email_views import step_blocked
 from .leader_import import (
     LEADER_SORTING,
     SKIP_REASONS,
@@ -180,6 +190,24 @@ def _choice(parameters):
     return chosen
 
 
+def email_step(token, key):
+    """The import review's email step (#2419): ``(next, blocked)``.
+
+    ``next`` is the second step of the two-step review, the address its
+    review posts to and this import's request ``key`` (the marker and key
+    are its only fields), or None; ``blocked`` is the sentence the review
+    says instead when the server can already tell no email could be sent
+    now (paused mail, no current campaign with Ministries, an archived
+    campaign), or None. Neither with nothing to apply.
+    """
+    if not token:
+        return None, None
+    blocked = step_blocked()
+    if blocked is not None:
+        return None, blocked
+    return {"url": reverse("admin:user_leader_emails"), "key": key}, None
+
+
 def _recheck(request, service, actor):
     """Refuse an answer whose reader lost access while it was built."""
     current = principal(
@@ -200,7 +228,8 @@ def user_leader_import(request):
     on the review. With nobody left to import the review says so and offers
     no Apply. Import selected with nobody skipped or left over is a
     confirmation instead (#1356). The answer is a fragment for the review
-    dialog, not a page.
+    dialog, not a page; it names the email step that follows once the
+    import is applied, or why none can (``email_step``, #2419).
     Nothing is recorded here but the definer's own audit event.
     """
     from .user_views import ERRORS, SALT, _users
@@ -223,6 +252,9 @@ def user_leader_import(request):
                 ) from None
             request._stewardship_display_configuration = configuration
             token = None
+            # The request key Users' Apply records the change under, which
+            # the email step names to find the applied change (#2419).
+            key = uuid4()
             if plan.patch:
                 base = service.store.active()
                 if (
@@ -238,8 +270,10 @@ def user_leader_import(request):
                     configuration=configuration,
                     patch=plan.patch,
                     salt=SALT,
+                    key=key,
                     extra={"leader_import": True},
                 )
+        next_step, blocked = email_step(token, key)
         response = render(
             request,
             "stewardship/user-leader-import.html",
@@ -252,6 +286,8 @@ def user_leader_import(request):
                 "remaining": plan.remaining,
                 "limit": ENTRY_LIMIT,
                 "preview": token,
+                "next_step": next_step,
+                "step_blocked": blocked,
                 # Import selected that imports every ticked row, and nothing
                 # else, would only repeat the rows the reader just ticked: a
                 # confirmation (UX conventions, "A confirmation when Review

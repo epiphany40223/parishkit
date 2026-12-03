@@ -12,7 +12,9 @@ never slows it down. Nothing here takes a request or checks authority.
 
 from dataclasses import replace
 
+from parishkit.stewardship.accounts.actor_names import actor_names, actor_of
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
+from parishkit.stewardship.campaigns.runtime import _now as campaign_now
 from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.web.tables import WINDOW_SIZES, paginate
 
@@ -20,6 +22,7 @@ from .mail_queue import read_queue
 from .ownership import database_now
 from .send_history import count_row, list_sends, mark_live
 from .send_progress import progress, read_send, upcoming
+from .send_rest_offer import read_offer
 
 # Sends per history page. A campaign has a handful (the invitation and each
 # reminder, in Testing and in Production), so one page usually holds them
@@ -46,9 +49,11 @@ def read_progress():
     """Read the current send in one read-only snapshot, without any lock.
 
     Returns ``campaign``, ``testing``, ``paused``, ``send`` (a
-    ``send_progress.SendProgress`` or None) and ``upcoming`` (a Production
-    send about to start), or None when the system is unavailable. System
-    health reads its Family send line through it too.
+    ``send_progress.SendProgress`` or None), ``upcoming`` (a Production
+    send about to start) and ``stopped_by`` (the Administrator who stopped
+    the send shown, an ``actor_names.Actor``, or None; #531), or None when
+    the system is unavailable. System health reads its Family send line
+    through it too.
     """
     with read_transaction():
         configuration = _configuration()
@@ -60,12 +65,14 @@ def read_progress():
         # pause control itself, since messages are held one by one as
         # workers reach them.
         paused = bool(campaign and campaign.delivery_paused)
-        sent = soon = None
+        sent = soon = stopper = None
         if campaign is not None:
             cycle = campaign.production_cycle if production else 0
             now = database_now()
             counts = read_send(campaign.pk, configuration.mode, cycle, now)
             sent = None if counts is None else progress(counts, paused=paused)
+            if counts is not None and counts.stopped_at is not None:
+                stopper = actor_of(actor_names([counts.stopped_by]), counts.stopped_by)
             if sent is None or not sent.active:
                 soon = upcoming(campaign, configuration.mode, cycle, now)
         return {
@@ -74,6 +81,7 @@ def read_progress():
             "paused": paused,
             "send": sent,
             "upcoming": bool(soon),
+            "stopped_by": stopper,
         }
 
 
@@ -81,16 +89,33 @@ def read_mail_queue():
     """Read the Mail queue and its Family send panel in one lock-free snapshot.
 
     Returns ``read_progress``'s values plus ``queue`` (a
-    ``mail_queue.QueueCounts`` for the operating mode), or None when the
-    system is unavailable. The nested snapshot is the outer one, so the
-    queue and the Family send are counted at the same instant.
+    ``mail_queue.QueueCounts`` for the operating mode), ``rest`` (Send to
+    the rest's offer line, a ``send_rest_offer.RestOffer``, or None; #2546)
+    and ``rest_by`` (its stop's and its pending request's Administrators,
+    each an ``actor_names.Actor``), or None when the system is
+    unavailable. The nested snapshot is the outer one, so the queue, the
+    Family send and the offer are counted at the same instant.
     """
     with read_transaction():
         data = read_progress()
         if data is None:
             return None
         mode = "testing" if data["testing"] else "production"
-        return data | {"queue": read_queue(mode)}
+        campaign = data["campaign"]
+        rest, by = None, {}
+        if campaign is not None:
+            cycle = campaign.production_cycle if mode == "production" else 0
+            shown = data["send"].counts if data["send"] else None
+            # The campaign clock, as Send to the rest's preview reads it: the
+            # new send time and the reminder rule are campaign times.
+            rest = read_offer(campaign, mode, cycle, campaign_now(), shown)
+        if rest is not None:
+            names = actor_names([rest.stopped_by, rest.requested_by])
+            by = {
+                "stopped": actor_of(names, rest.stopped_by),
+                "requested": actor_of(names, rest.requested_by),
+            }
+        return data | {"queue": read_queue(mode), "rest": rest, "rest_by": by}
 
 
 def audited_count(queue):

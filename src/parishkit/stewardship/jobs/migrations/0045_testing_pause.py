@@ -30,12 +30,10 @@ FROZEN_SQL = (
 
 class Migration(migrations.Migration):
     dependencies = [
-        # The jobs app's previous migration (frozen 0202), so the app keeps
-        # one leaf.
-        ("stewardship_jobs", "0043_family_signin_abuse_title"),
-        # The migration that installs the previous frozen file, so the files
+        # The jobs app's previous migration, which also installs the
+        # previous frozen file (0209): the app keeps one leaf and the files
         # apply in prefix order.
-        ("stewardship_accounts", "0045_drop_address_match"),
+        ("stewardship_jobs", "0044_relay_daily_resume"),
     ]
 
     operations = [

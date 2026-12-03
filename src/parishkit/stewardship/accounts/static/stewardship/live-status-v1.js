@@ -129,7 +129,18 @@
 // while the pointer is over its closest [data-live-hover-hold] ancestor:
 // its copy can change its height, which would move what the reader is
 // pointing at (System health's tile details, #1214). It catches up on the
-// first poll after the pointer leaves. Running times (time[data-live-since])
+// first poll after the pointer leaves.
+//
+// A [data-live-hover-hold="<name>"] element outside a region holds that
+// region's own swaps the same way: while the pointer is over it, or while it
+// has an open part marked [data-live-hold-open], the region is not brought
+// up to date, because a change of the region's height would move the
+// element's controls under the pointer (Stop this send's preview, below the
+// Mail queue panel, #531). Once the pointer leaves and nothing in it is
+// open, or an in-place answer swaps it (Cancel closes the preview), the
+// region is checked again at once, so the held update arrives then. Its
+// value also makes it a plain data-live-hover-hold ancestor for the mirror
+// targets in it. Running times (time[data-live-since])
 // and coming times worded against today (time[data-time-day]) in mirror
 // targets outside the region are kept up to date as the region's are.
 //
@@ -495,6 +506,41 @@
       else if (!selectingSince) selectingSince = Date.now();
     }, { signal });
 
+    function holders() {
+      // The elements outside the region that hold its swaps (see the header).
+      return [...document.querySelectorAll("[data-live-hover-hold]")].filter((node) =>
+        node.getAttribute("data-live-hover-hold") === name && !region.contains(node));
+    }
+
+    function heldOutside() {
+      // Whether the pointer is over a holder, or a holder has an open part.
+      return holders().some((node) =>
+        node.matches(":hover") || node.querySelector("[data-live-hold-open]") !== null);
+    }
+
+    // Whether a check's answer was held back by a holder, so the hold's end
+    // checks again at once instead of waiting for the next poll.
+    let heldBack = false;
+
+    function release(event) {
+      // A holder's hold may have ended (the pointer left it, or an in-place
+      // answer swapped it): check again now if an answer was held back.
+      const target = event.target instanceof Element ? event.target : null;
+      const holder = target?.closest("[data-live-hover-hold]");
+      if (!heldBack || !holder || holder.getAttribute("data-live-hover-hold") !== name) return;
+      // The pointer moving between two parts of the same holder is no exit.
+      if (event.type === "pointerout" && holder.contains(event.relatedTarget)) return;
+      // :hover follows the pointer only once this event is handled.
+      window.setTimeout(() => {
+        if (stopped || !heldBack || heldOutside()) return;
+        heldBack = false;
+        window.clearTimeout(timer);
+        check();
+      }, 0);
+    }
+    document.addEventListener("pointerout", release, { signal });
+    document.addEventListener("parishkit:swap", release, { signal });
+
     function busy() {
       // A focused or edited form control inside the region must not be
       // replaced: that would lose what the Admin is typing. Focused links and
@@ -503,6 +549,11 @@
       const active = document.activeElement;
       const holding = selecting() && selectingSince
         && Date.now() - selectingSince < SELECTION_HOLD_MS;
+      if (heldOutside()) {
+        heldBack = true;
+        return true;
+      }
+      heldBack = false;
       // A control in a kept element never holds it: the swap moves that
       // element and focuses the control again (adopt()).
       return edited || Boolean(holding) || Boolean(active && active !== region

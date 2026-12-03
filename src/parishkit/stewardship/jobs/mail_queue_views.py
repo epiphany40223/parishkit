@@ -10,15 +10,20 @@ appears by itself. Neither read takes the global work-order lock: the counts
 are read in ``read_transaction``, so watching the launch send never slows it
 down. The page records one audited view; the fragment, polled for as long as
 the page is open, records none and never renews the Admin's idle time.
+
+Stop this send's steps (#531) and Send to the rest's (#2546) post to the
+page itself (``_act``), which answers with the page so ui-v1.js swaps its
+``#send-stop`` region in place.
 """
 
-from django.db import DatabaseError, transaction
+from django.core import signing
+from django.db import DatabaseError, IntegrityError, transaction
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.translation import gettext as _
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_http_methods, require_safe
 
 from parishkit.stewardship.accounts.authentication import runtime
 from parishkit.stewardship.accounts.role_refusal import SHARED_REFUSALS
@@ -27,7 +32,9 @@ from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.work_locks import read_transaction
+from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import ErrorCode, filters
+from parishkit.stewardship.web.refusals import refusal_text, refused_step
 from parishkit.stewardship.web.stat_tiles import tile
 
 from .delivery_metadata import other_mode
@@ -98,7 +105,8 @@ def _load():
     keeps an open page checking whenever the system is available, whether
     or not anything is queued or a send is in progress, so a page left open
     shows the next emails by itself. ``upcoming`` (a Production send about
-    to start) only changes what the idle Family send panel says.
+    to start) only changes what the idle Family send panel says. ``rest``
+    is Send to the rest's offer line (#2546), read in the same snapshot.
     """
     data = read_mail_queue()
     if data is None:
@@ -139,8 +147,12 @@ def _read(request, template, *, page):
             response = render(request, template, context)
         else:
             # The fragment needs no Admin chrome, so it skips the context
-            # processors (and their queries) a full page render runs.
-            response = HttpResponse(render_to_string(template, context))
+            # processors (and their queries) a full page render runs. The
+            # request is still passed, so ``{% actor_link %}`` (a stopped
+            # send's Administrator) is linked as on the page.
+            response = HttpResponse(
+                render_to_string(template, context | {"request": request})
+            )
         with transaction.atomic():
             current = _principal(request, service.store, final=True)
             if current.identity != actor.identity:
@@ -177,10 +189,193 @@ def _read(request, template, *, page):
         return _error(ErrorCode.INVALID, 400)
 
 
-@require_safe
+@require_http_methods(["GET", "HEAD", "POST"])
 def mail_queue(request):
-    """The Mail queue page: one audited view, then passive polls."""
+    """The Mail queue page: one audited view, then passive polls.
+
+    Stop this send's steps post to this same address (``_act``).
+    """
+    if request.method == "POST":
+        return _act(request)
     return _read(request, "stewardship/mail-queue.html", page=True)
+
+
+# The form fields each Stop this send step (#531) and Send to the rest step
+# (#2546) accepts: the preview, the confirmation, which carries the
+# preview's signed binding, and Cancel (Send to the rest's Keep it stopped).
+_STOP_FIELDS = {
+    "stop_preview": {"action"},
+    "stop_confirm": {"action", "token"},
+    "stop_cancel": {"action"},
+    "rest_preview": {"action"},
+    "rest_confirm": {"action", "token"},
+    "rest_cancel": {"action"},
+}
+# What a refused step is answered with (HTTP status; the words are the
+# region's).
+_STOP_REFUSALS = {"signed_out": 403, "busy": 409, "invalid": 400, "denied": 403}
+
+
+def _stop_step(action, request, service):
+    """Run one Stop this send step; return what its region shows.
+
+    The preview and the confirmation are ``family_send_stop_commands``'
+    (which ``pk-admin send stop-preview`` and ``send stop-confirm`` share),
+    and check the Administrator themselves; Send to the rest's are
+    ``family_send_rest_commands``'. Cancel (and Send to the rest's Keep it
+    stopped) only closes the preview, so it only rechecks the
+    Administrator.
+    """
+    from parishkit.stewardship.accounts import family_send_rest_commands as rests
+    from parishkit.stewardship.accounts import family_send_stop_commands as stops
+    from parishkit.stewardship.accounts.admin_editing import principal
+
+    if action == "rest_preview":
+        return {"rest_preview": rests.preview(request, service)}
+    if action == "rest_confirm":
+        try:
+            sent = rests.confirm(request, service, token=request.POST.get("token", ""))
+        except IntegrityError as error:
+            # A database check refused the request: something moved
+            # between the checks and the write.
+            if getattr(error.__cause__, "sqlstate", None) in {"23514", "23505"}:
+                raise StaleRecordError(rests.SEND_CHANGED) from error
+            raise
+        return {"rest_sent": sent}
+    if action == "stop_preview":
+        preview = stops.preview(request, service)
+        return {"preview": preview, "caution": stops.caution(preview.kind)}
+    if action == "stop_confirm":
+        try:
+            stop, created = stops.confirm(
+                request, service, token=request.POST.get("token", "")
+            )
+        except IntegrityError as error:
+            # The guard's own recheck: the send moved between this check
+            # and the write, or another stop won the race.
+            if getattr(error.__cause__, "sqlstate", None) in {"23514", "23505"}:
+                raise StaleRecordError(stops.SEND_CHANGED) from error
+            raise
+        return {"stopped": stop, "created": created}
+    principal(request, service)
+    return None
+
+
+# The stop guard's (0208) refusal of a sign-in that ended. Its other 42501
+# refusals (no ordered web owner, an actor no longer an Administrator) are
+# the closed refusal, so only this exact message is the signed-out one.
+SESSION_ENDED = "A Family send stop requires a live Admin session"
+
+
+def _guard_refusal(error):
+    """What the stop guard's 42501 ``error`` is: ``"signed_out"`` for an
+    ended sign-in, ``"denied"`` for any other, else None (not the guard's
+    permission refusal at all)."""
+    cause = error.__cause__
+    if getattr(cause, "sqlstate", None) != "42501":
+        return None
+    message = getattr(getattr(cause, "diag", None), "message_primary", None)
+    return "signed_out" if message == SESSION_ENDED else "denied"
+
+
+def _act(request):
+    """A Stop this send (#531) or Send to the rest (#2546) step, posted to
+    the Mail queue page itself.
+
+    The answer is the whole page at its own address, so ui-v1.js swaps the
+    ``#send-stop`` region (and, after a confirmation, the polled panel) in
+    place; the step's result goes to the template as ``stop``. A step the
+    server refuses for a reason the reader can act on (a session that
+    ended, a preview that expired or a send that changed or was already
+    stopped, another Administrator's preview, a malformed form) is answered
+    the same way, the region saying why, with a status ui-v1.js treats as
+    refused. A session the stop's SQL guard finds ended (SQLSTATE 42501
+    with the guard's ``SESSION_ENDED`` message, after the checks in Python
+    passed) is the signed-out refusal too. Anything else (not an
+    Administrator, including the guard finding the actor no longer one, any
+    other permission refusal, the system unavailable) is the usual closed
+    refusal. No step records a page
+    view; confirming records ``family_send_stopped`` (Stop this send) or
+    ``family_send_rest_requested`` (Send to the rest).
+    """
+    from parishkit.config import ConfigError
+    from parishkit.stewardship.accounts import family_send_stop_commands as stops
+    from parishkit.stewardship.accounts.admin_editing import error_response
+    from parishkit.stewardship.accounts.integration_views import ERRORS
+    from parishkit.stewardship.accounts.sessions import SignInEnded
+    from parishkit.stewardship.accounts.setup_views import _closed
+    from parishkit.stewardship.web.refusals import unexpected_fields
+
+    action = request.POST.get("action", "")
+    # Which control's region answers: Send to the rest's or Stop this send's.
+    flow = "rest" if action.startswith("rest_") else "stop"
+    result, status, refused_error = None, 200, None
+    try:
+        service = runtime()
+        try:
+            if action not in _STOP_FIELDS:
+                # No sources: an unknown action value, not an unexpected field.
+                raise unexpected_fields()
+            _closed(request, _STOP_FIELDS[action])
+            result = _stop_step(action, request, service)
+        except SignInEnded:
+            result = {"refused": "signed_out"}
+        except SHARED_REFUSALS:
+            # Not an Administrator any more, or signed out: the shared
+            # refusal, not this region's.
+            raise
+        except StaleRecordError as error:
+            result = {"refused": "busy", "refusal_text": str(error)}
+        except stops.ForeignPreview:
+            # Another Administrator's preview; any other PermissionError is
+            # the closed refusal below.
+            result = {"refused": "denied"}
+        except ConfigError:
+            raise
+        except (ValueError, signing.BadSignature) as error:
+            result = {"refused": "invalid", "refusal_text": refusal_text(error)}
+            refused_error = error
+        except DatabaseError as error:
+            # The guard refused after the Python checks passed. Its
+            # live-session check: the session ended in between, the
+            # signed-out refusal. Any other of its permission refusals (no
+            # ordered web owner, the actor no longer an Administrator) is the
+            # closed 403 refusal. Nothing was stopped.
+            refusal = _guard_refusal(error)
+            if refusal is None:
+                raise
+            if refusal == "denied":
+                raise PermissionError("The send stop guard refused.") from error
+            result = {"refused": "signed_out"}
+        if result:
+            result["flow"] = flow
+        if result and "refused" in result:
+            status = _STOP_REFUSALS[result["refused"]]
+            # The page itself is still only for an Administrator.
+            _principal(request, service.store)
+        context = _load()
+        if context is None:
+            return _error(ErrorCode.UNAVAILABLE, 503)
+        context["status_url"] = reverse("admin:mail_queue_status")
+        with read_transaction():
+            context["holds"] = read_sending_holds(database_now())
+        response = render(
+            request,
+            "stewardship/mail-queue.html",
+            context | {"stop": result},
+            status=status,
+        )
+        if status != 200:
+            # The answer carries its own explanation; keep it as rendered.
+            response.stewardship_safe_error = True
+        if result and "refused" in result:
+            refused_step(response, result["refused"], refused_error)
+        response["Cache-Control"] = "no-store"
+        return response
+    except SHARED_REFUSALS as error:
+        return role_response(error)
+    except ERRORS as error:
+        return error_response(error)
 
 
 @require_safe

@@ -17,6 +17,7 @@ from uuid import uuid4
 from django.db import DatabaseError, connection, transaction
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.stewardship.campaigns.family_send_stop import MESSAGE_STOPPED_SQL
 from parishkit.stewardship.web.contracts import PageWindow, expected_version, filters
 from parishkit.stewardship.web.tables import Sorting, bounded_count, read_window
 
@@ -866,11 +867,18 @@ NOTICE_QUESTIONS = {
         ("unsure", "note"),
     ),
 }
+# Why a Family email of a stopped send is not sent again (#531): its page's
+# reason, and resolve_delivery's refusal of a resend.
+SEND_STOPPED_TEXT = _(
+    "This send was stopped, so this email is not sent again. “Send to "
+    "the rest”, below the Mail queue's Family send panel, emails the "
+    "Families a stopped send skipped."
+)
 # The actions that send the email again, whose refusal the page explains by
 # the admission condition that failed (retry_refusal).
 SENDING_ACTIONS = frozenset({"resend", "retry_failed", "retry_unsent"})
 # Why an answer is unavailable, in the order the codes are checked (#1563;
-# admin-portal spec, Resolution questions). The last five explain a refused
+# admin-portal spec, Resolution questions). The last six explain a refused
 # send only.
 UNAVAILABLE_REASONS = {
     "archived": _("The campaign is archived, so its email can't be changed."),
@@ -894,6 +902,10 @@ UNAVAILABLE_REASONS = {
         "This email's background task has not finished, so it can be "
         "settled once it has."
     ),
+    # A Family email of a send an Administrator stopped (#531): the stop
+    # covers the whole send, so a resend would only be cancelled.
+    # SEND_STOPPED_TEXT is the same words, for the server's refusal.
+    "send_stopped": SEND_STOPPED_TEXT,
     "campaign_ended": _("The campaign has ended, so it is not sent again."),
     "family_responded": _("The Family has already responded, so it is not sent again."),
     "family_unreachable": _(
@@ -1185,7 +1197,7 @@ def read_detail(message_id, parameters, actor=None):
     resolvable = message["purpose"] in PURPOSES and message["campaign_id"]
     notice = message["purpose"] in EVIDENCE_PURPOSES
     campaign_state, can_resolve, can_retry = "archived", False, False
-    paused = False
+    paused = stopped = False
     if notice:
         # No campaign: not archived, and never sent again (can_retry False).
         campaign_state, can_resolve = None, notice_admitted()
@@ -1198,10 +1210,13 @@ def read_detail(message_id, parameters, actor=None):
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT stewardship_export_admitted_v1(%s,true), "
-                "stewardship_delivery_retry_admitted_v1(%s)",
-                (message["campaign_id"], message_id),
+                "stewardship_delivery_retry_admitted_v1(%s), "
+                + MESSAGE_STOPPED_SQL.format(message="%s"),
+                (message["campaign_id"], message_id, message_id),
             )
-            can_resolve, can_retry = cursor.fetchone()
+            can_resolve, can_retry, stopped = cursor.fetchone()
+        # A stopped send's email is not sent again (#531); its page says why.
+        can_retry = can_retry and not stopped
     countable = resolvable and coverage_undecided(message)
     actions = offered_actions(
         message["state"],
@@ -1236,8 +1251,13 @@ def read_detail(message_id, parameters, actor=None):
         else None
     )
     # The cause is looked up only for a send the admission refused, and
-    # only on a page that would otherwise offer it.
-    refusal = retry_refusal(message) if retry_unavailable and blocked is None else None
+    # only on a page that would otherwise offer it. A stopped send (#531)
+    # is the cause whatever the admission said.
+    refusal = (
+        ("send_stopped" if stopped else retry_refusal(message))
+        if retry_unavailable and blocked is None
+        else None
+    )
     return dict(
         delivery=message,
         events=events,

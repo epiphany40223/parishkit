@@ -106,7 +106,7 @@ def parish_model(configuration):
 
 def ministry_model(state):
     """``ministries list``'s document from ``ministry_views._state``."""
-    configuration, current, catalog = state
+    configuration, current, catalog, _campaign = state
     return MinistryList(
         version=configuration.active_configuration.digest,
         campaign_id=configuration.current_campaign_id,

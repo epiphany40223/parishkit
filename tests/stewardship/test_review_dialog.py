@@ -246,13 +246,20 @@ def test_the_leader_review_offers_apply_only_with_someone_to_import():
         {"added": [leader], "skipped": [], "preview": "signed", "limit": 100},
     )
     assert "data-review-answer" in some and "data-review-preview" in some
-    assert 'data-review-done="Leaders imported."' in some
+    assert 'data-review-done="1 leader imported at {time}."' in some
+    assert 'data-review-title="Import 1 Ministry leader?"' in some
+    assert "data-review-refresh" not in some
     assert "<form" not in some and "<h1" not in some
     none = render_to_string(
         "stewardship/user-leader-import.html",
         {"added": [], "skipped": [], "preview": None, "limit": 100},
     )
     assert "Nobody to import" in none and "data-review-preview" not in none
+    # Closing it brings the lists up to date in place (#2419), with the
+    # dialog's own title.
+    assert "data-review-refresh" in none and "data-review-title" not in none
+    assert "Closing this brings the lists up to date." in none
+    assert "reload" not in none
 
 
 def test_importing_every_ticked_leader_is_a_confirmation():
@@ -273,7 +280,7 @@ def test_importing_every_ticked_leader_is_a_confirmation():
             "confirmation": True,
         },
     )
-    assert 'data-review-title="Import the selected leaders?"' in text
+    assert 'data-review-title="Import 2 Ministry leaders?"' in text
     assert 'data-review-describedby="leader-import-summary"' in text
     assert (
         '<p id="leader-import-summary">This adds the 2 chosen leaders as users '
@@ -557,8 +564,9 @@ def test_apply_may_post_another_action_and_a_drawn_refusal_is_shown():
     script = (TEMPLATES.parents[1] / "static/stewardship/ui-v1.js").read_text()
     assert '.querySelector("[data-review-refusal]")' in script
     assert "refusalMarkup(answer.text)\n        || refusalText(" in script
-    # Review, Apply and a key confirmation's Apply (#1568).
-    assert script.count("refusalMarkup(answer.text)") == 3
+    # Review, Apply, a key confirmation's Apply (#1568) and a two-step
+    # review's second step (#2419).
+    assert script.count("refusalMarkup(answer.text)") == 4
     # Redrawn from Apply's answer itself, without reading the page again.
     assert 'data-review-redraw="body"' in dialog(redraw_body=True)
     assert 'dialog.dataset.reviewRedraw === "body"' in script

@@ -232,6 +232,9 @@
 !src/parishkit/stewardship/schema/migrations/0204_grant_match.sql
 !src/parishkit/stewardship/schema/migrations/0205_setup_final_load_again.sql
 !src/parishkit/stewardship/schema/migrations/0206_drop_address_match.sql
+!src/parishkit/stewardship/schema/migrations/0207_ministry_leader_list.sql
+!src/parishkit/stewardship/schema/migrations/0208_family_send_stop.sql
+!src/parishkit/stewardship/schema/migrations/0209_relay_daily_resume.sql
 !src/parishkit/stewardship/schema/migrations/0210_testing_pause.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql

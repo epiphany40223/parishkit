@@ -10,6 +10,8 @@
   a live region: its counts change on every poll, so screen readers instead
   hear data-live-announce, copied into the page's announcer only when the
   Family send's coarse status changes. Only the page passes status_url.
+  Stop this send's button (#531) is drawn below, outside this region
+  (mail-queue-stop.html), from the copy this region carries.
 {% endcomment %}<section data-live-status="mail-queue"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-interval="{{ poll_interval }}" data-live-give-up="{{ give_up }}" data-live-announce="{{ announcement }}"{% if follow %} data-live-pending{% endif %} aria-labelledby="mail-queue-heading">
 <h2 id="mail-queue-heading" class="visually-hidden">{% translate "Emails waiting to go out" %}</h2>
 {% include "stewardship/components/stat-tiles.html" with tiles=tiles tiles_labelledby="mail-queue-heading" %}
@@ -31,4 +33,5 @@
 </table>
 </div>
 {% include "stewardship/family-send-progress.html" %}
+<template data-live-mirror="send-stop-offer">{% include 'stewardship/mail-queue-stop-offer.html' with mirrored=True %}</template>
 </section>
