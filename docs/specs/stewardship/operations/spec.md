@@ -135,12 +135,14 @@ data-backup encryption key as individual read-only mounts. It receives no OAuth,
 ParishSoft, mail, Slack, Django, general-encryption, or token-key secret. The
 backup manifest records credential/key fingerprints and key IDs only. All
 credential files, including every retained data-backup decryption key version,
-and collision-only MAC keys required by RehearsalCodeReservation records
-(until the [#205 design](../architecture/spec.md#retired-rehearsal-credentials)
-drops them),
+and collision-only MAC keys required by RehearsalCodeReservation records,
 are protected by the separately authorized operator secret-escrow process below;
 copying them into an application database, report, or ordinary backup task is
-prohibited.
+prohibited. Once the
+[#205 design](../architecture/spec.md#retired-rehearsal-credentials) drops
+the reservation records, no new key needs a collision-only copy, but the
+escrowed collision-only MAC keys are kept until every retained backup that
+still holds reservations has aged out.
 
 Scheduled, operator-requested, and purge-triggered application backups are
 claimed only by `backup-worker` through its dedicated queue. The web and general
@@ -2988,14 +2990,17 @@ Required suites include:
   [#205 design](../architecture/spec.md#production-safety-with-real-testing-credentials),
   which replace the rehearsal-credential tests above when it lands: a real
   code and link sign in during Testing into a Testing session of the current
-  rehearsal and, unchanged, after go-live; Testing Family mail carries them
-  and reaches only the Testing recipient; Start go-live ends Testing
-  sessions but changes no code, fingerprint, generation or token; Stop
-  go-live, Cancel go-live, restore and the upgrade keep them; cleanup never
-  selects them; Testing submissions made with them never count as live;
-  Production test sends carry only placeholders; each Testing message handed
-  to the mail service records its Testing credential copy; and rehearsal
-  codes and `test.` links are refused in both modes after the upgrade;
+  rehearsal and, unchanged, after go-live; the draft's population run makes
+  a link for every Portal-eligible Family or none; Testing Family mail
+  carries them and reaches only the Testing recipient; Start go-live ends
+  Testing sessions but changes no code, fingerprint, generation or token;
+  Confirm Production releases the go-live gate with the same generation and
+  is refused while Testing data or a current rehearsal remains; Stop
+  go-live, Cancel go-live, going live again, restore and the upgrades keep
+  them; cleanup never selects them; Testing submissions made with them
+  never count as live; Production test sends carry only placeholders;
+  unsent rehearsal-sealed Testing mail is cancelled at the upgrade; and
+  rehearsal codes and `test.` links are refused in both modes after it;
 - reusable-token tests for digest-only exchange, public-key sealing,
   dispatch/rotation-only private-key mounts and decryption, failure to decrypt
   from web/general-worker service profiles, repeat-mail rendering, atomic token

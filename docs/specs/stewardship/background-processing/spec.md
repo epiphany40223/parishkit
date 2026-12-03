@@ -559,39 +559,6 @@ use only the separate rehearsal credentials (under the
 [#205 design](../architecture/spec.md#testing-use-of-real-credentials),
 only non-authenticating placeholders).
 
-### Campaign link preparation
-
-> **Status:** target design for
-> [#205](https://github.com/epiphany40223/parishkit/issues/205); not built
-> yet. Today a campaign's links are prepared only during go-live.
-
-Under [Real Family credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing),
-a campaign's one link generation is prepared while the campaign is a Testing
-draft, so Testing mail and sign-in use the links that Families keep after
-go-live. On each loop the scheduler checks the current campaign. When global
-mode is Testing, the campaign is a `draft` with no open go-live request, its
-Family population is current (not dirty, and recorded for the current source
-snapshot and generation), and it has neither an active generation nor a
-preparation in progress, the scheduler requests one preparation through the
-existing owner. The forward migration admits the scheduler login for this
-one case, as migration 0025 admitted it for the go-live producer (below).
-
-The preparation runs as go-live's does today: the general worker pins its
-inputs, generates and seals tokens in bounded, checkpointed batches with
-public keys only, and verifies exact coverage. A short transaction then
-makes it the campaign's active generation, admitted only for the current
-draft campaign in Testing while no generation is active. Before that
-activation no link of it has been used, so a preparation that goes stale
-(a promotion changes the population) is discarded and prepared again, as
-go-live does today. After activation the generation is never discarded:
-each promotion adds tokens for newly eligible Families in its own
-transaction, in Testing as in Production, and existing tokens never
-change. A failure keeps the existing automatic retries; once they are
-exhausted it raises one deduplicated operational event, and Testing link
-sign-in and Testing Family mail wait until a later preparation succeeds.
-The same producer prepares links for a draft campaign that already exists
-when this ships.
-
 ### Production-transition cleanup
 
 Starting Production cleanup atomically acquires the Campaign go-live gate and
@@ -619,8 +586,8 @@ and immutable Testing routing on every batch, never follows broad cascades, and
 cannot select live or operational data. Under the
 [#205 design](../architecture/spec.md#production-safety-with-real-testing-credentials)
 the Family codes and links are the same in both modes, so the inventory
-never selects a code, code fingerprint, link generation, link token or
-[Testing credential copies](../data/spec.md#testing-credential-copies) row. Completion verifies that no inventoried
+never selects a code, code fingerprint, link generation or link token.
+Completion verifies that no inventoried
 sensitive Testing detail remains before marking the request
 `cleanup_complete`.
 
@@ -698,17 +665,18 @@ for the request's current [attempt](../admin-portal/spec.md#go-live-page):
    the page offers Refresh and prepare again.
 
 **Under #205 (not built yet).** With
-[campaign link preparation](#campaign-link-preparation) the links are
-already active before go-live, and go-live never prepares, replaces or
-discards a link. Step 2 then requests no preparation: once cleanup is
-complete and the attempt's refresh (or a later full refresh) has promoted,
-it checks that the active generation covers every Portal-eligible Family of
-the current population (promotion has already added any missing link) and
-records the links step done. Step 3 no longer happens, because a promotion
-never makes the active generation stale, so there is no re-preparation and
-no "ParishSoft data keeps changing" stop. Steps 1, 4 and 5 are unchanged,
-and migration 0025's admission stays for compatibility with nothing left to
-admit.
+[real Family credentials in Testing](../architecture/spec.md#real-credential-lifecycle)
+the draft's links are already active before go-live, made by the population
+run, and go-live never prepares, replaces or discards a link. Steps 2 and 3
+then make no request: the link stage is done once cleanup is
+`cleanup_complete` and the attempt's refresh (or a later full refresh) has
+promoted, because each promotion adds any missing link in its own
+transaction, and Confirm Production's SQL guard checks that the active
+generation covers every Portal-eligible Family. A promotion never makes the
+active generation stale, so there is no re-preparation and no "ParishSoft
+data keeps changing" stop. Step 4 retries only cleanup, and steps 1 and 5
+are unchanged. Migration 0025's scheduler admission stays, with nothing
+left to admit; no migration removes it.
 
 The producer never confirms Production, never starts cleanup, never retries
 a task and never changes global mode or campaign lifecycle: those stay with
@@ -934,9 +902,7 @@ prominently identify Testing and safely name the intended recipients. Production
 applies none of these overrides. Under the
 [#205 design](../architecture/spec.md#testing-use-of-real-credentials), Testing
 Family mail carries each Family's real code and link, so this routing is what
-keeps them from reaching a Family before go-live; the
-[exposure](../architecture/spec.md#testing-recipient-exposure) that puts
-working credentials in the Testing recipient's inbox is stated there.
+keeps them from reaching a Family before go-live.
 [Ministry leader emails](#ministry-leader-emails) are routed the same way,
 although they belong to no campaign: in Testing each goes only to the Testing
 recipient recorded with its request, its subject starts "[TEST]" and both

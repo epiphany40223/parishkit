@@ -2054,7 +2054,7 @@ For Administrators the notice links "Try the Family form as a chosen Family",
 the chosen-Family test send they alone may open; Staff get no link and are told
 to ask an Administrator for a test invitation
 ([#591](https://github.com/epiphany40223/parishkit/issues/591)).
-Under the [#205 design](../architecture/spec.md#testing-recipient-exposure)
+Under the [#205 design](../architecture/spec.md#testing-use-of-real-credentials)
 (not built yet) the listed codes work in Testing too, so the notice instead
 reads "These codes work now, in Testing, and keep working after go-live.
 Answers entered in Testing are deleted at go-live, so don't give codes to

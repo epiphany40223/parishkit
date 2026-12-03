@@ -52,8 +52,9 @@ ordinary mode-scoped lookup/denial path; a reserved-leading-`I` rehearsal code
 can succeed only in its current Testing epoch. Production and Testing
 credentials are not interchangeable (until the
 [#205 design](../architecture/spec.md#real-family-credentials-in-testing)
-lands; afterwards one code and one link work in both modes). Every Family request checks the session's
-mode and rehearsal epoch where applicable, including keepalive and Submit.
+lands; afterwards one code and one link work in both modes). Every Family
+request checks the session's mode and rehearsal epoch where applicable,
+including keepalive and Submit.
 Unknown, inactive, non-Parishioner, earlier-campaign,
 and revoked codes use the same "This Family code cannot be found or used"
 result and retry link, except after the campaign ends (see

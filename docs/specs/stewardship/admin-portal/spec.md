@@ -6162,10 +6162,10 @@ the campaign dates include today and the source population is current; at most
 ten such sends are in progress per campaign. Under the
 [#205 design](../architecture/spec.md#testing-use-of-real-credentials) each
 test carries the Family's real code and link instead, which keep working
-after go-live, and it needs the campaign's active link generation in place
-of a Testing credential set. The review then adds the line "Each email
-carries the Family's real code and link, which keep working after go-live." It creates and satisfies no
-scheduled occurrence or fulfillment, does not satisfy the readiness check,
+after go-live, and it needs the campaign's active link generation and
+current rehearsal in place of a Testing credential set. It creates and
+satisfies no scheduled occurrence or fulfillment, does not satisfy the
+readiness check,
 cannot be resent, and is deleted by Testing cleanup like all other Testing mail.
 It does not open the portal outside the campaign dates.
 A stale confirmation is refused with a page that says nothing was sent. After a
@@ -6258,27 +6258,25 @@ the links are active before go-live and go-live never prepares, replaces or
 discards one ([go-live sequencing](../background-processing/spec.md#go-live-sequencing)).
 The steps below change only as follows:
 
-- **Check**'s counts disclosure adds "Real codes and links of 2,604
-  Families were emailed to the Testing recipient." from the
-  [Testing credential copies](../data/spec.md#testing-credential-copies),
-  or "No real codes or links were emailed to the Testing recipient."
 - The **Start go-live dialog**'s second line becomes "the system refreshes
   ParishSoft data and checks that every Family has its link", and its
   caution ends "Testing sign-ins end now. Family codes and links keep
-  working, and Families use the same ones after go-live." in place of
-  "Testing links and codes stop working now."
-- **Prepare**'s third stage box is **Check Family links**, Done once the
-  attempt's refresh has promoted and every campaign Family has its link
-  (detail line "Checking Family links" while it runs). The detail "ParishSoft
-  data changed, so new links are being prepared (2 of 4)", the **Links keep
+  working, so a code or link in a Testing email now opens that Family's
+  real form." in place of "Testing links and codes stop working now."
+- **Prepare**'s third stage box is **Check Family links**, Done once
+  cleanup is complete and the attempt's refresh has promoted (detail line
+  "Checking Family links" while it waits). The detail "ParishSoft data
+  changed, so new links are being prepared (2 of 4)", the **Links keep
   going stale** state, Confirm Production's **Links went stale** state and
   its line "…so the Family links were prepared again." retire, because a
   refresh never makes links stale. **Refresh and prepare again** is renamed
   **Refresh and check again**.
 - **Stop go-live** discards no links: its dialog keeps only the cleanup
   sentence, and Check's **Stopping** and **Stop failed** states name only
-  stopping the Testing data deletion. A go-live preparation left from
-  before the upgrade is still disposed of through today's discard path.
+  stopping the Testing data deletion. No go-live preparation is left from
+  before the upgrade, which refuses to run while a go-live is in progress.
+- **Cancel go-live** keeps every code and link; its dialog's caution is
+  unchanged.
 
 **Addresses.** Each step has its own address, and none carries a request or
 preparation id: the open ProductionTransitionRequest is found from the
