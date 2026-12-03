@@ -2588,24 +2588,113 @@ would move one of its occurrences to `running`
 prepare or submit an email of a stopped send, whatever it planned.
 
 **The Families a stop skipped get nothing from that send.** A stop never
-sends again by itself. Only a change to the stopped schedule afterwards
-emails them: [Send to the rest](#sending-a-stopped-send-to-the-rest), the
-way the Mail queue offers. Dates and mail schedules shows a stopped
+sends again by itself. Only a change that moves the stopped schedule
+afterwards emails them: [Send to the rest](#sending-a-stopped-send-to-the-rest),
+the way the Mail queue offers. Dates and mail schedules shows a stopped
 schedule that prepared any email as sent and read-only, so the only other
-changes that reach it are a schedule change recorded with `pk-admin
-schedule confirm`, and a change to the email's text on Pages and emails,
-which switches every schedule that sends that email, the stopped one
-included. A send stopped before any of its emails was prepared has no
-work there, so that page shows it "Not sent yet" and it can still be
-edited like any schedule whose time has passed; saving an edit is a
-fourth such change, at the time the edit gives (while it waits to be
-applied, the Mail queue's offer line says another change waits). Each
+change that moves it is a schedule change recorded with `pk-admin schedule
+confirm`. A send stopped before any of its emails was prepared has no work
+there, so that page shows it "Not sent yet" and it can still be edited like
+any schedule whose time has passed; saving an edit that changes its date or
+time is a third such change, at the time the edit gives (while it waits to
+be applied, the Mail queue's offer line says another change waits). Each
 makes a new revision, which is a new send and is not stopped, and it is
 owed to every Family whose slot is not fulfilled, exactly as after any
-edit (for a send stopped before any email, every Family it would email;
-a text change's new revision keeps the stopped revision's past time, so
-it is due at once). Families the stopped revision reached keep their
-fulfillment and are not emailed again.
+edit (for a send stopped before any email, every Family it would email).
+Families the stopped revision reached keep their fulfillment and are not
+emailed again. A change that keeps the schedule's kind, date and time and
+changes only its email, such as a change to the email's text on Pages and
+emails, keeps the send stopped instead
+([Keeping a stop across an email change](#keeping-a-stop-across-an-email-change)).
+
+### Keeping a stop across an email change
+
+A stopped send stays stopped when its email is edited
+([#2553](https://github.com/epiphany40223/parishkit/issues/2553)). A change
+to an email's text on Pages and emails switches every schedule that sends
+that email to a new revision with the new text and subject, and keeps each
+schedule's kind, date and time. Without more, the new revision of a stopped
+schedule would be a new, unstopped send whose time had already passed: due
+at once to every Family the stop skipped, with no preview, no confirmed count
+and no invitation-before-reminder check, which is what the stop was for.
+
+**The carry.** So when the configuration installer applies a change, each
+stop in force of a replaced revision is carried to the new revision in the
+same transaction, when the two revisions differ only in their email: the
+same kind, campaign and due time, and the same saved values but for
+`template_version` and `subject` (the same date and time among them). A
+stop is carried per mode, Production cycle and rehearsal: a Testing stop
+made in the current rehearsal, and a Production stop of the current
+Production cycle, each into its own carried stop; a Testing stop of an
+ended rehearsal is not in force and is not carried. Planning, the
+paused-delivery resume plan and the database's occurrence check then see
+the new revision stopped, exactly as the old one was, so nothing of the
+send goes out. A Family whose invitation was stopped keeps its reminders
+held. A carried stop can be carried again by a later change to the email.
+The rule is the revisions', not the page's: an edit on Dates and mail
+schedules that changes only which email a stopped schedule sends keeps
+it stopped too.
+
+**What is not carried.** A change of date or time makes a new send, as
+[Stopping a Family send](#stopping-a-family-send) describes: Send to the
+rest's own change, a schedule change recorded with `pk-admin schedule
+confirm`, and an edit on Dates and mail schedules that moves the
+schedule. These are the deliberate ways to send it again. A removed
+schedule has no new revision to carry a stop to.
+
+**Where it is done.** The schedule activation
+(`stewardship_schedules_activate_v1`) runs with its caller's rights, so the
+carry is a definer trigger on the selection record its definer selection
+effect writes in the same statement
+(`stewardship_family_send_stop_carry_v1`, frozen file 0216). The stop guard
+(`stewardship_family_send_stop_guard_v1`) admits a stop naming `carried_from`
+only from inside that activation: from within a trigger, for the revision
+the definition update's own selection record, written in that very
+statement, put in place of the carried stop's revision, under the applied
+configuration and the activation's correlation, as an exact copy of a stop
+in force of a revision that differs only in its email. The selection record
+must carry the definition's version, actor and correlation, as the schedule
+reconciliation checks. A stop inserted directly, from the web, the owner or
+any other login, is refused. The configuration installer, bootstrap and
+Admin recovery logins may insert selection records themselves, but a
+selection version is unique per definition and the definition update
+already holds its own, so a record they insert carries nothing: its stop is
+refused. Every other stop is checked exactly as before. The carried
+stop's effect finds no work of the new revision, so it settles nothing.
+The replaced revision's leftovers are settled as `schedule_replaced`, as
+for any replacement.
+
+**Recorded.** The carried stop keeps the stop it carries: who stopped the
+send and when, and the evidence of that stop. Its correlation is the
+activation's, which `schedule_selected` (with the old and new revisions)
+and the change's other events share, so it names the change that carried
+it. Its `impact` names the stop it was carried from and the revision first
+stopped; see
+[Schedule revisions and fulfillment](../data/spec.md#schedule-revisions-and-fulfillment).
+No event of its own is recorded.
+
+**Then.** The Mail queue's Family send panel keeps showing the stopped
+send, with what it sent, its Stopped line and count
+([Family send progress](../admin-portal/spec.md#family-send-progress)): a
+stop carried from the latest send is that send's stop. The offer line, Send
+to the rest and its See the email sample work on the new revision
+unchanged, so they show the corrected text, and the preview counts who got
+the stopped send from the revision first stopped. The Pages and emails
+review lists a stopped schedule under **Stays stopped** before the change is
+applied
+([Default content](../admin-portal/spec.md#default-content)).
+
+**Send to the rest and reminders already sent.** A carried stop's revision
+keeps the stopped revision's due time and is never set ahead (its time had
+passed when it was made), so the carry changes neither Send to the rest's
+new time (for an invitation, one minute before that due time) nor which
+Families a stopped reminder is still owed to: for
+[Reminders already sent](#reminders-already-sent) a carried stop is one
+more stop of an earlier revision, at the same due time. A stopped reminder
+re-dated to a later time is a new send at that time, which nothing
+carries a stop to; a later change to its email, which keeps that time,
+finds no stop to carry, so the reminder is still owed by the normal rules
+to the Families whose invitation came before its new time.
 
 ### Sending a stopped send to the rest
 
@@ -2625,7 +2714,10 @@ Administrator capability that may stop a send may do this, and nobody else.
 sent to the rest, whatever send the Family send panel shows
 (`jobs/send_rest_offer.py`, read in the panel's own lock-free snapshot):
 its stop is in force (in Testing, in the current rehearsal), its
-schedule's current revision is still the stopped one, and the campaign
+schedule's current revision is still the stopped one (or one a change to
+its email carried the stop to,
+[Keeping a stop across an email change](#keeping-a-stop-across-an-email-change)),
+and the campaign
 still sends that email (a draft in Testing; scheduled or active in
 Production). There is at most one per schedule. When there are several,
 the offer names the first of these that applies, so a send that can't be
@@ -2665,7 +2757,9 @@ rechecks.
 It is confirmable only while no configuration request naming that schedule
 is unfinished (not yet applied, failed or cancelled): a Send to the rest of
 its own (then the offer says it is being applied) or any other change, such
-as a Pages and emails change to the email it sends. A send can be stopped
+as a Pages and emails change to the email it sends (once applied, that
+change keeps the send stopped, and Send to the rest then sends the new
+text). A send can be stopped
 only once it is due, since the panel follows only due sends, so the
 stopped revision's own time has normally passed, and the new revision is
 always due at once. Should the stopped revision's due time still be later
@@ -2754,7 +2848,8 @@ edit: `schedule_selected` records the old and new revisions, and
 revision with `schedule_replaced`. The stop stays as history.
 
 **The new send.** The new revision is not stopped, since a stop names its
-revision. Family planning owes it to every Family whose slot is not
+revision and the change moves the send time, so the stop is not carried to
+it. Family planning owes it to every Family whose slot is not
 fulfilled, exactly as after an edit: the Families the stop skipped, those
 the stopped send never reached, and those whose email of it failed and
 can still be emailed. Families who got the stopped send keep their
@@ -2924,13 +3019,15 @@ reminder 1.
   Its last email comes days after its time, so until a reminder's send has
   been measured the estimated send length is the two-hour allowance.
 
-**Open PR #2561.** It carries a stop onto a new revision when a change
-leaves the date and time unchanged (a Pages and emails text change) and
-rewrites some of the same sentences above, so whichever lands second
-merges the wording by hand. The two fit together: an invitation's Send to
-the rest always changes the time, so its revision is never carried, and a
-carried stop's revision keeps the stopped one's due time, so "one minute
-before the stopped revision's due time" is the same either way.
+**A stop carried across an email change.** A change that leaves the date
+and time unchanged (a Pages and emails text change) carries the stop onto
+its new revision
+([Keeping a stop across an email change](#keeping-a-stop-across-an-email-change),
+[#2553](https://github.com/epiphany40223/parishkit/issues/2553)). The two
+fit together: an invitation's Send to the rest always changes the time, so
+its revision is never carried, and a carried stop's revision keeps the
+stopped one's due time, so "one minute before the stopped revision's due
+time" is the same either way.
 
 **Code changes (#2563).** No new configuration validator schema, and the
 schedule rule is unchanged in the review, the validator and the database:
@@ -3033,10 +3130,11 @@ schedule rule is unchanged in the review, the validator and the database:
     says nobody left;
   - the paused-delivery resume plan: it coalesces the same reminders, and
     skips a stopped reminder's resend for the Families reached late;
-  - with open PR #2561: an invitation stopped, its email's text changed
-    (the stop carried), then Send to the rest: one minute before the
-    original due time, the new text, and only the Families the stop
-    skipped;
+  - with a carried stop (#2553,
+    `test_family_send_stop_carry_postgresql.py`): an invitation stopped,
+    its email's text changed (the stop carried), then Send to the rest:
+    one minute before the original due time, the new text, and only the
+    Families the stop skipped;
   - `pk-admin send rest-preview` and `send rest-confirm` give the same
     `send_at`, reason, counts and prompt lines as the page.
 - Browser fixtures (`tests/stewardship/browser/send_progress_components.py`):

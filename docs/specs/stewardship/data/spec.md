@@ -727,8 +727,20 @@ cancelled emails the same reason. A stop covers no semantic slot: it writes
 no `ScheduleFulfillment`, so a later revision of the schedule is owed to the
 Families it skipped: the one
 [Send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)
-makes, or that of any other change that reaches the stopped schedule (see
+makes, or that of any other change that moves the stopped schedule (see
 [Stopping a Family send](../background-processing/spec.md#stopping-a-family-send)).
+
+A change that gives a stopped revision's schedule a new revision differing
+only in its email carries the stop to it
+([#2553](https://github.com/epiphany40223/parishkit/issues/2553); see
+[Keeping a stop across an email change](../background-processing/spec.md#keeping-a-stop-across-an-email-change)).
+The carried stop is a `FamilySendStop` row of the new revision. It copies the
+stop it carries: actor, creation time, mode, Production cycle, rehearsal,
+session, sign-in instant, preview times and runtime version. Its correlation is
+the change's activation's, which names the change that carried it. Its
+`impact` holds the counts its effect applied (all zero), an unknown `unreached`
+count (null), `carried_from` (the stop it was copied from) and
+`stopped_revision` (the revision first stopped, the one that sent).
 
 `ScheduleFulfillment` records that a semantic slot is covered independently of
 revision. Its disposition is `delivered`, `coalesced`, or `empty`. An `empty`
