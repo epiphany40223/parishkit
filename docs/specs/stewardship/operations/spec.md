@@ -2450,11 +2450,13 @@ except a validated fingerprint:
   key." (with the other-release hint `backup-open` already gives). Every
   release before the switch opens every older-format set; the steps are in
   the backup runbook of the last release before the switch,
-  [`stewardship-v1.34.0`'s Restore for real](https://github.com/epiphany40223/parishkit/blob/stewardship-v1.34.0/docs/guides/stewardship-backup-runbook.md#restore-for-real),
+  [`stewardship-v1.35.0`'s Restore for real](https://github.com/epiphany40223/parishkit/blob/stewardship-v1.35.0/docs/guides/stewardship-backup-runbook.md#restore-for-real),
   with that release's `backup-open` (`pk-stewardship backup-open` in the
-  `stewardship-v1.34.0` image). The new backup runbook links the same
-  pinned tag. `stewardship-v1.34.0` is the newest release as this is
-  written; the backup format and runbook have not changed since, and the
+  `stewardship-v1.35.0` image). The new backup runbook links the same
+  pinned tag. `stewardship-v1.35.0` is the newest release as this is
+  written (re-pinned from `stewardship-v1.34.0`, whose backup format and
+  runbook it kept unchanged); the backup format and runbook have not
+  changed since, and the
   code change that removes X25519 re-pins both links to the last release
   before it if a later one is cut first;
 - any other file that does not start with the magic: "This is not a sealed
@@ -2837,7 +2839,7 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
     older format by date, as today; nothing in the new release opens them.
     Opening one needs a release from before the switch and the old private
     key, as the pinned
-    [`stewardship-v1.34.0` backup runbook](https://github.com/epiphany40223/parishkit/blob/stewardship-v1.34.0/docs/guides/stewardship-backup-runbook.md#restore-for-real)
+    [`stewardship-v1.35.0` backup runbook](https://github.com/epiphany40223/parishkit/blob/stewardship-v1.35.0/docs/guides/stewardship-backup-runbook.md#restore-for-real)
     describes. Backups made before the switch need not stay readable
     (Administrator decision, 2026-12-02), but the old private keys are kept
     until they leave retention (item 1), so they stay readable until then.
