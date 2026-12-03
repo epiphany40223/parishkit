@@ -84,7 +84,7 @@ class Leaders:
         return {row["email"]: row for row in self.rows}
 
 
-def _row(item):
+def definer_row(item):
     """One definer row, as the users schema would accept it, or None.
 
     An address the users schema refuses cannot become a user, so it is left
@@ -129,7 +129,7 @@ def read_leaders(session_key):
     answer = json.loads(value)
     rows, seen = [], set()
     for item in answer.get("leaders", []):
-        row = _row(item)
+        row = definer_row(item)
         if row is not None and row["email"] not in seen:
             seen.add(row["email"])
             rows.append(row)

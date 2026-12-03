@@ -2200,7 +2200,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `daily_digest_snapshot` | Daily report | Report emails | Administrator, Staff | (report document title) daily report | `/admin/reports/emailed/daily/<snapshot>/` | (same) | Its old address, which daily report emails sent before NAV-12 link, is gone, with no redirect (#864). |
 | `parish_settings` | Parish settings | Menu: Parish settings | Administrator | (same) | `/admin/parish/settings/` | (same) | Hand-written Administration link removed. |
 | `branding_settings` | Parish logos | Menu: Parish logos | Administrator | (same) | `/admin/parish/logos/` | (same) | An upload answers with the review dialog's review of the staged logos, and the dialog's Apply posts here (#750); a refused upload re-renders Parish logos (status 400). The page takes no query: the old Review parish logos address and the `?review=` and `?request=` addresses are gone. |
-| `ministries` | Ministries | Menu: Ministries | Administrator | Ministry activity | `/admin/parish/ministries/` | (same) | A read-only catalog: no Activity column, sort, filter or Review activation / inactivation, and every POST is refused (Administrator, 2026-10-13, #1267). |
+| `ministries` | Ministries | Menu: Ministries | Administrator | Ministry activity | `/admin/parish/ministries/` | (same) | A read-only catalog: no Activity column, sort, filter or Review activation / inactivation, and every POST is refused (Administrator, 2026-10-13, #1267). Tabs (`?tab=`): Catalog, Leaders and Leaders by Ministry ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)). |
 | `hosted_files` | Hosted files | Menu: Hosted files | Administrator | (same) | `/admin/parish/files/` | (same) |  |
 | `hosted_file_delete` | Delete hosted files | Hosted files | Administrator | (same) | `/admin/parish/files/deletion/` (POST only) | (same) | The table's confirmation dialog posts here (#879); it answers with a redirect or a refusal, never a page. |
 | `hosted_file_rename` | Change placeholder name | Hosted files | Administrator | (same) | `/admin/parish/files/<file>/name/` | (same) |  |
@@ -3497,7 +3497,10 @@ The command line offers the same schedule, validation and preview (see the
 
 ### Ministries page
 
-The Ministries page lists the current ParishSoft Ministry catalog with each
+The Ministries page has three [tabs](../ui-conventions/spec.md#tabs):
+**Catalog** (the default, described here), and **Leaders** and **Leaders
+by Ministry** ([below](#ministry-leaders-tabs)). The Catalog tab lists the
+current ParishSoft Ministry catalog with each
 Ministry's name and whether it is in the current campaign, and supports
 searching by name, in a shared
 [Admin table](../ui-conventions/spec.md#admin-tables); it shows no Ministry
@@ -3568,6 +3571,162 @@ Ministries are those present in the current catalog and chosen for the
 campaign, so removing a Ministry from the selections removes it from its
 leaders' Ministries on their next request. It does not change any
 [user's](#portal-user-management) role.
+
+#### Ministry leaders tabs
+
+The Leaders and Leaders by Ministry tabs answer who leads which of the
+current campaign's Ministries, in both directions
+([#2418](https://github.com/epiphany40223/parishkit/issues/2418)): which
+Ministries each leader can open, who leads a given Ministry, which leader
+user leads nothing (and so signs in to no Ministry), and which Ministry has
+no leader who is a user (so only Staff and Administrators review its
+requests). Leaders come only from ParishSoft, by the
+[leaders definition](../data/spec.md#ministry-leaders)
+([Ministry leaders from ParishSoft](#ministry-leaders-from-parishsoft));
+nothing on these tabs is entered or changed here. A leader changes in
+ParishSoft or in the campaign's
+[Ministry leader roles](#ministry-leader-roles), and the tabs show it after
+the next full refresh.
+
+**Leaders** has one row per leader: each address a leader Member lists, as
+the [import table](#parishsoft-ministry-leaders-without-a-user) counts them
+(one row per address; when several leader Members list one address, the
+Member the [Name default order](#name-from-parishsoft) puts first gives the
+Member and Member DUID, and Ministries led is the union, as their sign-in
+scope is), each leader Member with no usable email address (one row per
+Member), and each user whose role is Ministry leader who leads none of
+the campaign's Ministries. A leader has no usable email address when their
+ParishSoft contact record lists no valid one (the leaders the import table
+counts as having none) or lists only one the users schema refuses; they
+cannot sign in or be imported, so the tabs name them for the Administrator
+to fix in ParishSoft (Administrator, 2026-12-02). Its columns, in the
+[shared order](../ui-conventions/spec.md#table-column-order), are:
+
+- **Member**, the row header: the leader Member's name, worded as the
+  import table words it (a Ministry leader user who leads nothing has no
+  Member, so their Name), linked to that user's Edit page when the leader is
+  a user;
+- **Member DUID**, so staff can find the leader in ParishSoft, as on the
+  import table; blank for a user who leads nothing;
+- **Email**, or "No usable email in ParishSoft" for a leader without one;
+- **User**: the user's role (Administrator, Staff or Ministry leader), or
+  **Not a user**, which links to the Users page's import table, where the
+  Administrator imports them; a leader with no usable email is **Not a
+  user** without the link, since the import table cannot import them;
+- **Last successful sign-in**, as the Users table shows it, in the
+  browser's own time zone, or "Never" for a user who never signed in;
+  empty for a leader who is not a user; and
+- **Ministries led**: every Ministry the leader leads, by name in
+  alphabetical order, wrapping as the import table's column does (#2342),
+  or **None in ParishSoft** for a Ministry leader user who leads none.
+
+Member (the default), Member DUID, Email, User (Administrator first, Not a
+user last) and Last successful sign-in (newest first) sort. A leader with
+no usable email sorts among the others by Member, Member DUID and User,
+and last by Email in either direction, as
+[every Admin table](../ui-conventions/spec.md#admin-tables) lists rows
+without a value. Last successful
+sign-in lists rows without a sign-in last in either direction, as
+every Admin table does: first
+the users who never signed in ("Never"), then the leaders who are not
+users (empty), each group in the default order. A Staff or
+Administrator user who leads nothing is not listed, since they see every
+Ministry anyway. When the table has rows, a line under it counts the
+leaders who are not users yet but can be imported, and the leaders with no
+usable email, who cannot.
+
+**Leaders by Ministry** has one row for each Ministry of the current
+campaign that the current ParishSoft data lists. Its columns are
+**Ministry** (the row header) and **Leaders**. Leaders names each leader
+as the Leaders tab does, in name order, with
+"user, signed in", "user, not signed in yet", "not a user" or "no usable
+email". "Signed in"
+means what Ministry requests' Leaders column
+([#1594](https://github.com/epiphany40223/parishkit/issues/1594)) counts:
+a Google identity of the user's address that is not disabled has signed
+in, so a user who signed in only through an identity since disabled is not
+signed in yet. A user's name links to their Edit page; a leader who is not
+a user is named without a link, and their "not a user" links to the import
+table, as the Leaders tab's **Not a user** does. A leader with no usable
+email is named without a link, followed by "no usable email" (for example
+"White, Grace: no usable email"). A Ministry ParishSoft lists nobody in the
+campaign's [Ministry leader roles](#ministry-leader-roles) on says "No
+leader in ParishSoft". A Ministry with leaders but none who is a user ends
+with a line that says why only Staff and Administrators can review its
+requests: "No leader with a usable email in ParishSoft" when none of its
+leaders has a usable email address (Ministry requests' "No leader"), so
+importing would not help, or "No leader is a user" otherwise. Ministry
+sorts (the default); the table has no count column.
+
+With no current campaign, or one that does not ask about Ministries, both
+tabs say that nobody leads a Ministry and why. Both tables are shared
+[Admin tables](../ui-conventions/spec.md#admin-tables): they sort and page
+in place, wrap their cells and scroll sideways inside their own box at
+phone width, and the page never does. The tabs show the leaders' names
+only: open request counts per Ministry are on
+[Ministry requests](../reports/spec.md#ministry-change-summary).
+
+Only the chosen tab's panel is drawn ([tabs](../ui-conventions/spec.md#tabs)),
+so the Catalog tab never reads leaders. Each draw of a leaders tab reads
+them once, through one SECURITY DEFINER function,
+`stewardship_ministry_leader_list_v1(session, correlation)` (frozen
+migration 0207). It reads the one leaders definition whole, never
+restating it, plus each leader Member's name and Member DUID, and returns
+one row per address with its Ministries. It also returns each leader
+Member whose contact record lists no usable address, with their name,
+Member DUID and Ministries, read exactly as the import table's no-email
+count reads them (0054's leader Members, contact record optional); a
+PostgreSQL test pins the two reads to the same Members (every Member either
+read must leave out lacks an address too). An address row whose address
+the users schema refuses is shown as a leader with no usable email too,
+merged with that Member's other no-email entries so each Member is named
+once with every Ministry they lead. Such a row names the Member the Name
+default order puts first for that address, so a refused address two
+Members share names only that Member (rare: ParishSoft marks the address
+valid while the users schema refuses it). It answers only a
+live Admin session whose user is an Administrator now, as the import table's
+`stewardship_leaders_without_user_v1` does, takes no address, and records
+its own `ministry_leaders_listed` audit event with the number of rows (both
+kinds) and never an address or name. The page joins those rows to the users
+it already reads
+(role, last sign-in, Edit page, and whether an identity that is not
+disabled has signed in); it never decides who leads what. A PostgreSQL
+test pins each user's row to `stewardship_address_leader_scope_v1`, which
+is what that user sees once signed in, and the rows that are not users to
+the import table's read. The tabs need user management as well as the
+page's configuration access; both are Administrator-only, so Staff get
+the standard Administrators-only refusal.
+
+If the leaders cannot be read, the tab says so in place of its table, and
+it never asks for a reload: like the import table, it
+[brings them in by itself](../ui-conventions/spec.md#pages-that-update-themselves).
+Its notice is a status region that reads the passive status
+`/admin/parish/ministries/leaders/status/` (`ministry_leaders_status`)
+every 60 seconds, with the same `shown` and `retry` rules as
+`user_leaders_status`; it admits Administrators only, never extends the
+sign-in, records no audit event and never reads a leader.
+
+The Administrator's open choices on #2418 were settled this way: the tabs
+sit on Ministries rather than on Users, because the subject is the
+campaign's Ministries and Users is already three tables long; they are for
+Administrators only, as the page is, since Staff see leader counts only on
+Ministry requests (#1594); and they cover only the current campaign's
+Ministries, the only ones the leaders definition covers. A download and a
+`pk-admin` command, optional in the issue, are not built
+([#2523](https://github.com/epiphany40223/parishkit/issues/2523)). After
+checking the tabs (2026-12-02) the Administrator asked for the leaders with
+no usable email to be named on both tabs, removed a "Leaders who are users"
+count column from Leaders by Ministry, and left out a Ministry DUID column
+(Ministry DUIDs are not visible in ParishSoft's own screens) and an open
+requests column.
+
+Rejected: a section of Users (the Users page already holds three tables,
+and the question is about Ministries); a separate page with its own menu
+entry (one subject across two pages); a binary choice between the two
+leaders views (the page already has a third view, the Catalog, and a page
+has at most one row of tabs); and naming leaders in Ministry requests'
+Leaders column, which Staff also see and which was kept to counts on
+purpose (#1594).
 
 ### ParishSoft Ministry catalog changes
 
@@ -8760,6 +8919,10 @@ Ministry pages to show, never the generic sign-in denial. The
 [data specification](../data/spec.md#ministry-leaders) defines the rule. A
 change in ParishSoft reaches the portal with the next full refresh.
 
+The Ministries page's [Leaders tabs](#ministry-leaders-tabs) show the
+answer as a whole: each leader with the Ministries they lead, and each
+Ministry with its leaders and whether each is a user (#2418).
+
 The Ministry assignments editor and the Chairperson suggestion, confirmation
 and review pages are removed (#922); what became of their records is in the
 [data specification](../data/spec.md#administration-user-and-policy).
@@ -8776,7 +8939,16 @@ address, it is one row: the Member that the
 [Name default order](#name-from-parishsoft) puts first gives the Name and
 Member DUID, and Ministries led is the union, as their sign-in scope would
 be. Leaders with no usable email are not rows; a muted line under the table
-counts them, since they cannot sign in.
+counts them, since they cannot sign in or be imported, and says that the
+Ministries page's [Leaders tab](#ministry-leaders-tabs) names them.
+
+A line under the section's heading links to the Ministries page's
+[Leaders tab](#ministry-leaders-tabs), which lists every leader, users
+included, with the Ministries each leads (#2418). The link follows the
+menu's Ministries entry: while the menu greys Ministries out (before the
+first ParishSoft download), the line is greyed out the same way, with the
+menu's reason
+([navigation rule 6](../ui-conventions/spec.md#navigation-rules)).
 
 The columns, in the [shared order](../ui-conventions/spec.md#table-column-order),
 are the selection checkbox, Member (the Member's name, worded as the

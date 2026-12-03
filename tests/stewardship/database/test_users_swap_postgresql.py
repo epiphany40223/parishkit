@@ -645,6 +645,8 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # compiler, which no closure file installs again, and 0203's safe context,
 # so its ``CLOSURE_REPLACED_ONLY`` entry takes the place of 0203's and
 # restores 0206's body instead.
+# 0207 (#2418) creates one definer, granted to web
+# (runtime_grants.CLOSURE_FUNCTIONS), and replaces nothing.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1235,6 +1237,11 @@ CLOSURE_CREATED = {
     "public.stewardship_setup_final_retry_v1(uuid,uuid,bigint,uuid)": (
         "stewardship_accounts",
         "0044_setup_final_load_again",
+    ),
+    # 0207 (#2418): the Ministries page's Leaders tabs' definer.
+    "public.stewardship_ministry_leader_list_v1(text,uuid)": (
+        "stewardship_accounts",
+        "0046_ministry_leader_list",
     ),
     # 0208 (#531): the Family send stop's readers, guard, effect and
     # occurrence trigger. Its table is in CLOSURE_TABLES; the predicate the
