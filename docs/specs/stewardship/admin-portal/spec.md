@@ -3081,9 +3081,10 @@ their alert are defined by the
 [backup runbook](../../../guides/stewardship-backup-runbook.md#off-site-copies-to-google-drive).
 
 **Backup encryption key** lets an Administrator set or replace the public key
-every backup is sealed to (#198). Backups are sealed to an RSA public key of
-4096 bits whose private key the parish keeps on its own computer, away from
-the server; the pair is made and proved with the standard `openssl` command
+every backup is sealed to (#198). Backups are sealed to an ML-KEM-1024
+public key (post-quantum) whose private key the parish keeps on its own
+computer, away from the server; the pair is made and proved with the
+standard `openssl` command, version 3.5 or newer
 ([#2548](https://github.com/epiphany40223/parishkit/issues/2548)). The
 operator installs the first public key as the `backup_data` credential
 file, and only the one-shot `backup-worker` profile reads it. The
@@ -3112,13 +3113,15 @@ X25519 key. This page's part:
   [admitted public key](../operations/spec.md#admitted-public-keys), whose
   rules, limit and refusals live there alone; the web and the
   configuration schema both check it. The Administrator must then prove
-  they hold the matching private key: the page encrypts a short random code
-  to the pasted key with RSA-OAEP and shows it as a challenge line, with
+  they hold the matching private key: the page encapsulates a fresh secret
+  to the pasted key and shows the encapsulation as a challenge line, with
   the fixed `openssl` commands that read it; the Administrator runs one on
-  their own computer, in the folder that holds the private key, and types
-  the code it prints. The code's keyed hash and the key, encrypted under a
-  server-derived key, travel only in the page's signed intent (at most
-  4,096 characters), which expires after 15 minutes. Nothing unproved is
+  their own computer, in the folder that holds the private key, and pastes
+  the short code it prints, which is derived from the secret
+  ([proof](../operations/spec.md#proving-the-private-key)). The code's
+  keyed hash and the key, encrypted under a server-derived key, travel
+  only in the page's signed intent (at most 8,192 characters), which
+  expires after 15 minutes. Nothing unproved is
   stored, and the pasted text is never shown back, so a private key pasted
   by mistake never reaches the page source. Only then is the change offered
   for review and confirmation; the review shows the old and new
@@ -3130,13 +3133,30 @@ X25519 key. This page's part:
   made on the key maker's own computer (the trusted person the parish
   chose, [operations](../operations/spec.md#backup-encryption-key)), never
   on this server, with the
-  standard `openssl` command, which macOS and Linux have built in and Git
-  for Windows adds on Windows (run in Git Bash). Every command is the
+  standard `openssl` command, version 3.5 or newer: on a Mac, Homebrew's
+  (the one built into macOS cannot make this kind of key); on Windows, the
+  one Git for Windows adds (run in Git Bash); on Linux, the system's, if
+  it is new enough. Every command is the
   operations specification's
   [fixed text](../operations/spec.md#backup-encryption-key), character for
   character the backup runbook's, so it can be checked against the runbook;
   only the date in the folder name varies, and the challenge is data,
-  never part of a command. Each command is in a code box of its own, which
+  never part of a command.
+
+  **Your computer.** Since the commands differ by kind of computer (the
+  Mac form names Homebrew's `openssl` by its full path, and the proof reads
+  the challenge differently on each), the steps start with a radio group,
+  **Your computer**: "Mac", "Windows (Git Bash)" and "Linux". It is
+  preselected from the platform the browser reports (macOS, Windows, or
+  otherwise Linux), since the proof runs on the computer showing this
+  page, and can be changed. Every command on the page, at this step and
+  at the challenge step after **Continue**, is shown in the chosen form
+  only, swapped in place when the choice changes; `pk-admin` prints every
+  form. The radio group is the disclosure's first control, above step 1,
+  and the challenge step starts with the same group, holding the same
+  choice, since the disclosure is not on screen there.
+
+  Each command is in a code box of its own, which
   wraps a long line on screen while copying it whole, with a **Copy
   command** button (the portal's copy buttons), and a sentence says what
   it prints. **Copy command** copies a command without a line ending, so
@@ -3169,11 +3189,24 @@ X25519 key. This page's part:
      copy." "Run every command below in this same window: paste it, then
      press Enter. In Git Bash, paste with Shift+Insert; Ctrl+V does not
      paste there."
-  2. "Make a new folder, the key pair in it, and its public key file. Run
-     one of these two commands, not both." "It takes a few seconds and may
-     print a line of dots and plus signs. If it says the folder exists
-     (File exists), nothing was made: add -2 to the folder name in both
-     places and run it again." Then the two making commands, each complete,
+  2. "Check that openssl is new enough. It must print OpenSSL 3.5 or
+     newer (OpenSSL 4 is fine)." The version command
+     ([checking the version](../operations/spec.md#backup-encryption-key)).
+     Then, for the chosen computer, what to do otherwise: Mac: "If it
+     prints No such file or directory, install Homebrew from brew.sh, then
+     run brew install openssl, and run this command again. (The openssl
+     built into macOS cannot make this kind of key.)"; Windows: "If it
+     prints an older version, install the current Git for Windows from
+     git-scm.com, open a new Git Bash window and run this command again.";
+     Linux: "If it prints an older version (Ubuntu 24.04 has 3.0), use a
+     newer Linux release, such as Debian 13 or Ubuntu 26.04, or another
+     computer."
+  3. "Make a new folder, the key pair in it, and its public key file. Run
+     one of these two commands, not both." "It prints nothing when it
+     works. If it says the folder exists (File exists), or openssl prints
+     an error, no key was made: add -2 to the folder name in both places
+     and run it again (after step 2, if openssl failed)." Then the two
+     making commands, each complete,
      with today's date (as the browser shows it, `YYYY-MM-DD`) in the
      folder name; each starts with `cd`, so running it twice never makes a
      second pair inside the first folder
@@ -3188,12 +3221,12 @@ X25519 key. This page's part:
        with the parish's recovery records, never in the key folder." The
        passphrase making command, whose **Copy command** is named "Copy
        command with a passphrase".
-  3. "Show the fingerprint, and write it down with the private key." The
+  4. "Show the fingerprint, and write it down with the private key." The
      fingerprint command ("It prints 16 letters and digits.").
-  4. "Show the public key, and copy all of it, from -----BEGIN PUBLIC
-     KEY----- to -----END PUBLIC KEY-----, and nothing before or after."
-     The `cat` command.
-  5. "Keep stewardship-backup.key, the private key, in two safe places away
+  5. "Show the public key, and copy all of it, from -----BEGIN PUBLIC
+     KEY----- to -----END PUBLIC KEY-----, and nothing before or after
+     (36 lines)." The `cat` command.
+  6. "Keep stewardship-backup.key, the private key, in two safe places away
      from this server and out of any cloud-synced folder, with its
      fingerprint. Never paste it into any web page." Then, as its own
      paragraph, the [key-holder rule](../operations/spec.md#backup-encryption-key):
@@ -3205,7 +3238,7 @@ X25519 key. This page's part:
 
   Then **New public key**, a text area of 14 lines in a fixed-width font,
   required, with `backup_key.MAX_KEY_TEXT` (16,384) as its `maxlength`,
-  not the 2,048-character key limit, so a pasted private key, even as bare
+  not the 4,096-character key limit, so a pasted private key, even as bare
   base64, reaches the server whole and is named as one
   ([admitted public keys](../operations/spec.md#admitted-public-keys),
   rules 1 and 2), and the help
@@ -3214,13 +3247,17 @@ X25519 key. This page's part:
   private key (stewardship-backup.key)." Its gate (a text area has no
   `pattern`) also refuses, in the browser and before anything is sent, in
   the admitted-key list's order, a text containing `PRIVATE KEY`, in any
-  case (rule 1), then a text of base64 and white space alone, without PEM
-  lines, holding more than 736 base64 characters (`backup_key.BARE_KEY_LIMIT`,
-  the admitted key's stored form; rule 2's bare-base64 private key, which
-  the browser cannot decode, so it refuses every such text: none is a key
-  the server admits), at the field, both with: "This is a PRIVATE key.
-  Never paste a private key into any web page. It was not sent. Clear this
-  field and paste the public key (stewardship-backup.pub) instead." Then
+  case (rule 1), with: "This is a PRIVATE key. Never paste a private key
+  into any web page. It was not sent. Clear this field and paste the
+  public key (stewardship-backup.pub) instead."; then a text of base64 and
+  white space alone, without PEM lines, holding more than 44 base64
+  characters (`backup_key.BARE_KEY_LIMIT`, the old one-line key, which the
+  server names; rule 2's bare-base64 private key, which the browser cannot
+  decode, so it refuses every such text: the server admits none, and every
+  ML-KEM private key is longer), with: "This has no -----BEGIN and -----END
+  lines, and it may be a PRIVATE key. Never paste a private key into any
+  web page. It was not sent. Clear this field and paste all the lines of
+  the public key (stewardship-backup.pub)." Both show at the field. Then
   **Continue**.
 
   **New public key** keeps a reserved error line directly under the text
@@ -3234,8 +3271,8 @@ X25519 key. This page's part:
   described by it; the server's refusals show in the same line. While the
   gate refuses a pasted text, the line also offers **Clear the field**,
   which empties the text area and puts focus back in it, so a private key
-  pasted by mistake leaves the screen at once without selecting its 50
-  lines by hand; the line keeps room for the button, so it appears and goes
+  pasted by mistake leaves the screen at once without selecting its lines
+  by hand; the line keeps room for the button, so it appears and goes
   without moving anything. The refusal is also Continue's reason, after
   the button; only Continue is described by that reason, never the field,
   so a screen reader reads the refusal at the field once.
@@ -3254,58 +3291,71 @@ X25519 key. This page's part:
      folder name in the command to match it." The fixed
      `cd ~/stewardship-backup-key-YYYY-MM-DD` (today's date filled in), with
      its own **Copy command**.
-  2. "Paste the command for your computer into the terminal, but do not
-     press Enter yet." Then two of the three fixed commands of the
-     operations specification's
-     [proof](../operations/spec.md#proving-the-private-key), each with its
-     own **Copy command** and a label: "On a Mac:" and "On Windows, in Git
-     Bash (paste with Shift+Insert; Ctrl+V does not paste there):".
+  2. "Paste this command into the terminal, but do not press Enter yet."
+     The chosen computer's clipboard command of the operations
+     specification's
+     [proof](../operations/spec.md#proving-the-private-key) (Mac or Windows
+     in Git Bash; on Windows the step adds "Paste with Shift+Insert;
+     Ctrl+V does not paste there."), with its own **Copy command**.
   3. "Copy the challenge with its Copy challenge button. Do not paste it
      anywhere: the command waiting in the terminal reads it from the
-     clipboard when you press Enter." "It is a code locked with the new
+     clipboard when you press Enter." "It is a secret locked with the new
      public key, which only the new private key can unlock." The challenge
      line alone, captioned "Challenge (copy only)", in a box with a dashed
      border, unlike a command's, with its **Copy challenge** button.
   4. "Press Enter in the terminal. If the private key has a passphrase,
-     openssl asks for it. It prints a code like ABCD-1234-WXYZ: type it
-     below. The private key never leaves your computer." "If it prints an
-     error or "command not found" instead, the usual causes are: Enter was
-     pressed before the challenge was copied; the challenge was pasted into
-     the terminal; the command is for another kind of computer; or the
-     terminal is not in the new key folder." "To try again, press Ctrl+C
-     in the terminal, then do these steps again from step 2 (from step 1 if
-     the terminal was not in the key folder)." "If it still fails, the
-     private key may not be the pair of the public key you pasted, or the
-     passphrase was wrong: choose Start over." (Not the Up arrow, which
-     would bring back a challenge pasted onto the command line.)
+     openssl asks for it. It prints a 16-character code such as
+     3f9a0c27b1d45e88: copy it and paste it below. The private key never
+     leaves your computer." "If it prints an error, or "command not found",
+     before the code, the usual causes are: Enter was pressed before the
+     challenge was copied; the challenge was pasted into the terminal; the
+     terminal is not in the new key folder; or the passphrase was wrong."
+     "To try again, press Ctrl+C in the terminal, then do these steps again
+     from step 2 (from step 1 if the terminal was not in the key folder)."
+     (Not the Up arrow, which would bring back a challenge pasted onto the
+     command line.)
 
-  After the list, a native disclosure that starts closed, **On Linux, or
-  if the commands above do not work**, holds the file route, in its own
-  order:
-  1. "Copy the challenge above."
+  On Linux, which has no standard clipboard command, steps 2 to 4 are the
+  file route instead, in its own order; on a Mac or Windows the same steps
+  are in a native disclosure that starts closed, **If the command above
+  does not work**, after the list:
+  1. "Copy the challenge (copy only) with its Copy challenge button." The
+     challenge box, as above.
   2. "In a text editor, paste it as one line and save it as challenge.txt
      in the key folder."
   3. "In the terminal, in the key folder, run this command (paste it, then
-     press Enter):" the third fixed command, which reads `challenge.txt`,
-     with its own **Copy command**.
-  4. "Type the code it prints below."
+     press Enter):" the chosen computer's form of the proof's file
+     command, which reads `challenge.txt`, with its own **Copy command**.
+  4. "Copy the 16-character code it prints and paste it below."
 
-  The code field is **Code from openssl** (missing hint: "Type the
-  12-character code the command printed."), with its reserved error line
+  The code field is **Code from openssl** (missing hint: "Paste the
+  16-character code the command printed."), with its reserved error line
   directly under it, then **Check code and continue** and **Start over**.
 
   `pk-admin integration backup-key challenge` prints the same challenge
-  line and the same three commands
+  line and every form of the proof's commands
   ([Admin automation](../admin-automation/spec.md#secret-replacement)).
+  The code field's refusals below, and its reserved line's room, cover
+  each code refusal.
 - **Refusals at the field.** A pasted text is refused at **New public key**
   with the message and stable error code the operations specification's
   [admitted public keys](../operations/spec.md#admitted-public-keys) list
   gives, in that order (a text with a `PRIVATE KEY` label first, whatever
-  its length), never quoted back. A typed code is refused at **Code from
-  openssl**: a code that does not match (`code_mismatch`): "That code does
-  not match. Check that you ran the command with the new private key
-  (stewardship-backup.key in the new folder), and type the code exactly as
-  it printed."; a code checked after the challenge's 15 minutes
+  its length), never quoted back. A pasted code is refused at **Code from
+  openssl**: a code that is not 16 hexadecimal digits, once spaces and
+  hyphens are dropped (`code_format`): "Paste the 16-character code the
+  command printed: digits 0 to 9 and letters a to f."; the code the
+  commands print when `openssl` failed, `b8d98e8c7a91e8a1`
+  (`code_openssl_failed`): "openssl did not open the challenge: this is
+  the code the command prints after an error. Look at the error above the
+  code in the terminal (a wrong passphrase, a challenge that was not
+  copied, or a terminal outside the key folder), then try again from step
+  2."; a code that does not match (`code_mismatch`): "That code does not
+  match. The private key you used is not the pair of the public key you
+  pasted (openssl prints no error for a wrong key). Check that you ran the
+  command in the new key folder, with its stewardship-backup.key, or
+  choose Start over and paste that folder's public key."; a code checked
+  after the challenge's 15 minutes
   (`code_expired`): "This code has expired: a code works for 15 minutes
   after Continue. Choose Start over and paste the public key again, then
   copy the new challenge."

@@ -1389,7 +1389,7 @@ wrapper's secret input
   `integration key replace` (`--secret-file`, `--secret-stdin`,
   `pk-admin-secret/1`, 128 KiB), `integration backup-key challenge`
   (`--public-key-file` only, `pk-admin-public-key/1`,
-  `backup_key.MAX_KEY_TEXT`, 16,384 bytes, #2548: not the 2,048-character
+  `backup_key.MAX_KEY_TEXT`, 16,384 bytes, #2548: not the 4,096-character
   key limit itself, so a private key, even as bare base64, arrives whole
   and the command's parser names it first, in the order of the operations
   specification's
@@ -1500,7 +1500,7 @@ wrapper's secret input
   admitted-key list's `key_private` message and code. Otherwise the
   wrapper sends at most `backup_key.MAX_KEY_TEXT` bytes of it plus one,
   and the command's parser refuses as the page does, in the list's order
-  (a bare-base64 private key is `key_private`, then anything over 2,048
+  (a bare-base64 private key is `key_private`, then anything over 4,096
   characters is `key_too_long`). A code over 200 bytes, or a value that
   is not UTF-8, is `invalid` at `public_key` or `code`, never quoting it.
   Its configuration request records the session's sign-in instant through
@@ -4727,20 +4727,23 @@ refused; the page has no step-up any more, #1547):
   its error code, never quoting the file. It prints `version`, `current` (the
   page's "Key in use": `source`, `fingerprint`, `backup_at`),
   `fingerprint` (the new key's), `challenge` (the page's one base64 line,
-  the code encrypted to the new key), `commands` (the page's three fixed
-  `openssl` commands, `macos`, `git_bash` and `file`, exactly as the
-  operations specification's
-  [proof](../operations/spec.md#proving-the-private-key) gives them: the
-  challenge is never inside a command, and the `file` form reads it saved
-  as `challenge.txt` in the key folder, for example with `jq -r
-  .challenge`) and
+  an ML-KEM-1024 encapsulation to the new key), `commands` (the page's
+  four fixed proof commands, exactly as the operations specification's
+  [proof](../operations/spec.md#proving-the-private-key) gives them:
+  `macos` and `macos_file`, the Mac forms with Homebrew's
+  `/opt/homebrew/bin/openssl`, from the clipboard and from the file;
+  `git_bash`, from Git Bash's clipboard; and `file`, from the file with
+  `openssl`, for Linux and Git Bash. The challenge is never inside a
+  command, and the file forms read it saved as `challenge.txt` in the key
+  folder, for example with `jq -r .challenge`) and
   `intent`, the page's own signed intent, in which the pasted key is
   encrypted under a server key exactly as in the page's hidden field
   (valid fifteen minutes). It records nothing.
 - `integration backup-key preview --intent TOKEN (--code-file PATH |
-  --code-stdin)` runs the page's `finish_proof`: a code that does not
-  match is `invalid` at `code` in the page's words (the same intent may be
-  tried again); an expired intent, or one made before the settings
+  --code-stdin)` runs the page's `finish_proof`: a code the page refuses
+  (`code_format`, `code_openssl_failed`, `code_mismatch`) is `invalid` at
+  `code` in the page's words, with its code (the same intent may be tried
+  again); an expired intent, or one made before the settings
   changed, is `stale_version`; an altered one is `invalid` at `intent`;
   another Administrator's is `denied`. A match is reviewed by the page's
   `review_change` (which the page's review also calls): it prints

@@ -1932,9 +1932,16 @@ decrypted contents are returned to the web process.
 
 ### Backup encryption key
 
-Every backup is sealed to one RSA public key of exactly 4096 bits whose
-private key the parish keeps on its own computer, away from the server
-([#2548](https://github.com/epiphany40223/parishkit/issues/2548)). The
+Every backup is sealed to one ML-KEM-1024 public key whose private key the
+parish keeps on its own computer, away from the server
+([#2548](https://github.com/epiphany40223/parishkit/issues/2548)).
+ML-KEM-1024 is the post-quantum key-encapsulation mechanism of FIPS 203
+and the one CNSA 2.0 specifies, so a sealed set copied today stays closed
+to an attacker with a future quantum computer, which neither the X25519
+key it replaces nor the RSA-4096 key first planned could promise (the
+Administrator's decision of 2026-12-03, on #2548, after NSA's advice to
+move to post-quantum cryptography at once; the wider inventory is
+[#2583](https://github.com/epiphany40223/parishkit/issues/2583)). The
 parish chooses a trusted person to make the pair (the **key maker**: its
 IT administrator, or a technical volunteer who helps run the system), who
 makes it, and proves they hold it, with the standard `openssl` command on
@@ -1944,8 +1951,9 @@ that computer, so a key maker who is not an Administrator does it with
 one. **Never one holder.** The private key is shared with at least one
 other trusted holder (for example the parish's IT administrator, when
 someone else made it), so the parish never depends on one person to open
-its backups; the same goes for each old X25519 private key kept until its
-last set leaves retention. The release image
+its backups; the same goes for the old X25519 private key until the
+pre-switch sets it opens are
+[deleted](#switching-to-the-openssl-key). The release image
 only opens sets (`backup-open`) and checks a public key
 (`backup-key-check`). `backup-keygen`, `backup-prove`, X25519 keys and the
 sealed-box format they used are removed, with no backward compatibility:
@@ -1956,21 +1964,52 @@ X25519 design the [backup guide](../../../guides/stewardship-backup.md)
 describes. What this design trusts, and what it does not, is in the
 [backup key threat model](#backup-key-threat-model).
 
-**Supported `openssl` builds.** One set of commands serves every key
-computer. They were verified with throwaway keys on macOS's built-in
-`/usr/bin/openssl` (LibreSSL 3.3.6) and on Homebrew's OpenSSL 3.5.9 and
-OpenSSL 4.1.0, under both `bash` and `zsh`: each build made keys that
-`cryptography` read, and opened challenges and key checks that
-`cryptography` made. CI covers OpenSSL on Linux. The route through the
-`openssl` that Git for Windows installs is documented but not yet tested
-on Windows. On Windows the commands run in Git Bash, which comes with Git for Windows;
-Command Prompt and PowerShell are not documented.
+**Supported `openssl` builds.** The key computer needs OpenSSL 3.5 or
+newer, the first release with ML-KEM. Verified with throwaway keys
+(2026-12-03): Homebrew's OpenSSL 3.5.10 and 4.1.1 on macOS, under both
+`bash` and `zsh`, and the release image's OpenSSL 3.5.9 each made keys
+that `cryptography` read, and opened challenges and key checks that
+`cryptography` made, and `cryptography` opened what each build
+encapsulated; OpenSSL 3.5.5 (Ubuntu 26.04) and 3.5.9 (Debian 13, Fedora
+43) made the seed-form key. These cannot: macOS's
+built-in `/usr/bin/openssl` (LibreSSL 3.3.6, "Algorithm ML-KEM-1024 not
+found") and OpenSSL 3.0 to 3.4 (Ubuntu 24.04 has 3.0, also under WSL:
+"Error initializing ML-KEM-1024 context"). An unsupported build fails
+loudly like this; it never makes another kind of key. CI runs an interop
+test in the release image between its `/usr/bin/openssl` and
+`cryptography`, which bundles its own OpenSSL build.
+
+- **Mac.** Homebrew's OpenSSL (`brew install openssl`, after installing
+  Homebrew from brew.sh), which it links as `/opt/homebrew/bin/openssl` on
+  Apple silicon. Every Mac command names that full path, so the built-in
+  LibreSSL never runs by mistake, as the Administrator asked: the **Mac
+  form** of each command below is the form shown with every `openssl`
+  replaced by `/opt/homebrew/bin/openssl`, and nothing else differs. On an
+  Intel Mac Homebrew links `/usr/local/bin/openssl`, which the `PATH` that
+  Homebrew sets puts before `/usr/bin`, so the Linux form serves there once
+  the version check below passes.
+- **Linux.** A release whose `openssl` is 3.5 or newer, such as Debian 13,
+  Ubuntu 26.04 or Fedora 43; the commands call `openssl`.
+- **Windows.** Git Bash, with Git for Windows 2.51.0(2) or newer, whose
+  release notes name OpenSSL 3.5 (3.5.9 in 2.56.1(2)); the commands call
+  `openssl`. This route is documented but not yet tested on Windows.
+  Command Prompt and PowerShell are not documented.
+
+**Checking the version.** The first command, before any key is made, is
+`openssl version` (its Mac form on a Mac). It must print `OpenSSL 3.5.0` or
+later (`OpenSSL 4` included). `LibreSSL`, `OpenSSL 3.0` to `3.4`, or "No
+such file or directory" (a Mac without Homebrew's OpenSSL) means a newer
+build is installed first: on a Mac, Homebrew and then `brew install
+openssl`; on Windows, a current Git for Windows; on Linux, a newer release
+or another computer.
 
 **Fixed commands.** Every command in this design is fixed text: the Admin
 portal's page, `pk-admin` and the backup runbook give exactly the same
 characters, and only two things ever vary: the date in the folder name,
 which the page fills in, and the challenge, which is data the Administrator
-copies (or saves as a file), never part of a command. So an Administrator
+copies (or saves as a file), never part of a command. Each command has one
+form per kind of computer: the Mac form differs only by the full path above,
+and the proof's commands differ by where they read the challenge. So an Administrator
 can check any command the page shows against the runbook before running
 it. Each **Copy command** copies a command without a line ending, so a
 paste never runs on its own: the Administrator reads it in the terminal and
@@ -1985,7 +2024,7 @@ is (such as iCloud Drive's Desktop and Documents, OneDrive, Dropbox or
 Google Drive):
 
 ```sh
-cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD && (umask 077 && set -C && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 > stewardship-backup.key) && openssl pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
+cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD && (umask 077 && set -C && openssl genpkey -algorithm ML-KEM-1024 -provparam ml-kem.output_formats=seed-only > stewardship-backup.key) && openssl pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
 ```
 
 Its five parts are joined by `&&`, so each runs only when the one before
@@ -1999,12 +2038,21 @@ script would:
   the window is left in the home folder (the first `cd` ran) and no key is
   made. So running the command a second time, even from inside the key
   folder the first run made, stops here and never makes a second pair in a
-  nested folder (verified in `bash` and `zsh`, with LibreSSL and OpenSSL).
+  nested folder (verified in `bash` and `zsh`, with OpenSSL 3.5 and 4.1).
   The page says what to do when the folder exists: add `-2` to the folder
-  name in both places and run it again.
+  name in both places and run it again. The same goes when `openssl`
+  printed an error: the folder then holds no key, at most an empty
+  `stewardship-backup.key`.
 - `cd` goes into the new folder, where every later command runs.
 - `openssl genpkey` makes the private key, `stewardship-backup.key`, an
-  unencrypted PKCS#8 PEM file (`-----BEGIN PRIVATE KEY-----`). `umask 077`
+  unencrypted PKCS#8 PEM file (`-----BEGIN PRIVATE KEY-----`, 172 bytes)
+  that holds only the key's 64-byte seed, from which ML-KEM derives the
+  whole key (FIPS 203). `-provparam ml-kem.output_formats=seed-only`
+  chooses that form: without it OpenSSL writes the seed and the expanded
+  key together (4,479 bytes), a form that `cryptography` 50.0.1, and so
+  `backup-open`, cannot read (verified; it reads only the seed form). The
+  seed form is also the one the IETF's ML-KEM key format recommends, and
+  the smallest to keep. `umask 077`
   inside the parentheses creates it readable by its owner alone from the
   first byte (mode `0600`) and leaves the window's own umask unchanged.
   `set -C` (no clobber, in `bash` and `zsh` alike) makes the shell refuse
@@ -2012,8 +2060,8 @@ script would:
   key, wherever it runs, which `openssl genpkey -out` would do without
   asking.
 - `openssl pkey -pubout` writes the public key, `stewardship-backup.pub`,
-  a PEM SubjectPublicKeyInfo (`-----BEGIN PUBLIC KEY-----`, 800 bytes for
-  this key size).
+  a PEM SubjectPublicKeyInfo (`-----BEGIN PUBLIC KEY-----`, 2,206 bytes in
+  36 lines).
 
 Then, in the same window, the key's [fingerprint](#backup-key-fingerprint)
 and the public key to paste. In a new window (the first one was closed),
@@ -2032,11 +2080,10 @@ cat stewardship-backup.pub
 ```
 
 Both only read files in the key folder; in any other folder they print
-"No such file" (or LibreSSL's "Error opening") and write nothing. `-r`
-makes every build print the digest first (OpenSSL otherwise starts the
-line with `SHA2-256(stdin)=` and a space, LibreSSL with nothing), and
-`cut` keeps its first 16 characters. `cat` shows every line from
-`-----BEGIN PUBLIC KEY-----` to `-----END PUBLIC KEY-----`.
+"No such file" and write nothing. `-r` makes `openssl dgst` print the
+digest first (it otherwise starts the line with `SHA2-256(stdin)=` and a
+space), and `cut` keeps its first 16 characters. `cat` shows every line
+from `-----BEGIN PUBLIC KEY-----` to `-----END PUBLIC KEY-----`.
 
 On Windows, `umask` does not set Windows file permissions: the folder is
 made under the user's own profile folder (Git Bash's home folder), which
@@ -2047,16 +2094,17 @@ made by its own complete command, which differs from the one above only by
 `-aes-256-cbc` before the `>`:
 
 ```sh
-cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD && (umask 077 && set -C && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -aes-256-cbc > stewardship-backup.key) && openssl pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
+cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD && (umask 077 && set -C && openssl genpkey -algorithm ML-KEM-1024 -provparam ml-kem.output_formats=seed-only -aes-256-cbc > stewardship-backup.key) && openssl pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
 ```
 
-It writes `-----BEGIN ENCRYPTED PRIVATE KEY-----`. `openssl` asks for the
+It writes `-----BEGIN ENCRYPTED PRIVATE KEY-----` (343 bytes), still the
+seed form, which `cryptography` reads with the passphrase. `openssl` asks for the
 passphrase twice when it makes the key, once more when it writes the public
 key file, and again in every
 later command that reads the private key (the proof and the manifest's key
-check), and `backup-open` needs it too. Every build tested protects the
-key with PBKDF2 of only 2,048 iterations (HMAC-SHA-256 on OpenSSL,
-HMAC-SHA-1 on LibreSSL) and AES-256-CBC, which slows a guesser very
+check), and `backup-open` needs it too. Both builds tested (3.5.10 and
+4.1.1) protect the key with PBKDF2-HMAC-SHA-256 of only 2,048 iterations
+and AES-256-CBC, which slows a guesser very
 little, so the passphrase must be long: at least five random words or 20
 random characters, never a word or a phrase from the parish. It protects
 a stolen copy of the file, but a forgotten passphrase makes every backup
@@ -2065,9 +2113,9 @@ the parish's recovery material as carefully as the key, never in the key
 folder. The default is no passphrase: the key is protected by where its
 copies are kept. A passphrase never appears on a command line or in an
 environment variable: `openssl` prompts for it on the terminal (verified
-with standard input piped and standard output redirected, as in these
-commands), the documented commands never use `-passin`, which LibreSSL
-3.3.6's `pkeyutl` ignores, and `backup-open` takes it as
+on 3.5.10 and 4.1.1 under a pseudo-terminal, with standard input and
+output both pipes, as in the proof's commands), the documented
+commands never use `-passin`, and `backup-open` takes it as
 [below](#sealed-backup-files).
 
 **Stored forms.** The public key is kept in two places, each in one exact
@@ -2087,9 +2135,41 @@ form:
 - A key set on the Admin portal's **Backup encryption key** page is stored
   as the `public_key` setting of the key-less `backup_key` integration
   record: standard base64 (RFC 4648, padded, one line, no PEM lines) of the
-  key's DER SubjectPublicKeyInfo, 736 characters for a 4096-bit key. The
-  activation trigger's `decode(…, 'base64')` reads this form unchanged, so
-  the key IDs it records are the fingerprints below.
+  key's DER SubjectPublicKeyInfo (1,590 bytes), exactly 2,120 characters.
+  The activation trigger's `decode(…, 'base64')` reads this form
+  unchanged, so the key IDs it records are the fingerprints below.
+
+**Lengths.** Every place a key, or something made from one, is kept or
+sent, with its limit (the limits this design changes say so):
+
+- the `backup_data` file: the PEM as `openssl` writes it, 2,206 bytes
+  (2,242 with CR LF line ends); its readers take at most 64 KiB
+  (`backup_sealing.MAX_KEY_FILE`, unchanged);
+- the stored form, 2,120 characters: the configuration schema's own limit
+  for this setting (`MAX_STORED_KEY`) is 2,120, its exact length (was
+  1,024). The `stewardship_applied_integration.settings` column is `jsonb`
+  with no length limit; the 2,048-byte settings limit in
+  `stewardship_provider_context`'s triggers belongs to credential
+  handoffs, which the key-less `backup_key` record never makes; a
+  configuration's canonical document may hold 1 MiB;
+- an admitted text: at most 4,096 characters (`MAX_PUBLIC_KEY`, was 2,048);
+  the page's text area and `pk-admin` take up to 16,384
+  (`backup_key.MAX_KEY_TEXT`, unchanged);
+- the page's signed intent, which carries the pasted key: at most 8,192
+  characters (`backup_key.MAX_INTENT`, was 4,096);
+- the [challenge](#proving-the-private-key): 2,092 characters; the code:
+  16; the code field's limit stays 200 (`backup_key.MAX_FIELD`);
+- a sealed file's [header](#sealed-backup-files): at most 4,096 bytes
+  (unchanged; about 2,200 used); a manifest: within the off-site uploader's
+  64 KiB (the [key check](#manifest-key-check) adds about 2,150 bytes);
+- every fingerprint: 16 characters (`stewardship_backup_run.recipient_fingerprint`
+  is `varchar(16)`; the `backup_key_replaced` key IDs, the header's
+  `recipient` and the manifest's `recipient_fingerprint` are the same
+  16).
+
+Tests carry the longest form through each of these: a configuration
+request staged, applied and activated with the stored form, a page intent,
+a sealed header and a manifest.
 
 #### Admitted public keys
 
@@ -2103,19 +2183,24 @@ upgrade check and the configuration schema (which admits the stored form
 only as that parser's own output). A text is admitted when all of these
 hold:
 
-- it is at most **2,048 characters** (`backup_key.MAX_PUBLIC_KEY`; a PEM
-  public key of 4096 bits is 800 bytes);
+- it is at most **4,096 characters** (`backup_key.MAX_PUBLIC_KEY`; an
+  ML-KEM-1024 PEM public key is 2,206 bytes, 2,242 with CR LF);
 - once its line endings are read as line feeds (a browser sends a text
   area's lines with CR LF) and the whitespace around it is removed, it is
   exactly one PEM block whose first and last lines are
   `-----BEGIN PUBLIC KEY-----` and `-----END PUBLIC KEY-----`, and whose
   other lines are standard base64 only (any line width; spaces and tabs at
   a line's ends, which a terminal copy may add, are ignored);
-- the base64 decodes to a DER SubjectPublicKeyInfo of an `rsaEncryption`
-  key with nothing after it, and the key encodes back to exactly the same
-  bytes, so the server's fingerprint is the one `openssl` prints;
-- the modulus is exactly **4096 bits** and the public exponent is
-  **65537**.
+- the base64 decodes to a DER SubjectPublicKeyInfo of an **ML-KEM-1024**
+  key (algorithm `id-alg-ml-kem-1024`, 2.16.840.1.101.3.4.4.3, with no
+  parameters) with nothing after it, and the key encodes back to exactly
+  the same bytes, so the server's fingerprint is the one `openssl` prints;
+- the key passes FIPS 203's encapsulation-key check (every coefficient
+  below q), which `cryptography` makes when it loads the key (verified: a
+  key with a coefficient of 4,095 is refused).
+
+Only public keys are admitted: a private key is refused outright, never
+used to derive its public key, whatever its algorithm.
 
 Anything else is refused, never stored, logged or shown back, with the
 first of these that applies, in this order. The page shows the message at
@@ -2135,10 +2220,11 @@ switch's upgrade check print the message (they never see `key_in_use`):
    `pk-admin`, the 16,384 bytes the command reads,
    [`backup_key.MAX_KEY_TEXT`](../admin-automation/spec.md#secret-replacement));
 2. base64 without PEM lines that decodes to a private key, plain or
-   encrypted (`key_private`), with message 1, also whatever its length: an
-   RSA-4096 private key's base64 is about 3,200 characters, so this comes
-   before the length;
-3. longer than 2,048 characters (`key_too_long`): "This is too long to be
+   encrypted, of any algorithm (`key_private`), with message 1, also
+   whatever its length: an ML-KEM-1024 private key in the seed form is
+   116 base64 characters, but in OpenSSL's other forms about 4,300 to
+   6,500, so this comes before the length;
+3. longer than 4,096 characters (`key_too_long`): "This is too long to be
    a backup public key. Paste only the lines from -----BEGIN PUBLIC
    KEY----- to -----END PUBLIC KEY-----.";
 4. one base64 line of 32 bytes, an old X25519 public or private key
@@ -2152,23 +2238,24 @@ switch's upgrade check print the message (they never see `key_in_use`):
    public key is in another format. Paste what cat stewardship-backup.pub
    prints: the lines from -----BEGIN PUBLIC KEY----- to -----END PUBLIC
    KEY-----.";
-7. anything else that is not one whole, well-formed public key
-   (`key_incomplete`): "This is not one whole public key. Paste only the
+7. anything else that is not one whole, well-formed public key, including
+   an ML-KEM-1024 key that fails the encapsulation-key check, as a
+   damaged copy may (`key_incomplete`): "This is not one whole public key.
+   Paste only the
    lines from -----BEGIN PUBLIC KEY----- to -----END PUBLIC KEY-----, those
    two lines included, and nothing before or after them (not the cat
    command or the terminal prompt)." It names both mistakes, since a copy
    from the terminal is as likely to take too much (the prompt or the
    `cat` line) as too little;
-8. a key of another type, such as EC, Ed25519 or X25519 (`key_not_rsa`):
-   "This is not an RSA key. Make the key pair with the commands above,
-   which make the RSA key backups need.";
-9. an RSA key of another size or exponent (`key_unsupported_rsa`): "This
-   RSA key has N bits. Backups need an RSA key of exactly 4096 bits, which
-   the commands above make." (or, for a 4096-bit key with another
-   exponent, "This RSA key does not use the standard exponent 65537. Make a
-   new key pair with the commands above."); and
-10. on the page and in `pk-admin` only, the key already in use
-    (`key_in_use`): "This key is already the backup encryption key."
+8. a public key of any other algorithm (`key_not_mlkem`): "This is an
+   ALGORITHM key. Backups need an ML-KEM-1024 key, which the commands
+   above make.", where ALGORITHM names what was found, from a closed list:
+   RSA (the key the unreleased RSA design made), X25519 (the key backups
+   used before, as a PEM), X448, EC, Ed25519, Ed448, ML-KEM-512,
+   ML-KEM-768 or ML-DSA; any other algorithm gets "This is not an
+   ML-KEM-1024 key. Backups need one, which the commands above make."; and
+9. on the page and in `pk-admin` only, the key already in use
+   (`key_in_use`): "This key is already the backup encryption key."
 
 #### Backup key fingerprint
 
@@ -2184,7 +2271,20 @@ security event and its email, the output of `backup-open`,
 [key check](#manifest-key-check), and the `openssl` command above, which
 prints it from the public key file (from the private key it is
 `openssl pkey -in stewardship-backup.key -pubout -outform DER | openssl dgst -sha256 -r | cut -c1-16`).
-Tests compute the `openssl` form and the server's form for the same key and
+Both need OpenSSL 3.5. Where only an older `openssl` is at hand, such as
+a server running Ubuntu 24.04 (OpenSSL 3.0) or macOS's LibreSSL, the
+fingerprint of a public key file as `openssl` wrote it comes from its PEM
+body, which is the DER base64-encoded, without parsing the key:
+
+```sh
+sed '/^-----/d' stewardship-backup.pub | openssl base64 -d | openssl dgst -sha256 -r | cut -c1-16
+```
+
+(verified equal on OpenSSL 3.0.13, LibreSSL 3.3.6 and 3.5; it does not
+check that the file is a key, which `backup-key-check` does). Host-side
+steps never need ML-KEM from the host's `openssl`: the switch's upgrade
+checks and fingerprints the key with `backup-key-check` in the release
+image. Tests compute the `openssl` forms and the server's form for the same key and
 compare them. An X25519 key's fingerprint was the first 16 hexadecimal
 digits of the SHA-256 of its raw 32 bytes; sets and history from before the
 switch keep theirs, and the 16-character column holds either.
@@ -2192,31 +2292,35 @@ switch keep theirs, and the 16-character column holds either.
 #### Proving the private key
 
 Before a new key is accepted, on the page or through `pk-admin`, the server
-encrypts a fresh code to it and the Administrator decrypts it with the
-private key on their own computer and types the code back:
+encapsulates a fresh secret to it and shows the encapsulation as the
+challenge; the Administrator decapsulates it with the private key on their
+own computer, with one fixed command that prints a short code derived from
+the secret, and pastes the code back:
 
-- **Unchanged:** the code's alphabet
-  (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`, Crockford base32 without I, L, O
-  and U), its length of 12 characters (60 random bits, from `secrets`), its
-  lenient reading (any case, spaces or hyphens, O read as 0, I and L as 1),
-  its keyed hash, and the signed intent that carries it and the encrypted
-  key and expires after 15 minutes.
-- **Plaintext:** the code as it is displayed, three groups of four joined
-  by hyphens, then one line feed (15 bytes), so `openssl` prints it on a
-  line of its own.
-- **Encryption:** RSA-OAEP with SHA-256 as both the OAEP digest and the
-  MGF1 digest and an empty label (`cryptography`'s
-  `OAEP(mgf=MGF1(SHA256()), algorithm=SHA256(), label=None)`), the
-  `openssl pkeyutl` default. Only texts that are not secret are ever
-  encrypted to the backup key with the empty label: this code and the
-  manifest's [key check](#manifest-key-check). A sealed file's data key
-  uses its own label (`pk-stewardship-backup-data-key-v2`,
-  [below](#sealed-backup-files)), so a file's wrapped data key shown as a
-  "challenge" fails to decrypt with these commands instead of printing the
-  data key (verified: each build refuses it). The challenge is the
-  512-byte ciphertext as one line of standard base64, 684 characters, with
-  no prefix (the X25519 `PKBKP1:` prefix is gone, since `openssl base64`
-  reads the whole line).
+- **Challenge:** `cryptography`'s `MLKEM1024PublicKey.encapsulate()`
+  gives a fresh 32-byte shared secret and its 1,568-byte ciphertext. The
+  challenge is the ciphertext as one line of standard base64, 2,092
+  characters, with no prefix.
+- **Code:** the first 16 lowercase hexadecimal digits (64 bits) of
+  HMAC-SHA-384 keyed with the ASCII label
+  `pk-stewardship-backup-key-code-v3` over the shared secret, which is what
+  the commands' tail `openssl dgst -sha384 -hmac
+  pk-stewardship-backup-key-code-v3 -r | cut -c1-16` prints. The label is
+  public; it separates this code from every other use of a shared secret
+  (a sealed file's key comes from HKDF with another label,
+  [below](#sealed-backup-files)). The server computes the code when it
+  encapsulates, keeps only its keyed hash (Django's `salted_hmac` with
+  SHA-256, replacing the SHA-1 default the X25519 proof used, as #2583
+  found) in the signed intent beside the pasted key encrypted under a
+  server key, and drops the shared secret at once: it is never stored,
+  logged or shown. The intent expires after 15 minutes. A pasted code is
+  read leniently: any case, with spaces and hyphens ignored, it must be
+  exactly 16 hexadecimal digits.
+- **Why a code, not the secret.** The Administrator never sees or sends a
+  shared secret: what leaves the key computer is 64 bits of an HMAC of
+  it, which is enough for a one-time online check that expires in 15
+  minutes, says nothing about any other secret, and is always 16 plain
+  characters on the terminal, whatever the challenge holds.
 - **The challenge is data, the command is fixed.** The page shows the
   challenge line alone, captioned as copy only, with its own **Copy
   challenge** button, and one fixed command per kind of computer, each
@@ -2227,66 +2331,76 @@ private key on their own computer and types the code back:
   press Enter
   ([Admin portal](../admin-portal/spec.md#parish-and-integration-configuration)):
 
-  On macOS, from the clipboard:
+  On a Mac, from the clipboard (Homebrew's `openssl` by its full path):
 
   ```sh
-  pbpaste | openssl base64 -d -A | openssl pkeyutl -decrypt -inkey stewardship-backup.key -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
+  pbpaste | /opt/homebrew/bin/openssl base64 -d -A | /opt/homebrew/bin/openssl pkeyutl -decap -inkey stewardship-backup.key | /opt/homebrew/bin/openssl dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
   ```
 
   On Windows, in Git Bash, from the clipboard:
 
   ```sh
-  cat /dev/clipboard | openssl base64 -d -A | openssl pkeyutl -decrypt -inkey stewardship-backup.key -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
+  cat /dev/clipboard | openssl base64 -d -A | openssl pkeyutl -decap -inkey stewardship-backup.key | openssl dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
   ```
 
-  On Linux, or anywhere, from the line saved as `challenge.txt` in the key
-  folder:
+  On Linux, or on any computer, from the line saved as `challenge.txt` in
+  the key folder (on a Mac, its Mac form):
 
   ```sh
-  openssl base64 -d -A -in challenge.txt | openssl pkeyutl -decrypt -inkey stewardship-backup.key -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
+  openssl base64 -d -A -in challenge.txt | openssl pkeyutl -decap -inkey stewardship-backup.key | openssl dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
   ```
 
   The challenge is never placed inside a command: the shell never reads
   it, and `openssl base64 -d` turns it into bytes for `pkeyutl` only.
-- **Verified behaviour.** Every supported build already defaults MGF1 to
-  the OAEP digest (a ciphertext made with MGF1-SHA-1 is refused without the
-  option), but the commands name `rsa_mgf1_md:sha256` so no build's default
-  matters. `-A` decodes the line with or without a trailing line feed or
-  CR LF, as a clipboard, a paste or a saved file ends it; LibreSSL refuses
-  a line with leading spaces, so the page copies the line with none. A
-  wrong key, a damaged line or a wrong passphrase makes `openssl` print an
-  error and no code. Whether Git for Windows' `openssl` can prompt for a
-  passphrase in Git Bash's window without `winpty` is untested on
-  Windows, and the page has no note about it.
-- **No decryption oracle.** The server only compares the typed code's keyed
-  hash; it never decrypts anything the Administrator sends, so the proof
-  reveals nothing about the private key whatever is typed, and a wrong code
-  may be tried again against the same challenge until it expires.
+- **Verified behaviour** (OpenSSL 3.5.10 and 4.1.1 on macOS, 3.5.9 in the
+  release image). `-A` decodes the line with or without a trailing line
+  feed or CR LF, as a clipboard, a paste or a saved file ends it. With a
+  passphrase, `pkeyutl` asks for it on the terminal while its standard
+  input is the pipe. A wrong passphrase, a damaged or cut challenge or a
+  missing key file makes `openssl` print an error, and the pipeline then
+  prints the code of nothing, `b8d98e8c7a91e8a1`; the server recognizes
+  that code and says `openssl` failed (`code_openssl_failed`). A wrong
+  private key prints **no** error: ML-KEM decapsulation never fails (FIPS
+  203's implicit rejection) and yields an unrelated secret, so the code
+  simply does not match (`code_mismatch`). Whether Git for Windows'
+  `openssl` can prompt for a passphrase in Git Bash's window without
+  `winpty` is untested on Windows, and the page has no note about it.
+- **No decapsulation oracle.** The server only compares the pasted code's
+  keyed hash; it never decapsulates anything the Administrator sends, so
+  the proof reveals nothing about the private key whatever is pasted, and
+  a wrong code may be tried again against the same challenge until it
+  expires.
 
 #### Manifest key check
 
-Each backup manifest gains `key_check`: one line of standard base64 of the
-RSA-OAEP encryption (the proof's parameters, empty label) to the set's key
-of the text `stewardship backup key FINGERPRINT` and a line feed. Opening
-it with a kept private key prints that line, so any kept copy of the key
-(and its passphrase) can be checked against any set, Docker-free, in the
-folder that holds the private key and `manifest.json`:
+Each backup manifest gains two members: `key_check`, one line of standard
+base64 of a fresh ML-KEM-1024 encapsulation to the set's key (2,092
+characters), made only for this check, and `key_check_code`, the
+[code](#proving-the-private-key) of its shared secret (16 hexadecimal
+digits). Decapsulating `key_check` with a kept private key prints that
+code, so any kept copy of the key (and its passphrase) can be checked
+against any set, Docker-free, in the folder that holds the private key and
+`manifest.json` (on a Mac, its Mac form):
 
 ```sh
-tr -d '\r' < manifest.json | sed -n 's/^ *"key_check": "\([A-Za-z0-9+/=]*\)",*$/\1/p' | openssl base64 -d -A | openssl pkeyutl -decrypt -inkey stewardship-backup.key -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256
+tr -d '\r' < manifest.json | sed -n 's/^ *"key_check": "\([A-Za-z0-9+/=]*\)",*$/\1/p' | openssl base64 -d -A | openssl pkeyutl -decap -inkey stewardship-backup.key | openssl dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
 ```
 
 `tr -d '\r'` first lets the command read a manifest whose lines end in
 CR LF, as a copy through Windows may leave it; without it, `sed` matches
-no line and the command prints nothing (verified on each build). The
-fingerprint it prints must equal the manifest's `recipient_fingerprint`
-and the one recorded with the key. It checks the key copy only: the
+no line. The `sed` pattern matches `"key_check":` only, never
+`"key_check_code":`. The code it prints must equal the manifest's
+`key_check_code`; `b8d98e8c7a91e8a1` means `openssl` failed (its error is
+printed above), and any other code means the key is not the set's (the
+manifest's `recipient_fingerprint` names the set's key). It checks the key copy only: the
 manifest is plain text and anyone holding the public key can write a check
 value, so opening the set's sealed files, as the restore drill does, stays
 the proof that a backup is usable. The manifest keeps `version` 1, since its
 readers (`restore-check`, `pk-restore` and the off-site uploader) ignore
-members they do not use, and the check adds about 700 bytes, well inside
-the off-site uploader's 64 KiB manifest limit.
+members they do not use, and the check adds about 2,150 bytes, well inside
+the off-site uploader's 64 KiB manifest limit. The check's shared secret
+is used for nothing else, so its code in a manifest anyone may read
+reveals nothing.
 
 #### Backup key threat model
 
@@ -2296,6 +2410,18 @@ What the key design protects, and from whom:
   kept copies. The server, its operators' tools and the Admin portal hold
   only public keys, so a compromised server can stop new backups being
   readable (by sealing to another key) but can never open a backup.
+- **Harvest now, decrypt later.** Sealed sets leave the host (Google
+  Drive, the operator's copies), and each holds the database and the
+  credentials tree, every keyring included, so one opened set opens
+  everything else in it. Their confidentiality rests on ML-KEM-1024 (NIST
+  security category 5), HKDF-SHA-384 and AES-256-GCM, none of which a
+  quantum computer is known to break; the X25519 sets made before the
+  switch are [deleted](#switching-to-the-openssl-key) for this reason.
+  The 64-bit fingerprint is a name a person compares, not a security
+  bound: making a second key with the same fingerprint takes about 2^64
+  key generations (about 2^32 with Grover's search, each a key generation
+  and a hash), and the server, the header check and the configuration all
+  hold or compare the whole key.
 - **The page supplies shell commands to the key machine.** The commands an
   Administrator runs next to the private key come from a web page. An
   attacker who controls the web application, or alters the page in
@@ -2307,33 +2433,41 @@ What the key design protects, and from whom:
   with the runbook before running it, and the honest page never puts
   anything it received into a command: the challenge is pasted or saved
   as data, which `openssl base64 -d` turns into bytes. Residual risk: an
-  Administrator who runs a changed command without comparing it; and the
-  decrypted bytes are printed as they are, so a crafted challenge can
-  print up to 446 bytes of the attacker's choosing (terminal control
-  sequences included) to the terminal, which shows them but never runs
-  them.
-- **The manifest key check reads off-site data.** Its command decrypts the
-  `key_check` value of a `manifest.json` that may come from the off-site
-  copy, which an attacker who can write there can change. `sed` passes
-  only a value made of base64 characters (`[A-Za-z0-9+/=]`), so no other
-  text of the manifest reaches `openssl` and the shell never reads any of
-  it; `openssl` decrypts at most one 512-byte block with the empty label
-  the challenge uses, so the same bounds hold: no secret can come out (a
-  file's data key uses another label), and what prints is at most 446
-  bytes on the terminal, shown, never run. A changed value makes the
-  check fail or print a wrong line, which the fingerprint comparison
-  catches; the restore drill's opening of the sealed files stays the
-  proof.
-- **A challenge cannot extract a secret.** Only non-secret texts (the
-  proof's code and the key check) are encrypted with the empty OAEP label
-  the commands use; a sealed file's data key uses a distinct label, so a
-  wrapped data key passed off as a challenge does not decrypt, and the
-  server never decrypts what an Administrator sends (no oracle).
+  Administrator who runs a changed command without comparing it. Every
+  honest command ends in `openssl dgst … -r | cut -c1-16`, so whatever a
+  challenge holds, it prints 16 hexadecimal digits and nothing of the
+  attacker's choosing; a changed command that dropped that tail would
+  print the raw shared secret, which the comparison catches.
+- **The manifest key check reads off-site data.** Its command decapsulates
+  the `key_check` value of a `manifest.json` that may come from the
+  off-site copy, which an attacker who can write there can change. `sed`
+  passes only a value made of base64 characters (`[A-Za-z0-9+/=]`), so no
+  other text of the manifest reaches `openssl` and the shell never reads
+  any of it, and what prints is 16 hexadecimal digits, as for the proof. A
+  changed value prints another code, which the comparison with
+  `key_check_code` catches (an attacker who can change one can change
+  both, so the check proves only the key copy); the restore drill's
+  opening of the sealed files stays the proof.
+- **A challenge cannot extract a secret.** The commands print only 64 bits
+  of HMAC-SHA-384 of the shared secret under the code label. A sealed
+  file's key is HKDF-SHA-384 of its own shared secret under another label
+  and the file's header ([below](#sealed-backup-files)), so a file's
+  encapsulation passed off as a challenge yields a code from which that
+  key cannot be computed. The server never decapsulates what an
+  Administrator sends (no oracle).
+- **Implicit rejection.** ML-KEM decapsulation with the wrong private key,
+  or of a changed encapsulation, does not fail; it yields an unrelated
+  secret. So nothing relies on decapsulation to notice a wrong key: the
+  proof and the key check compare codes, and `backup-open` compares the
+  key's fingerprint with the header first and then authenticates chunk 0.
 - **A pasted private key is never sent.** The browser refuses a text
   containing `PRIVATE KEY`, in any case, and then a text of bare base64
-  longer than the admitted key's 736 characters, before sending it, in
-  this list's order (it cannot decode the base64, so it refuses every such
-  text, none of which the server admits); the server
+  (no PEM lines) longer than 44 base64 characters, the old one-line X25519
+  key the server names (`backup_key.BARE_KEY_LIMIT`, was 736), before
+  sending it, in this list's order. Every ML-KEM private key without its
+  PEM lines is longer (116 characters in the seed form), and the server
+  admits no bare base64, so the browser refuses no text the server would
+  admit; the server
   refuses a private key before anything else (rules 1 and 2 above, a
   PEM label or bare base64), whatever its length, and never stores, logs
   or shows back any refused text. The page's text area and `pk-admin`
@@ -2350,44 +2484,86 @@ What the key design protects, and from whom:
   could set a key they hold; the `backup_key_replaced` security event, its
   email to every Administrator and the `backup_key_changed` incident
   announce every change, as for the X25519 key.
+- **Two OpenSSL builds.** The key computer's `openssl` and the image's
+  `cryptography` (which bundles its own OpenSSL) must agree on ML-KEM-1024
+  and its key formats; FIPS 203 fixes the algorithm, and the interop test
+  in the image guards the formats.
 
 ### Sealed backup files
 
-A sealed file (`database.pgdump.sealed`, `files.tar.sealed`) has format 2:
+A sealed file (`database.pgdump.sealed`, `files.tar.sealed`) has format 3:
 
-1. **Magic:** the six bytes `PKBK2` and a line feed.
+1. **Magic:** the six bytes `PKBK3` and a line feed. (`PKBK1` is the
+   X25519 format of every release before the switch; `PKBK2` was the
+   unreleased RSA design's, which only test deployments ever wrote.)
 2. **Header:** one line of JSON and a line feed, at most 4,096 bytes with
-   the line feed, written with sorted keys, no spaces (`separators=(",",
-   ":")`) and ASCII only. It has exactly five members:
-   - `version`: the integer 2;
+   the line feed (about 2,200 used), written with sorted keys, no spaces
+   (`separators=(",", ":")`) and ASCII only. It has exactly five members:
+   - `version`: the integer 3;
    - `kind`: `database` or `files`, and nothing else;
    - `recipient`: the key's [fingerprint](#backup-key-fingerprint),
      matching `^[0-9a-f]{16}$`;
    - `chunk`: the integer 8,388,608 (8 MiB), and nothing else;
-   - `key`: a fresh 32-byte AES-256 data key from `secrets.token_bytes(32)`
-     (the operating system's `os.urandom`), encrypted to the recipient with
-     RSA-OAEP (SHA-256 for the digest and MGF1) under the label
-     `pk-stewardship-backup-data-key-v2`, as canonical standard base64 of
-     exactly 512 bytes.
-3. **Chunk 0:** the SHA-256 digest of the header line (its exact bytes,
-   line feed included), sealed as a chunk: a frame of exactly 60 bytes. A
-   header rewritten around the same chunks, or chunks moved under another
-   header, fail to open.
-4. **Data chunks 1 to n:** the plaintext in 8 MiB pieces. Each is sealed
-   with AES-256-GCM (`cryptography`'s `AESGCM`) under the data key, with no
-   associated data, and written as a frame: the 12-byte nonce, which is the
-   chunk's position as a big-endian integer, then the ciphertext and its
-   16-byte tag. Every chunk but the last holds exactly 8 MiB (a full frame
-   is 8,388,636 bytes); the last is shorter, and empty when the plaintext's
-   length is a multiple of 8 MiB (an empty plaintext still writes one empty
-   chunk), so the end of the data is authenticated.
+   - `encapsulation`: the ML-KEM-1024 ciphertext of a fresh
+     encapsulation to the recipient, made for this file alone
+     (`cryptography`'s `encapsulate()`, which draws its randomness from
+     the operating system), as canonical standard base64 of exactly 1,568
+     bytes (2,092 characters).
+3. **The file key:** never written. It is HKDF (RFC 5869) with SHA-384,
+   no salt, input keying material the encapsulation's 32-byte shared
+   secret, and info the ASCII label `pk-stewardship-backup-file-v3`, one
+   zero byte, then the SHA-384 digest of the header line (its exact
+   bytes, line feed included), giving 32 bytes: an AES-256 key.
+4. **Chunk 0:** the header line's SHA-384 digest again, sealed as a chunk:
+   a frame of exactly 76 bytes (12 + 48 + 16). It confirms the key before
+   any data is read, and tells a changed header apart from changed data.
+5. **Data chunks 1 to n:** the plaintext in 8 MiB pieces. Each is sealed
+   with AES-256-GCM (`cryptography`'s `AESGCM`) under the file key, with
+   no associated data, and written as a frame: the 12-byte nonce, which is
+   the chunk's position as a big-endian integer, then the ciphertext and
+   its 16-byte tag. Every chunk but the last holds exactly 8 MiB (a full
+   frame is 8,388,636 bytes); the last is shorter, and empty when the
+   plaintext's length is a multiple of 8 MiB (an empty plaintext still
+   writes one empty chunk), so the end of the data is authenticated.
 
-Each file gets its own data key, so a position nonce never repeats under a
-key. As before, the encryption is anonymous: anyone holding the public key
+**Why these choices.**
+
+- **One encapsulation per file, no wrapped key.** ML-KEM is a
+  key-encapsulation mechanism: it cannot encrypt a key the sender chose,
+  only agree a fresh random secret with the holder of the private key. A
+  fresh encapsulation for each file gives each file its own secret and so
+  its own key, which is what the RSA design's random data key and its
+  wrap gave, in one step and with nothing for a reader to unwrap.
+- **ML-KEM-1024**, not a hybrid with X25519: CNSA 2.0 names ML-KEM-1024
+  alone, the Administrator's guidance treats classical algorithms as
+  suspect, and one algorithm keeps the commands, the parser and the
+  formats to one key type. Its shared secret already depends on the hash
+  of the public key (FIPS 203), so a key derived from it is tied to the
+  recipient.
+- **HKDF-SHA-384 over the header.** CNSA 2.0's hash is SHA-384. The
+  shared secret is uniformly random and fresh, so HKDF needs no salt;
+  its info binds the key to the whole header (the encapsulation, the
+  recipient fingerprint, the kind, the chunk size and the version), so a
+  header changed in any way gives another key and chunk 0 fails, and the
+  label keeps the file key apart from the proof's code, which is an HMAC
+  under another label. Hashing the header first keeps the info short
+  and of fixed length.
+- **AES-256-GCM** is CNSA 2.0's cipher and `cryptography` provides it, so
+  one library does all the backup cryptography (the Administrator's
+  decision 3 on #2548). Each key seals one file, so the position nonces
+  never repeat under a key, and 8 MiB chunks are far below GCM's limits
+  per key and per message.
+- **Chunk 0 and the chunking are the RSA design's**, kept because they
+  were reviewed: a short last chunk marks the end, the position nonces
+  catch moved, missing or repeated chunks, and the end-of-file read
+  catches anything appended.
+
+As before, the encryption is anonymous: anyone holding the public key
 can make a file that opens, so a set's origin is proved by the manifest
 digest the backup records and the operator keeps off the host. The backup
 format uses only `cryptography`; PyNaCl stays a dependency for the
-application's other sealed boxes.
+application's other sealed boxes until they move off X25519 too
+([#2583](https://github.com/epiphany40223/parishkit/issues/2583)).
 
 **How a reader checks a file**, in this order, refusing at the first
 failure:
@@ -2398,11 +2574,13 @@ failure:
    rule above, and encode back (sorted keys, no spaces, ASCII) to exactly
    the bytes read. **No header value is quoted in any refusal until all of
    this holds;**
-3. the `recipient` against the key's own fingerprint;
-4. the wrapped key: exactly 512 bytes, unwrapped with the data-key label,
-   and exactly 32 bytes once unwrapped;
-5. chunk 0: a 60-byte frame whose nonce is position 0 and whose plaintext
-   is exactly the header line's digest;
+3. the `recipient` against the key's own fingerprint, computed from the
+   private key's public half;
+4. the encapsulation: exactly 1,568 bytes, decapsulated with the private
+   key, and the file key derived as above (decapsulation itself never
+   fails, see [implicit rejection](#backup-key-threat-model));
+5. chunk 0: a 76-byte frame whose nonce is position 0 and whose plaintext
+   is exactly the header line's SHA-384 digest;
 6. each data chunk: the reader fills each frame by reading until it is
    full or the file ends, uses its own position counter as the nonce and
    refuses a frame whose stored nonce differs; a frame shorter than a full
@@ -2416,7 +2594,8 @@ starts, the configured key (the `backup_key` record's stored form) when
 the applied configuration has one in that form, and otherwise the
 `backup_data` file. A configured key in the retired X25519 form (below) is
 no configured key. If the source chosen does not hold an admitted key (a
-missing file, a one-line X25519 key, a damaged value), the run refuses
+missing file, a one-line X25519 key, a key of another algorithm such as
+the unreleased design's RSA, a damaged value), the run refuses
 before it writes anything: "ERROR: backup refused: the backup encryption
 key is missing or in the old format; install a new key as the backup
 runbook's switch steps say", with the process-log failure kind
@@ -2436,9 +2615,17 @@ The switch below keeps a running deployment out of this state.
 
 **Opening a set.** `pk-stewardship backup-open --key KEY --input SEALED
 --destination NEW` runs in the release image, with Docker and no network,
-as before. It reads one PEM private key, RSA of 4096 bits: `PRIVATE KEY`
-(as `genpkey` writes it), `ENCRYPTED PRIVATE KEY` (with a passphrase) or
-`RSA PRIVATE KEY`. An encrypted key's passphrase comes only from a prompt
+as before. It reads one PEM private key, ML-KEM-1024 in the seed form the
+making command writes: `PRIVATE KEY` or, with a passphrase,
+`ENCRYPTED PRIVATE KEY`. A key `cryptography` cannot read, such as one
+OpenSSL wrote in its default form with the expanded key, is refused with:
+"This private key could not be read. backup-open needs the ML-KEM-1024
+private key in the seed form the making command writes. A key made without
+-provparam ml-kem.output_formats=seed-only can be rewritten in that form
+with OpenSSL 3.5 or newer, in its folder: openssl pkey -in stewardship-backup.key -provparam
+ml-kem.output_formats=seed-only -out stewardship-backup-seed.key (add
+-aes-256-cbc to keep a passphrase)." A readable key of another algorithm:
+"This private key is not an ML-KEM-1024 key." An encrypted key's passphrase comes only from a prompt
 without echo when standard input is a terminal (`docker run -it`), or from
 `--passphrase-file FILE` (its first line, without the line ending). FILE
 is never kept with the key: the operator writes it just before the
@@ -2472,18 +2659,19 @@ except a validated fingerprint:
   runbook it kept unchanged); the backup format and runbook have not
   changed since, and the
   code change that removes X25519 re-pins both links to the last release
-  before it if a later one is cut first;
-- any other file that does not start with the magic: "This is not a sealed
-  backup.";
+  before it if a later one is cut first. After the switch's
+  [deletion](#switching-to-the-openssl-key) no such set should remain;
+  the message stays for a copy found later;
+- any other file that does not start with the magic, the unreleased RSA
+  design's `PKBK2` included: "This is not a sealed backup.";
 - a header that fails step 2 of the reader's checks: "The sealed backup
   header is malformed.";
 - a key whose fingerprint is not the header's `recipient`: "The sealed
   backup is for the key with fingerprint FINGERPRINT, not this one." (the
   header's value, quoted only because step 2 admitted it);
-- a data key that does not unwrap to exactly 32 bytes: "The sealed backup
-  key could not be opened.";
-- a chunk 0 that is not the header's digest: "The sealed backup header is
-  not the one sealed.";
+- a chunk 0 that does not authenticate or is not the header's digest,
+  which is what a changed header or encapsulation gives: "The sealed
+  backup header is not the one sealed.";
 - a changed byte, a missing, repeated or reordered chunk, a stored nonce
   that is not the frame's position, or any data after the last chunk:
   "The sealed backup failed authentication."; and
@@ -2522,9 +2710,11 @@ validation schema name, so every applied version, the configuration
 history and every document built on one (a later change to another
 setting while it is still applied) still validate. No historical document
 changes meaning, so no validation schema name is added. The setting has its
-own limit of 1,024 characters (the 254-character limit of other text
-settings would refuse the 736-character stored form). Only the stored form
-is ever written by a key change. Every reader treats the retired form as no
+own limit of 2,120 characters, the stored form's exact length (the
+254-character limit of other text settings would refuse it). Only the
+stored form is ever written by a key change. The unreleased RSA design's
+stored form (736 characters) was only ever applied on test deployments,
+which are reset to a snapshot from before it; it is not admitted. Every reader treats the retired form as no
 configured key: the backup uses the `backup_data` file, the page's Key in
 use falls back to the newest backup's key and says why, System health's
 `backup_key_mismatch` does not hold, the key-change incident leaves it
@@ -2543,7 +2733,8 @@ schema name changes, and one constraint is widened.
 `stewardship_backup_run.recipient_fingerprint`
 (`varchar(16)`, `^[0-9a-f]{16}$`) holds the new fingerprints; the
 `applied_integration.settings` JSON and the configuration documents have no
-length limit that the stored form exceeds. One constraint and two functions
+length limit that the 2,120-character stored form exceeds (the
+[lengths](#backup-encryption-key) above). One constraint and two functions
 change, in frozen migration 0211 under the
 [post-launch schema policy](#post-launch-schema-policy):
 
@@ -2569,7 +2760,10 @@ security setting (repeating `ALTER … SECURITY DEFINER` for a function that
 has it), and its DO block refuses unless the constraint's new list
 (validated) and both new bodies are installed. As after any migration, the
 previous release's upgrade check no longer answers `t` once 0211 has
-committed, so its image-only rollback is refused; a test checks it.
+committed, so its image-only rollback is refused; a test checks it. None
+of this depends on the key's algorithm, so the move to ML-KEM changes only
+0211's comments (it is unreleased and was applied only on test
+deployments); its number is assigned when it merges.
 
 ### Switching to the openssl key
 
@@ -2583,9 +2777,64 @@ of the new `stewardship-backup.pub`) and
 `STEWARDSHIP_BACKUP_KEY_FINGERPRINT` (its recorded fingerprint), plus
 `STEWARDSHIP_HOST_SUDO=1` when the ssh user is not root: the upgrade checks
 the key before anything stops and installs it as the `backup_data` file
-right after its migration commits. The steps are in the deployment
-runbook. The code only the switch uses is removed after it
-([#2564](https://github.com/epiphany40223/parishkit/issues/2564)).
+right after its migration commits, and ends with one more backup, the
+**closing set**, which must be sealed to the new key. The steps are in the
+deployment and backup runbooks; the key maker's computer needs OpenSSL
+3.5 ([supported builds](#backup-encryption-key)), and the host needs no
+ML-KEM support of its own, since `backup-key-check` runs in the release
+image. The machinery is the one built for the RSA design
+([#2557](https://github.com/epiphany40223/parishkit/pull/2557)), unchanged
+but for the key it admits. The code only the switch uses is removed after
+it ([#2564](https://github.com/epiphany40223/parishkit/issues/2564)).
+
+**Deleting every pre-switch set** (the Administrator's decision of
+2026-12-03, on #2548). Every set made before the switch, the restore point
+the switch's first backup made included, is sealed to the classical X25519
+key and holds the whole database and the credentials tree; retention would
+keep such sets for about 13 months (30 daily and 12 monthly), and Google
+Drive's trash for up to 30 days more
+([#2583](https://github.com/epiphany40223/parishkit/issues/2583)). So,
+once the switch is accepted, every one is deleted, wherever it is, and the
+backup runbook's switch checklist records each step and its check:
+
+1. **When.** Only after the closing set is copied off-site and proved:
+   its manifest [key check](#manifest-key-check) and `backup-open` of its
+   `database.pgdump.sealed` succeed with each kept copy of the new private
+   key, and a restore drill of it is recorded on a disposable host. This
+   is the switch's point of no return: with the restore point gone, a
+   database-restore rollback to the old release is no longer possible, so
+   the Administrator confirms it first; from then on the switch fails
+   forward.
+2. **On the host.** With the backup and uploader cron lines commented out
+   and no backup or off-site copy running (the off-site copy lock free),
+   delete every set folder in the runtime root's `backups/` whose
+   manifest's `recipient_fingerprint` is not the new key's, and every
+   incomplete set folder (no manifest) named before the closing set.
+   **Check:** every remaining manifest names the new fingerprint (the
+   runbook lists them with `jq -r .recipient_fingerprint` over
+   `backups/*/manifest.json`), and no set folder is named before the
+   closing set.
+3. **In Google Drive**, when off-site copies are set up. Move every set
+   subfolder of the backup folder named before the closing set to the
+   trash, then delete those forever from the trash: in a shared drive, its
+   trash, by someone with Manager access to it; for a folder in My Drive,
+   the delegated user's trash. **Check:** the backup folder lists only set
+   folders named at or after the closing set, and a search of the trash
+   finds none of the deleted set names.
+4. **Anywhere else.** Copies the operator made outside the application
+   (an `rsync` or `rclone` target, a laptop, removable media) are deleted
+   the same way, with any trash, versioning or snapshots that keep them.
+   **Check:** the operator records each place and what was deleted.
+5. **Then** the cron lines are restored; retention carries on, and its
+   fourteen-set floor fills again with sets sealed to the new key.
+
+Once no set sealed to it remains, the old X25519 private key opens
+nothing the parish keeps, and its holders destroy every copy, so a copy
+of an old set found later, outside the parish's reach, cannot be opened
+with a stolen old key either. Nothing in the application reads a set
+after its run except retention, `restore-check` and the operator, so the
+deletion raises no incident; the code change confirms this with a test
+that deletes old sets by hand between two backups.
 
 ## Restore
 

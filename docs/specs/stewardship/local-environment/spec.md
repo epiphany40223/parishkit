@@ -1705,10 +1705,14 @@ first-installation steps, with the `arm64` image built inside the VM under a
 deployment record beside it (UUID, Administrator, image, synthetic-parish
 inputs), the marker file (written as soon as provisioning, which requires an
 empty root, has completed), the sentinel OAuth client, the backup recipient
-key (an RSA pair of 4096 bits made with the VM's own `openssl`, by the
-operations specification's
+key (an ML-KEM-1024 pair made by the operations specification's
 [commands](../operations/spec.md#backup-encryption-key) without a
-passphrase, #2548; only the PEM public key is installed as the
+passphrase, #2548, run with the `openssl` of the image just built,
+OpenSSL 3.5, through `docker run --rm --network none --entrypoint openssl`
+with its output redirected in the VM: the VM's own Ubuntu 24.04 `openssl`
+is 3.0, which has no ML-KEM. This is the one place the release image
+makes a key pair, since the pair is synthetic and never a parish's; the
+fingerprint comes from the same image's `openssl`; only the PEM public key is installed as the
 `backup_data` credential, as the backup runbook has the operator do, and
 the private key stays at `run/local/backup-key.pem` in the runtime root,
 which a backup never archives, so the pair travels with snapshots and a
@@ -2054,8 +2058,8 @@ public line `backup-keygen` made, with its private key at
 `run/local/backup-key`) is switched by `deploy` exactly as the
 operations specification's
 [switch](../operations/spec.md#switching-to-the-openssl-key) switches
-Production, which this rehearses: `deploy` makes the new pair with
-`openssl` first, hands the upgrade the new public key file's path in the
+Production, which this rehearses: `deploy` makes the new ML-KEM-1024
+pair first, as `up` does (with the new image's `openssl`), hands the upgrade the new public key file's path in the
 VM as `STEWARDSHIP_BACKUP_PUBLIC_KEY` and its fingerprint as
 `STEWARDSHIP_BACKUP_KEY_FINGERPRINT`, finds the installed key file the
 way the host half does (from the VM's rendered
@@ -2066,7 +2070,13 @@ them. The rehearsal covers the switch's success path only: `deploy
 --rollback` is image-only and is refused once migration 0211 has
 committed, so it cannot reach a release from before the switch, and the
 switch's failure and restore paths are covered by the code change's
-host-stub tests. A `deploy` refuses unless a snapshot exists
+host-stub tests. The switch's
+[deletion of every pre-switch set](../operations/spec.md#switching-to-the-openssl-key)
+is a hand-run runbook step, which `deploy` does not do: the VM keeps its
+older sets, and has no Drive copies, so the step can be practised on it
+by hand. A VM that ran the unreleased RSA build is `reset` to a snapshot
+from before it first, since the ML-KEM build admits no RSA key or
+RSA-format set. A `deploy` refuses unless a snapshot exists
 to return to (it names the `reset` that restores each one, oldest first,
 before anything starts), records the new image and the one it replaced in the deployment
 record, and ends by naming both ways back: `deploy --rollback`, the

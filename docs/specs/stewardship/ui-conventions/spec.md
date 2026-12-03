@@ -1553,8 +1553,8 @@ required, as the server requires it. The code from the backup key's
 `openssl` command carries a `pattern` the server's rule also admits (read as
 leniently as the server reads it). The new public key is a text area, which
 has no `pattern`: its gate needs it filled in and refuses, in the browser,
-a text that contains `PRIVATE KEY`, in any case, or a long text of bare
-base64 (the Admin portal's Backup encryption key page, under
+a text that contains `PRIVATE KEY`, in any case, or a text of bare base64
+longer than the old one-line key (the Admin portal's Backup encryption key page, under
 [Parish and integration configuration](../admin-portal/spec.md#parish-and-integration-configuration),
 says how long), so a pasted private key is never sent;
 the server checks the rest
