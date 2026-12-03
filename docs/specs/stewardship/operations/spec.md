@@ -1961,9 +1961,9 @@ computer. They were verified with throwaway keys on macOS's built-in
 `/usr/bin/openssl` (LibreSSL 3.3.6) and on Homebrew's OpenSSL 3.5.9 and
 OpenSSL 4.1.0, under both `bash` and `zsh`: each build made keys that
 `cryptography` read, and opened challenges and key checks that
-`cryptography` made. CI covers OpenSSL on Linux, and the code change
-records one manual run with the `openssl` that Git for Windows installs.
-On Windows the commands run in Git Bash, which comes with Git for Windows;
+`cryptography` made. CI covers OpenSSL on Linux. The route through the
+`openssl` that Git for Windows installs is documented but not yet tested
+on Windows. On Windows the commands run in Git Bash, which comes with Git for Windows;
 Command Prompt and PowerShell are not documented.
 
 **Fixed commands.** Every command in this design is fixed text: the Admin
