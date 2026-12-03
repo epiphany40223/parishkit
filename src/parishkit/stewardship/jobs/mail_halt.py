@@ -15,7 +15,8 @@ connection of its own and never inside a send's transaction:
   the container is halted (as this process knows it, or as a
   ``mail-dispatch`` status record says), claims a waiting mailbox check and
   runs it through the private provider-check helper, which signs in to
-  Gmail as the delegated user and sends nothing, then stores the outcome.
+  the Google Workspace SMTP relay as the delegated user and sends nothing,
+  then stores the outcome.
 
 Halted consumers send nothing, so they are idle and these run about every
 ``processes.IDLE_SECONDS``. Every failure is logged and absorbed: the halt

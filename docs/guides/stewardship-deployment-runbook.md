@@ -82,6 +82,14 @@ Collect, outside the runtime root and outside the repository:
   `https://www.googleapis.com/auth/drive` if the optional
   [off-site backup copies](stewardship-backup-runbook.md#off-site-copies-to-google-drive)
   are turned on.
+- The **Google Workspace SMTP relay service**, turned on for the host's
+  fixed public IP address. Stewardship sends every email through it,
+  signed in as the delegated mailbox, and a change can take Google up to
+  24 hours to apply, so set it up a day before the setup wizard. Turn on
+  comprehensive mail storage too, so relayed mail keeps its copy in the
+  mailbox's Sent folder. The
+  [Google setup guide](stewardship-google-setup.md#turn-on-the-smtp-relay-service)
+  gives the Admin console steps.
 - A newly generated deployment UUID, recorded where the operators keep it.
   Every offline command that confirms the deployment takes the same UUID.
   Each installation, including a reinstall from scratch, gets a new UUID; a
@@ -1537,7 +1545,7 @@ What to watch after deploying it:
   are the second process's: a `WARNING` is a late heartbeat, an `ERROR`
   means it was stopped or killed. Entries naming a `helper` (such as
   `family_delivery_worker`) are SMTP helper deadline kills, as before.
-- The daily sending limit is shared through the database; a Gmail limit or
+- The daily sending limit is shared through the database; a Google limit or
   outage pause may be logged once by each process.
 - The container uses roughly one more Python process's memory (about 150 to
   250 MB), plus a second helper while sending.

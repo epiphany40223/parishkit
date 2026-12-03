@@ -294,9 +294,9 @@ results do not use up a message's five provider attempts, so a long outage
 fails no message (unless it lasts 7 days). A systemic failure (a
 configuration or credential fault that waiting cannot fix) instead stops
 campaign sending until `mail-dispatch` restarts. A message that met a
-systemic failure before the `DATA` command was sent becomes a failed
-delivery, as does one that used up its five provider attempts on other
-temporary refusals; one whose
+systemic failure before the `DATA` command was sent, or met a relay
+refusal of `DATA`, becomes a failed delivery, as does one that used up
+its five provider attempts on other temporary refusals; one whose
 preparation retries ran out stays pending, or waiting to retry, with a
 failed task; one the provider may have accepted without confirming, including
 one that met a systemic failure after `DATA` was sent (an unexpected reply
@@ -306,15 +306,26 @@ to `DATA`, for example), becomes
 **You do:**
 
 1. Check the provider's own status and the Workspace admin console for the
-   delegated mailbox (suspended account, revoked delegation, quota).
+   delegated mailbox (suspended account, revoked delegation, quota) and
+   for the SMTP relay rule Stewardship sends through: turned on at the
+   top-level organization, the server's current public IP address listed,
+   the delegated mailbox a registered user, and no change made in the last
+   24 hours that Google may not have applied yet. A relay refusal
+   ("Mail relay denied") halts sending as a systemic failure and never
+   marks an address refused; the
+   [Google setup guide](stewardship-google-setup.md#if-the-relay-refuses-mail)
+   lists the causes.
 2. Run the mailbox smoke check inside `mail-dispatch`
    (`smoke --target google_workspace --delegated-email …`), with the exact
    delegated address the integration uses. `invalid` means Google refused the
-   credential *or its delegation*: a revoked domain-wide delegation, a
-   suspended mailbox or a mistyped address all read as invalid, and replacing
-   the key fixes none of them. `unavailable` means an outage or a failure the
+   credential *or its delegation*, or the relay refused the sign-in: a
+   revoked domain-wide delegation, a suspended mailbox, a mistyped address
+   or a relay not set up for this server all read as invalid, and replacing
+   the key fixes none of them. The check signs in only; a relay that
+   refuses mail after sign-in shows only when mail is sent, so with
+   `--send-to` the one smoke message tests that too. `unavailable` means an outage or a failure the
    check could not explain; treat it as the provider until shown otherwise.
-3. Only when the admin console shows the delegation and mailbox are fine and
+3. Only when the admin console shows the delegation, mailbox and relay are fine and
    the check still says `invalid`, replace the service-account key, as
    [Replacing a provider credential](#replacing-a-provider-credential) below
    describes.

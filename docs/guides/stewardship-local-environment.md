@@ -770,8 +770,8 @@ delete the test client in Google Cloud.
 
 ## Sending real mail to one address
 
-pk-local normally sends everything to Mailpit. To exercise the real Gmail
-path (Family mail, reminders, alerts, samples, `smoke --send-to`) and the
+pk-local normally sends everything to Mailpit. To exercise the real
+Google path (Family mail, reminders, alerts, samples, `smoke --send-to`) and the
 off-site Drive copies, install a key for a test mailbox beside a mail
 redirect. The redirect replaces every recipient of every message with one
 address and rewrites `To` to it, so nothing can reach anyone else, in
@@ -785,6 +785,16 @@ only to the one redirect address (Administrator decision, 2026-10-17).
    for the Drive copies), as the
    [deployment runbook](stewardship-deployment-runbook.md) describes for
    Production. Never use Production's key.
+   Real mail goes through the Workspace SMTP relay, as Production's does,
+   so the relay rule must allow the public IP address this machine sends
+   from, and the test mailbox must be a registered user; see the
+   [Google setup guide](stewardship-google-setup.md#turn-on-the-smtp-relay-service).
+   Don't widen Production's rule for good: either use a separate test
+   Workspace with its own relay rule, or add this machine's address to the
+   rule only for the run and remove it as soon as you are done (Google can
+   take up to 24 hours to apply each change).
+   pk-local greets the relay as `stewardship.parishkit.invalid`, since
+   its public origin is `localhost`.
 2. Save the JSON key outside every git checkout, readable only by you, for
    example `~/.parishkit-local/credentials/google-workspace.json` with the
    directory at mode 0700 and the file at mode 0600.
@@ -804,8 +814,8 @@ only to the one redirect address (Administrator decision, 2026-10-17).
    `limactl shell parishkit-local -- sudo docker exec parishkit-local-worker-1 pk-stewardship smoke --target google_workspace --config /opt/parishkit/config/services/worker.yaml --delegated-email <test mailbox> --send-to you@example.org`.
    The one fixed smoke message reaches the redirect address.
 
-The modeled latency (`--smtp-latency-ms`) applies only to Mailpit; real
-Gmail has its own. With the redirect and the key in place, **Off-site
+The modeled latency (`--smtp-latency-ms`) applies only to Mailpit; the
+real relay has its own. With the redirect and the key in place, **Off-site
 backups** can also be set to a test Drive folder: the copies are sealed to
 the backup recipient key, so the folder holds nothing readable, and they are
 tagged with this deployment, so they never mix with another deployment's.

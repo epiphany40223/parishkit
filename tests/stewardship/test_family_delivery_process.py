@@ -28,14 +28,17 @@ def request():
         "settings": SETTINGS,
         "mail": sample().payload(),
         "profile": "test",
+        "ehlo_name": "stewardship.example.org",
     }
 
 
 def test_private_request_roundtrip():
     """The helper preserves the closed envelope and has no arbitrary SMTP target."""
     value = request()
-    key, settings, mail, profile, redirect = decode_request(json.dumps(value).encode())
-    assert redirect is None
+    key, settings, mail, profile, redirect, ehlo_name = decode_request(
+        json.dumps(value).encode()
+    )
+    assert redirect is None and ehlo_name == "stewardship.example.org"
     assert key == b"synthetic-key" and settings == SETTINGS
     assert profile is DeploymentProfile.TEST
     assert mail == FamilyDeliveryMail.from_payload(value["mail"])

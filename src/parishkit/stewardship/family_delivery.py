@@ -38,6 +38,7 @@ from .mail_layout import email_document
 from .provider_check_worker import CheckSession
 from .readiness_delivery import _credentials
 from .sender_name import apply_sender_name, clean_sender_name
+from .smtp_relay import admitted_ehlo_name, open_relay, relay_refused
 from .web.content import prepare_content, without_email_banner
 
 LOG = logging.getLogger(__name__)
@@ -89,9 +90,19 @@ _PROVIDER_TROUBLE = re.compile(rb"(?m)^[ \t]*4\.[34]\.[0-9]{1,3}(?=\s|$)")
 # Too many login attempts" at its login-rate limit. Both carry 4.7.0, so only
 # this documented wording tells them apart (#382). The first is a shared
 # outage, not a healthy rate limit: it must count toward the outage streak
-# that pauses sending and raises mail_provider_failed. If Gmail ever rewords
-# it, the reply falls back to being read as the login-rate limit, as before.
-_AUTH_TROUBLE = re.compile(rb"(?i)temporary system problem")
+# that pauses sending and raises mail_provider_failed. The SMTP relay
+# (#2541) words its sign-in outage "454 4.7.0 Cannot sign in due to a
+# temporary problem or too many sign-in attempts" (Google's "SMTP relay
+# service error messages" page). It names the attempt limit too. The
+# batched Family transport signs in once per connection, but the per-message
+# fallback and the other mail helpers sign in for every email, so a genuine
+# attempt-limit reply also pauses sending and raises the outage alert. That
+# is the safe side: nothing is lost or sent twice, and sending resumes once
+# the probe passes. If Google ever rewords either, the reply falls back to
+# being read as the login-rate limit, as before.
+_AUTH_TROUBLE = re.compile(
+    rb"(?i)temporary system problem|cannot sign in due to a temporary problem"
+)
 SENDING_LIMITS = frozenset({"daily", "rate", "message"})
 # A batched helper (#284) replaces its SMTP connection after this long or this
 # many accepted messages, and refreshes its OAuth token (valid for an hour)
@@ -169,9 +180,8 @@ def sending_limit(reply, *, stage=""):
     limit; "data" makes a rate limit "message"; "rcpt" and "data" admit
     provider trouble as "message"). Only the enhanced
     status code at the start of a reply line is inspected, with one
-    exception: a 454 to AUTH also has its text read for Gmail's "temporary
-    system problem" wording (see _AUTH_TROUBLE). Nothing from the reply is
-    kept.
+    exception: a 454 to AUTH also has its text read for Google's sign-in
+    outage wording (see _AUTH_TROUBLE). Nothing from the reply is kept.
     """
     if type(reply) is not tuple or len(reply) != 2 or type(reply[0]) is not int:
         return None
@@ -476,7 +486,8 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
     redirect address ever is) gets one RCPT, whose answer stands for every
     index it fills. A refusal of the redirect address is a configuration
     fault (SYSTEMIC), never per-recipient evidence: it says nothing about
-    the real addresses, so none of them is marked refused. A sending limit
+    the real addresses, so none of them is marked refused. So is an SMTP
+    relay refusal (#2541) at MAIL, RCPT or DATA. A sending limit
     stays a limit. Without them the mail's own recipients are used.
     """
     count = len(mail.recipients)
@@ -535,8 +546,13 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
             code = _reply(reply)
             if code in (250, 251):
                 continue
-            if redirect is not None:
-                # The redirect address was refused, not a Family's address.
+            if redirect is not None or relay_refused(reply):
+                # The redirect address was refused, not a Family's address;
+                # or the SMTP relay refused to relay at all (#2541): its rule
+                # is wrong, which says nothing about this address. Nor about
+                # any earlier one, so no recipient evidence is kept.
+                permanent.clear()
+                transient.clear()
                 return result(FamilyDeliveryStatus.SYSTEMIC)
             if 400 <= code <= 499:
                 transient.append(index)
@@ -560,6 +576,7 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
             code = _reply(reply)
         except smtplib.SMTPDataError as error:
             code = error.smtp_code
+            reply = (code, error.smtp_error)
             # A limit refusal of DATA is still definitive non-acceptance.
             if kind := _limit_error(error, "data"):
                 return limited(kind)
@@ -567,6 +584,14 @@ def _submit(smtp, mail, sender_name="", marks=None, *, to=None, redirect=None):
             # 354. An anomalous 250 exception is not final message acceptance.
             if type(code) is not int or not 400 <= code <= 599:
                 return result(FamilyDeliveryStatus.UNKNOWN, ProviderHealth.SYSTEMIC)
+        if relay_refused(reply):
+            # The SMTP relay refused the message at DATA (#2541), either at
+            # the command or at the end of the content: definitely not
+            # accepted, and its rule is wrong, as at MAIL or RCPT. That halts
+            # sending and says nothing about any address.
+            permanent.clear()
+            transient.clear()
+            return result(FamilyDeliveryStatus.SYSTEMIC)
         if type(code) is int:
             if code == 250:
                 return result(FamilyDeliveryStatus.ACCEPTED)
@@ -590,6 +615,7 @@ def deliver_family(
     mail,
     *,
     profile,
+    ehlo_name=None,
     smtp_factory=smtplib.SMTP_SSL,
     session_factory=CheckSession,
     redirect=None,
@@ -600,6 +626,7 @@ def deliver_family(
     Authentication/configuration failures are systemic, not address refusals.
     ``profile`` is the deployment profile the request named; it selects the
     transport together with the installed document (see ``SmtpSession``).
+    ``ehlo_name`` is the name the request gave for the SMTP relay's EHLO.
     """
     settings = delivery_settings(settings)
     if not isinstance(mail, FamilyDeliveryMail) or any(
@@ -611,6 +638,7 @@ def deliver_family(
         settings,
         mail,
         profile=profile,
+        ehlo_name=ehlo_name,
         smtp_factory=smtp_factory,
         session_factory=session_factory,
         redirect=redirect,
@@ -618,7 +646,15 @@ def deliver_family(
 
 
 def _deliver_validated(
-    value, settings, mail, *, profile, smtp_factory, session_factory, redirect=None
+    value,
+    settings,
+    mail,
+    *,
+    profile,
+    smtp_factory,
+    session_factory,
+    redirect=None,
+    ehlo_name=None,
 ):
     """Share SMTP effects only after a compiled mail adapter validates its contract.
 
@@ -630,6 +666,7 @@ def _deliver_validated(
         value,
         settings,
         profile=profile,
+        ehlo_name=ehlo_name,
         smtp_factory=smtp_factory,
         session_factory=session_factory,
         redirect=redirect,
@@ -641,7 +678,7 @@ def _deliver_validated(
 
 
 class SmtpSession:
-    """One authenticated Gmail connection reused across messages (#284).
+    """One authenticated relay connection reused across messages (#284).
 
     The batched Family helper keeps one of these for its whole life, so the
     OAuth token and the TLS/SMTP connection are paid for once, not per
@@ -665,8 +702,9 @@ class SmtpSession:
 
     The transport follows the installed document and the deployment profile
     (``mail_catcher.workspace_transport``, #476): a Google service account
-    authenticates to Gmail as above (in LOCAL only beside a mail redirect,
-    #1399); the mail-catcher document under LOCAL opens a plain,
+    authenticates to the Workspace SMTP relay as above (``smtp_relay``,
+    #2541), greeting it with ``ehlo_name`` (in LOCAL only beside a mail
+    redirect, #1399); the mail-catcher document under LOCAL opens a plain,
     unauthenticated connection to ``LOCAL_SMTP_ENDPOINT`` with no token at
     all. A document the profile does not admit is a SYSTEMIC result before
     any connection is opened, so a mismatched file can never send. ``redirect``
@@ -680,6 +718,7 @@ class SmtpSession:
         settings,
         *,
         profile,
+        ehlo_name=None,
         smtp_factory=smtplib.SMTP_SSL,
         session_factory=CheckSession,
         clock=time.monotonic,
@@ -689,6 +728,7 @@ class SmtpSession:
         self.value = value
         self.settings = delivery_settings(settings)
         self.profile = profile
+        self.ehlo_name = ehlo_name
         self.redirect = redirect
         self.smtp_factory = smtp_factory
         self.session_factory = session_factory
@@ -875,6 +915,12 @@ class SmtpSession:
         ``transport`` is the one ``_attempt`` admitted for the document.
         """
         if transport is MailTransport.GMAIL:
+            try:
+                # A request without a usable relay greeting is a fault in
+                # this deployment, found before any token is fetched.
+                admitted_ehlo_name(self.ehlo_name)
+            except ValueError:
+                return FamilyDeliveryResult(FamilyDeliveryStatus.SYSTEMIC, count)
             failure = self._token(count)
             if failure is not None:
                 return failure
@@ -889,12 +935,7 @@ class SmtpSession:
                 smtp = stack.enter_context(open_mail_catcher())
             else:
                 smtp = stack.enter_context(
-                    self.smtp_factory(
-                        "smtp.gmail.com",
-                        465,
-                        timeout=10,
-                        context=ssl.create_default_context(),
-                    )
+                    open_relay(self.smtp_factory, self.ehlo_name)
                 )
             failure = _handshake("ehlo", smtp.ehlo(), 250, count)
             self._add(phase, elapsed_ms(started))

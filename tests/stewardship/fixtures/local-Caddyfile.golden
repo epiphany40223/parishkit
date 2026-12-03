@@ -44,11 +44,11 @@ localhost {
         respond @internal 404
         @hosted_file_upload path /admin/parish/files/uploads/
         request_body @hosted_file_upload {
-            max_size 11MB
+            max_size 12MiB
         }
         @archive_review path /admin/parish/past-campaigns/review/
         request_body @archive_review {
-            max_size 21MiB
+            max_size 22MiB
         }
         @ordinary_body not path /admin/parish/files/uploads/ /admin/parish/past-campaigns/review/
         request_body @ordinary_body {
@@ -109,5 +109,31 @@ localhost {
             </body>
             </html>
             MAINTENANCE 503
+    }
+    handle_errors 413 {
+        header {
+            Content-Type "text/html; charset=utf-8"
+            Cache-Control "no-store"
+            Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            X-Content-Type-Options "nosniff"
+            Referrer-Policy "no-referrer"
+        }
+        respond <<TOOLARGE
+            <!doctype html>
+            <html lang="en">
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Too large to send</title>
+            </head>
+            <body style="margin:0;background:#f6f5f1;color:#1b2a31;font:18px/1.5 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+            <main style="max-width:34rem;margin:12vh auto;padding:2rem 1.5rem;background:#fff;border:1px solid #dfe3e2;border-radius:.75rem;box-shadow:0 1px 2px rgb(16 24 40 / 5%), 0 4px 16px rgb(16 24 40 / 6%)">
+            <h1 style="margin:0 0 .75rem;font-size:1.5rem">That is too large to send</h1>
+            <p style="margin:0 0 .75rem">What you sent is larger than this site accepts. Please go back, choose a smaller file, and try again.</p>
+            <p style="margin:0;color:#4f5e66">If you need help, contact the parish office.</p>
+            </main>
+            </body>
+            </html>
+            TOOLARGE 413
     }
 }

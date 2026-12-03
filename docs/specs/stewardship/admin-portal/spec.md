@@ -216,6 +216,9 @@ configured ([#142](https://github.com/epiphany40223/parishkit/issues/142)):
    and US main phone.
 2. Google Workspace email service-account/delegated mailbox, sender/reply
    address, optional From name, Testing recipient, and test delivery.
+   The test, like all mail, goes through the Workspace SMTP relay, which
+   must already be turned on
+   ([sending through the relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)).
 3. Optional Slack channel and bot token, on one step, and test notification.
    The channel ID and token fields are shown only while Slack notifications
    are enabled.
@@ -393,7 +396,11 @@ it is Continue to the next step, with sending another test kept as a
 secondary button. When the newest test of the current settings was not sent,
 the test page says so after its action row, in plain language, with the
 same advice about a rejected key as the provider's
-[integration settings](#parish-and-integration-configuration), and links the
+[integration settings](#parish-and-integration-configuration) (for Google
+Workspace that advice also names the likely relay causes: the relay is not
+turned on, the server's public IP address is not listed, the delegated
+mailbox is not a registered user, or a change has not applied yet, which
+can take up to 24 hours), and links the
 steps that fix it: Outgoing email settings, Testing recipient and Google
 Workspace connection for the email test, and Slack notifications for the
 Slack test, which also offers
@@ -1740,8 +1747,11 @@ from the box to the results, Up and Down move between them, and Escape closes
 them and returns to the box. Because it is the directory's search, it also
 finds a Family by any active Member's name and by its envelope number
 ([#664](https://github.com/epiphany40223/parishkit/issues/664)). Its route
-(`find_family`) is a non-page action. A current session whose role lacks
-the search is answered with the shared
+(`find_family`) is a non-page action. Send this email to chosen Families
+uses the same route for its own Find a Family to add box, whose results add
+a Family's DUID instead of opening its Timeline (see
+[Production transition](#production-transition), #531). A current
+session whose role lacks the search is answered with the shared
 [role refusal](../ui-conventions/spec.md#pages-the-role-may-not-open), and
 the box shows a refusal's own sentence and fix whenever a refused search's
 answer carries one (not its link), so a signed-in reader is never told to
@@ -5970,7 +5980,7 @@ Check step says so beside the check.
 
 For staff validation, a Testing-mode draft campaign also offers a link from the
 test send, **Send this email to chosen real Families (Testing recipient only)**,
-to the page **Send this email to chosen Families**: an Administrator enters up to ten Family IDs, reviews each Family's eligibility
+to the page **Send this email to chosen Families**: an Administrator enters up to ten Family IDs (or finds them by name, below), reviews each Family's eligibility
 (each reviewed row names the Family as the Campaign Family directory does, the
 surname then the heads of household), and confirms that real Family data goes to the Testing recipient. Each eligible
 Family's real message for a template its invitation or reminder schedules use is
@@ -5988,6 +5998,36 @@ send, the page confirms how many tests were requested and refreshes their
 status while any is still on its way. A test waiting behind another Testing
 email to the same Family that is marked "Not sure it arrived" says so and
 points to Sent mail; until that email is resolved there, the test waits.
+
+Families can be chosen by name
+([#531](https://github.com/epiphany40223/parishkit/issues/531)). Above the
+Family IDs box, a **Find a Family to add** search box runs the header's
+[Find a Family](#admin-navigation) search (the same route, query, permission
+checks, audit, pause in typing, 2-character minimum and keyboard use) and
+lists its first 8 matches in place, each with its name, DUID and envelope
+number and an **Add** button. Add puts that Family's DUID on a new line of the
+Family IDs box, which the page then checks as if it were typed, and the box's
+status line says so ("Added DUID 1234."); a DUID already in the box, or a box
+already holding ten DUIDs, is left as it is and the status line says why. Add
+reads the box as the page's own DUID check does, so an entry that is no DUID
+(such as "0x66") is neither a match nor counted toward the ten. The status
+line names only the DUID and keeps a reserved height (two lines, three on a
+phone), so filling it moves nothing
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)); a repeated
+sentence is announced again. The results open under the search field and end
+above the Family IDs box, so the list being built stays in view: they are at
+least about two results tall and scroll inside. A Family with no campaign
+record is listed without Add, saying so, since it cannot be tested. The list
+offers no "See all" (leaving the page would lose the Families chosen so far);
+when more match, it says to type more of the name. Adding never checks or
+sends anything: the Administrator still selects **Check these Families**,
+reviews and confirms as before. The search box sits outside the region that
+Check replaces, so a review never clears it. The search reaches the route as
+the header's does, with one extra field that asks for these Add results
+instead of Timeline links; the route refuses any other field.
+Choosing rows in the Campaign Family directory instead (the issue's other
+option) is not built: the search reaches the same Families from the page
+that sends the test.
 
 The transition changes the global system mode. Because only one campaign can be
 active, the selected campaign is the sole target of the readiness calculation;
@@ -11359,7 +11399,12 @@ from its [service status record](#service-status-records):
 - **Paused after an outage**, until the time shown.
 - **Held at Gmail's limit**, until the time shown.
 - **Waiting for the daily limit.**
-- **Halted:** a fault that waiting cannot fix stopped all sending. The panel
+- **Halted:** a fault that waiting cannot fix stopped all sending. Its help
+  names two examples in plain words: a mail password that no longer works,
+  and a Google Workspace SMTP relay rule that doesn't allow this server
+  (the [relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  refuses mail only once it is offered, so a mailbox check can pass while
+  the rule is wrong). The panel
   shows when the halt began and its kind, from its halt record, which copies
   the kind from the outcome that caused the halt (see
   [clear a halted mail sender](#clear-a-halted-mail-sender)), and offers
@@ -11926,14 +11971,18 @@ time: waiting or running, and less than two
 minutes old. Requests are made only while a halt is current. The
 `mail-dispatch` main process claims a waiting request in its idle loop
 (about every 30 seconds) and runs it through its private provider-check
-helper (`provider_check_worker`): it signs in to Gmail with the current
+helper (`provider_check_worker`): it signs in to the Google Workspace SMTP
+relay with the current
 credential as the integration's delegated user (`delegated_email`), sends
 no mail, stops at its 20-second time limit (logged as every time limit is),
 and stores the helper's outcome, which is one of three:
 
 - **Passed:** Google accepted the credential and the delegation.
-- **Refused:** Google refused the credential or its delegation. A revoked
-  delegation, a suspended mailbox and a mistyped address all look the same,
+- **Refused:** Google refused the credential or its delegation, or the
+  [SMTP relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  refused the sign-in. A revoked
+  delegation, a suspended mailbox, a mistyped address and a relay that is
+  not set up for this server all look the same,
   and replacing the key fixes none of them, so the page links the
   [mail-provider outage runbook](../../../guides/stewardship-launch-runbooks.md#mail-provider-outage)'s
   diagnosis steps instead of suggesting a fix.
@@ -11954,9 +12003,13 @@ says that the mail sender did not answer, and that a sender answers only
 while it is running and halted (so a check never claimed because nothing
 is halted ends there, not in a spinner); a request it never claimed stays
 waiting and is no longer live. **Check again** starts a new one.
-A passed check proves only that signing in works. It cannot show that Gmail
-accepts the sending address, or rule out a fault after `DATA`; the preview
-says so, and the probe message after a clear is what tests those.
+A passed check proves only that signing in works. It cannot show that the
+[SMTP relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)'s
+rule allows this server (the relay accepts the sign-in from any address
+and checks its rule only once mail is offered), that Google accepts the
+sending address, or rule out a fault after `DATA`; the preview says so,
+naming the relay rule, and the probe message after a clear is what tests
+those.
 
 **Preview.** When the halt began and its kind, how many emails in Sent
 mail are waiting to be sent, whether mail is also paused by an

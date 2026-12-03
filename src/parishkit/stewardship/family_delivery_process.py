@@ -13,7 +13,12 @@ from threading import Event, Lock, Thread
 
 from .accounts.integration_candidates import _object
 from .accounts.key_files import MAX_FILE_BYTES
-from .deployment import DeploymentProfile, recorded_mail_redirect, recorded_profile
+from .deployment import (
+    DeploymentProfile,
+    recorded_ehlo_name,
+    recorded_mail_redirect,
+    recorded_profile,
+)
 from .family_delivery import (
     FamilyDeliveryMail,
     FamilyDeliveryResult,
@@ -56,7 +61,11 @@ def submit_family(value, settings, mail, *, seconds, check, session=None):
     long-lived helper (#284); without it, to a one-message helper.
     """
     if not isinstance(mail, FamilyDeliveryMail) or not (
-        session is None or isinstance(session, FamilyMailSession)
+        session is None
+        or (
+            isinstance(session, FamilyMailSession)
+            and session.helper == "family_delivery_worker"
+        )
     ):
         raise ValueError("Invalid private Family submission invocation.")
     return _submit_mail(
@@ -88,11 +97,22 @@ def submit_digest(value, settings, mail, *, seconds, check):
     )
 
 
-def submit_weekly(value, settings, mail, *, seconds, check):
-    """Only the separately validated no-attachment weekly type gets this budget."""
+def submit_weekly(value, settings, mail, *, seconds, check, session=None):
+    """Only the separately validated no-attachment weekly type gets this budget.
+
+    With ``session`` (a ``weekly_session()``) the message goes to that
+    batch's long-lived weekly helper (Ministry leader email batches, #2417);
+    without it, to a one-message helper.
+    """
     from .weekly_delivery import WeeklyDeliveryMail
 
-    if not isinstance(mail, WeeklyDeliveryMail):
+    if not isinstance(mail, WeeklyDeliveryMail) or not (
+        session is None
+        or (
+            isinstance(session, FamilyMailSession)
+            and session.helper == "weekly_delivery_worker"
+        )
+    ):
         raise ValueError("Invalid private weekly submission invocation.")
     return _submit_mail(
         value,
@@ -102,6 +122,7 @@ def submit_weekly(value, settings, mail, *, seconds, check):
         check=check,
         helper="weekly_delivery_worker",
         limit=MAX_WEEKLY_INPUT,
+        session=session,
     )
 
 
@@ -113,7 +134,9 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
     only for a LOCAL parent. A process with no recorded profile cannot send:
     that is a SYSTEMIC configuration fault, like any other local rejection.
     A LOCAL deployment's mail redirect (#1399) rides beside the profile, and
-    only when it is set, so every other request is exactly as before.
+    only when it is set, so every other request is exactly as before. Every
+    request also names the EHLO name this process recorded for the SMTP
+    relay (#2541); a process without one cannot send either.
     """
     count = len(mail.recipients)
     unknown = FamilyDeliveryResult(FamilyDeliveryStatus.UNKNOWN, count)
@@ -133,12 +156,14 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
             raise ValueError("Invalid private Family submission invocation.")
         profile = recorded_profile()
         redirect = recorded_mail_redirect()
+        ehlo_name = recorded_ehlo_name()
         payload = json.dumps(
             {
                 "candidate": base64.b64encode(value).decode("ascii"),
                 "settings": settings,
                 "mail": mail.payload(),
                 "profile": profile.value,
+                "ehlo_name": ehlo_name,
             }
             | redirect_field(redirect),
             ensure_ascii=False,
@@ -183,6 +208,7 @@ def _submit_mail(value, settings, mail, *, seconds, check, helper, limit, sessio
             check=check,
             profile=profile,
             redirect=redirect,
+            ehlo_name=ehlo_name,
         )
     else:
         result = _submit_private(
@@ -232,14 +258,21 @@ REAP_SECONDS = 5
 _RESTART = object()
 
 
-def _spawn_helper():
-    """Start one batched Family helper: isolated, no environment, no stderr."""
+# The helpers that have a session mode, each admitting its own closed mail
+# type: Family mail, and the weekly report type Ministry leader emails use.
+SESSION_HELPERS = ("family_delivery_worker", "weekly_delivery_worker")
+
+
+def _spawn_helper(helper="family_delivery_worker"):
+    """Start one batched helper: isolated, no environment, no stderr."""
+    if helper not in SESSION_HELPERS:
+        raise ValueError("Unknown batched mail helper.")
     return subprocess.Popen(
         [
             sys.executable,
             "-I",
             "-m",
-            "parishkit.stewardship.family_delivery_worker",
+            f"parishkit.stewardship.{helper}",
             "--session",
         ],
         stdin=subprocess.PIPE,
@@ -290,9 +323,19 @@ class FamilyMailSession:
     own, so neither a key-holding idle helper nor a zombie lingers.
     """
 
-    def __init__(self, *, spawn=_spawn_helper, clock=time.monotonic):
-        """Start no helper until the first message needs one."""
-        self.spawn = spawn
+    def __init__(
+        self, *, spawn=None, clock=time.monotonic, helper="family_delivery_worker"
+    ):
+        """Start no helper until the first message needs one.
+
+        ``helper`` names the helper module (``SESSION_HELPERS``): it decides
+        which closed mail type the session's helper admits, and names the
+        helper in its timeout log entries.
+        """
+        if helper not in SESSION_HELPERS:
+            raise ValueError("Unknown batched mail helper.")
+        self.helper = helper
+        self.spawn = spawn or (lambda: _spawn_helper(helper))
         self.clock = clock
         self.lock = Lock()
         self.process = None
@@ -328,7 +371,17 @@ class FamilyMailSession:
         return stats
 
     def submit(
-        self, value, settings, mail, *, count, seconds, check, profile, redirect=None
+        self,
+        value,
+        settings,
+        mail,
+        *,
+        count,
+        seconds,
+        check,
+        profile,
+        redirect=None,
+        ehlo_name=None,
     ):
         """Submit one admitted mail payload; return a result or DeliveryOutcome.
 
@@ -337,7 +390,8 @@ class FamilyMailSession:
         lock (held briefly by the reaper) must come out of it, never extend
         it. Rotation itself never waits for a helper. ``profile`` is the
         parent's deployment profile and ``redirect`` its mail redirect
-        (#1399, None when unset), both sent in the helper's header line.
+        (#1399, None when unset), both sent in the helper's header line with
+        ``ehlo_name``, the SMTP relay greeting it recorded (#2541).
         """
         deadline = time.monotonic() + seconds
         with self.lock:
@@ -360,6 +414,7 @@ class FamilyMailSession:
                     stats,
                     profile,
                     redirect,
+                    ehlo_name,
                 )
             finally:
                 # A retirement caused by this message's own outcome is its
@@ -379,6 +434,7 @@ class FamilyMailSession:
         stats,
         profile,
         redirect,
+        ehlo_name,
     ):
         """The body of ``submit``, under the session lock."""
         _check_owner(check)
@@ -396,7 +452,7 @@ class FamilyMailSession:
         if self.ended is not None:
             stats["prev_helper_end"], self.ended = self.ended, None
         on_timeout = helper_timeout_recorder(
-            "family_delivery_worker", what="mail_helper", seconds=seconds
+            self.helper, what="mail_helper", seconds=seconds
         )
         for _ in range(2):
             # After a restart the dead helper was retired: spawn anew.
@@ -419,6 +475,7 @@ class FamilyMailSession:
                         "candidate": candidate,
                         "settings": settings,
                         "profile": profile.value,
+                        "ehlo_name": ehlo_name,
                     }
                     | redirect_field(redirect)
                 )
@@ -493,7 +550,7 @@ class FamilyMailSession:
                 process,
                 time.monotonic(),
                 helper_timeout_recorder(
-                    "family_delivery_worker",
+                    self.helper,
                     what="mail_helper",
                     seconds=RETIRE_SECONDS,
                 ),
@@ -670,6 +727,11 @@ class FamilyMailSession:
         with self.lock:
             self._retire("close")
             self._reap(wait=True)
+
+
+def weekly_session():
+    """A batched session of the weekly helper, for Ministry leader emails (#2417)."""
+    return FamilyMailSession(helper="weekly_delivery_worker")
 
 
 def _line(value):

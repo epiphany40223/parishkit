@@ -214,6 +214,7 @@ def test_family_submission_sends_the_display_name(monkeypatch):
         SETTINGS | {"sender_name": "Smith, Jones & Co."},
         mail,
         profile=DeploymentProfile.PRODUCTION,
+        ehlo_name="stewardship.example.org",
         smtp_factory=SMTP,
         session_factory=nullcontext,
     )

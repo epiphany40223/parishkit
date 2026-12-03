@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import pytest
 import yaml
+from packaging.utils import canonicalize_name
 
 from parishkit.stewardship import runtime_topology
 from parishkit.stewardship.deployment import SECRET_NAMES
@@ -226,6 +227,7 @@ def test_test_fixture_mounts_require_existing_read_only_sources():
         "pyproject.toml",
         "requirements/stewardship.txt",
         "requirements/stewardship-build.txt",
+        "requirements/dev.txt",
     }
     recipe_inputs = {
         ".dockerignore",
@@ -425,6 +427,7 @@ def test_build_context_excludes_synthetic_private_files(tmp_path, ignore_kind):
         "pyproject.toml",
         "requirements/stewardship.txt",
         "requirements/stewardship-build.txt",
+        "requirements/dev.txt",
         "src/parishkit/app.py",
         "src/parishkit/static/logo.svg",
         "src/parishkit/templates/page.html",
@@ -557,6 +560,131 @@ def test_ignore_pattern_translation():
     ):
         with pytest.raises(AssertionError, match="unsupported rule"):
             ignore_pattern(unsupported)
+
+
+@pytest.mark.skipif(
+    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
+    reason="explicit opt-in required for built-image checks",
+)
+def test_built_image_installs_only_the_application_lock():
+    """The application image (the Dockerfile's default stage, which releases
+    ship) has no development, Sync or Slack packages (#2494): nothing only
+    requirements/dev.txt pins is installed, beyond the build lock's tools.
+    The tests stage, used only for the in-image baseline, adds them."""
+    rebuild = "Rebuild the development image"
+    script = (
+        "import importlib.metadata as m, json\n"
+        "print(json.dumps(sorted(d.metadata['Name'] for d in m.distributions())))\n"
+    )
+    result = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--entrypoint",
+            "python",
+            "parishkit-stewardship:development",
+            "-c",
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 0, f"{rebuild} if it is missing: {result.stderr}"
+    installed = {canonicalize_name(name) for name in json.loads(result.stdout)}
+    application = locked_names("stewardship.txt")
+    application |= locked_names("stewardship-build.txt")
+    development_only = locked_names("dev.txt") - application
+    assert {"pytest", "ruff", "pydantic", "slack-sdk"} <= development_only
+    unexpected = sorted(installed & development_only)
+    assert not unexpected, (
+        f"development-only packages in the image; {rebuild}: {unexpected}"
+    )
+    assert {"django", "google-auth", "gunicorn", "parishkit"} <= installed
+
+
+# Imports every non-Sync parishkit module in the image after django.setup()
+# and prints how many imported and which failed, with why. __main__ modules
+# would run a command, so they are left out.
+IMAGE_IMPORT_SWEEP = """\
+import importlib, json, os, pathlib
+os.environ["DJANGO_SETTINGS_MODULE"] = "parishkit.stewardship.settings.test"
+import django
+django.setup()
+import parishkit
+root = pathlib.Path(parishkit.__file__).parent
+names, failed = [], {}
+for path in sorted(root.rglob("*.py")):
+    parts = path.relative_to(root.parent).with_suffix("").parts
+    if parts[1:2] == ("sync",) or parts[-1] == "__main__":
+        continue
+    name = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+    names.append(name)
+    try:
+        importlib.import_module(name)
+    except BaseException as error:
+        failed[name] = f"{type(error).__name__}: {error}"
+print(json.dumps({"imported": len(names) - len(failed), "failed": failed}))
+"""
+
+
+@pytest.mark.skipif(
+    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
+    reason="explicit opt-in required for built-image checks",
+)
+def test_built_image_imports_every_shipped_module():
+    """Every parishkit module the application image ships imports there.
+
+    test_build.py proves statically that Stewardship never reaches a package
+    the image lock leaves out (#2494); this proves it in the built image,
+    shared helpers included. Only the CI-host modules (coverage and pytest
+    tools) and settings.production, which refuses standalone use, may fail.
+    """
+    from .test_build import CI_HOST_MODULES
+
+    rebuild = "Rebuild the development image"
+    result = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--entrypoint",
+            "python",
+            "parishkit-stewardship:development",
+            "-c",
+            IMAGE_IMPORT_SWEEP,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+    assert result.returncode == 0, f"{rebuild} if it is missing: {result.stderr}"
+    sweep = json.loads(result.stdout.splitlines()[-1])
+    expected = CI_HOST_MODULES | {"parishkit.stewardship.settings.production"}
+    assert sweep["failed"].keys() == expected, sweep["failed"]
+    assert (
+        "Standalone production settings"
+        in (sweep["failed"]["parishkit.stewardship.settings.production"])
+    )
+    # A real sweep, not an empty package.
+    assert sweep["imported"] > 1000
+
+
+def locked_names(name):
+    """Normalized package names a requirements/ lock pins."""
+    lines = (ROOT / "requirements" / name).read_text().splitlines()
+    return {
+        canonicalize_name(re.match(r"[A-Za-z0-9._-]+", line).group(0))
+        for line in lines
+        if line[:1].isalnum()
+    }
 
 
 @pytest.mark.skipif(

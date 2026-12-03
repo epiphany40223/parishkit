@@ -491,8 +491,8 @@ def test_the_build_lock_holds_the_build_backend_hashed():
 
 def ci_constraint():
     """The lock CI's requirements.txt is constrained by (its ``-c`` line),
-    which is what Sync's tests run on. #2494 will point it at a separate
-    dev/CI lock; Sync's lock follows it rather than naming a file."""
+    which is what Sync's tests run on: requirements/dev.txt since #2494.
+    Sync's lock follows it rather than naming a file."""
     lines = (ROOT / "requirements.txt").read_text().splitlines()
     constraints = [line.split()[1] for line in lines if line.startswith("-c ")]
     assert len(constraints) == 1, constraints
@@ -500,7 +500,7 @@ def ci_constraint():
 
 
 # The build backend lock CI installs before requirements.txt (sync-tests'
-# install step); #2494 updates it with the constraint above.
+# install step); #2494 left it shared.
 CI_BUILD_LOCK = "requirements/stewardship-build.txt"
 
 
@@ -901,7 +901,7 @@ def run_scan_step(
 
 
 def caddy_report():
-    """The committed grype JSON scan of Sync's pinned Caddy image, whose 11
+    """The committed grype JSON scan of Sync's pinned Caddy image, whose 24
     fixable High and Critical findings scan-accepted.json accepts."""
     return json.loads(CADDY_SCAN.read_text())
 
@@ -1081,7 +1081,7 @@ def test_the_caddy_entry_lists_each_accepted_finding(tmp_path):
         tmp_path, "sync-caddy", caddy_report(), {"accepted": entries}
     )
     assert done.returncode == 0, done.stderr
-    assert len(entries) == 11
+    assert len(entries) == 24
     for entry in entries:
         line = (
             f"accepted on {entry['accepted_on']}: caddy: {entry['package']} "
@@ -1091,7 +1091,7 @@ def test_the_caddy_entry_lists_each_accepted_finding(tmp_path):
         assert line in summary
 
 
-@pytest.mark.parametrize("dropped", range(11))
+@pytest.mark.parametrize("dropped", range(24))
 def test_the_caddy_entry_fails_on_an_unaccepted_finding(tmp_path, dropped):
     """With any one acceptance missing, the finding it covered fails the
     step, which names it: a new finding is never hidden by the others."""

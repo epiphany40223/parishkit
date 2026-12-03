@@ -58,7 +58,7 @@ from parishkit.stewardship.readiness_delivery_worker import (
 )
 from parishkit.stewardship.readiness_delivery_worker import request_profile
 
-from .test_family_delivery import SETTINGS, sample
+from .test_family_delivery import EHLO_NAME, SETTINGS, sample
 from .test_integration_candidates import account
 from .test_provider_checks import payload as check_payload
 from .test_readiness_delivery import SETTINGS as READINESS_SETTINGS
@@ -348,7 +348,7 @@ class GmailSSL:
 
 @pytest.mark.parametrize("profile", OTHERS)
 def test_gmail_transport_is_unchanged_outside_local(monkeypatch, profile):
-    """Every non-LOCAL profile still opens smtp.gmail.com:465 over TLS and AUTHs."""
+    """Every non-LOCAL profile opens the SMTP relay on 465 over TLS and AUTHs."""
     GmailSSL.opened = []
     monkeypatch.setattr(family_delivery, "open_mail_catcher", forbidden)
     monkeypatch.setattr(
@@ -361,12 +361,14 @@ def test_gmail_transport_is_unchanged_outside_local(monkeypatch, profile):
         SETTINGS,
         sample(),
         profile=profile,
+        ehlo_name=EHLO_NAME,
         smtp_factory=GmailSSL,
         session_factory=nullcontext,
     )
     assert result.status is FamilyDeliveryStatus.ACCEPTED
     smtp = GmailSSL.opened[0]
-    assert (smtp.host, smtp.port) == ("smtp.gmail.com", 465)
+    assert (smtp.host, smtp.port) == ("smtp-relay.gmail.com", 465)
+    assert smtp.kwargs["local_hostname"] == EHLO_NAME
     assert smtp.kwargs["timeout"] == 10
     assert isinstance(smtp.kwargs["context"], ssl.SSLContext)
     assert len(smtp.auth) == 1 and smtp.auth[0][0] == "AUTH"
@@ -414,7 +416,7 @@ def test_readiness_mismatch_is_definitively_not_sent(mailpit, profile, value):
 
 @pytest.mark.parametrize("profile", OTHERS)
 def test_readiness_gmail_transport_is_unchanged_outside_local(monkeypatch, profile):
-    """The sample still authenticates to smtp.gmail.com:465 with XOAUTH2."""
+    """The sample authenticates to the SMTP relay on 465 with XOAUTH2."""
     GmailSSL.opened = []
     monkeypatch.setattr(readiness_delivery, "open_mail_catcher", forbidden)
     monkeypatch.setattr(
@@ -427,12 +429,14 @@ def test_readiness_gmail_transport_is_unchanged_outside_local(monkeypatch, profi
         READINESS_SETTINGS,
         readiness_sample(),
         profile=profile,
+        ehlo_name=EHLO_NAME,
         smtp_factory=GmailSSL,
         session_factory=nullcontext,
     )
     assert outcome is DeliveryOutcome.ACCEPTED
     smtp = GmailSSL.opened[0]
-    assert (smtp.host, smtp.port) == ("smtp.gmail.com", 465)
+    assert (smtp.host, smtp.port) == ("smtp-relay.gmail.com", 465)
+    assert smtp.kwargs["local_hostname"] == EHLO_NAME
     assert smtp.auth[0][0] == "AUTH" and smtp.auth[0][1].startswith("XOAUTH2 ")
 
 
@@ -446,6 +450,7 @@ def family_request(profile, value=b"synthetic-key"):
         "settings": SETTINGS,
         "mail": sample().payload(),
         "profile": profile,
+        "ehlo_name": EHLO_NAME,
     }
 
 
@@ -459,6 +464,7 @@ def test_helper_decoders_return_the_named_profile(profile):
             "candidate": base64.b64encode(b"synthetic-key").decode(),
             "settings": SETTINGS,
             "profile": profile.value,
+            "ehlo_name": EHLO_NAME,
         }
     ).encode()
     assert decode_session_header(header)[2] is profile
@@ -468,6 +474,7 @@ def test_helper_decoders_return_the_named_profile(profile):
             "candidate": base64.b64encode(b"synthetic-private").decode(),
             "mail": readiness_sample().payload(),
             "profile": profile.value,
+            "ehlo_name": EHLO_NAME,
         }
     ).encode()
     assert decode_readiness_request(readiness)[3] is profile
@@ -502,9 +509,11 @@ def test_helper_refuses_the_local_endpoint_for_a_non_local_request(
     monkeypatch.setattr(family_delivery.smtplib, "SMTP_SSL", forbidden)
     monkeypatch.setattr(family_delivery, "_credentials", forbidden)
     raw = json.dumps(family_request(profile.value, MAIL_CATCHER_DOCUMENT)).encode()
-    candidate, settings, mail, decoded, redirect = decode_request(raw)
-    assert redirect is None
-    result = deliver_family(candidate, settings, mail, profile=decoded)
+    candidate, settings, mail, decoded, redirect, ehlo_name = decode_request(raw)
+    assert redirect is None and ehlo_name == EHLO_NAME
+    result = deliver_family(
+        candidate, settings, mail, profile=decoded, ehlo_name=ehlo_name
+    )
     assert result.status is FamilyDeliveryStatus.SYSTEMIC
 
 
@@ -640,10 +649,12 @@ def test_batched_session_header_names_the_profile(settings):
     finally:
         session.close()
     assert result.status is FamilyDeliveryStatus.ACCEPTED
-    candidate, decoded_settings, profile, redirect = decode_session_header(
+    candidate, decoded_settings, profile, redirect, ehlo_name = decode_session_header(
         process.header
     )
     assert redirect is None
+    # The test settings' recorded loopback name (#2541).
+    assert ehlo_name == "stewardship.parishkit.invalid"
     assert candidate == MAIL_CATCHER_DOCUMENT
     assert decoded_settings == SETTINGS and profile is LOCAL
 

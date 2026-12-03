@@ -1,8 +1,13 @@
 """Credential-free contracts for matching host, CI, and image build tools."""
 
+import ast
+import functools
 import os
+import re
 import subprocess
+import sys
 import tomllib
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -26,6 +31,7 @@ BUILD_INPUTS = (
     "pyproject.toml",
     "requirements/stewardship.txt",
     "requirements/stewardship-build.txt",
+    "requirements/dev.txt",
     ".dockerignore",
     "deploy/stewardship/Dockerfile",
     "deploy/stewardship/Dockerfile.dockerignore",
@@ -215,7 +221,7 @@ def test_release_build_uses_installed_locked_tools():
         if step.get("name") == "Build artifacts"
     )
     assert build["run"] == "python -m build --no-isolation"
-    assert "build" in locked_requirements("stewardship.txt")
+    assert "build" in locked_requirements("dev.txt")
 
 
 def release_step(job, name):
@@ -934,10 +940,11 @@ def test_main_check_refuses_a_failed_lookup():
     assert "gh" not in result.stdout.split()
 
 
-def test_build_lock_is_pinned_and_compatible_with_runtime_lock():
+@pytest.mark.parametrize("lock", ["stewardship.txt", "dev.txt"])
+def test_build_lock_is_pinned_and_compatible_with_runtime_lock(lock):
     """Installing runtime tools cannot replace shared build dependencies with drift."""
     build = locked_requirements("stewardship-build.txt")
-    runtime = locked_requirements("stewardship.txt")
+    runtime = locked_requirements(lock)
     assert {"hatchling", "editables"} <= build.keys()
     for name, requirement in build.items():
         pins = list(requirement.specifier)
@@ -945,6 +952,72 @@ def test_build_lock_is_pinned_and_compatible_with_runtime_lock():
         assert "*" not in pins[0].version
         if name in runtime:
             assert requirement.specifier == runtime[name].specifier
+
+
+def lock_command(name):
+    """The ``uv pip compile`` arguments a lock's header records."""
+    return (ROOT / "requirements" / name).read_text().splitlines()[1].split()
+
+
+def test_image_lock_is_compiled_from_stewardships_extra_alone():
+    """The image installs requirements/stewardship.txt, compiled from the base
+    dependencies and the stewardship extra only, never --all-extras (#2494).
+    It is constrained (-c) to the development lock, which has every extra
+    and which requirements.txt constrains CI to (Sync's test_image.py checks
+    that -c line), so the image's pins are versions CI tested."""
+    command = lock_command("stewardship.txt")
+    assert "--all-extras" not in command
+    extras = [command[i + 1] for i, word in enumerate(command) if word == "--extra"]
+    assert extras == ["stewardship"]
+    assert command[command.index("-c") + 1] == "requirements/dev.txt"
+    assert "--all-extras" in lock_command("dev.txt")
+
+
+def test_image_lock_holds_no_package_only_another_extra_needs():
+    """Packages the other extras name (pytest, ruff, pydantic, slack-sdk, the
+    Google API client and so on) stay out of the image unless the base
+    dependencies or the stewardship extra need them too."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+
+    def names(requirements):
+        """Normalized names of requirement strings, skipping parishkit itself."""
+        found = {canonicalize_name(Requirement(text).name) for text in requirements}
+        return found - {"parishkit"}
+
+    extras = project["optional-dependencies"]
+    wanted = names(project["dependencies"] + extras["stewardship"])
+    others = set().union(*(names(extras[name]) for name in extras)) - wanted
+    assert {"pytest", "ruff", "pydantic", "slack-sdk"} <= others
+    assert wanted <= locked_requirements("stewardship.txt").keys()
+    assert not others & locked_requirements("stewardship.txt").keys()
+
+
+def test_image_and_development_locks_pin_shared_packages_alike():
+    """CI tests the development lock's versions, so every package the image
+    lock pins has the same version and marker there; the image lock is a
+    subset of what CI ran."""
+    image = locked_requirements("stewardship.txt")
+    development = locked_requirements("dev.txt")
+    assert image.keys() <= development.keys()
+    for name, requirement in image.items():
+        assert str(requirement) == str(development[name]), name
+
+
+def test_google_auth_specifier_is_shared_with_the_google_extra():
+    """Stewardship lists google-auth itself (Workspace mail and the Drive
+    backup import it); it must not drift from the google extra's range."""
+    extras = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
+        "optional-dependencies"
+    ]
+    specifiers = {
+        name: {
+            str(Requirement(text))
+            for text in extras[name]
+            if canonicalize_name(Requirement(text).name) == "google-auth"
+        }
+        for name in ("stewardship", "google")
+    }
+    assert specifiers["stewardship"] == specifiers["google"] != set()
 
 
 def test_docker_and_checkout_share_build_lock():
@@ -957,6 +1030,40 @@ def test_docker_and_checkout_share_build_lock():
         "python -m pip install --no-cache-dir --no-deps --no-build-isolation -e ."
     )
     assert dockerfile.index(backend) < dockerfile.index(editable)
+
+
+def test_builds_without_a_target_get_the_application_stage():
+    """The shipped stage is the Dockerfile's last, so a build without
+    --target is the application image (#2494), and no build that ships or
+    checks that image passes one: release.yml's, the security scan's, CI's
+    operational job's, and the dev-deploy and local VM tools'."""
+    lines = (ROOT / "deploy/stewardship/Dockerfile").read_text().splitlines()
+    stages = [line.split() for line in lines if line.startswith("FROM ")]
+    assert stages[0][-2:] == ["AS", "application"]
+    assert stages[-1] == ["FROM", "application"]
+    workflows = {
+        name: yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
+        for name in ("release.yml", "security-scan.yml", "ci.yml")
+    }
+    builds = {
+        (name, job_name, step.get("name")): step["run"]
+        for name, workflow in workflows.items()
+        for job_name, job in workflow["jobs"].items()
+        for step in job.get("steps", ())
+        if "docker build" in step.get("run", "")
+        and "deploy/stewardship/Dockerfile " in step["run"]
+    }
+    assert set(builds) == {
+        ("release.yml", "publish-image", "Build the application image"),
+        ("security-scan.yml", "images", "Build or pull the image"),
+        ("ci.yml", "stewardship-operational", "Build development application image"),
+    }
+    for key, run in builds.items():
+        assert "--target" not in run, key
+    for tool in ("stewardship-dev-deploy.sh", "stewardship-local-vm.sh"):
+        text = (ROOT / "tools" / tool).read_text()
+        assert 'deploy/stewardship/Dockerfile" ' in text, tool
+        assert "--target" not in text, tool
 
 
 def test_postgresql_repository_fetches_retry_and_stay_verified():
@@ -1094,3 +1201,586 @@ def test_ci_service_images_use_the_mirror_with_the_runtime_digests():
     assert images
     for image in images:
         assert image in expected.values(), image
+
+
+PACKAGE = ROOT / "src/parishkit"
+# A module the reach tests inject code as (see injected_units).
+INJECTED = "stewardship/injected_reach.py"
+# The unit (see package_units) for a module's import-time code.
+MODULE_BODY = "<module>"
+# Imports in the image's package code (src/parishkit minus Sync) whose
+# distributions the image lock deliberately lacks (#2494), keyed by file, the
+# top-level function or class that holds the import (MODULE_BODY for a
+# module-level one) and the top-level package. Each is a CI-host tool or a
+# lazy import in code Stewardship never reaches, which
+# test_stewardship_never_reaches_a_package_the_image_lacks checks.
+IMAGE_LOCK_EXEMPT_IMPORTS = {
+    # CI's coverage runner and pytest plugin, run on the host with
+    # requirements.txt installed (and in the tests stage), never in a service.
+    ("stewardship/quality_ci.py", MODULE_BODY, "coverage"),
+    ("stewardship/quality_pytest.py", MODULE_BODY, "pytest"),
+    # Slack logging for the other tools; Stewardship posts to Slack over
+    # HTTPS itself and never configures this handler.
+    ("notify/slack.py", "SlackNotifier", "slack_sdk"),
+    # The Google API client and installed-app OAuth flow, used only by the
+    # other tools; Stewardship needs google-auth's service accounts alone.
+    ("google/auth.py", "_import_google_build", "googleapiclient"),
+    ("google/auth.py", "_import_google_http_error", "googleapiclient"),
+    ("google/auth.py", "run_user_oauth_flow", "google_auth_oauthlib"),
+    ("google/drive.py", "update_file_with_xlsx", "googleapiclient"),
+}
+# Whole modules Stewardship never imports: the other tools' Google Drive
+# helpers, built on the Google API client.
+IMAGE_UNUSED_MODULES = {"parishkit.google.drive", "parishkit.upload.google_drive"}
+# The Stewardship modules that need a package only the development lock
+# has. They run on the CI host, never in a service, and the built image's
+# import sweep (test_compose.py) expects exactly these to fail there.
+CI_HOST_MODULES = {
+    "parishkit.stewardship.quality_browser",
+    "parishkit.stewardship.quality_browser_hints",
+    "parishkit.stewardship.quality_ci",
+    "parishkit.stewardship.quality_pytest",
+}
+# CI-host tools that still import in the image, because they reach a
+# development-only package only through a lazy import inside a function: the
+# migrated-template builder (#2534) imports quality_ci inside run_build, and
+# only `quality_ci job` on the CI host ever runs it. Paths that end here are
+# not service code; a service path through them is still refused, since the
+# walk continues up to whatever calls them.
+CI_HOST_LAZY_MODULES = {"parishkit.stewardship.quality_template"}
+# Shared functions that need a missing package only for some arguments: each
+# call is checked for keywords with this prefix instead. setup_logging builds
+# its Slack handler, and so imports slack_sdk, only when given Slack settings.
+ARGUMENT_GUARDED = {("parishkit.logging", "setup_logging"): "slack"}
+DOTTED_PARISHKIT = re.compile(r"parishkit(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
+
+
+def is_type_checking(test):
+    """Whether an ``if`` test is ``TYPE_CHECKING``, whose block never runs."""
+    return getattr(test, "id", getattr(test, "attr", None)) == "TYPE_CHECKING"
+
+
+def code_nodes(nodes):
+    """Every node under ``nodes`` that can run: ast.walk minus annotations
+    and ``if TYPE_CHECKING:`` blocks."""
+    stack = list(nodes)
+    while stack:
+        node = stack.pop()
+        yield node
+        for field, value in ast.iter_fields(node):
+            if field in ("annotation", "returns"):
+                continue
+            if field == "body" and is_type_checking(getattr(node, "test", None)):
+                continue
+            children = value if isinstance(value, list) else [value]
+            stack.extend(child for child in children if isinstance(child, ast.AST))
+
+
+def absolute_module(node, package):
+    """The absolute module an ``ImportFrom`` names, resolving relative ones
+    against the importing file's package."""
+    if not node.level:
+        return node.module
+    parts = package.split(".")[: len(package.split(".")) - node.level + 1]
+    return ".".join(parts + ([node.module] if node.module else []))
+
+
+def module_facts(relative, text):
+    """Parse one package file into (dotted module name, facts).
+
+    The facts are the relative path, the package that relative imports
+    resolve against, the tree, the top-level def and class names, and the
+    dotted target of every name an import binds (module-level and lazy).
+    """
+    parts = ["parishkit", *relative.removesuffix(".py").split("/")]
+    if parts[-1] == "__init__":
+        parts.pop()
+        package = ".".join(parts)
+    else:
+        package = ".".join(parts[:-1])
+    tree = ast.parse(text, relative)
+    bindings = {}
+    for node in code_nodes(tree.body):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    bindings[alias.asname] = alias.name
+                else:
+                    bindings[alias.name.split(".")[0]] = alias.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom):
+            base = absolute_module(node, package)
+            for alias in node.names:
+                bindings[alias.asname or alias.name] = f"{base}.{alias.name}"
+    definitions = {
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    }
+    return ".".join(parts), {
+        "relative": relative,
+        "package": package,
+        "tree": tree,
+        "definitions": definitions,
+        "bindings": bindings,
+    }
+
+
+@functools.cache
+def repository_modules():
+    """module_facts of every non-Sync file of the shipped package, by module."""
+    return dict(
+        module_facts(path.relative_to(PACKAGE).as_posix(), path.read_text())
+        for path in sorted(PACKAGE.rglob("*.py"))
+        if not path.relative_to(PACKAGE).as_posix().startswith("sync/")
+    )
+
+
+@functools.cache
+def repository_units():
+    """package_units of the checkout's own package, scanned once."""
+    modules = repository_modules()
+    return package_units(modules, modules)
+
+
+def injected_units(overlay):
+    """repository_units with code injected, without touching the tree.
+
+    ``overlay`` is (relative path, source) pairs, each appended to that file
+    or added as a new one; only those files are scanned again. (Code already
+    scanned cannot name what the injection adds, so its units stand.)
+    """
+    modules = dict(repository_modules())
+    changed = {}
+    for relative, text in overlay:
+        path = PACKAGE / relative
+        original = path.read_text() + "\n" if path.exists() else ""
+        name, facts = module_facts(relative, original + text)
+        modules[name] = changed[name] = facts
+    units = {
+        key: facts for key, facts in repository_units().items() if key[0] not in changed
+    }
+    units.update(package_units(changed, modules))
+    return units
+
+
+def resolve(dotted, modules, depth=0):
+    """The unit a dotted parishkit name refers to, or None for other names.
+
+    A unit is (module, top-level def or class name), or (module,
+    MODULE_BODY) for the module's import-time code, which also stands in for
+    its other attributes. Names a module re-exports by import are followed
+    to the module that defines them.
+    """
+    parts = dotted.split(".")
+    for end in range(len(parts), 0, -1):
+        module = ".".join(parts[:end])
+        if module in modules:
+            break
+    else:
+        return None
+    if end == len(parts):
+        return (module, MODULE_BODY)
+    name, rest = parts[end], parts[end + 1 :]
+    if name in modules[module]["definitions"]:
+        return (module, name)
+    target = modules[module]["bindings"].get(name)
+    if target and depth < 10:
+        followed = resolve(".".join([target, *rest]), modules, depth + 1)
+        if followed:
+            return followed
+    return (module, MODULE_BODY)
+
+
+def dotted_name(node, bindings):
+    """``a.b.c`` with ``a`` replaced by what its import bound, or None."""
+    attributes = []
+    while isinstance(node, ast.Attribute):
+        attributes.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name) or node.id not in bindings:
+        return None
+    return ".".join([bindings[node.id], *reversed(attributes)])
+
+
+def unit_roots(tree):
+    """Pair each top-level def or class name with its body, the code that
+    runs when it is used. Everything else (statements, decorators, default
+    values, base classes) runs on import and belongs to MODULE_BODY."""
+    for statement in tree.body:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield statement.name, statement.body
+            yield MODULE_BODY, [*statement.decorator_list, statement.args]
+        elif isinstance(statement, ast.ClassDef):
+            yield statement.name, statement.body
+            keywords = [keyword.value for keyword in statement.keywords]
+            yield MODULE_BODY, [*statement.decorator_list, *statement.bases, *keywords]
+        else:
+            yield MODULE_BODY, [statement]
+
+
+def package_units(scanned, modules):
+    """Map each unit of the ``scanned`` modules to what it imports and uses.
+
+    For each (module, unit): ``imports``, the third-party dotted names it
+    imports (``from google import auth`` counts as ``google.auth``);
+    ``references``, the parishkit units it imports, names or spells out in
+    a ``"parishkit...."`` string (Django settings name code that way); and
+    ``guarded``, the ARGUMENT_GUARDED calls it makes with guarded arguments.
+    ``modules`` is every module, for resolving names.
+    """
+    units = {}
+    for name, module in scanned.items():
+        bindings = module["bindings"]
+        for unit, roots in unit_roots(module["tree"]):
+            facts = units.setdefault(
+                (name, unit), {"imports": set(), "references": set(), "guarded": []}
+            )
+            for node in code_nodes(roots):
+                targets = []
+                if isinstance(node, ast.Import):
+                    targets = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    base = absolute_module(node, module["package"])
+                    targets = [base]
+                    if "." not in base:
+                        # from top import X: for a namespace package such
+                        # as google, only submodule X says which
+                        # distribution provides it.
+                        targets = [f"{base}.{alias.name}" for alias in node.names]
+                    elif base.startswith("parishkit."):
+                        targets += [f"{base}.{alias.name}" for alias in node.names]
+                elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                    if node.id in bindings:
+                        targets = [bindings[node.id]]
+                    elif node.id in module["definitions"]:
+                        targets = [f"{name}.{node.id}"]
+                elif isinstance(node, ast.Attribute):
+                    targets = [dotted_name(node, bindings) or ""]
+                elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    if DOTTED_PARISHKIT.fullmatch(node.value):
+                        targets = [node.value]
+                elif isinstance(node, ast.Call):
+                    called = dotted_name(node.func, bindings)
+                    if getattr(node.func, "id", None) in module["definitions"]:
+                        called = f"{name}.{node.func.id}"
+                    guard = ARGUMENT_GUARDED.get(called and resolve(called, modules))
+                    for keyword in node.keywords:
+                        if guard and (keyword.arg or guard).startswith(guard):
+                            facts["guarded"].append(
+                                f"passes {keyword.arg or '**'} to {called}"
+                            )
+                is_import = isinstance(node, (ast.Import, ast.ImportFrom))
+                for target in targets:
+                    top = target.split(".")[0]
+                    if top == "parishkit" and not is_import:
+                        unit_key = resolve(target, modules)
+                        if unit_key:
+                            facts["references"].add(unit_key)
+                    elif top == "parishkit":
+                        # Importing a.b.c runs a, a.b and a.b.c's bodies.
+                        # Binding a name only references its module's body;
+                        # using the name is what references the function.
+                        parts = target.split(".")
+                        for end in range(1, len(parts) + 1):
+                            unit_key = resolve(".".join(parts[:end]), modules)
+                            if unit_key and unit_key[1] == MODULE_BODY:
+                                facts["references"].add(unit_key)
+                    elif is_import and top and top not in sys.stdlib_module_names:
+                        facts["imports"].add(target)
+    return units
+
+
+def missing_package_paths(units):
+    """Map each unit that can reach a package the image lacks to the next
+    unit on that path, or to the reason for a unit that uses one itself.
+
+    Starts from the units that import an exempt package, pass guarded
+    arguments, or are an IMAGE_UNUSED_MODULES body, then walks back through
+    every unit that references one. ARGUMENT_GUARDED functions never
+    inherit: their callers' arguments are what decide.
+    """
+    removed = {top for _relative, _unit, top in IMAGE_LOCK_EXEMPT_IMPORTS}
+    paths = {
+        (module, MODULE_BODY): "a module the image must not use"
+        for module in IMAGE_UNUSED_MODULES
+    }
+    callers = {}
+    for key, facts in units.items():
+        uses = sorted({target.split(".")[0] for target in facts["imports"]} & removed)
+        if uses:
+            paths[key] = f"imports {', '.join(uses)}"
+        elif facts["guarded"]:
+            paths[key] = facts["guarded"][0]
+        for reference in facts["references"]:
+            callers.setdefault(reference, set()).add(key)
+    queue = list(paths)
+    while queue:
+        key = queue.pop(0)
+        for caller in sorted(callers.get(key, ())):
+            if caller not in paths and caller not in ARGUMENT_GUARDED:
+                paths[caller] = key
+                queue.append(caller)
+    return paths
+
+
+def describe_path(paths, key):
+    """One unit's path to a missing package, as ``a:f -> b:g -> imports x``."""
+    steps = []
+    while isinstance(key, tuple):
+        steps.append(key[0] if key[1] == MODULE_BODY else f"{key[0]}:{key[1]}")
+        key = paths[key]
+    return " -> ".join([*steps, key])
+
+
+def is_stewardship(module):
+    """Whether a dotted module name is Stewardship's own code."""
+    return module == "parishkit.stewardship" or module.startswith(
+        "parishkit.stewardship."
+    )
+
+
+def stewardship_reaches(paths):
+    """Paths from Stewardship's service code to a package the image lacks."""
+    return sorted(
+        describe_path(paths, key)
+        for key in paths
+        if is_stewardship(key[0])
+        and key[0] not in CI_HOST_MODULES | CI_HOST_LAZY_MODULES
+    )
+
+
+@functools.cache
+def top_level_distributions():
+    """``importlib.metadata.packages_distributions()``, read once: it scans
+    every installed distribution's file list."""
+    return metadata.packages_distributions()
+
+
+@functools.cache
+def distributions_of(top, below):
+    """The installed distributions that provide module ``top.below``.
+
+    A namespace package such as ``google`` spans several distributions, so
+    those are narrowed to the ones holding the next name down
+    (``google/auth``).
+    """
+    candidates = top_level_distributions().get(top, [])
+    if len(candidates) > 1 and below:
+        prefix = f"{top}/{below}"
+        candidates = [
+            name
+            for name in candidates
+            if any(
+                str(file).startswith(prefix + "/") or str(file) == prefix + ".py"
+                for file in metadata.distribution(name).files or ()
+            )
+        ]
+    return {canonicalize_name(name) for name in candidates}
+
+
+def test_namespace_imports_name_their_submodule():
+    """``from google import X`` is judged by X's distribution, so an
+    unknown google submodule is not taken for google-auth."""
+    units = injected_units([(INJECTED, "from google import auth, no_such_module\n")])
+    imports = units[("parishkit.stewardship.injected_reach", MODULE_BODY)]["imports"]
+    assert imports == {"google.auth", "google.no_such_module"}
+    assert distributions_of("google", "auth") == {"google-auth"}
+    assert distributions_of("google", "no_such_module") == set()
+
+
+def test_image_lock_covers_every_import_of_the_shipped_package():
+    """Everything the image's package code imports is in the image lock, so
+    no module fails to import in production for want of a package that only
+    the development lock carried. Needs the development install (CI's), which
+    has every extra and so can name each module's distribution."""
+    image = locked_requirements("stewardship.txt").keys()
+    modules = repository_modules()
+    found = set()
+    missing = {}
+    for (module, unit), facts in repository_units().items():
+        relative = modules[module]["relative"]
+        for imported in sorted(facts["imports"]):
+            top = imported.split(".")[0]
+            found.add((relative, unit, top))
+            if (relative, unit, top) in IMAGE_LOCK_EXEMPT_IMPORTS:
+                continue
+            provided = distributions_of(top, imported.partition(".")[2].split(".")[0])
+            assert provided, f"{imported} (imported by {relative}) is not installed"
+            if not provided & image:
+                missing.setdefault(f"{relative}:{unit}", set()).add(imported)
+    assert not missing, f"imported, but not in requirements/stewardship.txt: {missing}"
+    # Every exemption still matches an import, so none outlives its reason.
+    assert found >= IMAGE_LOCK_EXEMPT_IMPORTS
+
+
+def test_stewardship_never_reaches_a_package_the_image_lacks():
+    """No Stewardship code reaches an exempt import through shared helpers.
+
+    The exemptions above hold only while Stewardship never calls the code
+    around them, directly or through another parishkit function. Starting
+    from each exempt import (and the Drive helper modules, and any Slack
+    argument to setup_logging), this follows every reference back up, and
+    refuses any path that ends in Stewardship code outside CI_HOST_MODULES.
+
+    Known blind spots, all uncommon and none present today: a module
+    aliased through a local variable (``google = parishkit.google``, then
+    ``google.auth.build_service``), ``getattr`` with a string name, and
+    names re-exported by ``from x import *``. The built image's import
+    sweep (test_compose.py) still catches an import-time failure.
+    """
+    paths = missing_package_paths(repository_units())
+    assert not stewardship_reaches(paths)
+    stewardship_bodies = {
+        module
+        for module, unit in paths
+        if unit == MODULE_BODY and is_stewardship(module)
+    }
+    assert stewardship_bodies == CI_HOST_MODULES
+    # The helpers the image cannot run are found ...
+    for key in [
+        ("parishkit.google.auth", "build_service"),
+        ("parishkit.google.auth", "execute_google_request"),
+        ("parishkit.google.auth", "run_user_oauth_flow"),
+        ("parishkit.google.drive", "search_files"),
+        ("parishkit.upload.google_drive", "GoogleDriveUpload"),
+        ("parishkit.logging", "SlackLogHandler"),
+    ]:
+        assert key in paths, key
+    # ... and those Stewardship uses are not.
+    for key in [
+        ("parishkit.google.auth", MODULE_BODY),
+        ("parishkit.google.auth", "load_service_account_info"),
+        ("parishkit.google.auth", "load_service_account_credentials"),
+        ("parishkit.logging", MODULE_BODY),
+        ("parishkit.logging", "setup_logging"),
+    ]:
+        assert key not in paths, key
+
+
+@pytest.mark.parametrize(
+    ("overlay", "reached"),
+    [
+        (
+            [(INJECTED, "from parishkit.google.drive import drive_query_literal\n")],
+            "parishkit.google.drive -> a module the image must not use",
+        ),
+        (
+            [
+                (
+                    INJECTED,
+                    "def f():\n"
+                    "    from parishkit.upload.google_drive import GoogleDriveUpload\n"
+                    "    return GoogleDriveUpload\n",
+                )
+            ],
+            "parishkit.upload.google_drive",
+        ),
+        (
+            [
+                (
+                    INJECTED,
+                    "from parishkit.google import auth\n"
+                    "def f():\n    return auth.build_service('drive', 'v3', None)\n",
+                )
+            ],
+            "parishkit.google.auth:build_service",
+        ),
+        (
+            [
+                (
+                    INJECTED,
+                    "import parishkit.google.auth\n"
+                    "def f(request):\n"
+                    "    call = parishkit.google.auth.execute_google_request\n"
+                    "    return call(request)\n",
+                )
+            ],
+            "parishkit.google.auth:execute_google_request",
+        ),
+        (
+            [(INJECTED, "from . import quality_browser_hints\n")],
+            "parishkit.stewardship.quality_browser_hints",
+        ),
+        (
+            [(INJECTED, "PLUGIN = 'parishkit.stewardship.quality_pytest'\n")],
+            "imports pytest",
+        ),
+        (
+            [
+                (
+                    INJECTED,
+                    "from parishkit.logging import setup_logging\n"
+                    "def f():\n"
+                    "    setup_logging(slack_token_file='t', slack_channel='c')\n",
+                )
+            ],
+            "passes slack_token_file to parishkit.logging.setup_logging",
+        ),
+        (
+            [
+                (
+                    INJECTED,
+                    "from parishkit import logging\n"
+                    "def f(options):\n    logging.setup_logging(**options)\n",
+                )
+            ],
+            "passes ** to parishkit.logging.setup_logging",
+        ),
+        # Indirect: a shared helper Stewardship calls starts using the
+        # Google API client.
+        (
+            [
+                (
+                    "files.py",
+                    "def drive_helper(credentials):\n"
+                    "    from parishkit.google.drive import build_drive_service\n"
+                    "    return build_drive_service(credentials)\n",
+                ),
+                (
+                    INJECTED,
+                    "from parishkit.files import drive_helper\n"
+                    "def f():\n    return drive_helper(None)\n",
+                ),
+            ],
+            "parishkit.files:drive_helper -> parishkit.google.drive",
+        ),
+        (
+            [
+                (
+                    "retry.py",
+                    "def notify(token):\n"
+                    "    from parishkit.logging import SlackLogHandler\n"
+                    "    return SlackLogHandler(token=token, channel='c')\n",
+                ),
+                (INJECTED, "from parishkit import retry\nX = retry.notify\n"),
+            ],
+            "parishkit.notify.slack:SlackNotifier -> imports slack_sdk",
+        ),
+    ],
+)
+def test_reach_check_refuses_injected_uses(overlay, reached):
+    """Code injected into Stewardship (or a shared helper it uses) that
+    reaches a package the image lacks is refused, with the path."""
+    paths = missing_package_paths(injected_units(overlay))
+    found = [
+        path
+        for path in stewardship_reaches(paths)
+        if path.startswith("parishkit.stewardship.injected_reach")
+    ]
+    assert found and all(reached in path for path in found), found
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from parishkit.google.auth import load_service_account_info\n"
+        "def f(path):\n    return load_service_account_info(path)\n",
+        "from parishkit.logging import setup_logging\n"
+        "def f():\n    setup_logging(verbose=True, debug=False)\n",
+        "from parishkit.google.auth import GoogleAPIError\n",
+    ],
+)
+def test_reach_check_accepts_what_stewardship_may_use(source):
+    """google-auth's service accounts and Slack-free logging stay allowed."""
+    paths = missing_package_paths(injected_units([(INJECTED, source)]))
+    assert not stewardship_reaches(paths)
