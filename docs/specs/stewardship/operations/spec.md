@@ -2123,18 +2123,24 @@ first of these that applies, in this order. The page shows the message at
 words and code as `invalid` at `public_key`; `backup-key-check` and the
 switch's upgrade check print the message (they never see `key_in_use`):
 
-1. a text that contains a PEM label ending in `PRIVATE KEY` (`-----BEGIN
-   PRIVATE KEY-----`, `ENCRYPTED PRIVATE KEY`, `RSA PRIVATE KEY` and the
-   like), whatever its length, checked first so a pasted private key always
-   gets this message (`key_private`): "This is a PRIVATE key. Never paste a
+1. a text that contains `PRIVATE KEY` anywhere, in any case (as every PEM
+   private key label does: `-----BEGIN PRIVATE KEY-----`,
+   `ENCRYPTED PRIVATE KEY`, `RSA PRIVATE KEY` and the like; a public key's
+   base64 never holds a space, so this never refuses a public key),
+   whatever its length, checked first so a pasted private key always gets
+   this message (`key_private`): "This is a PRIVATE key. Never paste a
    private key into any web page. It was not saved, but treat it as
    exposed: make a new key pair with the commands above and paste only its
-   public key." The request's own size limit bounds the search;
-2. longer than 2,048 characters (`key_too_long`): "This is too long to be
+   public key." The request's own size limit bounds the search (in
+   `pk-admin`, the 16,384 bytes the command reads,
+   [`backup_key.MAX_KEY_TEXT`](../admin-automation/spec.md#secret-replacement));
+2. base64 without PEM lines that decodes to a private key, plain or
+   encrypted (`key_private`), with message 1, also whatever its length: an
+   RSA-4096 private key's base64 is about 3,200 characters, so this comes
+   before the length;
+3. longer than 2,048 characters (`key_too_long`): "This is too long to be
    a backup public key. Paste only the lines from -----BEGIN PUBLIC
    KEY----- to -----END PUBLIC KEY-----.";
-3. base64 without PEM lines that decodes to a private key (`key_private`),
-   with message 1;
 4. one base64 line of 32 bytes, an old X25519 public or private key
    (`key_old_format`): "This is a key in the old format (one line of 44
    characters), which backups no longer use. If it is a private key, treat
@@ -2324,9 +2330,17 @@ What the key design protects, and from whom:
   wrapped data key passed off as a challenge does not decrypt, and the
   server never decrypts what an Administrator sends (no oracle).
 - **A pasted private key is never sent.** The browser refuses a text
-  containing `PRIVATE KEY` before sending it; the server refuses it first
-  of all (rule 1 above), whatever its length, and never stores, logs or
-  shows back any refused text.
+  containing `PRIVATE KEY`, in any case, and then a text of bare base64
+  longer than the admitted key's 736 characters, before sending it, in
+  this list's order (it cannot decode the base64, so it refuses every such
+  text, none of which the server admits); the server
+  refuses a private key before anything else (rules 1 and 2 above, a
+  PEM label or bare base64), whatever its length, and never stores, logs
+  or shows back any refused text. The page's text area and `pk-admin`
+  take up to `backup_key.MAX_KEY_TEXT` (16,384 characters), far more than
+  any private key, so a bare-base64 private key reaches the server whole
+  and is named as one, never cut short into an incomplete or overlong
+  key.
 - **The passphrase** is never on a command line or in an environment
   variable (`docker inspect` shows a container's environment, a process in
   it reads it from `/proc/1/environ`, and every child process inherits it),
@@ -2503,8 +2517,10 @@ settings would refuse the 736-character stored form). Only the stored form
 is ever written by a key change. Every reader treats the retired form as no
 configured key: the backup uses the `backup_data` file, the page's Key in
 use falls back to the newest backup's key and says why, System health's
-`backup_key_mismatch` does not hold, and the key-change incident leaves it
-out of the keys applied in the portal. Startup, the history and the health
+`backup_key_mismatch` does not hold, the key-change incident leaves it
+out of the keys applied in the portal, and the Integrations list (and
+`pk-admin integration list`) says "Installed on the server.", not "Set in
+this portal.". Startup, the history and the health
 checks never try to use it as a key. Today two readers parse the configured
 key and would fail on the retired form once X25519 parsing is gone:
 `system_health.configured_fingerprint` and `backup_key.key_status`. Tests
@@ -2512,15 +2528,22 @@ with an applied X25519 key render Home, System health and the Backup
 encryption key page, each without an error, with the page's retired-key
 note and no `backup_key_mismatch`.
 
-**Schema.** No table, column, constraint, credential name or configuration
-validation schema name changes. `stewardship_backup_run.recipient_fingerprint`
+**Schema.** No table, column, credential name or configuration validation
+schema name changes, and one constraint is widened.
+`stewardship_backup_run.recipient_fingerprint`
 (`varchar(16)`, `^[0-9a-f]{16}$`) holds the new fingerprints; the
 `applied_integration.settings` JSON and the configuration documents have no
-length limit that the stored form exceeds. Two functions change, in frozen
-migration 0211 under the
+length limit that the stored form exceeds. One constraint and two functions
+change, in frozen migration 0211 under the
 [post-launch schema policy](#post-launch-schema-policy), and the migration
 itself is the switch's main rollback guard:
 
+- `operational_event_safe`, the closed list of event names
+  `stewardship_operational_log` admits, gains `backup_key_unusable`, the
+  event of the CRITICAL entry above, so Python's event set and the
+  database's stay equal. 0211 drops it and adds it again with 0187's list
+  plus that name; `ADD CONSTRAINT` re-validates the existing rows, which
+  the old list already admitted.
 - **The rollback guard (its main value).** Once 0211 is committed, the
   previous release's upgrade check no longer answers `t` (it compares
   `django_migrations` exactly), so its image-only rollback
@@ -2549,7 +2572,8 @@ itself is the switch's main rollback guard:
 
 The migration keeps each function's owner, `search_path`, grants and
 security setting (repeating `ALTER … SECURITY DEFINER` for a function that
-has it), and its DO block refuses unless both new bodies are installed.
+has it), and its DO block refuses unless the constraint's new list
+(validated) and both new bodies are installed.
 
 ### Switching to the openssl key
 

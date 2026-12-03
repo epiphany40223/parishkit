@@ -1388,8 +1388,10 @@ wrapper's secret input
   standard input option, the line's tag and the page's limit:
   `integration key replace` (`--secret-file`, `--secret-stdin`,
   `pk-admin-secret/1`, 128 KiB), `integration backup-key challenge`
-  (`--public-key-file` only, `pk-admin-public-key/1`, the page's public
-  key limit, `backup_key.MAX_PUBLIC_KEY`, #2548, from the operations
+  (`--public-key-file` only, `pk-admin-public-key/1`,
+  `backup_key.MAX_KEY_TEXT`, 16,384 bytes, #2548: not the 2,048-character
+  key limit itself, so a private key, even as bare base64, arrives whole
+  and the command's parser names it first, in the order of the operations
   specification's
   [admitted public keys](../operations/spec.md#admitted-public-keys)) and
   `integration backup-key preview` (`--code-file`, `--code-stdin`,
@@ -1493,11 +1495,14 @@ wrapper's secret input
   public key file and the proof code (file or terminal) exactly as it reads a
   secret, and sends each after the preamble on its own tagged base64 line,
   `pk-admin-public-key/1 <base64>` and `pk-admin-proof/1 <base64>`. A
-  public key file with a `PRIVATE KEY` label is refused first, whatever
-  its length, with the admitted-key list's `key_private` message and code;
-  otherwise a value over the page's limit (`backup_key.MAX_PUBLIC_KEY` for
-  the public key, 200 bytes for the code), or not UTF-8, is `invalid` at
-  `public_key` or `code`, never quoting it.
+  public key file that contains `PRIVATE KEY`, in any case, is refused
+  first, whatever its length and before anything is sent, with the
+  admitted-key list's `key_private` message and code. Otherwise the
+  wrapper sends at most `backup_key.MAX_KEY_TEXT` bytes of it plus one,
+  and the command's parser refuses as the page does, in the list's order
+  (a bare-base64 private key is `key_private`, then anything over 2,048
+  characters is `key_too_long`). A code over 200 bytes, or a value that
+  is not UTF-8, is `invalid` at `public_key` or `code`, never quoting it.
   Its configuration request records the session's sign-in instant through
   `sign_in_instant`, as the page does, and needs no SQL change. See
   [Integrations and credentials](#integrations-and-credentials) for each

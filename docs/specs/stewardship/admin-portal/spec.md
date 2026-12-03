@@ -3197,12 +3197,21 @@ X25519 key. This page's part:
      fingerprint. Never paste it into any web page."
 
   Then **New public key**, a text area of 14 lines in a fixed-width font,
-  required, with the admitted-key limit as its `maxlength`, and the help
+  required, with `backup_key.MAX_KEY_TEXT` (16,384) as its `maxlength`,
+  not the 2,048-character key limit, so a pasted private key, even as bare
+  base64, reaches the server whole and is named as one
+  ([admitted public keys](../operations/spec.md#admitted-public-keys),
+  rules 1 and 2), and the help
   line "Paste all of the lines cat stewardship-backup.pub printed, from
   -----BEGIN PUBLIC KEY----- to -----END PUBLIC KEY-----. Never paste the
   private key (stewardship-backup.key)." Its gate (a text area has no
-  `pattern`) also refuses, in the browser and before anything is sent, a
-  text containing `PRIVATE KEY`, at the field: "This is a PRIVATE key.
+  `pattern`) also refuses, in the browser and before anything is sent, in
+  the admitted-key list's order, a text containing `PRIVATE KEY`, in any
+  case (rule 1), then a text of base64 and white space alone, without PEM
+  lines, holding more than 736 base64 characters (`backup_key.BARE_KEY_LIMIT`,
+  the admitted key's stored form; rule 2's bare-base64 private key, which
+  the browser cannot decode, so it refuses every such text: none is a key
+  the server admits), at the field, both with: "This is a PRIVATE key.
   Never paste a private key into any web page. It was not sent. Clear this
   field and paste the public key (stewardship-backup.pub) instead." Then
   **Continue**.
@@ -3373,7 +3382,12 @@ X25519 key. This page's part:
   digits of the SHA-256 of its 32 bytes, as the backups sealed to it
   recorded.) The page links to the runbook's
   [key rotation](../../../guides/stewardship-backup-runbook.md#replacing-the-key)
-  steps.
+  steps. For now the link names the runbook on `main`, which holds the same
+  commands while only one release has them; it should later name the
+  runbook at the running release's tag (`blob/stewardship-vVERSION/…`),
+  falling back to `main` for an untagged build, since the operations
+  specification's threat model compares the page with the runbook at the
+  deployed release.
 
 The setup wizard does not gain a step: the first key is installed with the
 deployment, before the wizard runs, and adding a step would reopen the
