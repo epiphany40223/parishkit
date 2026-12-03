@@ -1962,10 +1962,11 @@ Command Prompt and PowerShell are not documented.
 portal's page, `pk-admin` and the backup runbook give exactly the same
 characters, and only two things ever vary: the date in the folder name,
 which the page fills in, and the challenge, which is data the Administrator
-pastes or saves, never part of a command. So an Administrator can check any
-command the page shows against the runbook before running it. Each
-**Copy** copies a command without a line ending, so a paste never runs on
-its own: the Administrator reads it in the terminal and presses Enter.
+copies (or saves as a file), never part of a command. So an Administrator
+can check any command the page shows against the runbook before running
+it. Each **Copy command** copies a command without a line ending, so a
+paste never runs on its own: the Administrator reads it in the terminal and
+presses Enter.
 
 **Making the pair.** In a terminal on the parish's own computer, run one
 command, in one window (`YYYY-MM-DD` is today's date). It starts with a
@@ -2009,7 +2010,7 @@ script would:
 Then, in the same window, the key's [fingerprint](#backup-key-fingerprint)
 and the public key to paste. In a new window (the first one was closed),
 these and the proof below start with the fixed command that goes back into
-the key folder, with its own **Copy**:
+the key folder, with its own **Copy command**:
 
 ```sh
 cd ~/stewardship-backup-key-YYYY-MM-DD
@@ -2199,12 +2200,13 @@ private key on their own computer and types the code back:
   no prefix (the X25519 `PKBKP1:` prefix is gone, since `openssl base64`
   reads the whole line).
 - **The challenge is data, the command is fixed.** The page shows the
-  challenge line alone, with its own **Copy** button, and one fixed
-  command per kind of computer, each with its own **Copy**. Since a
-  command's **Copy** replaces what the clipboard holds, the page has the
-  Administrator paste the command into the terminal, in the folder that
-  holds the private key, without pressing Enter, then copy the challenge,
-  then press Enter
+  challenge line alone, captioned as copy only, with its own **Copy
+  challenge** button, and one fixed command per kind of computer, each
+  with its own **Copy command**. Since a command's **Copy command**
+  replaces what the clipboard holds, the page has the Administrator paste
+  the command into the terminal, in the folder that holds the private key,
+  without pressing Enter, then copy the challenge (never pasting it), then
+  press Enter
   ([Admin portal](../admin-portal/spec.md#parish-and-integration-configuration)):
 
   On macOS, from the clipboard:

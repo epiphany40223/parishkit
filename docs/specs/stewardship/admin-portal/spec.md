@@ -3135,42 +3135,62 @@ X25519 key. This page's part:
   character the backup runbook's, so it can be checked against the runbook;
   only the date in the folder name varies, and the challenge is data,
   never part of a command. Each command is in a code box of its own, which
-  wraps a long line on screen while copying it whole, with a **Copy**
-  button (the portal's copy buttons), and a sentence says what it prints.
-  **Copy** copies a command without a line ending, so pasting it never
-  runs it: the Administrator presses Enter.
+  wraps a long line on screen while copying it whole, with a **Copy
+  command** button (the portal's copy buttons), and a sentence says what
+  it prints. **Copy command** copies a command without a line ending, so
+  pasting it never runs it: the Administrator presses Enter. Each button's
+  accessible name starts with its visible words and then says which
+  command it copies ("Copy command without a passphrase"), as
+  [WCAG 2.5.3](https://www.w3.org/WAI/WCAG22/Understanding/label-in-name.html)
+  asks. The challenge, which is copied but never pasted anywhere, does not
+  look like a command: it has its own caption, **Challenge (copy only)**, a
+  box with a dashed border, and a **Copy challenge** button.
 
   The paste step, under the heading **Replace the key**, keeps one visible
-  line: "Make the new key pair on your own computer, never on this server,
-  with the steps below, then paste its public key." The steps themselves
-  are in a native disclosure, **Make a new key pair on your own
-  computer**, that starts closed, so the form stays near the top of the
-  page as [page help](../ui-conventions/spec.md#page-help) asks:
-  1. "On your own computer (not this server), open a terminal (on Windows,
-     Git Bash). The next command makes the key folder in your home folder,
-     which a cloud service such as iCloud, OneDrive, Dropbox or Google
-     Drive must never copy. Run every command below in this same window:
-     paste it, then press Enter."
-  2. "Make a new folder, the key pair in it, and its public key file. This
-     takes a few seconds and may print a line of dots and plus signs. If it
-     says the folder exists (File exists), nothing was made: add -2 to the
-     folder name in both places and run it again." The making command,
+  line, which names the disclosure the steps are in: "Make the new key
+  pair on your own computer, never on this server: open Make a new key
+  pair on your own computer, below, for the steps. Then paste its public
+  key here." The steps themselves are in a native disclosure, **Make a new
+  key pair on your own computer**, that starts closed, so the form stays
+  near the top of the page as [page help](../ui-conventions/spec.md#page-help)
+  asks. It starts closed even before a key has been set on this page:
+  opened, its commands would push **New public key** well down the page,
+  and the visible line names the disclosure, so the steps are one click
+  away. Each step does one thing, and a choice between two commands is one
+  step, never two numbered steps, so a reader who follows the list in
+  order never runs both:
+  1. "On your own computer (not this server), open a terminal: Terminal on
+     a Mac; on Windows, Git Bash, which comes with Git for Windows (install
+     it first from git-scm.com if this computer does not have it)." "The
+     next command makes the key folder in your home folder, which a cloud
+     service such as iCloud, OneDrive, Dropbox or Google Drive must never
+     copy." "Run every command below in this same window: paste it, then
+     press Enter. In Git Bash, paste with Shift+Insert; Ctrl+V does not
+     paste there."
+  2. "Make a new folder, the key pair in it, and its public key file. Run
+     one of these two commands, not both." "It takes a few seconds and may
+     print a line of dots and plus signs. If it says the folder exists
+     (File exists), nothing was made: add -2 to the folder name in both
+     places and run it again." Then the two making commands, each complete,
      with today's date (as the browser shows it, `YYYY-MM-DD`) in the
-     folder name; it starts with `cd`, so running it twice never makes a
+     folder name; each starts with `cd`, so running it twice never makes a
      second pair inside the first folder
-     ([operations](../operations/spec.md#backup-encryption-key)).
-  3. "Or, to protect the private key with a passphrase too, run this
-     command instead of step 2. openssl asks for the passphrase twice, then
-     once more, and again each time the key is used. Use a long
-     passphrase: at least five random words or 20 random characters. If it
-     is forgotten, no backup made with this key can ever be opened. Keep it
-     with the parish's recovery records, never in the key folder." The
-     passphrase making command, complete, with its own **Copy**.
-  4. "Show the fingerprint, and write it down with the private key." The
+     ([operations](../operations/spec.md#backup-encryption-key)):
+     - "Without a passphrase (the usual choice):" the making command, whose
+       **Copy command** is named "Copy command without a passphrase";
+     - "With a passphrase: openssl asks for the passphrase twice, then once
+       more, and again each time the key is used. Use a long passphrase: at
+       least five random words or 20 random characters." "If it is
+       forgotten, no backup made with this key can ever be opened. Keep it
+       with the parish's recovery records, never in the key folder." The
+       passphrase making command, whose **Copy command** is named "Copy
+       command with a passphrase".
+  3. "Show the fingerprint, and write it down with the private key." The
      fingerprint command ("It prints 16 letters and digits.").
-  5. "Show the public key, and copy all of it, from -----BEGIN PUBLIC
-     KEY----- to -----END PUBLIC KEY-----." The `cat` command.
-  6. "Keep stewardship-backup.key, the private key, in two safe places away
+  4. "Show the public key, and copy all of it, from -----BEGIN PUBLIC
+     KEY----- to -----END PUBLIC KEY-----, and nothing before or after."
+     The `cat` command.
+  5. "Keep stewardship-backup.key, the private key, in two safe places away
      from this server and out of any cloud-synced folder, with its
      fingerprint. Never paste it into any web page."
 
@@ -3185,30 +3205,69 @@ X25519 key. This page's part:
   field and paste the public key (stewardship-backup.pub) instead." Then
   **Continue**.
 
+  **New public key** keeps a reserved error line directly under the text
+  area, as a [ruled field](../ui-conventions/spec.md#field-errors-and-live-checks)
+  does: in the error style, a polite live region, with its height kept
+  while it is empty so a message coming or going moves nothing. The
+  gate's refusal shows there as soon as the text matches, not only when
+  the field is left, and the field is marked `aria-invalid="true"` and
+  described by it; the server's refusals show in the same line. While the
+  gate refuses a pasted text, the line also offers **Clear the field**,
+  which empties the text area and puts focus back in it, so a private key
+  pasted by mistake leaves the screen at once without selecting its 50
+  lines by hand; the line keeps room for the button, so it appears and goes
+  without moving anything. The refusal is also Continue's reason, after
+  the button.
+
   The challenge step, under **Prove you have the new private key**:
   "New key fingerprint: FINGERPRINT. It must match the fingerprint you
   wrote down. If it does not, choose Start over and paste the right public
-  key." Then, in this order, because a command's **Copy** replaces what the
-  clipboard holds:
-  1. "On your computer, in the folder that holds the new key pair, paste
-     the command for your computer into the terminal, but do not press
-     Enter yet. If you closed the terminal, open a new one and first run
-     this command, with the date in the key folder's name." The fixed
-     `cd ~/stewardship-backup-key-YYYY-MM-DD` (today's date filled in,
-     with its own **Copy**), then the three fixed commands of the operations
-     specification's [proof](../operations/spec.md#proving-the-private-key),
-     each with its own **Copy** and a label: "On a Mac", "On Windows, in
-     Git Bash", and "On Linux, or if the others do not work: first save the
-     challenge below, on one line, as challenge.txt in the key folder".
-  2. "Copy the challenge: a code locked with the new public key, which
-     only the new private key can unlock." The challenge line alone, with
-     its own **Copy**.
-  3. "Press Enter in the terminal. If the private key has a passphrase,
-     openssl asks for it. It prints a code like ABCD-1234-WXYZ. Type it
-     below. The private key never leaves your computer. If openssl prints
-     an error instead, the private key is not the pair of the public key
-     you pasted, the passphrase was wrong, or the challenge was not copied
-     whole."
+  key." "Do these steps on the computer where you are reading this page,
+  which holds the new key folder: the command reads the challenge that
+  this browser copies. The challenge works for 15 minutes." Then, in this
+  order, because a command's **Copy command** replaces what the clipboard
+  holds, one action to each step:
+  1. "Only if you closed the terminal since you made the key: open a new
+     one, then run this command (paste it, then press Enter). If you made
+     the key on another day, or added -2 to the folder name, change the
+     folder name in the command to match it." The fixed
+     `cd ~/stewardship-backup-key-YYYY-MM-DD` (today's date filled in), with
+     its own **Copy command**.
+  2. "Paste the command for your computer into the terminal, but do not
+     press Enter yet." Then two of the three fixed commands of the
+     operations specification's
+     [proof](../operations/spec.md#proving-the-private-key), each with its
+     own **Copy command** and a label: "On a Mac:" and "On Windows, in Git
+     Bash (paste with Shift+Insert; Ctrl+V does not paste there):".
+  3. "Copy the challenge with its Copy challenge button. Do not paste it
+     anywhere: the command waiting in the terminal reads it from the
+     clipboard when you press Enter." "It is a code locked with the new
+     public key, which only the new private key can unlock." The challenge
+     line alone, captioned "Challenge (copy only)", in a box with a dashed
+     border, unlike a command's, with its **Copy challenge** button.
+  4. "Press Enter in the terminal. If the private key has a passphrase,
+     openssl asks for it. It prints a code like ABCD-1234-WXYZ: type it
+     below. The private key never leaves your computer." "If it prints an
+     error or "command not found" instead, the usual causes are: Enter was
+     pressed before the challenge was copied; the challenge was pasted into
+     the terminal; the command is for another kind of computer; or the
+     terminal is not in the new key folder." "To try again, press Ctrl+C
+     in the terminal, then do these steps again from step 2 (from step 1 if
+     the terminal was not in the key folder)." "If it still fails, the
+     private key may not be the pair of the public key you pasted, or the
+     passphrase was wrong: choose Start over." (Not the Up arrow, which
+     would bring back a challenge pasted onto the command line.)
+
+  After the list, a native disclosure that starts closed, **On Linux, or
+  if the commands above do not work**, holds the file route, in its own
+  order:
+  1. "Copy the challenge above."
+  2. "In a text editor, paste it as one line and save it as challenge.txt
+     in the key folder."
+  3. "In the terminal, in the key folder, run this command (paste it, then
+     press Enter):" the third fixed command, which reads `challenge.txt`,
+     with its own **Copy command**.
+  4. "Type the code it prints below."
 
   The code field is **Code from openssl** (missing hint: "Type the
   12-character code the command printed."), then **Check code and
