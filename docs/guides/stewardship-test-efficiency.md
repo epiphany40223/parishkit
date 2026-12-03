@@ -139,15 +139,28 @@ skip them all. It is not a required check yet. So a Sync-only change runs
 `validate`'s checkout, installation and lint, then `sync-tests` and the
 browser jobs, and nothing else. `sync-browser-engine` (#2458, #2490) runs
 Sync's Playwright and axe tests, `tests/sync/browser`, once per engine
-(Chromium, Firefox and WebKit, each its own job and pytest process) in
-Stewardship's pinned Playwright image, with the same Python pins
+(WebKit in three shards, Firefox and Chromium in two; each shard is its own
+job and pytest process, and WebKit's start first) in Stewardship's pinned
+Playwright image, with the same Python pins
 (`requirements/stewardship-browser.txt`, which is therefore infrastructure
 to the classifier) and an equal `axe-core` pin in Sync's own
 `package.json` (`tests/test_browser_pins.py`, which both products' runs
 collect). It is a separate job so that `sync-tests` needs no browser.
-`sync-browser` gives the engines one check name, as `stewardship-browser`
-does for Stewardship's: it passes only when `validate` and every engine
-passed. Unlike `stewardship-browser` it has no "skipped on purpose" pass:
+`PARISHKIT_SYNC_BROWSER_SHARD=I/N` picks a job's shard (#2531): a hash of
+each test's id decides, the other shards' tests are deselected rather than
+skipped, and a shard with no test, or a value that is not `I/N`, fails
+(`tests/sync/browser/shards.py`). Unset, as in a local run, it is the whole
+suite. A pull request runs every shard at once; any other run starts at most
+three at a time (`max-parallel`), since it shares the runner pool with
+Stewardship's jobs. The tests have a time limit of their own, below the
+job's, so a hung shard says so (the limit and the time spent), and its log
+names the test that was running. A failed shard keeps its JUnit results as
+an artifact: they cover the tests that ended, not the one that hung, and a
+shard that had to be killed leaves none.
+`sync-browser` gives the shards one check name, as `stewardship-browser`
+does for Stewardship's: it passes only when `validate` and every shard of
+every engine passed. Unlike `stewardship-browser` it has no "skipped on
+purpose" pass:
 when no Sync path changed it is skipped too, because Sync evidence reads
 its success as "every engine ran". `tests/sync/browser` is collected only
 when `PARISHKIT_RUN_SYNC_BROWSER_TESTS=1`, which only `sync-browser-engine`

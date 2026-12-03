@@ -11,6 +11,8 @@ clear message.
 ``chromium,firefox,webkit``; Chromium when unset) picks the engines. The
 ``sync-browser-engine`` jobs run one engine each (#2490), in a pytest
 process of its own; a local run that compares with CI does the same.
+Each runs one part of the tests, which ``PARISHKIT_SYNC_BROWSER_SHARD``
+picks (#2531, ``shards.py``); unset, a run has them all.
 
 The pattern (a cached Playwright process per engine, a fresh context per
 test, the pinned axe-core from ``npm ci``) is copied from
@@ -33,6 +35,7 @@ from django.conf import settings as django_settings
 from django.test import Client
 
 from parishkit.sync.accounts import sessions
+from sync.browser import shards
 from sync.conftest import BACKEND
 
 HERE = Path(__file__).parent
@@ -55,6 +58,16 @@ AXE_RUN = """async () => (await axe.run(document, {
 })).violations.map(({id, impact, nodes}) => ({
     id, impact, targets: nodes.map(n => n.target)
 }))"""
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config, items):
+    """Keep this job's shard of the tests (``shards.select``).
+
+    Last, so the other hooks' checks (no foreign test, no mixed run, every
+    named path collected) see the whole selection, not one shard of it.
+    """
+    shards.select(config, items)
 
 
 @pytest.fixture(scope="session")
