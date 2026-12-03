@@ -231,13 +231,34 @@ in `/access/[redacted]`. Within a request it also scrubs that request's link
 token and its `code`, `state` and `token` query values wherever they appear in
 free text, including exception text.
 Upload/body/time limits protect the app without blocking configured logo/export
-workflows. Two routes have a larger body limit: hosted-file uploads (11 MB),
-defined with the buffering of `/files/` responses by
-[hosted files](../hosted-files/spec.md#operations), and the past-campaign
-archive Review (21 MiB, one file per request), defined by
-[campaign history](../campaign-history/spec.md#validation). Both refuse an
-oversize `Content-Length` before reading the body; the 30-second body-read
-timeout is shared by every route. The official stock
+workflows. Every route admits a request body of up to 6 MB. Two routes admit
+more: hosted-file uploads, defined with the buffering of `/files/` responses
+by [hosted files](../hosted-files/spec.md#operations), and the past-campaign
+archive Review (one file per request), defined by
+[campaign history](../campaign-history/spec.md#validation). Each of their
+views refuses an oversize `Content-Length` before reading the body, with its
+own plain-language message. Caddy's limit on each of those two routes sits one
+MiB above its view's own, so the view explains a refusal; Caddy stays only a
+backstop for a body over its own limit
+([#2435](https://github.com/epiphany40223/parishkit/issues/2435)). The
+bounds are stated once, in the feature specs:
+[hosted files](../hosted-files/spec.md#operations) and
+[campaign history](../campaign-history/spec.md#validation). The
+30-second body-read timeout is shared by every route.
+
+Since Caddy 2.11.8, `request_body` refuses a request whose `Content-Length`
+is over its limit at once, with HTTP 413, before anything reads the body.
+Caddy answers that 413 with its own short, self-contained page ("That is too
+large to send", asking the person to go back and choose a smaller file),
+drawn like the maintenance page above: inline styles from the shared design
+tokens, no scripts or application assets, `Cache-Control: no-store` and the
+same strict Content-Security-Policy, but no `Retry-After` and no automatic
+reload. It names no route or limit, so the one page serves every route,
+including the 6 MB default. A runtime test runs the pinned Caddy image with
+the rendered Caddyfile and sends `Content-Length` headers just over each
+view's limit (which Caddy must pass on) and just over each of Caddy's own
+(which must get the 413 page), and a chunked body with no
+`Content-Length` over the limit, which must get the same page. The official stock
 Caddy image is used without third-party rate-limit modules; coarse and specific
 administration-login limits are application middleware defined by the
 [identity security policy](../architecture/spec.md#identity-and-session-security).

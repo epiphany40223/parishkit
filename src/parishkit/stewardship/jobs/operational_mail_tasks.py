@@ -31,6 +31,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 from .dispatch import Handler, RecoveryPlan
 from .family_mail_delivery_tasks import (
     DeliveryCircuit,
+    _defer_held,
     mark_hold,
     preparation_attempts,
 )
@@ -116,8 +117,8 @@ def admit_task(action, status, *, store, circuit, owner=OPERATIONAL):
         )
     if action not in {"hint", "claim", "effect"}:
         return False
-    # A held message (a Production Ministry leader email while mail is
-    # paused) is not claimed: each claim would only find the hold again and
+    # A held message (a Ministry leader email while mail is paused, in
+    # either mode, #531) is not claimed: each claim would only find the hold again and
     # retry in 30 seconds, writing Task events for as long as the pause lasts.
     # The scheduler's due scan offers it again after Resume. A claim taken
     # before the pause still meets the hold at its effect (current_mail).
@@ -151,9 +152,22 @@ def _channels_configured(runtime):
 
 
 def delivery_handler(
-    store, *, credential_path=None, scheduler=False, owner=OPERATIONAL
+    store,
+    *,
+    credential_path=None,
+    scheduler=False,
+    owner=OPERATIONAL,
+    session=None,
+    bulk=None,
 ):
-    """Only MAIL owns a mounted credential; schedulers receive metadata callbacks."""
+    """Only MAIL owns a mounted credential; schedulers receive metadata callbacks.
+
+    For the Ministry leader email owner, ``session`` (a weekly helper
+    session) and ``bulk`` (the bulk send's BulkSettings) attach its batched
+    drain (#2417, jobs/leader_email_bulk.py), which shares this handler's
+    circuit. Other owners, schedulers and a call without both keep only the
+    per-task path.
+    """
     if type(scheduler) is not bool or (
         not scheduler and not isinstance(credential_path, Path)
     ):
@@ -166,7 +180,7 @@ def delivery_handler(
         """No scheduler callback can be used to open a private provider pipe."""
         raise PermissionError(f"Schedulers cannot submit {owner.label.lower()} mail.")
 
-    return Handler(
+    handler = Handler(
         WorkQueue.MAIL,
         partial(admit_task, store=store, circuit=circuit, owner=owner),
         unavailable
@@ -180,6 +194,23 @@ def delivery_handler(
         ),
         recover=partial(recovery_plan, owner=owner),
         scope=work_transaction,
+    )
+    if scheduler or owner.purpose != "leader_email":
+        return handler
+    from .family_mail_bulk import with_bulk
+    from .leader_email_bulk import leader_bulk
+
+    return with_bulk(
+        handler,
+        leader_bulk(
+            handler,
+            leader=owner,
+            store=store,
+            credential_path=credential_path,
+            circuit=circuit,
+            session=session,
+            settings=bulk,
+        ),
     )
 
 
@@ -243,6 +274,15 @@ def _execute(execution, *, store, credential_path, circuit, owner):
                 raise FamilyDeliveryHeld("Workspace key change is switching.")
             raise PermissionError("Installed Workspace credential differs.")
         execution.check()
+        wait = circuit.limit_remaining()
+        if wait and owner.purpose == "leader_email":
+            # Google refused a leader email at a mailbox limit (here or in the
+            # batched drain, which shares this circuit): offering it more
+            # would only be refused too. As the Family consumer, defer after
+            # the claim (a refused claim would be retried and logged on every
+            # scan) and spend no attempt. Other mail classes are unchanged.
+            _defer_held(execution, seconds=max(60, int(wait)))
+            return
         prepared = begin_submission(
             message.pk,
             execution.claim,

@@ -65,6 +65,8 @@ def labels(steps):
         (campaign("scheduled", paused=True), "production", False, "paused"),
         # Testing never pauses live mail; the flag alone does not count.
         (campaign("active", paused=True), "testing", False, "active"),
+        # A paused Testing draft (#531) resumes first, as go-live waits.
+        (campaign("draft", paused=True), "testing", False, "testing_paused"),
         (campaign("closed", paused=True), "production", False, "closed"),
         (campaign("archived"), "production", False, "closed"),
     ],
@@ -87,6 +89,21 @@ def test_testing_draft_steps():
         "Go live",
     ]
     assert admin[3].url == reverse("admin:campaign_mail", args=[revision])
+
+
+def test_paused_testing_draft_resumes_first():
+    """A paused Testing draft (#531): Pause and resume mail, then the whole
+    Testing list, Continue campaign setup included."""
+    revision = uuid4()
+    setup = SimpleNamespace(label="Mail settings", url="/setup/mail/")
+    testing = home_steps.next_steps(
+        "testing", menu(), test_email=revision, setup_next=setup
+    )
+    paused = home_steps.next_steps(
+        "testing_paused", menu(), test_email=revision, setup_next=setup
+    )
+    assert labels(paused) == ["Pause and resume mail", *labels(testing)]
+    assert labels(testing)[0] == "Continue campaign setup: Mail settings"
 
 
 def test_steps_follow_the_viewers_menu():

@@ -21,7 +21,7 @@ deployed consumer and reads only the credential that consumer already mounts:
 | --- | --- | --- | --- |
 | `parishsoft` | `worker` | The API key sees exactly the configured organization (`--organization-id`) | none (read-only) |
 | `parishsoft_contact` | `worker` | Whether `GET members/{id}` carries all fifteen Member contact PUT fields, for one test Member (`--member-id`, repeated as `--confirm-member-id`); see [Member contact round trip](#member-contact-round-trip) | `--send` writes one marker to that Member's `pager` or `fax`, reads the whole record back and restores the original |
-| `google_workspace` | `mail-dispatch` | The service account can act as the delegated mailbox (`--delegated-email`) and authenticate to Gmail SMTP | `--send-to ADDRESS` sends one fixed plain-text message |
+| `google_workspace` | `mail-dispatch` | The service account can act as the delegated mailbox (`--delegated-email`) and sign in to the Google Workspace SMTP relay | `--send-to ADDRESS` sends one fixed plain-text message |
 | `slack` | `worker` (Slack-configured) | The bot token authenticates | `--channel-id ID --send` posts one fixed message |
 | `google_oauth` | `web` | The OAuth client document has the expected shape; prints the redirect URI to register | none; the human signs in |
 | `backup_drive` | `backup-worker` (`docker compose run`) | The Workspace key, acting as `--delegated-email` with the Drive scope, can write to and trash in the folder at `--folder-link` | `--send` uploads the newest complete local backup set, tagged as this deployment's like a real copy (it also reads the database, as the backup login) |
@@ -66,7 +66,8 @@ say what each check can reach.
 
 The credential installers already validate each provider credential in an
 endpoint-restricted session: exact-tenant organization validation for
-ParishSoft, a token refresh and an SMTP `AUTH XOAUTH2` for Google Workspace,
+ParishSoft, a token refresh and an SMTP `AUTH XOAUTH2` to the Workspace
+SMTP relay for Google Workspace,
 and `auth.test` for Slack, and one classification turns each check's result
 or exception into `valid`, `invalid`, `mismatch` or `unavailable` (a
 rejected key or a malformed credential file is invalid; a ParishSoft key that

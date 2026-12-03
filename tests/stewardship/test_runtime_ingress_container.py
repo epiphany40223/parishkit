@@ -1,15 +1,30 @@
 """Explicit opt-in stock-image validation; never contact ACME or real providers."""
 
+import http.client
 import json
 import os
+import socket
+import ssl
 import subprocess
+import time
+import uuid
 
 import pytest
 
-from parishkit.stewardship.runtime_ingress import render_caddy
+from parishkit.stewardship.deployment import DeploymentProfile
+from parishkit.stewardship.runtime_ingress import (
+    ARCHIVE_REVIEW,
+    ARCHIVE_REVIEW_LIMIT,
+    HOSTED_FILE_UPLOAD,
+    HOSTED_FILE_UPLOAD_LIMIT,
+    ORDINARY_BODY_LIMIT,
+    render_caddy,
+    render_local_caddy,
+)
 from parishkit.stewardship.runtime_topology import CADDY_IMAGE
 
-from .test_runtime_topology import configuration_at
+from .test_local_profile import configuration_for
+from .test_runtime_topology import caddy_bytes, configuration_at
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PARISHKIT_RUN_RUNTIME_TESTS") != "1",
@@ -70,8 +85,274 @@ def test_stock_caddy_accepts_real_generated_configuration(tmp_path):
     assert "172.29.241.10:8000" in serialized
     assert "health_checks" not in serialized
     assert "acme-v02.api.letsencrypt.org" in serialized
-    # The maintenance page answers only proxy failures to reach web (#162).
-    (route,) = server["errors"]["routes"]
+    # The maintenance page answers only proxy failures to reach web (#162);
+    # Caddy's own 413 gets the too-large page (#2435).
+    # Caddy nests both handle_errors blocks in the site's one error route.
+    (site,) = server["errors"]["routes"]
+    route, too_large = site["handle"][0]["routes"]
     assert "{http.error.status_code} in [502, 503]" in json.dumps(route)
     assert '"status_code":503' in json.dumps(route, separators=(",", ":"))
     assert "updating the site" in json.dumps(route)
+    assert "{http.error.status_code} in [413]" in json.dumps(too_large)
+    assert '"status_code":413' in json.dumps(too_large, separators=(",", ":"))
+    assert "too large to send" in json.dumps(too_large)
+
+
+def post_headers(port, path, length):
+    """Send only a POST's headers, claiming ``length`` bytes, and read the answer.
+
+    No body follows: since Caddy 2.11.8 ``request_body`` refuses an
+    over-limit ``Content-Length`` before reading anything, and a request it
+    passes on fails to reach the (absent) application, so either way Caddy
+    answers without waiting for the body. Returns the status, the headers
+    (lower-cased names) and up to 8 KiB of the body.
+    """
+    # Only the container's throwaway internal CA signs this certificate.
+    context = ssl._create_unverified_context()
+    raw = socket.create_connection(("127.0.0.1", port), timeout=20)
+    with raw, context.wrap_socket(raw, server_hostname="localhost") as connection:
+        connection.sendall(
+            (
+                f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
+                "Content-Type: multipart/form-data; boundary=pk2435\r\n"
+                f"Content-Length: {length}\r\nConnection: close\r\n\r\n"
+            ).encode()
+        )
+        response = http.client.HTTPResponse(connection)
+        response.begin()
+        headers = {name.lower(): value for name, value in response.getheaders()}
+        return response.status, headers, response.read(8192).decode()
+
+
+def docker(*arguments, check=True):
+    """Run one bounded docker command against this test's containers."""
+    return subprocess.run(
+        ["docker", *arguments],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=check,
+    )
+
+
+def run_local_caddy(root, name, network=None):
+    """Start the pinned Caddy image on the rendered LOCAL Caddyfile.
+
+    LOCAL serves ``localhost`` under Caddy's internal CA, so nothing contacts
+    ACME; its route block is Production's unchanged. Returns the published
+    loopback port once Caddy listens. The caller removes ``name`` by name.
+    """
+    caddyfile = root / "Caddyfile"
+    caddyfile.write_text(
+        render_local_caddy(configuration_for(DeploymentProfile.LOCAL, root))
+    )
+    docker(
+        "create",
+        "--name",
+        name,
+        *(("--network", network) if network else ()),
+        "--read-only",
+        "--mount",
+        f"type=bind,source={caddyfile},target=/etc/caddy/Caddyfile,readonly",
+        "--tmpfs",
+        "/data:uid=10001,gid=10001",
+        "--tmpfs",
+        "/config:uid=10001,gid=10001",
+        "--user",
+        "10001:10001",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges:true",
+        "--publish",
+        "127.0.0.1::8443",
+        CADDY_IMAGE,
+        "caddy",
+        "run",
+        "--config",
+        "/etc/caddy/Caddyfile",
+        "--adapter",
+        "caddyfile",
+    )
+    docker("start", name)
+    port = int(docker("port", name, "8443/tcp").stdout.split(":")[-1])
+    # Wait until Caddy has issued its internal certificate and listens; an
+    # over-limit body is answered at once, without the dial timeout.
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            post_headers(port, "/", caddy_bytes(ORDINARY_BODY_LIMIT) + 1)
+            return port
+        except OSError:
+            if time.monotonic() >= deadline:
+                logs = docker("logs", name, check=False)
+                raise AssertionError(
+                    "Caddy did not start: " + logs.stdout + logs.stderr
+                ) from None
+            time.sleep(0.5)
+
+
+@pytest.fixture(scope="module")
+def local_caddy(tmp_path_factory):
+    """Caddy with the rendered LOCAL Caddyfile and no web behind it.
+
+    A request Caddy passes on gets the maintenance page (after the 5-second
+    dial timeout). Yields the published loopback port; the uniquely named
+    container is removed by name afterwards.
+    """
+    name = f"pk-2435-caddy-{uuid.uuid4().hex[:12]}"
+    try:
+        yield run_local_caddy(tmp_path_factory.mktemp("caddy"), name)
+    finally:
+        docker("rm", "-fv", name, check=False)
+
+
+# A tiny upstream that reads every chunked request body to its end, as web
+# would, then answers 200.
+READING_UPSTREAM = (
+    "import http.server as h\n"
+    "class R(h.BaseHTTPRequestHandler):\n"
+    "    def do_POST(self):\n"
+    "        while True:\n"
+    "            size = int(self.rfile.readline().split(b';')[0], 16)\n"
+    "            self.rfile.read(size + 2)\n"
+    "            if not size:\n"
+    "                break\n"
+    "        self.send_response(200); self.send_header('Content-Length', '0')\n"
+    "        self.end_headers()\n"
+    "h.HTTPServer(('', 8000), R).serve_forever()\n"
+)
+
+
+@pytest.fixture(scope="module")
+def local_caddy_with_upstream(tmp_path_factory):
+    """Caddy in front of a stand-in web that reads whole request bodies.
+
+    A chunked body has no ``Content-Length`` to refuse up front, so Caddy
+    must read it while proxying; with web absent the dial fails before any
+    body is read. This puts a throwaway network on web's real address (the
+    one the rendered Caddyfile names) with a Python upstream there, using the
+    already-built application image. Production rendering is unchanged.
+    """
+    suffix = uuid.uuid4().hex[:12]
+    network, upstream = f"pk-2435-net-{suffix}", f"pk-2435-up-{suffix}"
+    caddy = f"pk-2435-caddy-{suffix}"
+    root = tmp_path_factory.mktemp("caddy-up")
+    topology = configuration_for(DeploymentProfile.LOCAL, root).runtime_network
+    try:
+        docker("network", "create", "--subnet", topology.proxy, network)
+        docker(
+            "run",
+            "--detach",
+            "--name",
+            upstream,
+            "--network",
+            network,
+            "--ip",
+            topology.web(0),
+            "--entrypoint",
+            "python",
+            "parishkit-stewardship:development",
+            "-c",
+            READING_UPSTREAM,
+        )
+        yield run_local_caddy(root, caddy, network)
+    finally:
+        docker("rm", "-fv", caddy, upstream, check=False)
+        docker("network", "rm", network, check=False)
+
+
+def post_chunked(port, path, total):
+    """POST ``total`` bytes with ``Transfer-Encoding: chunked`` (no length).
+
+    Sends 1 MiB chunks. Caddy may answer 413 and close while chunks are
+    still going out, so a send failure just stops sending and the answer is
+    read anyway. Returns the status, lower-cased headers and up to 8 KiB.
+    """
+    context = ssl._create_unverified_context()
+    raw = socket.create_connection(("127.0.0.1", port), timeout=30)
+    with raw, context.wrap_socket(raw, server_hostname="localhost") as connection:
+        connection.sendall(
+            (
+                f"POST {path} HTTP/1.1\r\nHost: localhost\r\n"
+                "Content-Type: multipart/form-data; boundary=pk2435\r\n"
+                "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+            ).encode()
+        )
+        chunk = b"x" * (1 << 20)
+        try:
+            for _ in range(total >> 20):
+                connection.sendall(b"%x\r\n" % len(chunk) + chunk + b"\r\n")
+            connection.sendall(b"0\r\n\r\n")
+        except OSError:
+            pass
+        response = http.client.HTTPResponse(connection)
+        response.begin()
+        headers = {name.lower(): value for name, value in response.getheaders()}
+        return response.status, headers, response.read(8192).decode()
+
+
+@pytest.mark.parametrize(
+    ("path", "limit", "view_bound"),
+    [
+        (HOSTED_FILE_UPLOAD, HOSTED_FILE_UPLOAD_LIMIT, "MAX_UPLOAD_REQUEST"),
+        (ARCHIVE_REVIEW, ARCHIVE_REVIEW_LIMIT, "MAX_REVIEW_REQUEST"),
+        ("/admin/parish/logos/", ORDINARY_BODY_LIMIT, None),
+    ],
+)
+def test_stock_caddy_refuses_only_bodies_over_its_own_limit(
+    local_caddy, path, limit, view_bound
+):
+    """A body just over a view's bound reaches the view; over Caddy's, 413 (#2435).
+
+    Caddy 2.11.8+ answers an over-limit ``Content-Length`` at once. Just
+    over the view's own bound, Caddy must pass the request on (here to the
+    absent web, so the maintenance page answers), leaving the view to
+    explain. Just over Caddy's limit, the answer is Caddy's own plain
+    too-large page with its strict headers, not a bare 413.
+    """
+    # The views' own bounds, imported here as the unit tests do.
+    from parishkit.stewardship.accounts.hosted_file_views import MAX_UPLOAD_REQUEST
+    from parishkit.stewardship.reports.past_campaign_views import MAX_REVIEW_REQUEST
+
+    bounds = {
+        "MAX_UPLOAD_REQUEST": MAX_UPLOAD_REQUEST,
+        "MAX_REVIEW_REQUEST": MAX_REVIEW_REQUEST,
+    }
+    if view_bound is not None:
+        status, _, body = post_headers(local_caddy, path, bounds[view_bound] + 1)
+        assert status == 503
+        assert "updating the site" in body
+    status, headers, body = post_headers(local_caddy, path, caddy_bytes(limit) + 1)
+    assert status == 413
+    assert headers["content-type"] == "text/html; charset=utf-8"
+    assert headers["cache-control"] == "no-store"
+    assert headers["content-security-policy"].startswith("default-src 'none'")
+    assert "retry-after" not in headers
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["referrer-policy"] == "no-referrer"
+    assert "That is too large to send" in body
+    # At exactly Caddy's limit the request still passes.
+    status, _, _ = post_headers(local_caddy, path, caddy_bytes(limit))
+    assert status == 503
+
+
+def test_stock_caddy_refuses_a_chunked_body_over_its_limit(local_caddy_with_upstream):
+    """A chunked body (no Content-Length) over a limit gets the 413 page too.
+
+    Caddy cannot refuse it up front; ``request_body``'s MaxBytesError surfaces
+    while ``reverse_proxy`` reads the body, and ``handle_errors`` answers 413
+    with the same page (#2435). The stand-in upstream reads bodies fully, and
+    a chunked body just under the limit still passes to it.
+    """
+    port = local_caddy_with_upstream
+    over = (caddy_bytes(ORDINARY_BODY_LIMIT) >> 20) + 1
+    status, headers, body = post_chunked(port, "/admin/parish/logos/", over << 20)
+    assert status == 413
+    assert headers["cache-control"] == "no-store"
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["referrer-policy"] == "no-referrer"
+    assert "That is too large to send" in body
+    under = (caddy_bytes(ORDINARY_BODY_LIMIT) >> 20) - 1
+    status, _, _ = post_chunked(port, "/admin/parish/logos/", under << 20)
+    assert status == 200

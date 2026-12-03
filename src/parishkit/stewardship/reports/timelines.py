@@ -183,6 +183,21 @@ WHERE d.campaign_id=%(campaign)s AND d.kind='reminder'
   AND (%(ended)s::timestamptz IS NULL OR t.created_at<%(ended)s)
 ORDER BY t.created_at
 """
+# When a planned invitation or reminder to the Family was skipped because an
+# Administrator stopped its send (#531), read like ``_SKIPS``, with the
+# schedule's kind.
+_STOPPED_SKIPS = """
+SELECT t.created_at, o.id, d.kind
+FROM stewardship_schedule_definition d
+JOIN stewardship_schedule_occurrence o ON o.definition_id=d.id
+JOIN stewardship_occurrence_transition t ON t.occurrence_id=o.id
+WHERE d.campaign_id=%(campaign)s
+  AND o.mode=%(mail_mode)s AND o.target=%(target)s
+  AND t.after_state='skipped' AND t.reason='send_stopped'
+  AND (%(started)s::timestamptz IS NULL OR t.created_at>=%(started)s)
+  AND (%(ended)s::timestamptz IS NULL OR t.created_at<%(ended)s)
+ORDER BY t.created_at
+"""
 
 
 @dataclass(frozen=True)
@@ -396,6 +411,7 @@ def events(
     session_ends=(),
     reviews=(),
     requests=(),
+    stopped_skips=(),
 ):
     """The full timeline: every line, oldest first.
 
@@ -408,7 +424,9 @@ def events(
     occurrence)`` pairs; a skip's line replaces the cancelled email of the
     same occurrence, so one planned invitation is not listed twice.
     ``workgroup_skips`` are the same pairs for reminders skipped because the
-    Family is in the campaign's Reminder WorkGroup (#861).
+    Family is in the campaign's Reminder WorkGroup (#861), and
+    ``stopped_skips`` ``(instant, occurrence, kind)`` triples for
+    invitations and reminders an Administrator's stop skipped (#531).
 
     ``sign_ins`` are instants, or ``(instant, by_staff)`` pairs: a sign-in
     Staff started through Open form (#795) reads "Staff opened the form",
@@ -543,7 +561,18 @@ def events(
         )
         for at, _occurrence in workgroup_skips
     ]
-    skipped = {occurrence for _at, occurrence in (*skips, *workgroup_skips)}
+    lines += [
+        Event(
+            at,
+            _("Invitation not sent") if kind == "initial" else _("Reminder not sent"),
+            _("stopped by an Administrator"),
+            kind="emails",
+        )
+        for at, _occurrence, kind in stopped_skips
+    ]
+    skipped = {occurrence for _at, occurrence in (*skips, *workgroup_skips)} | {
+        occurrence for _at, occurrence, _kind in stopped_skips
+    }
     lines += [
         Event(email.at, email.name, email.outcome, email.id, kind="emails")
         for email in emails
@@ -774,6 +803,8 @@ def read_timeline(
             skips = cursor.fetchall()
             cursor.execute(_WORKGROUP_SKIPS, window)
             workgroup_skips = cursor.fetchall()
+            cursor.execute(_STOPPED_SKIPS, window)
+            stopped_skips = cursor.fetchall()
     engagement = read_engagement(family_id, scope)
     sign_ins, ends = read_sessions(family_id, scope, current_mode, bounds)
     if not full:
@@ -811,6 +842,7 @@ def read_timeline(
             session_ends=ends,
             reviews=review_lines,
             requests=request_lines,
+            stopped_skips=stopped_skips,
         ),
         engagement,
     )

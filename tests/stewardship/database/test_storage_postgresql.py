@@ -648,6 +648,11 @@ def test_all_concrete_immutable_records_have_enabled_guard(db):
             "delivery_message_resolution_guard",
             "stewardship_delivery_message_resolution_guard_v1",
         ),
+        # A Family send stop (#531): INSERT only, under its own guard.
+        "stewardship_family_send_stop": (
+            "family_send_stop_guard",
+            "stewardship_family_send_stop_guard_v1",
+        ),
         "stewardship_production_withdrawal": (
             "production_withdrawal_guard",
             "stewardship_production_withdrawal_guard_v1",
@@ -935,6 +940,7 @@ def test_all_concrete_immutable_records_have_enabled_guard(db):
                 "stewardship_ministry_revision",
                 "stewardship_delivery_control",
                 "stewardship_delivery_message_resolution",
+                "stewardship_family_send_stop",
                 "stewardship_production_withdrawal",
                 "stewardship_production_confirmation",
                 "stewardship_production_tokens",

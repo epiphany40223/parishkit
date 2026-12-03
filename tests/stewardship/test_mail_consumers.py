@@ -220,7 +220,7 @@ def test_the_daily_count_is_reread_for_every_message_near_the_limit(monkeypatch)
     """
     from parishkit.stewardship.jobs import family_mail_delivery_tasks as tasks
 
-    counts = iter([10, 10, 1499, 1500, 1520, 1530, 1531])
+    counts = iter([10, 10, 9449, 9450, 9470, 9480, 9481])
     reads = Mock(side_effect=lambda: next(counts))
     monkeypatch.setattr(tasks, "sends_in_last_day", reads)
     clock = [1000.0]
@@ -231,11 +231,11 @@ def test_the_daily_count_is_reread_for_every_message_near_the_limit(monkeypatch)
     clock[0] += tasks.DAILY_COUNT_SECONDS
     assert circuit.daily_sends() == 10
     clock[0] += tasks.DAILY_COUNT_SECONDS
-    assert circuit.daily_sends() == 1499
+    assert circuit.daily_sends() == 9449
     clock[0] += tasks.DAILY_COUNT_SECONDS
-    # 1500 is within NEAR_DAILY_LIMIT of the bulk limit (1600): from here on
+    # 9450 is within NEAR_DAILY_LIMIT of the bulk limit (9550): from here on
     # each message re-reads the count, with no clock movement at all.
-    assert [circuit.daily_sends() for _ in range(4)] == [1500, 1520, 1530, 1531]
+    assert [circuit.daily_sends() for _ in range(4)] == [9450, 9470, 9480, 9481]
 
 
 @pytest.mark.parametrize("kind", ["SourceConsumer", "MailConsumer"])

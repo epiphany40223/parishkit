@@ -68,10 +68,18 @@ FAILED = {
     "parishsoft": _(
         "ParishSoft did not accept the new API key. Check the key, then try again."
     ),
+    # The relay causes (#2541) are listed too: a relay that refuses this
+    # server reads the same as a refused key, and replacing the key would
+    # not fix it.
     "google_workspace": _(
         "Google did not accept the new service-account key for the delegated "
-        "mailbox. Check that the key belongs to the service account with "
-        "domain-wide delegation, then try again."
+        "mailbox, or the Google Workspace SMTP relay refused it. Check that the "
+        "key belongs to the service account with domain-wide delegation. Then "
+        "check the SMTP relay service in the Google Admin console (Apps, Google "
+        "Workspace, Gmail, Routing): it may not be turned on, the public IP "
+        "address of this server may not be listed, or the delegated mailbox may not "
+        "be a registered user in your domain. A relay change can take up to 24 "
+        "hours to apply. Then try again."
     ),
     "slack": _(
         "Slack did not accept the new bot token for this channel. Check that "

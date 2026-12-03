@@ -20,6 +20,15 @@ URL = "/admin/campaign/settings/#ministry-selections"
 LINK = {"url": URL, "label": "Campaign settings → Ministry selections"}
 
 
+def page(context):
+    """The Ministries page on its Catalog tab, the default (#2418)."""
+    tabs = ministry_views.ministry_tabs("/admin/parish/ministries/", {})
+    return render_to_string(
+        "stewardship/ministries.html",
+        context | {"tabs": tabs, "tabs_id": ministry_views.TABS_ID},
+    )
+
+
 def ministry(name, duid, *, included):
     """One catalog row as the Ministries view builds it."""
     return {"duid": duid, "name": name, "included": included}
@@ -35,8 +44,7 @@ def test_campaign_link_opens_where_the_selections_change():
 
 def test_listing_links_campaign_settings_ministry_selections():
     """The listing's selections link to Campaign settings' Ministry list."""
-    html = render_to_string(
-        "stewardship/ministries.html",
+    html = page(
         {
             "table": paginate(
                 [ministry("Choir", 1, included=True)],
@@ -59,8 +67,7 @@ def test_listing_links_campaign_column_and_intro():
     its link, above the table.
     """
     rows = [ministry("Choir", 1, included=True), ministry("Ushers", 2, included=False)]
-    html = render_to_string(
-        "stewardship/ministries.html",
+    html = page(
         {
             "table": paginate(
                 rows,
@@ -84,8 +91,7 @@ def test_listing_has_no_activity_column_filter_or_actions():
     """There is no local activity (Administrator, 2026-10-13; #1267): no
     Activity column, sort, filter or badge, no row selection and no Review
     activation or Review inactivation buttons; the page changes nothing."""
-    html = render_to_string(
-        "stewardship/ministries.html",
+    html = page(
         {
             "table": paginate(
                 [
@@ -105,7 +111,15 @@ def test_listing_has_no_activity_column_filter_or_actions():
     assert 'method="post"' not in html and "data-select-row" not in html
     assert "settings-review" not in html and "nactive" not in html
     assert set(ministry_views.CATALOG_SORTING.orders) == {"name", "included"}
-    assert {"q", "page", "size", "sort"} == ministry_views.VIEW_FIELDS
+    assert {
+        "q",
+        "tab",
+        *(
+            f"{prefix}{name}"
+            for prefix in ("", "leaders_", "by_ministry_")
+            for name in ("page", "size", "sort")
+        ),
+    } == ministry_views.VIEW_FIELDS
 
 
 def test_listing_sorts_every_column_on_the_server():
@@ -131,8 +145,7 @@ def test_listing_sorts_every_column_on_the_server():
     for refused in ("payload__name", "duid", "-duid"):
         with pytest.raises(ValueError):
             paginate(rows, {"sort": refused}, sorting=sorting)
-    html = render_to_string(
-        "stewardship/ministries.html",
+    html = page(
         {"table": paginate(rows, {"sort": "-name", "size": "25"}, sorting=sorting)},
     )
     assert 'aria-sort="descending"' in html and "Page 1 of 1" in html
@@ -166,8 +179,7 @@ def test_the_ministry_report_has_no_activity_filter():
 def test_an_empty_listing_says_why_and_what_to_do(query, message):
     """An empty listing tells a search that matches nothing apart from a
     catalog with no Ministries yet, and names the next step for each (#227)."""
-    html = render_to_string(
-        "stewardship/ministries.html",
+    html = page(
         {
             "table": paginate(
                 [],

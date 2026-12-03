@@ -69,6 +69,10 @@ ROLE_FIRST = {
     "integration backup-key confirm": None,
     # Pause and resume mail's Confirm (PR 7b, #463).
     "send confirm": None,
+    # The Mail queue's Stop this send Confirm (#531).
+    "send stop-confirm": None,
+    # The Mail queue's Send to the rest confirm (#2546).
+    "send rest-confirm": None,
     # The Email Ministry leaders Apply (#1622); its --confirm path.
     "users email-leaders": Capability.MANAGE_USERS,
     # The Go live page's prompting actions (PR 12, #1809).

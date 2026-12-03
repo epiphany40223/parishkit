@@ -13,7 +13,14 @@ from parishkit.stewardship.deployment import (
     DeploymentProfile,
     load_deployment,
 )
-from parishkit.stewardship.runtime_ingress import MAINTENANCE_PAGE, render_caddy
+from parishkit.stewardship.runtime_ingress import (
+    ARCHIVE_REVIEW_LIMIT,
+    HOSTED_FILE_UPLOAD_LIMIT,
+    MAINTENANCE_PAGE,
+    ORDINARY_BODY_LIMIT,
+    TOO_LARGE_PAGE,
+    render_caddy,
+)
 from parishkit.stewardship.runtime_network import OFFLINE_PROFILES
 from parishkit.stewardship.runtime_paths import RuntimeLayout
 from parishkit.stewardship.runtime_topology import CADDY_IMAGE, render_runtime
@@ -359,7 +366,7 @@ def test_ingress_serves_a_self_contained_maintenance_page_only_when_web_is_down(
     """
     configuration = configuration_at(tmp_path, production=True)
     output = render_caddy(configuration)
-    block = output[output.index("handle_errors") :]
+    block = output[output.index("handle_errors") : output.index("handle_errors 413")]
     assert output.index("reverse_proxy") < output.index("handle_errors")
     assert block.startswith("handle_errors 502 503 {")
     assert "504" not in block.splitlines()[0]
@@ -375,18 +382,45 @@ def test_ingress_serves_a_self_contained_maintenance_page_only_when_web_is_down(
     assert "We&rsquo;re updating the site" in MAINTENANCE_PAGE
 
 
-def test_maintenance_page_draws_in_the_design_tokens():
-    """The maintenance page looks like a portal panel (#732): every colour on
-    it is a light design token, with the panel's corners and shadow, and the
-    portal's sans font stack."""
-    colors = set(re.findall(r"#[0-9a-fA-F]{3,6}\b", MAINTENANCE_PAGE))
+@pytest.mark.parametrize("page", [MAINTENANCE_PAGE, TOO_LARGE_PAGE])
+def test_caddy_pages_draw_in_the_design_tokens(page):
+    """Caddy's own pages look like a portal panel (#732, #2435): every colour
+    on them is a light design token, with the panel's corners and shadow, and
+    the portal's sans font stack."""
+    colors = set(re.findall(r"#[0-9a-fA-F]{3,6}\b", page))
     assert colors == {
         tokens.COLORS[name] for name in ("page", "ink", "paper", "border", "muted")
     }
-    assert "rgba(" not in MAINTENANCE_PAGE
-    assert f"border-radius:{tokens.RADII['radius']}" in MAINTENANCE_PAGE
-    assert f"box-shadow:{tokens.SHADOW['shadow']}" in MAINTENANCE_PAGE
-    assert tokens.SANS.replace('"', "'") in MAINTENANCE_PAGE
+    assert "rgba(" not in page
+    assert f"border-radius:{tokens.RADII['radius']}" in page
+    assert f"box-shadow:{tokens.SHADOW['shadow']}" in page
+    assert tokens.SANS.replace('"', "'") in page
+
+
+def test_ingress_answers_its_own_413_with_a_self_contained_page(tmp_path):
+    """Caddy's request_body refusal shows a plain too-large page (#2435).
+
+    The 413 route follows the maintenance route and shares its strict
+    headers, but has no Retry-After and the page does not reload: the same
+    body would fail again. The page has no scripts, assets or Caddy braces,
+    and names no route or limit, since every route's backstop reaches it.
+    """
+    output = render_caddy(configuration_at(tmp_path, production=True))
+    block = output[output.index("handle_errors 413 {") :]
+    assert output.index("handle_errors 502 503 {") < output.index("handle_errors 413")
+    assert output.count("handle_errors") == 2
+    assert "TOOLARGE 413" in block
+    assert 'Cache-Control "no-store"' in block
+    assert "default-src 'none'" in block
+    assert 'X-Content-Type-Options "nosniff"' in block
+    assert "Retry-After" not in block
+    assert TOO_LARGE_PAGE.replace("\n", "\n            ") in block
+    assert "<script" not in TOO_LARGE_PAGE
+    assert "/static/" not in TOO_LARGE_PAGE
+    assert "refresh" not in TOO_LARGE_PAGE
+    assert "{" not in TOO_LARGE_PAGE and "}" not in TOO_LARGE_PAGE
+    assert "That is too large to send" in TOO_LARGE_PAGE
+    assert "MB" not in TOO_LARGE_PAGE and "/admin" not in TOO_LARGE_PAGE
 
 
 def test_ingress_keeps_running_through_offline_work(tmp_path):
@@ -608,7 +642,8 @@ def test_static_files_are_revalidated_on_every_use(tmp_path):
     assert 'header Cache-Control "no-cache"' in block
     assert "file_server" in block
     # Only static files: the application sets its own headers.
-    assert output.count("Cache-Control") == 2  # this and the maintenance page
+    # This one, the maintenance page and the too-large page (#2435).
+    assert output.count("Cache-Control") == 3
 
 
 # The service list before #336. The source consumer is a second process inside
@@ -670,18 +705,38 @@ def test_source_consumer_adds_no_service_to_any_compose_variant(
     assert split_source(rendered)
 
 
+def caddy_bytes(size):
+    """Bytes in a Caddyfile size such as ``12MiB`` or ``6MB``.
+
+    Caddy reads ``MiB`` as binary (1024-based) and ``MB`` as decimal; only
+    the two units the ingress uses are accepted here.
+    """
+    number, unit = re.fullmatch(r"([0-9]+)(MiB|MB)", size).groups()
+    return int(number) * {"MiB": 1024 * 1024, "MB": 1000 * 1000}[unit]
+
+
 def test_ingress_admits_large_bodies_only_for_the_two_upload_routes(tmp_path):
-    """Hosted files (#346): 11 MB on their upload route, buffered when served.
-    Past campaigns (#1018): 21 MiB on the archive Review, the view's own
-    bound. Every other route keeps 6 MB."""
+    """Hosted files (#346): 12 MiB on their upload route, buffered when served.
+    Past campaigns (#1018): 22 MiB on the archive Review. Each is one MiB
+    above its view's own bound, so the view refuses and explains (#2435).
+    Every other route keeps 6 MB."""
+    from parishkit.stewardship.accounts.hosted_file_views import MAX_UPLOAD_REQUEST
     from parishkit.stewardship.reports.past_campaign_views import MAX_REVIEW_REQUEST
 
     output = render_caddy(configuration_at(tmp_path, production=True))
     assert "@hosted_file_upload path /admin/parish/files/uploads/\n" in output
-    assert "request_body @hosted_file_upload {\n            max_size 11MB" in output
+    assert "request_body @hosted_file_upload {\n            max_size 12MiB" in output
     assert "@archive_review path /admin/parish/past-campaigns/review/\n" in output
-    assert "request_body @archive_review {\n            max_size 21MiB" in output
-    assert MAX_REVIEW_REQUEST == 21 * 1024 * 1024
+    assert "request_body @archive_review {\n            max_size 22MiB" in output
+    # Caddy refuses an over-limit Content-Length before the view can, so its
+    # limit must stay above the view's; a MiB leaves room without letting a
+    # much larger body through.
+    for limit, bound in (
+        (HOSTED_FILE_UPLOAD_LIMIT, MAX_UPLOAD_REQUEST),
+        (ARCHIVE_REVIEW_LIMIT, MAX_REVIEW_REQUEST),
+    ):
+        assert caddy_bytes(limit) == bound + 1024 * 1024
+    assert caddy_bytes(ORDINARY_BODY_LIMIT) == 6_000_000
     assert (
         "@ordinary_body not path /admin/parish/files/uploads/ "
         "/admin/parish/past-campaigns/review/\n"

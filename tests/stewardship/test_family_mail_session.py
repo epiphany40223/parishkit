@@ -86,7 +86,9 @@ class Server:
         return exchange
 
     def factory(self, host, port, **kwargs):
-        """Open one numbered fake connection."""
+        """Open one numbered fake connection to the relay (#2541)."""
+        assert (host, port) == ("smtp-relay.gmail.com", 465)
+        assert kwargs["local_hostname"] == "stewardship.example.org"
         self.connections += 1
         server, number = self, self.connections
 
@@ -136,6 +138,7 @@ def smtp_session(monkeypatch, server, *, expiry=None, clock=time.monotonic):
         KEY,
         SETTINGS,
         profile=DeploymentProfile.PRODUCTION,
+        ehlo_name="stewardship.example.org",
         smtp_factory=server.factory,
         session_factory=nullcontext,
         clock=clock,
@@ -288,9 +291,10 @@ def test_serve_writes_started_before_each_submission(monkeypatch):
     seen = []
 
     class Recorder:
-        def __init__(self, value, settings, *, profile, redirect):
+        def __init__(self, value, settings, *, profile, redirect, ehlo_name):
             assert value == KEY and settings == SETTINGS
             assert profile is DeploymentProfile.PRODUCTION and redirect is None
+            assert ehlo_name == "stewardship.example.org"
 
         def deliver(self, value):
             # The parent can already read this message's started line.
@@ -314,6 +318,7 @@ def test_serve_writes_started_before_each_submission(monkeypatch):
         "candidate": "c3ludGhldGljLWtleQ==",
         "settings": SETTINGS,
         "profile": "production",
+        "ehlo_name": "stewardship.example.org",
     }
     lines = [header] + [{"seq": seq, "mail": mail().payload()} for seq in (1, 2)]
     os.write(write, b"".join(json.dumps(line).encode() + b"\n" for line in lines))

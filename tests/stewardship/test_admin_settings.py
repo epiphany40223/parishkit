@@ -131,7 +131,7 @@ def test_ministries_list_is_its_golden_projection():
         {"duid": 3, "name": "Ushers", "included": False},
     ]
     state = (configuration(current=CAMPAIGN), SimpleNamespace(snapshot_id=SNAPSHOT))
-    result = admin_settings.ministry_model((*state, catalog)).to_document()
+    result = admin_settings.ministry_model((*state, catalog, None)).to_document()
     assert result == {
         "version": VERSION,
         "campaign_id": str(CAMPAIGN),

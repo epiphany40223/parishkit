@@ -12,7 +12,7 @@ from parishkit.config import ConfigError
 from .accounts.credential_errors import CredentialValidationUnavailable
 from .accounts.key_files import MAX_FILE_BYTES
 from .accounts.provider_context import validated_context
-from .deployment import recorded_mail_redirect, recorded_profile
+from .deployment import recorded_ehlo_name, recorded_mail_redirect, recorded_profile
 from .mail_catcher import redirect_field
 from .provider_checks import (
     ProviderCheckDrainFailure,
@@ -54,6 +54,8 @@ def submit_sample(value, settings, mail, *, seconds, check):
     try:
         profile = recorded_profile()
         redirect = recorded_mail_redirect()
+        # The name the SMTP relay is greeted with (#2541).
+        ehlo_name = recorded_ehlo_name()
     except ConfigError:
         return DeliveryOutcome.NOT_SENT
     payload = json.dumps(
@@ -66,6 +68,7 @@ def submit_sample(value, settings, mail, *, seconds, check):
             # alone can admit the LOCAL mail-catcher transport (#476).
             "banner_origin": mail.banner_origin,
             "profile": profile.value,
+            "ehlo_name": ehlo_name,
         }
         # A LOCAL deployment's mail redirect (#1399), only when it is set.
         | redirect_field(redirect),

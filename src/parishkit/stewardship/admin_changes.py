@@ -795,14 +795,6 @@ def preview_schedule(caller, service, campaign_id, *, expected_version, changes)
     ``expected_version`` is ``stale_version``. Rechecks access afterwards.
     Changes nothing.
     """
-    from .accounts.content_views import _records
-    from .accounts.schedule_changes import build_preview, preview_salt
-    from .accounts.schedule_forms import Schedules, ScheduleWindow, schedule_action
-    from .accounts.schedule_reads import (
-        campaign_schedules,
-        live_end_at,
-        schedule_state,
-    )
     from .campaigns.work_locks import work_transaction
 
     actor = _admit_change(caller, service)
@@ -812,56 +804,9 @@ def preview_schedule(caller, service, campaign_id, *, expected_version, changes)
         """Build the review in one work transaction, as the page's post does."""
         with work_transaction():
             target = _target(service, campaign_id)
-            try:
-                state, campaign, editable = schedule_state(service, target)
-            except KeyError:
-                raise
-            except LookupError:
-                raise NotAvailable("No such campaign.") from None
-            previous = campaign.active_configuration.values
-            saved = campaign_schedules(state[0], target)
-            # Series edits are planned against the applied records (#469).
-            changes = series_entries(parsed, state[0], saved, campaign)
-            # A live campaign's end date alone may still change (#912).
-            live_at = None if editable else live_end_at(state, campaign)
-            data, identifiers = form_data(
-                changes,
-                saved,
-                previous,
-                editable=editable,
-                base_digest=expected_version,
-                end_only=live_at is not None,
+            context = review_change(
+                service, actor, target, parsed, expected_version=expected_version
             )
-            window = ScheduleWindow(
-                data,
-                prefix="window",
-                previous=previous,
-                editable=editable,
-                live_at=live_at,
-            )
-            schedule_action(data, window_fields=window.open_fields)
-            schedules = Schedules(
-                data,
-                prefix="schedules",
-                templates=_records(state[0], target),
-                campaign_id=target,
-                campaign=previous,
-                previous=saved,
-            )
-            context = build_preview(
-                service,
-                actor,
-                state,
-                campaign,
-                window,
-                schedules,
-                base_digest=expected_version,
-                salt=preview_salt(target),
-                series=changes["series"],
-                series_changes=changes["series_changes"],
-            )
-            if context is None:
-                raise InvalidChange(field_errors(window, schedules, identifiers))
             return schedule_preview_model(context, expected_version)
 
     try:
@@ -872,6 +817,82 @@ def preview_schedule(caller, service, campaign_id, *, expected_version, changes)
 
     _recheck(caller, service.store, actor, Capability.CONFIGURE)
     return model
+
+
+def review_change(service, actor, target, parsed, *, expected_version):
+    """The Dates and mail schedules page's review of one parsed change.
+
+    ``parsed`` is ``parse_changes``'s document for campaign ``target``,
+    made against the applied configuration ``expected_version``. Runs in
+    the caller's work transaction: finds the campaign as the page does (an
+    unknown campaign is ``not_available``; one not current, or held by
+    background work, ``stale_version``), binds the change to the page's
+    forms and returns ``build_preview``'s review, whose ``preview`` is the
+    signed intent ``schedule confirm`` takes (None while work blocks it).
+    Forms that refuse the change raise ``InvalidChange`` with their
+    problems. ``schedule preview`` and Send to the rest (#2546,
+    ``family_send_rest_commands``) both review through this.
+    """
+    from .accounts.content_views import _records
+    from .accounts.schedule_changes import build_preview, preview_salt
+    from .accounts.schedule_forms import Schedules, ScheduleWindow, schedule_action
+    from .accounts.schedule_reads import (
+        campaign_schedules,
+        live_end_at,
+        schedule_state,
+    )
+
+    try:
+        state, campaign, editable = schedule_state(service, target)
+    except KeyError:
+        raise
+    except LookupError:
+        raise NotAvailable("No such campaign.") from None
+    previous = campaign.active_configuration.values
+    saved = campaign_schedules(state[0], target)
+    # Series edits are planned against the applied records (#469).
+    changes = series_entries(parsed, state[0], saved, campaign)
+    # A live campaign's end date alone may still change (#912).
+    live_at = None if editable else live_end_at(state, campaign)
+    data, identifiers = form_data(
+        changes,
+        saved,
+        previous,
+        editable=editable,
+        base_digest=expected_version,
+        end_only=live_at is not None,
+    )
+    window = ScheduleWindow(
+        data,
+        prefix="window",
+        previous=previous,
+        editable=editable,
+        live_at=live_at,
+    )
+    schedule_action(data, window_fields=window.open_fields)
+    schedules = Schedules(
+        data,
+        prefix="schedules",
+        templates=_records(state[0], target),
+        campaign_id=target,
+        campaign=previous,
+        previous=saved,
+    )
+    context = build_preview(
+        service,
+        actor,
+        state,
+        campaign,
+        window,
+        schedules,
+        base_digest=expected_version,
+        salt=preview_salt(target),
+        series=changes["series"],
+        series_changes=changes["series_changes"],
+    )
+    if context is None:
+        raise InvalidChange(field_errors(window, schedules, identifiers))
+    return context
 
 
 @dataclass(frozen=True)

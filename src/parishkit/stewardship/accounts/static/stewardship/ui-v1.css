@@ -236,6 +236,18 @@ a:hover { text-decoration-thickness: .15em; }
 .find-family-detail { display: block; color: var(--muted); font-size: .85rem; }
 .find-family-more { margin: .5rem .5rem .25rem; }
 @media (max-width: 40rem) { .find-family { flex: 1 0 100%; } }
+/* Send this email to chosen Families' Find a Family to add box (#531): a panel
+   of its own, each result a name and an Add button. The results open under
+   the field's own positioned wrapper, not the panel, and the wrapper holds
+   the Add status line at a reserved height in line units (two lines, three
+   on a phone; its words are at most one DUID sentence), so filling that line
+   moves neither the open results nor the Family IDs box below. The script
+   caps the results' height so they end above the Family IDs box. */
+.find-family-pick { max-width: 36rem; }
+.find-family-field { position: relative; }
+.find-family-pick-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.find-family-added { line-height: 1.5; min-height: 3.2em; min-height: 2lh; margin-block: .25rem 0; }
+@media (max-width: 40rem) { .find-family-added { min-height: 4.7em; min-height: 3lh; } }
 /* The Appearance switch (#1264, admin-appearance.html): three 36px icon
    segments at the top right of every Admin header, sign-in and setup too.
    Each native radio covers its segment, invisible, as in the Basic /
@@ -1882,6 +1894,13 @@ details.inline-help[open] { padding-bottom: 0; }
 .content-sample, pre { overflow-wrap: anywhere; white-space: pre-wrap; }
 .light-card { background: var(--paper); color: var(--ink); }
 .content-sample { padding: 1rem; border: 1px dashed var(--control-border); border-radius: var(--radius-small); background: var(--paper); }
+/* Send to the rest's offer line (#2546): its space is always at least one
+   button high, so its coming or going never moves what is above it
+   (UI-R-011). It is last on the page, and a longer state's words that wrap
+   at phone width only grow it downward, under the region's hover hold. */
+.send-rest-slot { min-height: calc(var(--button-min-height) + 1.5rem); }
+.send-rest-slot p { margin: 0; }
+.rest-sample { margin-top: 1rem; }
 /* A report email's saved copy keeps the email as it was sent (#1946). The
    page's style policy drops the email's inline styles, so its closing button
    (a bgcolor cell holding a link) takes the portal button's colours, which
@@ -2668,6 +2687,32 @@ details.by-ministry > section { display: block; margin-block: 0 .5rem; }
 .compact-review li + li { margin-top: 0.25rem; }
 .compact-review-field { font-weight: 600; }
 .review-outcome { min-height: 1.6em; margin: .5rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A status line with its reserved action slot (components/review-outcome.html
+   action=True; a two-step review's Email them now, #2419): one row, the
+   line's text cut short before the button is, and the button as tall as
+   the reserved line, so filling the slot moves nothing (no layout shift)
+   while the button keeps a 24px target. */
+.review-outcome-row { display: flex; align-items: baseline; gap: .75rem; min-height: 1.6em; margin: .5rem 0; }
+.review-outcome-row > .review-outcome { flex: 0 1 auto; min-width: 0; margin: 0; }
+.review-outcome-action { flex: none; }
+.review-outcome-action .link-button { display: block; margin: 0; line-height: 1.6; min-height: 1.6em; white-space: nowrap; }
+/* On a phone the line and its action do not fit side by side, and the
+   line's words matter more than one row ("…, not emailed yet."; #2547's
+   review): the line wraps within three reserved lines and the action has
+   a reserved line of its own under it, so nothing is cut short and the
+   row's height never changes when the slot is filled or emptied. */
+@media (max-width: 40rem) {
+  .review-outcome-row { flex-direction: column; align-items: stretch; gap: 0; }
+  .review-outcome-row > .review-outcome { flex: none; white-space: normal; min-height: 3lh; }
+  .review-outcome-action { min-height: 1.6em; }
+}
+/* A two-step review's place, the first line of its dialog's title
+   (confirm-dialog.html steps=True, #2419). */
+.review-step:not([hidden]) { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .875rem; font-weight: 600; }
+/* Email Ministry leaders' See the email sample (#2419): a light card, as
+   a report email's preview is. */
+.review-dialog [data-email-sample] { padding: 1rem; border-radius: var(--radius-small); }
+.email-sample > summary { cursor: pointer; }
 /* The one segmented-pair look (ui-conventions spec, "Binary choices",
    #1535): a visible label and two segments, the chosen one filled. A binary
    choice (components/segmented-choice.html) draws its segments as links,

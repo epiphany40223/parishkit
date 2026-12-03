@@ -10,7 +10,10 @@
    (#519): ui-v1.js refreshes the dashboard's region and replaces the
    address, without a reload. The address is followed through a
    temporary a[data-in-place] link marked data-in-place-quiet, so focus
-   stays where it is and nothing is announced: the reader did not act. The
+   stays where it is and nothing is announced: the reader did not act.
+   Should that request get no answer or an error answer, ui-v1.js loads
+   the address the ordinary way once this page has finished loading,
+   unless the reader has chosen something or left meanwhile (#2511). The
    report options ([data-report-options], the dashboard's region, whose
    data-report-zone is the zone the page was drawn in) hold the Families
    counted links (#1535, #1537, #2324); they take

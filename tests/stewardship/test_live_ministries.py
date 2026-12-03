@@ -82,7 +82,8 @@ def test_only_the_config_installer_may_read_the_catalog_function():
     # for Staff and Administrators, Ministry requests' count-only leader
     # coverage (#1594), and the statistics capture's pledge Edits in force
     # and review watermark (0184, 0185, #2202), and Open form's sign-in
-    # (0188, #2294).
+    # (0188, #2294), and the counts a Stop this send preview shows (0208,
+    # #531).
     assert runtime_functions(ServiceRole.WEB) == {
         FAMILY_LOGIN_FUNCTION,
         FAMILY_ASSISTED_LOGIN_FUNCTION,
@@ -96,6 +97,7 @@ def test_only_the_config_installer_may_read_the_catalog_function():
         "stewardship_leaders_without_user_v1(text, uuid)",
         "stewardship_leader_emails_v1(text, uuid)",
         "stewardship_ministry_leader_coverage_v1(text, uuid)",
+        "stewardship_ministry_leader_list_v1(text, uuid)",
         "stewardship_delivery_recipients_v1(uuid, uuid)",
         "stewardship_campaign_comparison_v1(uuid, date, numeric[], uuid)",
         "stewardship_campaign_archive_renewal_v1(uuid, uuid, integer)",
@@ -112,6 +114,7 @@ def test_only_the_config_installer_may_read_the_catalog_function():
         DEBUG_OFF_FUNCTION,
         EDITS_IN_FORCE_FUNCTION,
         REVIEW_WATERMARK_FUNCTION,
+        "stewardship_family_send_stop_impact_v1(uuid, uuid, text, bigint)",
     }
     # The worker's definer routines purge ended Admin sessions (ADM-11),
     # count an export's read-guard stops (#386) and read a user's

@@ -438,8 +438,9 @@ Production in either direction.
   LOCAL exactly as in Production, against whatever is installed: the fake
   ParishSoft, the mail catcher, the sentinel or a real OAuth client and a
   test Slack token, a real Workspace key beside the
-  [mail redirect](#safety-guarantees). A `--send-to` goes over Gmail, so
-  without a redirect it is refused before the key is read or any provider
+  [mail redirect](#safety-guarantees). A `--send-to` goes through the
+  Google Workspace SMTP relay, so without a redirect it is refused
+  before the key is read or any provider
   is contacted; with one and a real key it sends the one fixed smoke message
   to the redirect address alone, whatever `--send-to` names. A
   `backup_drive` check runs on the same terms as [Drive](#safety-guarantees)

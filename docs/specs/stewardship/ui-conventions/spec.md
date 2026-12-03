@@ -696,8 +696,10 @@ never scrolls to show it (Administrator, pk-local review of
   without one (a daily-table link followed before the zone was applied):
   every other parameter and the address's own fragment are kept, focus
   stays where it is and nothing is announced (the request is a link marked
-  `data-in-place-quiet`), and if it gets no answer the same address is
-  loaded the ordinary way, without a jump to a panel. Because the chart,
+  `data-in-place-quiet`), and if it gets no answer, or an error answer,
+  the same address is loaded the ordinary way, without a jump to a panel,
+  when a quiet read falls back (see **Errors and fallback** under
+  [in-place controls](#in-place-controls)). Because the chart,
   statistics and export panels are all regions, paging or sorting the daily
   table refreshes all three from the same answer: an open "Technical
   details" returns to its default, as an ordinary load would leave it. A
@@ -865,7 +867,23 @@ never scrolls to show it (Administrator, pk-local review of
   that fails falls back to the ordinary load, except when the browser cut
   it off because the reader is leaving the page: their own navigation goes
   ahead. A save with no answer still shows its note then, since a download
-  link also starts leaving the page and the page stays. On Send to chosen
+  link also starts leaving the page and the page stays. A read a page
+  script follows on the reader's behalf (a link marked
+  `data-in-place-quiet`: a report applying this browser's time zone, a
+  status region's follow-up once its work settles, a page's re-read when
+  it is shown again) falls back the same way, after no answer or an error
+  answer, but only once the page has finished loading, so the ordinary
+  load never replaces a page still loading
+  ([#2511](https://github.com/epiphany40223/parishkit/issues/2511)). A
+  periodic re-read never falls back; it simply tries again later. If the
+  page's load has still not finished 10 seconds after the read failed (a
+  resource that never arrives), it falls back then, rather than keep the
+  read's old state. While it waits, a newer in-place request drops it (a
+  sort of a report's daily table, which applies the zone itself), and so
+  does the reader leaving the page, even for a download; a read that
+  fails within 10 seconds of the reader starting to leave never falls
+  back, however slow their navigation. So it never undoes a newer choice
+  or takes over the reader's own navigation. On Send to chosen
   Families, Check these Families and Send these Family tests act in place.
   That page's recent tests update by themselves only inside their status region, so
   Family DUIDs typed but not yet checked are kept, and after
@@ -2065,8 +2083,10 @@ the campaign wizard in #1404 PR 4).
   then names what is kept instead (Cancel go-live's **Keep it scheduled**,
   [#1806](https://github.com/epiphany40223/parishkit/issues/1806)), as the
   [confirmation dialog](#row-actions-and-confirmation)'s own labels may
-  (the Basic and Advanced toggle's **Keep Advanced**). It behaves exactly as
-  Cancel does. The title still names the action ("Cancel go-live?").
+  (the Basic and Advanced toggle's **Keep Advanced**). A
+  [two-step review](#review-dialog)'s second step reads **Not now**, since
+  dismissing it keeps the first change and only puts the second off. It
+  behaves exactly as Cancel does. The title still names the action ("Cancel go-live?").
 - **Apply** posts the dialog's signed preview without a page load, as the
   [Delete dialog](#row-actions-and-confirmation) does: from then on the
   dialog cannot be dismissed (no Escape, no Cancel) until the answer
@@ -2099,6 +2119,92 @@ the campaign wizard in #1404 PR 4).
   share one dialog, each pane has its own line, which the pane's forms name
   with `data-review-outcome` in place of the dialog's line, so the page
   never scrolls to a line elsewhere.
+- **A two-step review.** When one change is usually followed at once by a
+  second that has its own review (Users' import of Ministry leaders, then
+  the email telling them how to sign in,
+  [import, then email](../admin-portal/spec.md#import-then-email), #2419),
+  the two are steps of one dialog, never a dialog that closes and a second
+  that opens by itself. The first review's answer names the second step in
+  a `<template data-review-next>`: the address the second review is posted
+  to, its fields (which the first Apply never posts) and its words: its
+  step label, a fallback title for a refusal, the working line, the status
+  line kept when it is not applied, its dismiss label and the action that
+  offers it again. Each step's heading starts with its place in a line of
+  its own (`data-review-step`: "Step 1 of 2: Import", "Step 2 of 2:
+  Email"), and the first review says in one sentence that the second
+  follows; when the server can already tell that the second could not be
+  done (mail paused), it says that instead, names no second step, and the
+  first Apply ends the flow. Once the first change is applied the dialog
+  stays open and stays busy: the page is redrawn behind it, the first
+  change's status line written without taking focus, and the form that
+  opened the dialog kept inert, so nothing can race the second step. The
+  dialog's reserved status line says the first result and that the second
+  is being prepared ("Imported. Preparing the email…"), and takes focus
+  from the heading before it is written, so it is heard once. It stays for
+  at least a second and a half so a screen reader finishes it, before the
+  second review replaces the body and focus moves to its heading, which
+  says the first result again, so neither announcement is cut off. The second
+  review is posted with the dialog's CSRF token and applied to its own
+  address. Its Apply ends the flow on the first change's status line,
+  whose done words it fills in with both times (`{imported}`, `{time}`).
+  Its dismiss button names what is kept ("Not now", as above), and
+  dismissing it, or closing it after a refusal, writes the kept line
+  instead, with the action that offers the second step again ("Email them
+  now") in that line's reserved action slot
+  (`components/review-outcome.html` with `action=True`), so nothing moves.
+  The action posts the same fields through the same server checks, and it
+  stays until the next change applied on the page (any redraw after an
+  Apply clears it) or a reload. The second step is never opened when the
+  first change was saved but not applied yet, or when the page could not
+  be redrawn in place and is reloaded instead; a refusal of the second
+  step says first that the first change was made. Three cases end the
+  flow without the action:
+  - **An unknown outcome.** When the second step's Apply may have
+    reached the server but its answer was lost ("The server could not be
+    reached. Reload the page to check whether this was done."), closing
+    writes a neutral kept line that says so and where to check ("3 leaders
+    imported at 3:42 PM; the email may have been sent. Check Last
+    emailed."), and offers no action, so the second change is never made
+    twice by mistake. The server's second review warns again whenever the
+    second change may already have been made for any of the same people.
+  - **Nothing left to do.** A second step with nothing left to apply
+    ([nothing left to do](#review-dialog), below) offers no action again.
+  - **A second step that never answers.** Reading the second review is
+    given 30 seconds. Past that it is abandoned and ends as an unreachable
+    server, said in the dialog, with Cancel and Escape working again; the
+    browser's console records what was abandoned, its limit and how long
+    it ran. Any failure while the second step is prepared ends the same
+    way, never in a dialog left busy.
+
+  While the second review is read (between the steps, or from the
+  action), no other review or confirmation opens on the page: the page's
+  review forms and confirmation openers do nothing until it is shown. An
+  answer that arrives while another dialog is open anyway is dropped, and
+  the action is offered again.
+- **An accept label that names a send.** The accept button reads
+  **Apply**, except in a review whose Apply sends email to people outside
+  the Admin portal: there it names the action and its count, **Send 3
+  emails** (**Send 1 email**), from the answer's `data-review-accept`, and
+  the review's last line names that label. **Why.** Apply reads as saving
+  a setting; a send cannot be taken back once the mail is out, and the
+  count on the button is the last thing the reader checks before sending.
+  Everything else about Apply (the signed preview, the busy state, the
+  status line) is unchanged. **Precedent.** Email Ministry leaders
+  ([email Ministry leaders](../admin-portal/spec.md#email-ministry-leaders);
+  Administrator decision, 2026-12-02, on PR #2547). **Not yet
+  everywhere.** The other reviews whose Apply sends such email, for
+  example Sent mail's bulk **Send again**, still say Apply until
+  [#2549](https://github.com/epiphany40223/parishkit/issues/2549) converts
+  them; a new review of that kind names its send from the start.
+- **Nothing left to do.** Users' Ministry leader reviews (Import Ministry
+  leaders and Email Ministry leaders, #2419), when nobody is left to
+  import or email (every chosen leader became a user, or was removed,
+  meanwhile), offer no Apply and say so. The answer marks itself
+  `data-review-refresh`, and closing it redraws the page's regions in
+  place, so the reader sees the current lists without being asked to
+  reload; should that read fail, the page is loaded instead, as after any
+  applied change. Other reviews with nothing to apply keep their own words
+  until they adopt the same mark.
 - **Refusals stay in the dialog.** A Review or Apply refused because the
   settings changed elsewhere (another tab or another Administrator), an
   out-of-date or expired preview, a change that failed to apply or was
@@ -2131,7 +2237,11 @@ the campaign wizard in #1404 PR 4).
 - **Long reviews scroll inside the dialog.** The dialog fits the window at
   every width the portal supports, phones included
   ([devices and browsers](#devices-and-browsers)); its body scrolls while
-  its title and its Apply and Cancel buttons stay in view.
+  its title and its Apply and Cancel buttons stay in view. A sample shown
+  in a collapsed disclosure inside the review (Email Ministry leaders'
+  **See the email**, marked `data-keep-dialog-height`) opens without
+  moving the buttons: the body keeps the height it had, and scrolls to the
+  sample.
 - **Unchanged guarantees.** The signed preview and its
   [lifetime](../admin-portal/spec.md#preview-lifetimes), optimistic
   concurrency, the capability and session rechecks under the work lock, the
@@ -5575,7 +5685,9 @@ of ParishSoft DUID:
   requests and its Export these requests, the host's join and leave lists,
   the Limitations report, Families the form cannot open, and the
   Users page's ParishSoft Ministry leaders table and its import review
-  (Administrator, 2026-10-12, so staff can find each leader in ParishSoft).
+  (Administrator, 2026-10-12, so staff can find each leader in ParishSoft),
+  and the Ministries page's Leaders tab, which lists the same leaders
+  ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)).
   Elsewhere a Member is named without it.
 
 A Ministry, fund, WorkGroup, role or any other ParishSoft record is

@@ -491,8 +491,8 @@ def test_the_build_lock_holds_the_build_backend_hashed():
 
 def ci_constraint():
     """The lock CI's requirements.txt is constrained by (its ``-c`` line),
-    which is what Sync's tests run on. #2494 will point it at a separate
-    dev/CI lock; Sync's lock follows it rather than naming a file."""
+    which is what Sync's tests run on: requirements/dev.txt since #2494.
+    Sync's lock follows it rather than naming a file."""
     lines = (ROOT / "requirements.txt").read_text().splitlines()
     constraints = [line.split()[1] for line in lines if line.startswith("-c ")]
     assert len(constraints) == 1, constraints
@@ -500,7 +500,7 @@ def ci_constraint():
 
 
 # The build backend lock CI installs before requirements.txt (sync-tests'
-# install step); #2494 updates it with the constraint above.
+# install step); #2494 left it shared.
 CI_BUILD_LOCK = "requirements/stewardship-build.txt"
 
 

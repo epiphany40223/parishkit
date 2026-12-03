@@ -711,6 +711,25 @@ the new cycle. Testing uses cycle zero. This execution identity is separate
 from deliverability-recovery generations and from semantic fulfillment below:
 withdrawal never makes an already covered semantic slot deliverable again.
 
+`FamilySendStop` records that an Administrator stopped one Family send
+([#531](https://github.com/epiphany40223/parishkit/issues/531); see
+[Stopping a Family send](../background-processing/spec.md#stopping-a-family-send)).
+It is immutable and unique by schedule definition, revision, mode,
+Production cycle (0 in Testing) and `rehearsal_epoch`: in Testing the
+campaign's rehearsal it was made in, in Production always null. A Testing
+stop is in force only during its rehearsal. It holds the campaign, the actor and the
+live session and sign-in instant the stop was made from, the preview's time
+and expiry, the runtime version the preview read, and `impact`: the counts
+the stop applied (emails cancelled and occurrences skipped now, and those
+left in flight to their owners) and the Families planning had not reached.
+A stopped send's skipped occurrences carry the reason `send_stopped`, and its
+cancelled emails the same reason. A stop covers no semantic slot: it writes
+no `ScheduleFulfillment`, so a later revision of the schedule is owed to the
+Families it skipped: the one
+[Send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)
+makes, or that of any other change that reaches the stopped schedule (see
+[Stopping a Family send](../background-processing/spec.md#stopping-a-family-send)).
+
 `ScheduleFulfillment` records that a semantic slot is covered independently of
 revision. Its disposition is `delivered`, `coalesced`, or `empty`. An `empty`
 report email row requires an audited successful occurrence whose entire
@@ -1540,6 +1559,19 @@ addresses, how many of them are users and how many of those users have
 signed in. It answers only a live Staff or Administrator Admin session and
 audits each read; the Ministry requests page's
 [Leaders column](../reports/spec.md#ministry-change-summary) shows it.
+
+`stewardship_ministry_leader_list_v1(session, correlation)` (frozen
+migration 0207, [#2418](https://github.com/epiphany40223/parishkit/issues/2418))
+is a definer the web login may execute that reads this definition whole for
+an Administrator: one row per leader address, with the Name and Member DUID
+of the leader Member the Name default order puts first and the ascending
+DUIDs of the Ministries the address leads, plus one row per leader Member
+whose contact record lists no usable address (the leaders
+`stewardship_leaders_without_user_v1` counts as unreachable), with that
+Member's Name, Member DUID and the ascending DUIDs of the Ministries they
+lead. It answers only a live Administrator Admin session, takes no
+address and audits each read (`ministry_leaders_listed`, a count only).
+The Ministries page's [Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs) show it.
 
 #### Ministry leader changes
 

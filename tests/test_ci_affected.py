@@ -118,6 +118,7 @@ def test_stewardship_output_names_quality_paths_groups():
         ("pyproject.toml", "infrastructure"),
         ("requirements.txt", "infrastructure"),
         ("requirements/stewardship.txt", "infrastructure"),
+        ("requirements/dev.txt", "infrastructure"),
         ("requirements/stewardship-build.txt", "infrastructure"),
         ("docs/specs/sync/spec.md", "infrastructure"),
         ("docs/guides/a.md", "infrastructure"),

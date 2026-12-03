@@ -533,8 +533,9 @@ def test_refusals_change_nothing(scheduled, monkeypatch):
     assert trail() == (0, 0, 0, ()) and not DeliveryControlCommand.objects.exists()
 
 
-def test_a_testing_draft_or_no_campaign_offers_nothing(admin):
-    """No current campaign is not available; in Testing nothing is offered."""
+def test_no_campaign_offers_nothing_and_a_testing_draft_offers_pause(admin):
+    """No current campaign is not available; a Testing draft offers Pause
+    (#531), which previews without recording anything."""
     _, secret, _ = paired(admin.service)
     code, document, _ = admin(
         "send", "pause-preview", "--reason", "Look", secret=secret
@@ -545,8 +546,16 @@ def test_a_testing_draft_or_no_campaign_offers_nothing(admin):
     code, document, _ = admin(
         "send", "pause-preview", "--reason", "Look", secret=secret
     )
+    assert code == 0, document
+    assert document["result"]["action"] == "pause"
+    assert document["result"]["plan"] is None
+    # Nothing to resume while not paused.
+    code, document, _ = admin(
+        "send", "resume-preview", "--reason", "Look", secret=secret
+    )
     assert code == 1 and document["error"]["code"] == "stale_version", document
     assert trail() == (0, 0, 0, ())
+    assert not DeliveryControlCommand.objects.exists()
 
 
 def test_staff_is_denied_before_the_prompt(scheduled, monkeypatch):

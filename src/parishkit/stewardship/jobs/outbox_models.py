@@ -316,11 +316,12 @@ class OutboxMessage(MutableRecord, DeliveryCommand):
                 ),
                 name="outbox_submitted_outcome",
             ),
+            # A pause hold sits on unsent campaign mail of either routing: a
+            # Testing pause holds Testing mail too (#531).
             models.CheckConstraint(
                 condition=(
                     models.Q(pause_hold=None)
                     | models.Q(
-                        routing="production",
                         campaign__isnull=False,
                         pause_version__gte=1,
                         pause_version__isnull=False,
