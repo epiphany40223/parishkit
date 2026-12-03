@@ -2540,8 +2540,8 @@ has it), and its DO block refuses unless both new bodies are installed.
 The one-time switch of a running deployment, which the backup runbook
 gives step by step and `pk-local` rehearses first. It is an **attended
 deploy**, with the Administrator and the parish's IT administrator
-available, planned around 2026-12-15 and before the second parish's
-launch; the [delivery order](#delivery-order-for-the-switch) below says
+available, as soon as its code is ready (the Administrator, 2026-12-02)
+and before the second parish's launch; the [delivery order](#delivery-order-for-the-switch) below says
 how its code lands. Here "host step N" is step N of the host half
 (`tools/stewardship-upgrade-host.sh`, the deployment runbook's
 [scripted upgrade](../../../guides/stewardship-deployment-runbook.md#scripted-upgrade)
