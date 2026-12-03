@@ -1935,9 +1935,18 @@ decrypted contents are returned to the web process.
 Every backup is sealed to one RSA public key of exactly 4096 bits whose
 private key the parish keeps on its own computer, away from the server
 ([#2548](https://github.com/epiphany40223/parishkit/issues/2548)). The
-parish's own IT administrator (an Administrator) makes the pair, and
-proves they hold it, with the standard `openssl` command on that computer:
-never on the server, and never with the release image. The release image
+parish chooses a trusted person to make the pair (the **key maker**: its
+IT administrator, or a technical volunteer who helps run the system), who
+makes it, and proves they hold it, with the standard `openssl` command on
+their own computer: never on the server, and never with the release image.
+The proof on the Admin portal's page runs in an Administrator's sign-in on
+that computer, so a key maker who is not an Administrator does it with
+one. **Never one holder.** The private key is shared with at least one
+other trusted holder (for example the parish's IT administrator, when
+someone else made it), so the parish never depends on one person to open
+its backups; the same goes for each old X25519 private key kept until its
+last set leaves retention ([the switch](#switching-to-the-openssl-key),
+item 1). The release image
 only opens sets (`backup-open`) and checks a public key
 (`backup-key-check`). `backup-keygen`, `backup-prove`, X25519 keys and the
 sealed-box format they used are removed, with no backward compatibility:
@@ -2544,8 +2553,7 @@ has it), and its DO block refuses unless both new bodies are installed.
 
 The one-time switch of a running deployment, which the backup runbook
 gives step by step and `pk-local` rehearses first. It is an **attended
-deploy**, with the Administrator and the parish's IT administrator
-available, as soon as its code is ready (the Administrator, 2026-12-02)
+deploy**, with the Administrator and the key maker available, as soon as its code is ready (the Administrator, 2026-12-02)
 and before the second parish's launch; the [delivery order](#delivery-order-for-the-switch) below says
 how its code lands. Here "host step N" is step N of the host half
 (`tools/stewardship-upgrade-host.sh`, the deployment runbook's
@@ -2553,17 +2561,19 @@ how its code lands. Here "host step N" is step N of the host half
 steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
 `offline` and `online`), and "item N" is an item of this list.
 
-1. **Before the upgrade**, the parish's own IT administrator makes the new
+1. **Before the upgrade**, the key maker the parish chose makes the new
    pair on their own computer with the [commands](#backup-encryption-key)
-   above and holds it: they record its fingerprint with the private key
-   and its copies, and give the server operator the public key file
-   `stewardship-backup.pub`, which is not secret, and its fingerprint.
-   **Old keys:** every X25519 private key whose fingerprint appears in a
-   retained manifest (the install-time key, and any key set on the page
-   before the switch) is kept until the last set sealed to it has left
-   retention, about a year (30 daily and 12 monthly sets). Each old private
-   key's current holder hands it over to the parish's IT administrator, or
-   keeps it under the same rule.
+   above: they record its fingerprint with the private key and its
+   copies, give a copy of the private key, with its fingerprint, to at
+   least one other trusted holder (for example the parish's IT
+   administrator), so it is never held by one person only, and give the
+   server operator the public key file `stewardship-backup.pub`, which is
+   not secret, and its fingerprint. **Old keys:** every X25519 private key
+   whose fingerprint appears in a retained manifest (the install-time key,
+   and any key set on the page before the switch) is kept until the last
+   set sealed to it has left retention, about a year (30 daily and 12
+   monthly sets), under the same rule: at least two trusted holders, so
+   one whose only holder it is shares it with another before the switch.
 2. **The new public key reaches the host as a file, with its
    fingerprint.** The operator copies `stewardship-backup.pub` to the host
    first (for example with `scp`) into a private folder of their own, such
@@ -2574,7 +2584,7 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
      which the laptop half admits only when it matches
      `^/[A-Za-z0-9._/-]+$`;
    - `STEWARDSHIP_BACKUP_KEY_FINGERPRINT`, the 16 lowercase hexadecimal
-     digits the IT administrator recorded (`^[0-9a-f]{16}$`).
+     digits the key maker recorded (`^[0-9a-f]{16}$`).
 
    The key itself never travels in a variable or on standard input: ssh
    forwards no variables and its standard input already carries the host
@@ -2603,7 +2613,7 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
    target image's `backup-key-check` (item 4) and the fingerprint, which
    must equal `STEWARDSHIP_BACKUP_KEY_FINGERPRINT`. A public key needs no
    secrecy, only integrity, and the fingerprint is what ties the staged
-   copy to the key the IT administrator holds.
+   copy to the key the parish's trusted holders keep.
 3. **The key file's path.** The host half reads the `backup_data` file's
    path from the running render
    (`jq -er '.deployment.secrets.backup_data' RUNTIME_ROOT/config/services/backup-worker.yaml`,
@@ -2817,9 +2827,9 @@ steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
     the `backup_key_changed` incident opens as CRITICAL at once (a file
     change, not a portal one) and stays open for its two days; the runbook
     says to expect it. No configuration changes, so no
-    `backup_key_replaced` security event is recorded. The operator or the
-    IT administrator then opens that set's manifest key check and its
-    `database.pgdump.sealed` with each kept copy of the new private key, as
+    `backup_key_replaced` security event is recorded. The operator or a
+    holder of the new private key then opens that set's manifest key check
+    and its `database.pgdump.sealed` with each kept copy of it, as
     the runbook's checking the kept keys says, and a restore drill in the
     new format on a disposable host is recorded before the second parish's
     launch.
@@ -2848,7 +2858,7 @@ before anything needs it:
   checks, the backup worker's refusal and the removal of X25519).
 - **C: the page, `pk-admin`, `pk-local` and the guides.**
 
-B and C merge on the switch day itself, once the IT administrator's
+B and C merge on the switch day itself, once the key maker's
 `stewardship-backup.pub` is on the host and its fingerprint recorded, and
 ship together in one attended release, with no other release cut between
 them, since B alone would leave the page on the removed X25519 code. The

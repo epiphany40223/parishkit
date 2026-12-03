@@ -3127,7 +3127,9 @@ X25519 key. This page's part:
   admin who has not used `openssl` before. Its About this page says, in
   plain words, that every backup is encrypted with the parish's public key,
   that only the matching private key can open one, and that the key pair is
-  made on the Administrator's own computer, never on this server, with the
+  made on the key maker's own computer (the trusted person the parish
+  chose, [operations](../operations/spec.md#backup-encryption-key)), never
+  on this server, with the
   standard `openssl` command, which macOS and Linux have built in and Git
   for Windows adds on Windows (run in Git Bash). Every command is the
   operations specification's
@@ -13455,8 +13457,9 @@ or cannot do them at all:
   and installing the first public key (and the new one at the
   [switch](../operations/spec.md#switching-to-the-openssl-key)). Making
   a key pair and answering the key challenge are neither server nor
-  portal work: the Administrator runs `openssl` on their own computer
-  (#2548). Replacing the public key is already a portal action.
+  portal work: the parish's trusted key maker runs `openssl` on their own
+  computer (#2548,
+  [operations](../operations/spec.md#backup-encryption-key)). Replacing the public key is already a portal action.
 - **The backup schedule and off-host copies made outside the application**
   (the cron entries, including request mode, and any `rsync` or `rclone`
   copy). The application cannot read or change the host's cron.
