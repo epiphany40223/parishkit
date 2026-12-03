@@ -55,6 +55,7 @@ from .actor_names import actor_names, actor_of
 from .admin_editing import confirm_intent, editable_configuration, principal
 from .family_send_stop_commands import ForeignPreview
 from .request_models import ConfigurationChangeRequest, ConfigurationRequestCheckpoint
+from .runtime_models import SystemConfiguration
 from .schedule_changes import confirm_scope, preview_salt
 
 __all__ = ["SENDING_STATES", "send_time"]
@@ -133,8 +134,10 @@ class RestPreview:
     ``due_at`` is still to come. ``leaves_series`` is a reminder leaving
     its series; ``content_at`` and ``content_by`` when and by whom
     the email's text last changed (None when not known); ``sample`` the See
-    the email sample (``{"subject", "html"}``, or None). ``token`` is None
-    when there is nothing to confirm.
+    the email sample (``{"subject", "html"}``, or None). ``paused`` is
+    whether Pause and resume mail holds the current campaign's mail now, in
+    Testing or Production, so the new emails wait for Resume. ``token`` is
+    None when there is nothing to confirm.
     """
 
     campaign_id: UUID
@@ -175,7 +178,8 @@ class RestRequest:
     """The schedule change Send to the rest recorded (``receipt``, the
     configuration request's status), with what its binding named.
     ``created`` is False for a repeated confirmation. ``families`` is the
-    count the confirmation recounted under the work lock (its event's)."""
+    count the confirmation recounted under the work lock (its event's);
+    ``paused`` whether mail was paused then, in either mode."""
 
     receipt: object
     created: bool
@@ -471,7 +475,12 @@ def preview(caller, service):
             changes_email=offer.changes_email,
             problems=problems,
             leaves_series=_leaves_series(runtime, campaign, offer, day),
-            paused=offer.mode == "production" and campaign.delivery_paused,
+            # Pause and resume mail holds the current mode's mail, in
+            # Testing as in Production (#2555), and this send is always the
+            # current mode's (a changed mode is refused at confirmation), so
+            # the campaign's pause, the one ``leader_email_views.mail_paused``
+            # reads, holds its emails in either mode (#2558).
+            paused=campaign.delivery_paused,
             content_at=changed[0] if changed else None,
             content_by=actor_of(names, changed[1]) if changed else None,
             sample=sample_email(runtime, campaign, offer),
@@ -671,9 +680,8 @@ def confirm(caller, service, *, token, record=None):
         )
         if record is not None:
             record(request)
-        created.append(
-            (families, value["mode"] == "production" and campaign.delivery_paused)
-        )
+        # Either mode's pause, read under the work lock (#2558).
+        created.append((families, campaign.delivery_paused))
 
     receipt = confirm_intent(
         caller,
@@ -693,7 +701,13 @@ def confirm(caller, service, *, token, record=None):
     if created:
         families, paused = created[0]
     else:
-        families, paused = _recorded_count(receipt.request_id), False
+        # A repeat (a double submit or a resubmit) records nothing, so it
+        # reads the pause now, as ``leader_email_views.mail_paused`` does, for
+        # the binding's campaign while it is still current (#2558).
+        families = _recorded_count(receipt.request_id)
+        paused = SystemConfiguration.objects.filter(
+            current_campaign_id=campaign_id, current_campaign__delivery_paused=True
+        ).exists()
     return RestRequest(
         receipt=receipt,
         created=bool(created),

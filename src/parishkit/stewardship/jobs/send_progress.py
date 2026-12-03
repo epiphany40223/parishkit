@@ -783,12 +783,12 @@ def _per_minute(count, elapsed):
 def progress(counts, *, paused=False):
     """Derive progress, rate and finish estimate from one read.
 
-    ``paused`` is whether live delivery is paused now (the campaign's pause
-    control, not whether messages have been held yet: a worker holds each
-    message only when it reaches it). Pure, so the arithmetic (empty,
-    running, stalled, paused and finished sends) is unit tested without a
-    database. The percentage rounds down, so a send shows 100% only when
-    nothing remains.
+    ``paused`` is whether the campaign's mail is paused now, in Testing or
+    Production (the campaign's pause control, not whether messages have
+    been held yet: a worker holds each message only when it reaches it).
+    Pure, so the arithmetic (empty, running, stalled, paused and finished
+    sends) is unit tested without a database. The percentage rounds down,
+    so a send shows 100% only when nothing remains.
     """
     done = counts.sent + counts.failed + counts.uncertain
     known = counts.unplanned is not None

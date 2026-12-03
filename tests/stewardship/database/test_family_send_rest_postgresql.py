@@ -75,6 +75,8 @@ OFFER = 'value="rest_preview"'
 REQUESTED = "family_send_rest_requested"
 # The offer line's button (absent while Send to the rest is being applied).
 BUTTON = 'id="send-rest-button"'
+# The preview's paused line, the same in Testing and Production (#2558).
+PAUSED_LINE = "Mail is paused, so these emails wait until it resumes."
 
 
 def offer_state(page):
@@ -265,6 +267,8 @@ def test_the_mail_queue_sends_a_stopped_send_to_the_rest_in_place(
         assert escape(str(rests.NOT_AGAIN)) in body
         assert escape(str(rests.REMINDERS_FOLLOW)) in body
         assert "Testing mode: these emails go only to the Testing recipient." in body
+        # Not paused, so no paused line (#2558).
+        assert PAUSED_LINE not in body
         # Testing's button says what happens there.
         assert f"Send {EXTRA} test emails</button>" in body
         assert f"Nothing is sent until you choose Send {EXTRA} test emails." in body
@@ -301,6 +305,7 @@ def test_the_mail_queue_sends_a_stopped_send_to_the_rest_in_place(
             f"Send to the rest recorded for {EXTRA} Families. Its emails start "
             "once the change is applied." in body
         )
+        assert "once mail resumes" not in body
         request = requested().get()
         assert f"/admin/changes/{request.pk}" in body
         assert request.patch[0]["section"] == "schedules"
@@ -626,13 +631,13 @@ def test_a_paused_production_send_to_the_rest_waits_for_resume(
     control(harness.campaign, "pause")
     with campaign_clock(later):
         body = post(admin, action="rest_preview").content.decode()
-        assert "Live delivery is paused, so these emails wait until it resumes." in body
+        assert PAUSED_LINE in body
         assert "Testing mode" not in body
         assert f"Send to {EXTRA} Families</button>" in body
         done = post(admin, action="rest_confirm", token=token_of_body(body))
         assert done.status_code == 200
         assert (
-            "Its emails start once the change is applied, and once live delivery "
+            "Its emails start once the change is applied, and once mail "
             "resumes." in done.content.decode()
         )
         install(harness, requested().get().pk)
@@ -651,6 +656,86 @@ def test_a_paused_production_send_to_the_rest_waits_for_resume(
     assert reached not in {message.family_id for message in again}
     assert len(provider.calls) == 1 + EXTRA
     assert ("test@example.org",) not in provider.calls
+
+
+def test_a_paused_testing_send_to_the_rest_waits_for_resume(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """In Testing, paused (#2558): a Testing pause holds a rehearsal's
+    emails as a Production pause holds live ones (#2555), so the preview
+    says so under the Testing line and the outcome says the emails wait;
+    the new send sends nothing until Resume, then only the skipped
+    Families, to the Testing recipient."""
+    harness, path = families
+    admin, _ = signed_in()
+    provider, reached, later = stopped_after_first(harness, path, monkeypatch)
+    control(harness.campaign, "pause")
+    with campaign_clock(later):
+        body = post(admin, action="rest_preview").content.decode()
+        assert "Testing mode: these emails go only to the Testing recipient." in body
+        assert PAUSED_LINE in body
+        assert f"Send {EXTRA} test emails</button>" in body
+        done = post(admin, action="rest_confirm", token=token_of_body(body))
+        assert done.status_code == 200
+        assert (
+            "Its emails start once the change is applied, and once mail "
+            "resumes." in done.content.decode()
+        )
+        install(harness, requested().get().pk)
+    with campaign_clock(later + timedelta(minutes=1)):
+        send_everything(harness, path)
+        assert len(provider.calls) == 1
+        control(harness.campaign, "resume")
+    retry_now(OutboxMessage.objects.exclude(state="delivered"))
+    with campaign_clock(later + timedelta(hours=1)):
+        send_everything(harness, path)
+        for message in OutboxMessage.objects.exclude(state="delivered"):
+            single(harness, path, message.task_id)
+    again = emails_of(invitation())
+    assert {message.state for message in again} == {"delivered"}
+    assert again.count() == EXTRA
+    assert reached not in {message.family_id for message in again}
+    assert len(provider.calls) == 1 + EXTRA
+    assert set(provider.calls) == {("test@example.org",)}
+
+
+def test_a_pause_after_the_preview_and_a_repeated_confirmation(
+    families,  # noqa: F811
+    auth_service,  # noqa: F811
+    google,  # noqa: F811
+    monkeypatch,
+):
+    """Previewed in Testing while unpaused, then paused (#2558): the pause
+    changes what the confirmation rechecks, so it is refused in place and
+    nothing is recorded; the preview requested again says the emails wait,
+    and so does its outcome, read under the work lock. A repeat of that
+    confirmation, which records nothing, reads the pause then too."""
+    harness, path = families
+    admin, _ = signed_in()
+    _, _, later = stopped_after_first(harness, path, monkeypatch)
+    waits = "Its emails start once the change is applied, and once mail resumes."
+    with campaign_clock(later):
+        body = post(admin, action="rest_preview").content.decode()
+        assert PAUSED_LINE not in body
+        stale = token_of_body(body)
+        control(harness.campaign, "pause")
+        refused = post(admin, action="rest_confirm", token=stale)
+        assert refused.status_code == 409
+        assert "Nothing was sent." in refused.content.decode()
+        assert not requested().exists()
+        body = post(admin, action="rest_preview").content.decode()
+        assert PAUSED_LINE in body
+        token = token_of_body(body)
+        done = post(admin, action="rest_confirm", token=token)
+        assert done.status_code == 200
+        assert waits in done.content.decode()
+        again = post(admin, action="rest_confirm", token=token)
+        assert again.status_code == 200
+        assert waits in again.content.decode()
+    assert requested().count() == 1
 
 
 def test_a_stop_mid_batch_then_a_production_pause(
@@ -693,7 +778,7 @@ def test_a_stop_mid_batch_then_a_production_pause(
         page = admin.get(PAGE).content.decode()
         assert offer_state(page) == "ready", page.split("data-rest-slot")[1][:800]
         body = post(admin, action="rest_preview").content.decode()
-        assert "Live delivery is paused, so these emails wait until it resumes." in body
+        assert PAUSED_LINE in body
         assert token_of_body(body)
     assert len(provider.calls) == 1
 
