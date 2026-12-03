@@ -3102,9 +3102,7 @@ X25519 key. This page's part:
   integration setting), in the stored form (base64 of its DER
   SubjectPublicKeyInfo). The record cannot be removed, only replaced. The
   `backup_data` file stays the install-time key: a backup seals to the
-  configured key when one is applied, and to the file otherwise. A key set
-  here before the switch, in the retired X25519 form, counts as no
-  configured key.
+  configured key when one is applied, and to the file otherwise.
 - **Pick-up.** Each `backup-worker` run reads the active configuration when
   it starts (as each off-site uploader run reads the applied off-site
   folder), so the next backup after the change is applied uses the new key.
@@ -3144,15 +3142,16 @@ X25519 key. This page's part:
   never part of a command.
 
   **Your computer.** Since the commands differ by kind of computer (the
-  Mac form names Homebrew's `openssl` by its full path, and the proof reads
-  the challenge differently on each), the steps start with a radio group,
-  **Your computer**: "Mac", "Windows (Git Bash)" and "Linux". It is
-  preselected from the platform the browser reports (macOS, Windows, or
-  otherwise Linux), since the proof runs on the computer showing this
-  page, and can be changed. Every command on the page, at this step and
-  at the challenge step after **Continue**, is shown in the chosen form
-  only, swapped in place when the choice changes; `pk-admin` prints every
-  form. The radio group is the disclosure's first control, above step 1,
+  Mac form names Homebrew's `openssl` through `brew --prefix`, and the
+  proof reads the challenge differently on each), the steps start with a
+  radio group, **Your computer**: "Mac", "Windows (Git Bash)" and "Linux".
+  It is preselected from the platform the browser reports (macOS, Windows,
+  or otherwise Linux), since the proof runs on the computer showing this
+  page, and can be changed. An Intel Mac reports the same platform as one
+  with Apple silicon, and the Mac form serves both. Every command on the
+  page, at this step and at the challenge step after **Continue**, is
+  shown in the chosen form only, swapped in place when the choice
+  changes; `pk-admin` prints every form. The radio group is the disclosure's first control, above step 1,
   and the challenge step starts with the same group, holding the same
   choice, since the disclosure is not on screen there.
 
@@ -3192,17 +3191,22 @@ X25519 key. This page's part:
   2. "Check that openssl is new enough. It must print OpenSSL 3.5 or
      newer (OpenSSL 4 is fine)." The version command
      ([checking the version](../operations/spec.md#backup-encryption-key)).
-     Then, for the chosen computer, what to do otherwise: Mac: "If it
-     prints No such file or directory, install Homebrew from brew.sh, then
-     run brew install openssl, and run this command again. (The openssl
-     built into macOS cannot make this kind of key.)"; Windows: "If it
+     Then, for the chosen computer, what to do otherwise: Mac: "If it says
+     command not found for brew, install Homebrew from brew.sh (and run
+     the Next steps its installer prints), open a new Terminal window, run
+     brew install openssl, then run this command again. If it says only
+     no such file or directory, run brew install openssl, then this
+     command again. If it prints an older version, run brew update, then
+     brew install openssl, then this command again. (The openssl built
+     into macOS cannot make this kind of key.)"; Windows: "If it
      prints an older version, install the current Git for Windows from
      git-scm.com, open a new Git Bash window and run this command again.";
      Linux: "If it prints an older version (Ubuntu 24.04 has 3.0), use a
      newer Linux release, such as Debian 13 or Ubuntu 26.04, or another
      computer."
   3. "Make a new folder, the key pair in it, and its public key file. Run
-     one of these two commands, not both." "It prints nothing when it
+     one of these two commands, not both." (On Windows, where only the
+     first is shown, "Run this command.") "It prints nothing when it
      works. If it says the folder exists (File exists), or openssl prints
      an error, no key was made: add -2 to the folder name in both places
      and run it again (after step 2, if openssl failed)." Then the two
@@ -3220,15 +3224,26 @@ X25519 key. This page's part:
        forgotten, no backup made with this key can ever be opened. Keep it
        with the parish's recovery records, never in the key folder." The
        passphrase making command, whose **Copy command** is named "Copy
-       command with a passphrase".
-  4. "Show the fingerprint, and write it down with the private key." The
+       command with a passphrase". With "Windows (Git Bash)" chosen, this
+       choice is replaced by "Make the key without a passphrase on
+       Windows: whether openssl can ask for one in Git Bash is not tested
+       yet." and its command is not shown
+       ([operations](../operations/spec.md#backup-encryption-key)).
+  4. "Check that the private key is in the right form." The
+     [key form check](../operations/spec.md#backup-encryption-key)
+     command ("It must print 172, or 343 if you chose a passphrase, before
+     the file name. If it prints another number, this key cannot be used:
+     run step 3's command again with -2 added to the folder name in both
+     places.").
+  5. "Show the fingerprint, and write it down with the private key." The
      fingerprint command ("It prints 16 letters and digits.").
-  5. "Show the public key, and copy all of it, from -----BEGIN PUBLIC
+  6. "Show the public key, and copy all of it, from -----BEGIN PUBLIC
      KEY----- to -----END PUBLIC KEY-----, and nothing before or after
      (36 lines)." The `cat` command.
-  6. "Keep stewardship-backup.key, the private key, in two safe places away
+  7. "Keep stewardship-backup.key, the private key, in two safe places away
      from this server and out of any cloud-synced folder, with its
-     fingerprint. Never paste it into any web page." Then, as its own
+     fingerprint. Never paste it into any web page. Run step 4's check on
+     each copy." Then, as its own
      paragraph, the [key-holder rule](../operations/spec.md#backup-encryption-key):
      "Give a copy of the private key, with its fingerprint, to at least one
      other trusted person (for example whoever runs the server), so it is
@@ -3321,8 +3336,10 @@ X25519 key. This page's part:
   does not work**, after the list:
   1. "Copy the challenge (copy only) with its Copy challenge button." The
      challenge box, as above.
-  2. "In a text editor, paste it as one line and save it as challenge.txt
-     in the key folder."
+  2. "In a text editor, paste it as one line and save it as plain text,
+     named challenge.txt, in the key folder." On a Mac the step adds "In
+     TextEdit, choose Format > Make Plain Text before saving." (TextEdit
+     saves rich text by default, which the command cannot read.)
   3. "In the terminal, in the key folder, run this command (paste it, then
      press Enter):" the chosen computer's form of the proof's file
      command, which reads `challenge.txt`, with its own **Copy command**.
@@ -3351,12 +3368,15 @@ X25519 key. This page's part:
   code in the terminal (a wrong passphrase, a challenge that was not
   copied, or a terminal outside the key folder), then try again from step
   2."; a code that does not match (`code_mismatch`): "That code does not
-  match. The private key you used is not the pair of the public key you
-  pasted (openssl prints no error for a wrong key). Check that you ran the
-  command in the new key folder, with its stewardship-backup.key, or
-  choose Start over and paste that folder's public key."; a code checked
-  after the challenge's 15 minutes
-  (`code_expired`): "This code has expired: a code works for 15 minutes
+  match. Either the private key you used is not the pair of the public key
+  you pasted (openssl prints no error for a wrong key), or the challenge
+  changed while it was copied. Check that you ran the command in the new
+  key folder, with its stewardship-backup.key, and copy the challenge
+  again with Copy challenge; or choose Start over and paste that folder's
+  public key." (A changed challenge of the right length gives no error
+  either: [operations](../operations/spec.md#proving-the-private-key).); a
+  code checked after the challenge's 15 minutes (`code_expired`): "This
+  code has expired: a code works for 15 minutes
   after Continue. Choose Start over and paste the public key again, then
   copy the new challenge."
 - **On the page (#750).** The paste step's **Continue** and the challenge's
@@ -3436,15 +3456,8 @@ X25519 key. This page's part:
   private key makes its backups unrecoverable; the private key is never
   pasted into the server; and the new key takes effect at the next backup.
   The "Before you replace the key" points say to make the new pair on your
-  own computer with the commands on this page, never on this server. When
-  the applied configuration holds a key set here before the switch (the
-  retired X25519 form), Key in use adds: "A key set on this page before
-  (fingerprint OLD) is in the old format, which backups no longer use.
-  Since the switch to openssl keys, backups use the key installed on the
-  server, shown above. To set a key on this page, make a new key pair
-  below." (OLD is that key's own fingerprint, the first 16 hexadecimal
-  digits of the SHA-256 of its 32 bytes, as the backups sealed to it
-  recorded.) The page links to the runbook's
+  own computer with the commands on this page, never on this server. The
+  page links to the runbook's
   [key rotation](../../../guides/stewardship-backup-runbook.md#replacing-the-key)
   steps. For now the link names the runbook on `main`, which holds the same
   commands while only one release has them; it should later name the

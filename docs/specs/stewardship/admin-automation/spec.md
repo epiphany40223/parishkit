@@ -4730,8 +4730,9 @@ refused; the page has no step-up any more, #1547):
   an ML-KEM-1024 encapsulation to the new key), `commands` (the page's
   four fixed proof commands, exactly as the operations specification's
   [proof](../operations/spec.md#proving-the-private-key) gives them:
-  `macos` and `macos_file`, the Mac forms with Homebrew's
-  `/opt/homebrew/bin/openssl`, from the clipboard and from the file;
+  `macos` and `macos_file`, the Mac forms with Homebrew's `openssl` named
+  as `"$(brew --prefix openssl)/bin/openssl"`, from the clipboard and from
+  the file;
   `git_bash`, from Git Bash's clipboard; and `file`, from the file with
   `openssl`, for Linux and Git Bash. The challenge is never inside a
   command, and the file forms read it saved as `challenge.txt` in the key

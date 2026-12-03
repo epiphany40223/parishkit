@@ -1945,7 +1945,9 @@ move to post-quantum cryptography at once; the wider inventory is
 parish chooses a trusted person to make the pair (the **key maker**: its
 IT administrator, or a technical volunteer who helps run the system), who
 makes it, and proves they hold it, with the standard `openssl` command on
-their own computer: never on the server, and never with the release image.
+their own computer: never on the server, and never with the release image
+(`pk-local`'s synthetic pair excepted, as the
+[local environment](../local-environment/spec.md#operator-script) says).
 The proof on the Admin portal's page runs in an Administrator's sign-in on
 that computer, so a key maker who is not an Administrator does it with
 one. **Never one holder.** The private key is shared with at least one
@@ -1965,7 +1967,10 @@ describes. What this design trusts, and what it does not, is in the
 [backup key threat model](#backup-key-threat-model).
 
 **Supported `openssl` builds.** The key computer needs OpenSSL 3.5 or
-newer, the first release with ML-KEM. Verified with throwaway keys
+newer, the first release with ML-KEM. The oldest build tested is 3.5.5;
+3.5.0 to 3.5.4 are untested, and the [key form check](#backup-encryption-key)
+after the making command catches a build that ignored `-provparam`.
+Verified with throwaway keys
 (2026-12-03): Homebrew's OpenSSL 3.5.10 and 4.1.1 on macOS, under both
 `bash` and `zsh`, and the release image's OpenSSL 3.5.9 each made keys
 that `cryptography` read, and opened challenges and key checks that
@@ -1980,14 +1985,18 @@ test in the release image between its `/usr/bin/openssl` and
 `cryptography`, which bundles its own OpenSSL build.
 
 - **Mac.** Homebrew's OpenSSL (`brew install openssl`, after installing
-  Homebrew from brew.sh), which it links as `/opt/homebrew/bin/openssl` on
-  Apple silicon. Every Mac command names that full path, so the built-in
-  LibreSSL never runs by mistake, as the Administrator asked: the **Mac
-  form** of each command below is the form shown with every `openssl`
-  replaced by `/opt/homebrew/bin/openssl`, and nothing else differs. On an
-  Intel Mac Homebrew links `/usr/local/bin/openssl`, which the `PATH` that
-  Homebrew sets puts before `/usr/bin`, so the Linux form serves there once
-  the version check below passes.
+  Homebrew from brew.sh). Every Mac command names it as
+  `"$(brew --prefix openssl)/bin/openssl"`, so the built-in LibreSSL never
+  runs by mistake, as the Administrator asked: the **Mac form** of each
+  command below is the form shown with every `openssl` replaced by that
+  text, and nothing else differs. `brew --prefix openssl` prints the
+  folder Homebrew installed the formula in (`/opt/homebrew/opt/openssl@4`
+  on Apple silicon, under `/usr/local/opt` on an Intel Mac, whose browser
+  also reports `MacIntel`), so one fixed text serves both kinds of Mac,
+  and works even when Homebrew has not linked that `openssl` into its
+  `bin` folder. It is not a shell variable, so each Mac command stays
+  complete when copied alone; it costs about 50 ms for each `openssl` it
+  names.
 - **Linux.** A release whose `openssl` is 3.5 or newer, such as Debian 13,
   Ubuntu 26.04 or Fedora 43; the commands call `openssl`.
 - **Windows.** Git Bash, with Git for Windows 2.51.0(2) or newer, whose
@@ -1996,19 +2005,24 @@ test in the release image between its `/usr/bin/openssl` and
   Command Prompt and PowerShell are not documented.
 
 **Checking the version.** The first command, before any key is made, is
-`openssl version` (its Mac form on a Mac). It must print `OpenSSL 3.5.0` or
-later (`OpenSSL 4` included). `LibreSSL`, `OpenSSL 3.0` to `3.4`, or "No
-such file or directory" (a Mac without Homebrew's OpenSSL) means a newer
-build is installed first: on a Mac, Homebrew and then `brew install
-openssl`; on Windows, a current Git for Windows; on Linux, a newer release
-or another computer.
+`openssl version` (its Mac form on a Mac). It must print `OpenSSL 3.5` or
+later (`OpenSSL 4` included). Otherwise a newer build is installed first.
+On a Mac: "command not found" for `brew` means Homebrew is not installed
+(or its installer's "Next steps", which put `brew` on the `PATH`, were
+not run): install it from brew.sh, open a new Terminal window, then `brew
+install openssl`; "No such file or directory" alone means Homebrew's
+OpenSSL is not installed: `brew install openssl`; an older version (an
+un-upgraded Homebrew OpenSSL) means `brew update`, then `brew install
+openssl`, which upgrades it. On Windows, `OpenSSL 3.0` to `3.4` means a
+current Git for Windows; on Linux, a newer release or another computer.
 
 **Fixed commands.** Every command in this design is fixed text: the Admin
 portal's page, `pk-admin` and the backup runbook give exactly the same
 characters, and only two things ever vary: the date in the folder name,
 which the page fills in, and the challenge, which is data the Administrator
 copies (or saves as a file), never part of a command. Each command has one
-form per kind of computer: the Mac form differs only by the full path above,
+form per kind of computer: the Mac form differs only by how it names
+`openssl` (above),
 and the proof's commands differ by where they read the challenge. So an Administrator
 can check any command the page shows against the runbook before running
 it. Each **Copy command** copies a command without a line ending, so a
@@ -2063,6 +2077,25 @@ script would:
   a PEM SubjectPublicKeyInfo (`-----BEGIN PUBLIC KEY-----`, 2,206 bytes in
   36 lines).
 
+**Key form check.** Next, in the same window, one fixed command checks
+that the private key is in the seed form, by its size alone, without
+reading the key:
+
+```sh
+wc -c stewardship-backup.key
+```
+
+It must print `172` (`343` for the passphrase command below) before the
+file name (verified with OpenSSL 4.1.1, 2026-12-03). OpenSSL's default
+form, which `openssl` itself, the proof and the
+[key check](#manifest-key-check) all read but `backup-open` cannot, is
+4,479 bytes (4,661 with a passphrase), so a key made without
+`-provparam`, or by a build that ignored it, is caught here rather than
+at the first restore. Any other number means this pair is not used: the
+page says to make a new one with `-2` added to the folder name. The
+backup runbook's step for keeping the key runs the same check on each
+kept copy.
+
 Then, in the same window, the key's [fingerprint](#backup-key-fingerprint)
 and the public key to paste. In a new window (the first one was closed),
 these and the proof below start with the fixed command that goes back into
@@ -2106,7 +2139,13 @@ check), and `backup-open` needs it too. Both builds tested (3.5.10 and
 4.1.1) protect the key with PBKDF2-HMAC-SHA-256 of only 2,048 iterations
 and AES-256-CBC, which slows a guesser very
 little, so the passphrase must be long: at least five random words or 20
-random characters, never a word or a phrase from the parish. It protects
+random characters, never a word or a phrase from the parish. A stronger
+derivation (`openssl pkcs8 -topk8 -v2 aes-256-cbc -iter 600000` as a
+second stage after `genpkey`, which `cryptography` 50.0.1 reads) is not
+used: at that strength (five random words are about 64 bits) guessing
+stays out of reach at 2,048 iterations, and the extra stage would make
+the passphrase command differ from the plain one by more than one option
+and change its key form check (347 bytes). It protects
 a stolen copy of the file, but a forgotten passphrase makes every backup
 sealed to the key unreadable, exactly like a lost key, so it is kept with
 the parish's recovery material as carefully as the key, never in the key
@@ -2116,7 +2155,9 @@ environment variable: `openssl` prompts for it on the terminal (verified
 on 3.5.10 and 4.1.1 under a pseudo-terminal, with standard input and
 output both pipes, as in the proof's commands), the documented
 commands never use `-passin`, and `backup-open` takes it as
-[below](#sealed-backup-files).
+[below](#sealed-backup-files). Whether Git for Windows' `openssl` can
+prompt in Git Bash's window (without `winpty`) is untested, so on Windows
+the page says to make the key without a passphrase until that is tested.
 
 **Stored forms.** The public key is kept in two places, each in one exact
 form:
@@ -2308,7 +2349,11 @@ the secret, and pastes the code back:
   pk-stewardship-backup-key-code-v3 -r | cut -c1-16` prints. The label is
   public; it separates this code from every other use of a shared secret
   (a sealed file's key comes from HKDF with another label,
-  [below](#sealed-backup-files)). The server computes the code when it
+  [below](#sealed-backup-files)). The public label is the HMAC key and the
+  secret the message, the reverse of the usual roles, because `openssl
+  dgst -hmac` takes its key on the command line, where a secret must
+  never be; the code stays apart from the file key's HKDF-Extract, which
+  keys HMAC with a zero salt instead. The server computes the code when it
   encapsulates, keeps only its keyed hash (Django's `salted_hmac` with
   SHA-256, replacing the SHA-1 default the X25519 proof used, as #2583
   found) in the signed intent beside the pasted key encrypted under a
@@ -2331,10 +2376,11 @@ the secret, and pastes the code back:
   press Enter
   ([Admin portal](../admin-portal/spec.md#parish-and-integration-configuration)):
 
-  On a Mac, from the clipboard (Homebrew's `openssl` by its full path):
+  On a Mac, from the clipboard (Homebrew's `openssl`, named through
+  `brew --prefix`):
 
   ```sh
-  pbpaste | /opt/homebrew/bin/openssl base64 -d -A | /opt/homebrew/bin/openssl pkeyutl -decap -inkey stewardship-backup.key | /opt/homebrew/bin/openssl dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
+  pbpaste | "$(brew --prefix openssl)/bin/openssl" base64 -d -A | "$(brew --prefix openssl)/bin/openssl" pkeyutl -decap -inkey stewardship-backup.key | "$(brew --prefix openssl)/bin/openssl" dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
   ```
 
   On Windows, in Git Bash, from the clipboard:
@@ -2356,15 +2402,18 @@ the secret, and pastes the code back:
   release image). `-A` decodes the line with or without a trailing line
   feed or CR LF, as a clipboard, a paste or a saved file ends it. With a
   passphrase, `pkeyutl` asks for it on the terminal while its standard
-  input is the pipe. A wrong passphrase, a damaged or cut challenge or a
-  missing key file makes `openssl` print an error, and the pipeline then
+  input is the pipe. A wrong passphrase, a missing key file, or a
+  challenge cut short or garbled so that it no longer decodes to exactly
+  1,568 bytes makes `openssl` print an error, and the pipeline then
   prints the code of nothing, `b8d98e8c7a91e8a1`; the server recognizes
   that code and says `openssl` failed (`code_openssl_failed`). A wrong
   private key prints **no** error: ML-KEM decapsulation never fails (FIPS
   203's implicit rejection) and yields an unrelated secret, so the code
-  simply does not match (`code_mismatch`). Whether Git for Windows'
-  `openssl` can prompt for a passphrase in Git Bash's window without
-  `winpty` is untested on Windows, and the page has no note about it.
+  simply does not match (`code_mismatch`). The same holds for a challenge
+  changed but still of the right length (one character changed in the
+  copy, for example): no error, another code, `code_mismatch`, whose
+  message therefore names a changed copy as well as a wrong key. On
+  Windows the page offers no passphrase yet ([above](#backup-encryption-key)).
 - **No decapsulation oracle.** The server only compares the pasted code's
   keyed hash; it never decapsulates anything the Administrator sends, so
   the proof reveals nothing about the private key whatever is pasted, and
@@ -2389,7 +2438,12 @@ tr -d '\r' < manifest.json | sed -n 's/^ *"key_check": "\([A-Za-z0-9+/=]*\)",*$/
 `tr -d '\r'` first lets the command read a manifest whose lines end in
 CR LF, as a copy through Windows may leave it; without it, `sed` matches
 no line. The `sed` pattern matches `"key_check":` only, never
-`"key_check_code":`. The code it prints must equal the manifest's
+`"key_check_code":`. It relies on the manifest's layout, one member per
+line, which the backup writes with `json.dumps(indent=2,
+sort_keys=True)`; the manifest keeps that layout, and a test runs this
+command's `sed` stage on a written manifest and pins it, so a later
+compact writer fails the test rather than turning the check into the
+failure code. The code it prints must equal the manifest's
 `key_check_code`; `b8d98e8c7a91e8a1` means `openssl` failed (its error is
 printed above), and any other code means the key is not the set's (the
 manifest's `recipient_fingerprint` names the set's key). It checks the key copy only: the
@@ -2416,7 +2470,8 @@ What the key design protects, and from whom:
   everything else in it. Their confidentiality rests on ML-KEM-1024 (NIST
   security category 5), HKDF-SHA-384 and AES-256-GCM, none of which a
   quantum computer is known to break; the X25519 sets made before the
-  switch are [deleted](#switching-to-the-openssl-key) for this reason.
+  switch are [deleted](#switching-to-the-openssl-key) for this reason,
+  with the residual risks that section accepts.
   The 64-bit fingerprint is a name a person compares, not a security
   bound: making a second key with the same fingerprint takes about 2^64
   key generations (about 2^32 with Grover's search, each a key generation
@@ -2584,16 +2639,19 @@ failure:
 6. each data chunk: the reader fills each frame by reading until it is
    full or the file ends, uses its own position counter as the nonce and
    refuses a frame whose stored nonce differs; a frame shorter than a full
-   one is the last;
+   one is the last. At least one data frame must follow chunk 0, since
+   the writer always writes one: a read that gives fewer than 28 bytes
+   (nonce and tag) for any frame, 0 bytes right after chunk 0 or right
+   after a full frame included, is a truncated file, never an empty
+   plaintext. Tests cover a file cut right after chunk 0;
 7. **end of file:** after the last frame, the reader reads once more and
    refuses unless the file has ended, so no data can follow the last chunk
    unnoticed, however the reads were split.
 
 **Which key a backup uses.** Each `backup-worker` run reads, before it
 starts, the configured key (the `backup_key` record's stored form) when
-the applied configuration has one in that form, and otherwise the
-`backup_data` file. A configured key in the retired X25519 form (below) is
-no configured key. If the source chosen does not hold an admitted key (a
+the applied configuration has one, and otherwise the
+`backup_data` file. If the source chosen does not hold an admitted key (a
 missing file, a one-line X25519 key, a key of another algorithm such as
 the unreleased design's RSA, a damaged value), the run refuses
 before it writes anything: "ERROR: backup refused: the backup encryption
@@ -2620,11 +2678,18 @@ making command writes: `PRIVATE KEY` or, with a passphrase,
 `ENCRYPTED PRIVATE KEY`. A key `cryptography` cannot read, such as one
 OpenSSL wrote in its default form with the expanded key, is refused with:
 "This private key could not be read. backup-open needs the ML-KEM-1024
-private key in the seed form the making command writes. A key made without
--provparam ml-kem.output_formats=seed-only can be rewritten in that form
-with OpenSSL 3.5 or newer, in its folder: openssl pkey -in stewardship-backup.key -provparam
-ml-kem.output_formats=seed-only -out stewardship-backup-seed.key (add
--aes-256-cbc to keep a passphrase)." A readable key of another algorithm:
+private key in the seed form the making command writes (172 bytes, 343
+with a passphrase). A key that openssl genpkey made without -provparam
+ml-kem.output_formats=seed-only still holds its seed and can be rewritten
+in that form with OpenSSL 3.5 or newer, in its folder: openssl pkey -in
+stewardship-backup.key -provparam ml-kem.output_formats=seed-only -out
+stewardship-backup-seed.key (add -aes-256-cbc to keep a passphrase). If
+that prints an error, the key holds no seed and cannot be rewritten:
+delete the empty stewardship-backup-seed.key it leaves." (Verified: the
+rewrite works on OpenSSL's default seed-and-expanded form; a key that
+holds only the expanded key fails and leaves a 0-byte file. The
+[key form check](#backup-encryption-key) keeps either from being
+accepted in the first place.) A readable key of another algorithm:
 "This private key is not an ML-KEM-1024 key." An encrypted key's passphrase comes only from a prompt
 without echo when standard input is a terminal (`docker run -it`), or from
 `--passphrase-file FILE` (its first line, without the line ending). FILE
@@ -2646,22 +2711,10 @@ any partial output, each with one clear sentence that quotes no data
 except a validated fingerprint:
 
 - a file that starts with `PKBK1` and a line feed: "This backup was sealed
-  in the older format, which this release cannot open. Open it with the
-  release image that took it, named in its manifest, and the old private
-  key." (with the other-release hint `backup-open` already gives). Every
-  release before the switch opens every older-format set; the steps are in
-  the backup runbook of the last release before the switch,
-  [`stewardship-v1.35.0`'s Restore for real](https://github.com/epiphany40223/parishkit/blob/stewardship-v1.35.0/docs/guides/stewardship-backup-runbook.md#restore-for-real),
-  with that release's `backup-open` (`pk-stewardship backup-open` in the
-  `stewardship-v1.35.0` image). The new backup runbook links the same
-  pinned tag. `stewardship-v1.35.0` is the newest release as this is
-  written (re-pinned from `stewardship-v1.34.0`, whose backup format and
-  runbook it kept unchanged); the backup format and runbook have not
-  changed since, and the
-  code change that removes X25519 re-pins both links to the last release
-  before it if a later one is cut first. After the switch's
-  [deletion](#switching-to-the-openssl-key) no such set should remain;
-  the message stays for a copy found later;
+  in the older format, which this release cannot open." Nothing more is
+  offered: there is no backward compatibility (the Administrator's
+  decision of 2026-12-03, on #2548), and the switch
+  [deletes](#switching-to-the-openssl-key) every such set;
 - any other file that does not start with the magic, the unreleased RSA
   design's `PKBK2` included: "This is not a sealed backup.";
 - a header that fails step 2 of the reader's checks: "The sealed backup
@@ -2675,9 +2728,9 @@ except a validated fingerprint:
 - a changed byte, a missing, repeated or reordered chunk, a stored nonce
   that is not the frame's position, or any data after the last chunk:
   "The sealed backup failed authentication."; and
-- a file that ends before its last, short chunk (after a full frame, or
-  inside a frame's 28 bytes of nonce and tag): "The sealed backup is
-  truncated."
+- a file that ends before its last, short chunk (right after chunk 0,
+  right after a full frame, or inside a frame's 28 bytes of nonce and
+  tag): "The sealed backup is truncated."
 
 `tools/stewardship-ops/pk-restore` takes the files `backup-open` made
 (`--database-dump`, `--files-tar`) and never reads a private key or a
@@ -2701,32 +2754,20 @@ key differs from an admitted installed key: an upgrade never replaces a
 working key, which stays the page's job, with its proof. A given key equal
 to the installed one is accepted.
 
-**Historical configuration.** Applied configurations may hold a key set on
-the page before the switch: one canonical base64 line of a 32-byte X25519
-key (44 characters). The configuration schema keeps admitting exactly that
-retired form, checked arithmetically (32 bytes, canonical base64, below
-2^255 − 19) with no X25519 code, beside the stored form, under every
-validation schema name, so every applied version, the configuration
-history and every document built on one (a later change to another
-setting while it is still applied) still validate. No historical document
-changes meaning, so no validation schema name is added. The setting has its
+**No older configured key.** The configuration schema admits only the
+stored form for this setting, under every validation schema name, with its
 own limit of 2,120 characters, the stored form's exact length (the
-254-character limit of other text settings would refuse it). Only the
-stored form is ever written by a key change. The unreleased RSA design's
-stored form (736 characters) was only ever applied on test deployments,
-which are reset to a snapshot from before it; it is not admitted. Every reader treats the retired form as no
-configured key: the backup uses the `backup_data` file, the page's Key in
-use falls back to the newest backup's key and says why, System health's
-`backup_key_mismatch` does not hold, the key-change incident leaves it
-out of the keys applied in the portal, and the Integrations list (and
-`pk-admin integration list`) says "Installed on the server.", not "Set in
-this portal.". Startup, the history and the health
-checks never try to use it as a key. Today two readers parse the configured
-key and would fail on the retired form once X25519 parsing is gone:
-`system_health.configured_fingerprint` and `backup_key.key_status`. Tests
-with an applied X25519 key render Home, System health and the Backup
-encryption key page, each without an error, with the page's retired-key
-note and no `backup_key_mismatch`.
+254-character limit of other text settings would refuse it). No older
+form is admitted, neither the X25519 key's one base64 line (44
+characters) nor the unreleased RSA design's stored form, so no reader
+handles one: there is no backward compatibility (the Administrator's
+decision of 2026-12-03, on #2548). A key set on the page before the
+switch would be such a form, so the switch is made only on a deployment
+where none was set: the backup runbook's first switch step checks that
+the Integrations page lists the backup encryption key as "Installed on
+the server.", and stops if it says "Set in this portal.". The RSA design's
+form was only ever applied on test deployments, which are reset to a
+snapshot from before it.
 
 **Schema.** No table, column, credential name or configuration validation
 schema name changes, and one constraint is widened.
@@ -2734,7 +2775,7 @@ schema name changes, and one constraint is widened.
 (`varchar(16)`, `^[0-9a-f]{16}$`) holds the new fingerprints; the
 `applied_integration.settings` JSON and the configuration documents have no
 length limit that the 2,120-character stored form exceeds (the
-[lengths](#backup-encryption-key) above). One constraint and two functions
+[lengths](#backup-encryption-key) above). One constraint and one function
 change, in frozen migration 0211 under the
 [post-launch schema policy](#post-launch-schema-policy):
 
@@ -2744,13 +2785,6 @@ change, in frozen migration 0211 under the
   database's stay equal. 0211 drops it and adds it again with 0187's list
   plus that name; `ADD CONSTRAINT` re-validates the existing rows, which
   the old list already admitted.
-- `stewardship_policy_activation_v1()`, the activation trigger that records
-  `backup_key_replaced`, treats a previous configured key in the retired
-  form (32 bytes once decoded) as no configured key, and so names the
-  newest backup's key as the key before, exactly as the page's review does.
-  Without it, the first replacement on the page after a switch, on a
-  deployment whose old key was set on the page, would announce the retired
-  key as the key before while the page showed the key backups were using.
 - `stewardship_operational_log_writer_v1()` lets
   `pk_stewardship_backup_worker` write the entry
   (`failure`, `backup_key_unusable`, `CRITICAL`) above, and nothing more.
@@ -2758,17 +2792,21 @@ change, in frozen migration 0211 under the
 The migration keeps each function's owner, `search_path`, grants and
 security setting (repeating `ALTER … SECURITY DEFINER` for a function that
 has it), and its DO block refuses unless the constraint's new list
-(validated) and both new bodies are installed. As after any migration, the
+(validated) and the new body are installed. As after any migration, the
 previous release's upgrade check no longer answers `t` once 0211 has
 committed, so its image-only rollback is refused; a test checks it. None
-of this depends on the key's algorithm, so the move to ML-KEM changes only
-0211's comments (it is unreleased and was applied only on test
-deployments); its number is assigned when it merges.
+of this depends on the key's algorithm. 0211 is unreleased and was applied
+only on test deployments, which are reset to a snapshot from before it:
+the move to ML-KEM changes its comments, and dropping backward
+compatibility drops its former change to the activation trigger
+(`stewardship_policy_activation_v1()`), which treated a page-set X25519
+key as no configured key. Its number is assigned when it merges.
 
 ### Switching to the openssl key
 
-The deployment installed before this design switches to the openssl key
-once, in an attended upgrade; every installation after it uses the openssl
+The second parish's deployment, installed before this design, switches to
+the openssl key once, in an attended upgrade; every installation after it
+uses the openssl
 key from the start, installing the PEM as `backup_data` after
 `backup-key-check` admits it. The switch is an ordinary
 [upgrade](../../../guides/stewardship-deployment-runbook.md#scripted-upgrade)
@@ -2786,6 +2824,9 @@ image. The machinery is the one built for the RSA design
 ([#2557](https://github.com/epiphany40223/parishkit/pull/2557)), unchanged
 but for the key it admits. The code only the switch uses is removed after
 it ([#2564](https://github.com/epiphany40223/parishkit/issues/2564)).
+The retiring first deployment does not take this change: it keeps its own
+release image, and its X25519 key, for opening its final backup
+(#2548's decisions).
 
 **Deleting every pre-switch set** (the Administrator's decision of
 2026-12-03, on #2548). Every set made before the switch, the restore point
@@ -2827,11 +2868,28 @@ backup runbook's switch checklist records each step and its check:
    **Check:** the operator records each place and what was deleted.
 5. **Then** the cron lines are restored; retention carries on, and its
    fourteen-set floor fills again with sets sealed to the new key.
+6. **Destroy the old private key** (the Administrator's decision of
+   2026-12-03), once steps 2 to 4 are checked, since it then opens nothing
+   the parish keeps. Every holder of the old X25519 private key destroys
+   every copy: the key's folder or file, password-manager entries, printed
+   copies, removable media, and copies in backups of the computers that
+   held it (Time Machine, File History and the like). **Check:** each
+   holder confirms, place by place, that every copy is gone, and the
+   checklist records each confirmation. A copy of an old set found later
+   then cannot be opened with a stolen old key.
 
-Once no set sealed to it remains, the old X25519 private key opens
-nothing the parish keeps, and its holders destroy every copy, so a copy
-of an old set found later, outside the parish's reach, cannot be opened
-with a stolen old key either. Nothing in the application reads a set
+**Accepted risks** (the Administrator's decisions of 2026-12-03).
+Deletion cannot reach everything. A Google Workspace administrator can
+restore items deleted forever from Drive for about 25 days, and a Google
+Vault retention rule or hold on the folder's owner keeps them longer. A
+copy someone already took (from the host, from Drive, or in transit)
+stays sealed to the X25519 key, whose private key a future quantum
+computer could derive from the public key, so destroying the private key
+protects only against its theft. Each such set holds the whole
+credentials tree, but no third-party credential is rotated for this
+switch.
+
+Nothing in the application reads a set
 after its run except retention, `restore-check` and the operator, so the
 deletion raises no incident; the code change confirms this with a test
 that deletes old sets by hand between two backups.

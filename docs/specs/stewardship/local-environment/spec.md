@@ -2064,10 +2064,11 @@ VM as `STEWARDSHIP_BACKUP_PUBLIC_KEY` and its fingerprint as
 `STEWARDSHIP_BACKUP_KEY_FINGERPRINT`, finds the installed key file the
 way the host half does (from the VM's rendered
 `config/services/backup-worker.yaml`, never by assuming the default
-path), and keeps the old private key beside the new one, so sets taken
-before the switch can still be opened with the release image that took
-them. The rehearsal covers the switch's success path only: `deploy
---rollback` is image-only and is refused once migration 0211 has
+path). It keeps nothing for opening the VM's older sets, since there is
+no backward compatibility: the old private key at `run/local/backup-key`
+goes when the deletion step below is practised. The rehearsal covers
+the switch's success path only: `deploy --rollback` is image-only and is
+refused once migration 0211 has
 committed, so it cannot reach a release from before the switch, and the
 switch's failure and restore paths are covered by the code change's
 host-stub tests. The switch's
