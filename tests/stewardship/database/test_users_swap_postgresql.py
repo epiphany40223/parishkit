@@ -680,6 +680,11 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # 0208's file (``CLOSURE_CREATED``, before it) brings the guard back older,
 # and 0216's file runs again whole after it (its trigger is dropped first if
 # present), which puts 0216's guard back too.
+# 0217 (#2399) creates nothing: it replaces 0109's Ministry export capture
+# in place without the removed Follow-up packet. 0064's rerun
+# (``CLOSURE_CREATED``) brings back an older body, so its
+# ``CLOSURE_REPLACED_ONLY`` entry takes the place of 0109's and restores
+# 0217's body instead.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -2110,6 +2115,13 @@ CLOSURE_REPLACED_ONLY = {
     "stewardship_token_activation_v1": (
         ("stewardship_campaigns", "0023_draft_links"),
         "own links select a token generation",
+    ),
+    # 0217 (#2399) replaces 0109's Ministry export capture last, without the
+    # removed packet: this key's value replaces 0109's entry above (in its
+    # place), so the restore installs 0217's body.
+    "stewardship_ministry_export_capture_v2": (
+        ("stewardship_reports", "0058_drop_packet_capture"),
+        "(#2399)",
     ),
 }
 
