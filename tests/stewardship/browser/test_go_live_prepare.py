@@ -3,7 +3,7 @@
 The step is served at its real address and in each state
 (go_live_components). Every Prepare form posts to that address, and the
 fixture server answers by the posted action as the view does: Retry and
-Refresh and prepare again redirect back, Stop go-live's Review answers its
+Refresh and check again redirect back, Stop go-live's Review answers its
 dialog and its Apply redirects to Check.
 """
 
@@ -35,9 +35,9 @@ STATES = (
     ),
     (
         "/go-live-prepare-links",
-        "Preparing to go live.",
-        ["done", "done", "active"],
-        None,
+        "Going live needs a new ParishSoft refresh.",
+        ["done", "done", "failed"],
+        "Refresh and check again",
     ),
     (
         "/go-live-prepare-failed",
@@ -48,8 +48,8 @@ STATES = (
     (
         "/go-live-prepare-again",
         "Going live needs a new ParishSoft refresh.",
-        ["done", "done", "waiting"],
-        "Refresh and prepare again",
+        ["done", "done", "done"],
+        "Refresh and check again",
     ),
     (
         "/go-live-prepare-ready",
@@ -107,7 +107,7 @@ def test_each_state_has_one_frame_three_boxes_and_at_most_one_primary(
             boxes.nth(index).get_attribute("data-stage-state") for index in range(3)
         ] == states, path
         expect(boxes.first).to_contain_text("Delete Testing data")
-        expect(boxes.nth(2)).to_contain_text("Prepare Family links")
+        expect(boxes.nth(2)).to_contain_text("Check Family links")
         visible(page.locator("[data-go-live-detail]"))
         visible(page.locator("[data-go-live-note]"))
         row = page.locator("[data-go-live-actions] [data-go-live-primary]")
@@ -138,14 +138,14 @@ def test_stage_boxes_update_in_place_and_a_reload_resumes(page, component_origin
     reads = []
 
     def later(route):
-        """The first read is the page; every later one finds the links running."""
+        """The first read is the page; every later one finds the refresh running."""
         reads.append(route.request.url)
         if len(reads) == 1 or route.request.method != "GET":
             route.continue_()
             return
         route.fulfill(
             response=route.fetch(
-                url=component_origin + "/go-live-prepare-links", method="GET"
+                url=component_origin + "/go-live-prepare-refresh", method="GET"
             )
         )
 
@@ -153,10 +153,10 @@ def test_stage_boxes_update_in_place_and_a_reload_resumes(page, component_origin
     page.goto(component_origin + PREPARE)
     page.evaluate(MARK)
     row = page.locator("[data-go-live-actions]").bounding_box()
-    last = page.locator("[data-go-live-stage]").nth(2)
-    expect(last).to_have_attribute("data-stage-state", "active", timeout=15000)
+    second = page.locator("[data-go-live-stage]").nth(1)
+    expect(second).to_have_attribute("data-stage-state", "active", timeout=15000)
     expect(page.locator("[data-go-live-detail]")).to_contain_text(
-        "Preparing links: 812 of 1,031 Families"
+        "Waiting for the ParishSoft refresh to finish"
     )
     assert page.evaluate(MARKED) == "kept"
     # Every state draws the same boxes and lines, so the row did not move.
@@ -165,7 +165,7 @@ def test_stage_boxes_update_in_place_and_a_reload_resumes(page, component_origin
     seen = len(reads)
     page.reload()
     expect(page.locator("[data-go-live-detail]")).to_contain_text(
-        "Preparing links: 812 of 1,031 Families"
+        "Waiting for the ParishSoft refresh to finish"
     )
     expect(page.locator("#go-live-prepare")).to_have_attribute("data-live-pending", "")
     page.wait_for_timeout(2500)
@@ -190,7 +190,7 @@ def test_stage_boxes_update_in_place_and_a_reload_resumes(page, component_origin
 def test_a_waiting_step_keeps_its_idle_poll_across_a_reload(
     page, component_origin, path, heading, detail
 ):
-    """A failed or Refresh-and-prepare-again step still re-reads itself now
+    """A failed or Refresh-and-check-again step still re-reads itself now
     and then (data-live-interval; 30 seconds on the server, quicker here),
     for a change made in another tab, and a browser reload returns to the
     same state with the same idle poll."""
@@ -234,7 +234,7 @@ def test_stop_go_live_confirms_in_the_dialog_then_opens_check(page, component_or
     dialog = page.get_by_role("dialog", name="Stop going live?")
     visible(dialog)
     focused(dialog.get_by_role("heading", name="Stop going live?"))
-    expect(dialog).to_contain_text("The prepared Family links are discarded.")
+    expect(dialog).not_to_contain_text("discarded")
     expect(dialog).to_contain_text("Testing data already deleted is not restored.")
     dialog.get_by_role("button", name="Cancel").click()
     hidden(dialog)

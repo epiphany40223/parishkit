@@ -75,11 +75,11 @@ step uses that one. From then on the scheduled refreshes
 [wait for the go-live](../specs/stewardship/background-processing/spec.md#refreshes-wait-for-go-live):
 they hold until 60 minutes after that refresh has finished and the Testing
 cleanup has completed, and never longer than 3 hours after Start (or after
-**Refresh and prepare again**, which starts a new hold). Confirm
+**Refresh and check again**, which starts a new hold). Confirm
 Production within that hold. If it ends first, Confirm Production says "ParishSoft
-refreshes resumed while this waited" and offers **Refresh and prepare
-again**. Avoid **Refresh now** during a go-live: a refresh that lands after
-the Family links were prepared makes the system prepare them again.
+refreshes resumed while this waited" and offers **Refresh and check
+again**. A refresh during a go-live is harmless to the Family links: each
+refresh only adds a link for a Family that has none.
 
 1. **Operator: back up and check debug logging.** Run the backup by hand and
    confirm its off-host copy, as the [backup runbook](stewardship-backup-runbook.md)
@@ -141,18 +141,20 @@ the Family links were prepared makes the system prepare them again.
    readiness and the public web address again and refuses inside the dialog
    if anything fails, naming why. An accepted Apply opens Prepare.
 4. **Administrator: watch Prepare.** Three boxes, **Delete Testing data**,
-   **Refresh ParishSoft data** and **Prepare Family links**, each read Not
+   **Refresh ParishSoft data** and **Check Family links**, each read Not
    started, In progress, Done or Failed, with one detail line for the
-   current box. While they run there is nothing to do. Preparing links sends
-   no email and changes no Family code. If ParishSoft data changes after the
-   links were prepared, the system prepares them again by itself and the
-   detail line says so. The step's one action, when there is one:
-   - **Retry** when a box is Failed after its automatic retries; it retries
-     the same task and changes no data.
-   - **Refresh and prepare again** when the go-live's refresh failed, when
-     ParishSoft data keeps changing, or when the refresh hold ended; it
-     starts a new refresh and prepares new links on it, without deleting
-     Testing data again.
+   current box. While they run there is nothing to do. The Family links are
+   made before go-live, by the ParishSoft refreshes of the Testing draft
+   (or by the go-live's own refresh if the draft has none yet); go-live
+   only checks that every Family has its link, and sends no email and
+   changes no Family code or link. The step's one action, when there is
+   one:
+   - **Retry** when Delete Testing data is Failed after its automatic
+     retries; it retries the same task and changes no data.
+   - **Refresh and check again** when the go-live's refresh failed, when
+     the Family links couldn't be made, or when the refresh hold ended; it
+     starts a new refresh, which adds any missing link, and checks the
+     links again, without deleting Testing data again.
    - **Continue to Confirm Production** once all three boxes are Done.
 5. **Administrator: Confirm Production.** The step shows one impact
    preview with its as-of time: whether the campaign becomes active now or
@@ -185,10 +187,10 @@ the Family links were prepared makes the system prepare them again.
    little as possible.
 
 **Stop go-live** (on Prepare and Confirm Production, before Production is
-confirmed) stops the Testing cleanup at its next safe point and discards any
-prepared Family links. Its dialog says what stops; Apply opens Check, which
-says **Stopping go-live** until both have finished and then "Go-live stopped
-at" its time. Testing data already deleted is not restored, and the
+confirmed) stops the Testing cleanup at its next safe point; every Family
+code and link stays. Its dialog says what stops; Apply opens Check, which
+says **Stopping go-live** until cleanup has stopped and then "Go-live
+stopped at" its time. Testing data already deleted is not restored, and the
 campaign stays a Testing draft. If stopping fails after its automatic
 retries, Check offers **Retry stopping go-live**; Start go-live is
 unavailable until stopping finishes.
@@ -209,7 +211,8 @@ activation then says why instead of showing the button. Resume first, which
 needs the sender test described below, so do not pause a scheduled campaign
 whose go-live you may cancel while the provider is down. After a
 cancellation, going live again needs the whole cycle above, from Check,
-including a new Testing cleanup.
+including a new Testing cleanup. Cancel go-live keeps every Family code and
+link, so going live again uses the same ones.
 
 The [review ledger](stewardship-activation-runbook-reviews.md) records how
 this procedure was checked against the code before the Go live page

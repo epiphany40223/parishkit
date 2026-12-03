@@ -240,5 +240,14 @@ def test_the_check_refuses_the_old_guard():
             cursor.execute(new)
             cursor.execute(check)
             raise Rollback
+    # The baseline carries the guard as 0212 (#205) replaces it, with 0201's
+    # archive rules unchanged.
     baseline = (SCHEMA / "functions.sql").read_text(encoding="utf-8")
-    assert new.replace("CREATE OR REPLACE FUNCTION", "CREATE FUNCTION", 1) in baseline
+    current = statement(
+        (SCHEMA / "migrations/0212_draft_links.sql").read_text(encoding="utf-8")
+    )
+    body = current.replace("CREATE OR REPLACE FUNCTION", "CREATE FUNCTION", 1)
+    assert body in baseline
+    start, end = "        WHEN 'archive' THEN", "        WHEN 'unarchive' THEN"
+    rules = new[new.index(start) : new.index(end)]
+    assert REFUSAL in rules and rules in current

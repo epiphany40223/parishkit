@@ -386,7 +386,7 @@ class Action(StrEnum):
     # send rest-confirm: the Mail queue's Send to the rest (#2546).
     ADMIN_CMD_SEND_REST_CONFIRM = "admin_cmd_send_rest_confirm"
     # The Go live page's actions (ADM-11 PR 12, #1809): Start go-live, a
-    # step's Retry, Refresh and prepare again, Stop go-live, Confirm
+    # step's Retry, Refresh and check again, Stop go-live, Confirm
     # Production and Cancel go-live.
     ADMIN_CMD_GO_LIVE_START = "admin_cmd_go_live_start"
     ADMIN_CMD_GO_LIVE_RETRY = "admin_cmd_go_live_retry"

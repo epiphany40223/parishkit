@@ -19,7 +19,7 @@
 {% endcomment %}{% if start.preview %}{% with cleanup=start.preview.cleanup %}<div data-review-answer data-review-done="{% translate 'Go-live started.' %}">
 <ul id="go-live-start-summary" class="go-live-start-steps">
 <li>{% translate "Testing data is deleted." %}</li>
-<li>{% translate "The system refreshes ParishSoft data and prepares new Family links by itself." %}</li>
+<li>{% translate "The system refreshes ParishSoft data and checks that every Family has its link." %}</li>
 <li>{% translate "Nothing reaches Families until you confirm." %}</li>
 </ul>
 <dl><dt>{% translate "Form submissions in Testing" %}</dt><dd>{{ cleanup.submissions|number }}</dd>

@@ -12,22 +12,14 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
-from parishkit.stewardship.campaigns.activation_models import (
-    ProductionTokenCancellation,
-    ProductionTokenPreparation,
-)
-from parishkit.stewardship.campaigns.go_live_sequencing import (
-    begin_attempt,
-    live_preparations,
-)
+from parishkit.stewardship.campaigns.go_live_sequencing import begin_attempt
 from parishkit.stewardship.campaigns.work_locks import work_transaction
-from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import refused_step, unexpected_fields
 
-from . import activation_progress, go_live_check, go_live_prepare, go_live_progress
+from . import go_live_check, go_live_prepare, go_live_progress
 from .admin_editing import principal
 from .authentication import runtime
 from .integration_views import ERRORS, _checked
@@ -41,7 +33,7 @@ _FIELDS = {
     "stop": {"control"},
 }
 # How often the step re-reads itself while it waits for the Administrator
-# (a failure, Refresh and prepare again, ready): only another tab or
+# (a failure, Refresh and check again, ready): only another tab or
 # Administrator changes it then.
 _IDLE_INTERVAL_MS = 30000
 # The longest the shared watcher follows a page (live-status-v1.js).
@@ -61,12 +53,11 @@ def prepare(request, campaign_id):
     "navigate") are drawn, so a page watching the step shows Ready to
     confirm and its Continue. Each POST:
 
-    - ``retry`` retries the failed task its control names (cleanup, a
-      preparation, or the discard of earlier links) and changes no data;
-    - ``again`` (Refresh and prepare again) begins the next attempt;
+    - ``retry`` retries failed Testing cleanup and changes no data;
+    - ``again`` (Refresh and check again) begins the next attempt;
     - ``review_stop`` answers the Stop go-live dialog's review;
-    - ``stop`` (the dialog's Apply) discards the Family links and stops
-      Testing cleanup through their owners, then opens Check.
+    - ``stop`` (the dialog's Apply) stops Testing cleanup through its
+      owner, then opens Check. It discards no Family link (#205).
     """
     try:
         filters(request.GET, allowed=set())
@@ -132,9 +123,6 @@ def _context(shown):
         "live_pending": shown.started,
         "live_interval": _IDLE_INTERVAL_MS if waiting else None,
         "live_limit": _WATCH_MS,
-        # "ParishSoft data changed, so new links are being prepared (2 of
-        # 4)": read now, so the words follow go_live_sequencing's cap.
-        "max_preparations": go_live_prepare.MAX_PREPARATIONS,
     }
 
 
@@ -184,45 +172,31 @@ def _act(request, service, campaign_id, action, token):
 
 
 def _retry(request, service, campaign_id, actor, row, value):
-    """Retry the failed task ``value`` names through its owner's own control.
+    """Retry failed Testing cleanup through its owner's own control.
 
-    The owner's control is minted now, so no page age reaches the
-    Administrator: cleanup's retry (``go_live_progress``), a preparation's
-    or its discard's retry (``activation_progress``). Called inside
-    ``_act``'s transaction, after the control matched the step read there;
-    the task version the control names is checked again here so the
-    owner's control is minted for exactly that version. Returns whether a
-    retry was asked for (``pk-admin go-live retry`` reports a no-op as
-    nothing to retry; the page ignores it).
+    The owner's control (``go_live_progress``) is minted now, so no page
+    age reaches the Administrator. Called inside ``_act``'s transaction,
+    after the control matched the step read there. Returns whether a retry
+    was asked for (``pk-admin go-live retry`` reports a no-op as nothing to
+    retry; the page ignores it). Cleanup is the only stage with a task to
+    retry since go-live stopped preparing links (#205).
     """
-    if value["action"] == "retry_task":
-        controls = go_live_progress.progress(request, service, campaign_id, row.pk)
-        token = controls["controls"].get("retry")
-        if not token:
-            return False
-        go_live_progress.control(request, service, campaign_id, row.pk, token=token)
-        return True
-    with work_transaction():
-        preparation = ProductionTokenPreparation.objects.get(
-            pk=value["preparation"], transition=row
-        )
-        task = TaskRun.objects.get(pk=value["task"])
-        if str(task.version) != value["version"]:
-            raise StaleRecordError("The failed go-live task changed.")
-        token = activation_progress._sign(
-            actor, row, value["action"], preparation=preparation, task=task
-        )
-    activation_progress.control(request, service, campaign_id, row.pk, token=token)
+    controls = go_live_progress.progress(request, service, campaign_id, row.pk)
+    token = controls["controls"].get("retry")
+    if not token:
+        return False
+    go_live_progress.control(request, service, campaign_id, row.pk, token=token)
     return True
 
 
 def _again(request, service, actor, row, number):
-    """Refresh and prepare again: begin attempt ``number`` as this Administrator.
+    """Refresh and check again: begin attempt ``number`` as this Administrator.
 
     Its refresh is an ordinary manual refresh, admitted for the current
-    Administrator under the refresh's own lock; the producer then prepares
-    new links once it promotes, discarding the old ones first. A second
-    click after the first committed is a replay and begins nothing more.
+    Administrator under the refresh's own lock; its promotion adds any
+    missing Family link (or makes the draft's links if it has none, #205),
+    and the step then checks them. A second click after the first
+    committed is a replay and begins nothing more.
     """
 
     def authorize(scope):
@@ -240,29 +214,14 @@ def _again(request, service, actor, row, number):
 
 
 def _stop(request, service, campaign_id, actor, row):
-    """Stop go-live: discard the Family links, then stop Testing cleanup.
+    """Stop go-live: stop Testing cleanup through its owner.
 
-    One transaction through the existing owners (the links page's discard
-    and the cleanup page's cancellation, each control minted now), so a
-    stop is all or nothing. Testing data already deleted is not restored.
-    Cancelling releases the go-live gate and, with it, the refresh hold
-    once cleanup has stopped.
+    The cleanup page's cancellation, its control minted now. Testing data
+    already deleted is not restored, and every Family code and link stays
+    (#205). Cancelling releases the go-live gate and, with it, the refresh
+    hold once cleanup has stopped.
     """
     with work_transaction():
-        for preparation in live_preparations(row):
-            if ProductionTokenCancellation.objects.filter(
-                preparation=preparation
-            ).exists():
-                continue
-            activation_progress.control(
-                request,
-                service,
-                campaign_id,
-                row.pk,
-                token=activation_progress._sign(
-                    actor, row, "cancel", preparation=preparation
-                ),
-            )
         page = go_live_progress.progress(request, service, campaign_id, row.pk)
         token = page["controls"].get("cancel")
         if token:

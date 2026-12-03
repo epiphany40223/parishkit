@@ -1077,20 +1077,32 @@ fi
 # only way back, so refuse here instead, before anything stops. The image
 # answers whether it has the file (test exits 0 or 1; anything else is a
 # failure to ask); the database, in a read-only session, whether it is
-# converted.
+# converted. Both questions have a time limit; an expiry is logged (what,
+# limit, elapsed) and refuses.
+image_has_file() {
+    # image_has_file FILE: 0 when the target image has FILE, 1 when it does
+    # not, anything else when it could not be asked (124 or 137 at the limit).
+    local rc=0 started elapsed
+    started=$(date -u +%s)
+    timeout --kill-after=10 60 "${isolated[@]}" --entrypoint test "$image" -f "$1" </dev/null || rc=$?
+    elapsed=$(( $(date -u +%s) - started ))
+    if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge 60 ]; }; then
+        echo "TIMEOUT: looking for ${1##*/} in $image killed after ${elapsed}s (limit 60s)" >&3
+    fi
+    return "$rc"
+}
 if [ "$mode" = upgrade ]; then
     retirement=/app/src/parishkit/stewardship/schema/migrations/0171_retire_digests.sql
     rc=0
-    "${isolated[@]}" --entrypoint test "$image" -f "$retirement" || rc=$?
+    image_has_file "$retirement" || rc=$?
     if [ "$rc" -gt 1 ]; then
         echo "Could not ask $image whether it retires the digests (exit $rc); refusing." >&2
         exit 1
     fi
     if [ "$rc" -eq 0 ]; then
-        converted=$("${dc[@]}" exec -T -e PGOPTIONS='-c default_transaction_read_only=on' postgres \
-            psql -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 -c \
+        converted=$(hba_sql 60 "the report email conversion check" read-only -c \
             "SELECT EXISTS (SELECT 1 FROM public.django_migrations WHERE app='stewardship_reports' AND name='0041_report_conversion') AND NOT EXISTS (SELECT 1 FROM public.stewardship_schedule_definition WHERE kind IN ('daily_digest','weekly_digest'))" \
-            2>&1 || true)
+            </dev/null || true)
         if [ "$converted" != t ]; then
             echo "This release retires the Daily and Weekly digests (migration 0171), but the" >&2
             echo "database has not finished the report email conversion: the conversion's" >&2
@@ -1104,6 +1116,36 @@ if [ "$mode" = upgrade ]; then
                 echo "Locally: deploy a commit that converts the digests but does not retire them" >&2
                 echo "(it has frozen file 0161 but not 0171), then this one again." >&2
             fi
+            exit 1
+        fi
+    fi
+fi
+
+# The Testing draft's Family links (#205, frozen file 0212) refuse to install
+# while a go-live is open or the draft has a link preparation left. Stopping
+# the go-live needs the running release's web and worker, and step 4 would
+# have committed every migration before 0212, so refuse here instead, before
+# anything stops. A database that has 0212 already (its definer exists) is
+# never asked for this again. The probes and limits are the retirement check's.
+if [ "$mode" = upgrade ]; then
+    draft_links=/app/src/parishkit/stewardship/schema/migrations/0212_draft_links.sql
+    rc=0
+    image_has_file "$draft_links" || rc=$?
+    if [ "$rc" -gt 1 ]; then
+        echo "Could not ask $image whether it makes the draft's Family links (exit $rc); refusing." >&2
+        exit 1
+    fi
+    if [ "$rc" -eq 0 ]; then
+        no_go_live=$(hba_sql 60 "the go-live check" read-only -c \
+            "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_proc WHERE proname='stewardship_draft_links_v1') OR NOT (EXISTS (SELECT 1 FROM public.stewardship_production_request WHERE state NOT IN ('cancelled','activated')) OR EXISTS (SELECT 1 FROM public.stewardship_system_configuration r JOIN public.stewardship_campaign c ON c.id=r.current_campaign_id JOIN public.stewardship_family_token_generation g ON g.campaign_id=c.id WHERE c.state='draft' AND g.state IN ('building','ready')))" \
+            </dev/null || true)
+        if [ "$no_go_live" != t ]; then
+            echo "This release makes the Testing draft's Family links (migration 0212), but it" >&2
+            echo "could not be confirmed that no go-live is in progress and that no Family link" >&2
+            echo "preparation is left to discard (answer: $(head -3 <<<"$no_go_live"))." >&2
+            echo "Nothing was stopped or changed. If a go-live is in progress, Stop go-live in" >&2
+            echo "the Admin portal and wait until Check says it stopped; then run this again; see" >&2
+            echo "$runbook (Family links in the Testing draft)." >&2
             exit 1
         fi
     fi
@@ -1831,6 +1873,12 @@ if [ "$mode" = upgrade ]; then
             echo "database. Restore the pre-upgrade backup with the previous" >&2
             echo "release first ($runbook#rollback), then upgrade through the release that" >&2
             echo "converts the digests (the same section)." >&2
+            # The draft's Family links (#205) refuse an open go-live; step 1
+            # checks for that, so this is the fallback.
+            echo "If it refused because a go-live is in progress or a Family link preparation" >&2
+            echo "is left (migration 0212), the migrations before it may already have" >&2
+            echo "committed: restore the pre-upgrade backup with the previous release" >&2
+            echo "($runbook#rollback), stop the go-live there, then upgrade again." >&2
             exit 1
         fi
         grants grants

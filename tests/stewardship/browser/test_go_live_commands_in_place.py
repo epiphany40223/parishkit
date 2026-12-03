@@ -1,6 +1,6 @@
 """The go-live command buttons act in place (#519 PR 7c-3).
 
-The Go live page's Prepare step's Retry and Refresh and prepare again
+The Go live page's Prepare step's Retry and Refresh and check again
 (#1585 slice 3) and Production activation's Retry (slice 5) each post to
 their own page. The pages are served at their real addresses
 (go_live_components). A route answers each POST with the page after the
@@ -136,7 +136,7 @@ def announced(page, text):
         ),
         (
             "/go-live-prepare-again",
-            "Refresh and prepare again",
+            "Refresh and check again",
             "/go-live-prepare-refresh",
             "A new ParishSoft refresh was requested.",
             "Waiting for the ParishSoft refresh to finish",
@@ -146,7 +146,7 @@ def announced(page, text):
 def test_prepare_commands_are_in_place(
     page, component_origin, address, name, fixture, message, shown
 ):
-    """Prepare's Retry and Refresh and prepare again post once to the step's
+    """Prepare's Retry and Refresh and check again post once to the step's
     address, follow its redirect back there and swap the step in (#1585
     slice 3): no reload, not sent to the top, the button gone (nothing to do
     while the work runs) and the message read out.

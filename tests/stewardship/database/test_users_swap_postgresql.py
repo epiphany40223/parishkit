@@ -663,6 +663,11 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # 0211 (#2563) creates nothing: it replaces 0208's resume plan view, which
 # 0208's rerun (``CLOSURE_CREATED``) brings back older;
 # ``CLOSURE_REPLACED_VIEWS`` runs its file again after it.
+# 0212 (#205) creates one definer, granted to the worker
+# (runtime_grants.CLOSURE_FUNCTIONS), alters the confirmation table with
+# statements that can run again, and replaces in place guards and effects of
+# which only 0161's token activation guard comes back older (0161's whole
+# rerun), so ``CLOSURE_REPLACED_ONLY`` puts 0212's body of that one back.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1272,6 +1277,12 @@ CLOSURE_CREATED = {
             "public.stewardship_family_send_stop_occurrence_v1()",
         ),
         ("stewardship_campaigns", "0022_family_send_stop"),
+    ),
+    # 0212 (#205): the Testing draft's links definer.
+    "public.stewardship_draft_links_v1("
+    "uuid,text,text,uuid[],uuid[],text[],text[],uuid)": (
+        "stewardship_campaigns",
+        "0023_draft_links",
     ),
 }
 
@@ -2072,6 +2083,12 @@ CLOSURE_REPLACED_ONLY = {
             ("stewardship_reports", "0057_ministry_edit_once"),
             "(VALUES (coalesce(r.reviewed_ministry_duid,r.ministry_duid))) d(duid)",
         ),
+    ),
+    # 0212 (#205) replaces the token activation guard last, on 0161's body,
+    # which 0161's whole rerun puts back; only its replacement runs again.
+    "stewardship_token_activation_v1": (
+        ("stewardship_campaigns", "0023_draft_links"),
+        "own links select a token generation",
     ),
 }
 

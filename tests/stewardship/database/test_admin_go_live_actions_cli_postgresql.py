@@ -1,9 +1,9 @@
 """The Go live page's actions on ``pk-stewardship admin`` (ADM-11 PR 12, #1809).
 
 Through the real command line on the restricted web login, over the real
-setup, cleanup, preparation and confirmation fixtures the pages' own suites
-use: Check's preview and Start go-live, the Testing submissions file, the
-Prepare step's status, Refresh and prepare again and Stop go-live, Confirm
+setup, cleanup, links and confirmation fixtures the pages' own suites use:
+Check's preview and Start go-live, the Testing submissions file, the
+Prepare step's status, Refresh and check again and Stop go-live, Confirm
 Production's review and Apply, Cancel go-live's review and Apply, and mail
 preparation's Retry. Each runs the page's own function, so each test checks
 what the page would show afterwards, the command's own audit event, the
@@ -52,7 +52,10 @@ from .test_go_live_confirm_postgresql import (  # noqa: F401
     ready_links,
     setup_service,
 )
-from .test_go_live_prepare_postgresql import prepare_page  # noqa: F401
+from .test_go_live_prepare_postgresql import (  # noqa: F401
+    cleanup_page,
+    prepare_page,
+)
 from .test_setup_mail_views_postgresql import web_login
 from .test_taskrun_postgresql import act
 
@@ -200,9 +203,9 @@ def test_check_preview_families_and_start_go_live(
     assert events("stop") == 1
 
 
-def test_refresh_and_prepare_again_begins_the_next_attempt(ready_links, monkeypatch):
+def test_refresh_and_check_again_begins_the_next_attempt(ready_links, monkeypatch):
     """A go-live with no attempt of its own (cleanup started before #1585
-    slice 3) waits for Refresh and prepare again; the command begins it."""
+    slice 3) waits for Refresh and check again; the command begins it."""
     login = ready_links[3]
     service = runtime()
     command, secret = command_line(service, login, monkeypatch)
@@ -236,7 +239,7 @@ def test_refresh_and_prepare_again_begins_the_next_attempt(ready_links, monkeypa
 def test_confirm_production_from_its_review(confirmable, monkeypatch):
     """The dialog's Review and Apply: the typed word, the public web address
     check again, the real final owner and SQL guard, and a repeat."""
-    _browser, login, arguments, preparation = confirmable
+    _browser, login, arguments, _request = confirmable
     service = runtime()
     command, secret = command_line(service, login, monkeypatch)
     code, document = one(command, "go-live", "confirm-preview", secret=secret)
@@ -245,7 +248,7 @@ def test_confirm_production_from_its_review(confirmable, monkeypatch):
     assert set(result) == set(
         admin_cli.BY_NAME["go-live confirm-preview"].result_fields
     )
-    assert result["preparation_id"] == str(preparation.pk)
+    assert result["generation_id"] == str(arguments[-1])
     assert result["target_state"] in {"active", "scheduled"}
     token = result["preview"]["token"]
     # The typed word is Production, exactly (spaces around it aside).
@@ -371,45 +374,51 @@ def test_retry_failed_mail_preparation(request, monkeypatch):
     assert events("retry") == 1
 
 
-def test_retry_a_failed_box_then_a_failed_stop(prepare_page, auth_service, monkeypatch):
-    """The Prepare step's Retry of failed link preparation, then Retry
-    stopping go-live on Check, each through the page's own owner, once."""
-    from parishkit.stewardship.campaigns.activation_models import (
-        ProductionTokenCancellation,
-        ProductionTokenPreparation,
-    )
+def test_retry_a_failed_cleanup(cleanup_page, auth_service, monkeypatch):
+    """The Prepare step's Retry of a failed Testing cleanup, through the
+    page's own owner, once."""
+    from .automation_builders import paired
+    from .test_go_live_prepare_postgresql import fail_cleanup
 
+    _, _browser, _, _, cleanup = cleanup_page
+    command = runner(auth_service, monkeypatch)
+    _, secret, _ = paired(auth_service)
+    fail_cleanup(cleanup, monkeypatch)
+    code, document = one(command, "go-live", "status", secret=secret)
+    assert code == 0, document
+    status = document["result"]
+    assert (status["state"], status["reason"]) == ("failed", "cleanup")
+    assert status["retry_available"]
+    code, document = one(command, "go-live", "retry", secret=secret)
+    assert code == 0, document
+    result = document["result"]
+    assert (result["step"], result["retried"]) == ("prepare", "cleanup")
+    assert TaskRun.objects.filter(root_id=cleanup.task_id).count() == 2
+    assert result["status"]["state"] == "running"
+    assert events("retry") == 1
+    code, document = one(command, "go-live", "retry", secret=secret)
+    assert code == 1 and document["error"]["code"] == "not_available", document
+    assert events("retry") == 1
+
+
+def test_retry_a_failed_stop(prepare_page, auth_service, monkeypatch):
+    """Check's Retry stopping go-live, for a go-live stopped before #205
+    whose links are still being discarded and whose discard failed, once."""
     from .automation_builders import paired
     from .test_go_live_prepare_postgresql import fail
-    from .test_go_live_sequencing_postgresql import refreshed, start, step
+    from .test_go_live_sequencing_postgresql import refreshed, run_link_task, start
+    from .test_scheduler_link_preparation_postgresql import discard, prepare
 
     harness, _browser, admin, request = prepare_page
     command = runner(auth_service, monkeypatch)
     _, secret, _ = paired(auth_service)
     start(request, admin)
     refreshed(harness)
-    step()
-    preparation = ProductionTokenPreparation.objects.get()
-    fail(preparation.task_id)
-    code, document = one(command, "go-live", "status", secret=secret)
-    assert code == 0, document
-    status = document["result"]
-    assert (status["state"], status["reason"]) == ("failed", "retry")
-    assert status["retry_available"]
-    code, document = one(command, "go-live", "retry", secret=secret)
-    assert code == 0, document
-    result = document["result"]
-    assert (result["step"], result["retried"]) == ("prepare", "links")
-    assert TaskRun.objects.filter(root_id=preparation.task_id).count() == 2
-    assert result["status"]["state"] == "running"
-    assert events("retry") == 1
-    code, document = one(command, "go-live", "retry", secret=secret)
-    assert code == 1 and document["error"]["code"] == "not_available", document
-
-    # Stop go-live with the links being prepared; their discard fails.
+    preparation = prepare(request.pk, admin)
+    assert run_link_task(harness, preparation.task_id)
+    cancellation = discard(preparation, admin)
     code, document = one(command, "go-live", "stop", "--yes", secret=secret)
     assert code == 0, document
-    cancellation = ProductionTokenCancellation.objects.get(preparation=preparation)
     fail(cancellation.task_id)
     code, document = one(command, "go-live", "status", secret=secret)
     stopping = document["result"]["stopping"]
@@ -422,7 +431,7 @@ def test_retry_a_failed_box_then_a_failed_stop(prepare_page, auth_service, monke
         "stop",
     )
     assert TaskRun.objects.filter(root_id=cancellation.task_id).count() == 2
-    assert events("retry") == 2
+    assert events("retry") == 1
     code, document = one(command, "go-live", "retry", secret=secret)
     assert code == 1 and document["error"]["code"] == "not_available", document
-    assert events("retry") == 2
+    assert events("retry") == 1

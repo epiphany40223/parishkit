@@ -252,6 +252,8 @@ def test_the_optional_variables_reach_the_host(tmp_path):
 # The digest retirement guard (#1834): FAKE_RETIREMENT is what the image's
 # `test -f` of the retirement file exits with (default 0, the file is
 # there), and FAKE_CONVERTED what the conversion query answers (default t).
+# The draft links guard (#205) likewise: FAKE_DRAFT_LINKS for the image's
+# `test -f` of 0212, FAKE_NO_GO_LIVE for the query.
 # The users swap's pending state is kept in FAKE_STATE/swap_pending: the base
 # migration, or a full one that fails, leaves it; a full one that succeeds
 # clears it; and while it lasts every `up` is refused (recorded in
@@ -385,6 +387,8 @@ case "$*" in
         [ -n "$FAKE_LAYOUT_STUCK" ] || cp "$FAKE_STATE/rendered" "$FAKE_STATE/layout" ;;
     *" --entrypoint test "*0171_retire_digests.sql) exit "${FAKE_RETIREMENT:-0}" ;;
     *"0041_report_conversion"*) echo "${FAKE_CONVERTED:-t}" ;;
+    *" --entrypoint test "*0212_draft_links.sql) exit "${FAKE_DRAFT_LINKS:-0}" ;;
+    *"stewardship_draft_links_v1"*) echo "${FAKE_NO_GO_LIVE:-t}" ;;
     "image inspect "*faketime-stewardship*) exit 1 ;;
     "image inspect "*) ;;
     *" stop "*)
@@ -959,6 +963,20 @@ def first(calls, fragment):
     return next(i for i, call in enumerate(calls) if fragment in call)
 
 
+def upgrade_checks(calls):
+    """Indexes of the upgrade check's own read-only queries.
+
+    Not step 1's two release-order queries (0171's and 0212's), nor the hba
+    check's polls, which are read-only sessions too.
+    """
+    others = ("0041_report_conversion", "stewardship_draft_links_v1", " -v since=")
+    return [
+        i
+        for i, call in enumerate(calls)
+        if "PGOPTIONS" in call and not any(other in call for other in others)
+    ]
+
+
 def test_an_upgrade_follows_the_runbook_order(tmp_path):
     """Image-only work first, backup before web stops, web starts first."""
     calls, output, root = run_host(tmp_path, "upgrade")
@@ -978,8 +996,7 @@ def test_an_upgrade_follows_the_runbook_order(tmp_path):
     # caddy keeps serving its maintenance page; it is never stopped.
     assert not any(" stop " in call and "caddy" in call for call in calls)
     # Step 4's decisive check runs after the retarget, and t skips both commands.
-    checks = [i for i, c in enumerate(calls) if "PGOPTIONS" in c and "0041" not in c]
-    assert retarget < checks[1]
+    assert retarget < upgrade_checks(calls)[1]
     assert not any(" migration" in call for call in calls)
     assert not any("database-grants" in call for call in calls)
     start_web = first(calls, "up --detach --wait web")
@@ -1182,10 +1199,128 @@ def test_the_retirement_guard_names_the_real_retire_digests_migration():
     would make that probe always miss and silently disable the guard.
     """
     names = re.findall(r"/migrations/(\d{4}_[a-z_]+\.sql)$", HOST.read_text(), re.M)
-    assert names == ["0171_retire_digests.sql"]
+    assert names == ["0171_retire_digests.sql", "0212_draft_links.sql"]
     migrations = ROOT / "src/parishkit/stewardship/schema/migrations"
-    assert (migrations / names[0]).is_file()
+    for name in names:
+        assert (migrations / name).is_file()
     assert "retire" in names[0] and "digest" in names[0]
+
+
+def test_the_draft_links_guard_asks_what_the_migration_refuses():
+    """Step 1's query is 0212's own two refusals, read from the same tables.
+
+    It names the function 0212 creates, so an installed 0212 is never asked.
+    """
+    host, frozen = (
+        HOST.read_text(),
+        (
+            ROOT / "src/parishkit/stewardship/schema/migrations/0212_draft_links.sql"
+        ).read_text(),
+    )
+    for shared in (
+        "state NOT IN ('cancelled','activated')",
+        "state='draft' AND ",
+        "state IN ('building','ready')",
+    ):
+        assert shared in host and shared in frozen
+    assert "proname='stewardship_draft_links_v1'" in host
+    assert "CREATE FUNCTION public.stewardship_draft_links_v1(" in frozen
+
+
+@pytest.mark.parametrize("answer", ["f", 'ERROR:  relation "x" does not exist'])
+@pytest.mark.parametrize("profile", [None, "local"])
+def test_an_open_go_live_refuses_the_draft_links_release_first(
+    tmp_path, answer, profile
+):
+    """A release with 0212 while a go-live is open stops before anything.
+
+    A leftover link preparation or a failed query also answers something
+    other than t: the run refuses in step 1 with nothing stopped.
+    """
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", noop="f", schema_change="1", status=1,
+        no_go_live=answer, profile=profile,
+    )  # fmt: skip
+    query = first(calls, "stewardship_draft_links_v1")
+    assert "default_transaction_read_only=on" in calls[query]
+    assert "could not be confirmed that no go-live is in progress" in output
+    assert f"preparation is left to discard (answer: {answer})." in output
+    assert "Nothing was stopped or changed" in output
+    assert "Failed before anything stopped; nothing changed" in output
+    for effect in (" stop ", "backup-worker", " retarget-image "):
+        assert not any(effect in call for call in calls)
+
+
+def test_the_draft_links_check_needs_the_file_and_an_upgrade(tmp_path):
+    """Only an upgrade to an image with 0212 asks; t passes; unknown refuses."""
+    calls, _, _ = run_host(tmp_path / "absent", "upgrade", draft_links="1")
+    assert not any("stewardship_draft_links_v1" in call for call in calls)
+    calls, output, _ = run_host(tmp_path / "quiet", "upgrade")
+    assert first(calls, "stewardship_draft_links_v1") < first(calls, " stop web")
+    assert f"Upgraded to {TARGET} in" in output
+    calls, _, _ = run_host(tmp_path / "rollback", "rollback", kept="kept\n")
+    assert not any("stewardship_draft_links_v1" in call for call in calls)
+    calls, output, _ = run_host(
+        tmp_path / "broken", "upgrade", status=1, draft_links="125"
+    )
+    assert "makes the draft's Family links (exit 125); refusing" in output
+    assert not any(" stop " in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    ("fragment", "killed", "refusal"),
+    [
+        (
+            "0171_retire_digests.sql",
+            f"looking for 0171_retire_digests.sql in {TARGET}",
+            "whether it retires the digests (exit 124); refusing",
+        ),
+        (
+            "0041_report_conversion",
+            "the report email conversion check",
+            "has not finished the report email conversion",
+        ),
+        (
+            "0212_draft_links.sql",
+            f"looking for 0212_draft_links.sql in {TARGET}",
+            "makes the draft's Family links (exit 124); refusing",
+        ),
+        (
+            "stewardship_draft_links_v1",
+            "the go-live check",
+            "could not be confirmed that no go-live is in progress",
+        ),
+    ],
+)
+def test_a_release_order_check_that_hangs_is_logged_and_refuses(
+    tmp_path, fragment, killed, refusal
+):
+    """Step 1's image probes and queries are bounded; a kill is logged.
+
+    The stand-in `timeout` answers 124 at once: nothing waits or is signalled.
+    """
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", noop="f", schema_change="1", status=1, timeout=fragment
+    )
+    bounded = [call for call in calls if call.startswith("timeout ")]
+    assert len(bounded) == 1
+    assert bounded[0].startswith("timeout --kill-after=10 60 docker ")
+    log = next((tmp_path / "logs").glob("stewardship-upgrade-*.log")).read_text()
+    assert re.search(rf"TIMEOUT: {re.escape(killed)} killed after \d+s", log)
+    assert "(limit 60s)" in log
+    assert refusal in output
+    assert "Failed before anything stopped; nothing changed" in output
+    for effect in (" stop ", "backup-worker", " retarget-image "):
+        assert not any(effect in call for call in calls)
+
+
+def test_a_refused_draft_links_migration_names_the_restore(tmp_path):
+    """The step-4 fallback: earlier migrations may have committed."""
+    _, output, _ = run_host(
+        tmp_path, "upgrade", noop="f", schema_change="1", status=1, migrate_fail="1"
+    )
+    assert "is left (migration 0212), the migrations before it may already" in output
+    assert "stop the go-live there, then upgrade again" in output
 
 
 def test_the_retirement_guard_names_the_real_conversion_migration():
@@ -2788,10 +2923,7 @@ def test_a_database_network_change_fully_stops_after_the_retarget(
     assert not any(" stop " in c and "caddy" in c for c in calls)
     if mode == "upgrade":
         # Step 4's decisive check runs on the recreated PostgreSQL.
-        checks = [
-            i for i, c in enumerate(calls) if "PGOPTIONS" in c and "0041" not in c
-        ]
-        assert start < checks[1]
+        assert start < upgrade_checks(calls)[1]
     assert "3. Full stop: the database networks change" in output
     assert "network backend differs from the rendered one (ip_range)" in output
     assert "postgres and valkey run on the rendered networks" in output
@@ -2932,11 +3064,7 @@ def test_the_source_rules_are_reloaded_and_checked_before_step_4(tmp_path):
     render = first(calls, " hba-check --config /run/operator.yaml")
     reload = first(calls, "SELECT pg_reload_conf()")
     polls = [i for i, call in enumerate(calls) if " -v since=" in call]
-    decisive = [
-        i
-        for i, call in enumerate(calls)
-        if "PGOPTIONS" in call and "0041" not in call and "since=" not in call
-    ][1]
+    decisive = upgrade_checks(calls)[1]
     # One check before the reload (the file must already parse), then polls.
     assert retarget < render < polls[0] < reload < polls[1] < decisive
     assert len(polls) == 4

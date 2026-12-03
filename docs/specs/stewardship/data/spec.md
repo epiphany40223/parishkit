@@ -1211,22 +1211,27 @@ current Family-link credential epoch. A restore keeps the restored epoch,
 generations and tokens: it never creates, replaces or cancels a Family code
 or link (the Administrator's hard rule; see
 [operations](../operations/spec.md#restore)). Population and later
-reactivation generate missing tokens only in a current-epoch generation. Draft readiness likewise
-requires a current-epoch Production generation before going live. All
+reactivation generate missing tokens only in a current-epoch generation. Confirm
+Production likewise requires a current-epoch generation covering every
+Portal-eligible Family before going live. All
 credential-bearing OutboxMessages capture the generation/epoch used for their
 sealed substitutions so dispatch can reject stale material independently of
 their delivery state.
 
-Under [Real Family credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing)
-(#205, not built yet), the population owner creates, fills and activates the
+Since [#205](../architecture/spec.md#real-credential-lifecycle)'s first
+code change, the population owner creates, fills and activates the
 campaign's generation in the transaction that records the Testing draft's
-current population (in a savepoint, through one `SECURITY DEFINER`
-function), with no preparation task, and that same generation
-stays active through go-live, Stop go-live and Cancel go-live, until close.
-Promotion then adds missing tokens to it in Testing as in Production, and
-Testing Family mail captures it as Production mail does. Confirm Production
-requires that active generation to cover every Portal-eligible Family,
-instead of a separately prepared one.
+current population (in a savepoint, through the `SECURITY DEFINER`
+function `stewardship_draft_links_v1`), with no preparation task, and that
+same generation stays active through go-live, Stop go-live and Cancel
+go-live, until close. Promotion then adds missing tokens to it in Testing
+as in Production. Confirm Production requires that active generation to
+cover every Portal-eligible Family, instead of a separately prepared one,
+so a `ProductionConfirmation` names no preparation (earlier rows keep
+theirs) and going live again after Cancel go-live confirms the same
+generation. Under the rest of the
+[#205 design](../architecture/spec.md#real-family-credentials-in-testing)
+(not built yet), Testing Family mail captures it as Production mail does.
 
 A prepared generation grants no access until the Campaign points to it and all
 ordinary campaign/mode/Family admission checks pass. Lookup and mail dispatch

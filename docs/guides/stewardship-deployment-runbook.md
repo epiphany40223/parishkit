@@ -1444,6 +1444,34 @@ forward. That step no longer exists: since
 Family send is the only path and has no switch or quick stop, so a fault
 in it is failed forward like any other.
 
+### Family links in the Testing draft (#205)
+
+The release with frozen migration 0212 makes the Testing draft's Family
+links ([real credential
+lifecycle](../specs/stewardship/architecture/spec.md#real-credential-lifecycle))
+and is a schema and grant change: set `STEWARDSHIP_SCHEMA_CHANGE=1`.
+
+1. Before it, stop any open go-live (**Stop go-live**) and wait until Check
+   says when it stopped: its prepared links are then discarded. Testing data
+   and a rehearsal do not matter. The scripted upgrade's step 1 refuses,
+   with nothing stopped or changed, while a go-live is open or its link
+   preparation is left; stop the go-live and run it again. If the migration
+   itself refuses, the migrations before it may already have committed:
+   restore the pre-upgrade backup with the previous release
+   ([Rollback](#rollback)), stop the go-live there and upgrade again.
+2. Right after it, run a full ParishSoft refresh, which makes the draft's
+   links. Without it nothing breaks: the next refresh that promotes, or
+   go-live's own, makes them.
+
+If making the first links fails, the refresh still succeeds and the worker
+logs `task_failed` at WARNING with the error's class; the next refresh tries
+again, and the Prepare step's Check family links does not finish until it
+succeeds. Once the draft has its links, a Testing refresh needs the public
+token key to add a new Family's, as a Production one does: if the worker
+has no public token key, or its keyring does not match the recorded
+`token_public` inventory, every refresh of the draft fails until it does.
+Any link or code that exists is never changed.
+
 ### Worker connection limit (#339)
 
 The release that runs ParishSoft source work on the worker's second process

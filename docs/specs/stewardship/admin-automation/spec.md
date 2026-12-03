@@ -2759,8 +2759,8 @@ Administrator confirmation.
 | --- | --- |
 | `go_live` | `go-live readiness` (PR 3b); `go-live preview` (Check readiness and public web address: the DNS check, printing the start token) and `go-live start --token …` (Start go-live) (PR 12); `go-live retry` also retries a failed stop (Retry stopping go-live) |
 | `go_live_families` | `go-live families`, a streamed file (PR 12) |
-| `go_live_prepare` | `go-live status --watch` (the step's three boxes), `go-live retry` (a failed box's Retry, which retries the same task and changes no data), `go-live refresh-again` (Refresh and prepare again, which starts a new attempt) and `go-live stop` (Stop go-live) (PR 12) |
-| `go_live_confirm` | `go-live confirm-preview` (the Confirm Production dialog's review) and `go-live confirm --token …` (its Apply); its Stop go-live is `go-live stop` and its Refresh and prepare again `go-live refresh-again` (PR 12) |
+| `go_live_prepare` | `go-live status --watch` (the step's three boxes), `go-live retry` (a failed box's Retry, which retries the same task and changes no data), `go-live refresh-again` (Refresh and check again, which starts a new attempt) and `go-live stop` (Stop go-live) (PR 12) |
+| `go_live_confirm` | `go-live confirm-preview` (the Confirm Production dialog's review) and `go-live confirm --token …` (its Apply); its Stop go-live is `go-live stop` and its Refresh and check again `go-live refresh-again` (PR 12) |
 | `production_progress` | `go-live progress --watch` (PR 3b); `go-live retry` (mail preparation's **Retry**), and `go-live cancel-preview --reason …` and `go-live cancel --token …` (the Cancel go-live dialog's review and Apply) (PR 12) |
 
 The rows follow the four-step
@@ -2850,8 +2850,8 @@ action's own transaction, so nothing is recorded when the action is not.
   `ready`, `closed`, `stopped`, `not_started` or `confirmed`), `reason` (the
   page's cause code for `running`, `failed` and `again`), `request_id`,
   `boxes` (each `key`: `cleanup`, `refresh`, `links`, and its `state`),
-  `done`, `total`, `preparation` and `max_preparations` (the detail line's
-  counts), `prepared_id`, `failed_at`, `stop_kind`, `stopped_by_other`, the
+  `done` and `total` (the cleanup detail line's counts), `generation_id`
+  (the campaign's active link generation once checked, #205), `failed_at`, `stop_kind`, `stopped_by_other`, the
   offered actions `retry_available`, `again_available`, `stop_available`
   and `confirm_available` (never their signed controls), and `stopping`,
   Check's stop still running or failed (`state` `stopping` or
@@ -2859,30 +2859,27 @@ action's own transaction, so nothing is recorded when the action is not.
 - **`go-live retry`** retries the one failed task the current step offers a
   **Retry** for, through the page's own control minted now: on Production
   activation, mail preparation (`confirmation_progress.retry_shown`); on
-  Prepare, failed cleanup, link preparation or the discard of earlier links
-  (the Prepare step's `_retry`); on Check, the failed discard of a stopped
-  go-live's links (Retry stopping go-live, `go_live_views._retry_stop`). It
+  Prepare, failed cleanup (the Prepare step's `_retry`); on Check, the
+  failed discard of a go-live's links stopped before #205 (Retry stopping go-live, `go_live_views._retry_stop`). It
   changes no data and does not prompt, as the page's Retry has no dialog.
   Nothing to retry is `not_available`, so an exact repeat starts no second
   retry. It prints `step` (`activation`, `prepare` or `check`), `retried`
-  (`mail_preparation`, `cleanup`, `links`, `links_discard` or
-  `stop`) and `status` (`go-live progress`'s document for `activation`,
+  (`mail_preparation`, `cleanup` or `stop`) and `status` (`go-live progress`'s document for `activation`,
   else `go-live status`'s).
-- **`go-live refresh-again`** is Refresh and prepare again, on Prepare and on
+- **`go-live refresh-again`** is Refresh and check again, on Prepare and on
   Confirm Production after the refresh hold ended: it begins the next
-  attempt, a full ParishSoft refresh after which new Family links are
-  prepared; it does not delete Testing data again. **`go-live stop`** is
-  Stop go-live: it discards the Family links and stops Testing cleanup, in
-  one transaction through their owners; Testing data already deleted is not
-  restored. Each reads the step, prompts with the page's words, then acts
+  attempt, a full ParishSoft refresh that adds any missing Family link,
+  after which the links are checked again; it does not delete Testing data
+  again. **`go-live stop`** is Stop go-live: it stops Testing cleanup
+  through its owner and keeps every Family code and link (#205); Testing
+  data already deleted is not restored. Each reads the step, prompts with the page's words, then acts
   only if the step still offers the same control (the page's own unchanged
   check) and prints `status` (`go-live status`'s document after the commit;
   refresh-again also `attempt`, the attempt it began).
 - **`go-live confirm-preview`** is the Confirm Production dialog's Review:
   the step must be `ready`. It prints `campaign_id`, `request_id`,
-  `preparation_id`, `target_state` (`active` or `scheduled`), `starts_at`,
-  `start_passed`,
-  `reprepared`, `counts` (the counts the confirmation binds:
+  `generation_id`, `target_state` (`active` or `scheduled`), `starts_at`,
+  `start_passed`, `counts` (the counts the confirmation binds:
   `active_families` (the campaign Families, those the Families rule
   selects, #2331), `eligible_families`, `no_email_families`,
   `family_messages`, `daily_messages`, `weekly_messages`,

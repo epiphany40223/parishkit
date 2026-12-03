@@ -6,21 +6,18 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
-from parishkit.stewardship.campaigns.activation_inputs import TokenPreparationInputs
-from parishkit.stewardship.campaigns.activation_models import ProductionTokenPreparation
-from parishkit.stewardship.campaigns.activation_tokens import (
-    prepared_generation,
-    require_current,
-)
 from parishkit.stewardship.campaigns.confirmation_models import ActivationImpactRevision
+from parishkit.stewardship.campaigns.credential_models import (
+    FamilyAccessTokenGeneration,
+)
 from parishkit.stewardship.campaigns.go_live_sequencing import current_attempt
+from parishkit.stewardship.campaigns.link_tokens import links_current
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.jobs.admission import _scope
-from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.source.readiness import SourceReadiness, source_readiness
 from parishkit.stewardship.storage import StaleRecordError
 
@@ -67,7 +64,7 @@ def go_live_source(source, transition, instant):
     (the attempt's own refresh or a later one) and the instant is before
     the attempt's hold end, which is then when it expires. Once the hold
     end has passed it is ``go_live_hold_ended``: scheduled refreshes have
-    resumed, so the next attempt must begin (Refresh and prepare again).
+    resumed, so the next attempt must begin (Refresh and check again).
     Tenant and scope problems are left as ``source_readiness`` found them,
     and a request with no attempt (started before #1585 slice 3) keeps
     today's rule.
@@ -82,37 +79,29 @@ def go_live_source(source, transition, instant):
     return replace(source, reason="ready", expires_at=attempt.hold_end)
 
 
-def collect_readiness(request, service, campaign_id, transition_id, preparation_id):
+def collect_readiness(request, service, campaign_id, transition_id, generation_id):
     """Re-read all nonenumerated prerequisites, including after a lock wait.
 
     A sealed completed cleanup request proves its original readiness admission.
     Only the deleted Testing details are represented by that immutable aggregate;
-    configuration, source, integrations, population and prepared links are current.
-    Impact counts are separately bound through the transactional revision.
+    configuration, source, integrations, population and the draft's links are
+    current: ``generation_id`` must still be the campaign's active, current
+    link generation (#205). Prepare's read and the SQL confirmation guard
+    check that it holds a link for every Portal-eligible Family. Impact counts
+    are separately bound through the transactional revision.
     """
     require_work_order()
     actor, transition = _current(
         request, service, campaign_id, transition_id, passive=True
     )
-    preparation = ProductionTokenPreparation.objects.get(
-        pk=preparation_id, transition=transition
-    )
-    require_current(preparation)
-    inputs = TokenPreparationInputs.retained(preparation)
-    generation = prepared_generation(preparation)
-    task = (
-        TaskRun.objects.filter(root_id=preparation.task_id)
-        .order_by("-retry_sequence")
-        .first()
-    )
-    if (
-        generation is None
-        or not inputs.covers(generation)
-        or task is None
-        or task.state != "succeeded"
-    ):
-        raise StaleRecordError("Current inactive links must finish preparation first.")
     scope = _scope(campaign_id)
+    generation = FamilyAccessTokenGeneration.objects.get(
+        pk=generation_id, campaign_id=campaign_id
+    )
+    if generation.pk != scope.campaign.active_token_generation_id or not (
+        links_current(scope.campaign)
+    ):
+        raise StaleRecordError("Every Family needs its link before going live.")
     applied = editable_configuration(service)
     document = applied.active_configuration.canonical_document
     source = go_live_source(source_readiness(scope), transition, scope.instant)
@@ -151,9 +140,7 @@ def collect_readiness(request, service, campaign_id, transition_id, preparation_
             transition.aggregate.readiness_digest,
             str(transition.cleanup_manifest.pk),
         ),
-        "preparation": (str(preparation.pk), asdict(inputs)),
         "generation": (str(generation.pk), generation.version),
-        "task": (str(task.pk), task.version),
         "source": asdict(source),
         "receipts": receipts,
         "impact_revision": revision,

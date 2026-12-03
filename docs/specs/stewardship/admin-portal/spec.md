@@ -6098,13 +6098,15 @@ the request becomes `cleanup_complete`; deleted rows are not restored if a
 later check fails or the Admin cancels. Cancellation before activation releases
 the gate and leaves the campaign in Testing with whatever cleanup completed.
 
-From `cleanup_complete`, once the inactive Family links are prepared on
-current ParishSoft data (by
+From `cleanup_complete`, once every Family has its link on current
+ParishSoft data (checked by
 [go-live sequencing](../background-processing/spec.md#go-live-sequencing),
 which the [Go live page](#go-live-page)'s Prepare step shows),
 typed confirmation invokes a short final transaction. Under the request, campaign, and global locks it
 recomputes readiness and compares its commit instant with the resolved half-open
-campaign interval. Test-mailing and terminal-delivery requirements are checked
+campaign interval. Its SQL guard's check that every Portal-eligible Family has
+a link is one set-based pass over the Families and their links, the only read
+there that grows with the population. Test-mailing and terminal-delivery requirements are checked
 against the immutable pre-cleanup aggregate/readiness evidence because their
 sensitive `testing_override` source rows were intentionally deleted; every
 other readiness input is re-read from current durable state. Before start the
@@ -6275,39 +6277,25 @@ after it.
 Every server rule above stays: the readiness problems and gates, the
 go-live gate, the irreversible cleanup, the state machine and confirmation
 guard, Cancel go-live's reason and pre-start-only rule, and the honoring of
-every emailed Family code and link (prepared links stay inactive until
-Confirm Production).
+every emailed Family code and link.
+
+The Testing draft's Family links are made before go-live, by source
+promotion (#205, [real credential lifecycle](../architecture/spec.md#real-credential-lifecycle)),
+so go-live never prepares, replaces or discards one
+([go-live sequencing](../background-processing/spec.md#go-live-sequencing)):
+Prepare only checks them, **Stop go-live** discards no link and **Cancel
+go-live** keeps every code and link (its dialog's caution is unchanged).
+No go-live preparation is left from before that upgrade, which refuses to
+run while a go-live is in progress, so Check's link-discard **Stopping**
+and **Stop failed** states below are reached only by a go-live stopped
+before it.
 
 **Under #205 (not built yet).** With
 [real Family credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing),
-the links are active before go-live and go-live never prepares, replaces or
-discards one ([go-live sequencing](../background-processing/spec.md#go-live-sequencing)).
-The steps below change only as follows:
-
-- The **Start go-live dialog**'s second line becomes "the system refreshes
-  ParishSoft data and checks that every Family has its link", and its
-  caution ends "Testing sign-ins end now. Family codes and links keep
-  working, so a code or link in a Testing email now opens that Family's
-  real form." in place of "Testing links and codes stop working now."
-- **Prepare**'s third stage box is **Check Family links**, Done once
-  cleanup is complete, the attempt's refresh has promoted and the
-  campaign's active link generation holds a link for every Portal-eligible
-  Family (detail line "Checking Family links" while it waits). If the
-  draft had no links, that refresh makes them; if the refresh promoted but
-  the links are still missing (their step failed), the box fails with
-  "Family links couldn't be made. Refresh ParishSoft data and check again."
-  and the step offers **Refresh and check again**. The detail "ParishSoft data
-  changed, so new links are being prepared (2 of 4)", the **Links keep
-  going stale** state, Confirm Production's **Links went stale** state and
-  its line "…so the Family links were prepared again." retire, because a
-  refresh never makes links stale. **Refresh and prepare again** is renamed
-  **Refresh and check again**.
-- **Stop go-live** discards no links: its dialog keeps only the cleanup
-  sentence, and Check's **Stopping** and **Stop failed** states name only
-  stopping the Testing data deletion. No go-live preparation is left from
-  before the upgrade, which refuses to run while a go-live is in progress.
-- **Cancel go-live** keeps every code and link; its dialog's caution is
-  unchanged.
+the **Start go-live dialog**'s caution ends "Testing sign-ins end now.
+Family codes and links keep working, so a code or link in a Testing email
+now opens that Family's real form." in place of "Testing links and codes
+stop working now."
 
 **Addresses.** Each step has its own address, and none carries a request or
 preparation id: the open ProductionTransitionRequest is found from the
@@ -6317,7 +6305,7 @@ campaign.
 | --- | --- | --- |
 | 1. Check | `/admin/campaign/go-live/` | The menu entry **Go live** while the campaign is a Testing draft or a go-live is in progress. |
 | 2. Prepare | `/admin/campaign/go-live/preparing/` | Opens once go-live has started. |
-| 3. Confirm Production | `/admin/campaign/go-live/confirmation/` | Opens once the Family links are prepared on current data. |
+| 3. Confirm Production | `/admin/campaign/go-live/confirmation/` | Opens once every Family has its link on current data. |
 | 4. Activation | `/admin/campaign/production/` | Today's Production activation address; the menu entry once Production is confirmed. |
 
 **Testing responses** (`/admin/campaign/go-live/families/`; named per
@@ -6414,8 +6402,8 @@ outcome.
      no other data. Start go-live stays unavailable until it succeeds.
    - **Start go-live dialog** (a full review). Title "Start going live?";
      the body says in three short lines what happens next (Testing data is
-     deleted; the system refreshes ParishSoft data and prepares new Family
-     links by itself; nothing reaches Families until you confirm), then the
+     deleted; the system refreshes ParishSoft data and checks that every
+     Family has its link; nothing reaches Families until you confirm), then the
      cleanup counts with a link to Testing responses, and the caution
      "Deleted Testing data cannot be restored, even if you stop going live
      later. Testing links and codes stop working now." Its buttons are
@@ -6444,32 +6432,34 @@ outcome.
 2. **Prepare.** Three
    [stage boxes](https://github.com/epiphany40223/parishkit/pull/1517), left
    to right: **Delete Testing data**, **Refresh ParishSoft data** and
-   **Prepare Family links**, each Not started, In progress, Done or Failed
-   in words. A box is In progress only while its work runs: while the step
-   waits for **Refresh and prepare again**, the Prepare Family links box is
-   Not started (unless a preparation task is still finishing), or Failed
-   when ParishSoft data keeps changing. Under them,
-   one detail line for the current box ("4,210 of
-   9,800 Testing records deleted"; "Waiting for the ParishSoft refresh to
-   finish"; "Preparing links: 812 of 1,031 Families"; "ParishSoft data
-   changed, so new links are being prepared (2 of 4)"). A stage that waits
-   says what it waits for, never a time to act by. If ParishSoft data
-   changes after the links were prepared, for example after a manual
-   refresh, the system
-   [prepares them again](../background-processing/spec.md#go-live-sequencing)
-   by itself and the detail line says so. Every state offers the secondary
+   **Check Family links**, each Not started, In progress, Done or Failed
+   in words. Check Family links is Done once cleanup is complete, the
+   attempt's refresh has promoted and the campaign's active link
+   generation holds a link for every Portal-eligible Family; if the draft
+   had no links, that refresh makes them. The check is part of reading the
+   step, so its box is never In progress. Under the boxes, one detail line
+   for the current box ("4,210 of 9,800 Testing records deleted"; "Waiting
+   for the ParishSoft refresh to finish"). A stage that waits
+   says what it waits for, never a time to act by. A refresh never makes
+   the links stale: each promotion adds any missing link
+   ([go-live sequencing](../background-processing/spec.md#go-live-sequencing)).
+   Every state offers the secondary
    **Stop go-live**; Back is not offered, because Check cannot be redone
    without stopping.
    - **Running.** No primary: "Nothing to do here; this page updates by
      itself. You can leave and come back."
-   - **A stage failed** after its automatic retries: its box is Failed with
+   - **Cleanup failed** after its automatic retries: its box is Failed with
      the sanitized reason. Background tasks record no failure detail beyond
      their state, so, as Check's Stop failed does, the detail line names the
-     part that failed ("Preparing the Family links failed after its
+     part that failed ("Deleting the Testing data failed after its
      automatic retries.") and when its last attempt failed. Primary:
      **Retry**, which retries the same task and changes no data.
-   - **Links keep going stale** ("ParishSoft data keeps changing") or **the
-     hold ended** (below). Primary: **Refresh and prepare again**.
+   - **Family links missing.** The attempt's refresh promoted, but some
+     Family has no link (the promotion's link step failed): the Check
+     Family links box is Failed, with "Family links couldn't be made.
+     Refresh ParishSoft data and check again." Primary: **Refresh and check
+     again**, whose refresh tries again.
+   - **The hold ended** (below). Primary: **Refresh and check again**.
    - **All three done.** "Ready to confirm." Primary: **Continue to Confirm
      Production**. The step also completes by itself, so a reload opens
      Confirm Production: a browser's own load of the address (its
@@ -6479,11 +6469,11 @@ outcome.
    - **The attempt's refresh failed.** A ParishSoft refresh has no task
      retry (a new refresh is its retry), so its box is Failed, the detail
      line says when it failed, and the
-     primary is **Refresh and prepare again**, which begins the next
+     primary is **Refresh and check again**, which begins the next
      attempt; a refresh that was merged into, or superseded by, another
      stays In progress until that one finishes or the hold reaches its cap.
    - **No attempt.** A go-live started before this step existed has no
-     attempt of its own; the primary is Refresh and prepare again.
+     attempt of its own; the primary is Refresh and check again.
    - **Go-live is no longer in progress** (stopped, here or by another
      Administrator): the step bar shows Prepare unavailable, the page says
      so and its primary opens Check; a page that was watching the step
@@ -6491,7 +6481,7 @@ outcome.
      go-live." when the stop was another Administrator's, above "Go-live
      stopped at …". Once Production is confirmed, the page shows the
      confirmed state described after these steps instead.
-   - **Controls without page age.** Retry, Refresh and prepare again and
+   - **Controls without page age.** Retry, Refresh and check again and
      Stop go-live carry a control signed without a time that names exactly
      what the step shows (the failed task and its version, the attempt
      number, the request). The server re-reads the step and acts only while
@@ -6502,8 +6492,8 @@ outcome.
      them. A Stop go-live whose owner finds the state moved at that moment
      stops nothing and says so inside its dialog ("Go-live changed while it
      was being stopped, so nothing was stopped."), never landing silently.
-3. **Confirm Production.** One impact preview, built once the links are
-   prepared and labelled with its browser-local as-of time: whether the
+3. **Confirm Production.** One impact preview, built once every Family has
+   its link and labelled with its browser-local as-of time: whether the
    campaign becomes active now or is scheduled (with its start time), the
    [campaign Families](../data/spec.md#campaign-families) and those of them
    with and without an eligible email (the Families rule's Families, as on
@@ -6512,23 +6502,19 @@ outcome.
    once and the report emails due at once; combined and skipped counts are
    in a disclosure. It updates itself when its inputs change, with a line
    naming what changed since go-live started: "The campaign start time has
-   passed, so it will become active at once." or "ParishSoft data changed
-   after go-live started, so the Family links were prepared again." A
+   passed, so it will become active at once." A
    change between the dialog's Review and its Apply is a refusal (below).
    Back is not offered; the secondary is **Stop go-live**, the Prepare
    step's own, so its dialog and Apply are Prepare's.
    - **Ready.** Primary: **Confirm Production**, which opens the Confirm
      Production dialog.
    - **Hold ended before confirming.** "ParishSoft refreshes resumed while
-     this waited." Primary: **Refresh and prepare again**, which posts the
+     this waited." Primary: **Refresh and check again**, which posts the
      Prepare step's own control and opens Prepare.
-   - **Links went stale.** When ParishSoft data changes after the links were
-     prepared, the system prepares them again, so Prepare is no longer done:
-     the page returns to Prepare with the line "ParishSoft data changed, so
-     new links are being prepared." An open page moves there by itself; the
-     address opened before the links are ready answers with the step bar
-     and "Not available yet: the Family links are not prepared yet.", with
-     **Open Prepare** as its primary.
+   - **Prepare not done.** The address opened before Prepare is done (or
+     after it is no longer done) answers with the step bar and "Not
+     available yet: the Family links are not checked yet.", with **Open
+     Prepare** as its primary; an open page moves there by itself.
    - **A readiness problem** that the step cannot resolve by itself
      (another campaign is live, live mail is uncertain, an integration
      check is out of date): "Something needs attention before going live."
@@ -6698,7 +6684,7 @@ the hold end has passed, readiness reports `go_live_hold_ended`.
 whether 60 minutes after the refresh or at the 3-hour cap, scheduled
 refreshes resume, the system stops preparing links for that attempt, and
 Prepare or Confirm Production shows "ParishSoft refreshes resumed while
-this waited" with **Refresh and prepare again** as its primary, which
+this waited" with **Refresh and check again** as its primary, which
 starts the next attempt (a new refresh, a new 60-minute hold measured from
 its promotion and capped 3 hours after it started, and new link
 preparation, without a second cleanup), and **Stop go-live** as its

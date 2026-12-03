@@ -294,8 +294,12 @@ def end_request(store, campaign, actor, action, end_date="2054-11-10"):
 
 
 def prepared_tokens(campaign, actor, *, configuration_request_id=None):
-    """Prepare a real empty-corpus generation for foundation lifecycle scenarios.
+    """The generation a lifecycle scenario's activation or reopen carries.
 
+    Activation carries the Testing draft's active generation (#205): if the
+    draft has none yet, its links are made as source promotion makes them
+    (``make_draft_links``, under the work order). A reopen
+    (``configuration_request_id``) prepares a real generation as before.
     Credential-specific tests populate their own Families. This helper never
     resets that population or accepts an arbitrary UUID in place of readiness.
     """
@@ -304,8 +308,10 @@ def prepared_tokens(campaign, actor, *, configuration_request_id=None):
     )
     from parishkit.stewardship.campaigns.link_tokens import (
         begin_generation,
+        make_draft_links,
         prepare_generation_batch,
     )
+    from parishkit.stewardship.campaigns.work_locks import work_transaction
 
     from .credential_builders import keys, populate
 
@@ -314,6 +320,13 @@ def prepared_tokens(campaign, actor, *, configuration_request_id=None):
     if population is None:
         populate(campaign, ring, [])
         population = CampaignCredentialState.objects.get(campaign=campaign)
+    if configuration_request_id is None:
+        campaign.refresh_from_db()
+        if campaign.active_token_generation_id is None:
+            with work_transaction():
+                make_draft_links(campaign, public=ring.public, correlation_id=uuid4())
+            campaign.refresh_from_db()
+        return campaign.active_token_generation_id
 
     def admit(campaign, deployment, generation):
         """Credential storage seam only; real external task readiness is not claimed."""

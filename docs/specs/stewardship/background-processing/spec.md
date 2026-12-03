@@ -583,10 +583,10 @@ Retained scan positions contain no Family or Member identifiers. A complete pass
 without any deletion fails instead of indefinitely renewing an unproductive task.
 It validates campaign ownership
 and immutable Testing routing on every batch, never follows broad cascades, and
-cannot select live or operational data. Under the
-[#205 design](../architecture/spec.md#production-safety-with-real-testing-credentials)
-the Family codes and links are the same in both modes, so the inventory
-never selects a code, code fingerprint, link generation or link token.
+cannot select live or operational data. The inventory never selects a
+Family code, code fingerprint, link generation or link token: the draft's
+links are made before go-live and kept (#205,
+[production safety](../architecture/spec.md#production-safety-with-real-testing-credentials)).
 Completion verifies that no inventoried
 sensitive Testing detail remains before marking the request
 `cleanup_complete`.
@@ -602,98 +602,68 @@ completed deletions intact.
 ### Go-live sequencing
 
 > **Status:** built ([#462](https://github.com/epiphany40223/parishkit/issues/462)
-> for the producer and the hold, `campaigns/go_live_sequencing.py`; slice 3
+> for the hold, `campaigns/go_live_sequencing.py`; slice 3
 > of [#1585](https://github.com/epiphany40223/parishkit/issues/1585) for
 > **Start go-live** beginning attempt 1 and the Prepare step's Retry,
-> Refresh and prepare again and Stop go-live). The local seeding tool still
-> starts cleanup without an attempt and prepares the links itself.
+> Refresh and check again and Stop go-live;
+> [#205](https://github.com/epiphany40223/parishkit/issues/205) code PR 1
+> for go-live without link preparation, which retired the scheduler's
+> go-live producer). The local seeding tool still starts cleanup without
+> an attempt.
 
 Between **Start go-live** and **Confirm Production** on the
 [Go live page](../admin-portal/spec.md#go-live-page), the system runs the
 steps in order by itself. Start go-live (the Apply of the Check step's
 Start go-live dialog) begins attempt 1 in the same web transaction that
-creates the transition request, acquires the gate and queues cleanup, so
-the producer has work from that moment; the page's Prepare step shows the
-producer's progress. The scheduler's go-live producer, built like the
-[ParishSoft refresh producer](#refresh-schedule), looks at the one open
-ProductionTransitionRequest on each loop and does at most one thing, always
-for the request's current [attempt](../admin-portal/spec.md#go-live-page):
+creates the transition request, acquires the gate and queues cleanup; the
+page's Prepare step shows the progress, always for the request's current
+[attempt](../admin-portal/spec.md#go-live-page):
 
 1. **The attempt's full refresh.** Start (attempt 1) and **Refresh and
-   prepare again** (each later attempt) queue it in the web transaction as an
+   check again** (each later attempt) queue it in the web transaction as an
    ordinary [manual request](#manual-request) whose actor is the
    Administrator who clicked. Its command identity is derived from the
    transition request and the attempt number (a UUIDv5 of the request id and
    `refresh:<attempt>`), so a repeated click or a crash cannot queue a second
    refresh for the same attempt, and a new attempt always gets a new one.
-2. **Prepare the links.** Once cleanup is `cleanup_complete`, the attempt's
-   refresh (or a later full refresh) has promoted, and the Family population
-   matches the current snapshot and generation, it requests the inactive
-   Family link preparation through the existing owner. The actor is the
-   Administrator who started go-live (the transition request's
-   `initiated_by_id`). The command identity is a UUIDv5 of the request id,
-   the attempt number and the preparation number within the attempt
-   (`prepare:<attempt>:<n>`, with `n` starting at 1). It does not depend on
-   the inputs, so a preparation refused because some input moved on
-   (credential epoch, key inventory, eligibility) never blocks the next one.
-   The producer finds the next `n` from the preparation rows that actually
-   exist for the request: the attempt's preparations are the rows whose
-   `request_key` equals one of the attempt's recomputed UUIDv5 keys, counted
-   from 1 until a key has no row, so the next `n` is that count plus one. A
-   refused request creates no row and so uses no number. Preparation then
-   runs as it does today.
-3. **Prepare again when the links go stale.** Prepared links are bound to the
-   source snapshot and generation, so any promotion makes them stale, even
-   one that changes no Family. When the ready (or still running) preparation
-   is no longer current, the producer discards it through the existing
-   discard path and, once disposal finishes, requests preparation `n + 1` on
-   current data. Each preparation the producer requests after the first in
-   an attempt counts as one **re-preparation**, whatever made the previous
-   one stale, including one the producer discarded itself. Per attempt it
-   makes the first preparation and at most three re-preparations (four
-   preparations in all); when a fifth would be needed, the step stops with
-   "ParishSoft data keeps changing" and offers **Refresh and prepare
-   again**, which starts the next attempt.
-4. **Retry failures.** A failed cleanup or preparation keeps its existing
-   automatic retries. When they are exhausted, the step shows its failure
-   and **Retry**, which retries the same task through the existing web
-   retry paths and changes no data. (The data-changing action is always
-   named Refresh and prepare again.)
-5. **Stop at the hold end.** Once the attempt's
-   [hold end](#refreshes-wait-for-go-live) has passed, the producer makes no
-   further request for that attempt, so it never chases scheduled refreshes;
-   the page offers Refresh and prepare again.
+2. **Check the links.** Go-live prepares, replaces and discards no link
+   ([real credential lifecycle](../architecture/spec.md#real-credential-lifecycle)):
+   the Testing draft's links are made by the population run, so a go-live
+   started before the draft had links gets them from its own refresh, and
+   each later promotion adds any missing link in its own transaction. The
+   link stage is done once cleanup is `cleanup_complete`, the attempt's
+   refresh (or a later full refresh) has promoted and the campaign's active
+   generation covers every Portal-eligible Family. If that refresh promoted
+   but the links are still missing (their step failed), the stage shows it
+   and **Refresh and check again** starts an attempt whose refresh tries
+   again. Confirm Production's SQL guard checks the same coverage. A
+   promotion never makes the active generation stale, so there is no
+   re-preparation.
+3. **Retry failures.** A failed cleanup keeps its existing automatic
+   retries. When they are exhausted, the step shows its failure and
+   **Retry**, which retries the same task through the existing web retry
+   path and changes no data. (The data-changing action is always named
+   Refresh and check again.)
+4. **Stop at the hold end.** Once the attempt's
+   [hold end](#refreshes-wait-for-go-live) has passed, the page offers
+   Refresh and check again.
 
-**Under #205 (not built yet).** With
-[real Family credentials in Testing](../architecture/spec.md#real-credential-lifecycle)
-the draft's links are already active before go-live, made by the population
-run, and go-live never prepares, replaces or discards a link. Steps 2 and 3
-then make no request: the link stage is done once cleanup is
-`cleanup_complete`, the attempt's refresh (or a later full refresh) has
-promoted and the active generation covers every Portal-eligible Family.
-Each promotion adds any missing link in its own transaction, and makes the
-draft's links if it has none yet, so a go-live started before the draft
-had links gets them from its own refresh; if that link step fails, the
-stage shows it and **Refresh and check again** starts an attempt whose
-refresh tries again. Confirm Production's SQL guard checks the same
-coverage. A promotion never makes the
-active generation stale, so there is no re-preparation and no "ParishSoft
-data keeps changing" stop. Step 4 retries only cleanup, and steps 1 and 5
-are unchanged. Migration 0025's scheduler admission stays, with nothing
-left to admit; no migration removes it.
+The scheduler runs no go-live producer: nothing between the Administrator's
+actions confirms Production, starts cleanup, retries a task or changes
+global mode or campaign lifecycle. Progress and attempts are read from the
+transition request, its audit events, the refresh requests and the
+campaign's link generation. Nothing runs for a deployment whose campaign is
+live in Production, because it has no open transition request.
 
-The producer never confirms Production, never starts cleanup, never retries
-a task and never changes global mode or campaign lifecycle: those stay with
-the Administrator actions. Every request it makes is an ordinary command that
-the existing owners admit and audit, so a refused request (the gate was
-released, the campaign ended, the requester is no longer a current
-Administrator) is simply not retried, and the page says why. No new table is
-needed: progress and attempts are read from the transition request, its audit
-events, the refresh requests and the preparation rows that already exist.
-Nothing runs for a deployment whose campaign is live in Production, because
-it has no open transition request.
+**Before #205.** Until #205's first code change, the scheduler's go-live
+producer prepared inactive links through the existing owner once cleanup
+was complete and the attempt's refresh had promoted, discarded and
+prepared them again (at most four preparations per attempt) whenever a
+promotion made them stale, and stopped with "ParishSoft data keeps
+changing". The upgrade that retired it refuses to run while a go-live is
+in progress, so no such preparation is left.
 
-**Migration 0025.** Today only the web login may record link preparation or
+**Migration 0025.** Before it, only the web login could record link preparation or
 its discard, and only for a current Administrator: the
 `stewardship_production_tokens_intake_v1` trigger, shared by
 `stewardship_production_tokens` and `stewardship_production_token_cancel`,
@@ -718,7 +688,9 @@ new body is installed, tested against the previous definition):
 The retry check, `stewardship_production_tokens_task_pin_v1`, is not
 changed: retries are created only by the web's `retry_failed`. The scheduler
 already reads both tables; its grants gain only `INSERT` on them, through the
-grants registry and the upgrade's database-grants step.
+grants registry and the upgrade's database-grants step. Since #205 the
+scheduler makes no such request (its go-live producer retired); the
+admission stays, with nothing left to admit, and no migration removes it.
 
 ### Schedule replacement and removal
 
@@ -1537,13 +1509,13 @@ unchanged.
 > "waiting for go-live" health line below is not built yet.
 
 From the start of a go-live [attempt](../admin-portal/spec.md#go-live-page)
-(**Start go-live**, or **Refresh and prepare again**) until its hold end, the
+(**Start go-live**, or **Refresh and check again**) until its hold end, the
 scheduler holds every scheduled ParishSoft refresh, the nightly one
 included. Held means what it
 means for a [bulk send](#daytime-refreshes-wait-for-a-bulk-family-send): the slot is due
 and runs later as a catch-up, and it creates no command, task or failure. A
-[manual request](#manual-request) still runs; the Go live page says that it
-makes the system [prepare the links again](#go-live-sequencing).
+[manual request](#manual-request) still runs; like every promotion, it adds
+any missing Family link ([go-live sequencing](#go-live-sequencing)).
 
 The hold is derived from durable state, with no new flag: it is on while the
 current Testing campaign has a ProductionTransitionRequest in a state that

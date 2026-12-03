@@ -1300,8 +1300,9 @@ def prepare_step(request, configuration):
     an Initial email sample to Mailpit and the already current provider
     receipts
     meet readiness; then the real go-live flow runs under the Admin session,
-    each verify followed at once by its act: readiness and cleanup, link
-    preparation, a new sign-in, and the Production confirmation, whose
+    each verify followed at once by its act: readiness and cleanup, the
+    check that every Family has its link (#205), and the Production
+    confirmation, whose
     worker task activates the campaign as ``scheduled`` because the start is
     still in the future.
     """
@@ -1309,15 +1310,12 @@ def prepare_step(request, configuration):
     # Model imports only after Django is configured.
     from parishkit.stewardship.accounts.admin_editing import principal
     from parishkit.stewardship.accounts.configuration_requests import record_request
-    from parishkit.stewardship.campaigns.activation_models import (
-        ProductionTokenPreparation,
-    )
     from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+    from parishkit.stewardship.campaigns.link_tokens import covers_population
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.campaigns.production_models import (
         ProductionTransitionRequest,
     )
-    from parishkit.stewardship.jobs.models import TaskRun
     from parishkit.stewardship.observability import current_correlation
 
     campaign = current_campaign()
@@ -1393,39 +1391,25 @@ def prepare_step(request, configuration):
 
     timed("cleanup", "the Testing cleanup to complete", cleaned)
     settle(since)
-    # Link preparation, then a new sign-in (no longer required since #1547)
-    # and the Production confirmation.
-    seed_web.prepare_links(web, service, campaign.pk, transition_id)
+    # The Testing draft's Family links (#205) were made by the source
+    # promotion that created its Families; Production is confirmed on
+    # them. No new sign-in is needed since #1547.
 
-    def prepared():
-        """The link preparation task succeeded (or failed)."""
-        preparation = (
-            ProductionTokenPreparation.objects.filter(transition_id=transition_id)
-            .order_by("-created_at")
-            .first()
-        )
-        if preparation is None:
-            return "the link preparation to be recorded"
-        task = (
-            TaskRun.objects.filter(root_id=preparation.task_id)
-            .order_by("-retry_sequence")
-            .first()
-        )
-        if task.state == "succeeded":
+    def linked():
+        """Every Family has its link in the draft's active generation."""
+        current = Campaign.objects.get(pk=campaign.pk)
+        if covers_population(current):
             return True
-        if task.state in FATAL_TASK_STATES:
-            raise SeedFailed(f"Link preparation ended in {task.state}.")
-        return f"the link preparation ({task.state})"
+        return "the Family links"
 
-    timed("links", "the link preparation to succeed", prepared)
+    timed("links", "every Family to have its link", linked)
     settle(since)
-    preparation = (
-        ProductionTokenPreparation.objects.filter(transition_id=transition_id)
-        .order_by("-created_at")
-        .first()
-    )
     seed_web.confirm_production(
-        web, service, campaign.pk, transition_id, preparation.pk
+        web,
+        service,
+        campaign.pk,
+        transition_id,
+        Campaign.objects.get(pk=campaign.pk).active_token_generation_id,
     )
 
     def scheduled():

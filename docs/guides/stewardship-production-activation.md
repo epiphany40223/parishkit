@@ -74,8 +74,10 @@ before final confirmation and withdrawal were delivered by later pull
 requests (#60 and #61). Status statements below are as of that time. Its
 Prepare Family links page was later replaced by the
 [Go live page's](../specs/stewardship/admin-portal/spec.md#go-live-page)
-Prepare step, where the system prepares the links by itself
-([#1585](https://github.com/epiphany40223/parishkit/issues/1585)). The
+Prepare step ([#1585](https://github.com/epiphany40223/parishkit/issues/1585)),
+and go-live now prepares no link: the Testing draft's links are made by its
+[population run](../specs/stewardship/architecture/spec.md#real-credential-lifecycle)
+([#205](https://github.com/epiphany40223/parishkit/issues/205)). The
 operator's activation procedure is the launch runbooks'
 [Production activation](stewardship-launch-runbooks.md#production-activation).
 

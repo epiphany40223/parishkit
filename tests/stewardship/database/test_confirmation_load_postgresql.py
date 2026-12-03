@@ -122,12 +122,17 @@ def observe_final_transaction(monkeypatch, observed, read=None):
     monkeypatch.setattr(confirmation_commands, "campaign_transaction", measured)
 
 
-def assert_bounded_relations(observed):
-    """Reject population reads or writes, allowing only fixed referential probes."""
+def assert_bounded_relations(observed, *, families=0):
+    """Reject population reads or writes, allowing only fixed referential probes.
+
+    ``families`` is the one pass over the Families that the guard's link
+    coverage check makes (#205); a second pass is rejected.
+    """
     assert set(observed) == set(RELATIONS)
     assert all(
-        sum(counters[:2]) <= 4 and counters[2:] == (0, 0, 0)
-        for counters in observed.values()
+        sum(counters[:2]) <= 4 + (families if name == RELATIONS[0] else 0)
+        and counters[2:] == (0, 0, 0)
+        for name, counters in observed.items()
     ), observed
 
 
@@ -257,7 +262,7 @@ def test_reference_confirmation_and_family_submit_during_incomplete_catchup(
     """Measure final locks without draining 100,000 slots just to test admission."""
     reference_inputs(monkeypatch)
     links = request.getfixturevalue("ready_links")
-    preparation, arguments = prepare(links)
+    _, arguments = prepare(links)
     _, service, campaign_id = arguments[:3]
     ring = links[2]
     assert FamilyCampaign.objects.filter(campaign_id=campaign_id).count() == 5000
@@ -280,9 +285,11 @@ def test_reference_confirmation_and_family_submit_during_incomplete_catchup(
         # CPU noise and only guards against catastrophe. Confirmation is one
         # transaction; it reads only a bounded set of rows from all tables
         # together (the bulk ones are pinned per relation below) and issues a
-        # bounded number of statements, never one per Family.
+        # bounded number of statements, never one per Family. The one read
+        # that grows with the population is the guard's check that every
+        # Family has a link (#205): one pass over the Families and their links.
         assert elapsed < 30, elapsed
-        assert read == [read[0]] and read[0] < 2000, read
+        assert read == [read[0]] and read[0] < 2 * 5000 + 2000, read
         assert len(queries) < 250, len(queries)
         assert not any(
             name in row["sql"].lower()
@@ -290,7 +297,7 @@ def test_reference_confirmation_and_family_submit_during_incomplete_catchup(
             for row in queries
             if "pg_stat_xact_user_tables" not in row["sql"]
         )
-        assert_bounded_relations(observed)
+        assert_bounded_relations(observed, families=5000)
     assert not ScheduleOccurrence.objects.exists()
     assert not OutboxMessage.objects.exists()
     demand = ActivationCatchUpDemand.objects.get(activation_id=receipt.activation_id)

@@ -256,8 +256,9 @@ DESCRIPTIONS = {
         "Go live page's Retry does."
     ),
     "admin_cmd_go_live_refresh_again": _(
-        "An automation session asked for a new ParishSoft refresh and new "
-        "Family links, as the Go live page's Refresh and prepare again does."
+        "An automation session asked for a new ParishSoft refresh and a new "
+        "check of the Family links, as the Go live page's Refresh and check "
+        "again does."
     ),
     "admin_cmd_go_live_stop": _(
         "An automation session stopped go-live, as the Go live page's Stop "
@@ -782,8 +783,8 @@ DESCRIPTIONS = {
         "data, usually because other work was running; it waits and tries again."
     ),
     "go_live_refresh_held": _(
-        "A scheduled ParishSoft refresh waited while a go-live prepared the "
-        "Family links; it runs once that go-live's hold ends."
+        "A scheduled ParishSoft refresh waited while a go-live was in "
+        "progress; it runs once that go-live's hold ends."
     ),
     "go_live_step_refused": _(
         "The system could not take the next go-live step for the Administrator "
@@ -794,7 +795,8 @@ DESCRIPTIONS = {
     "go_live_sequencing_stopped": _(
         "A go-live stopped preparing Family links for now, because ParishSoft "
         "data kept changing or its refresh hold ended. The Go live page offers "
-        "Refresh and prepare again."
+        "Refresh and check again. (Recorded only before go-live stopped "
+        "preparing links.)"
     ),
     "source_credential_failed": _(
         "The ParishSoft key was refused or could not be read. If the detail "

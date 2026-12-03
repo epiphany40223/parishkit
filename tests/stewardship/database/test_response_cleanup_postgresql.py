@@ -1,7 +1,6 @@
 """Invalidated-epoch retention is bounded, irreversible and isolated from live data."""
 
 from dataclasses import replace
-from uuid import uuid4
 
 import pytest
 from django.db import IntegrityError, connection
@@ -10,7 +9,6 @@ from parishkit.stewardship.campaigns.credential_models import (
     RehearsalCodeReservation,
     RehearsalCredential,
 )
-from parishkit.stewardship.campaigns.lifecycle import Action
 from parishkit.stewardship.campaigns.rehearsals import (
     cleanup_rehearsal,
     invalidate_rehearsal,
@@ -26,7 +24,6 @@ from parishkit.stewardship.responses.models import (
 from parishkit.stewardship.source.models import SourceSnapshotPin
 from parishkit.stewardship.storage import StorageInvariantError
 
-from .campaign_builders import command, prepared_tokens
 from .response_builders import response_source
 from .test_family_auth_postgresql import login
 from .test_response_submission_postgresql import form_and_answers, submit
@@ -137,44 +134,6 @@ def test_bounded_cleanup_removes_chains_metadata_and_pins_but_keeps_reservations
         list(RehearsalCodeReservation.objects.values_list("pk", flat=True))
         == reservations
     )
-
-
-@pytest.mark.parametrize("submitted", [False, True])
-def test_activation_rejects_unremoved_test_detail_even_after_credentials_are_gone(
-    no_receipt_response,
-    monkeypatch,
-    submitted,
-):
-    """Either a baseline alone or a submitted response independently blocks live."""
-    harness = no_receipt_response
-    form, answers = form_and_answers(harness)
-    if submitted:
-        submit(harness, form, answers)
-    assert Submission.objects.exists() is submitted
-    assert FamilyFormBaseline.objects.filter(pk=form.baseline.pk, mode="test").exists()
-    epoch = invalidate_rehearsal(
-        campaign_id=harness.campaign.pk, admit=lambda *args: True
-    )
-    from parishkit.stewardship.responses import cleanup
-
-    # Simulate an interrupted response-cleanup category while the existing
-    # credential/session owner completes. Activation must independently inspect
-    # the remaining response detail, not trust the empty credential inventory.
-    with monkeypatch.context() as patch:
-        patch.setattr(cleanup, "cleanup_test_responses", lambda *args, **kwargs: 0)
-        cleanup_rehearsal(epoch)
-    assert not RehearsalCredential.objects.exists()
-    actor = uuid4()
-    generation = prepared_tokens(harness.campaign, actor)
-    with pytest.raises(IntegrityError, match="rehearsal cleanup"):
-        command(
-            harness.campaign, actor, Action.ACTIVATE, token_generation_id=generation
-        )
-    assert Submission.objects.exists() is submitted
-    assert FamilyFormBaseline.objects.filter(pk=form.baseline.pk).exists()
-    while cleanup_rehearsal(epoch, batch_size=1):
-        pass
-    command(harness.campaign, actor, Action.ACTIVATE, token_generation_id=generation)
 
 
 def test_live_response_deletion_is_never_authorized_by_rehearsal_cleanup(

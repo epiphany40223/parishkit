@@ -668,6 +668,9 @@ FROZEN = {
     "0211_resend_after_reminder.sql": (
         "5c04d9469fd824d7e8afeee558b8bc7ae3dc5ee4aaa9b447d7d1aa4d10ce3335"
     ),
+    "0212_draft_links.sql": (
+        "498a6da028043a5e79d01b0abb82bf385c3685aefa36d48bee999e0398888cea"
+    ),
 }
 
 

@@ -112,11 +112,10 @@ def start_cleanup(
 
     With ``attempt`` (the Go live page's Start go-live, #1585 slice 3), the
     same transaction also begins go-live attempt 1, queuing its full
-    ParishSoft refresh, so the scheduler's go-live producer prepares the
-    Family links by itself once cleanup and that refresh are done
-    (background-processing spec, "Go-live sequencing"). A replay begins
-    nothing more. The local seeding tool starts cleanup without one: it
-    prepares the links itself, with the links owner, and confirms at once.
+    ParishSoft refresh, whose promotion makes the draft's Family links if it
+    has none yet (background-processing spec, "Go-live sequencing"). A
+    replay begins nothing more. The local seeding tool starts cleanup
+    without one: its draft already has its links, and it confirms at once.
 
     The preview's five-minute lifetime (``_load``) bounds how old its DNS
     and origin proof may be when the preview comes straight from

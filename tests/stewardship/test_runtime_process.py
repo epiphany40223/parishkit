@@ -810,7 +810,6 @@ def test_background_process_keeps_scope_receipts_and_cleans_up_on_exit(
         return 0
 
     producer, matching = Mock(return_value=("source-receipt",)), Mock()
-    go_live = Mock(return_value=())
     schedules = Mock(return_value=("schedule-receipt",))
     reports = Mock(return_value=("report-receipt",))
     report_finalization = Mock(return_value=("report-finalization-receipt",))
@@ -872,10 +871,6 @@ def test_background_process_keeps_scope_receipts_and_cleans_up_on_exit(
     monkeypatch.setattr(runtime_background, "matching_authority", matching)
     monkeypatch.setattr(
         "parishkit.stewardship.source.production.SourceProducer", lambda _: producer
-    )
-    monkeypatch.setattr(
-        "parishkit.stewardship.campaigns.go_live_sequencing.GoLiveProducer",
-        lambda: go_live,
     )
     monkeypatch.setattr(
         "parishkit.stewardship.campaigns.schedule_production.FamilyScheduleProducer",
@@ -1020,7 +1015,6 @@ def test_background_process_keeps_scope_receipts_and_cleans_up_on_exit(
                 reports,
                 report_finalization,
                 producer,
-                go_live,
                 cleanup,
                 export_cleanup,
                 export_discards,
@@ -1054,7 +1048,6 @@ def test_background_process_keeps_scope_receipts_and_cleans_up_on_exit(
         reports.assert_called_once_with(guard, settings=settings)
         report_finalization.assert_called_once_with(guard)
         producer.assert_called_once_with(guard, settings=settings)
-        go_live.assert_called_once_with(guard)
         cleanup.assert_called_once_with(guard)
         export_cleanup.assert_called_once_with(guard)
         export_discards.assert_called_once_with(guard)
@@ -1066,8 +1059,9 @@ def test_background_process_keeps_scope_receipts_and_cleans_up_on_exit(
         family_recovery.assert_called_once_with()
         slack_recovery.assert_called_once_with()
         maintenance.assert_called_once_with(guard)
-        # Twenty-five independent producers, each bracketed by two checks.
-        assert guard.check.call_count == 50
+        # Twenty-four independent producers, each bracketed by two checks
+        # (the go-live producer retired with #205).
+        assert guard.check.call_count == 48
     else:
         operational.assert_not_called()
         operational_fanout.assert_not_called()

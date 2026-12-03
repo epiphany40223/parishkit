@@ -2,10 +2,10 @@
 
 A go-live request whose cleanup completed, started by a real Administrator
 signed in through the ordinary login. Promotions are real source
-promotions; the scheduler's go-live producer runs as the scheduler login
-and the link tasks it creates run as the worker, so every stage the page
-shows comes from the owners. Each assertion is a plain GET, as a browser
-reload is, and every POST answers a redirect or the Stop go-live dialog.
+promotions, which make the Testing draft's Family links (#205), so every
+stage the page shows comes from the owners. Each assertion is a plain GET,
+as a browser reload is, and every POST answers a redirect or the Stop
+go-live dialog.
 """
 
 from datetime import timedelta
@@ -27,14 +27,14 @@ from parishkit.stewardship.campaigns.activation_models import (
 )
 from parishkit.stewardship.campaigns.cleanup_requests import begin_cleanup
 from parishkit.stewardship.campaigns.credential_models import (
-    FamilyAccessTokenGeneration,
+    FamilyAccessToken,
 )
 from parishkit.stewardship.campaigns.go_live_sequencing import (
     attempts,
-    live_preparations,
     refresh_command_id,
     refreshes_held,
 )
+from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.production_models import (
     ProductionCleanupCancellation,
     ProductionTransitionRequest,
@@ -47,6 +47,7 @@ from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 from parishkit.stewardship.storage import StaleRecordError
 
 from .auth_builders import signed_in
+from .credential_builders import without_draft_links
 from .leader_builders import grant_role
 from .test_background_grants_postgresql import task_login
 from .test_cleanup_inventory_postgresql import settle_test_receipts
@@ -56,9 +57,9 @@ from .test_go_live_sequencing_postgresql import (
     refreshed,
     run_link_task,
     start,
-    step,
 )
-from .test_scheduler_link_preparation_postgresql import cleaned_up
+from .test_scheduler_link_preparation_postgresql import cleaned_up, discard
+from .test_scheduler_link_preparation_postgresql import prepare as prepare_links
 from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
 from .test_taskrun_postgresql import act
@@ -110,13 +111,19 @@ def stop(browser):
 
 
 def ready(harness, request, admin):
-    """Begin attempt 1, promote its refresh and prepare its links by the producer."""
+    """Begin attempt 1 and promote its refresh, which makes the draft's links."""
     start(request, admin)
     refreshed(harness)
-    step()
-    preparation = ProductionTokenPreparation.objects.get()
-    assert run_link_task(harness, preparation.task_id)
-    return preparation
+    return Campaign.objects.get(pk=harness.campaign.pk).active_token_generation_id
+
+
+def links(generation):
+    """Every live link of ``generation``, to prove none changed."""
+    return set(
+        FamilyAccessToken.objects.filter(
+            generation_id=generation, destroyed_at__isnull=True
+        ).values_list("pk", "family_id", "digest", "ciphertext")
+    )
 
 
 @pytest.fixture
@@ -144,19 +151,20 @@ def cleanup_page(response_service, google):
     return response_service, browser, admin, request, status
 
 
-def test_prepare_follows_refresh_links_and_stale_links_by_itself(prepare_page):
-    """Refresh and prepare again begins an attempt; the boxes follow the work.
+def test_prepare_follows_the_refresh_and_checks_the_links(prepare_page):
+    """Refresh and check again begins an attempt; the boxes follow the work.
 
-    A request with no attempt offers Refresh and prepare again (sent twice,
-    one attempt); then the refresh box runs with no primary, the producer
-    prepares the links, Ready to confirm completes the step (a browser's
-    own load opens Confirm Production), and a later promotion makes the
-    links stale, so they are prepared again by themselves.
+    A request with no attempt, whose draft has no links yet, offers Refresh
+    and check again (sent twice, one attempt); then the refresh box runs
+    with no primary, the refresh makes the links, Ready to confirm completes
+    the step (a browser's own load opens Confirm Production), and a later
+    promotion leaves the same links and the step ready.
     """
     harness, browser, admin, request = prepare_page
+    without_draft_links(harness.campaign)
     page, stage = shown(browser)
     assert (stage.state, stage.reason) == ("again", "no_attempt")
-    assert b"Refresh and prepare again" in page.content
+    assert b"Refresh and check again" in page.content
     assert page.content.count(b"data-go-live-primary") == 1
     assert b"data-go-live-stop" in page.content
     again = {"action": "again", "control": stage.controls["again"]}
@@ -179,16 +187,8 @@ def test_prepare_follows_refresh_links_and_stale_links_by_itself(prepare_page):
     assert b"data-live-interval" not in page.content
     assert b"Step 2 of 4:" in page.content
     assert b"1 of 4 steps completed" in page.content
-    # The refresh promotes; the producer prepares the links.
+    # The refresh promotes and makes the draft's links (#205).
     refreshed(harness)
-    (prepared,) = step()
-    assert prepared.action == "prepare"
-    page, stage = shown(browser)
-    assert (stage.state, stage.reason) == ("running", "preparing")
-    assert boxes(stage) == ["done", "done", "active"]
-    assert b"Preparing links:" in page.content
-    preparation = ProductionTokenPreparation.objects.get()
-    assert run_link_task(harness, preparation.task_id)
     page, stage = shown(browser)
     assert stage.state == "ready" and boxes(stage) == ["done", "done", "done"]
     confirmation = reverse("admin:go_live_confirm")
@@ -200,78 +200,79 @@ def test_prepare_follows_refresh_links_and_stale_links_by_itself(prepare_page):
     with web_login():
         reload = browser.get(PREPARE, **NAVIGATE)
     assert reload.status_code == 303 and reload["Location"] == confirmation
-    # A later promotion makes the links stale: the producer discards them
-    # and prepares the attempt's second preparation by itself.
+    # A later promotion never makes the links stale or replaces one.
+    generation = stage.prepared.pk
+    before = links(generation)
+    assert before
     refreshed(harness)
-    (discarded,) = step()
-    assert discarded.action == "discard"
     page, stage = shown(browser)
-    assert stage.state == "running" and boxes(stage) == ["done", "done", "active"]
-    assert b"ParishSoft data changed, so new links are being prepared (2 of 4)" in (
-        page.content
-    )
-    cancellation = ProductionTokenCancellation.objects.get(preparation=preparation)
-    assert run_link_task(harness, cancellation.task_id, cleanup=True)
-    (again_prepared,) = step()
-    assert (again_prepared.action, again_prepared.preparation) == ("prepare", 2)
-    assert shown(browser)[1].reason == "repreparing"
+    assert stage.state == "ready" and stage.prepared.pk == generation
+    assert links(generation) == before
+    assert not ProductionTokenPreparation.objects.exists()
 
 
-def test_a_failed_preparation_offers_retry_that_changes_no_data(prepare_page):
-    """A preparation failed after its retries: Failed box, one primary Retry."""
-    from parishkit.stewardship.jobs.models import TaskRun
-    from parishkit.stewardship.jobs.storage import _status
+def test_missing_links_fail_the_box_until_a_refresh_makes_them(
+    prepare_page, monkeypatch
+):
+    """The promotion's link step failed: the links box is Failed, and Refresh
+    and check again starts an attempt whose refresh makes them.
 
-    from .test_taskrun_postgresql import act
+    The failed step rolls back only the links: its refresh commits.
+    """
+    from parishkit.stewardship.accounts.cryptography import CryptographicError
+    from parishkit.stewardship.campaigns import link_tokens
 
     harness, browser, admin, request = prepare_page
+    without_draft_links(harness.campaign)
     start(request, admin)
-    refreshed(harness)
-    step()
-    preparation = ProductionTokenPreparation.objects.get()
-    act(
-        act(_status(TaskRun.objects.get(pk=preparation.task_id)), "claim"),
-        "permanent_failure",
-    )
+
+    def failing(*args, **kwargs):
+        """The public token keyring cannot seal."""
+        raise CryptographicError("synthetic keyring mismatch")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(link_tokens, "make_draft_links", failing)
+        promoted = refreshed(harness)
+    (attempt,) = attempts(request)
+    assert attempt.promoted_at == promoted.promoted_at
+    draft = Campaign.objects.get(pk=harness.campaign.pk)
+    assert draft.active_token_generation_id is None
     page, stage = shown(browser)
-    assert (stage.state, stage.reason) == ("failed", "retry")
+    assert (stage.state, stage.reason) == ("again", "links_missing")
     assert boxes(stage) == ["done", "done", "failed"]
-    assert b"Preparing the Family links failed after its automatic retries." in (
-        page.content
-    )
+    assert b"Refresh ParishSoft data and check again." in page.content
     assert page.content.count(b"data-go-live-primary") == 1
-    # The same control on every read, so the live region stays the same.
-    assert shown(browser)[1].controls["retry"] == stage.controls["retry"]
-    retry = {"action": "retry", "control": stage.controls["retry"]}
+    assert b"data-go-live-retry" not in page.content
+    again = {"action": "again", "control": stage.controls["again"]}
     with web_login():
-        answer = post(browser, PREPARE, retry)
-        assert answer.status_code == 303 and answer["Location"] == PREPARE
-        # Sent again: the failure it named is gone, so nothing more.
-        assert post(browser, PREPARE, retry).status_code == 303
-    assert TaskRun.objects.filter(root_id=preparation.task_id).count() == 2
-    assert ProductionTokenPreparation.objects.count() == 1
-    assert shown(browser)[1].state == "running"
+        assert post(browser, PREPARE, again)["Location"] == PREPARE
+    assert len(attempts(request)) == 2
+    # The next attempt's refresh is still to promote: its box runs, the
+    # links wait for it, and then they are there.
+    assert boxes(shown(browser)[1])[1] == "active"
+    refreshed(harness)
+    stage = shown(browser)[1]
+    assert stage.state == "ready"
+    draft.refresh_from_db()
+    assert draft.active_token_generation_id == stage.prepared.pk
 
 
-def test_stop_go_live_discards_the_links_and_opens_check(prepare_page):
+def test_stop_go_live_keeps_the_links_and_opens_check(prepare_page):
     """Stop go-live's dialog: worded for the state, Apply stops and opens Check.
 
-    The prepared links are discarded and the go-live is cancelled through
-    the owners, which release the gate and the refresh hold; Prepare then
-    leads to Check by itself, and a second Apply does nothing more.
+    The go-live is cancelled through its owner, which releases the gate and
+    the refresh hold, and every link stays (#205); Prepare then leads to
+    Check by itself, and a second Apply does nothing more.
     """
     harness, browser, admin, request = prepare_page
-    start(request, admin)
-    refreshed(harness)
-    step()
-    preparation = ProductionTokenPreparation.objects.get()
-    assert run_link_task(harness, preparation.task_id)
-    assert refreshes_held(database_now())
+    generation = ready(harness, request, admin)
+    before = links(generation)
+    assert before and refreshes_held(database_now())
     with web_login():
         review = post(browser, PREPARE, {"action": "review_stop"})
     assert review.status_code == 200, review.content
     assert b"data-review-answer" in review.content
-    assert b"The prepared Family links are discarded." in review.content
+    assert b"discarded" not in review.content
     assert b"Testing data already deleted is not restored." in review.content
     stop = {"action": "stop", "control": shown(browser)[1].controls["stop"]}
     with web_login():
@@ -279,7 +280,10 @@ def test_stop_go_live_discards_the_links_and_opens_check(prepare_page):
         answer = post(browser, PREPARE, stop)
         assert answer.status_code == 303 and answer["Location"] == CHECK
         assert post(browser, PREPARE, stop).status_code == 303
-    assert ProductionTokenCancellation.objects.filter(preparation=preparation).exists()
+    assert not ProductionTokenCancellation.objects.exists()
+    draft = Campaign.objects.get(pk=harness.campaign.pk)
+    assert draft.active_token_generation_id == generation
+    assert links(generation) == before
     assert ProductionCleanupCancellation.objects.filter(request=request).count() == 1
     assert ProductionTransitionRequest.objects.get(pk=request.pk).state == "cancelled"
     assert not refreshes_held(database_now())
@@ -336,7 +340,7 @@ def test_stop_by_another_administrator_moves_prepare_to_check(prepare_page, goog
 
 
 def test_retired_go_live_pages_answer_as_unknown_addresses(prepare_page):
-    """Testing cleanup and Prepare Family links are gone, with no redirect."""
+    """Testing cleanup and the Family links page are gone, with no redirect."""
     _, browser, _, request = prepare_page
     with web_login():
         for path in (
@@ -349,19 +353,24 @@ def test_retired_go_live_pages_answer_as_unknown_addresses(prepare_page):
             assert post(browser, path, {"control": "x"}).status_code == 404, path
 
 
-def test_a_discard_that_fails_after_stop_stays_retryable_on_check(prepare_page):
-    """Stop go-live's discard fails after its retries once go-live is stopped.
+def test_an_old_discard_that_fails_after_stop_stays_retryable_on_check(prepare_page):
+    """A stopped go-live's link discard, from before #205, that fails.
 
     Check shows Stopping while it runs, then Stop failed with its one
     primary, Retry stopping go-live; Start is refused until the discard is
     done. The retry (sent twice) re-requests the same disposal once, and
     once it runs the links are disposed and Check says when go-live stopped.
+    The preparation and its discard are recorded through their owners, as
+    the links page recorded them.
     """
     harness, browser, admin, request = prepare_page
-    preparation = ready(harness, request, admin)
+    start(request, admin)
+    refreshed(harness)
+    preparation = prepare_links(request.pk, admin)
+    assert run_link_task(harness, preparation.task_id)
+    cancellation = discard(preparation, admin)
     answer = stop(browser)
     assert answer.status_code == 303 and answer["Location"] == CHECK
-    cancellation = ProductionTokenCancellation.objects.get(preparation=preparation)
     with web_login():
         check = browser.get(CHECK)
     assert check.context["state"] == "stopping"
@@ -386,81 +395,20 @@ def test_a_discard_that_fails_after_stop_stays_retryable_on_check(prepare_page):
         "retry_sequence"
     )
     assert run_link_task(harness, child.pk, cleanup=True)
-    assert not live_preparations(current(request))
     with web_login():
         check = browser.get(CHECK)
     assert check.context["state"] not in {"stopping", "stop_failed"}
     assert check.context["stage"].stopped_at is not None
 
 
-def test_a_discard_that_failed_before_stop_is_retried_from_check(prepare_page):
-    """Stale links whose discard already failed, then Stop go-live.
-
-    Stop requests nothing more for those links (their discard exists), and
-    Check offers Retry stopping go-live for that same discard, so no
-    staged token is ever left without a retry.
-    """
-    harness, browser, admin, request = prepare_page
-    preparation = ready(harness, request, admin)
-    refreshed(harness)
-    (discarded,) = step()
-    assert discarded.action == "discard"
-    cancellation = ProductionTokenCancellation.objects.get(preparation=preparation)
-    fail(cancellation.task_id)
-    assert stop(browser)["Location"] == CHECK
-    assert ProductionTokenCancellation.objects.count() == 1
-    with web_login():
-        check = browser.get(CHECK)
-        assert check.context["state"] == "stop_failed"
-        retry = {"action": "retry_stop", "control": check.context["stage"].retry}
-        assert post(browser, CHECK, retry).status_code == 303
-    child = TaskRun.objects.filter(root_id=cancellation.task_id).latest(
-        "retry_sequence"
-    )
-    assert run_link_task(harness, child.pk, cleanup=True)
-    assert not live_preparations(current(request))
-
-
-def test_stop_during_link_preparation_prepares_nothing_more(prepare_page):
-    """Stop while the producer's preparation task is queued, not yet run.
-
-    The discard is requested at once and runs behind the preparation; the
-    producer prepares nothing after the stop, even after a new promotion,
-    and once both tasks ran no generation of those links is left active or
-    undisposed.
-    """
-    harness, browser, admin, request = prepare_page
-    start(request, admin)
-    refreshed(harness)
-    (prepared,) = step()
-    assert prepared.action == "prepare"
-    preparation = ProductionTokenPreparation.objects.get()
-    page, stage = shown(browser)
-    assert (stage.state, stage.reason) == ("running", "preparing")
-    assert stop(browser)["Location"] == CHECK
-    cancellation = ProductionTokenCancellation.objects.get(preparation=preparation)
-    assert current(request).state == "cancelled"
-    assert step() == ()
-    refreshed(harness)
-    assert step() == ()
-    run_link_task(harness, preparation.task_id)
-    assert run_link_task(harness, cancellation.task_id, cleanup=True)
-    assert ProductionTokenPreparation.objects.count() == 1
-    assert not FamilyAccessTokenGeneration.objects.filter(
-        operation_id=preparation.pk, state="active"
-    ).exists()
-    assert not live_preparations(current(request))
-    assert not refreshes_held(database_now())
-
-
-def test_stop_during_a_cleanup_batch_stops_cleanup_and_prepares_nothing(
+def test_stop_during_a_cleanup_batch_stops_cleanup_and_keeps_links(
     cleanup_page,
 ):
     """Stop while a Testing cleanup batch runs: it stops at its safe point.
 
     Prepare offers Stop while cleanup runs; the stop records intent, the
-    running batch then ends cancelled instead of complete, and the
-    producer never prepares links for the stopped request.
+    running batch then ends cancelled instead of complete. A promotion
+    while it was going on still makes the draft's links, which stay.
     """
     from parishkit.stewardship.campaigns.cleanup_tasks import TASK_TYPE as CLEANUP
     from parishkit.stewardship.campaigns.cleanup_tasks import cleanup_handler
@@ -488,18 +436,14 @@ def test_stop_during_a_cleanup_batch_stops_cleanup_and_prepares_nothing(
         execution.handler.execute(execution)
     assert current(request).state == "cancelled"
     refreshed(harness)
-    assert step() == ()
+    draft = Campaign.objects.get(pk=harness.campaign.pk)
+    assert links(draft.active_token_generation_id)
     assert not ProductionTokenPreparation.objects.exists()
     assert not refreshes_held(database_now())
 
 
-def test_a_failed_cleanup_offers_retry_through_its_owner(cleanup_page, monkeypatch):
-    """Cleanup failed after its retries: Failed box, the time, one Retry.
-
-    Retry retries the same cleanup task through go_live_progress (sent
-    twice, one retry), and the step runs again.
-    """
-    harness, browser, admin, request, status = cleanup_page
+def fail_cleanup(status, monkeypatch):
+    """Fail a queued Testing cleanup after its automatic retries, as its worker."""
     task = _status(TaskRun.objects.get(pk=status.task_id))
     for _ in range(4):
         task = act(task, "claim", lease_seconds=60)
@@ -515,6 +459,16 @@ def test_a_failed_cleanup_offers_retry_through_its_owner(cleanup_page, monkeypat
         patch.setattr(cleanup_tasks, "apply_checkpoint", failure)
         with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
             assert run(status)
+
+
+def test_a_failed_cleanup_offers_retry_through_its_owner(cleanup_page, monkeypatch):
+    """Cleanup failed after its retries: Failed box, the time, one Retry.
+
+    Retry retries the same cleanup task through go_live_progress (sent
+    twice, one retry), and the step runs again.
+    """
+    _, browser, _, request, status = cleanup_page
+    fail_cleanup(status, monkeypatch)
     assert current(request).state == "cleanup_failed"
     page, stage = shown(browser)
     assert (stage.state, stage.reason) == ("failed", "cleanup")
@@ -533,9 +487,9 @@ def test_a_failed_cleanup_offers_retry_through_its_owner(cleanup_page, monkeypat
     assert shown(browser)[1].state == "running"
 
 
-def test_a_failed_refresh_offers_refresh_and_prepare_again(prepare_page):
+def test_a_failed_refresh_offers_refresh_and_check_again(prepare_page):
     """The attempt's refresh failed: its box is Failed with the time, and
-    Refresh and prepare again begins attempt 2."""
+    Refresh and check again begins attempt 2."""
     harness, browser, admin, request = prepare_page
     start(request, admin)
     command = SourceRefreshCommand.objects.select_related("request").get(
@@ -554,41 +508,19 @@ def test_a_failed_refresh_offers_refresh_and_prepare_again(prepare_page):
     assert shown(browser)[1].reason == "refresh"
 
 
-def test_hold_ended_and_data_keeps_changing_show_nothing_in_progress(
-    prepare_page, monkeypatch
-):
-    """Hold ended, then ParishSoft data keeps changing: Refresh and prepare
-    again is the primary, and the links box is Not started, then Failed,
-    never In progress while nothing runs."""
+def test_hold_ended_shows_nothing_in_progress(prepare_page, monkeypatch):
+    """The hold ended: Refresh and check again is the primary, and no box is
+    In progress, though the links are there."""
     harness, browser, admin, request = prepare_page
     start(request, admin)
     refreshed(harness)
-    with monkeypatch.context() as patch:
-        patch.setattr(sequencing, "REFRESH_HOLD", timedelta(0))
-        assert step() == ()
-        page, stage = shown(browser)
-        assert (stage.state, stage.reason) == ("again", "hold_ended")
-        assert boxes(stage) == ["done", "done", "waiting"]
-        assert b'data-stage-state="active"' not in page.content
-        assert b"the pause has ended" in page.content
-        assert page.content.count(b"data-go-live-primary") == 1
-    # One preparation allowed: once it goes stale, data "keeps changing".
-    monkeypatch.setattr(sequencing, "MAX_PREPARATIONS", 1)
-    monkeypatch.setattr(go_live_prepare, "MAX_PREPARATIONS", 1)
-    (prepared,) = step()
-    preparation = ProductionTokenPreparation.objects.get()
-    assert run_link_task(harness, preparation.task_id)
-    refreshed(harness)
-    (discarded,) = step()
-    assert discarded.action == "discard"
-    cancellation = ProductionTokenCancellation.objects.get()
-    assert run_link_task(harness, cancellation.task_id, cleanup=True)
+    monkeypatch.setattr(sequencing, "REFRESH_HOLD", timedelta(0))
     page, stage = shown(browser)
-    assert (stage.state, stage.reason) == ("again", "exhausted")
-    assert boxes(stage) == ["done", "done", "failed"]
+    assert (stage.state, stage.reason) == ("again", "hold_ended")
+    assert boxes(stage) == ["done", "done", "done"]
     assert b'data-stage-state="active"' not in page.content
-    assert b"(1 time)" in page.content
-    assert stage.controls["again"]
+    assert b"the pause has ended" in page.content
+    assert page.content.count(b"data-go-live-primary") == 1
 
 
 def test_a_closed_campaign_leaves_only_stop(prepare_page, monkeypatch):
@@ -607,59 +539,30 @@ def test_a_closed_campaign_leaves_only_stop(prepare_page, monkeypatch):
     assert b"Stop go-live, then review the campaign dates on Check." in page.content
 
 
-def test_a_failed_discard_of_earlier_links_offers_retry(prepare_page):
-    """The stale links' discard failed: Failed box and Retry, which retries
-    that discard; once it runs the producer prepares the next links."""
-    harness, browser, admin, request = prepare_page
-    preparation = ready(harness, request, admin)
-    refreshed(harness)
-    step()
-    cancellation = ProductionTokenCancellation.objects.get(preparation=preparation)
-    fail(cancellation.task_id)
-    page, stage = shown(browser)
-    assert (stage.state, stage.reason) == ("failed", "retry_cleanup")
-    assert boxes(stage)[2] == "failed"
-    assert b"Discarding earlier Family links failed" in page.content
-    assert b"Its last attempt failed at" in page.content
-    retry = {"action": "retry", "control": stage.controls["retry"]}
-    with web_login():
-        assert post(browser, PREPARE, retry)["Location"] == PREPARE
-        assert post(browser, PREPARE, retry).status_code == 303
-    assert TaskRun.objects.filter(root_id=cancellation.task_id).count() == 2
-    child = TaskRun.objects.filter(root_id=cancellation.task_id).latest(
-        "retry_sequence"
-    )
-    assert run_link_task(harness, child.pk, cleanup=True)
-    (again,) = step()
-    assert (again.action, again.preparation) == ("prepare", 2)
-    assert shown(browser)[1].reason == "repreparing"
-
-
 def test_a_control_sent_after_the_step_moved_on_does_nothing(prepare_page):
-    """Refresh and prepare again from a page drawn before another tab began
-    the attempt, and Retry after the failure was retried elsewhere: each
-    answers the step as it stands now and changes nothing."""
-    harness, browser, admin, request = prepare_page
+    """Refresh and check again from a page drawn before another tab began
+    the attempt answers the step as it stands now and changes nothing."""
+    _, browser, admin, request = prepare_page
     old_again = shown(browser)[1].controls["again"]
     start(request, admin)
     with web_login():
         answer = post(browser, PREPARE, {"action": "again", "control": old_again})
     assert answer.status_code == 303 and answer["Location"] == PREPARE
     assert len(attempts(request)) == 1
-    refreshed(harness)
-    step()
-    preparation = ProductionTokenPreparation.objects.get()
-    fail(preparation.task_id)
-    old_retry = shown(browser)[1].controls["retry"]
+
+
+def test_an_old_retry_control_after_the_failure_was_retried_does_nothing(
+    cleanup_page, monkeypatch
+):
+    """Retry names one failed cleanup run; once retried it does nothing more."""
+    _, browser, _, request, status = cleanup_page
+    fail_cleanup(status, monkeypatch)
+    old_retry = {"action": "retry", "control": shown(browser)[1].controls["retry"]}
     with web_login():
-        assert post(browser, PREPARE, {"action": "retry", "control": old_retry})
-    assert TaskRun.objects.filter(root_id=preparation.task_id).count() == 2
-    # The retry ran and failed again: a new failure, a new control.
-    fail(preparation.task_id)
-    assert shown(browser)[1].controls["retry"] != old_retry
-    with web_login():
-        post(browser, PREPARE, {"action": "retry", "control": old_retry})
-    assert TaskRun.objects.filter(root_id=preparation.task_id).count() == 2
+        assert post(browser, PREPARE, old_retry).status_code == 303
+        assert post(browser, PREPARE, old_retry).status_code == 303
+    assert TaskRun.objects.filter(root_id=status.task_id).count() == 2
+    assert current(request).state == "cleanup_queued"
 
 
 @pytest.mark.parametrize("action", ["retry", "again", "stop"])
@@ -682,7 +585,7 @@ def test_a_stop_that_finds_go_live_moving_says_so_and_stops_nothing(
     prepare_page, monkeypatch
 ):
     """Stop go-live's owner finds the state moved under its lock: the
-    dialog says so (409), and nothing is stopped or discarded."""
+    dialog says so (409), and nothing is stopped."""
     harness, browser, admin, request = prepare_page
     ready(harness, request, admin)
 

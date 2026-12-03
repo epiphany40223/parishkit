@@ -26,7 +26,7 @@
     typed word missing;
     ParishSoft data or the target changed since the review, or emails fell
     due since it (``due``); the hold ended;
-    the campaign closed; the links being prepared again; another problem;
+    the campaign closed; the Family links no longer checked; another problem;
     another Administrator's stop or confirmation; or the public web address
     check, run again at Apply, failed.
 {% endcomment %}{% if review %}{% if shown.target != 'scheduled' and families.messages|add:report_messages %}{% blocktranslate count count=families.messages|add:report_messages with number=families.messages|add:report_messages|number asvar accept trimmed %}Go live and send {{ number }} email{% plural %}Go live and send {{ number }} emails{% endblocktranslate %}{% endif %}<div data-review-answer data-review-done="{% translate 'Production confirmed.' %}" data-review-title="{% if shown.target == 'scheduled' %}{% translate 'Schedule the campaign?' %}{% else %}{% translate 'Go live now?' %}{% endif %}" data-review-describedby="go-live-confirm-summary"{% if accept %} data-review-accept="{{ accept }}"{% endif %}>
@@ -42,9 +42,9 @@
 {% else %}<div data-review-refusal>{% if refused == "typed" %}<p data-go-live-confirm-refused="typed">{% translate "Type Production exactly as shown to confirm. Nothing was confirmed." %}</p>
 {% elif refused == "target" %}<p data-go-live-confirm-refused="target">{% translate "The campaign start time has passed, so it will become active at once. Review the updated preview: close this, then select Confirm Production again." %}</p>
 {% elif refused == "due" %}<p data-go-live-confirm-refused="due">{% translate "Emails fell due since this preview, so the counts changed and nothing was confirmed. Review the updated preview: close this, then select Confirm Production again." %}</p>
-{% elif refused == "hold_ended" %}<p data-go-live-confirm-refused="hold_ended">{% translate "ParishSoft refreshes resumed while this waited, so nothing was confirmed. Close this, then select Refresh and prepare again." %}</p>
+{% elif refused == "hold_ended" %}<p data-go-live-confirm-refused="hold_ended">{% translate "ParishSoft refreshes resumed while this waited, so nothing was confirmed. Close this, then select Refresh and check again." %}</p>
 {% elif refused == "closed" %}<p data-go-live-confirm-refused="closed">{% translate "The campaign has ended, so it cannot go live. Nothing was confirmed." %}</p>
-{% elif refused == "moved" %}<p data-go-live-confirm-refused="moved">{% translate "ParishSoft data changed, so new Family links are being prepared and nothing was confirmed." %}</p><p><a href="{{ prepare_url }}">{% translate "Open Prepare" %}</a></p>
+{% elif refused == "moved" %}<p data-go-live-confirm-refused="moved">{% translate "Prepare has something left to do, so nothing was confirmed." %}</p><p><a href="{{ prepare_url }}">{% translate "Open Prepare" %}</a></p>
 {% elif refused == "problems" %}<p data-go-live-confirm-refused="problems">{% translate "Something needs attention before going live, so nothing was confirmed. Close this to see what to fix." %}</p>
 {% elif refused == "stopped" %}<p data-go-live-confirm-refused="stopped">{% if shown.prepare.stopped_by_other %}{% translate "Another Administrator stopped go-live." %}{% else %}{% translate "Go-live was stopped." %}{% endif %} {% translate "Nothing was confirmed." %}</p><p><a href="{{ check_url }}">{% translate "Open Check" %}</a></p>
 {% elif refused == "confirmed" %}<p data-go-live-confirm-refused="confirmed">{% translate "Another Administrator already confirmed Production." %}</p><p><a href="{% url 'admin:production_progress' %}">{% translate "Open Production activation" %}</a></p>

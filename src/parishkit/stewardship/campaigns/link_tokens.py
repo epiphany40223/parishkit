@@ -1,9 +1,10 @@
 """Resumable sealed-token preparation with epoch, input and coverage fencing.
 
 BG-02 supplies task/admission ownership and source snapshot validation. No
-service here sends mail, changes a campaign date or directly selects a Campaign
-generation pointer. Activation consumes the prepared manifest inside the owning
-guarded lifecycle command.
+service here sends mail or changes a campaign date. Only the Testing draft's
+link step (``make_draft_links``, #205) selects a Campaign generation pointer,
+through its SQL definer; reopen's activation consumes its prepared manifest
+inside the owning guarded lifecycle command.
 All credential admission callbacks must return exactly True after establishing
 their owning authorization locks; None or a false value does not authorize work.
 """
@@ -73,12 +74,30 @@ def _locked_generation(identifier):
     return row
 
 
+def _links_admitted(runtime, campaign):
+    """Whether ``campaign`` takes links now: live in Production, or the Testing draft.
+
+    A scheduled or active campaign in Production, or the current campaign
+    while it is a draft in Testing, whose links are made before go-live
+    (#205). Never during a restore review, and only the current campaign.
+    """
+    return (
+        not runtime.restore_review_required
+        and runtime.current_campaign_id == campaign.pk
+        and (
+            (runtime.mode == "production" and campaign.state in {"scheduled", "active"})
+            or (runtime.mode == "testing" and campaign.state == "draft")
+        )
+    )
+
+
 def _require_current_generation(campaign, population):
     """Return the campaign's active link generation, or refuse if it is stale.
 
     The checks ``extend_active_generation`` makes before adding links, on the
     ``population`` row the caller read: locked by the population owner, a
-    plain read for ``require_current_generation``.
+    plain read for ``require_current_generation``. A live campaign in
+    Production and the current Testing draft take links alike (#205).
     """
     runtime = SystemConfiguration.objects.get()
     deployment = DeploymentCredentialState.objects.get()
@@ -87,10 +106,7 @@ def _require_current_generation(campaign, population):
     )
     if (
         population.population_dirty
-        or runtime.restore_review_required
-        or runtime.mode != "production"
-        or runtime.current_campaign_id != campaign.pk
-        or campaign.state not in {"scheduled", "active"}
+        or not _links_admitted(runtime, campaign)
         or generation.state != "active"
         or generation.credential_epoch != deployment.family_link_epoch
     ):
@@ -112,9 +128,11 @@ def require_current_generation(campaign):
 
 
 def extend_active_generation(campaign, *, public):
-    """Population-owner hook: missing links join only the current live generation.
+    """Population-owner hook: missing links join only the current generation.
 
-    The source transaction already pins runtime, deployment, campaign and Family
+    The current generation of a live campaign, or of the Testing draft, whose
+    links later promotions extend as they do a live campaign's (#205). The
+    source transaction already pins runtime, deployment, campaign and Family
     population in that order. Existing links survive temporary ineligibility;
     frozen readiness manifests describe initial activation, not later arrivals.
     This function neither changes the generation pointer nor creates email work.
@@ -159,6 +177,119 @@ def extend_active_generation(campaign, *, public):
                 event_type="family_link_population_extended", subject_id=generation.pk
             )
         return count
+
+
+def draft_links_due(campaign):
+    """Whether source promotion makes ``campaign``'s first links now (#205).
+
+    The current campaign while it is a draft in Testing, with no restore
+    review pending and no active link generation yet. A plain read of the
+    runtime row the promotion already holds; the definer checks it again.
+    """
+    runtime = SystemConfiguration.objects.get()
+    return (
+        campaign.active_token_generation_id is None
+        and runtime.mode == "testing"
+        and campaign.state == "draft"
+        and _links_admitted(runtime, campaign)
+    )
+
+
+def make_draft_links(campaign, *, public, correlation_id):
+    """Make the Testing draft's links: one for every Portal-eligible Family.
+
+    Source promotion's link step (#205; architecture spec, "Real credential
+    lifecycle"), inside the promotion transaction that just recorded the
+    draft's population, which already holds the work order, the key-set
+    lock, the runtime and deployment rows shared and the campaign and its
+    population for update. It seals each new link with the public token key
+    and hands them all to ``stewardship_draft_links_v1``, which creates the
+    campaign's one generation, inserts the links, marks it ready and makes
+    it active, so the draft has a link for every Family or none. The
+    definer runs as the schema owner and repeats every check; the worker
+    gains no direct write on generations, links or campaigns. The key-set
+    lock is taken again with the public ring, because the promotion's own
+    lock compared only the code keys' inventories: a keyring that no longer
+    matches the recorded ``token_public`` inventory fails here, before
+    anything is sealed. Returns the new generation's id.
+    """
+    if not connection.in_atomic_block or not isinstance(public, TokenPublicKeyring):
+        raise CryptographicError("Draft links require their public token keyring.")
+    with key_set_lock(public):
+        families = list(
+            FamilyCampaign.objects.filter(campaign=campaign, portal_eligible=True)
+            .order_by("family_duid")
+            .values_list("pk", flat=True)
+        )
+        identifiers, ciphertexts, digests = [], [], []
+        for _ in families:
+            identifier, value = uuid4(), new_token()
+            identifiers.append(identifier)
+            ciphertexts.append(
+                public.encrypt(value.encode("ascii"), context=token_context(identifier))
+            )
+            digests.append(token_digest(value, campaign.pk))
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT public.stewardship_draft_links_v1(%s,%s,%s,%s::uuid[],"
+                "%s::uuid[],%s::text[],%s::text[],%s)",
+                [
+                    campaign.pk,
+                    public.active.id,
+                    inventory_digest(public),
+                    identifiers,
+                    families,
+                    ciphertexts,
+                    digests,
+                    correlation_id,
+                ],
+            )
+            return cursor.fetchone()[0]
+
+
+def links_current(campaign):
+    """Whether ``campaign``'s active link generation is current (#205).
+
+    The generation is active and in the current credential epoch, and the
+    population is clean. It reads no Family row, so Confirm Production's
+    final readiness check stays bounded. A plain read; it locks nothing.
+    """
+    if campaign.active_token_generation_id is None:
+        return False
+    deployment = DeploymentCredentialState.objects.get()
+    return (
+        FamilyAccessTokenGeneration.objects.filter(
+            pk=campaign.active_token_generation_id,
+            campaign=campaign,
+            state="active",
+            credential_epoch=deployment.family_link_epoch,
+        ).exists()
+        and CampaignCredentialState.objects.filter(
+            campaign=campaign, population_dirty=False
+        ).exists()
+    )
+
+
+def covers_population(campaign):
+    """Whether ``campaign``'s active link generation has every Family's link.
+
+    The Go live page's Check Family links stage reads this (#205): the
+    generation is current (``links_current``) and holds a live link for
+    every Portal-eligible Family. Confirm Production's SQL guard checks the
+    same. A plain read; it locks nothing.
+    """
+    if not links_current(campaign):
+        return False
+    retained = FamilyAccessToken.objects.filter(
+        generation_id=campaign.active_token_generation_id,
+        family_id=OuterRef("pk"),
+        destroyed_at__isnull=True,
+    )
+    return not (
+        FamilyCampaign.objects.filter(campaign=campaign, portal_eligible=True)
+        .filter(~Exists(retained))
+        .exists()
+    )
 
 
 def _current_inputs(generation, campaign, deployment, public):

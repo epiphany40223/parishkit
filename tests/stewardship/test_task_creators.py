@@ -82,13 +82,9 @@ SITES = {
         {"production_tokens", "production_token_cleanup"},
         WEB,
         # The Go live page's Check step retries a stopped go-live's failed
-        # disposal through it (Retry stopping go-live, #1585); its Prepare
-        # step retries and discards the links through it (#1585 slice 3).
-        {
-            "accounts/go_live_prepare_views.py",
-            "accounts/go_live_views.py",
-            "local/seed_web.py",
-        },
+        # disposal through it (Retry stopping go-live, #1585), for a
+        # request stopped before go-live stopped preparing links (#205).
+        {"accounts/go_live_views.py"},
     ),
     "accounts/campaign_family_test.py::_enqueue": site(
         # Called by request_tests (the Family test page and admin_tests).
@@ -265,16 +261,20 @@ SITES = {
     ),
     # --- Shared by several processes --------------------------------------
     "campaigns/activation_cleanup.py::request_cancellation": site(
-        # The links page (web) and the go-live producer (scheduler).
+        # The links page (web). The go-live producer retired with #205, but
+        # migration 0025's scheduler admission stays (no migration removes
+        # it), so the scheduler is still a permitted creator.
         "production_token_cleanup",
         {WEB, SCHEDULER},
-        {"accounts/activation_progress.py", "campaigns/go_live_sequencing.py"},
+        {"accounts/activation_progress.py"},
     ),
     "campaigns/activation_tokens.py::request_preparation": site(
-        # The links page (web) and the go-live producer (scheduler).
+        # The links page (web). The go-live producer retired with #205, but
+        # migration 0025's scheduler admission stays (no migration removes
+        # it), so the scheduler is still a permitted creator.
         "production_tokens",
         {WEB, SCHEDULER},
-        {"accounts/activation_progress.py", "campaigns/go_live_sequencing.py"},
+        {"accounts/activation_progress.py"},
     ),
     "source/requests.py::request_refresh": site(
         # The refresh page and command line (web), the refresh and go-live

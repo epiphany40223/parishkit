@@ -821,7 +821,7 @@ never scrolls to show it (Administrator, pk-local review of
   post in place: Check readiness and public web address (it redirects back
   to Check, focus returns to the fresh button, and the overall result is
   read out: what still needs fixing, else that every check passed), its
-  Prepare step's Retry and Refresh and prepare again (each redirects back
+  Prepare step's Retry and Refresh and check again (each redirects back
   to Prepare, whose region is swapped), and Production activation's Retry
   (it redirects back to Production activation). A button that is gone once
   its request is taken hands focus to the step's heading; Start go-live's,

@@ -53,6 +53,13 @@ from .test_taskrun_postgresql import act, expire
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
+def draft_links(service):
+    """Return the draft's own link generation, which a preparation never replaces."""
+    service.campaign.refresh_from_db()
+    assert service.campaign.active_token_generation_id is not None
+    return service.campaign.active_token_generation_id
+
+
 def test_sql_writes_reject_an_old_run_even_while_retry_has_a_live_claim(
     response_service,
 ):
@@ -301,6 +308,7 @@ def test_retry_resumes_committed_batch_and_source_change_requires_disposal(
 
 def test_prepare_after_cleanup_is_pinned_inactive_and_fenced(response_service):
     """Storage-level admission here is synthetic; the real runtime adapter follows."""
+    own = draft_links(response_service)
     cleanup = queued(response_service)
     actor, request_key = uuid4(), uuid4()
     arguments = dict(
@@ -341,7 +349,7 @@ def test_prepare_after_cleanup_is_pinned_inactive_and_fenced(response_service):
                 TaskClaim(task.run_id, task.fence + 1, task.worker_id),
                 public=response_service.rings.public,
             )
-        assert not FamilyAccessToken.objects.exists()
+        assert not FamilyAccessToken.objects.exclude(generation_id=own).exists()
         generation = prepare_batch(
             preparation.pk, claim, public=response_service.rings.public, maximum=1
         )
@@ -358,8 +366,7 @@ def test_prepare_after_cleanup_is_pinned_inactive_and_fenced(response_service):
         token.ciphertext, context=token_context(token.pk)
     ).decode("ascii")
     assert value and len(value) > 6
-    response_service.campaign.refresh_from_db()
-    assert response_service.campaign.active_token_generation_id is None
+    assert draft_links(response_service) == own
     assert response_service.campaign.state == "draft"
     assert SystemConfiguration.objects.get().mode == "testing"
     assert (
@@ -375,6 +382,7 @@ def test_prepare_after_cleanup_is_pinned_inactive_and_fenced(response_service):
 @pytest.mark.parametrize("stale", [False, True])
 def test_recovery_requires_current_manifest_or_proven_disposal(response_service, stale):
     """Crash recovery cannot mistake a stale ready manifest for current success."""
+    own = draft_links(response_service)
     cleanup = queued(response_service)
     assert run(cleanup)
     preparation = request_preparation(
@@ -430,8 +438,7 @@ def test_recovery_requires_current_manifest_or_proven_disposal(response_service,
     assert TaskRun.objects.get(pk=preparation.task_id).state == (
         "cancelled" if stale else "succeeded"
     )
-    response_service.campaign.refresh_from_db()
-    assert response_service.campaign.active_token_generation_id is None
+    assert draft_links(response_service) == own
 
 
 def test_preparation_sql_rejects_forged_inputs_and_unbound_work(response_service):
@@ -501,6 +508,7 @@ def test_maintained_preparation_and_cancel_never_select_live_links(
     response_service, finish_first, restricted
 ):
     """Independent preparation/disposal hints remain idempotent in either order."""
+    own = draft_links(response_service)
     cleanup = queued(response_service)
     assert run(cleanup)
     preparation = request_preparation(
@@ -547,8 +555,9 @@ def test_maintained_preparation_and_cancel_never_select_live_links(
         assert TaskRun.objects.get(pk=preparation.task_id).state == "cancelled"
     assert not execute(cancellation.task_id)
     assert not execute(preparation.task_id)
-    assert not FamilyAccessToken.objects.filter(destroyed_at__isnull=True).exists()
-    response_service.campaign.refresh_from_db()
-    assert response_service.campaign.active_token_generation_id is None
+    live = FamilyAccessToken.objects.filter(destroyed_at__isnull=True)
+    assert not live.exclude(generation_id=own).exists()
+    assert live.filter(generation_id=own).exists()
+    assert draft_links(response_service) == own
     assert response_service.campaign.state == "draft"
     assert SystemConfiguration.objects.get().mode == "testing"

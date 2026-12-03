@@ -117,21 +117,26 @@ def test_prestart_transition_is_not_direct_activation_permission(tmp_path):
         allocate_activation(transition.pk)
 
 
-def test_real_web_role_commits_activation_and_canonical_task(tmp_path):
-    """The activation writer needs no scheduler role or private worker grant."""
+def test_the_web_login_cannot_activate_without_confirm_production(tmp_path):
+    """Only a Confirm Production row activates (#205), whatever the date.
+
+    Its guard makes the coverage and Testing-cleanup checks, so a direct
+    ``activate`` by the web login, which may insert transitions, is refused.
+    The confirmation itself is in test_confirmation_readiness.
+    """
     _, campaign, actor = draft_campaign(tmp_path)
     generation = prepared_tokens(campaign, actor)
-    with (
-        campaign_clock(campaign.active_configuration.starts_at),
-        task_login(ServiceRole.WEB),
-    ):
-        transition = command(
-            campaign, actor, Action.ACTIVATE, token_generation_id=generation
-        )
-        demand = ActivationCatchUpDemand.objects.get(activation_id=transition.pk)
-        assert (
-            TaskRun.objects.get(pk=demand.task_root_id).domain_request_id == demand.pk
-        )
+    start = campaign.active_configuration.starts_at
+    for instant in (start - timedelta(days=1), start):
+        with (
+            campaign_clock(instant),
+            task_login(ServiceRole.WEB),
+            pytest.raises(IntegrityError, match="Activation is not admitted"),
+        ):
+            command(campaign, actor, Action.ACTIVATE, token_generation_id=generation)
+    campaign.refresh_from_db()
+    assert campaign.state == "draft"
+    assert not CampaignTransition.objects.filter(action="activate").exists()
 
 
 @pytest.mark.parametrize(

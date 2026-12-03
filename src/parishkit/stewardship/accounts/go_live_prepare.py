@@ -3,22 +3,23 @@
 Between Start go-live and Confirm Production the system does three things
 by itself (background-processing spec, "Go-live sequencing"): Testing
 cleanup deletes the Testing data, the attempt's full ParishSoft refresh
-runs, and the scheduler's go-live producer prepares the Family links once
-both are done (preparing them again when ParishSoft data changes). The
-Prepare step (admin-portal spec, "Go live page") shows them as three stage
-boxes and is drawn from durable state on every read, so a browser reload
-returns to the same step with its current status. Its state is one of:
+runs, and the step checks that the Testing draft's Family links cover
+every Family. The links are made by source promotion itself, before or
+during go-live (#205), so go-live prepares, replaces and discards none.
+The Prepare step (admin-portal spec, "Go live page") shows them as three
+stage boxes and is drawn from durable state on every read, so a browser
+reload returns to the same step with its current status. Its state is one
+of:
 
 - ``running``: something is still moving by itself; there is nothing to do.
-- ``failed``: a stage failed after its automatic retries. Retry retries the
-  same task (cleanup, a preparation or the discard of earlier links) and
-  changes no data.
+- ``failed``: cleanup failed after its automatic retries. Retry retries the
+  same task and changes no data.
 - ``again``: the system stopped and needs the Administrator to begin the
-  next attempt with Refresh and prepare again: the refresh hold ended, the
-  links went stale too often ("ParishSoft data keeps changing"), the
+  next attempt with Refresh and check again: the refresh hold ended, the
   attempt's refresh failed (a refresh has no task retry: a new one is the
-  retry), or the request has no attempt at all (started before #1585 slice
-  3).
+  retry), the refresh promoted but the Family links are still missing
+  (their step failed), or the request has no attempt at all (started
+  before #1585 slice 3).
 - ``ready``: all three stages are done; Confirm Production can open.
 - ``closed``: the campaign ended while waiting; only Stop go-live is left.
 - ``stopped``, ``not_started`` and ``confirmed``: Prepare is not the step
@@ -40,30 +41,22 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
-from parishkit.stewardship.campaigns.activation_inputs import TokenPreparationInputs
-from parishkit.stewardship.campaigns.activation_models import (
-    ProductionTokenCancellation,
-    ProductionTokenPreparation,
-)
-from parishkit.stewardship.campaigns.activation_tokens import (
-    current_inputs,
-    prepared_generation,
+from parishkit.stewardship.campaigns.credential_models import (
+    FamilyAccessTokenGeneration,
 )
 from parishkit.stewardship.campaigns.go_live_sequencing import (
-    MAX_PREPARATIONS,
     OPEN_STATES,
     attempts,
-    preparations,
     refresh_command_id,
 )
+from parishkit.stewardship.campaigns.link_tokens import covers_population
 from parishkit.stewardship.campaigns.production_models import (
     ProductionCleanupCancellation,
     ProductionTransitionRequest,
 )
 from parishkit.stewardship.campaigns.work_locks import work_transaction
-from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TaskRun
+from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
-from parishkit.stewardship.storage import StaleRecordError
 
 from . import stages
 from .admin_editing import editable_configuration, principal
@@ -76,7 +69,7 @@ SALT = "stewardship-go-live-prepare-control-v1"
 STAGES = (
     ("cleanup", _("Delete Testing data")),
     ("refresh", _("Refresh ParishSoft data")),
-    ("links", _("Prepare Family links")),
+    ("links", _("Check Family links")),
 )
 
 
@@ -86,18 +79,17 @@ class Prepare:
 
     ``reason`` says which failure or which ``again`` cause it is; ``boxes``
     are the stage boxes (``stages.rows``' shape); ``done`` and ``total`` the
-    detail line's counts and ``preparation`` the number of the attempt's
-    preparation it names (of ``MAX_PREPARATIONS``). ``confirm_url`` opens
-    Confirm Production once the links are ready, and ``prepared`` is then
-    the ready preparation it confirms. ``controls`` holds each
-    offered control by action. ``stop_kind`` words the Stop go-live
-    dialog: "cleanup" while Testing data is still being deleted, "links"
-    once Family links are being prepared or are prepared, else None.
-    ``stopped_by_other`` is set when another Administrator stopped it.
-    ``failed_at`` is when the failed task's last attempt failed (a failed
-    stage, or the attempt's failed refresh): background tasks record no
-    failure detail beyond their state, so the step names the part that
-    failed and this time, as Check's Stop failed does.
+    cleanup detail line's counts. ``confirm_url`` opens Confirm Production
+    once the links are checked, and ``prepared`` is then the campaign's
+    active link generation it confirms. ``controls`` holds each offered
+    control by action. ``stop_kind`` words the Stop go-live dialog:
+    "cleanup" while Testing data is still being deleted, else None (a stop
+    discards no link, #205). ``stopped_by_other`` is set when another
+    Administrator stopped it. ``failed_at`` is when the failed task's last
+    attempt failed (failed cleanup, or the attempt's failed refresh):
+    background tasks record no failure detail beyond their state, so the
+    step names the part that failed and this time, as Check's Stop failed
+    does.
     """
 
     state: str
@@ -106,9 +98,8 @@ class Prepare:
     boxes: tuple = ()
     done: int = 0
     total: int = 0
-    preparation: int = 0
     confirm_url: str | None = None
-    prepared: ProductionTokenPreparation | None = None
+    prepared: FamilyAccessTokenGeneration | None = None
     controls: dict = field(default_factory=dict)
     stop_kind: str | None = None
     stopped_by_other: bool = False
@@ -174,54 +165,6 @@ def _refresh_box(request_id, attempt):
     return "active", task
 
 
-def _links(row, ready_inputs):
-    """How the request's Family links stand: a dict the boxes and detail read.
-
-    ``state`` is "done" (the newest preparation is ready on current data),
-    "failed" (its task failed on current data, or discarding earlier links
-    failed, with ``task`` and ``kind`` naming the retry), "stale" (the
-    newest is discarded or no longer current), "active" (being prepared or
-    discarded) or "none" (none yet). ``preparation`` is the newest row.
-    Preparations of one request are few, so checking each is cheap.
-    """
-    rows = list(
-        ProductionTokenPreparation.objects.filter(transition=row).order_by(
-            "created_at", "id"
-        )
-    )
-    for preparation in rows:
-        cancellation = ProductionTokenCancellation.objects.filter(
-            preparation=preparation
-        ).first()
-        task = _latest(cancellation.task_id) if cancellation else None
-        if task is not None and task.state == "failed":
-            return {
-                "state": "failed",
-                "kind": "retry_cleanup",
-                "preparation": preparation,
-                "task": task,
-            }
-    if not rows:
-        return {"state": "none", "preparation": None, "task": None}
-    newest = rows[-1]
-    task = _latest(newest.task_id)
-    discarded = ProductionTokenCancellation.objects.filter(preparation=newest).exists()
-    current = (
-        ready_inputs is not None
-        and not discarded
-        and TokenPreparationInputs.retained(newest) == ready_inputs
-    )
-    result = {"preparation": newest, "task": task}
-    if not current:
-        return result | {"state": "stale"}
-    if task.state == "failed":
-        return result | {"state": "failed", "kind": "retry"}
-    generation = prepared_generation(newest)
-    if task.state == "succeeded" and generation and generation.state == "ready":
-        return result | {"state": "done"}
-    return result | {"state": "active"}
-
-
 def read(request, service, campaign_id):
     """The Prepare step of the current Testing draft, read now.
 
@@ -268,21 +211,22 @@ def _boxes(states):
     )
 
 
-def _again_reason(attempt, refresh, links, made, instant):
-    """Why the step waits for Refresh and prepare again, or None.
+def _again_reason(attempt, refresh, links, instant):
+    """Why the step waits for Refresh and check again, or None.
 
     No attempt (a request started before #1585 slice 3), the attempt's own
-    refresh failed, the refresh hold ended, or every preparation the
-    attempt allows went stale ("ParishSoft data keeps changing").
+    refresh failed, the refresh promoted but the Family links are still
+    missing (``links`` "failed": the promotion's link step failed, #205),
+    or the refresh hold ended.
     """
     if attempt is None:
         return "no_attempt"
     if refresh == "failed":
         return "refresh_failed"
+    if links == "failed":
+        return "links_missing"
     if instant >= attempt.hold_end:
         return "hold_ended"
-    if links["state"] in {"stale", "none"} and made >= MAX_PREPARATIONS:
-        return "exhausted"
     return None
 
 
@@ -296,35 +240,19 @@ def _started(actor, row):
         "cleanup_failed": "failed",
     }.get(row.state, "active")
     refresh, refresh_task = _refresh_box(row.pk, attempt)
-    ready_inputs = None
-    if cleanup == "done":
-        try:
-            ready_inputs = current_inputs(row)
-        except StaleRecordError:
-            ready_inputs = None
-    links = _links(row, ready_inputs)
-    made = len(preparations(row, attempt)) if attempt else 0
-    reason = _again_reason(attempt, refresh, links, made, instant)
-    # The boxes: each stage's state, the links only once the two before it
-    # are done (until then they wait).
-    states = {"cleanup": cleanup, "refresh": refresh, "links": "waiting"}
-    if links["state"] == "failed":
-        states["links"] = "failed"
-    elif cleanup == "done" and refresh == "done":
-        states["links"] = "done" if links["state"] == "done" else "active"
-    preparing = links["state"] == "active" and links["task"].state in NONTERMINAL_STATES
-    if reason is not None and states["links"] == "active" and not preparing:
-        # The producer prepares nothing while the step waits for Refresh
-        # and prepare again, so unless a preparation task still runs, the
-        # links box is not In progress then: Not started, or Failed once
-        # ParishSoft data kept changing.
-        states["links"] = "failed" if reason == "exhausted" else "waiting"
+    # Check Family links (#205): waits for the two stages before it, then is
+    # done once the draft's active generation covers every Family, or failed
+    # when the attempt's refresh promoted without them. The check itself is
+    # this read, so the box is never In progress.
+    links = "waiting"
+    if cleanup == "done" and refresh == "done":
+        links = "done" if covers_population(row.campaign) else "failed"
+    reason = _again_reason(attempt, refresh, links, instant)
+    states = {"cleanup": cleanup, "refresh": refresh, "links": links}
     common = {
         "request": row,
         "boxes": _boxes(states),
-        "stop_kind": "cleanup"
-        if cleanup != "done"
-        else ("links" if links["preparation"] is not None else None),
+        "stop_kind": "cleanup" if cleanup != "done" else None,
         "controls": {"stop": sign(actor, row, "stop")},
     }
     if instant >= row.campaign.active_configuration.ends_at:
@@ -343,25 +271,13 @@ def _started(actor, row):
             failed_at=refresh_task.updated_at if reason == "refresh_failed" else None,
             **common,
         )
-    if links["state"] == "failed":
-        task = links["task"]
-        common["controls"]["retry"] = sign(
-            actor,
-            row,
-            links["kind"],
-            preparation=links["preparation"].pk,
-            task=task.pk,
-            version=task.version,
-        )
-        return Prepare(
-            "failed", reason=links["kind"], failed_at=task.updated_at, **common
-        )
-    if states["links"] == "done":
+    if links == "done":
         return Prepare(
             "ready",
             confirm_url=reverse("admin:go_live_confirm"),
-            prepared=links["preparation"],
-            preparation=made,
+            prepared=FamilyAccessTokenGeneration.objects.get(
+                pk=row.campaign.active_token_generation_id
+            ),
             **common,
         )
     if cleanup != "done":
@@ -372,23 +288,4 @@ def _started(actor, row):
             total=row.inventory_total,
             **common,
         )
-    if refresh != "done":
-        return Prepare("running", reason="refresh", **common)
-    task = links["task"]
-    if links["state"] == "active" and task.state in NONTERMINAL_STATES:
-        return Prepare(
-            "running",
-            reason="preparing" if made <= 1 else "repreparing",
-            done=task.progress_current,
-            total=links["preparation"].eligible_count,
-            preparation=made,
-            **common,
-        )
-    # Waiting for the producer: the first preparation, or the next one
-    # once the stale links are discarded.
-    return Prepare(
-        "running",
-        reason="waiting" if made == 0 else "repreparing",
-        preparation=min(made + 1, MAX_PREPARATIONS),
-        **common,
-    )
+    return Prepare("running", reason="refresh", **common)

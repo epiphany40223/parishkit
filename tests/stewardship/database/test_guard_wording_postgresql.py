@@ -310,11 +310,13 @@ def test_migration_check_refuses_each_earlier_or_weakened_install():
         cursor.execute(
             statement(FROZEN, "stewardship_publication_confirmation_guard_v1")
         )
-        cursor.execute(statement(FROZEN, "stewardship_delivery_control_guard_v1"))
-        cursor.execute(
-            "ALTER FUNCTION public.stewardship_delivery_control_guard_v1() "
-            "SECURITY DEFINER"
-        )
+        # And 0212 (#205) the Production confirmation guard.
+        for name in (
+            "stewardship_delivery_control_guard_v1",
+            "stewardship_production_confirmation_guard_v1",
+        ):
+            cursor.execute(statement(FROZEN, name))
+            cursor.execute(f"ALTER FUNCTION public.{name}() SECURITY DEFINER")
         cursor.execute(capture)
         cursor.execute(check)
         for change, message in changes:

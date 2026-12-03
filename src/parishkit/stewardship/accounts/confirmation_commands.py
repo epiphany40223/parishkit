@@ -47,13 +47,15 @@ def preview_counts(preview):
 
 
 def verify_preview(
-    request, service, campaign_id, transition_id, preparation_id, *, key=None
+    request, service, campaign_id, transition_id, generation_id, *, key=None
 ):
     """Verify the public origin outside SQL, then collect exact current impact.
 
     ``key`` is the confirmation's request key: the Confirm Production
     dialog's Apply (#1585) passes the one its Review named, so a resend of
     the same Apply is the same confirmation; otherwise a new one.
+    ``generation_id`` is the campaign's active link generation the Prepare
+    step checked (#205).
     """
     if connection.in_atomic_block:
         raise StorageInvariantError(
@@ -65,7 +67,7 @@ def verify_preview(
     connections.close_all()
     verified = go_live_commands.check_public_origin(origin, profile)
     preview = collect_preview(
-        request, service, campaign_id, transition_id, preparation_id
+        request, service, campaign_id, transition_id, generation_id
     )
     token = None
     if verified and not preview.problems:
@@ -74,7 +76,7 @@ def verify_preview(
                 "actor": str(actor.identity),
                 "campaign": str(campaign_id),
                 "request": str(transition_id),
-                "preparation": str(preparation_id),
+                "generation": str(generation_id),
                 "key": str(key or uuid4()),
                 "digest": preview.readiness.digest,
                 "origin": origin,
@@ -101,7 +103,7 @@ def _binding(token):
             "actor",
             "campaign",
             "request",
-            "preparation",
+            "generation",
             "key",
             "digest",
             "origin",
@@ -123,7 +125,7 @@ def confirm(
     service,
     campaign_id,
     transition_id,
-    preparation_id,
+    generation_id,
     *,
     token,
     typed,
@@ -158,12 +160,12 @@ def confirm(
             binding["actor"],
             binding["campaign"],
             binding["request"],
-            binding["preparation"],
+            binding["generation"],
         ) != (
             str(actor.identity),
             str(campaign_id),
             str(transition_id),
-            str(preparation_id),
+            str(generation_id),
         ) or configuration.current_campaign_id != campaign_id:
             raise PermissionError("Production confirmation belongs to another scope.")
         previous = ProductionConfirmation.objects.filter(
@@ -172,7 +174,7 @@ def confirm(
         if previous is not None:
             if (
                 previous.request_id != transition_id
-                or previous.preparation_id != preparation_id
+                or previous.generation_id != generation_id
                 or previous.actor_id != actor.identity
                 or previous.readiness_digest != binding["digest"]
                 or previous.preview_counts != binding["counts"]
@@ -195,7 +197,7 @@ def confirm(
             max_age=CONTROL_PREVIEW_MAX_AGE,
         )
         state = collect_readiness(
-            request, service, campaign_id, transition_id, preparation_id
+            request, service, campaign_id, transition_id, generation_id
         )
         if (
             state.problems
@@ -217,7 +219,8 @@ def confirm(
             raise StaleRecordError("Confirmation preview expired; verify it again.")
         created = ProductionConfirmation.objects.create(
             request_id=transition_id,
-            preparation_id=preparation_id,
+            # No go-live preparation since #205: the confirmation carries
+            # the draft's active link generation.
             activation_id=uuid4(),
             generation_id=state.generation_id,
             request_key=UUID(binding["key"]),

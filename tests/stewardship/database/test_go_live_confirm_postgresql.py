@@ -1,11 +1,11 @@
 """The Go live page's Confirm Production step over HTTP (#1585 slice 4).
 
 Two harnesses. ``confirm_page`` is the Prepare step's: a real
-Administrator's go-live with attempt 1 begun, its refresh promoted and its
-Family links prepared by the scheduler's go-live producer; its campaign is
-not configured to go live, so its step shows readiness problems, and it
-drives the states the Prepare owners decide (links prepared again, a stop
-by another Administrator, the hold's end). ``confirmable`` is a real setup
+Administrator's go-live with attempt 1 begun and its refresh promoted, which
+made the draft's Family links (#205); its campaign is not configured to go
+live, so its step shows readiness problems, and it drives the states the
+Prepare owners decide (a Family without a link, a stop by another
+Administrator, the hold's end). ``confirmable`` is a real setup
 whose readiness passes (``test_confirmation_readiness_postgresql``), with
 an attempt whose refresh is the current full snapshot, so its dialog runs
 the real final owner and the real SQL confirmation guard.
@@ -31,7 +31,10 @@ from parishkit.stewardship.accounts.go_live_confirm_views import SALT
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now, issue_admin
 from parishkit.stewardship.campaigns.confirmation_models import ProductionConfirmation
-from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
+from parishkit.stewardship.campaigns.credential_models import (
+    FamilyAccessToken,
+    FamilyCampaign,
+)
 from parishkit.stewardship.campaigns.go_live_sequencing import (
     attempts,
     refresh_command_id,
@@ -60,7 +63,7 @@ from .test_go_live_prepare_postgresql import (  # noqa: F401
     prepare_page,
     ready,
 )
-from .test_go_live_sequencing_postgresql import refreshed, start, step
+from .test_go_live_sequencing_postgresql import refreshed, start
 from .test_setup_mail_views_postgresql import web_login
 from .test_setup_views_postgresql import post
 
@@ -116,26 +119,25 @@ def backdate(request, number, instant):
 
 @pytest.fixture
 def confirm_page(prepare_page):
-    """Prepare's harness with the Family links ready on current data."""
+    """Prepare's harness with the draft's Family links made by its refresh."""
     harness, browser, admin, request = prepare_page
-    preparation = ready(harness, request, admin)
-    return harness, browser, admin, request, preparation
+    generation = ready(harness, request, admin)
+    return harness, browser, admin, request, generation
 
 
 @pytest.fixture
 def confirmable(ready_links):
-    """A setup whose readiness passes, its links prepared, ready to confirm.
+    """A setup whose readiness passes, its draft's links made, ready to confirm.
 
-    Attempt 1 is begun after the links were prepared, then moved to just
-    before the current full snapshot started, so that snapshot is the
-    attempt's refresh and its hold runs from now. The Administrator signs in
-    again after cleanup; a sign-in of any age confirms (#1547), as
+    Attempt 1 is begun now, then moved to just before the current full
+    snapshot started, so that snapshot is the attempt's refresh and its
+    hold runs from now. The Administrator signs in again after cleanup; a
+    sign-in of any age confirms (#1547), as
     test_confirmation_readiness_postgresql.py shows.
     """
     browser = ready_links[0]
-    preparation, arguments = prepare(ready_links)
+    row, arguments = prepare(ready_links)
     login, service = arguments[:2]
-    row = preparation.transition
     start(row, login.portal_session.principal_id)
     full = (
         SourceSnapshot.objects.filter(kind="full", promoted_at__isnull=False)
@@ -152,7 +154,7 @@ def confirmable(ready_links):
     browser.cookies["pk_admin"] = login.session.session_key
     # Open the step, as the dialog's page is open (its CSRF cookie too).
     assert shown(browser)[1].state == "ready"
-    return browser, login, arguments, preparation
+    return browser, login, arguments, row
 
 
 def test_a_readiness_problem_is_listed_with_no_primary(confirm_page):
@@ -181,18 +183,19 @@ def test_a_readiness_problem_is_listed_with_no_primary(confirm_page):
     assert SystemConfiguration.objects.get().mode == "testing"
 
 
-def test_stale_links_move_the_step_back_to_prepare(confirm_page):
-    """ParishSoft data changed: the links are prepared again, so Prepare is not
-    done; the step says so, settles and leads to Prepare by itself."""
-    harness, browser, _, _, _ = confirm_page
+def test_a_family_without_a_link_moves_the_step_back_to_prepare(confirm_page):
+    """Another refresh changes no link, and the step stays. If a Family has no
+    link, Check Family links is not Done; the step says so, settles and leads
+    to Prepare by itself, and a Review is refused."""
+    harness, browser, _, _, generation = confirm_page
     refreshed(harness)
-    (discarded,) = step()
-    assert discarded.action == "discard"
+    assert shown(browser)[1].state == "problems"
+    with unguarded():
+        FamilyAccessToken.objects.filter(
+            generation_id=generation, destroyed_at__isnull=True
+        ).update(destroyed_at=database_now(), ciphertext=None, digest=None)
     page, confirm = shown(browser)
     assert confirm.state == "moved"
-    assert b"ParishSoft data changed, so new links are being prepared." in (
-        page.content
-    )
     assert b"data-live-pending" not in page.content
     assert page.content.count(b"data-live-follow") == 1
     assert b"Open Prepare" in page.content
@@ -207,9 +210,7 @@ def test_steps_before_the_links_are_ready_and_after_a_stop(prepare_page, google)
     harness, browser, admin, request = prepare_page
     page, confirm = shown(browser)
     assert confirm.state == "moved"
-    assert b"Not available yet: the Family links are not prepared yet." in (
-        page.content
-    )
+    assert b"Not available yet: the Family links are not checked yet." in (page.content)
     start(request, admin)
     grant_role(harness.service.store, "other@example.org", "administrator")
     google[0].update(email="other@example.org", sub="another-google-subject")
@@ -230,8 +231,8 @@ def test_steps_before_the_links_are_ready_and_after_a_stop(prepare_page, google)
     assert b"Another Administrator stopped go-live." in refused.content
 
 
-def test_hold_ended_offers_refresh_and_prepare_again(confirm_page):
-    """The hold ended before confirming: Prepare's own Refresh and prepare
+def test_hold_ended_offers_refresh_and_check_again(confirm_page):
+    """The hold ended before confirming: Prepare's own Refresh and check
     again, posted from here, begins attempt 2 and opens Prepare."""
     _, browser, _, request, _ = confirm_page
     backdate(request, 1, database_now() - timedelta(hours=4))
@@ -414,9 +415,9 @@ def readiness_at(monkeypatch, instant):
 
 def test_apply_refuses_once_the_campaign_closed(confirmable, monkeypatch):
     """The campaign ended between Review and Apply: refused, nothing confirmed."""
-    browser, _, _, preparation = confirmable
+    browser, _, _, row = confirmable
     token = binding(review(browser))
-    interval = preparation.transition.campaign.active_configuration
+    interval = row.campaign.active_configuration
     readiness_at(monkeypatch, interval.ends_at + timedelta(minutes=1))
     refused = apply(browser, token)
     assert refused.status_code == 409
@@ -429,10 +430,10 @@ def test_apply_refuses_once_the_campaign_start_passed(confirmable, monkeypatch):
     """The campaign start passed between Review and Apply: confirming would
     now make it active at once, not schedule it, so Apply is refused as
     "target", and a new Review asks to go live now."""
-    browser, _, _, preparation = confirmable
+    browser, _, _, row = confirmable
     first = review(browser)
     assert b"Schedule the campaign?" in first.content
-    interval = preparation.transition.campaign.active_configuration
+    interval = row.campaign.active_configuration
     readiness_at(monkeypatch, interval.starts_at + timedelta(minutes=1))
     refused = apply(browser, binding(first))
     assert refused.status_code == 409
@@ -466,8 +467,7 @@ def test_confirmation_readiness_follows_the_attempt_hold(confirmable, monkeypatc
     )
     from parishkit.stewardship.source import readiness as source_readiness
 
-    browser, _, arguments, preparation = confirmable
-    row = preparation.transition
+    browser, _, arguments, row = confirmable
     token = binding(review(browser))
     monkeypatch.setattr(
         source_readiness,

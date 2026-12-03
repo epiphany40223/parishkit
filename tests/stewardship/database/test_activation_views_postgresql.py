@@ -37,6 +37,7 @@ from parishkit.stewardship.campaigns.activation_tokens import (
     TASK_TYPE,
 )
 from parishkit.stewardship.campaigns.credential_models import FamilyAccessToken
+from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import execute_hint
 from parishkit.stewardship.jobs.models import TaskRun
@@ -126,8 +127,14 @@ def ready_links(request, monkeypatch, settings, real_limiter):
 def test_admin_prepares_retries_and_discards_without_activating(
     ready_links, monkeypatch
 ):
-    """A command records intent; only the separate maintained worker seals."""
+    """A command records intent; only the separate maintained worker seals.
+
+    Discarding the preparation's links leaves the draft's own (#205) alone.
+    """
     _, links, ring, login = ready_links
+    own = Campaign.objects.get(pk=links.campaign_id).active_token_generation_id
+    kept = set(FamilyAccessToken.objects.values_list("pk", "version"))
+    assert own is not None and kept
     with web_login():
         activity = PortalSession.objects.get(
             pk=login.portal_session.pk
@@ -154,7 +161,7 @@ def test_admin_prepares_retries_and_discards_without_activating(
         links.act(page["prepare"])
         assert ProductionTokenPreparation.objects.count() == 1
         preparation = ProductionTokenPreparation.objects.get()
-        assert not FamilyAccessToken.objects.exists()
+        assert not FamilyAccessToken.objects.exclude(generation_id=own).exists()
         assert links.page()["prepare"] is None
 
     # Simulate one exhausted run using actual task transitions. The retry
@@ -211,7 +218,9 @@ def test_admin_prepares_retries_and_discards_without_activating(
             worker_id=uuid4(),
             handlers={CLEANUP_TASK_TYPE: token_handler(cleanup=True)},
         )
-    assert not FamilyAccessToken.objects.filter(destroyed_at__isnull=True).exists()
+    live = FamilyAccessToken.objects.filter(destroyed_at__isnull=True)
+    assert not live.exclude(generation_id=own).exists()
+    assert set(live.values_list("pk", "version")) == kept
     with web_login():
         page = links.page()
         assert not page["records"][0]["current"]

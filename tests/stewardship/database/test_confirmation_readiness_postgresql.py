@@ -1,4 +1,4 @@
-"""Post-cleanup readiness uses real setup, cleanup, preparation and web roles."""
+"""Post-cleanup readiness uses real setup, cleanup, links and web roles."""
 
 # ruff: noqa: F811 -- imported fixture dependencies are injected by pytest name.
 
@@ -24,15 +24,17 @@ from parishkit.stewardship.accounts.confirmation_readiness import collect_readin
 from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now
-from parishkit.stewardship.campaigns.activation_models import ProductionTokenPreparation
-from parishkit.stewardship.campaigns.activation_tasks import token_handler
-from parishkit.stewardship.campaigns.activation_tokens import TASK_TYPE
 from parishkit.stewardship.campaigns.catchup_tasks import catchup_handler
 from parishkit.stewardship.campaigns.confirmation_models import ProductionConfirmation
-from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
-from parishkit.stewardship.campaigns.models import ActivationCatchUpDemand
+from parishkit.stewardship.campaigns.credential_models import (
+    CampaignCredentialState,
+    FamilyAccessTokenGeneration,
+    FamilyCampaign,
+)
+from parishkit.stewardship.campaigns.models import ActivationCatchUpDemand, Campaign
 from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionEvent,
+    ProductionTransitionRequest,
 )
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
@@ -45,6 +47,7 @@ from parishkit.stewardship.storage import StaleRecordError
 from . import test_setup_preparation_postgresql as setup_inputs
 from .auth_builders import unguarded
 from .preview_builders import previews_aged
+from .refresh_harness import refresh_configured
 from .test_activation_views_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
@@ -62,26 +65,23 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def prepare(ready_links):
-    """Finish actual worker preparation for final-owner scenarios."""
-    _, links, ring, login = ready_links
-    with web_login():
-        links.act(links.page()["prepare"])
-    preparation = ProductionTokenPreparation.objects.select_related(
-        "transition__campaign"
-    ).get()
-    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
-        assert execute_hint(
-            preparation.task_id,
-            queue=WorkQueue.GENERAL,
-            worker_id=uuid4(),
-            handlers={TASK_TYPE: token_handler(public=ring.public)},
-        )
-    return preparation, (
+    """The newest go-live request and its final owners' arguments.
+
+    The draft's links are the ones setup's own promotion made (#205):
+    nothing prepares them for go-live.
+    """
+    login = ready_links[3]
+    transition = ProductionTransitionRequest.objects.select_related("campaign").latest(
+        "created_at"
+    )
+    generation = transition.campaign.active_token_generation_id
+    assert generation is not None
+    return transition, (
         login,
         runtime(),
-        preparation.transition.campaign_id,
-        preparation.transition_id,
-        preparation.pk,
+        transition.campaign_id,
+        transition.pk,
+        generation,
     )
 
 
@@ -111,25 +111,17 @@ def test_current_post_cleanup_readiness_is_bounded_and_detects_impact_changes(
     ready_links,
 ):
     """Enumeration is a preview operation, not part of final readiness rechecks."""
-    _, links, ring, login = ready_links
-    with web_login():
-        links.act(links.page()["prepare"])
-    preparation = ProductionTokenPreparation.objects.select_related("transition").get()
-    arguments = (
-        login,
-        runtime(),
-        preparation.transition.campaign_id,
-        preparation.transition_id,
-        preparation.pk,
-    )
+    transition, arguments = prepare(ready_links)
+    campaign = transition.campaign
+    # A draft whose links are not its active set is refused: without the
+    # pointer (a superuser's edit here) there is nothing to confirm.
+    with unguarded():
+        Campaign.objects.filter(pk=campaign.pk).update(active_token_generation_id=None)
     with web_login(), work_transaction(), pytest.raises(StaleRecordError):
         collect_readiness(*arguments)
-    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
-        assert execute_hint(
-            preparation.task_id,
-            queue=WorkQueue.GENERAL,
-            worker_id=uuid4(),
-            handlers={TASK_TYPE: token_handler(public=ring.public)},
+    with unguarded():
+        Campaign.objects.filter(pk=campaign.pk).update(
+            active_token_generation_id=arguments[-1]
         )
     with web_login():
         with work_transaction(), CaptureQueriesContext(connection) as queries:
@@ -151,17 +143,24 @@ def test_current_post_cleanup_readiness_is_bounded_and_detects_impact_changes(
         changed = collect_readiness(*arguments)
         assert changed.impact_revision > first.impact_revision
         assert changed.digest != first.digest
-    preparation.transition.campaign.refresh_from_db()
-    assert preparation.transition.campaign.state == "draft"
-    assert preparation.transition.campaign.active_token_generation_id is None
+    campaign.refresh_from_db()
+    assert campaign.state == "draft"
+    assert campaign.active_token_generation_id == arguments[-1]
 
 
-@pytest.mark.parametrize("active", [False, True])
-def test_confirmation_atomically_activates_and_replays(request, monkeypatch, active):
+@pytest.mark.parametrize(
+    ("active", "refreshed"), [(False, False), (True, False), (True, True)]
+)
+def test_confirmation_atomically_activates_and_replays(
+    request, monkeypatch, tmp_path, active, refreshed
+):
     """Use real restricted SQL; no direct runtime or campaign update grant is added.
 
     The Admin signed in before cleanup completed and confirms with that
     sign-in (#1547); with cleanup's completion hidden, nothing is confirmed.
+    When a refresh promoted after the draft's links were made (as go-live's
+    own does, ``refreshed``), catch-up is bound to the population's current
+    snapshot, not the one the links were first made on (#205).
     """
     start = database_now().date() + timedelta(days=-2 if active else 2)
     original_campaign, original_schedule = (
@@ -190,10 +189,16 @@ def test_confirmation_atomically_activates_and_replays(request, monkeypatch, act
     monkeypatch.setattr(setup_inputs, "schedule", dated_schedule)
     links = request.getfixturevalue("ready_links")
     browser = links[0]
-    preparation, arguments = prepare(links)
+    transition, arguments = prepare(links)
     login = arguments[0]
-    campaign = preparation.transition.campaign
-    request_id = preparation.transition.pk
+    campaign = transition.campaign
+    request_id = transition.pk
+    generation = FamilyAccessTokenGeneration.objects.get(pk=arguments[-1])
+    if refreshed:
+        snapshot = refresh_configured(arguments[1], links[2], monkeypatch, tmp_path)
+        assert snapshot.pk != generation.source_snapshot_id
+    population = CampaignCredentialState.objects.get(campaign=campaign)
+    assert (population.source_snapshot_id != generation.source_snapshot_id) == refreshed
     # The owner the Go live page's Confirm Production dialog calls (#1585
     # slice 4; its HTTP flow is test_go_live_confirm_postgresql.py).
     with web_login():
@@ -253,17 +258,20 @@ def test_confirmation_atomically_activates_and_replays(request, monkeypatch, act
         assert b"Refresh Production progress" not in page.content
         assert progress_href in browser.get(settings_path).content
     campaign.refresh_from_db()
-    preparation.transition.refresh_from_db()
+    transition.refresh_from_db()
     assert campaign.state == ("active" if active else "scheduled")
+    # The draft's own links went live, unchanged (#205); go-live made none.
+    assert receipt.generation_id == arguments[-1] and receipt.preparation_id is None
     assert campaign.active_token_generation_id == receipt.generation_id
     assert campaign.structural_locked
     assert SystemConfiguration.objects.get().mode == "production"
-    assert preparation.transition.state == "activated"
+    assert transition.state == "activated"
     demands = ActivationCatchUpDemand.objects.filter(campaign=campaign)
     assert demands.count() == int(active)
     if active:
         assert demands.get().task_root_id is not None
         demand = demands.get()
+        assert demand.source_snapshot_id == population.source_snapshot_id
         with work_transaction():
             act(
                 act(_status(TaskRun.objects.get(pk=demand.task_root_id)), "claim"),

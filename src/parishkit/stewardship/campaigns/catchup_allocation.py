@@ -7,7 +7,7 @@ from django.db.models import F
 from parishkit.stewardship.jobs.storage import enqueue
 from parishkit.stewardship.storage import StorageInvariantError
 
-from .credential_models import FamilyAccessTokenGeneration
+from .credential_models import CampaignCredentialState
 from .models import ActivationCatchUpDemand, CampaignTransition
 from .work_locks import require_work_order
 
@@ -31,15 +31,16 @@ def allocate_activation(transition_id):
     demand = ActivationCatchUpDemand.objects.select_for_update().get(
         activation_id=transition.pk, campaign_id=transition.campaign_id
     )
-    source = (
-        FamilyAccessTokenGeneration.objects.filter(
-            pk=transition.token_generation_id, campaign_id=transition.campaign_id
-        )
+    # The population the links cover now (#205): later promotions extend the
+    # generation without changing the snapshot it was first made on. A demand
+    # already bound keeps its own, whatever promoted since.
+    source = demand.source_snapshot_id or (
+        CampaignCredentialState.objects.filter(campaign_id=transition.campaign_id)
         .values_list("source_snapshot_id", flat=True)
         .first()
     )
     if source is None:
-        raise StorageInvariantError("Activation lacks its prepared source binding.")
+        raise StorageInvariantError("Activation lacks its population's source.")
 
     def admit(action, status):
         """Accept only this transition's root, not an arbitrary queue payload."""
@@ -49,7 +50,6 @@ def allocate_activation(transition_id):
             and status.domain_request_id == demand.pk
             and status.root_id == status.run_id
             and demand.completed_at is None
-            and demand.source_snapshot_id in (None, source)
             and demand.task_root_id in (None, status.root_id)
         )
 

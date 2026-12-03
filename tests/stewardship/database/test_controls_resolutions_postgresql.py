@@ -83,10 +83,12 @@ def test_pause_is_orthogonal_and_withdrawal_unlocks_only_never_active(tmp_path):
                 campaign_facts(campaign, runtime),
                 campaign.active_configuration.starts_at,
             )
+        links = campaign.active_token_generation_id
         command(campaign, actor, Action.WITHDRAW, reason="postponed")
     campaign.refresh_from_db()
     assert campaign.state == "draft" and not campaign.structural_locked
-    assert campaign.active_token_generation_id is None
+    # Cancel go-live keeps the links (#205).
+    assert links is not None and campaign.active_token_generation_id == links
     assert SystemConfiguration.objects.get().mode == "testing"
 
 
