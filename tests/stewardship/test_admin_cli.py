@@ -111,6 +111,7 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "parish preview",
         "parish confirm",
         "ministries list",
+        "ministries leaders",
         "branding show",
         "campaign shares",
         "artwork show",

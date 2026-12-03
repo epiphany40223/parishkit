@@ -26,6 +26,7 @@ from .live_status_components import (
     EXPORT_QUEUED,
     EXPORT_WAITING,
 )
+from .ministry_leaders_components import PAGE as MINISTRIES
 from .past_campaign_components import PAGE as PAST_CAMPAIGNS
 from .pledges_components import PATH as PLEDGES
 from .review_work_components import LEADER_PATH
@@ -55,6 +56,9 @@ EXPORTS = [
     (LEADER_PATH, "Download the requests", "Download PDF", False),
     (PLEDGES, "Export this list", "Export XLSX", False),
     ("/logs", "Export these log entries", "Export CSV", False),
+    # The Ministries page's leaders tabs (#2523).
+    (MINISTRIES + "?tab=leaders", "Export these leaders", "Export XLSX", False),
+    (MINISTRIES + "?tab=by-ministry", "Export these Ministries", "Export CSV", False),
 ]
 # The status address a queued export's answer redirects to: pending when
 # first read, then as _serve_status says. The shared status page's Download

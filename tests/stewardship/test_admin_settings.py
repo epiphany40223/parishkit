@@ -268,7 +268,7 @@ def test_the_ledger_covers_the_pages():
     Ministries changes nothing since #1267, so nothing is owed for it.
     """
     for route, names, owed in (
-        ("ministries", ("ministries list",), None),
+        ("ministries", ("ministries list", "ministries leaders"), None),
         (
             "branding_settings",
             ("branding show", "branding preview", "branding confirm"),

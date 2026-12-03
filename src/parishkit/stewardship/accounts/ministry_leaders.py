@@ -3,8 +3,9 @@
 admin-portal specification, "Ministry leaders tabs": the Leaders tab lists
 each ParishSoft Ministry leader with the Ministries they lead, and the
 Leaders by Ministry tab lists each of the campaign's Ministries with its
-leaders and whether each is a user. Nothing here takes a request, so a
-later command could read through the same functions:
+leaders and whether each is a user. Nothing here takes a request, so the
+tabs' downloads (``ministry_leader_exports``) and ``pk-admin ministries
+leaders`` (#2523) read through the same functions:
 
 - ``read_leader_list`` reads one row per leader address through the
   ``stewardship_ministry_leader_list_v1`` definer (migration 0207), which
@@ -272,8 +273,8 @@ def ministry_rows(ministries, leaders):
     in name order. A row with leaders but no user says why nobody but Staff
     and Administrators reviews its requests: ``no_email`` when none of its
     leaders has a usable email (importing would not help), else
-    ``no_user``. A row with no leader at all says "No leader in ParishSoft"
-    in the template.
+    ``no_user``. ``note`` words that, or that a row has no leader at all,
+    for the page, its download and the command; it is None otherwise.
     """
     rows = []
     for ministry in ministries:
@@ -282,14 +283,23 @@ def ministry_rows(ministries, leaders):
             key=_order,
         )
         no_email = bool(led_by) and all(row["no_email"] for row in led_by)
+        no_user = (
+            bool(led_by) and not no_email and not any(row["user"] for row in led_by)
+        )
+        note = None
+        if not led_by:
+            note = _("No leader in ParishSoft")
+        elif no_email:
+            note = _("No leader with a usable email in ParishSoft")
+        elif no_user:
+            note = _("No leader is a user")
         rows.append(
             ministry
             | {
                 "leaders": led_by,
                 "no_email": no_email,
-                "no_user": bool(led_by)
-                and not no_email
-                and not any(row["user"] for row in led_by),
+                "no_user": no_user,
+                "note": note,
             }
         )
     return rows

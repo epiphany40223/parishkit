@@ -6,17 +6,24 @@ chosen tab. The definer itself, and the page under the real web role, are
 pinned in ``database/test_ministry_leader_list_postgresql.py``.
 """
 
+import csv
+import io
+import re
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import DatabaseError
 from django.template.loader import render_to_string
 from django.test import RequestFactory
+from openpyxl import load_workbook
 
+from parishkit.stewardship import admin_cli, admin_ministry_leaders
 from parishkit.stewardship.accounts import (
     admin_navigation,
+    ministry_leader_exports,
     ministry_leaders,
     ministry_views,
 )
@@ -738,7 +745,333 @@ def test_the_status_is_read_only_for_administrators_and_names_its_tab(monkeypatc
     assert "tab=by-ministry" in text
 
 
-def test_the_status_is_a_non_page_covered_by_the_import_command():
-    """No menu entry or page of its own; parity is the leaders command."""
-    assert "ministry_leaders_status" in admin_navigation.NON_PAGES
-    assert LEDGER["ministry_leaders_status"].detail == ("users import-leaders",)
+def test_the_status_and_export_are_non_pages_covered_by_the_leaders_command():
+    """No menu entry or page of their own; parity is the leaders command."""
+    for route in ("ministry_leaders_status", "ministry_leaders_export"):
+        assert route in admin_navigation.NON_PAGES
+        assert LEDGER[route].detail == ("ministries leaders",)
+
+
+ZONE = ZoneInfo("America/Chicago")
+# The campaign's Ministries as the page's catalog lists them; 8 and 12 are
+# in the campaign, and Ushers (7) is not.
+CATALOG = [
+    {"duid": duid, "name": name, "included": duid != 7} for duid, name in NAMES.items()
+]
+
+
+def rows_of(tab, listed=LISTED, no_email=NO_EMAIL):
+    """A leaders tab's rows, in its default order, through the shared read."""
+    answer = ministry_leaders.LeaderList(rows=listed, no_email=no_email)
+    rows = ministry_views.tab_rows(tab, answer, CATALOG, (USERS, IDENTITIES))
+    sorting = ministry_leader_exports.SORTINGS[tab]
+    return sorting.sort_rows(rows, sorting.default)
+
+
+def body(tab, fmt, rows):
+    """One tab's rows as the file of one format."""
+    return ministry_leader_exports.export_body(
+        tab, rows, fmt, ZONE, parish="P", campaign="C", as_of=SIGNED_IN
+    )
+
+
+def csv_rows(tab, rows):
+    """The CSV's rows, its heading row first."""
+    return list(csv.reader(io.StringIO(body(tab, "csv", rows).decode(), newline="")))
+
+
+def test_the_leaders_file_holds_the_tabs_rows_in_its_words():
+    """Every column of the tab: the browser-zone sign-in, Never, the blank of
+    a leader who is not a user, no usable email, and each Ministry on a line."""
+    heading, *rows = csv_rows("leaders", rows_of("leaders"))
+    assert heading == list(ministry_leader_exports.HEADINGS["leaders"])
+    assert rows == [
+        ["Brown, Bo", "901", "bo@example.org", "Ministry leader"]
+        + ["2026-11-30 09:00:00-06:00", "Choir"],
+        ["Garcia, Ana", "900", "ann@example.org", "Not a user"]
+        + ["", "altar servers\nChoir\nFood pantry"],
+        ["Idle Ida", "", "idle@example.org", "Ministry leader"]
+        + ["Never", "None in ParishSoft"],
+        ["Staff, Sam", "902", "staff@example.org", "Staff", "Never", "Food pantry"],
+        ["White, Grace", "905", "No usable email in ParishSoft", "Not a user"]
+        + ["", "Choir\nLectors"],
+    ]
+
+
+def test_the_by_ministry_file_holds_each_ministrys_leaders_and_note():
+    """One row per Ministry, a line per leader with their status, then the
+    page's note; no Ministry DUID and no count."""
+    heading, *rows = csv_rows("by-ministry", rows_of("by-ministry"))
+    assert heading == ["Ministry", "Leaders"]
+    assert dict(rows) == {
+        "altar servers": "Garcia, Ana: not a user\nNo leader is a user",
+        "Choir": "Brown, Bo: user, signed in\nGarcia, Ana: not a user\n"
+        "White, Grace: no usable email",
+        "Food pantry": "Garcia, Ana: not a user\nStaff, Sam: user, not signed in yet",
+        "Lectors": "White, Grace: no usable email\n"
+        "No leader with a usable email in ParishSoft",
+    }
+    assert csv_rows("by-ministry", rows_of("by-ministry", [], []))[1][1] == (
+        "No leader in ParishSoft"
+    )
+
+
+def test_the_files_say_what_the_tabs_say():
+    """The fixed words of the file are the tab's own."""
+    leaders = rows_of("leaders")
+    drawn = page({"leaders": leaders_table(leaders), "not_users": 1}, "leaders")
+    for words in ("No usable email in ParishSoft", "None in ParishSoft", "Never"):
+        assert words in drawn
+    for heading in ministry_leader_exports.HEADINGS["leaders"]:
+        assert heading in drawn
+    drawn = by_ministry(
+        [row for row in CATALOG if row["included"]],
+        ministry_leaders.leader_rows(LISTED, USERS, IDENTITIES, NO_EMAIL),
+    )
+    for note in {str(row["note"]) for row in rows_of("by-ministry") if row["note"]}:
+        assert f"<strong>{note}</strong>" in drawn
+
+
+def test_a_name_that_looks_like_a_formula_stays_text():
+    """A leader's and a Ministry's "=..." is neutralized in the CSV and literal
+    text in the XLSX, whose sign-in is a native time and whose lines wrap."""
+    risky = [leader("bo@example.org", "=HYPERLINK(1)", 901, [4, 9])]
+    rows = rows_of("leaders", risky, [])
+    assert csv_rows("leaders", rows)[1][0] == "'=HYPERLINK(1)"
+    book = load_workbook(io.BytesIO(body("leaders", "xlsx", rows)))
+    sheet = book["Ministry leaders"]
+    cell = sheet["A2"]
+    assert (cell.value, cell.data_type) == ("=HYPERLINK(1)", "s")
+    assert sheet["E2"].value == datetime(2026, 11, 30, 9, 0)
+    assert sheet["F2"].value == "Choir\nFood pantry"
+    assert sheet["F2"].alignment.wrap_text
+    information = {
+        row[0]: row[1] for row in book["Report information"].iter_rows(values_only=True)
+    }
+    assert information["Display time zone"] == "America/Chicago"
+    assert information["Leaders in this file"] == "2"
+    ministry = {"name": "@SUM(1)", "leaders": [], "note": None}
+    assert csv_rows("by-ministry", [ministry])[1] == ["'@SUM(1)", ""]
+    sheet = load_workbook(io.BytesIO(body("by-ministry", "xlsx", [ministry]))).active
+    assert (sheet["A2"].value, sheet["A2"].data_type) == ("@SUM(1)", "s")
+
+
+def test_the_export_takes_only_its_own_choices(monkeypatch):
+    """Each tab sorts by its own columns; XLSX by default; the zone is the
+    browser's, or the parish's when it is missing or unknown."""
+    from django.http import QueryDict
+
+    monkeypatch.setattr(
+        ministry_leader_exports.dates, "parish_zone", lambda: "America/New_York"
+    )
+
+    def choices(text):
+        """The choices of one posted form."""
+        return ministry_leader_exports._choices(QueryDict(text))
+
+    assert choices("tab=leaders&sort=-last_login&browser_timezone=Asia/Tokyo") == (
+        "leaders",
+        "-last_login",
+        "xlsx",
+        ZoneInfo("Asia/Tokyo"),
+    )
+    assert choices("tab=by-ministry&format=csv&browser_timezone=Nowhere") == (
+        "by-ministry",
+        "name",
+        "csv",
+        ZoneInfo("America/New_York"),
+    )
+    for text in (
+        "",
+        "tab=catalog",
+        "tab=leaders&format=pdf",
+        "tab=by-ministry&sort=email",
+        "tab=leaders&sort=duid",
+        "tab=leaders&tab=leaders",
+        "tab=leaders&q=x",
+    ):
+        with pytest.raises(ValueError):
+            choices(text)
+
+
+def post(monkeypatch, actor, *, campaign=None, rows=(), fresh="same", error=None):
+    """Post the export as ``actor`` with the page's reads replaced.
+
+    ``fresh`` is the principal the recheck finds (``actor`` by default) and
+    ``error`` what reading the leaders raises instead of answering.
+    """
+    from contextlib import nullcontext
+
+    recorded = []
+
+    def admit(*args, capability=Capability.CONFIGURE, **kwargs):
+        """Admit ``actor`` if it may."""
+        if not allows(actor, capability):
+            raise role_denied(capability)
+        return actor
+
+    exports = ministry_leader_exports
+    parish = SimpleNamespace(name="P")
+    configuration = SimpleNamespace(active_configuration=SimpleNamespace(parish=parish))
+    monkeypatch.setattr(exports, "runtime", lambda: SimpleNamespace(store=None))
+    monkeypatch.setattr(exports, "admin_principal", admit)
+    monkeypatch.setattr(exports, "read_transaction", nullcontext)
+    monkeypatch.setattr(exports, "transaction", SimpleNamespace(atomic=nullcontext))
+    monkeypatch.setattr(
+        ministry_views, "_state", lambda service: (configuration, None, [], campaign)
+    )
+    monkeypatch.setattr(ministry_views, "page_people", lambda service: ([], []))
+
+    def read(key):
+        """The leaders, or the failure under test."""
+        if error is not None:
+            raise error
+        return ministry_leaders.LeaderList(rows=list(rows), no_email=[])
+
+    monkeypatch.setattr(exports, "read_leader_list", read)
+    found = actor if fresh == "same" else fresh
+    monkeypatch.setattr(exports, "authenticated_admin", lambda *a, **k: found)
+    monkeypatch.setattr(
+        exports, "record_action", lambda action, **k: recorded.append((action, k))
+    )
+    request = RequestFactory().post(
+        "/admin/parish/ministries/leaders/export/",
+        {"tab": "leaders", "format": "csv", "browser_timezone": "UTC"},
+    )
+    request.session = SimpleNamespace(session_key="key")
+    return exports.export(request), recorded
+
+
+def test_the_export_is_an_administrators_and_records_a_count(monkeypatch):
+    """An Administrator gets the file and one count-only event; Staff are
+    refused, and nothing to download is a plain refusal, recorded nowhere."""
+    campaign = {"name": "C", "modules": ["ministry"]}
+    response, recorded = post(monkeypatch, ADMIN, campaign=campaign, rows=LISTED)
+    assert response.status_code == 200 and response["Cache-Control"] == "no-store"
+    assert re.search(
+        r'filename="stewardship-ministry-leaders-\d{8}-\d{6}Z\.csv"',
+        response["Content-Disposition"],
+    )
+    ((action, event),) = recorded
+    assert action.value == "ministry_leaders_exported"
+    assert event["context"] == {"outcome": "succeeded", "count": len(LISTED)}
+    assert event["actor_id"] == ADMIN.identity
+    response, recorded = post(monkeypatch, STAFF, campaign=campaign, rows=LISTED)
+    assert response.status_code == 403 and not recorded
+    for nothing in (None, {"name": "C", "modules": ["census"]}, campaign):
+        response, recorded = post(monkeypatch, ADMIN, campaign=nothing)
+        assert response.status_code == 409 and not recorded
+        assert "There is nothing to download now." in response.content.decode()
+
+
+@pytest.mark.parametrize(
+    "fresh",
+    [
+        None,
+        Principal(uuid4(), ADMIN.roles),
+        Principal(ADMIN.identity, frozenset({"staff"})),
+    ],
+    ids=["signed out", "another user", "demoted"],
+)
+def test_access_lost_while_the_file_is_made_withholds_it(monkeypatch, fresh):
+    """Signed out, replaced or demoted after admission: 403, no file, and the
+    download recorded as failed."""
+    campaign = {"name": "C", "modules": ["ministry"]}
+    response, recorded = post(
+        monkeypatch, ADMIN, campaign=campaign, rows=LISTED, fresh=fresh
+    )
+    assert response.status_code == 403 and "Content-Disposition" not in response
+    assert [(event["actor_id"], event["context"]) for _, event in recorded] == [
+        (ADMIN.identity, {"outcome": "failed", "count": len(LISTED)})
+    ]
+
+
+def test_a_file_that_cannot_be_made_is_recorded_as_failed(monkeypatch):
+    """A rendering failure answers its error and records the failed download."""
+
+    def broken(*args, **kwargs):
+        """A writer that fails."""
+        raise ValueError("cannot render")
+
+    monkeypatch.setattr(ministry_leader_exports, "export_body", broken)
+    campaign = {"name": "C", "modules": ["ministry"]}
+    response, recorded = post(monkeypatch, ADMIN, campaign=campaign, rows=LISTED)
+    assert response.status_code == 400 and "Content-Disposition" not in response
+    assert [event["context"] for _, event in recorded] == [
+        {"outcome": "failed", "count": len(LISTED)}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (ministry_leaders.LeaderListRefused("refused"), 403),
+        (DatabaseError("definer failed"), 503),
+    ],
+)
+def test_an_unreadable_leader_list_downloads_nothing(monkeypatch, error, status):
+    """A session the definer refuses is 403, a failed read 503; no event."""
+    campaign = {"name": "C", "modules": ["ministry"]}
+    response, recorded = post(monkeypatch, ADMIN, campaign=campaign, error=error)
+    assert response.status_code == status and not recorded
+    assert "Content-Disposition" not in response
+
+
+def test_each_tab_offers_its_export_only_with_rows():
+    """The row posts the tab and the applied sort; no row without data."""
+    leaders = leaders_table(rows_of("leaders"))
+    html = page({"leaders": leaders, "not_users": 1}, "leaders")
+    form = html[html.index('<form id="leaders-export"') :]
+    form = form[: form.index("</form>")]
+    assert 'action="/admin/parish/ministries/leaders/export/"' in form
+    assert 'name="tab" value="leaders"' in form and 'name="sort" value="name"' in form
+    assert "Export XLSX" in form and "Export CSV" in form and "PDF" not in form
+    html = by_ministry([{"duid": 4, "name": "Choir"}], rows_of("leaders"))
+    form = html[html.index('<form id="by-ministry-export"') :]
+    assert 'name="tab" value="by-ministry"' in form
+    for empty in (
+        page({"no_campaign": True}, "leaders"),
+        page({"leaders": leaders_table([])}, "leaders"),
+        by_ministry([], []),
+    ):
+        assert "export-actions" not in empty
+
+
+def test_the_command_prints_the_tabs_rows():
+    """``ministries leaders``: the same rows as the files, one tab at a time,
+    no Ministry DUID; a read any session may run, audited by the definer."""
+    campaign = uuid4()
+    document = admin_ministry_leaders.leaders_model(
+        "v", campaign, rows_of("leaders"), by_ministry=False
+    ).to_document()
+    assert document["campaign_id"] == str(campaign) and document["ministries"] is None
+    lines = csv_rows("leaders", rows_of("leaders"))[1:]
+    assert [row["name"] for row in document["leaders"]] == [line[0] for line in lines]
+    assert document["leaders"][0] == {
+        "name": "Brown, Bo",
+        "member_duid": 901,
+        "email": "bo@example.org",
+        "role": "ministry_leader",
+        "last_login": document["leaders"][0]["last_login"],
+        "status": "user, signed in",
+        "ministries": ["Choir"],
+    }
+    assert document["leaders"][0]["last_login"].startswith("2026-11-30T15:00:00")
+    document = admin_ministry_leaders.leaders_model(
+        "v", campaign, rows_of("by-ministry"), by_ministry=True
+    ).to_document()
+    assert "@" not in str(document)
+    assert document["leaders"] is None
+    assert document["ministries"][0] == {
+        "name": "altar servers",
+        "leaders": [
+            {"name": "Garcia, Ana", "status": "not a user"},
+        ],
+        "note": "No leader is a user",
+    }
+    (entry,) = [
+        row for row in admin_cli.catalog() if row["name"] == "ministries leaders"
+    ]
+    assert entry["scope"] == "read_only" and not entry["changes_state"]
+    assert entry["audit_event"] == "ministry_leaders_listed"
+    assert {"--by-ministry"} <= {option["name"] for option in entry["options"]}

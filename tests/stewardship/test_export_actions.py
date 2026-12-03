@@ -33,6 +33,8 @@ EXPORTS = {
     ("information-worklist-export.html", "admin:information_export"): "csv xlsx pdf",
     ("limitations-worklist-export.html", "admin:limitations_export"): "csv xlsx pdf",
     ("logs.html", "admin:logs_export"): "csv xlsx jsonl",
+    ("ministries-by-ministry.html", "admin:ministry_leaders_export"): "csv xlsx",
+    ("ministries-leaders.html", "admin:ministry_leaders_export"): "csv xlsx",
     ("ministry-worklist-export.html", "admin:ministry_followup_export"): "csv xlsx pdf",
     ("response-dashboard.html", "admin:report_export_create"): "csv xlsx pdf",
     # A Ministry leader's My review work, Step 1 (#2405): Review in bulk's

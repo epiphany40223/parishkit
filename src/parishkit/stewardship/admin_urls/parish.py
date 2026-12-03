@@ -14,6 +14,7 @@ from ..accounts import (
     branding_views,
     data_to_fix_views,
     hosted_file_views,
+    ministry_leader_exports,
     ministry_views,
     parish_views,
     refresh_views,
@@ -39,6 +40,12 @@ patterns = [
         "parish/ministries/leaders/status/",
         ministry_views.ministry_leaders_status,
         name="ministry_leaders_status",
+    ),
+    # The Leaders tabs' CSV and XLSX downloads (#2523), a POST.
+    path(
+        "parish/ministries/leaders/export/",
+        ministry_leader_exports.export,
+        name="ministry_leaders_export",
     ),
     path("parish/files/", hosted_file_views.library, name="hosted_files"),
     path("parish/files/uploads/", hosted_file_views.upload, name="hosted_file_upload"),

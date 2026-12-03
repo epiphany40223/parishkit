@@ -950,7 +950,10 @@ DESCRIPTIONS = {
     ),
     "ministry_leaders_listed": _(
         "Someone read who leads each Ministry in ParishSoft, for the Leaders "
-        "tabs on Ministries."
+        "tabs on Ministries, their downloads or pk-admin."
+    ),
+    "ministry_leaders_exported": _(
+        "An Administrator downloaded one of the Leaders tabs on Ministries."
     ),
     "ministry_leader_coverage_viewed": _(
         "Someone read which Ministries have a leader who can sign in, for the "

@@ -3,7 +3,8 @@
 The fixture (ministry_leaders_components.py) draws the real page on each
 tab. Choosing a leaders tab fetches its panel in place (no reload, no jump,
 the tab row held still); both name a leader with no usable email; the
-Leaders table sorts in place; and at narrow widths (320 and 400 px) the
+Leaders table sorts in place, its export row (#2523) following the sort; and
+at narrow widths (320 and 400 px) the
 page never scrolls sideways, the Leaders table scrolling in its own box.
 Axe and the 320 px page-width check for each tab are in test_components.py's
 list.
@@ -89,6 +90,39 @@ def test_the_leaders_table_sorts_in_place(page, component_origin):
     eventually(page, FIRST, "White, Grace")
     assert page.evaluate(MARKED) == "kept"
     assert page.evaluate(ADDRESS) == SORTED
+
+
+SORT = "document.querySelector('#leaders-export [name=sort]').value"
+
+
+def test_the_export_row_follows_the_tab_and_its_sort(page, component_origin):
+    """Each tab opened in place has its own export row below its table, with
+    the browser's zone; an in-place sort is what the Leaders row posts. No
+    row is on the Catalog tab, and at 320 px it fits its panel."""
+    open_page(page, component_origin, width=320)
+    assert page.locator(".export-actions").count() == 0
+    page.locator("#ministry-tabs-tab-leaders").click()
+    row = page.get_by_role("group", name="Export these leaders", exact=True)
+    visible(row)
+    assert row.get_by_role("button").all_inner_texts() == ["Export XLSX", "Export CSV"]
+    form = page.locator("#leaders-export")
+    eventually(
+        page,
+        "document.querySelector('#leaders-export [name=browser_timezone]').value",
+        "America/Los_Angeles",
+    )
+    assert page.evaluate(SORT) == "name"
+    page.locator("#leaders-table thead a").first.click()
+    eventually(page, FIRST, "White, Grace")
+    eventually(page, SORT, "-name")
+    table = page.locator("#leaders-table").bounding_box()
+    assert form.bounding_box()["y"] >= table["y"] + table["height"] - 1
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.locator("#ministry-tabs-tab-by-ministry").click()
+    row = page.get_by_role("group", name="Export these Ministries", exact=True)
+    visible(row)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert page.evaluate(MARKED) == "kept"
 
 
 @pytest.mark.parametrize("width", [320, 400])

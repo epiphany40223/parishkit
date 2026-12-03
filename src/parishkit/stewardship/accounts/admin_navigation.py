@@ -777,6 +777,8 @@ NON_PAGES = frozenset(
         # The Ministries page's Leaders tabs' passive status (#2418), a
         # fragment.
         "ministry_leaders_status",
+        # The Leaders tabs' downloads (#2523), a POST.
+        "ministry_leaders_export",
         # A Campaign setup step's Continue (#1404), a POST that redirects.
         "campaign_step_continue",
         "content_plain_text",
