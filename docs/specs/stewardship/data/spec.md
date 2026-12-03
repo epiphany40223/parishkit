@@ -1220,7 +1220,8 @@ their delivery state.
 Under [Real Family credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing)
 (#205, not built yet), the population owner creates, fills and activates the
 campaign's generation in the transaction that records the Testing draft's
-current population, with no preparation task, and that same generation
+current population (in a savepoint, through one `SECURITY DEFINER`
+function), with no preparation task, and that same generation
 stays active through go-live, Stop go-live and Cancel go-live, until close.
 Promotion then adds missing tokens to it in Testing as in Production, and
 Testing Family mail captures it as Production mail does. Confirm Production

@@ -669,10 +669,14 @@ for the request's current [attempt](../admin-portal/spec.md#go-live-page):
 the draft's links are already active before go-live, made by the population
 run, and go-live never prepares, replaces or discards a link. Steps 2 and 3
 then make no request: the link stage is done once cleanup is
-`cleanup_complete` and the attempt's refresh (or a later full refresh) has
-promoted, because each promotion adds any missing link in its own
-transaction, and Confirm Production's SQL guard checks that the active
-generation covers every Portal-eligible Family. A promotion never makes the
+`cleanup_complete`, the attempt's refresh (or a later full refresh) has
+promoted and the active generation covers every Portal-eligible Family.
+Each promotion adds any missing link in its own transaction, and makes the
+draft's links if it has none yet, so a go-live started before the draft
+had links gets them from its own refresh; if that link step fails, the
+stage shows it and **Refresh and check again** starts an attempt whose
+refresh tries again. Confirm Production's SQL guard checks the same
+coverage. A promotion never makes the
 active generation stale, so there is no re-preparation and no "ParishSoft
 data keeps changing" stop. Step 4 retries only cleanup, and steps 1 and 5
 are unchanged. Migration 0025's scheduler admission stays, with nothing

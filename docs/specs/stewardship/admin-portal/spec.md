@@ -6264,8 +6264,13 @@ The steps below change only as follows:
   working, so a code or link in a Testing email now opens that Family's
   real form." in place of "Testing links and codes stop working now."
 - **Prepare**'s third stage box is **Check Family links**, Done once
-  cleanup is complete and the attempt's refresh has promoted (detail line
-  "Checking Family links" while it waits). The detail "ParishSoft data
+  cleanup is complete, the attempt's refresh has promoted and the
+  campaign's active link generation holds a link for every Portal-eligible
+  Family (detail line "Checking Family links" while it waits). If the
+  draft had no links, that refresh makes them; if the refresh promoted but
+  the links are still missing (their step failed), the box fails with
+  "Family links couldn't be made. Refresh ParishSoft data and check again."
+  and the step offers **Refresh and check again**. The detail "ParishSoft data
   changed, so new links are being prepared (2 of 4)", the **Links keep
   going stale** state, Confirm Production's **Links went stale** state and
   its line "…so the Family links were prepared again." retire, because a

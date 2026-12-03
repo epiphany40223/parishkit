@@ -2991,7 +2991,10 @@ Required suites include:
   which replace the rehearsal-credential tests above when it lands: a real
   code and link sign in during Testing into a Testing session of the current
   rehearsal and, unchanged, after go-live; the draft's population run makes
-  a link for every Portal-eligible Family or none; Testing Family mail
+  a link for every Portal-eligible Family or none, as the worker login,
+  without upgrading the runtime lock, and a failed link step lets the
+  refresh commit; a go-live started before the draft had links gets them
+  from its own refresh; Testing Family mail
   carries them and reaches only the Testing recipient; Start go-live ends
   Testing sessions but changes no code, fingerprint, generation or token;
   Confirm Production releases the go-live gate with the same generation and

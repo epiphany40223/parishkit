@@ -551,8 +551,8 @@ fresh epoch lazily when rehearsal next begins, never reviving old credentials.
 Final Production activation requires the prior epoch to remain invalidated and
 its sensitive credential records to be removed. Stable Production codes and
 Production token generations are not replaced by this cleanup, and under
-the [#205 design](#real-credential-lifecycle) no go-live step creates,
-replaces, rotates or discards a code or link. Storage and
+the [#205 design](#real-credential-lifecycle) no go-live step replaces,
+rotates or discards a code or link. Storage and
 retired-code reservations follow the
 [data model](../data/spec.md#family-campaign-identity).
 
@@ -740,19 +740,37 @@ and no page, command or task replaces a code or link on request.
   population ([data model](../data/spec.md#family-campaign-identity)).
   When reconciliation records a current Family population for the current
   campaign while global mode is Testing, the campaign is a `draft`, no
-  go-live is in progress, no restore review is pending and the campaign has
-  no active link generation, it creates the campaign's one generation,
-  issues a link for every Portal-eligible Family, marks the generation ready
-  against the population it has just recorded and makes it active. Either
-  the draft has a link for every Portal-eligible Family or it has none:
-  there is no separate preparation task, retry, staleness or discard, and a
-  failure fails that population run under the refresh's existing failure
-  handling. From then on each promotion adds a link for each newly eligible
-  Family in its own transaction, in Testing as it already does in
-  Production, and a link that exists is never replaced.
-- **Go-live** creates, replaces, rotates and discards no code or link.
-  Start go-live still invalidates the rehearsal, which ends every Testing
-  session, and cleanup deletes the Testing data; the codes and links go on.
+  restore review is pending and the campaign has no active link generation,
+  it seals a new link for every Portal-eligible Family with the public token
+  key and hands them to one `SECURITY DEFINER` SQL function, which creates
+  the campaign's one generation, inserts the links, marks the generation
+  ready against the population just recorded and makes it active. This
+  happens whether or not a go-live is in progress, so a go-live's own
+  refresh makes the links if the draft has none yet; making links never
+  touches the go-live gate. Either the draft has a link for every
+  Portal-eligible Family or it has none: there is no separate preparation
+  task, staleness or discard. The step runs in a savepoint inside the
+  population transaction: if it fails (for example, a token-key rotation
+  holds its lock), only the links roll back, the refresh commits, the
+  failure is logged, and the next refresh that promotes tries again. From
+  then on each promotion adds a link for each newly eligible Family in its
+  own transaction, in Testing as it already does in Production, and a link
+  that exists is never replaced.
+- **Lock order.** Promotion already holds, in order, the work-order lock,
+  the runtime row `FOR SHARE`, the deployment row `FOR SHARE`, the campaign
+  row and the campaign's credential population `FOR UPDATE`, and its Family
+  rows. The link step only adds, after those, the shared token-key lock
+  (a try-lock that fails rather than waits), the new generation and its
+  links; it never takes the runtime row `FOR UPDATE` and never goes through
+  campaign controls, so it adds no lock upgrade. Its pointer write raises
+  the campaign's version, so an Admin review open at that moment (such as
+  the Start go-live dialog) is refused once as stale and is simply opened
+  again.
+- **Go-live** replaces, rotates and discards no code or link, and creates
+  links only when the draft has none yet, through its own refresh's
+  population run as above. Start go-live still invalidates the rehearsal,
+  which ends every Testing session, and cleanup deletes the Testing data;
+  the codes and links go on.
   The Prepare step's link stage only checks that every campaign Family has
   its link ([go-live sequencing](../background-processing/spec.md#go-live-sequencing)),
   and Confirm Production activates the campaign with the generation that is
@@ -771,16 +789,20 @@ and no page, command or task replaces a code or link on request.
   [reopen token preparation](../background-processing/spec.md#reopen-token-preparation)
   describes.
 - **The upgrades that ship this.** The first refuses to run while a go-live
-  is in progress (stop it first), so no open go-live waits for links that
-  its old Prepare step would have made. A draft campaign that exists then
-  gets its links at its next full ParishSoft refresh. The second stops
-  accepting rehearsal codes (leading `I`) and `test.` links at once and
-  drops their tables with their rows. Testing email already sent with them
-  stops working; it reached only the Testing recipient. The current
-  rehearsal stays, so Testing sessions already open and Testing answers
-  already entered stay until go-live. Unsent Testing mail sealed with a
-  rehearsal code is cancelled and scrubbed at dispatch, as old-rehearsal
-  work is, and testers send again what they still need.
+  is in progress (stop it first), so no go-live started under the old
+  Prepare step is left waiting for its preparation. A draft campaign that
+  exists then gets its links at the next refresh that promotes; the upgrade
+  notes say to run a full ParishSoft refresh right after it (an unchanged
+  quick update does not promote). The second stops accepting rehearsal
+  codes (leading `I`) and `test.` links at once and drops their tables with
+  their rows. Testing email already sent with them stops working; it
+  reached only the Testing recipient. The current rehearsal stays, so
+  Testing sessions already open and Testing answers already entered stay
+  until go-live. Its migration cancels and scrubs every Testing message in
+  the `rehearsal` namespace that is still `pending` or `retry_wait`, and
+  refuses to run while any is `submitting` or `delivery_unknown` (resolve
+  it on Sent mail first), so no message is left needing a credential that
+  no longer exists; testers send again what they still need.
 
 #### Testing use of real credentials
 
@@ -794,10 +816,13 @@ and no page, command or task replaces a code or link on request.
   digests and exports. It is created as today, by the scheduler's empty
   rehearsal initialization (`ensure_preparation_epoch` in
   `jobs/family_mail_epochs.py`, admitted by the
-  `family_mail_epoch_initialization` SQL guard): whenever global mode is
-  Testing, the population is current, no go-live gate is held and the
-  campaign has no rehearsal, including after a Stop go-live or Cancel
-  go-live. Testing sign-in and Testing mail wait until it exists.
+  `family_mail_epoch_initialization` SQL guard): on a scheduler pass when
+  global mode is Testing, the campaign is the current `draft`, its dates
+  include now, its population is clean and recorded at the current source
+  generation, no go-live gate, restore review or campaign work gate is held
+  and the campaign has no rehearsal, including after a Stop go-live or
+  Cancel go-live. Testing sign-in and
+  Testing mail wait until it exists.
 - **Family mail.** Testing Family mail that carries credentials (scheduled
   invitations and reminders, and chosen-Family tests; submission receipts
   carry none) carries the Family's real code and link, sealed exactly as
@@ -890,24 +915,42 @@ that needs them.
 
 - `reconcile_families` (`campaigns/family_identity.py`) and
   `campaigns/link_tokens.py` (`extend_active_generation`,
-  `_require_current_generation`): create, fill and activate the draft's
-  generation in the population transaction, and extend an active generation
+  `_require_current_generation`): after recording the population, seal the
+  draft's links with the public token key and call the new definer
+  function inside a savepoint (a failure rolls back only the links, is
+  logged, and lets the refresh commit); and extend an active generation
   for the current draft in Testing as for a live campaign.
+- A new `SECURITY DEFINER` function, `stewardship_draft_links_v1`, that
+  only the worker login (`pk_stewardship_worker`, which runs source
+  promotion) may execute. It requires the work-order lock and the campaign
+  and population rows its caller already holds, the current Testing
+  `draft` with no restore review and no active generation, and a clean
+  population at the current source generation. It then creates the
+  generation (`building`, current credential epoch and key inventory),
+  inserts the sealed links, marks it `ready` against the population and
+  sets the campaign's active generation, and writes one audit event. The
+  worker's own table grants (`source/grants.py`) are unchanged apart from
+  `EXECUTE` on it: the refresh owner gains no direct write on generations,
+  links, campaigns or campaign controls. Because it runs as the owner, the
+  worker-only preparation guards (`stewardship_production_token_insert_v1`,
+  `stewardship_production_token_write_v1` and
+  `stewardship_boundary_scrub_v1`) pass it without change, while the
+  generation, issuance and activation triggers still check every row. This
+  is a deliberate, narrow widening of the refresh owner's authority.
+- `stewardship_campaign_runtime_v1`: admit, as lifecycle evidence, a write
+  that changes only the active generation (from none) and the version
+  columns of the current Testing draft, made inside that definer function
+  (where `current_user` is the schema owner).
+  The write takes no runtime `FOR UPDATE` and goes through no campaign
+  control (see the lock order above).
 - `stewardship_token_issuance_v1`: admit a link into an active generation
   of the current `draft` campaign in Testing (no restore review), beside
   today's `scheduled`/`active` campaign in Production.
-- `stewardship_control_guard_v1` and `stewardship_control_effect_v1`: a new
-  campaign control action, admitted only for the population owner's login
-  and only for the current Testing draft with no active generation, no
-  go-live gate and no open go-live request, whose effect points the campaign
-  at its new ready generation (the control row is the lifecycle evidence
-  that `stewardship_campaign_runtime_v1` already accepts for a write that
-  keeps the state).
 - `stewardship_token_activation_v1`: keep the generation checks (ready,
   current credential epoch and key inventory, exact coverage of the current
   population, configuration) and drop the Testing-cleanup checks, which
-  move to the confirmation guard; admit only that control action and
-  reopen.
+  move to the confirmation guard; admit only the definer function's first
+  pointer for a Testing draft, and reopen.
 - `stewardship_token_gate_release_v1`: release the go-live gate when the
   campaign leaves `draft` through `activate`, instead of when the active
   generation changes.
@@ -933,8 +976,11 @@ that needs them.
   the active generation, and catch-up takes its source snapshot from the
   population instead of the preparation.
 - The go-live producer (`campaigns/go_live_sequencing.py`) requests no link
-  preparation, and the Go live page shows the link stage as a check
-  ([Go live page](../admin-portal/spec.md#go-live-page)). Migration 0025's
+  preparation, and the Go live page shows the link stage as a check that
+  can fail visibly ([Go live page](../admin-portal/spec.md#go-live-page)):
+  a go-live started before the draft has links gets them from its own
+  refresh, and if that refresh's link step fails, **Refresh and check
+  again** starts an attempt whose refresh tries again. Migration 0025's
   scheduler admission and the preparation tables stay, unused by new
   go-lives.
 - `local/seed_web.py`'s go-live seeding uses the draft's links.
@@ -950,21 +996,40 @@ that needs them.
 - `stewardship_family_login_v1`, `stewardship_family_assisted_login_v1` and
   `stewardship_credential_scope_v1`: prove real codes and links in Testing,
   bind the session to the current rehearsal, and admit Open form in Testing.
+  A real link's digest always uses the `production` label, in both modes:
+  the SQL sign-in stops hashing the runtime mode into it, matching the
+  Python lookup (`token_digest` in `accounts/cryptography.py`), which
+  already labels every link without the `test.` prefix `production`.
 - The Family mail admission and dispatch checks
   (`stewardship_family_mail_write_admitted_v1`,
   `stewardship_family_test_write_admitted_v1`,
   `stewardship_family_mail_reservation_v1`,
   `stewardship_family_mail_outbox_write_v1`,
-  `stewardship_family_dispatch_live_v1` in `family_dispatch.sql` and the
-  retry check `stewardship_delivery_retry_render_v1` in
+  `stewardship_family_dispatch_live_v1` in `family_dispatch.sql`,
+  `stewardship_family_test_dispatch_live_v1` in `family_mail_tests.sql`,
+  which today requires the `rehearsal` namespace for chosen-Family tests,
+  and the retry check `stewardship_delivery_retry_render_v1` in
   `delivery_resolution.sql`): seal and check Testing mail against the
   active generation as Production mail is, and refuse a new `rehearsal`
-  message. Dispatch's disposition (`jobs/family_mail_dispatch.py`) cancels
-  and scrubs an unsent Testing message in the `rehearsal` namespace.
+  message.
+- `stewardship_dispatch_family_token_v1` (latest in migration 0073), the
+  per-message, lease-bound function through which dispatch reads a
+  Family's link: return the real link for Testing mail too (today it
+  returns a real link only in Production and reads Testing links from
+  `stewardship_rehearsal_credential`), so it no longer names a dropped
+  table.
+- `stewardship_production_confirmation_guard_v1`, replaced a second time:
+  its moved Testing-cleanup check drops the `stewardship_rehearsal_credential`
+  test.
 - The go-live cleanup functions (`stewardship_cleanup_inventory_v1`,
   `stewardship_cleanup_relation_v1`, `stewardship_cleanup_batch_targets_v1`
-  and `stewardship_cleanup_runtime_command_v1`): drop the
-  `rehearsal_credentials` and `rehearsal_macs` categories.
+  and `stewardship_cleanup_runtime_command_v1`) and
+  `campaigns/cleanup_types.py`: drop the `rehearsal_credentials` and
+  `rehearsal_macs` categories.
+- Testing mail in flight: the migration cancels and scrubs every Testing
+  message in the `rehearsal` namespace that is `pending` or `retry_wait`,
+  through the same state change dispatch uses, and its `DO` block refuses
+  to run while any is `submitting` or `delivery_unknown`.
 - Drop the three retired tables with their rows, their triggers
   (`production_cleanup_protect`, `family_mail_credential_write`,
   `family_mail_fingerprint_write` and the immutability and retention
@@ -972,8 +1037,10 @@ that needs them.
   `stewardship_rehearsal_code_mac_retention_v1`,
   `stewardship_rehearsal_reservation_immutable_v1` and
   `stewardship_rehearsal_delete_v1`). Because the policy sets
-  `check_function_bodies = false`, the `DO` block also proves that no
-  remaining function body names a dropped table.
+  `check_function_bodies = false` and `LANGUAGE sql` bodies have no
+  dependency tracking, the `DO` block also scans every remaining function
+  body (`pg_proc.prosrc`, PL/pgSQL and SQL alike) and raises if one names a
+  dropped table; a test proves the scan catches a `LANGUAGE sql` body.
 - Python: `accounts/family_authentication.py`,
   `jobs/family_mail_credentials.py`, `jobs/family_mail_preparation.py`,
   `jobs/family_mail_test_tasks.py`, `campaigns/rehearsals.py`, the models
@@ -1022,8 +1089,9 @@ These guards keep holding, and the code changes test each one:
 9. **Codes stay out of logs and Admin detail.** Testing mail's retained
    records show the same redacted placeholders as Production mail.
 10. **Only Confirm Production or Stop go-live releases the go-live gate.**
-    Making the draft's links never touches the gate, and links are made in
-    the draft only while no go-live is in progress.
+    Making the draft's links, during a go-live or not, never touches the
+    gate: the gate is released when the campaign leaves `draft`, not when
+    its active generation changes.
 
 ## Web security and privacy
 
