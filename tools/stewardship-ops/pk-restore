@@ -497,15 +497,75 @@ finish() {
     exit "$rc"
 }
 trap finish EXIT
-stop_tree() {
-    # Stop a process and its descendants, deepest first, by exact process
-    # id; without pgrep, only the process itself.
-    local child
-    for child in $(pgrep -P "$1" 2>/dev/null); do
-        stop_tree "$child"
-    done
-    kill "$1" 2>/dev/null || true
+refused_pid() {
+    # Report a refused value ($1, from $2; see refused_line) on standard
+    # error, which the run's log keeps. It never fails the cleanup.
+    (printf 'pk-restore: %s\n' "$(refused_line "$1" "$2")" >&2) || :
+    return 0
 }
+# BEGIN process tree (#2562). This block is kept identical in pk-admin and
+# pk-restore, and is_pid and refused_line in lib.sh too: each is a
+# self-contained host script, copied without lib.sh, so it cannot source it
+# (tests/stewardship/test_ops_pid_checks.py compares the copies). It calls
+# `refused_pid`, each script's own. Called from the traps, so shellcheck sees
+# these as unused (SC2329) or, before 0.10, unreachable (SC2317).
+NEWLINE='
+'
+# Whether $1 is a process ID that may be stopped: a decimal number above 1
+# with no sign or leading zero, at most 9 digits (so no kill can wrap it into
+# another number, such as -1, every process), and not this script.
+# shellcheck disable=SC2317,SC2329
+is_pid() {
+    case ${1-} in
+        "" | 0* | 1 | *[!0123456789]* | ??????????* | "$$") return 1 ;;
+    esac
+    return 0
+}
+# Print the one line that reports a value is_pid refused: $1 the value, $2
+# where it came from. Only its digits are shown, every other byte is masked,
+# and at most 32 bytes of it: a garbled file may hold a secret.
+# shellcheck disable=SC2317,SC2329
+refused_line() {
+    (
+        export LC_ALL=C
+        printf "not a process ID: %s (length %s), from %s; not stopped: a process may have been left running\n" \
+            "$(printf "%.32s" "$1" | tr -c 0123456789 "?")" "${#1}" "$2"
+    )
+}
+# Stop every child of process $1, each with its descendants. pgrep's answer is
+# taken a line at a time and each line is one value, never split into words.
+# $2 becomes the parent, named as a refused line's source. Positional
+# parameters are local to each call, which the recursion needs (sh has no
+# other locals); a pipe or here-document is avoided, since it would add a
+# child process to the tree, could need a temporary file, and a signal could
+# end its `read` early.
+# shellcheck disable=SC2317,SC2329
+stop_children() {
+    set -- "$(pgrep -P "$1" 2>/dev/null)" "$1"
+    while [ -n "$1" ]; do
+        stop_tree "${1%%"$NEWLINE"*}" "pgrep's list of process $2's children"
+        case $1 in
+            *"$NEWLINE"*) set -- "${1#*"$NEWLINE"}" "$2" ;;
+            *) set -- "" "$2" ;;
+        esac
+    done
+    return 0
+}
+# Stop process $1 (from $2, for a refusal) and its descendants, deepest first;
+# without pgrep, only the process itself. Every value that reaches the kill,
+# or pgrep, is checked here; anything else is refused and skipped, and the
+# rest goes on.
+# shellcheck disable=SC2317,SC2329
+stop_tree() {
+    if ! is_pid "${1-}"; then
+        refused_pid "${1-}" "${2-unknown}" || :
+        return 0
+    fi
+    stop_children "$1"
+    kill "$1" 2>/dev/null || :
+    return 0
+}
+# END process tree (#2562).
 interrupted() {
     # The trap of one signal: stop a background step at once and remove a
     # running one-off container (killing its client leaves it running),
@@ -515,7 +575,7 @@ interrupted() {
     echo "INTERRUPTED: SIG$1 in step $current"
     local running=$job
     job=""
-    [ -z "$running" ] || stop_tree "$running"
+    [ -z "$running" ] || stop_tree "$running" "the running step's own job"
     stop_oneoff "SIG$1"
     exit $((128 + $2))
 }
@@ -669,14 +729,26 @@ end_load() {
 }
 stop_conversion() {
     # End a pg_restore a stopped run left converting inside the container,
-    # by the pid it recorded. Where /proc exists, only a process whose
-    # command line is pg_restore's is signalled, so a pid that ended and
-    # was reused is left alone.
+    # by the pid it recorded. Only a process whose command line is
+    # pg_restore's is signalled, so a pid that ended and was reused is left
+    # alone; without /proc that cannot be checked, so nothing is signalled.
+    # The whole file is one value (tr makes a NUL byte, which $(...) would
+    # drop, a ?), checked by is_pid and reported by refused_line, whose texts
+    # go along.
     limited "$LIMIT_QUERY" "stopping the conversion" "${pg[@]}" sh -c "
+        $(declare -f is_pid refused_line)
         for f in $STORE_INSIDE/pk-restore-*/convert.pid; do
-            [ -f \"\$f\" ] || continue
-            p=\$(cat \"\$f\")
-            if [ -d /proc/1 ]; then grep -qs pg_restore /proc/\$p/cmdline || continue; fi
+            [ -s \"\$f\" ] || continue
+            p=\$(LC_ALL=C tr '\\000' '?' <\"\$f\") || continue
+            if ! is_pid \"\$p\"; then
+                refused_line \"\$p\" 'convert.pid in the postgres container' >&2
+                continue
+            fi
+            if [ ! -d /proc/1 ]; then
+                echo \"cannot check process \$p, from convert.pid in the postgres container (no /proc); not stopped: a process may have been left running\" >&2
+                continue
+            fi
+            grep -qs pg_restore /proc/\$p/cmdline || continue
             kill \"\$p\" 2>/dev/null || true
         done" </dev/null
 }

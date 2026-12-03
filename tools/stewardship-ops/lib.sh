@@ -19,7 +19,8 @@
 #   STEWARDSHIP_GH_SECONDS      limit for one gh call (default 120)
 #   STEWARDSHIP_STATEMENT_TIMEOUT  PostgreSQL statement_timeout for every
 #                               query (default 5min)
-#   STEWARDSHIP_OPS_LOG         file that timeouts are appended to (default
+#   STEWARDSHIP_OPS_LOG         file that timeouts and refused process IDs are
+#                               appended to (default
 #                               ~/.local/state/parishkit/stewardship-ops.log)
 
 OPS_TIMEOUT_STATUS=3
@@ -168,11 +169,61 @@ ops_limited() {
     return "$status"
 }
 
+# Whether $1 is a process ID that may be stopped (#2562): a decimal number
+# above 1 with no sign or leading zero, at most 9 digits (so no kill can wrap
+# it into another number, such as -1, every process), and not this script.
+# Every value that reaches kill is checked here unless it is a variable set
+# straight from $!. pk-admin and pk-restore are self-contained host scripts,
+# copied without this file, so they carry the same lines;
+# tests/stewardship/test_ops_pid_checks.py keeps the copies identical.
+is_pid() {
+    case ${1-} in
+        "" | 0* | 1 | *[!0123456789]* | ??????????* | "$$") return 1 ;;
+    esac
+    return 0
+}
+
+# Print the one line that reports a value is_pid refused: $1 the value, $2
+# where it came from. Only its digits are shown, every other byte is masked,
+# and at most 32 bytes of it: a garbled file may hold a secret.
+refused_line() {
+    (
+        export LC_ALL=C
+        printf "not a process ID: %s (length %s), from %s; not stopped: a process may have been left running\n" \
+            "$(printf "%.32s" "$1" | tr -c 0123456789 "?")" "${#1}" "$2"
+    )
+}
+
+# Report a refused value ($1, from $2; see refused_line) on stderr and in
+# STEWARDSHIP_OPS_LOG. It never fails its caller: the cleanup goes on when
+# stderr or the log cannot be written. Each is written from a subshell, which
+# takes the signal of a pipe nobody reads or a file size limit, and the log
+# only where it is absent or a regular file (a link to one included), since
+# opening a FIFO could wait forever. A caller that captures stderr (release.sh
+# asking gh for its help) captures this line too; only the log then has it.
+ops_refused_pid() {
+    local line log
+    line="$(date -u +%Y-%m-%dT%H:%M:%SZ) $(basename "$0"): $(refused_line "$1" "$2")"
+    (printf '%s\n' "$line" >&2) || true
+    log=${STEWARDSHIP_OPS_LOG:-${HOME:-/tmp}/.local/state/parishkit/stewardship-ops.log}
+    (
+        { [ ! -e "$log" ] || [ -f "$log" ]; } && mkdir -p "$(dirname "$log")" &&
+            printf '%s\n' "$line" >>"$log"
+    ) 2>/dev/null || true
+    return 0
+}
+
 # Stop the watcher's sleep, whose pid ops_limited's watcher wrote to
-# "$1.sleep", and remove that file.
+# "$1.sleep", and remove that file. The whole file is one value: tr makes a
+# NUL byte, which $(...) would drop ("1", NUL, "2" read as 12), a "?".
 ops_stop_sleep() {
-    if [ -s "$1.sleep" ]; then
-        kill "$(cat "$1.sleep")" 2>/dev/null || true
+    local sleeper
+    if [ -s "$1.sleep" ] && sleeper=$(LC_ALL=C tr '\000' '?' 2>/dev/null <"$1.sleep"); then
+        if is_pid "$sleeper"; then
+            kill "$sleeper" 2>/dev/null || true
+        else
+            ops_refused_pid "$sleeper" "$1.sleep" || true
+        fi
     fi
     rm -f "$1.sleep"
 }
