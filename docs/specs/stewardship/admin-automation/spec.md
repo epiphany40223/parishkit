@@ -2100,8 +2100,9 @@ none.
 | `share_settings` | `campaign shares`, `campaign shares-preview`, `campaign shares-confirm` ([#463](https://github.com/epiphany40223/parishkit/issues/463)), Share options' read, Review and Apply |
 | `reminder_workgroup` (its review and apply, #750) | `workgroup show`, `workgroup preview`, `workgroup confirm` ([#463](https://github.com/epiphany40223/parishkit/issues/463)) |
 | `content_catalog`, `content_edit`, `content_revision`, `content_delete`, `content_history`, `content_history_revision`, `content_plain_text` | `content list`, `content show`, `content history`, `content preview` (the editor's Preview changes, the Delete and the plain-text preview), `content confirm` (the review dialog's Apply and the Delete's) ([#463](https://github.com/epiphany40223/parishkit/issues/463), [#1873](https://github.com/epiphany40223/parishkit/issues/1873)) |
-| `parish_settings`, `ministries` | `parish show`, `parish preview`, `parish confirm`, `ministries list` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); Ministries changes nothing since [#1267](https://github.com/epiphany40223/parishkit/issues/1267). Its Leaders tabs ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)) have no command of their own yet: see `ministry_leaders_status` below |
-| `ministry_leaders_status` (the Ministries page's Leaders tabs' passive status, [#2418](https://github.com/epiphany40223/parishkit/issues/2418)) | `users import-leaders --preview`, which lists the leaders who are not users yet with the Ministries they lead; `users list` gives each user's role and last sign-in. The command for which Ministries each user leads (the Leaders tabs' other half) is missing and tracked in [#2523](https://github.com/epiphany40223/parishkit/issues/2523) |
+| `parish_settings`, `ministries` | `parish show`, `parish preview`, `parish confirm`, `ministries list` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); Ministries changes nothing since [#1267](https://github.com/epiphany40223/parishkit/issues/1267). Its Leaders tabs ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)) are `ministries leaders [--by-ministry]` ([#2523](https://github.com/epiphany40223/parishkit/issues/2523)) |
+| `ministry_leaders_status` (the Ministries page's Leaders tabs' passive status, [#2418](https://github.com/epiphany40223/parishkit/issues/2418)) | `ministries leaders` ([#2523](https://github.com/epiphany40223/parishkit/issues/2523)) |
+| `ministry_leaders_export` (the Leaders tabs' CSV and XLSX downloads, [#2523](https://github.com/epiphany40223/parishkit/issues/2523)) | `ministries leaders [--by-ministry]`, which prints the same rows; a script makes its own file from them |
 | `hosted_files`, `hosted_file_delete`, `hosted_file_rename` | `files list`, `files delete`, `files rename` ([#463](https://github.com/epiphany40223/parishkit/issues/463)) |
 | `artwork_settings` (its upload and removal reviews, #750) | `artwork show`, `artwork remove-preview`, `artwork remove` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); uploads are `artwork_upload`'s, below |
 | `branding_settings` (its upload, review dialog and **Apply**, #750) | `branding show`, `branding preview`, `branding confirm` ([#1865](https://github.com/epiphany40223/parishkit/issues/1865)); the preview takes the image on standard input |
@@ -2664,6 +2665,28 @@ change. The values are the
 parish's and the campaign's own, never a Family's. The
 [operator guide](../../../guides/stewardship-admin-automation.md#parish-ministry-logo-and-share-option-settings)
 lists the fields.
+
+`ministries leaders [--by-ministry]` prints the Ministries page's
+[Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs)
+([#2523](https://github.com/epiphany40223/parishkit/issues/2523)): the rows
+of Leaders, or with `--by-ministry` of Leaders by Ministry, every row in the
+table's default order, with the page's words for each leader's status. It
+reads the leaders through the page's own functions and definer under the
+command's own session (`ministry_leaders.read_leader_list`,
+`ministry_views.tab_rows`), never a query of its own, so it cannot restate
+who leads what. Like the tabs it needs `MANAGE_USERS` (Administrators only)
+and is admitted passively, so any session scope reads; the definer records
+`ministry_leaders_listed` by count, as for a tab, and a session it refuses is
+`session_ended`. With no current campaign that asks about Ministries, where
+the tabs say nobody leads one, it is `not_available` and no leader is read;
+leaders that cannot be read are `unavailable`. Like the tabs it prints
+leaders' and users' own names and addresses, which `users list` and `users
+import-leaders` already print, never a Family's, and neither a Ministry DUID
+nor open requests (Administrator, 2026-12-02). `--by-ministry` prints no
+address, as Leaders by Ministry shows none.
+
+Rejected: a separate query for the command, which could drift from the
+page.
 
 `parish preview --expected-version … --changes …` and
 `parish confirm --token …` change the parish profile as `schedule
