@@ -333,8 +333,8 @@ def components(context, admin):
         "rule": {
             "reason": "rule",
             "problems": (
-                "Every reminder must be sent after the initial invitation. "
-                "Choose a later date or time.",
+                "Choose a date within the campaign "
+                "(October 1, 2026 to November 30, 2026).",
             ),
         },
     }

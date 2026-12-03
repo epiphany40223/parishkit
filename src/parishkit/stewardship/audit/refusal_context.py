@@ -92,6 +92,10 @@ REASONS = frozenset(
         # stopped (#531): INFO, Send to the rest (#2546) emails the
         # Families the stop skipped.
         "send_stopped",
+        # Sent mail's resend of a reminder email the Family skips, its
+        # invitation having reached it after a stopped reminder's time
+        # (#2563): INFO, the Family is not owed that reminder.
+        "invitation_after_reminder",
         # Update ParishSoft's Check ParishSoft (#528, ADM-09; #1688): the
         # switch off, nothing Ready to update, a run unfinished, or other
         # campaign work holding the campaign. INFO: the page already draws

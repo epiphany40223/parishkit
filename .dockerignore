@@ -236,6 +236,7 @@
 !src/parishkit/stewardship/schema/migrations/0208_family_send_stop.sql
 !src/parishkit/stewardship/schema/migrations/0209_relay_daily_resume.sql
 !src/parishkit/stewardship/schema/migrations/0210_testing_pause.sql
+!src/parishkit/stewardship/schema/migrations/0211_resend_after_reminder.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

@@ -209,6 +209,9 @@ REFUSAL_TEXT = {
     ),
     "send_work_blocks": gettext_lazy("sending in progress blocked the change"),
     "send_stopped": gettext_lazy("the email's send was stopped"),
+    "invitation_after_reminder": gettext_lazy(
+        "the Family's invitation reached it after this reminder's time"
+    ),
     "publication_off": gettext_lazy("Update ParishSoft is switched off"),
     "publication_nothing_approved": gettext_lazy(
         "nothing was Ready to update in ParishSoft"

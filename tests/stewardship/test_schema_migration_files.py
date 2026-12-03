@@ -665,6 +665,9 @@ FROZEN = {
     "0210_testing_pause.sql": (
         "65ba5631df16d9d4cb96e5827343d6cb644248ed99fd0a7a29ab69d6f8a9154f"
     ),
+    "0211_resend_after_reminder.sql": (
+        "5c04d9469fd824d7e8afeee558b8bc7ae3dc5ee4aaa9b447d7d1aa4d10ce3335"
+    ),
 }
 
 

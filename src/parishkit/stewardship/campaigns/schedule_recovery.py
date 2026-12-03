@@ -100,6 +100,13 @@ WORKGROUP_EXCLUDED = "workgroup_excluded"
 # The skip reason of Family mail of a send an Administrator stopped (#531).
 SEND_STOPPED = "send_stopped"
 
+# The skip reason of a stopped reminder's resend for a Family whose
+# invitation reached it at or after that reminder's time (#2563): the
+# Family skips that reminder, as the Administrator decided. It never
+# coalesces into anything (background-processing spec, "Reminders already
+# sent").
+INVITATION_AFTER_REMINDER = "invitation_after_reminder"
+
 
 def plan_recovery(
     slots,
@@ -113,6 +120,7 @@ def plan_recovery(
     excluded=False,
     stopped=False,
     initial_stopped=False,
+    late=False,
 ):
     """Choose at most one due Family message or report email send.
 
@@ -127,6 +135,10 @@ def plan_recovery(
     sends an Administrator stopped (#531). ``initial_stopped`` says the
     Family's undelivered invitation belongs to a stopped send, so, as for a
     skipped invitation, no reminder replaces it (``initial_unfulfilled``).
+    ``late`` skips it as ``invitation_after_reminder``: the caller passes it
+    only for a group of a stopped reminder's resend rows that the Family is
+    no longer owed, because its invitation came after that reminder's time
+    (#2563).
     """
     if (
         type(slots) is not tuple
@@ -145,6 +157,7 @@ def plan_recovery(
                 excluded,
                 stopped,
                 initial_stopped,
+                late,
             )
         )
     ):
@@ -170,6 +183,8 @@ def plan_recovery(
         reason = (
             SEND_STOPPED
             if stopped
+            else INVITATION_AFTER_REMINDER
+            if late
             else "campaign_closed"
             if closed
             else "family_ineligible"

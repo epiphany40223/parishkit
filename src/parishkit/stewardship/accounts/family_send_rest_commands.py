@@ -7,10 +7,12 @@ stopped send the offer line names (``jobs.send_rest_offer.read_offer``,
 the same choice in both), whatever send the panel shows; the preview names
 it and its signed binding names its revision. A stopped send
 (#531) is never reopened: the stop is permanent and the database refuses
-new work of it. Instead the preview builds the schedule change that moves
-the stopped schedule's send time to now, through the Dates and mail
-schedules page's own review (``admin_changes.review_change``), and confirm
-records it as that page's confirmation does (``admin_editing.confirm_intent``,
+new work of it. Instead the preview builds the schedule change that gives
+the stopped schedule a new send time that has passed (a reminder's now, an
+invitation's one minute before its own, so it stays before every reminder,
+#2563), through the Dates and mail schedules page's own review
+(``admin_changes.review_change``), and confirm records it as that page's
+confirmation does (``admin_editing.confirm_intent``,
 privileged, so the command line is fresh-gated). The configuration
 installer then applies it like any schedule edit: a new revision, which is
 a new and unstopped send, owed to every Family whose slot is not fulfilled;
@@ -91,8 +93,16 @@ SCHEDULE_CHANGE_WAITING = _(
 # rest-confirm`` prints them at its prompt).
 NOT_AGAIN = _("Families who already got it are not emailed again.")
 NO_FAMILY = _("No Family is left to email.")
-REMINDERS_FOLLOW = _(
-    "Their reminders then go out at their own times, once the invitation reaches them."
+# For an invitation: the Families it reaches skip the reminders already
+# sent (#2563; background-processing spec, "Reminders already sent").
+REMINDERS_SKIPPED = _(
+    "Reminders already sent are skipped for these Families. They get only the "
+    "reminders still to come, after the invitation."
+)
+# For a reminder: a Family whose invitation came after the stopped
+# reminder's time skips it, and is not in the count.
+REMINDER_LATE = _(
+    "Families whose invitation reached them after this reminder's time skip it."
 )
 NOT_KNOWN = _("not known yet")
 # A sample's link addresses, removed so nothing is followed from the page.
@@ -221,9 +231,10 @@ def _problems(error):
 def _reason(offer, context, problems):
     """Why the preview has nothing to confirm, or None: the offer line's
     own state first (another change waits, not due yet, still going out,
-    not sure they arrived, nobody left, the invitation rule), then what
-    the schedule review adds (work the panel does not count, such as
-    running preparation; any rule it refuses)."""
+    not sure they arrived, nobody left, an invitation in the campaign's
+    first minute), then what the schedule review adds (work the panel does
+    not count, such as running preparation; any rule it refuses, ``rule``
+    too)."""
     if offer.state != "ready":
         return offer.state
     if context is not None and context["blocking"]:
@@ -395,7 +406,7 @@ def preview(caller, service):
         now = _now()
         offer = _stopped(runtime, campaign, now)
         zone = campaign.active_configuration.values["timezone"]
-        day, clock = send_time(now, zone, offer.values)
+        day, clock = send_time(now, zone, offer.values, offer.kind, offer.due_at)
         change = {
             "window": {},
             "schedules": [{"id": str(offer.definition_id), "date": day, "time": clock}],

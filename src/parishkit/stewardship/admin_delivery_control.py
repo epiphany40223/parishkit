@@ -814,9 +814,12 @@ def preview_rest(caller, service):
 def rest_prompt_lines(token):
     """The confirmation prompt's summary, from the token's signed binding.
 
-    The page's preview panel in words: the send, its new send time and the
-    Families who get it ("not known yet" while that count cannot be known),
-    and that those who already got it are not emailed again. A token that is
+    The page's preview panel in words: the send, its new send time (a
+    reminder's now, an invitation's just before its own, #2563: one minute,
+    or 61 across a fall-back hour) and
+    the Families who get it ("not known yet" while that count cannot be
+    known), that those who already got it are not emailed again, and which
+    reminders they skip. A token that is
     not one of the page's is ``invalid`` before the prompt; its expiry and
     the send are checked when it is confirmed.
     """
@@ -826,14 +829,18 @@ def rest_prompt_lines(token):
     name = "invitation" if binding["kind"] == "initial" else "reminder"
     families = binding["families"]
     families = rests.NOT_KNOWN if families is None else families
+    when = "just before its own" if binding["kind"] == "initial" else "now"
     lines = [
         f"Send the stopped {name} email in {binding['mode']} to the Families it "
-        f"skipped: its send time becomes now ({binding['send_at']}), as a new "
-        "send.",
+        f"skipped: its send time becomes {when} ({binding['send_at']}), as a "
+        "new send.",
         f"Families who get it: {families}. {rests.NOT_AGAIN}",
+        str(
+            rests.REMINDERS_SKIPPED
+            if binding["kind"] == "initial"
+            else rests.REMINDER_LATE
+        ),
     ]
-    if binding["kind"] == "initial":
-        lines.append(str(rests.REMINDERS_FOLLOW))
     return tuple(lines)
 
 

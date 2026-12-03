@@ -278,6 +278,27 @@ def test_a_stopped_sends_rows_are_skipped_with_their_own_reason():
     )
 
 
+def test_a_late_reminders_rows_are_skipped_with_their_own_reason():
+    """A stopped reminder's resend for a Family whose invitation came later
+    is skipped (#2563), whatever else would skip it; a stop comes first."""
+    rows = (slot(1), slot(2))
+    for values in ({}, {"responded": True}, {"closed": True}):
+        plan = plan_recovery(rows, cutoff=NOW, late=True, **values)
+        assert plan.skipped == tuple(row.occurrence_id for row in rows)
+        assert plan.reason == "invitation_after_reminder" and plan.selected is None
+        assert plan.coalesced == ()
+    assert plan_recovery(rows, cutoff=NOW, late=True, stopped=True).reason == (
+        "send_stopped"
+    )
+    # Uncertain work still holds the group.
+    held = (slot(1, state="delivery_unknown", safely_cancellable=False), slot(2))
+    assert plan_recovery(held, cutoff=NOW, late=True) == RecoveryPlan(
+        blocked=True, reason="delivery_unresolved"
+    )
+    with pytest.raises(ValueError):
+        plan_recovery(rows, cutoff=NOW, late=1)
+
+
 def test_a_stopped_invitation_holds_the_reminders_as_an_unfulfilled_one():
     """An undelivered invitation whose send was stopped: no reminder stands
     in for it until a schedule edit or the invitation is delivered."""

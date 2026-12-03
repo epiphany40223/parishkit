@@ -368,7 +368,8 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
     visible(preview)
     visible(
         preview.get_by_text(
-            "Their reminders also wait until the invitation reaches them.",
+            "Reminders whose time passes before the invitation reaches them "
+            "are skipped for those Families.",
             exact=False,
         )
     )
@@ -377,7 +378,7 @@ def test_stop_this_send_previews_cancels_and_confirms_in_place(page, component_o
     # A poll that would make the panel taller (a Held line comes) is held
     # while the preview is open, even with the pointer elsewhere, so the
     # preview's buttons stay where they are.
-    held = page.locator("#mail-queue dt", has_text="Held: invitation failed")
+    held = page.locator("#mail-queue dt", has_text="Held: invitation not sent")
     buttons = preview.locator("button")
 
     def places():

@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from django.db import connections
+from django.db import connection, connections
 from django.utils.html import escape
 
 from parishkit.stewardship.accounts import configuration_models
@@ -41,7 +41,7 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.send_progress import read_send
 
 from . import response_builders
-from .auth_builders import auth_service, google, signed_in  # noqa: F401
+from .auth_builders import auth_service, google, signed_in, unguarded  # noqa: F401
 from .automation_builders import paired
 from .campaign_builders import campaign_clock
 from .test_admin_test_sample_cli_postgresql import runner
@@ -138,6 +138,41 @@ def emails_of(definition, since=None):
     )
 
 
+# Rows the database stamped with its own (real) clock before the campaign
+# clock's 2054: the tests shift only the campaign clock.
+_UNSTAMPED = "2050-01-01T00:00:00+00:00"
+
+
+def stamp_deliveries(instant):
+    """Record every fulfillment not yet stamped as made at ``instant``.
+
+    A Family's invitation is "delivered before" a stopped reminder's time
+    by its fulfillment's ``created_at`` (#2563), which the database writes
+    from its real clock, while these tests move only the campaign clock.
+    So after each send at a campaign time, its new fulfillments are given
+    that time, as Production would record them.
+    """
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_schedule_fulfillment SET created_at=%s "
+            "WHERE created_at<%s",
+            [instant, _UNSTAMPED],
+        )
+
+
+def made_at(definition, instant):
+    """Record ``definition``'s current revision as made at ``instant`` on
+    the campaign clock, as Production would (see ``stamp_deliveries``): a
+    revision due at or before that time is a resend due at once (#2563)."""
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_schedule_revision SET created_at=%s "
+            "WHERE id=(SELECT current_revision_id "
+            "FROM stewardship_schedule_definition WHERE id=%s)",
+            [instant, definition.pk],
+        )
+
+
 def stopped_after_first(harness, path, monkeypatch, provider=None, definition=None):
     """Send ``definition`` (the invitation by default) until its first email
     lands, then stop it.
@@ -172,6 +207,7 @@ def stopped_after_first(harness, path, monkeypatch, provider=None, definition=No
             single(harness, path, message.task_id)
     provider.on_call = None
     reached = mine.get(state__in=("delivered", "delivery_unknown")).family_id
+    stamp_deliveries(start)
     return provider, reached, later
 
 
@@ -265,7 +301,7 @@ def test_the_mail_queue_sends_a_stopped_send_to_the_rest_in_place(
         assert f"Families who get it: {EXTRA}." in body
         assert "Dates and mail schedules will show this email at" in body
         assert escape(str(rests.NOT_AGAIN)) in body
-        assert escape(str(rests.REMINDERS_FOLLOW)) in body
+        assert escape(str(rests.REMINDERS_SKIPPED)) in body
         assert "Testing mode: these emails go only to the Testing recipient." in body
         # Not paused, so no paused line (#2558).
         assert PAUSED_LINE not in body
@@ -335,7 +371,10 @@ def test_the_mail_queue_sends_a_stopped_send_to_the_rest_in_place(
     assert len(provider.calls) == 1
     renewed = invitation()
     assert renewed.current_revision_id != stopped.current_revision_id
-    assert renewed.current_revision.due_at == later
+    # An invitation keeps its time, one minute earlier (#2563).
+    assert renewed.current_revision.due_at == (
+        stopped.current_revision.due_at - timedelta(minutes=1)
+    )
     with campaign_clock(later + timedelta(minutes=1)):
         counts = read_send(harness.campaign.pk, "testing", 0, _now())
         assert counts.stopped_at is None and counts.stoppable
@@ -799,6 +838,8 @@ def test_a_reminder_is_sent_to_the_rest(
     monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
     with campaign_clock(invitation().current_revision.due_at):
         send_everything(harness, path)
+    # Delivered at the invitation's time, before the reminder's (#2563).
+    stamp_deliveries(invitation().current_revision.due_at)
     assert len(provider.calls) == EXTRA + 1
     reminder = schedule("reminder")
     _, reached, later = stopped_after_first(
@@ -809,7 +850,8 @@ def test_a_reminder_is_sent_to_the_rest(
         assert offer_state(page) == "ready" and "Reminder email stopped" in page
         body = post(admin, action="rest_preview").content.decode()
         assert f"Families who get it: {EXTRA}." in body
-        assert escape(str(rests.REMINDERS_FOLLOW)) not in body
+        assert escape(str(rests.REMINDERS_SKIPPED)) not in body
+        assert str(rests.REMINDER_LATE) in body
         assert (
             post(admin, action="rest_confirm", token=token_of_body(body)).status_code
             == 200
@@ -819,6 +861,7 @@ def test_a_reminder_is_sent_to_the_rest(
         pk=reminder.pk
     )
     assert renewed.current_revision.due_at == later
+    made_at(renewed, later)
     made = OutboxMessage.objects.order_by("-created_at").first().created_at
     with campaign_clock(later + timedelta(minutes=1)):
         send_everything(harness, path)
@@ -826,48 +869,6 @@ def test_a_reminder_is_sent_to_the_rest(
     assert again.count() == EXTRA
     assert {message.state for message in again} == {"delivered"}
     assert reached not in {message.family_id for message in again}
-
-
-def test_reminders_follow_once_the_rest_get_the_invitation(
-    families,  # noqa: F811
-    auth_service,  # noqa: F811
-    google,  # noqa: F811
-    monkeypatch,
-):
-    """Reminders behind a stopped invitation wait on it (initial_unfulfilled);
-    once the rest get the invitation, the first reminder goes to every
-    Family, none held. Past a reminder's time the rule refuses the offer,
-    in its words, so it is never offered as a dead end."""
-    harness, path = families
-    admin, _ = signed_in()
-    due = add_reminder(harness)
-    first = schedule("reminder")
-    provider, _, later = stopped_after_first(harness, path, monkeypatch)
-    with campaign_clock(due + timedelta(minutes=1)):
-        page = admin.get(PAGE).content.decode()
-        assert offer_state(page) == "rule"
-        assert "every reminder must be sent after the invitation" in page
-    with campaign_clock(later):
-        body = post(admin, action="rest_preview").content.decode()
-        assert (
-            post(admin, action="rest_confirm", token=token_of_body(body)).status_code
-            == 200
-        )
-        install(harness, requested().get().pk)
-    with campaign_clock(later + timedelta(minutes=1)):
-        send_everything(harness, path)
-    assert len(provider.calls) == EXTRA + 1
-    with campaign_clock(due):
-        plan()
-        counts = read_send(harness.campaign.pk, "testing", 0, _now())
-        assert counts.kind == "reminder"
-        assert (counts.remaining, counts.waiting) == (EXTRA + 1, 0)
-        prepare_all(harness)
-        prepare_each(harness)
-        send_all(harness, path)
-    reminders = emails_of(first)
-    assert reminders.count() == EXTRA + 1
-    assert {message.state for message in reminders} == {"delivered"}
 
 
 def test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one(
@@ -880,8 +881,10 @@ def test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one(
     reminder, which only that Family is owed, is stopped too, so no Family
     is left to email from it. The newer stop no longer hides the older
     one: the line, the preview and ``send rest-preview`` all name the
-    invitation (here held by the invitation-before-reminder rule, since
-    the reminder's time has passed), by its revision."""
+    invitation, by its revision, and it is ready although the reminder's
+    time has passed (#2563). Once the rest got the invitation, the line
+    names the reminder with nobody left: the Families reached late skip
+    it."""
     harness, path = families
     admin, _ = signed_in()
     add_reminder(harness)
@@ -904,20 +907,40 @@ def test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one(
         )
         page = admin.get(PAGE).content.decode()
         line = page.split("data-rest-slot")[1]
-        assert offer_state(page) == "rule"
+        assert offer_state(page) == "ready"
         assert "Invitation email stopped" in line
         assert "Reminder email stopped" not in line
-        assert escape(str(rests.NO_FAMILY)) not in line
-        body = post(admin, action="rest_preview").content.decode()
-        assert "data-rest-refused-rule" in body and 'name="token"' not in body
-        assert body.split("data-rest-context>")[1].startswith("Invitation email")
+        assert f"{EXTRA} Families not reached." in line
         code, document, _ = command("send", "rest-preview", secret=secret)
         assert code == 0, document
         result = document["result"]
         assert result["revision_id"] == str(stopped.current_revision_id)
-        assert (result["kind"], result["reason"]) == ("initial", "rule")
-        assert result["preview"] is None
-    assert not requested().exists()
+        assert (result["kind"], result["reason"]) == ("initial", None)
+        assert result["families"] == EXTRA and result["problems"] == []
+        body = post(admin, action="rest_preview").content.decode()
+        assert body.split("data-rest-context>")[1].startswith("Invitation email")
+        assert escape(str(rests.REMINDERS_SKIPPED)) in body
+        assert (
+            post(admin, action="rest_confirm", token=token_of_body(body)).status_code
+            == 200
+        )
+        assert install(harness, requested().get().pk).state == "applied"
+    with campaign_clock(later + timedelta(minutes=1)):
+        send_everything(harness, path)
+        stamp_deliveries(later + timedelta(minutes=1))
+        # The rest got the invitation and nothing of the stopped reminder:
+        # their occurrences of it are skipped as stopped.
+        assert len(provider.calls) == 2 + EXTRA
+        rest = ScheduleOccurrence.objects.filter(
+            revision_id=reminder.current_revision_id
+        ).exclude(state="succeeded")
+        assert rest.count() == EXTRA
+        assert set(rest.values_list("state", "reason")) == {("skipped", "send_stopped")}
+        page = admin.get(PAGE).content.decode()
+        line = page.split("data-rest-slot")[1]
+        assert offer_state(page) == "nobody"
+        assert "Reminder email stopped" in line
+        assert escape(str(rests.NO_FAMILY)) in line
 
 
 def pending_change(harness, patch):
@@ -968,7 +991,9 @@ def test_a_schedule_edit_recorded_while_send_to_the_rest_waits(
         assert install(harness, requested().get().pk).state == "applied"
         assert install(harness, edit.request_id).state != "applied"
     renewed = invitation()
-    assert renewed.current_revision.due_at == later
+    assert renewed.current_revision.due_at == (
+        stopped.current_revision.due_at - timedelta(minutes=1)
+    )
     with campaign_clock(later + timedelta(minutes=1)):
         send_everything(harness, path)
     again = emails_of(renewed)
@@ -1048,7 +1073,8 @@ def test_the_command_line_sends_to_the_rest_as_the_page_does(
             assert "Send the stopped invitation email in testing" in errors
             assert f"Families who get it: {EXTRA}." in errors
             assert str(rests.NOT_AGAIN) in errors
-            assert str(rests.REMINDERS_FOLLOW) in errors
+            assert str(rests.REMINDERS_SKIPPED) in errors
+            assert "its send time becomes just before its own" in errors
         code, refused, _ = command(
             "send", "rest-confirm", "--token", token + "x", "--yes", secret=secret
         )

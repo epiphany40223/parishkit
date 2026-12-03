@@ -23,6 +23,7 @@ from parishkit.stewardship.runtime_grants import (
     PUBLICATION_WORKER_TABLES,
     login_name,
     pending_revokes,
+    runtime_grants,
 )
 from parishkit.stewardship.runtime_identities import database_identities
 
@@ -747,6 +748,41 @@ def test_grant_provisioning_refuses_excess_table_and_column_authority(rows):
             provisioning._admit_existing_grants(
                 cursor, "web", {"table": {"SELECT"}}, {"metadata": {"SELECT": {"id"}}}
             )
+
+
+@pytest.mark.parametrize(
+    ("role", "held"),
+    [
+        # What an installed v1.35.0 site's login already holds on the table.
+        (ServiceRole.WORKER, ("SELECT", "INSERT")),
+        (ServiceRole.SCHEDULER, ()),
+        (ServiceRole.MAIL_DISPATCH, ()),
+        # And after this release's database-grants step, run again.
+        (ServiceRole.SCHEDULER, ("SELECT",)),
+        (ServiceRole.MAIL_DISPATCH, ("SELECT",)),
+    ],
+)
+def test_grant_provisioning_admits_an_installed_sites_schedule_selection(role, held):
+    """The upgrade's database-grants step admits what each login that plans
+    already holds on the schedule selections (#2563): the worker's INSERT
+    (setup completion) stays declared beside its SELECT."""
+    tables, columns = runtime_grants(role)
+    table = "stewardship_schedule_selection"
+    cursor = Cursor()
+    # has_column_privilege also reports a whole-table privilege per column.
+    results = iter(
+        [
+            [("public", table, privilege) for privilege in held],
+            [
+                ("public", table, column, privilege)
+                for column in ("id", "version")
+                for privilege in held
+            ],
+        ]
+    )
+    cursor.fetchall = lambda: next(results)
+    provisioning._admit_existing_grants(cursor, login_name(role), tables, columns)
+    assert next(results, None) is None
 
 
 SET = "20261020T020000Z"

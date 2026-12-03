@@ -2994,8 +2994,9 @@ either channel confirms on the other. With no send to stop it is
 at the [prompt](#command-line-confirmation) (`--yes` answers it), naming
 the send, its counts (the Families not reached yet as "not known yet", and
 `null` in the preview's `impact`, while the Family list is being refreshed)
-and the page's own caution (for an invitation, that its Families' reminders
-also wait), after the role check and
+and the page's own caution (for an invitation, that reminders whose time
+passes before it reaches those Families are skipped for them), after the
+role check and
 the token's signature check (an altered token is `invalid` before the
 prompt). The page's `confirm` records the stop and the page's own
 `family_send_stopped` event, and its `record` hook records the command's
@@ -3034,8 +3035,8 @@ still being applied, or a campaign that no longer sends it) it is
 `stale_version`. `send rest-confirm` is
 [fresh-gated](#fresh-gated-actions-from-the-command-line) and always asks
 at the [prompt](#command-line-confirmation) (`--yes` answers it), naming the
-send, its new send time and the Families who get it (or "not known yet"),
-after the role check and the token's signature check (an altered token is
+send, its new send time, the Families who get it (or "not known yet") and
+which reminders are skipped, after the role check and the token's signature check (an altered token is
 `invalid` before the prompt). The page's `confirm` records the
 configuration request and the page's own `family_send_rest_requested`
 event, and its `attach` hook records the command's
@@ -3969,7 +3970,11 @@ pages answer 409. A resend of a Family email of a
 [stopped send](../admin-portal/spec.md#stop-this-send) (`retry_failed`,
 `retry_unsent` or `resend`) is `stale_version` with the page's reason
 `send_stopped` and its words as `message` ([#531](https://github.com/epiphany40223/parishkit/issues/531); a default, pending the
-Administrator's decision). The refusal's detail is its own verb,
+Administrator's decision). A resend of a reminder the Family skips, its
+invitation having reached it after that reminder's time
+([Reminders already sent](../background-processing/spec.md#reminders-already-sent)),
+is refused the same way with the reason `invitation_after_reminder`. The
+refusal's detail is its own verb,
 `delivery refusal-show` (a default, pending Administrator confirmation).
 `delivery resolve` is the delivery page's resolution form in the page's
 command scope, keyed by its `command_id`, recording
