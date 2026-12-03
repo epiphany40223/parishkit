@@ -11,7 +11,10 @@
   with a usable email in ParishSoft" when none of them has one
   (ministry.no_email; importing would not help), else "No leader is a user"
   (ministry.no_user). A Ministry ParishSoft lists no leader for says that.
-  There is no count column (Administrator, 2026-12-02).
+  Those words are ministry.note (ministry_leaders.ministry_rows), which the
+  download and pk-admin share. There is no count column (Administrator,
+  2026-12-02). The export row (#2523) is drawn only under a table with rows;
+  its form's sort follows an in-place sort (data-table-sync).
 {% endcomment %}{% if no_campaign %}<p id="ministry-coverage-none">{% translate "Nobody leads a Ministry now, because there is no current campaign that asks about Ministries." %}</p>{% elif leaders_status %}{% include "stewardship/components/part-status.html" with part_status=leaders_status %}{% else %}
 {% translate "Leaders by Ministry pages" as navigator_label %}
 <div id="{{ coverage.anchor }}" data-table-region>
@@ -26,10 +29,13 @@
     <tbody>
     {% for ministry in coverage.rows %}<tr>
       <th scope="row">{{ ministry.name }}</th>
-      <td>{% if ministry.leaders %}<span class="name-list">{% for leader in ministry.leaders %}{% if leader.user %}<a href="{{ leader.url }}">{{ leader.name }}</a>: {{ leader.status }}{% elif leader.no_email %}{{ leader.name }}: {{ leader.status }}{% else %}{{ leader.name }}: <a href="{{ leader.url }}" aria-label="{% translate 'Not a user: import on Users' %}">{{ leader.status }}</a>{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}{% if ministry.no_email %}<br><strong>{% translate "No leader with a usable email in ParishSoft" %}</strong>{% elif ministry.no_user %}<br><strong>{% translate "No leader is a user" %}</strong>{% endif %}</span>{% else %}{% translate "No leader in ParishSoft" %}{% endif %}</td>
+      <td>{% if ministry.leaders %}<span class="name-list">{% for leader in ministry.leaders %}{% if leader.user %}<a href="{{ leader.url }}">{{ leader.name }}</a>: {{ leader.status }}{% elif leader.no_email %}{{ leader.name }}: {{ leader.status }}{% else %}{{ leader.name }}: <a href="{{ leader.url }}" aria-label="{% translate 'Not a user: import on Users' %}">{{ leader.status }}</a>{% endif %}{% if not forloop.last %}<br>{% endif %}{% endfor %}{% if ministry.note %}<br><strong>{{ ministry.note }}</strong>{% endif %}</span>{% else %}{{ ministry.note }}{% endif %}</td>
     </tr>{% empty %}<tr><td colspan="2">{% translate "This campaign has no Ministries that ParishSoft still lists. Choose them in Campaign settings → Ministry selections." %}</td></tr>{% endfor %}
     </tbody>
   </table>
   </div>
 {% include "stewardship/table-navigator.html" with table=coverage label=navigator_label %}
-</div>{% endif %}
+</div>
+{% if coverage.rows %}<div class="export-pane">
+<form id="by-ministry-export" data-table-sync method="post" action="{% url 'admin:ministry_leaders_export' %}">{% csrf_token %}<input type="hidden" name="tab" value="by-ministry"><input type="hidden" name="sort" value="{{ coverage.sort }}">
+{% export_actions "csv" "xlsx" name="by-ministry" label=_("Export these Ministries") %}</form></div>{% endif %}{% endif %}

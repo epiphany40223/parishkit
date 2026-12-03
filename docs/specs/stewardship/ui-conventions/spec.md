@@ -6362,6 +6362,11 @@ Recorded exceptions to the rule above:
   the page, whose CSV, XLSX and PDF follow the rule above. Pending
   Administrator confirmation.
 
+- **Ministries, Leaders and Leaders by Ministry:** CSV and XLSX, no PDF
+  ([#2523](https://github.com/epiphany40223/parishkit/issues/2523)). The
+  Administrator asked for those two formats (2026-12-02); the tabs are
+  read on the page.
+
 Not data exports, so outside the rule: the deployment configuration
 document, hosted files (served as uploaded) and chart images.
 
@@ -6505,7 +6510,8 @@ opens a separate "prepare, then download" page. This holds for both kinds:
   starting a new export. After 30 minutes the page stops checking and
   says the file is taking longer than usual.
 - **In-memory exports** (Limitations, Census changes, Ministry requests'
-  Export these requests, Roster changes to enter and System logs) answer
+  Export these requests, Roster changes to enter, the Ministries page's
+  leaders tabs and System logs) answer
   the request with the file, which is downloaded in place too. The
   button stays busy until the file arrives, not for a fixed time.
 

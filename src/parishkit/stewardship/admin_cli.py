@@ -2031,6 +2031,13 @@ def ministries_list(args, preamble, runtime, context):
     return read_ministries(context["caller"], runtime)
 
 
+def ministries_leaders(args, preamble, runtime, context):
+    """The Ministries page's Leaders or Leaders by Ministry tab (#2523)."""
+    from .admin_ministry_leaders import read_leaders
+
+    return read_leaders(context["caller"], runtime, by_ministry=args.by_ministry)
+
+
 def branding_show(args, preamble, runtime, context):
     """The current parish logos Parish logos draws (PR 10)."""
     from .admin_settings import read_branding
@@ -5329,6 +5336,15 @@ def _users_email_options(parser):
     )
 
 
+def _ministries_leaders_options(parser):
+    """Options of ``ministries leaders``: which of the two tabs (#2523)."""
+    parser.add_argument(
+        "--by-ministry",
+        action="store_true",
+        help="list each Ministry with its leaders, as Leaders by Ministry does",
+    )
+
+
 def _users_list_options(parser):
     """Options of ``users list``: the Users table's sort (#952)."""
     parser.add_argument(
@@ -6392,6 +6408,7 @@ def _settings_specs():
     reviewed token. The other pages'
     changes come later in PR 10.
     """
+    from .admin_ministry_leaders import MinistryLeaders
     from .admin_parish import ParishConfirm, ParishPreview
     from .admin_settings import BrandingShow, CampaignShares, MinistryList, ParishShow
 
@@ -6438,6 +6455,18 @@ def _settings_specs():
             "List the Ministry catalog and whether each is in the campaign.",
             ministries_list,
             MinistryList,
+        ),
+        # Its Leaders tabs (#2523); the definer audits the read, as the tabs'.
+        CommandSpec(
+            "ministries leaders",
+            "List who leads which Ministries, as the Ministries page's tabs do.",
+            ministries_leaders,
+            "read_only",
+            False,
+            MinistryLeaders.field_names(),
+            10,
+            options=(_ministries_leaders_options,),
+            audit_event="ministry_leaders_listed",
         ),
         read(
             "branding show",

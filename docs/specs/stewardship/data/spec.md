@@ -1545,7 +1545,8 @@ whose contact record lists no usable address (the leaders
 Member's Name, Member DUID and the ascending DUIDs of the Ministries they
 lead. It answers only a live Administrator Admin session, takes no
 address and audits each read (`ministry_leaders_listed`, a count only).
-The Ministries page's [Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs) show it.
+The Ministries page's [Leaders tabs](../admin-portal/spec.md#ministry-leaders-tabs) show it, and
+their downloads and `pk-admin ministries leaders` read through it.
 
 #### Ministry leader changes
 

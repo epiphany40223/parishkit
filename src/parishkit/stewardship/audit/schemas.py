@@ -119,6 +119,8 @@ class Action(StrEnum):
     # definer records itself (``count`` is the leader rows, never an
     # address).
     MINISTRY_LEADERS_LISTED = "ministry_leaders_listed"
+    # A Leaders tab's download (#2523); ``count`` is the rows in the file.
+    MINISTRY_LEADERS_EXPORTED = "ministry_leaders_exported"
     # The queue's Export these requests download (#1157).
     MINISTRY_FOLLOWUP_EXPORTED = "ministry_followup_exported"
     MINISTRY_REQUEST_UPDATED = "ministry_request_updated"

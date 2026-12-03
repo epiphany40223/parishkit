@@ -1608,6 +1608,29 @@ campaign's options too, with `editable` false. With no current campaign,
 or an unknown one, `campaign shares` is exit 1 (`not_available`).
 `branding show` prints the logos' stored facts, never their images.
 
+`ministries leaders` prints the Ministries page's **Leaders** tab, or with
+`--by-ministry` its **Leaders by Ministry** tab: every row, in the table's
+default order. Any session may run it, Administrators only. Each read is
+recorded in System logs (`ministry_leaders_listed`, with the number of
+leaders, never an address). The page's own downloads of the tabs (Export
+XLSX and Export CSV) hold the same rows.
+
+```sh
+pk-admin ministries leaders
+pk-admin ministries leaders --by-ministry
+```
+
+| `ministries leaders` field | What it holds |
+| --- | --- |
+| `version` | The applied configuration's version |
+| `campaign_id` | The current campaign |
+| `leaders` | Each leader: `name`, `member_duid` (null for a user who leads nothing), `email` (null for a leader with no usable email in ParishSoft), `role` (null for a leader who is not a user), `last_login` (null when never), `status` ("user, signed in", "user, not signed in yet", "not a user" or "no usable email") and the `ministries` they lead, by name; null with `--by-ministry` |
+| `ministries` | With `--by-ministry`, each Ministry of the campaign: `name`, its `leaders` (`name` and `status`) and `note` ("No leader in ParishSoft", "No leader with a usable email in ParishSoft" or "No leader is a user", as on the page; null otherwise); null without `--by-ministry` |
+
+With no current campaign that asks about Ministries, `ministries leaders`
+is exit 1 (`not_available`); when the leaders cannot be read, it is exit 3
+(`unavailable`).
+
 `parish preview` and `parish confirm` are the Parish settings page's
 **Review** and **Apply**, as `schedule preview` and `schedule confirm` are
 for schedules. They need a full-scope session. The change document has
@@ -4616,3 +4639,6 @@ Each change is recorded in System logs as on the page
   `admin_cmd_export_ministry_packet` is no longer recorded; earlier events
   keep it. Use `followup export` (Ministry requests' Export these requests)
   or `export ministry` (one Ministry's join or leave list) instead.
+- `pk-admin/1` (#2523): additive. `ministries leaders [--by-ministry]`, the
+  Ministries page's Leaders and Leaders by Ministry tabs (any session,
+  Administrators only; records `ministry_leaders_listed`, as the tabs do).

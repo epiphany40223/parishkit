@@ -247,6 +247,7 @@ def table_workbook(
     freeze_first_column=False,
     information=None,
     created=None,
+    wrap_lines=False,
 ):
     """One styled sheet of ``headings`` over ``rows``, as XLSX bytes.
 
@@ -257,14 +258,17 @@ def table_workbook(
     sheet, the printed page header and the workbook. ``information`` (label,
     value) pairs, when given, become the shared "Report information" sheet
     after the table; ``created`` is the workbook's creation time
-    (``describe``).
+    (``describe``). ``wrap_lines`` shows a cell's several lines as lines.
     """
     book = Workbook()
     sheet = book.active
     sheet.title = sheet_title
     for row_number, values in enumerate((headings, *rows), start=1):
         for column, value in enumerate(values, start=1):
-            xlsx_cell(sheet, row_number, column, value)
+            cell = xlsx_cell(sheet, row_number, column, value)
+            if wrap_lines and isinstance(value, str) and "\n" in value:
+                # ``style_table`` keeps the wrapping a writer asked for.
+                cell.alignment = WRAP_ALIGNMENT
     style_table(sheet, freeze_first_column=freeze_first_column, title=sheet_title)
     if information:
         details = book.create_sheet("Report information")

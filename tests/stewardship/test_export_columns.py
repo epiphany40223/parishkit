@@ -20,7 +20,8 @@ fails here until it has a case. A case without a PDF table must be on the
 recorded list below, so a new export cannot quietly skip its PDF. System
 logs is the recorded exception in the UX spec's Downloaded files section:
 CSV and XLSX share plain headings, it has no PDF, and it keeps its
-cross-link identifiers.
+cross-link identifiers. The Ministries page's leaders tabs have no PDF
+either (#2523).
 """
 
 import ast
@@ -36,6 +37,7 @@ from django.urls import get_resolver
 from openpyxl import load_workbook
 
 import parishkit.stewardship
+from parishkit.stewardship.accounts import ministry_leader_exports
 from parishkit.stewardship.audit import log_reads
 from parishkit.stewardship.reports import (
     family_test_names,
@@ -119,10 +121,10 @@ ROUTED_PAGE_DOWNLOADS = routed_page_downloads(get_resolver().url_patterns)
 PAGE_EXCEPTIONS = frozenset()
 # The cases whose PDF is not a table of their columns, each a recorded
 # reason in the UX spec's Downloaded files section: the postal mail merge's
-# PDF is address labels (checked by value in its case) and System logs has
-# no PDF. Every other case must have one; the participation PDF's tables
-# follow its chart since #1557.
-NO_PDF_TABLE = frozenset({"postal_outreach", "system_logs"})
+# PDF is address labels (checked by value in its case), and System logs and
+# the Ministries page's leaders tabs (#2523) have no PDF. Every other case
+# must have one; the participation PDF's tables follow its chart since #1557.
+NO_PDF_TABLE = frozenset({"postal_outreach", "system_logs", "ministry_leaders"})
 # Every other registered page download is a case below of the same name, so
 # a new page download fails the guard until it is checked or excepted.
 PAGE_CASES = tuple(sorted(set(PAGE_DOWNLOADS) - PAGE_EXCEPTIONS))
@@ -516,6 +518,44 @@ def case_system_logs(monkeypatch):
         log_reads.export_body(rows, "xlsx", zone, as_of=SUBMITTED)
     )
     return list(log_reads.EXPORT_HEADINGS.values()), headers, sheets, None, labels
+
+
+def case_ministry_leaders(monkeypatch):
+    """The Ministries page's Leaders and Leaders by Ministry tabs (#2523)."""
+    zone = ZoneInfo("America/Chicago")
+    leader = {
+        "name": "Garcia, Ana",
+        "member_duid": 900,
+        "email": "ann@example.org",
+        "no_email": False,
+        "role_label": "Staff",
+        "last_login": SUBMITTED,
+        "user": True,
+        "ministry_names": ["Choir"],
+        "status": "user, signed in",
+    }
+    results = []
+    for tab, row in (
+        ("leaders", leader),
+        ("by-ministry", {"name": "Choir", "leaders": [leader], "note": None}),
+    ):
+        csv_body, xlsx_body = (
+            ministry_leader_exports.export_body(
+                tab, [row], fmt, zone, parish="P", campaign="C", as_of=SUBMITTED
+            )
+            for fmt in ("csv", "xlsx")
+        )
+        sheets, labels = xlsx_headers(xlsx_body)
+        results.append(
+            (
+                ministry_leader_exports.HEADINGS[tab],
+                csv_headers(csv_body),
+                sheets,
+                None,
+                labels,
+            )
+        )
+    return results
 
 
 # A page download without a case maps to None, which the page-download

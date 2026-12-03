@@ -207,6 +207,42 @@ PARTS = {
 }
 
 
+def asks_about_ministries(campaign):
+    """Whether anybody can lead a Ministry: a current campaign that asks."""
+    return campaign is not None and "ministry" in campaign["modules"]
+
+
+def page_people(service):
+    """The page's users and their identities, as ``leader_rows`` takes them.
+
+    Read in the same snapshot as the catalog (``_state``).
+    """
+    records = applied_users(service)[1]
+    identities = policy_identities(records)
+    return user_list(records, identities), identities
+
+
+def tab_rows(chosen, listed, catalog, people):
+    """A leaders tab's rows, unsorted.
+
+    Shared by the tab, its download (``ministry_leader_exports``) and
+    ``pk-admin ministries leaders`` (#2523). ``listed`` is
+    ``read_leader_list``'s answer; the rows are the leaders themselves
+    (``leaders``) or the campaign's Ministries with theirs.
+    """
+    leaders = leader_rows(listed.rows, *people, no_email=listed.no_email)
+    if chosen == "leaders":
+        return leaders
+    return ministry_rows(
+        [
+            {"duid": row["duid"], "name": row["name"]}
+            for row in catalog
+            if row["included"]
+        ],
+        leaders,
+    )
+
+
 def ministry_tabs(path, parameters):
     """The page's tabs (#2418): Catalog (the default), Leaders, Leaders by Ministry.
 
@@ -257,7 +293,7 @@ def _leaders_context(request, chosen, selected, catalog, campaign, people):
     prefix = LEADERS_PREFIX if chosen == "leaders" else BY_MINISTRY_PREFIX
     sorting = LEADER_SORTING if chosen == "leaders" else MINISTRY_SORTING
     sorting.parse(selected, prefix)
-    if campaign is None or "ministry" not in campaign["modules"]:
+    if not asks_about_ministries(campaign):
         return {"no_campaign": True}
     try:
         listed = read_leader_list(request.session.session_key)
@@ -273,29 +309,22 @@ def _leaders_context(request, chosen, selected, catalog, campaign, people):
                 PARTS[chosen], shown=shown, retry=not passive_read(request)
             )
         }
-    leaders = leader_rows(listed.rows, *people, no_email=listed.no_email)
+    rows = tab_rows(chosen, listed, catalog, people)
     carry = (("tab", chosen),)
     if chosen == "leaders":
         # The line under the table counts the leaders the Users page can
         # import apart from those with no usable email, who it cannot.
-        no_email = sum(1 for row in leaders if row["no_email"])
+        no_email = sum(1 for row in rows if row["no_email"])
         return {
             "leaders": paginate(
-                leaders, selected, prefix=prefix, carry=carry, sorting=sorting
+                rows, selected, prefix=prefix, carry=carry, sorting=sorting
             ),
-            "not_users": sum(1 for row in leaders if not row["user"]) - no_email,
+            "not_users": sum(1 for row in rows if not row["user"]) - no_email,
             "no_email": no_email,
         }
-    ministries = [
-        {"duid": row["duid"], "name": row["name"]} for row in catalog if row["included"]
-    ]
     return {
         "coverage": paginate(
-            ministry_rows(ministries, leaders),
-            selected,
-            prefix=prefix,
-            carry=carry,
-            sorting=sorting,
+            rows, selected, prefix=prefix, carry=carry, sorting=sorting
         )
     }
 
@@ -332,9 +361,7 @@ def ministries(request):
                 "campaign_link": campaign_ministries_link(configuration),
             }
             if leaders_tab:
-                records = applied_users(service)[1]
-                identities = policy_identities(records)
-                people = (user_list(records, identities), identities)
+                people = page_people(service)
                 request._stewardship_display_configuration = configuration
             else:
                 context |= _catalog_context(selected, catalog)

@@ -2202,7 +2202,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `daily_digest_snapshot` | Daily report | Report emails | Administrator, Staff | (report document title) daily report | `/admin/reports/emailed/daily/<snapshot>/` | (same) | Its old address, which daily report emails sent before NAV-12 link, is gone, with no redirect (#864). |
 | `parish_settings` | Parish settings | Menu: Parish settings | Administrator | (same) | `/admin/parish/settings/` | (same) | Hand-written Administration link removed. |
 | `branding_settings` | Parish logos | Menu: Parish logos | Administrator | (same) | `/admin/parish/logos/` | (same) | An upload answers with the review dialog's review of the staged logos, and the dialog's Apply posts here (#750); a refused upload re-renders Parish logos (status 400). The page takes no query: the old Review parish logos address and the `?review=` and `?request=` addresses are gone. |
-| `ministries` | Ministries | Menu: Ministries | Administrator | Ministry activity | `/admin/parish/ministries/` | (same) | A read-only catalog: no Activity column, sort, filter or Review activation / inactivation, and every POST is refused (Administrator, 2026-10-13, #1267). Tabs (`?tab=`): Catalog, Leaders and Leaders by Ministry ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)). |
+| `ministries` | Ministries | Menu: Ministries | Administrator | Ministry activity | `/admin/parish/ministries/` | (same) | A read-only catalog: no Activity column, sort, filter or Review activation / inactivation, and every POST is refused (Administrator, 2026-10-13, #1267). Tabs (`?tab=`): Catalog, Leaders and Leaders by Ministry ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)); the leaders tabs' export rows post to `/admin/parish/ministries/leaders/export/` (`ministry_leaders_export`, POST only, [#2523](https://github.com/epiphany40223/parishkit/issues/2523)). |
 | `hosted_files` | Hosted files | Menu: Hosted files | Administrator | (same) | `/admin/parish/files/` | (same) |  |
 | `hosted_file_delete` | Delete hosted files | Hosted files | Administrator | (same) | `/admin/parish/files/deletion/` (POST only) | (same) | The table's confirmation dialog posts here (#879); it answers with a redirect or a refusal, never a page. |
 | `hosted_file_rename` | Change placeholder name | Hosted files | Administrator | (same) | `/admin/parish/files/<file>/name/` | (same) |  |
@@ -3699,6 +3699,31 @@ the import table's read. The tabs need user management as well as the
 page's configuration access; both are Administrator-only, so Staff get
 the standard Administrators-only refusal.
 
+Below its table, each tab has the shared
+[export row](../ui-conventions/spec.md#downloaded-files), Export XLSX and
+Export CSV, which downloads that tab in place
+([#2523](https://github.com/epiphany40223/parishkit/issues/2523)). The row
+is drawn only with a table that has rows, so there is always something to
+download: not with no campaign, with leaders that cannot be read or with an
+empty table. The file holds every row of the tab, not just the page shown,
+in the tab's applied sort, under the page's columns and words: for Leaders,
+Member, Member DUID, Email, User, Last successful sign-in (in the browser's
+zone, like every download's times) and Ministries led (one per line in its
+cell); for Leaders by Ministry, Ministry and Leaders (one leader per line
+with their status, ending with the line that says why nobody but Staff and
+Administrators reviews its requests, or "No leader in ParishSoft"). There
+is no Ministry DUID column and no open requests column (Administrator,
+2026-12-02). Each tab's post to `/admin/parish/ministries/leaders/export/`
+(`ministry_leaders_export`) is admitted as the tab is, reads the leaders
+once through the tab's own definer (so it also records
+`ministry_leaders_listed`), checks access again once the file is made, and
+records `ministry_leaders_exported` with the number of rows and never an
+address or name, its outcome failed when making the file or that last check
+fails. A post that finds nothing to download (a page drawn
+earlier) is refused in plain words. `pk-admin ministries leaders` prints
+the same rows
+([admin automation](../admin-automation/spec.md#schedules-and-configuration)).
+
 If the leaders cannot be read, the tab says so in place of its table, and
 it never asks for a reload: like the import table, it
 [brings them in by itself](../ui-conventions/spec.md#pages-that-update-themselves).
@@ -3714,8 +3739,9 @@ campaign's Ministries and Users is already three tables long; they are for
 Administrators only, as the page is, since Staff see leader counts only on
 Ministry requests (#1594); and they cover only the current campaign's
 Ministries, the only ones the leaders definition covers. A download and a
-`pk-admin` command, optional in the issue, are not built
-([#2523](https://github.com/epiphany40223/parishkit/issues/2523)). After
+`pk-admin` command, optional in the issue, came later
+([#2523](https://github.com/epiphany40223/parishkit/issues/2523); the
+Administrator asked for CSV and XLSX on 2026-12-02). After
 checking the tabs (2026-12-02) the Administrator asked for the leaders with
 no usable email to be named on both tabs, removed a "Leaders who are users"
 count column from Leaders by Ministry, and left out a Ministry DUID column

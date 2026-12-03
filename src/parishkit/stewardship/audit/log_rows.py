@@ -375,6 +375,7 @@ ACTIVITY_TYPES = {
         "roster_changes_exported",
         "pledges_to_enter_exported",
         "ministry_followup_exported",
+        "ministry_leaders_exported",
         "talents_report_exported",
         "system_logs_exported",
     ),

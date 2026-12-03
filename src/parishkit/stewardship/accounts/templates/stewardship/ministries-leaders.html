@@ -9,6 +9,8 @@
   can be imported (not_users) and those with no usable email (no_email), is
   drawn only when the table has rows. If the leaders cannot be read, the
   part-status notice stands in for the table and brings them in by itself.
+  The export row (#2523) is drawn only under a table with rows; its form's
+  sort follows an in-place sort (data-table-sync).
 {% endcomment %}{% if no_campaign %}<p id="ministry-leaders-none">{% translate "Nobody leads a Ministry now, because there is no current campaign that asks about Ministries." %}</p>{% elif leaders_status %}{% include "stewardship/components/part-status.html" with part_status=leaders_status %}{% else %}
 {% translate "Leader pages" as navigator_label %}
 <div id="{{ leaders.anchor }}" data-table-region>
@@ -38,4 +40,7 @@
   </div>
 {% include "stewardship/table-navigator.html" with table=leaders label=navigator_label %}
 </div>
-{% if leaders.rows %}<p class="help" id="ministry-leaders-not-users">{% if not_users %}{% blocktranslate count count=not_users %}{{ count }} leader isn't a user yet, so can't sign in. Import leaders on Users.{% plural %}{{ count }} leaders aren't users yet, so can't sign in. Import leaders on Users.{% endblocktranslate %}{% if no_email %} {% endif %}{% endif %}{% if no_email %}{% blocktranslate count count=no_email %}{{ count }} leader has no usable email in ParishSoft, so can't sign in or be imported until one is added there.{% plural %}{{ count }} leaders have no usable email in ParishSoft, so can't sign in or be imported until one is added there.{% endblocktranslate %}{% endif %}{% if not not_users and not no_email %}{% translate "Every leader listed is a user." %}{% endif %}</p>{% endif %}{% endif %}
+{% if leaders.rows %}<p class="help" id="ministry-leaders-not-users">{% if not_users %}{% blocktranslate count count=not_users %}{{ count }} leader isn't a user yet, so can't sign in. Import leaders on Users.{% plural %}{{ count }} leaders aren't users yet, so can't sign in. Import leaders on Users.{% endblocktranslate %}{% if no_email %} {% endif %}{% endif %}{% if no_email %}{% blocktranslate count count=no_email %}{{ count }} leader has no usable email in ParishSoft, so can't sign in or be imported until one is added there.{% plural %}{{ count }} leaders have no usable email in ParishSoft, so can't sign in or be imported until one is added there.{% endblocktranslate %}{% endif %}{% if not not_users and not no_email %}{% translate "Every leader listed is a user." %}{% endif %}</p>
+<div class="export-pane">
+<form id="leaders-export" data-table-sync method="post" action="{% url 'admin:ministry_leaders_export' %}">{% csrf_token %}<input type="hidden" name="tab" value="leaders"><input type="hidden" name="sort" value="{{ leaders.sort }}">
+{% export_actions "csv" "xlsx" name="leaders" label=_("Export these leaders") %}</form></div>{% endif %}{% endif %}

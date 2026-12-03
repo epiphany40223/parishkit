@@ -219,15 +219,13 @@ LEDGER = {
     # prints its cleaned HTML, generated plain text and removed markup.
     "content_plain_text": command("content preview"),
     "parish_settings": command("parish show", "parish preview", "parish confirm"),
-    # The Catalog tab changes nothing since #1267. The Leaders tabs (#2418)
-    # are reads too, but the command for which Ministries each user leads
-    # is missing: tracked in #2523.
-    "ministries": command("ministries list"),
-    # The Leaders tabs' passive status (#2418): no data of its own. The
-    # import read lists the leaders who are not users yet, and ``users
-    # list`` each user's role and sign-in; which Ministries a user leads
-    # has no command yet (#2523).
-    "ministry_leaders_status": command("users import-leaders"),
+    # The Catalog tab changes nothing since #1267; the Leaders tabs (#2418)
+    # are reads too.
+    "ministries": command("ministries list", "ministries leaders"),
+    # The Leaders tabs' passive status (#2418): no data of its own.
+    "ministry_leaders_status": command("ministries leaders"),
+    # Their downloads (#2523): the command prints the same rows.
+    "ministry_leaders_export": command("ministries leaders"),
     "hosted_files": command("files list"),
     "hosted_file_delete": command("files delete"),
     "hosted_file_rename": command("files rename"),
