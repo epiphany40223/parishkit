@@ -194,9 +194,18 @@ def test_conflicting_partial_chunk_is_never_overwritten(response_service):
 
 
 def test_historical_rebuild_survives_compacted_source_membership(tmp_path, monkeypatch):
-    """The permanent cutoff and first eligibility suffice after real compaction."""
+    """The permanent cutoff and first eligibility suffice after real compaction.
+
+    The first promotion makes the Testing draft's Family links (#205), and
+    their generation names that snapshot, which keeps it reconstructable as
+    live credential state. So the rebuilt snapshot is the second of the old
+    day's three: neither pinned nor that day's anchor.
+    """
     from types import SimpleNamespace
 
+    from parishkit.stewardship.campaigns.credential_models import (
+        FamilyAccessTokenGeneration,
+    )
     from parishkit.stewardship.source import snapshots
     from parishkit.stewardship.source.leases import _now
     from parishkit.stewardship.source.models import SourceCurrent, SourceMutationLease
@@ -212,17 +221,24 @@ def test_historical_rebuild_survives_compacted_source_membership(tmp_path, monke
         now = _now()
     old = (now - timedelta(days=100)).replace(hour=10, minute=0, second=0)
     history = []
-    for instant in (old, old + timedelta(hours=1), now):
+    for instant in (old, old + timedelta(hours=1), old + timedelta(hours=2), now):
         with monkeypatch.context() as changed:
             changed.setattr(snapshots, "_now", lambda instant=instant: instant)
             snapshot, lease = prepare(response_source())
             history.append(promote(snapshot, lease, campaign, rings))
-    harness = SimpleNamespace(campaign=campaign, snapshot=history[0])
+    campaign.refresh_from_db()
+    links = FamilyAccessTokenGeneration.objects.get(
+        pk=campaign.active_token_generation_id
+    )
+    assert links.source_snapshot_id == history[0].pk
+    harness = SimpleNamespace(campaign=campaign, snapshot=history[1])
     record, claim = allocation(harness)
     assert cleanup().snapshot_count == 1
-    history[0].refresh_from_db()
-    assert history[0].compacted_at is not None
-    assert not SnapshotFamily.objects.filter(snapshot=history[0]).exists()
+    for snapshot in history:
+        snapshot.refresh_from_db()
+    assert history[1].compacted_at is not None
+    assert not SnapshotFamily.objects.filter(snapshot=history[1]).exists()
+    assert history[0].compacted_at is None
     ready = materialize_fact_set(record.pk, claim, admit=permit)
     assert set(ready.days.values_list("cohort_denominator", flat=True)) == {1}
     assert verify_fact_set(record.pk, admit=permit) == ()
