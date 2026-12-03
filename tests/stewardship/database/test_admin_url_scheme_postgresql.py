@@ -140,8 +140,8 @@ def test_group_roots_open_the_first_entry_the_viewer_may_open(auth_service, goog
     browser, _ = signed_in()
     for root, first in (
         ("/admin/campaign/", "/admin/campaign/settings/"),
-        # Pause and resume mail is greyed out in Testing mode.
-        ("/admin/mail/", "/admin/mail/queue/"),
+        # Pause and resume mail is offered in Testing mode too (#531).
+        ("/admin/mail/", "/admin/mail/controls/"),
         ("/admin/parish/", "/admin/parish/settings/"),
     ):
         response = browser.get(root)
