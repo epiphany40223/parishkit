@@ -2150,9 +2150,14 @@ if [ "$testing_mail" = 1 ]; then
     # The last time 0215's refusal is asked (#205): web served until now, so
     # an Administrator could have started a go-live during the backup. With
     # nothing online it cannot change again before step 4. Nothing was
-    # retargeted, so a refusal starts the current release again (the EXIT
-    # trap, phase stopped).
-    testing_mail_settled "Nothing was changed; the current release starts again." || exit 1
+    # retargeted. A refusal starts the current release again (the EXIT
+    # trap, phase stopped), except in a resumed run, where web was already
+    # down and the trap starts nothing (the maintenance page stays up).
+    if [ "$resumed" = 1 ]; then
+        testing_mail_settled "Nothing was changed; nothing is started and the maintenance page stays up." || exit 1
+    else
+        testing_mail_settled "Nothing was changed; the current release starts again." || exit 1
+    fi
 fi
 
 if [ "$mode" = rollback ]; then

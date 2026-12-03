@@ -460,7 +460,14 @@ case "$*" in
         exit "${FAKE_TESTING_CREDENTIALS:-0}" ;;
     *"stewardship_rehearsal_credential"*)
         if grep -qxF web "$stopped" 2>/dev/null; then
-            echo "${FAKE_TESTING_MAIL_OFFLINE:-t}"
+            # A repeated run begins with web down: FAKE_RUN_TAG names that
+            # run, which answers "settled" until its own `stop web`.
+            if [ -n "$FAKE_RUN_TAG" ] &&
+                [ ! -e "$FAKE_STATE/webstop-$FAKE_RUN_TAG" ]; then
+                echo t
+            else
+                echo "${FAKE_TESTING_MAIL_OFFLINE:-t}"
+            fi
         elif grep -qxF worker "$stopped" 2>/dev/null; then
             echo "${FAKE_TESTING_MAIL_LATER:-t}"
         else
@@ -473,6 +480,7 @@ case "$*" in
             echo "stop refused by the stand-in" >&2
             exit 1
         fi
+        [[ "$*" != *" stop web"* ]] || : >"$FAKE_STATE/webstop-${FAKE_RUN_TAG:-}"
         for s in "$@"; do [[ "$s" = -* ]] || echo "$s" >>"$stopped"; done
         if [ -n "$FAKE_RESTART_WORKER" ] && [ "$last" = web ]; then
             grep -vxF worker "$stopped" >"$stopped.new" || true
@@ -3031,6 +3039,21 @@ def test_a_repeat_finishes_after_the_base_migration_or_its_grants_failed(
     full = next(i for i, call in enumerate(calls) if call.endswith("--rm -T migration"))
     assert backup < base < convert < full < first(calls, " up --detach ")
     assert f"Upgraded to {TARGET} in" in output
+
+
+def test_a_resumed_run_refused_by_the_go_live_recheck_starts_nothing(tmp_path):
+    """A repeat (web already down) has no EXIT-trap restart, so says so."""
+    stopped_in_step_4(tmp_path, "a refused conversion")
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", noop="f", schema_change="1", status=1,
+        env={**USERS, "FAKE_RUN_TAG": "repeat"}, testing_mail_offline="f",
+        again=True,
+    )  # fmt: skip
+    assert "web is not running: repeating a run" in output
+    assert "nothing is started and the maintenance page stays up" in output
+    assert "the current release starts again" not in output
+    assert not any(" up --detach " in call for call in calls)
+    assert not any(" retarget-image " in call for call in calls)
 
 
 def test_a_first_run_never_asks_the_backup_to_resume(tmp_path):
