@@ -1875,7 +1875,9 @@ place, an Administrator may replace the public key new backups are sealed to,
 after proving they hold its private key, as the
 [Admin portal specification](../admin-portal/spec.md#parish-and-integration-configuration)
 describes under **Backup encryption key**; old private keys stay with the
-operator until the backups sealed to them expire. The key itself, how it is
+operator until the backups sealed to them expire, except the X25519 key
+the one-time [switch](#switching-to-the-openssl-key) retires, which is
+destroyed once every set sealed to it is deleted. The key itself, how it is
 made and proved with `openssl`, and the sealed file format are below under
 [Backup encryption key](#backup-encryption-key) and
 [Sealed backup files](#sealed-backup-files).
@@ -2085,11 +2087,11 @@ reading the key:
 wc -c stewardship-backup.key
 ```
 
-It must print `172` (`343` for the passphrase command below) before the
-file name (verified with OpenSSL 4.1.1, 2026-12-03). OpenSSL's default
+It must print `172` (`347` for the passphrase command below) before the
+file name (verified with OpenSSL 3.5.10 and 4.1.1, 2026-12-03). OpenSSL's default
 form, which `openssl` itself, the proof and the
 [key check](#manifest-key-check) all read but `backup-open` cannot, is
-4,479 bytes (4,661 with a passphrase), so a key made without
+4,479 bytes (about 4,660 with a passphrase), so a key made without
 `-provparam`, or by a build that ignored it, is caught here rather than
 at the first restore. Any other number means this pair is not used: the
 page says to make a new one with `-2` added to the folder name. The
@@ -2123,29 +2125,30 @@ made under the user's own profile folder (Git Bash's home folder), which
 other users of the computer cannot read.
 
 **Passphrase (optional, not the default).** A key with a passphrase is
-made by its own complete command, which differs from the one above only by
-`-aes-256-cbc` before the `>`:
+made by its own complete command, which differs from the one above only
+inside the second parentheses: `genpkey` writes the unencrypted seed form
+into a pipe, never a file, and `openssl pkcs8 -topk8` encrypts it with a
+stronger passphrase derivation than `genpkey`'s own `-aes-256-cbc` gives,
+keeping the seed form:
 
 ```sh
-cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD && (umask 077 && set -C && openssl genpkey -algorithm ML-KEM-1024 -provparam ml-kem.output_formats=seed-only -aes-256-cbc > stewardship-backup.key) && openssl pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
+cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD && (umask 077 && set -C && openssl genpkey -algorithm ML-KEM-1024 -provparam ml-kem.output_formats=seed-only | openssl pkcs8 -topk8 -v2 aes-256-cbc -iter 600000 -provparam ml-kem.output_formats=seed-only > stewardship-backup.key) && openssl pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
 ```
 
-It writes `-----BEGIN ENCRYPTED PRIVATE KEY-----` (343 bytes), still the
-seed form, which `cryptography` reads with the passphrase. `openssl` asks for the
-passphrase twice when it makes the key, once more when it writes the public
-key file, and again in every
-later command that reads the private key (the proof and the manifest's key
-check), and `backup-open` needs it too. Both builds tested (3.5.10 and
-4.1.1) protect the key with PBKDF2-HMAC-SHA-256 of only 2,048 iterations
-and AES-256-CBC, which slows a guesser very
-little, so the passphrase must be long: at least five random words or 20
-random characters, never a word or a phrase from the parish. A stronger
-derivation (`openssl pkcs8 -topk8 -v2 aes-256-cbc -iter 600000` as a
-second stage after `genpkey`, which `cryptography` 50.0.1 reads) is not
-used: at that strength (five random words are about 64 bits) guessing
-stays out of reach at 2,048 iterations, and the extra stage would make
-the passphrase command differ from the plain one by more than one option
-and change its key form check (347 bytes). It protects
+It writes `-----BEGIN ENCRYPTED PRIVATE KEY-----` (347 bytes), still the
+seed form, protected with PBKDF2-HMAC-SHA-256 of 600,000 iterations and
+AES-256-CBC, which `cryptography` 50.0.1 reads with the passphrase
+(verified 2026-12-03 with Homebrew's OpenSSL 3.5.10 and 4.1.1 and the
+release image's 3.5.9; review finding F10 on #2550). `genpkey`'s own
+`-aes-256-cbc` would use only 2,048 iterations, which slows a guesser very
+little. If `genpkey` fails, `pkcs8` reads nothing and fails too, so the
+parentheses still fail and nothing after them runs. `openssl pkcs8` asks
+for the passphrase twice when it makes the key, `openssl pkey` once more
+when it writes the public key file, and `openssl` again in every later
+command that reads the private key (the proof and the manifest's key
+check), and `backup-open` needs it too. The passphrase must still be long:
+at least five random words or 20 random characters, never a word or a
+phrase from the parish. It protects
 a stolen copy of the file, but a forgotten passphrase makes every backup
 sealed to the key unreadable, exactly like a lost key, so it is kept with
 the parish's recovery material as carefully as the key, never in the key
@@ -2157,7 +2160,8 @@ output both pipes, as in the proof's commands), the documented
 commands never use `-passin`, and `backup-open` takes it as
 [below](#sealed-backup-files). Whether Git for Windows' `openssl` can
 prompt in Git Bash's window (without `winpty`) is untested, so on Windows
-the page says to make the key without a passphrase until that is tested.
+the page says to make the key without a passphrase until that is tested
+([#2595](https://github.com/epiphany40223/parishkit/issues/2595)).
 
 **Stored forms.** The public key is kept in two places, each in one exact
 form:
@@ -2660,10 +2664,10 @@ runbook's switch steps say", with the process-log failure kind
 `backup_key_unusable`. Before it exits it tries to record the CRITICAL
 operational entry `backup_key_unusable` (schema `failure`), which, like
 every CRITICAL entry, opens an incident and alerts at once, rather than
-leaving the problem to the overdue rule a day later. Migration 0211
+leaving the problem to the overdue rule a day later. Migration 0216
 (**Schema**, below) adds the entry to the backup worker's list in the
 operational log's writer trigger, so the write is best-effort: on a
-database without 0211 (or one the worker cannot reach) the trigger or the
+database without 0216 (or one the worker cannot reach) the trigger or the
 connection refuses it, the process log says so, and the refusal and the
 non-zero exit happen all the same. What System health and the
 critical-problems banner show for it is the Admin portal's
@@ -2678,7 +2682,7 @@ making command writes: `PRIVATE KEY` or, with a passphrase,
 `ENCRYPTED PRIVATE KEY`. A key `cryptography` cannot read, such as one
 OpenSSL wrote in its default form with the expanded key, is refused with:
 "This private key could not be read. backup-open needs the ML-KEM-1024
-private key in the seed form the making command writes (172 bytes, 343
+private key in the seed form the making command writes (172 bytes, 347
 with a passphrase). A key that openssl genpkey made without -provparam
 ml-kem.output_formats=seed-only still holds its seed and can be rewritten
 in that form with OpenSSL 3.5 or newer, in its folder: openssl pkey -in
@@ -2776,13 +2780,13 @@ schema name changes, and one constraint is widened.
 `applied_integration.settings` JSON and the configuration documents have no
 length limit that the 2,120-character stored form exceeds (the
 [lengths](#backup-encryption-key) above). One constraint and one function
-change, in frozen migration 0211 under the
+change, in frozen migration 0216 (a provisional number) under the
 [post-launch schema policy](#post-launch-schema-policy):
 
 - `operational_event_safe`, the closed list of event names
   `stewardship_operational_log` admits, gains `backup_key_unusable`, the
   event of the CRITICAL entry above, so Python's event set and the
-  database's stay equal. 0211 drops it and adds it again with 0187's list
+  database's stay equal. 0216 drops it and adds it again with 0187's list
   plus that name; `ADD CONSTRAINT` re-validates the existing rows, which
   the old list already admitted.
 - `stewardship_operational_log_writer_v1()` lets
@@ -2793,14 +2797,15 @@ The migration keeps each function's owner, `search_path`, grants and
 security setting (repeating `ALTER … SECURITY DEFINER` for a function that
 has it), and its DO block refuses unless the constraint's new list
 (validated) and the new body are installed. As after any migration, the
-previous release's upgrade check no longer answers `t` once 0211 has
+previous release's upgrade check no longer answers `t` once 0216 has
 committed, so its image-only rollback is refused; a test checks it. None
-of this depends on the key's algorithm. 0211 is unreleased and was applied
-only on test deployments, which are reset to a snapshot from before it:
-the move to ML-KEM changes its comments, and dropping backward
-compatibility drops its former change to the activation trigger
-(`stewardship_policy_activation_v1()`), which treated a page-set X25519
-key as no configured key. Its number is assigned when it merges.
+of this depends on the key's algorithm. The migration was first written
+as 0211 for the RSA design and applied only on test deployments, which
+are reset to a snapshot from before it: the move to ML-KEM changes its
+comments, and dropping backward compatibility drops its former change to
+the activation trigger (`stewardship_policy_activation_v1()`), which
+treated a page-set X25519 key as no configured key. Its number is
+assigned when it merges.
 
 ### Switching to the openssl key
 

@@ -3231,7 +3231,7 @@ X25519 key. This page's part:
        ([operations](../operations/spec.md#backup-encryption-key)).
   4. "Check that the private key is in the right form." The
      [key form check](../operations/spec.md#backup-encryption-key)
-     command ("It must print 172, or 343 if you chose a passphrase, before
+     command ("It must print 172, or 347 if you chose a passphrase, before
      the file name. If it prints another number, this key cannot be used:
      run step 3's command again with -2 added to the folder name in both
      places.").
