@@ -1,0 +1,58 @@
+{% load i18n stewardship %}{% comment %}
+  Stop this send (#531), just below the Family send panel and outside the
+  polled region, so a poll never discards an open preview. The #send-stop
+  in-place region is always drawn, so a step's answer always has a region
+  to swap in. Without a step result it holds only a data-live-mirror-target
+  that the polled region keeps current with mail-queue-stop-offer.html (the
+  button, drawn only while the send shown can be stopped). Its forms post
+  to the Mail queue page itself (mail_queue_views._act), which answers with
+  this page; ui-v1.js swaps this region in place, and a confirmation also
+  redraws the panel (#mail-queue), so its Stopped line shows at once.
+
+  The region is the Mail queue panel's data-live-hover-hold="mail-queue"
+  holder (live-status-v1.js), so no layout shift (UI-R-011) moves its
+  controls under the pointer: while the pointer is over it, or while a
+  preview is open (data-live-hold-open), the panel's polls are not swapped
+  in, since a change of the panel's height (the "not prepared yet" note
+  going, a Held line coming, the send finishing) would move this region;
+  the button's polled copy (data-live-mirror-hold) is not swapped in or out
+  either. The held update arrives at once when the pointer leaves and no
+  preview is open, or when Cancel's answer closes the preview. The
+  confirmation's own redraw of the panel can change its height too; by
+  then the outcome, which takes focus, has replaced both of the preview's
+  buttons, so no control is left under the pointer to move.
+
+  ``stop`` holds the step's result: ``preview`` (a
+  family_send_stop_commands.StopPreview: the send's kind and due time, its
+  counts, None for the Families not reached yet while that count cannot
+  be known, and the signed binding) with its ``caution`` (one more line
+  for an invitation: its Families' reminders wait too), ``stopped`` (the
+  stop just recorded, or the first one when Confirm was repeated) or
+  ``refused`` (``busy``: the
+  preview expired, the send changed or was already stopped, in the service
+  function's words ``refusal_text``; ``signed_out``; ``denied``: another
+  Administrator's preview; ``invalid``).
+{% endcomment %}<div id="send-stop" data-in-place-region data-live-hover-hold="mail-queue">{% if not stop %}<div data-live-mirror-target="send-stop-offer" data-live-mirror-hold>{% include 'stewardship/mail-queue-stop-offer.html' %}</div>
+{% else %}<section class="panel" aria-labelledby="send-stop-heading">
+<h2 id="send-stop-heading" tabindex="-1" data-in-place-focus>{% translate "Stop this send" %}</h2>
+{% if stop.preview %}{% with preview=stop.preview impact=stop.preview.impact %}<div data-stop-preview data-live-hold-open>
+<p>{% if preview.kind == 'initial' %}{% translate "Invitation email" %}{% else %}{% translate "Reminder email" %}{% endif %}, {% translate "scheduled for" %} <time datetime="{{ preview.due_at|instant }}" data-local-instant>{{ preview.due_at|instant }}</time>{% if preview.mode == 'testing' %} ({% translate "Testing" %}){% endif %}.</p>
+<ul>
+<li data-stop-count="skipped">{% blocktranslate count count=impact.skipped trimmed %}Cancelled now: {{ count }} email that is planned or prepared and that no worker is using.{% plural %}Cancelled now: {{ count }} emails that are planned or prepared and that no worker is using.{% endblocktranslate %}</li>
+<li data-stop-count="unreached">{% if impact.unreached is None %}{% translate "Families not reached yet: not known yet, because the Family list is being refreshed. They get nothing from this send." %}{% else %}{% blocktranslate with count=impact.unreached|number trimmed %}Families not reached yet: {{ count }}. They get nothing from this send.{% endblocktranslate %}{% endif %}</li>
+{% if impact.sending %}<li data-stop-count="sending">{% blocktranslate count count=impact.sending trimmed %}Being handed to the mail service now: {{ count }} email. It either goes out, with its outcome recorded, or is stopped before it is sent.{% plural %}Being handed to the mail service now: {{ count }} emails. Each one either goes out, with its outcome recorded, or is stopped before it is sent.{% endblocktranslate %}</li>{% endif %}
+{% if impact.unknown %}<li data-stop-count="unknown">{% url 'admin:deliveries' as outgoing_url %}{% blocktranslate count count=impact.unknown trimmed %}Not sure it arrived: {{ count }} email. It stays for you to resolve on <a href="{{ outgoing_url }}?state=delivery_unknown">Sent mail</a>.{% plural %}Not sure it arrived: {{ count }} emails. They stay for you to resolve on <a href="{{ outgoing_url }}?state=delivery_unknown">Sent mail</a>.{% endblocktranslate %}</li>{% endif %}
+{% if impact.busy %}<li data-stop-count="busy">{% blocktranslate count count=impact.busy trimmed %}Being prepared: {{ count }} email. The worker stops it when it next checks.{% plural %}Being prepared: {{ count }} emails. The worker stops them when it next checks.{% endblocktranslate %}</li>{% endif %}
+</ul>
+<p class="notice">{{ stop.caution }}</p>
+<div class="actions"><form method="post" action="{% url 'admin:mail_queue' %}#send-stop" data-in-place="stop-confirm" data-in-place-only="mail-queue" data-in-place-message="{% translate 'Send stopped.' %}">{% csrf_token %}<input type="hidden" name="action" value="stop_confirm"><input type="hidden" name="token" value="{{ preview.token }}">{% button type="submit" data-submit-waits %}{% translate "Stop this send" %}{% endbutton %}</form>
+<form method="post" action="{% url 'admin:mail_queue' %}#send-stop" data-in-place="stop-cancel" data-in-place-only data-in-place-message="{% translate 'Send not stopped.' %}">{% csrf_token %}<input type="hidden" name="action" value="stop_cancel">{% button type="submit" variant="secondary" %}{% translate "Cancel" %}{% endbutton %}</form></div>
+</div>{% endwith %}
+{% else %}{% if stop.stopped %}<p data-stop-done>{% blocktranslate count count=stop.stopped.impact.skipped trimmed %}Send stopped. {{ count }} email was cancelled; nothing else from this send goes out after the emails already being handed to the mail service.{% plural %}Send stopped. {{ count }} emails were cancelled; nothing else from this send goes out after the emails already being handed to the mail service.{% endblocktranslate %}</p>
+{% elif stop.refused == "signed_out" %}{% translate "Nothing was stopped." as signed_out_outcome %}{% include 'stewardship/components/signed-out-refusal.html' with marker="stop-refused" outcome=signed_out_outcome %}
+{% elif stop.refused == "busy" %}<p class="notice" data-stop-refused="changed">{% if stop.refusal_text %}{{ stop.refusal_text }}{% else %}{% translate "This changed since you looked; review it again." %}{% endif %} {% translate "Nothing was stopped." %}</p>
+{% elif stop.refused == "denied" %}<p class="notice notice-error" data-stop-refused="denied">{% translate "This preview belongs to another Administrator, so nothing was stopped. Review the send again." %}</p>
+{% elif stop.refused == "invalid" %}<p class="notice notice-error" data-stop-refused="invalid">{% if stop.refusal_text %}{{ stop.refusal_text }}{% else %}{% translate "That request could not be read. Nothing was stopped; review it again." %}{% endif %}</p>
+{% endif %}
+<div data-live-mirror-target="send-stop-offer" data-live-mirror-hold>{% include 'stewardship/mail-queue-stop-offer.html' %}</div>{% endif %}
+</section>{% endif %}</div>

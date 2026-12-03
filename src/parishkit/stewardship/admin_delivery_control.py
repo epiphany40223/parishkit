@@ -504,3 +504,171 @@ def confirm_control(caller, service, *, token, context):
         action=command.action,
         status=read_controls(caller, service).to_document(),
     )
+
+
+# ------------------------------------------------ Stop this send (#531)
+#
+# ``send stop-preview`` and ``send stop-confirm`` are the Mail queue's Stop
+# this send preview and its Confirm button. Each runs the page's own
+# function in ``family_send_stop_commands`` (``preview`` and ``confirm``)
+# with the command's caller, so every check the page makes, and the SQL
+# guard ``stewardship_family_send_stop_guard_v1`` beneath it, applies
+# unchanged; they add no send path. The preview admits as the page's preview
+# post does (recording activity, so a full-scope session), records no event
+# and prints the preview's counts plus ``preview.token``, the page's own
+# five-minute signed binding, so a token from either channel confirms on the
+# other. ``send stop-confirm`` is privileged, as ``send confirm`` is, and the
+# command's ``admin_cmd_send_stop_confirm`` is recorded in the page's own
+# transaction through ``confirm``'s ``record`` hook. An exact repeat of a
+# confirmed token returns the original stop and records nothing.
+
+
+@dataclass(frozen=True)
+class SendStopPreview(ReadModel):
+    """A Stop this send preview, as the Mail queue's preview panel.
+
+    The send is one revision (``revision_id``) of one invitation or
+    reminder schedule (``definition_id``, ``kind``) in ``mode``, due at
+    ``due_at``. ``impact`` holds the panel's counts: ``skipped`` emails the
+    stop cancels now (``cancelled`` of them already prepared), ``sending``
+    being handed to the mail service, ``unknown`` not sure they arrived,
+    ``busy`` being prepared, and ``unreached`` Families planning has not
+    reached yet (null while that cannot be known). ``expires_at`` is when
+    the token stops being accepted.
+    """
+
+    campaign_id: UUID
+    definition_id: UUID
+    revision_id: UUID
+    kind: str
+    mode: str
+    due_at: str
+    expires_at: str
+    impact: dict
+    preview: dict
+
+
+@dataclass(frozen=True)
+class SendStopConfirm(ReadModel):
+    """``send stop-confirm``: the stop recorded and the counts it applied.
+
+    ``created`` is false for an exact repeat of a token already confirmed,
+    which records nothing new; ``impact`` is then the first stop's.
+    """
+
+    created: bool
+    stop_id: UUID
+    definition_id: UUID
+    revision_id: UUID
+    mode: str
+    impact: dict
+
+
+def preview_stop(caller, service):
+    """``send stop-preview``: the Mail queue's Stop this send preview.
+
+    Admits as the page's preview post does (an ended session is exit 5,
+    Staff ``denied``), then runs the page's own preview: no send that can
+    be stopped (none in progress, or the one shown already stopped) is
+    ``stale_version``. Changes nothing and records no event.
+    """
+    from .accounts import family_send_stop_commands as stops
+    from .admin_changes import _admit_change, _ended_or_raise
+    from .admin_report_reads import _instant
+
+    actor = _admit_change(caller, service)
+    try:
+        result = _page_refusals(lambda: _held(lambda: stops.preview(caller, service)))
+    except (PermissionError, NotAvailable) as error:
+        _ended_or_raise(caller, service, actor, error)
+    _recheck(caller, service.store, actor)
+    return SendStopPreview(
+        campaign_id=result.campaign_id,
+        definition_id=result.definition_id,
+        revision_id=result.revision_id,
+        kind=result.kind,
+        mode=result.mode,
+        due_at=_instant(result.due_at),
+        expires_at=_instant(result.expires_at),
+        impact=dict(result.impact),
+        preview={"token": result.token},
+    )
+
+
+def stop_prompt_lines(token):
+    """The confirmation prompt's summary, from the token's signed binding.
+
+    The page's preview panel in words: the send, the counts it bound (the
+    Families not reached yet "not known yet" while that count cannot be
+    known) and the panel's own caution (``caution``: for an invitation, also
+    that its Families' reminders wait). A token that is not one of the
+    page's is ``invalid`` before the prompt; its expiry and the send are
+    checked when it is confirmed.
+    """
+    from .accounts import family_send_stop_commands as stops
+
+    binding = _page_refusals(lambda: stops.binding(token))
+    impact = binding["impact"]
+    name = "invitation" if binding["kind"] == "initial" else "reminder"
+    unreached = impact["unreached"]
+    unreached = stops.NOT_KNOWN if unreached is None else unreached
+    return (
+        f"Stop the {name} email send in {binding['mode']}: no email of it that "
+        "has not gone out when you confirm is sent.",
+        f"Emails to cancel now: {impact['skipped']}. Families not reached yet: "
+        f"{unreached}. Being handed to the mail service: "
+        f"{impact['sending']}. Not sure it arrived: {impact['unknown']}. Being "
+        f"prepared: {impact['busy']}.",
+        stops.caution(binding["kind"]),
+    )
+
+
+def confirm_stop(caller, service, *, token, context):
+    """``send stop-confirm``: the page's Confirm button for a reviewed stop.
+
+    Admits as the page does, then runs the page's own ``confirm``: it
+    passes the privileged check in its own transaction, rechecks the
+    token's age (five minutes), the send and the configuration version, and
+    the SQL guard checks them again on insert. Expired, out of date or
+    already stopped is ``stale_version``; altered ``invalid``; another
+    Administrator's ``denied``. The command's
+    ``admin_cmd_send_stop_confirm`` is recorded with the stop.
+    ``context["committed"]`` is set once the stop may have committed
+    (exit 6 then).
+    """
+    from django.db import DatabaseError
+
+    from .accounts import family_send_stop_commands as stops
+    from .admin_changes import _admit_change, _ended_or_raise
+    from .admin_integration_actions import _command_event
+    from .audit.schemas import Action
+    from .observability import _guard_refusal
+
+    actor = _admit_change(caller, service)
+    recorded = []
+
+    def record(stop):
+        """The command's own event, in the stop's transaction."""
+        _command_event(Action.ADMIN_CMD_SEND_STOP_CONFIRM, caller, actor)
+        recorded.append(stop.pk)
+
+    try:
+        stop, _created = _page_refusals(
+            lambda: stops.confirm(caller, service, token=token, record=record)
+        )
+    except PermissionError as error:
+        _ended_or_raise(caller, service, actor, error)
+    except DatabaseError as error:
+        # A failure at the commit itself may have committed.
+        if recorded and not _guard_refusal(error):
+            context["committed"] = True
+        raise
+    context["committed"] = True
+    return SendStopConfirm(
+        created=bool(recorded),
+        stop_id=stop.pk,
+        definition_id=stop.definition_id,
+        revision_id=stop.revision_id,
+        mode=stop.mode,
+        impact=dict(stop.impact),
+    )

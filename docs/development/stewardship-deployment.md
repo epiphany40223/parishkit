@@ -74,7 +74,7 @@ the CLI exposes the profile, role, origin, and root options initially.
 | `schema_version` | None | Integer `1`; bool and unknown versions rejected |
 | `profile` | `PROFILE` | `development`, `test`, `local`, or `production`; default development |
 | `service_role` | `SERVICE_ROLE` | Default `web`; process identities below |
-| `public_origin` | `PUBLIC_ORIGIN` | Development and test default `http://localhost:8000`; `local` is exactly `https://localhost:8443`; production requires an explicit HTTPS origin |
+| `public_origin` | `PUBLIC_ORIGIN` | Development and test default `http://localhost:8000`; `local` is exactly `https://localhost:8443`; production requires an explicit HTTPS origin. Its host name is also the name every mail connection gives the Workspace SMTP relay in `EHLO` ([Sending through the Workspace SMTP relay](../specs/stewardship/background-processing/spec.md#sending-through-the-workspace-smtp-relay)) |
 | `trusted_proxy_hops` | `TRUSTED_PROXY_HOPS` | Exactly one in production and `local`, zero in development and test |
 | `postgres.host` | `POSTGRES_HOST` | `postgres`; IP or DNS hostname, never a connection URL |
 | `postgres.port` | `POSTGRES_PORT` | `5,432`; integer 1–65,535 |

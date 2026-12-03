@@ -711,6 +711,22 @@ the new cycle. Testing uses cycle zero. This execution identity is separate
 from deliverability-recovery generations and from semantic fulfillment below:
 withdrawal never makes an already covered semantic slot deliverable again.
 
+`FamilySendStop` records that an Administrator stopped one Family send
+([#531](https://github.com/epiphany40223/parishkit/issues/531); see
+[Stopping a Family send](../background-processing/spec.md#stopping-a-family-send)).
+It is immutable and unique by schedule definition, revision, mode,
+Production cycle (0 in Testing) and `rehearsal_epoch`: in Testing the
+campaign's rehearsal it was made in, in Production always null. A Testing
+stop is in force only during its rehearsal. It holds the campaign, the actor and the
+live session and sign-in instant the stop was made from, the preview's time
+and expiry, the runtime version the preview read, and `impact`: the counts
+the stop applied (emails cancelled and occurrences skipped now, and those
+left in flight to their owners) and the Families planning had not reached.
+A stopped send's skipped occurrences carry the reason `send_stopped`, and its
+cancelled emails the same reason. A stop covers no semantic slot: it writes
+no `ScheduleFulfillment`, so a later revision of the schedule is owed to the
+Families it skipped.
+
 `ScheduleFulfillment` records that a semantic slot is covered independently of
 revision. Its disposition is `delivered`, `coalesced`, or `empty`. An `empty`
 report email row requires an audited successful occurrence whose entire

@@ -19,6 +19,7 @@ from .deployment import DeploymentProfile
 from .mail_catcher import request_redirect
 from .readiness_delivery import DeliveryOutcome, deliver_sample
 from .readiness_mail import ReadinessMail
+from .smtp_relay import admitted_ehlo_name
 from .web.content import MAX_TEXT_BYTES
 
 MAX_INPUT = 2 * MAX_FILE_BYTES + 4 * MAX_TEXT_BYTES + 16384
@@ -51,7 +52,7 @@ def decode_request(raw):
         # without it no campaign banner is admitted. ``mail_redirect`` is
         # present only for a LOCAL parent with a mail redirect (#1399).
         or set(request) - {"banner_origin", "mail_redirect"}
-        != {"settings", "candidate", "mail", "profile"}
+        != {"settings", "candidate", "mail", "profile", "ehlo_name"}
         or type(request["candidate"]) is not str
         or type(request.get("banner_origin", "")) is not str
     ):
@@ -69,18 +70,31 @@ def decode_request(raw):
     ):
         raise ValueError("Readiness mail context differs.")
     profile = request_profile(request["profile"])
-    return candidate, settings, mail, profile, request_redirect(request, profile)
+    # The SMTP relay's EHLO name the parent recorded (#2541), returned last.
+    return (
+        candidate,
+        settings,
+        mail,
+        profile,
+        request_redirect(request, profile),
+        admitted_ehlo_name(request["ehlo_name"]),
+    )
 
 
 def submit_request(raw):
     """Decoder failure proves non-submission; unexpected adapter failure does not."""
     try:
-        candidate, settings, mail, profile, redirect = decode_request(raw)
+        candidate, settings, mail, profile, redirect, ehlo_name = decode_request(raw)
     except (ValueError, TypeError, ConfigError, RecursionError):
         return DeliveryOutcome.NOT_SENT
     try:
         result = deliver_sample(
-            candidate, settings, mail, profile=profile, redirect=redirect
+            candidate,
+            settings,
+            mail,
+            profile=profile,
+            redirect=redirect,
+            ehlo_name=ehlo_name,
         )
         return (
             result if isinstance(result, DeliveryOutcome) else DeliveryOutcome.UNKNOWN

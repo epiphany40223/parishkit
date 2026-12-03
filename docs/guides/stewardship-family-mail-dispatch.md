@@ -65,11 +65,18 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   starts a reply line, never by prose elsewhere in it: `5.4.5` on a 5xx
   reply (the daily user sending limit, at any stage), `421 4.7.x` (Gmail
   closing the connection for a sending rate) and `454 4.7.x` in reply to
-  AUTH (login rate). The one exception reads Gmail's wording: `454 4.7.0
-  Cannot authenticate due to a temporary system problem` in reply to AUTH
-  is Gmail's own login service failing, so it is a shared outage like any
-  other temporary handshake reply, not a limit, and it counts toward the
-  outage pause below (#382). Other `4.7.x` refusals, for example to one RCPT, stay
+  AUTH (login rate). The one exception reads Google's wording: `454 4.7.0
+  Cannot authenticate due to a temporary system problem` (Gmail) or `454
+  4.7.0 Cannot sign in due to a temporary problem or too many sign-in
+  attempts` (the SMTP relay's wording, #2541) in reply to AUTH is Google's
+  own sign-in service failing, so it is a shared outage like any other
+  temporary handshake reply, not a limit, and it counts toward the outage
+  pause below (#382). The relay's wording also covers too many sign-in
+  attempts. Batched Family sending signs in once per connection, but the
+  one-email fallback, receipts, digests and alerts sign in for every email,
+  so a real attempt limit would also pause sending and raise the outage
+  alert. Nothing is lost or sent twice, and sending resumes when the check
+  passes, so the reply is read as an outage either way. Other `4.7.x` refusals, for example to one RCPT, stay
   ordinary per-address or per-message temporary refusals. A limit refusal
   blames no address and trips no outage circuit. The helper reports the
   limit on its output line only; the stored attempt is an ordinary definitive
@@ -112,11 +119,17 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   That phase is written in the transaction that records the outcome, so a
   crash before the Task's retry transition keeps it (#382); recovery then
   retries the Task as a hold.
-- Stewardship also stops before Google does. Google limits a mailbox per
-  rolling 24 hours to about 2,000 messages and 2,000 unique external
-  recipients (see Google's Gmail sending limits), so Stewardship counts the
+- Stewardship also stops before Google does. All mail goes through the
+  Workspace SMTP relay, which limits a sending user to 10,000 unique
+  recipients per rolling 24 hours (see
+  [Sending through the Workspace SMTP relay](../specs/stewardship/background-processing/spec.md#sending-through-the-workspace-smtp-relay)),
+  and Stewardship counts the
   RECIPIENTS of accepted and uncertain submissions in the last 24 hours and
-  sends nothing more at 1,800 (`DAILY_SEND_LIMIT`). Invitations, reminders and
+  sends nothing more at 9,750 (`DAILY_SEND_LIMIT`).
+  The 250 left under 10,000 covers what the count cannot see: an address retry
+  more than 24 hours after its message, the one message another process
+  may have in flight, and small timing differences between the two
+  counts. Invitations, reminders and
   Family tests stop 200 earlier (`RESERVED_SENDS`), keeping room for receipts,
   digests and alerts. A capped message is still claimed, then deferred 15
   minutes as a hold (not a failed attempt), so the queue goes quiet instead of
@@ -274,8 +287,8 @@ The processes share what must be shared and keep the rest per process:
   bulk limit each process re-reads it at most every 15 seconds; once its
   count is within 100 recipients of the limit, before every message. From
   then on a process cannot see only the other's one message still in
-  flight. A message has at most 100 recipients, so the bulk limit (1,600)
-  can be passed by at most that, 1,700 of the 1,800, still inside the 200
+  flight. A message has at most 100 recipients, so the bulk limit (9,550)
+  can be passed by at most that, 9,650 of the 9,750, still inside the 200
   held back for receipts and digests. Reaching the last 100 unseen would
   need more than 100 recipients settled within one 15-second interval,
   about three times the launch's rate; that is an expectation from the

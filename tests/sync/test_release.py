@@ -320,8 +320,8 @@ def lock_tree(tmp_path, sync, build="hatchling==1.27.0\n", ci="", ci_build=None)
 
 
 def test_locks_follow_requirements_txts_constraint(tmp_path, capsys):
-    """Equal pins pass, read from the lock the -c line names (#2494 may
-    change it), with PEP 503 names and marker or hash suffixes."""
+    """Equal pins pass, read from the lock the -c line names (#2494 moved
+    it to requirements/dev.txt), with PEP 503 names and marker or hash suffixes."""
     sync = "Django==5.2.8 \\\n    --hash=sha256:aa\n"
     sync += "zope.interface==7.0 ; os_name == 'nt'\n"
     ci = "django==5.2.8\nzope-interface==7.0\nother==1.0\n"

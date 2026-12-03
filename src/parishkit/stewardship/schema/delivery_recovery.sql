@@ -1,3 +1,21 @@
+-- Whether one Family send is stopped (#531): created here, before the view
+-- that reads it, although its table comes from frozen file 0208, which
+-- carries the same text. A Testing stop is in force only during the
+-- rehearsal it was made in. An invoker PUBLIC may execute, so every login
+-- granted the views below can read them; it reads only what the caller's
+-- own grants on the stop and credentials tables allow.
+CREATE FUNCTION public.stewardship_family_send_stopped_v1(
+    definition uuid, revision uuid, send_mode text, cycle bigint
+) RETURNS boolean LANGUAGE sql STABLE
+SET search_path TO pg_catalog, public, pg_temp AS $$
+    SELECT EXISTS(SELECT 1 FROM public.stewardship_family_send_stop s
+        WHERE s.definition_id=$1 AND s.revision_id=$2 AND s.mode=$3
+          AND s.production_cycle=$4
+          AND s.rehearsal_epoch_id IS NOT DISTINCT FROM (CASE WHEN $3='testing' THEN
+              (SELECT k.rehearsal_epoch_id FROM public.stewardship_campaign_credentials k
+               WHERE k.campaign_id=s.campaign_id ORDER BY k.id LIMIT 1) END))
+$$;
+
 -- Complete Family groups for paused-delivery recovery. Include due definitions
 -- which have not yet acquired an occurrence: counting only outboxes can select
 -- an obsolete reminder while a newer obligation is still unmaterialized.
@@ -22,6 +40,14 @@ WITH scope AS (
     JOIN public.stewardship_campaign c ON c.id=r.current_campaign_id
     JOIN public.stewardship_campaign_configuration p ON p.id=c.active_configuration_id
     WHERE r.mode='production' AND c.delivery_paused
+), stopped AS (
+    -- The campaign's stopped Production sends (#531): current revisions an
+    -- Administrator stopped in this Production cycle.
+    SELECT d.id AS definition_id,d.kind
+    FROM scope s
+    JOIN public.stewardship_schedule_definition d ON d.campaign_id=s.id
+    WHERE public.stewardship_family_send_stopped_v1(
+        d.id,d.current_revision_id,'production',s.production_cycle)
 ), inputs AS (
     SELECT s.id AS campaign_id,f.id AS family_id,f.version AS family_version,
         f.source_generation,f.active,f.email_eligible,f.email_deliverable,
@@ -59,22 +85,32 @@ WITH scope AS (
             AND h.target='family:'||f.id::text AND h.slot='once'
             AND h.state IN ('unreviewed','assumed_delivered'))
       AND (o.id IS NOT NULL OR (f.active AND f.email_eligible
-          AND f.effective_submission_id IS NULL))
+          AND f.effective_submission_id IS NULL
+          -- A stopped send materializes nothing more (#531).
+          AND NOT EXISTS(SELECT 1 FROM stopped WHERE stopped.definition_id=d.id)))
 ), groups AS (
     SELECT inputs.*,
         bool_or(uncertain OR state='delivery_unknown') OVER family AS group_uncertain,
         bool_or(kind='initial' AND state IN ('failed','skipped','coalesced'))
             OVER family AS initial_unfulfilled,
+        -- A stopped send's occurrence is skipped, never selected (#531).
         first_value(definition_id) OVER (
             PARTITION BY family_id ORDER BY
-                CASE WHEN state IN ('pending','running') THEN 0 ELSE 1 END,
+                CASE WHEN state IN ('pending','running') AND NOT EXISTS(
+                    SELECT 1 FROM stopped WHERE stopped.definition_id=inputs.definition_id)
+                    THEN 0 ELSE 1 END,
                 CASE kind WHEN 'initial' THEN 0 ELSE 1 END,
                 due_at DESC,definition_id DESC,occurrence_id DESC
         ) AS selected_definition
-    FROM inputs WINDOW family AS (PARTITION BY family_id)
+    FROM inputs
+    WINDOW family AS (PARTITION BY family_id)
 ), reasons AS (
     SELECT groups.*,CASE
         WHEN group_uncertain THEN 'delivery_unresolved'
+        -- An Administrator stopped this send (#531): its pending occurrence
+        -- is skipped, as planning skips it.
+        WHEN EXISTS(SELECT 1 FROM stopped WHERE stopped.definition_id=groups.definition_id)
+            THEN 'send_stopped'
         WHEN public.stewardship_campaign_now_v1()>=ends_at THEN 'campaign_closed'
         WHEN NOT active OR NOT email_eligible THEN 'family_ineligible'
         WHEN effective_submission_id IS NOT NULL THEN 'family_responded'
@@ -85,10 +121,22 @@ WITH scope AS (
         WHEN kind='reminder' AND EXISTS(SELECT 1 FROM scope s
             JOIN public.stewardship_family_campaign wf ON wf.id=groups.family_id
             WHERE s.id=groups.campaign_id
-                AND s.workgroup_duids @> jsonb_build_array(wf.family_duid))
+                AND s.workgroup_duids OPERATOR(pg_catalog.@>) jsonb_build_array(wf.family_duid))
             THEN 'workgroup_excluded'
         WHEN NOT email_deliverable THEN 'no_deliverable_recipient'
         WHEN initial_unreviewed OR initial_unfulfilled THEN 'initial_unfulfilled'
+        -- A Family whose invitation was stopped before it was delivered
+        -- waits, as one whose invitation was skipped (#531).
+        WHEN EXISTS(SELECT 1 FROM stopped initial WHERE initial.kind='initial'
+                AND NOT EXISTS(SELECT 1 FROM public.stewardship_schedule_fulfillment c
+                    WHERE c.definition_id=initial.definition_id AND c.mode='production'
+                        AND c.target='family:'||groups.family_id::text AND c.slot='once'
+                        AND c.disposition='delivered')
+                AND NOT EXISTS(SELECT 1 FROM public.stewardship_restore_delivery_hold h
+                    WHERE h.definition_id=initial.definition_id AND h.mode='production'
+                        AND h.target='family:'||groups.family_id::text AND h.slot='once'
+                        AND h.state='assumed_delivered'))
+            THEN 'initial_unfulfilled'
         ELSE '' END AS reason
     FROM groups
 ) SELECT reasons.*,CASE

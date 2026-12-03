@@ -211,6 +211,7 @@ def test_real_security_helper_rejects_invalid_credentials_without_network():
             "settings": SETTINGS,
             "mail": mail().payload(),
             "profile": "production",
+            "ehlo_name": "stewardship.example.org",
         }
     ).encode()
     result = subprocess.run(

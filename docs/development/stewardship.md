@@ -43,16 +43,25 @@ not a replacement for the [architecture specification](../specs/stewardship/arch
 ## Supported dependency lines
 
 The initial baseline was resolved on September 7, 2026. Python package ranges
-live in `pyproject.toml`; exact transitive development/test versions live in
-`requirements/stewardship.txt`. Stewardship remains an optional package extra
-for users of other ParishKit tools. The repository development install includes
-it so normal CI exercises the new code without provider credentials. The `dev`
-extra includes the existing `google` and `stewardship` extras: installing `.[dev]`
-also installs Django, the stewardship runtime dependencies, and the Google client
-libraries used by credential-free tests. Their version ranges remain defined
-once, in the owning extras; the base package still does not require them. No
-credentials or live provider access are needed for the tests. Use the locked
-checkout installation below for reproducible local/CI validation.
+live in `pyproject.toml`. Exact transitive versions live in two locks (#2494):
+`requirements/dev.txt`, compiled from every extra, is what local development and
+CI install (`requirements.txt` constrains to it), and
+`requirements/stewardship.txt`, compiled from the base dependencies and the
+`stewardship` extra alone and constrained to the development lock, is what the
+application image installs. So the image runs only versions CI tested, but never
+the `dev`, `sync`, `slack` or `google` extras' packages (pytest, ruff, pydantic,
+the Google API client and so on); `test_build.py` checks both. The `stewardship`
+extra lists `google-auth` itself, with the `google` extra's range, because
+Google Workspace mail and the Drive backup import it. Stewardship remains an
+optional package extra for users of other ParishKit tools. The repository
+development install includes it so normal CI exercises the new code without
+provider credentials. The `dev` extra includes the existing `google` and
+`stewardship` extras: installing `.[dev]` also installs Django, the stewardship
+runtime dependencies, and the Google client libraries used by credential-free
+tests. Their version ranges remain defined once, in the owning extras; the base
+package still does not require them. No credentials or live provider access are
+needed for the tests. Use the locked checkout installation below for
+reproducible local/CI validation.
 
 | Component | Selected line / initial pin | Upstream authority |
 | --- | --- | --- |
@@ -85,12 +94,21 @@ Do not use unpinned `latest` images. OPS-01 records concrete image digests when
 the container topology lands. A newer Python version needs its own full suite
 before being described as a tested runtime.
 
-Regenerate the universal dependency lock with uv 0.12.10:
+Regenerate the universal dependency locks with uv 0.12.10 or newer, the
+development lock first, since the image lock is constrained to it (to move one
+package, pass `-P <package>` to the first command):
 
 ```sh
-uv pip compile pyproject.toml --all-extras --universal --python-version 3.12 --output-file requirements/stewardship.txt
+uv pip compile pyproject.toml --all-extras --universal --python-version 3.12 --output-file requirements/dev.txt
+uv pip compile pyproject.toml --extra stewardship -c requirements/dev.txt --universal --python-version 3.12 --output-file requirements/stewardship.txt
 uv pip compile requirements/stewardship-build.in --universal --python-version 3.12 --output-file requirements/stewardship-build.txt
 ```
+
+Never compile `requirements/stewardship.txt` with `--all-extras`: that puts
+every other extra's packages in the application image. Sync's
+`requirements/sync.txt` is compiled with `-c requirements/dev.txt` (its own
+header records the command); regenerate it after changing the development
+lock.
 
 The Security scan workflow (`.github/workflows/security-scan.yml`, #2427)
 checks these pins for published vulnerabilities every Monday, on demand, and
@@ -148,7 +166,7 @@ The first command installs the exact build backend and editable-build helper
 versions used by Docker. The second uses those installed tools rather than
 creating an isolated build environment that independently resolves the open
 `pyproject.toml` build requirements. Runtime/test constraints still come from
-`requirements/stewardship.txt`. Repeat both install commands when either lock
+`requirements/dev.txt`. Repeat both install commands when either lock
 changes. CI follows the same sequence; the release workflow also builds with
 `python -m build --no-isolation` using the locked `build` frontend from the dev
 dependencies. Editing that workflow does not authorize a release.

@@ -281,7 +281,8 @@ LEDGER = {
         "go-live cancel",
     ),
     # Family email history and Pause and resume mail.
-    "mail_queue": command("mail queue"),
+    # Its read, and Stop this send's preview and confirmation (#531).
+    "mail_queue": command("mail queue", "send stop-preview", "send stop-confirm"),
     "mail_queue_status": command("mail queue"),
     "family_email_sends": command("send history"),
     # Its read, and its pause, resume and resolution previews and their

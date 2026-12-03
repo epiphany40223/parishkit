@@ -443,7 +443,7 @@ environment that can import `django`, `pymarkdown` (from `pymarkdownlnt`),
 `requirements.txt` installed as CI installs it; it checks this before
 watching the CI run and refuses without them. When the re-check is about to
 run `ruff`, it also requires exactly the `ruff` version the tagged tree's
-`requirements/stewardship.txt` pins, since another version may format the
+`requirements/dev.txt` pins, since another version may format the
 same tree differently, and refuses otherwise, asking you to reinstall the
 requirements.
 

@@ -647,6 +647,11 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # restores 0206's body instead.
 # 0207 (#2418) creates one definer, granted to web
 # (runtime_grants.CLOSURE_FUNCTIONS), and replaces nothing.
+# 0209 (#2541) creates nothing: it replaces 0076's daily resume definer in
+# place with the relay's Family limit. 0076's file (``CLOSURE_CREATED`` and
+# runtime_grants.CLOSURE_FUNCTIONS) brings it back with the 1,600 limit, so
+# ``CLOSURE_OLD_BODIES`` puts 0209's body back, with its SECURITY DEFINER
+# alter.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1243,6 +1248,20 @@ CLOSURE_CREATED = {
         "stewardship_accounts",
         "0046_ministry_leader_list",
     ),
+    # 0208 (#531): the Family send stop's readers, guard, effect and
+    # occurrence trigger. Its table is in CLOSURE_TABLES; the predicate the
+    # resume plan reads (stewardship_family_send_stopped_v1) is in the
+    # baseline too and stays, so the plan's views are not dropped.
+    **dict.fromkeys(
+        (
+            "public.stewardship_family_send_stop_rows_v1(uuid,uuid,text,bigint)",
+            "public.stewardship_family_send_stop_impact_v1(uuid,uuid,text,bigint)",
+            "public.stewardship_family_send_stop_guard_v1()",
+            "public.stewardship_family_send_stop_effect_v1()",
+            "public.stewardship_family_send_stop_occurrence_v1()",
+        ),
+        ("stewardship_campaigns", "0022_family_send_stop"),
+    ),
 }
 
 
@@ -1571,6 +1590,9 @@ CLOSURE_OLD_BODIES = {
     ("stewardship_reports", "0036_participation_summary"): (
         "END LOOP;\n    DELETE FROM stewardship_fact_pin"
     ),
+    # 0209 (#2541) replaces 0076's daily resume definer, which 0076's file
+    # brings back with the Gmail-era Family limit.
+    ("stewardship_jobs", "0044_relay_daily_resume"): "remaining<1600",
 }
 
 

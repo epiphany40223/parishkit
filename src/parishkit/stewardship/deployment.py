@@ -97,6 +97,25 @@ def recorded_parishsoft_base_url():
         raise ConfigError("The ParishSoft base URL is not admitted.") from None
 
 
+def recorded_ehlo_name():
+    """The EHLO name this process's deployment gives the SMTP relay (#2541).
+
+    ``profile_settings`` records it from the deployment's public origin
+    (``smtp_relay.ehlo_name``), and the development and test settings
+    modules name the loopback fallback. Mail parents put it in every helper
+    request; a process without one fails closed (a ConfigError) rather than
+    greet the relay with a name it was not given.
+    """
+    from django.conf import settings
+
+    from .smtp_relay import admitted_ehlo_name
+
+    try:
+        return admitted_ehlo_name(getattr(settings, "STEWARDSHIP_SMTP_EHLO_NAME", None))
+    except ValueError:
+        raise ConfigError("The mail EHLO name is unavailable.") from None
+
+
 def recorded_mail_redirect():
     """The mail redirect this process's deployment set (#1399), or None.
 

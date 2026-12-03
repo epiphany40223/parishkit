@@ -216,6 +216,9 @@ configured ([#142](https://github.com/epiphany40223/parishkit/issues/142)):
    and US main phone.
 2. Google Workspace email service-account/delegated mailbox, sender/reply
    address, optional From name, Testing recipient, and test delivery.
+   The test, like all mail, goes through the Workspace SMTP relay, which
+   must already be turned on
+   ([sending through the relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)).
 3. Optional Slack channel and bot token, on one step, and test notification.
    The channel ID and token fields are shown only while Slack notifications
    are enabled.
@@ -393,7 +396,11 @@ it is Continue to the next step, with sending another test kept as a
 secondary button. When the newest test of the current settings was not sent,
 the test page says so after its action row, in plain language, with the
 same advice about a rejected key as the provider's
-[integration settings](#parish-and-integration-configuration), and links the
+[integration settings](#parish-and-integration-configuration) (for Google
+Workspace that advice also names the likely relay causes: the relay is not
+turned on, the server's public IP address is not listed, the delegated
+mailbox is not a registered user, or a change has not applied yet, which
+can take up to 24 hours), and links the
 steps that fix it: Outgoing email settings, Testing recipient and Google
 Workspace connection for the email test, and Slack notifications for the
 Slack test, which also offers
@@ -1740,8 +1747,11 @@ from the box to the results, Up and Down move between them, and Escape closes
 them and returns to the box. Because it is the directory's search, it also
 finds a Family by any active Member's name and by its envelope number
 ([#664](https://github.com/epiphany40223/parishkit/issues/664)). Its route
-(`find_family`) is a non-page action. A current session whose role lacks
-the search is answered with the shared
+(`find_family`) is a non-page action. Send this email to chosen Families
+uses the same route for its own Find a Family to add box, whose results add
+a Family's DUID instead of opening its Timeline (see
+[Production transition](#production-transition), #531). A current
+session whose role lacks the search is answered with the shared
 [role refusal](../ui-conventions/spec.md#pages-the-role-may-not-open), and
 the box shows a refusal's own sentence and fix whenever a refused search's
 answer carries one (not its link), so a signed-in reader is never told to
@@ -6129,7 +6139,7 @@ Check step says so beside the check.
 
 For staff validation, a Testing-mode draft campaign also offers a link from the
 test send, **Send this email to chosen real Families (Testing recipient only)**,
-to the page **Send this email to chosen Families**: an Administrator enters up to ten Family IDs, reviews each Family's eligibility
+to the page **Send this email to chosen Families**: an Administrator enters up to ten Family IDs (or finds them by name, below), reviews each Family's eligibility
 (each reviewed row names the Family as the Campaign Family directory does, the
 surname then the heads of household), and confirms that real Family data goes to the Testing recipient. Each eligible
 Family's real message for a template its invitation or reminder schedules use is
@@ -6147,6 +6157,36 @@ send, the page confirms how many tests were requested and refreshes their
 status while any is still on its way. A test waiting behind another Testing
 email to the same Family that is marked "Not sure it arrived" says so and
 points to Sent mail; until that email is resolved there, the test waits.
+
+Families can be chosen by name
+([#531](https://github.com/epiphany40223/parishkit/issues/531)). Above the
+Family IDs box, a **Find a Family to add** search box runs the header's
+[Find a Family](#admin-navigation) search (the same route, query, permission
+checks, audit, pause in typing, 2-character minimum and keyboard use) and
+lists its first 8 matches in place, each with its name, DUID and envelope
+number and an **Add** button. Add puts that Family's DUID on a new line of the
+Family IDs box, which the page then checks as if it were typed, and the box's
+status line says so ("Added DUID 1234."); a DUID already in the box, or a box
+already holding ten DUIDs, is left as it is and the status line says why. Add
+reads the box as the page's own DUID check does, so an entry that is no DUID
+(such as "0x66") is neither a match nor counted toward the ten. The status
+line names only the DUID and keeps a reserved height (two lines, three on a
+phone), so filling it moves nothing
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)); a repeated
+sentence is announced again. The results open under the search field and end
+above the Family IDs box, so the list being built stays in view: they are at
+least about two results tall and scroll inside. A Family with no campaign
+record is listed without Add, saying so, since it cannot be tested. The list
+offers no "See all" (leaving the page would lose the Families chosen so far);
+when more match, it says to type more of the name. Adding never checks or
+sends anything: the Administrator still selects **Check these Families**,
+reviews and confirms as before. The search box sits outside the region that
+Check replaces, so a review never clears it. The search reaches the route as
+the header's does, with one extra field that asks for these Add results
+instead of Timeline links; the route refuses any other field.
+Choosing rows in the Campaign Family directory instead (the issue's other
+option) is not built: the search reaches the same Families from the page
+that sends the test.
 
 The transition changes the global system mode. Because only one campaign can be
 active, the selected campaign is the sole target of the readiness calculation;
@@ -7037,10 +7077,13 @@ replaces a failed invitation is not counted twice.
 - a total that cannot be known yet.
 
 Sent, failed and uncertain emails are settled. Families not emailed, and
-reminders held behind a failed or uncertain invitation, are not work to do.
+reminders held behind a failed, uncertain or stopped invitation, are not
+work to do.
 A finished send is therefore not in progress, and neither is one whose
 remaining emails were cancelled, for example because its schedule was moved
-to a later time. A due send that planning has not started yet is in
+to a later time. A [stopped](#stop-this-send) send owes no Family, so it
+stays in progress only until the emails still in flight when it was stopped
+settle. A due send that planning has not started yet is in
 progress, as long as some Family is owed it. Every due send is checked, not
 only the one that fell due most recently, and the panel shows the in-progress
 send that fell due most recently. A reminder therefore takes over from the
@@ -7079,12 +7122,16 @@ its outbox message state, or, before preparation, by its occurrence:
 - **Remaining**: pending, waiting to retry or submitting, or not yet
   prepared, including the Families planning still owes. The part not yet
   prepared is shown beside it, in brackets.
-- **Held: invitation failed or not sure it arrived** (reminders only, shown
-  when non-zero): a reminder not yet prepared for a Family whose newest
-  invitation failed or may not have arrived. Planning holds such a reminder
-  until the invitation is resolved (`initial_unfulfilled` or
-  `delivery_unresolved`), so it is not remaining and the send can still
-  finish. A reminder whose own preparation
+- **Held: invitation failed, stopped or not sure it arrived** (reminders
+  only, shown when non-zero): a reminder not yet prepared for a Family whose
+  newest invitation failed or may not have arrived, or whose invitation an
+  Administrator [stopped](#stop-this-send) before it reached them: the
+  invitation's current send is stopped (in Testing, in the current
+  rehearsal), its slot is neither fulfilled nor restore-held for the Family,
+  and no invitation was delivered to them. Planning holds such a reminder
+  until the invitation is resolved, or, for a stopped one, until a schedule
+  edit makes a new send (`initial_unfulfilled` or `delivery_unresolved`), so
+  it is not remaining and the send can still finish. A reminder whose own preparation
   failed counts as Failed, not held. This is a narrower test than
   planning's own: a reminder held for rarer reasons (a newest invitation
   skipped or coalesced without delivery, an unreviewed restore hold, or
@@ -7100,6 +7147,9 @@ its outbox message state, or, before preparation, by its occurrence:
   cancelled, because the Family is in the campaign's No-reminders WorkGroup
   (`workgroup_excluded`, #861). Such a Family is never owed a reminder, so it
   is not remaining either.
+- **Stopped** (shown when non-zero): skipped, or its unsent email
+  cancelled, because an Administrator
+  [stopped the send](#stop-this-send) (`send_stopped`).
 - **Not needed** (shown when non-zero): skipped, coalesced or cancelled for
   any other reason, such as the Family having responded, a later email
   replacing this one, or the campaign closing.
@@ -7173,6 +7223,90 @@ and messages), the reads take about 0.5, 3 and 2 ms on the test database;
 with 50,000 other messages, about 0.7, 6 and 2.5 ms. Counting the owed
 Families adds under 1 ms in both, and under 10 ms on the validation server
 during a live 1,100-Family Testing send.
+
+#### Stop this send
+
+An Administrator can stop the send the panel shows, in Testing and in
+Production ([#531](https://github.com/epiphany40223/parishkit/issues/531)),
+for example to end a rehearsal run cleanly or to stop an invitation sent
+with the wrong content. What a stop does, and what it leaves to the workers
+in flight, is in
+[Stopping a Family send](../background-processing/spec.md#stopping-a-family-send).
+Who may stop a send is who may pause live delivery: an Administrator
+(the `configure` capability, the one the
+[Pause and resume mail](#live-delivery-pause) page needs). Staff never see the
+button.
+
+**The button.** **Stop this send** is offered just below the panel while
+the send it shows has work left and is not stopped: while it is in
+progress, held or paused. It appears and goes with the send as the panel
+updates. It is not offered for a finished send or to anyone else. The panel
+of a stopped send says **Stopped**, with the time and the Administrator who
+stopped it, and shows its Stopped count.
+
+**Preview, then confirm, in place.** The button asks for a preview and
+changes nothing. The preview opens in its own region just below the panel,
+which the panel's polling never replaces, so an open preview is not lost.
+The preview names the send (its kind and due time) and how many emails
+will not go out:
+
+- **Cancelled now**: emails of the send that are planned or prepared and
+  that no worker is using. These are the emails the stop cancels when it is
+  confirmed.
+- **Families not reached yet**: Families planning still owes the send, as
+  the panel counts them. They get nothing from it. While the Family list is
+  being refreshed this count cannot be known, and the preview says **not
+  known yet**, never 0.
+- **Being handed to the mail service now** (shown when non-zero): emails a
+  worker is sending at this moment. Each one either goes out, with its
+  outcome recorded, or is stopped before it is sent.
+- **Not sure it arrived** (shown when non-zero): these stay for you to
+  resolve on Sent mail, as now.
+- **Being prepared** (shown when non-zero): emails a worker is preparing at
+  this moment. The worker stops them when it next checks.
+
+The preview's caution says that email may keep going out while it is open,
+that confirming stops every email of the send that has not gone out at that
+moment, and that the Families it skips get nothing from this send unless
+the schedule is edited afterwards. For an invitation it adds that those
+Families' reminders also wait until the invitation's schedule is edited:
+they are held, not sent ([Family send progress](#family-send-progress)).
+**Stop this send** confirms and
+**Cancel** closes the preview. Confirming records the stop with the counts
+it applied at that moment, which may differ from the preview's while the
+send moves; the outcome line says how many emails it cancelled. A preview
+lasts five minutes. An expired preview, a send that changed (a schedule
+edit made a new revision, the mode changed or the send finished) or a
+stop already made is refused in place with its error code, and the preview
+must be requested again. A preview made by another Administrator is refused
+in place as theirs; any other permission refusal is the usual closed
+refusal. A sign-in that ended before the stop was recorded, including one
+the database's own check finds ended after the page's checks passed, is
+the signed-out refusal. None of these stops anything. No page reload and no
+jump: both forms post in place, and focus moves to the outcome.
+
+**Nothing moves under the pointer.** A poll can change the panel's height
+(the "not prepared yet" part going, a Held line coming, the send
+finishing), which would move the button or the preview below it. So, by
+the [no layout shift](../ui-conventions/spec.md#no-layout-shift) rule, the
+panel's polls wait while the pointer is over the button or the preview,
+and while a preview is open, and the copy of the button the polls keep
+current is not swapped in or out. The panel catches up at once when the
+pointer leaves and no preview is open, or when Cancel closes the preview.
+Confirming redraws the panel at once, with its Stopped line and count; by
+then the outcome, which has focus, has replaced both of the preview's
+buttons, so no control is left under the pointer to move.
+
+**Recorded.** A stop records one `family_send_stopped` audit event naming the
+Administrator, the stop record (which keeps the schedule definition and
+revision, the mode and every count it applied) and how many emails it
+cancelled. The event appears in the Activity log and on the
+Timeline of each skipped Family's occurrence, which names the reason
+"stopped by an Administrator".
+
+**Command line.** `pk-admin send stop-preview` and `pk-admin send
+stop-confirm` run the same preview and confirm functions; see
+[the command line](../admin-automation/spec.md#family-email-sends-and-delivery-controls).
 
 ### Family email sends
 
@@ -8019,13 +8153,20 @@ in this order, the first that applies:
 | `task_running` | Its latest background task has not failed | This email's background task has not finished, so it can be answered once it has. |
 | `notice_held` | A notice or Ministry leader email; the deployment has no active configuration, or a restore is under review | This email can be settled once the system's setup is active and no restore is waiting for review. |
 | `notice_task_running` | A notice or Ministry leader email; its latest background task has not failed | This email's background task has not finished, so it can be settled once it has. |
+| `send_stopped` | A Family invitation or reminder of a send an Administrator [stopped](#stop-this-send) (in Testing, in the current rehearsal) | This send was stopped. Edit the schedule to email this Family again. |
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
 | `paused` | Production campaign email is paused, and the email is not Not sure it arrived | Campaign email is paused; it can be sent again once mail is resumed. |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
-The last five apply only to the two send-again answers, and only after
+The last six apply only to the two send-again answers. `send_stopped`
+applies whatever the resend admission says ([#531](https://github.com/epiphany40223/parishkit/issues/531)): the stop covers the
+whole send, so a resend would only be cancelled. The server refuses one
+too, with the same words (409; `stale_version` with the reason
+`send_stopped` on the command line), and Sent mail's **Send again** leaves
+such emails out. Only a schedule edit emails the Family again (a default,
+pending the Administrator's decision). The other five apply only after
 `stewardship_delivery_retry_admitted_v1` has refused them: the page never
 diagnoses an admitted resend, so the admitted or refused answer is always
 the server's own. The diagnosis reads only columns the web login already
@@ -11461,8 +11602,8 @@ reason ends (if known), and a link to act on it:
   and a link to Pause and resume mail.
 - **Waiting for the daily limit:** the recipients sent in the last 24 hours,
   the limit, and, while the count is at the limit, when sending resumes.
-  For example: "Emails went to 1,612 recipients in the last 24 hours.
-  Family invitations, reminders and Family tests stop at 1,600. Sending
+  For example: "Emails went to 9,562 recipients in the last 24 hours.
+  Family invitations, reminders and Family tests stop at 9,550. Sending
   resumes at about 3:10 PM." The limit shown is the share Family
   invitations, reminders and Family tests may use (the daily limit less
   the sends kept for receipts, reports and alerts). The resume time is
@@ -11477,8 +11618,9 @@ reason ends (if known), and a link to act on it:
   shown. It needs each counted send's time and recipient count, which the
   web login cannot read, so it comes from a second argument-free
   `SECURITY DEFINER` function, `stewardship_family_daily_resume_v1()`
-  (frozen migration 0076), with the limit fixed in its body, that returns
-  one instant (#530). The count is the same count the mail
+  (frozen migration 0076; 0209 replaced it with the 9,550 limit, #2541),
+  with the limit fixed in its body, that returns one instant (#530). The
+  count is the same count the mail
   sender compares with the limit, read by a definer function
   (see [bulk Family send](../background-processing/spec.md#bulk-family-send)
   and the
@@ -11553,7 +11695,12 @@ from its [service status record](#service-status-records):
 - **Paused after an outage**, until the time shown.
 - **Held at Gmail's limit**, until the time shown.
 - **Waiting for the daily limit.**
-- **Halted:** a fault that waiting cannot fix stopped all sending. The panel
+- **Halted:** a fault that waiting cannot fix stopped all sending. Its help
+  names two examples in plain words: a mail password that no longer works,
+  and a Google Workspace SMTP relay rule that doesn't allow this server
+  (the [relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  refuses mail only once it is offered, so a mailbox check can pass while
+  the rule is wrong). The panel
   shows when the halt began and its kind, from its halt record, which copies
   the kind from the outcome that caused the halt (see
   [clear a halted mail sender](#clear-a-halted-mail-sender)), and offers
@@ -12120,14 +12267,18 @@ time: waiting or running, and less than two
 minutes old. Requests are made only while a halt is current. The
 `mail-dispatch` main process claims a waiting request in its idle loop
 (about every 30 seconds) and runs it through its private provider-check
-helper (`provider_check_worker`): it signs in to Gmail with the current
+helper (`provider_check_worker`): it signs in to the Google Workspace SMTP
+relay with the current
 credential as the integration's delegated user (`delegated_email`), sends
 no mail, stops at its 20-second time limit (logged as every time limit is),
 and stores the helper's outcome, which is one of three:
 
 - **Passed:** Google accepted the credential and the delegation.
-- **Refused:** Google refused the credential or its delegation. A revoked
-  delegation, a suspended mailbox and a mistyped address all look the same,
+- **Refused:** Google refused the credential or its delegation, or the
+  [SMTP relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)
+  refused the sign-in. A revoked
+  delegation, a suspended mailbox, a mistyped address and a relay that is
+  not set up for this server all look the same,
   and replacing the key fixes none of them, so the page links the
   [mail-provider outage runbook](../../../guides/stewardship-launch-runbooks.md#mail-provider-outage)'s
   diagnosis steps instead of suggesting a fix.
@@ -12148,9 +12299,13 @@ says that the mail sender did not answer, and that a sender answers only
 while it is running and halted (so a check never claimed because nothing
 is halted ends there, not in a spinner); a request it never claimed stays
 waiting and is no longer live. **Check again** starts a new one.
-A passed check proves only that signing in works. It cannot show that Gmail
-accepts the sending address, or rule out a fault after `DATA`; the preview
-says so, and the probe message after a clear is what tests those.
+A passed check proves only that signing in works. It cannot show that the
+[SMTP relay](../background-processing/spec.md#sending-through-the-workspace-smtp-relay)'s
+rule allows this server (the relay accepts the sign-in from any address
+and checks its rule only once mail is offered), that Google accepts the
+sending address, or rule out a fault after `DATA`; the preview says so,
+naming the relay rule, and the probe message after a clear is what tests
+those.
 
 **Preview.** When the halt began and its kind, how many emails in Sent
 mail are waiting to be sent, whether mail is also paused by an

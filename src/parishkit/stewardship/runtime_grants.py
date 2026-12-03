@@ -557,6 +557,14 @@ SETUP_BACKUP_CHECK_FUNCTION = "stewardship_setup_backup_check_v1()"
 FAMILY_ASSISTED_LOGIN_FUNCTION = (
     "stewardship_family_assisted_login_v1(character varying, uuid, uuid, jsonb, uuid)"
 )
+# Stop this send's preview (0208, #531): the counts a stop of one Family
+# send would apply now, which the stop's guard compares too. Counts only;
+# web gains no grant on the occurrence, outbox or task rows it counts.
+SEND_STOP_IMPACT_FUNCTION = (
+    "stewardship_family_send_stop_impact_v1(uuid, uuid, text, bigint)"
+)
+# The table a stop of one Family send is recorded in (0208, #531).
+SEND_STOP_TABLE = "stewardship_family_send_stop"
 # Publication plans and outcomes (#528, DAT-09.01, migration 0087): the
 # worker writes a preflight's plan and each write attempt's outcome; web
 # reads them all and writes only an Administrator's confirmation.
@@ -707,6 +715,8 @@ CLOSURE_FUNCTIONS = {
     ),
     # The Ministries page's Leaders tabs (0207, #2418).
     LEADER_LIST_FUNCTION: ("stewardship_accounts", "0046_ministry_leader_list"),
+    # Stop this send's preview (0208, #531).
+    SEND_STOP_IMPACT_FUNCTION: ("stewardship_campaigns", "0022_family_send_stop"),
 }
 
 
@@ -880,6 +890,9 @@ CLOSURE_TABLES = {
         "stewardship_accounts",
         "0038_setup_source_check",
     ),
+    # Family send stops (0208, #531), which web records and every Family
+    # mail planner and dispatcher reads.
+    SEND_STOP_TABLE: ("stewardship_campaigns", "0022_family_send_stop"),
 }
 
 
@@ -1138,6 +1151,7 @@ def runtime_functions(role, *, target=None):
                 DEBUG_OFF_FUNCTION,
                 EDITS_IN_FORCE_FUNCTION,
                 REVIEW_WATERMARK_FUNCTION,
+                SEND_STOP_IMPACT_FUNCTION,
             },
             ServiceRole.CONFIG_INSTALLER: {
                 MINISTRY_CATALOG_FUNCTION,
@@ -1241,6 +1255,9 @@ def runtime_grants(role, *, target=None):
         tables["stewardship_mail_halt"] = {"SELECT", "INSERT"}
         tables["stewardship_mail_halt_clear"] = {"SELECT"}
         tables["stewardship_mailbox_check"] = {"SELECT"}
+        # Stopped Family sends (0208, #531): the bulk send's pre-launch
+        # check, dispatch admission and planning read them.
+        tables[SEND_STOP_TABLE] = {"SELECT"}
         columns["stewardship_mailbox_check"] = {"UPDATE": set(MAILBOX_CHECK_COLUMNS)}
         # The main process claims a check also while a mail-dispatch status
         # record says Halted (a halt the other process holds with no
@@ -1252,6 +1269,9 @@ def runtime_grants(role, *, target=None):
 
         tables, columns = task_runtime_grants(role)
         tables["stewardship_delivery_message_release"] = {"SELECT"}
+        # Stopped Family sends (0208, #531): Family mail planning, which
+        # preparation, catch-up and the scheduler's sweep run, reads them.
+        tables[SEND_STOP_TABLE] = {"SELECT"}
         tables["stewardship_postclose_current"] = {"SELECT"}
         columns.setdefault("stewardship_postclose_resolution", {}).setdefault(
             "SELECT", set()
@@ -1598,6 +1618,10 @@ def runtime_grants(role, *, target=None):
         tables["stewardship_production_withdrawal"] = {"SELECT", "INSERT"}
         tables["stewardship_withdrawal_inventory"] = {"SELECT"}
         tables["stewardship_delivery_control"] = {"SELECT", "INSERT"}
+        # Stop this send (0208, #531): the guard admits only a live
+        # Administrator session for the current send; no login may update
+        # or delete a stop. The panel and planning read them.
+        tables[SEND_STOP_TABLE] = {"SELECT", "INSERT"}
         tables["stewardship_delivery_control_inventory"] = {"SELECT"}
         tables["stewardship_delivery_control_health"] = {"SELECT"}
         tables["stewardship_delivery_family_recovery_summary"] = {"SELECT"}

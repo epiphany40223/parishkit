@@ -139,9 +139,9 @@ def main():
     family_delivery._credentials = credentials
     decode = family_delivery_worker.decode_session_request
 
-    def request(raw, settings):
+    def request(raw, settings, *mail_class):
         fault("request")
-        return decode(raw, settings)
+        return decode(raw, settings, *mail_class)
 
     family_delivery_worker.decode_session_request = request
     idle = STATE / "idle"

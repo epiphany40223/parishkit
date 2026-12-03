@@ -294,6 +294,7 @@ def test_real_operational_helpers_reject_invalid_credentials_without_network(pur
                 "settings": SETTINGS,
                 "mail": mail().payload(),
                 "profile": "production",
+                "ehlo_name": "stewardship.example.org",
             }
         ).encode()
         if purpose == "mail"

@@ -63,7 +63,7 @@ from parishkit.stewardship.security_delivery import deliver_security_mail
 from parishkit.stewardship.weekly_delivery import deliver_weekly
 
 from .test_digest_delivery import sample as digest_sample
-from .test_family_delivery import SETTINGS, sample
+from .test_family_delivery import EHLO_NAME, SETTINGS, sample
 from .test_mail_catcher import (
     GmailSSL,
     HeaderProcess,
@@ -523,6 +523,7 @@ def test_local_gmail_with_a_redirect_reaches_only_the_redirect(monkeypatch):
         SETTINGS,
         mail,
         profile=LOCAL,
+        ehlo_name=EHLO_NAME,
         smtp_factory=RecordingGmail,
         session_factory=NullSession,
         redirect=REDIRECT,
@@ -533,6 +534,7 @@ def test_local_gmail_with_a_redirect_reaches_only_the_redirect(monkeypatch):
         READINESS_SETTINGS,
         readiness_sample(),
         profile=LOCAL,
+        ehlo_name=EHLO_NAME,
         smtp_factory=RecordingGmail,
         session_factory=NullSession,
         redirect=REDIRECT,
@@ -594,6 +596,7 @@ def test_production_gmail_envelope_and_message_are_unchanged(monkeypatch):
         SETTINGS,
         mail,
         profile=PRODUCTION,
+        ehlo_name=EHLO_NAME,
         smtp_factory=RecordingGmail,
         session_factory=NullSession,
     )
@@ -642,7 +645,7 @@ def test_helpers_refuse_a_redirect_beside_any_other_profile(profile):
 def test_local_helpers_decode_the_redirect():
     """A LOCAL request returns the redirect with the profile."""
     raw = family_request("local") | {"mail_redirect": REDIRECT}
-    *_, profile, redirect = decode_request(json.dumps(raw).encode())
+    *_, profile, redirect, _ = decode_request(json.dumps(raw).encode())
     assert profile is LOCAL and redirect == REDIRECT
 
 
@@ -721,19 +724,21 @@ def send_both():
 def test_parent_requests_are_unchanged_without_a_redirect(
     settings, monkeypatch, profile
 ):
-    """Unset: the helper requests carry exactly the fields they always did."""
+    """Unset: the helper requests carry exactly the fields they always did,
+    plus the SMTP relay's EHLO name every request names (#2541)."""
     settings.STEWARDSHIP_DEPLOYMENT_PROFILE = profile
     seen = captured_payloads(monkeypatch)
     family, readiness = send_both()
     assert family.status is FamilyDeliveryStatus.ACCEPTED
     assert readiness is DeliveryOutcome.ACCEPTED
-    assert set(seen[0]) == {"candidate", "settings", "mail", "profile"}
+    assert set(seen[0]) == {"candidate", "settings", "mail", "profile", "ehlo_name"}
     assert set(seen[1]) == {
         "settings",
         "candidate",
         "mail",
         "banner_origin",
         "profile",
+        "ehlo_name",
     }
 
 

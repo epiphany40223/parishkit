@@ -254,7 +254,9 @@ every kind, and the Family send in progress. It replaced `send progress`
 
 Each send has `kind`, `active`, `paused`, `stalled`, `held`, `total`,
 `done`, `percent`, the counts `sent`, `failed`, `uncertain`, `remaining`,
-`unprepared`, `unplanned`, `waiting`, `unreachable` and `not_needed`,
+`unprepared`, `unplanned`, `waiting`, `unreachable`, `not_needed`,
+`workgroup_skipped` and `stopped` (emails an Administrator's stop
+cancelled), `stopped_at` (when the send was stopped, or `null`),
 `rate_per_minute`, `started_at`, `last_settled_at`, `finished_at`,
 `finish_at` and `minutes_left`. In `send history` each also has `send` (the
 value Sent mail's send filter takes), `number`, `mode`, `cycle`,
@@ -1001,6 +1003,49 @@ token is exit 1 (`stale_version`): preview again. Repeating a confirmed
 token returns the same control with `created` false and records nothing.
 The result is `created`, `command_id`, `action` and `status`, which is
 `send controls`'s document after the change.
+
+## Stop this send
+
+`send stop-preview` and `send stop-confirm` are the Mail queue's
+[Stop this send](../specs/stewardship/admin-portal/spec.md#stop-this-send):
+they stop the Family send the Family send panel shows, in Testing or
+Production, for example to end a rehearsal or to stop an invitation sent
+with the wrong content. Like the page, they need an Administrator. The
+preview needs a full-scope session and records nothing; with no send to
+stop (none in progress, or the one shown already stopped) it is exit 1
+(`stale_version`).
+
+```sh
+pk-admin send stop-preview > stop.json
+jq -r .result.preview.token stop.json | pk-admin send stop-confirm --token - --yes
+```
+
+The preview prints `campaign_id`, `definition_id`, `revision_id`, `kind`
+(`initial` or `reminder`), `mode`, `due_at`, `expires_at`, `impact` and
+`preview.token`. `impact` holds the counts: `skipped` (emails the stop
+cancels now, `cancelled` of them already prepared), `sending` (being handed
+to the mail service now: each goes out with its outcome recorded, or is
+stopped before it is sent), `unknown` (not sure it arrived: they stay for
+you to resolve on Sent mail), `busy` (being prepared: the worker stops
+them) and `unreached` (Families planning has not reached: they get
+nothing from this send; `null` while the Family list is being refreshed,
+when that count is not known yet).
+
+`send stop-confirm --token TOKEN` is the preview's Stop this send button.
+The token is the page's own and lasts five minutes, so a preview made on
+the page confirms here and the other way round. It is a privileged action
+and always asks, naming the send, its counts and the page's caution
+(for an invitation, that its Families' reminders also wait);
+`--yes` answers, and `--token -` needs it. The page then checks everything
+again and records the stop with the counts it applied at that moment. The
+result is `created`, `stop_id`, `definition_id`, `revision_id`, `mode` and
+`impact`. System logs show `family_send_stopped` with
+`automation_fresh_gate` and `admin_cmd_send_stop_confirm` beside it. An
+expired or out-of-date token, or a send already stopped, is exit 1
+(`stale_version`); another Administrator's is `denied`. Repeating a
+confirmed token returns the same stop with `created` false and records
+nothing. The Families a stop skipped get nothing more from that send; to
+email them, edit the schedule, which makes a new send.
 
 ## Hosted files
 
@@ -2274,7 +2319,10 @@ loads the web's Family keys for that one command; if they differ from the
 running web's (a key rotation in progress), it is exit 2
 (`credential_mismatch`): retry after the web service is recreated. While a
 key rotation is being applied it is exit 3 (`unavailable`): retry shortly.
-A retry never changes a Family's code or link. The result has `created`,
+A retry never changes a Family's code or link. An invitation or reminder
+of a send an Administrator stopped is not sent again: it is exit 1
+(`stale_version`) with the reason `send_stopped`; edit the schedule to
+email the Family again. The result has `created`,
 `request_key` and `resolution` (`id`, `message_id`, `action`,
 `expected_version`, `previous_task_id`, `retry_task_id`, `created_at`).
 System logs show it as `admin_cmd_delivery_resolve`.
@@ -3870,6 +3918,13 @@ Each change is recorded in System logs as on the page
 ## Output changelog
 
 - `pk-admin/1` (ADM-11 PR 2): the first version, with the session commands.
+- `pk-admin/1` (#531): additive. `send stop-preview` (full scope, no
+  event) and `send stop-confirm --token TOKEN|-` (full scope, fresh-gated
+  and prompting, recording `admin_cmd_send_stop_confirm`), the Mail
+  queue's Stop this send. `mail queue` and `send history` sends gain
+  `stopped` and `stopped_at`. `delivery resolve` and `delivery resend`
+  refuse a resend of a stopped send's email: `stale_version`, with the
+  reason `send_stopped`.
 - `pk-admin/1` (ADM-11 PR 3a): additive. The status commands above,
   `watch` and `arguments` in each catalog entry, and the error code
   `watch_interrupted`.

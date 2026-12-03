@@ -25,6 +25,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 
 from .credential_models import CampaignCredentialState, FamilyCampaign, RehearsalEpoch
 from .deliverability_recovery import prepare_initial_recovery
+from .family_send_stop import stopped_definitions
 from .models import ActivationCatchUpDemand, CampaignWorkGate, RestoreDeliveryHold
 from .schedule_evaluation import SchedulePlan
 from .schedule_models import ScheduleDefinition, ScheduleFulfillment, ScheduleOccurrence
@@ -247,6 +248,11 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
             .order_by("revision_id", "-recovery_generation")
             .distinct("revision_id")
         }
+        # Sends an Administrator stopped (#531): nothing new is created or
+        # selected for them, and their unused rows are skipped as
+        # send_stopped in a group of their own (below).
+        stopped = stopped_definitions(definitions, mode, cycle)
+        stopped_rows = []
         # Work-order serialization fences all occurrence writes. DISTINCT ON
         # keeps one current attempt per semantic slot without loading an
         # unbounded recovery history; PostgreSQL cannot combine it with FOR UPDATE.
@@ -286,6 +292,14 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
                 revision.pk, mode, target, due.key, production_cycle=cycle
             )
             row = existing.get(revision.pk)
+            if definition.pk in stopped:
+                # Activation catch-up leaves a stopped send's rows alone: its
+                # SQL proof admits no send_stopped skip, and the stop already
+                # skipped every row no worker was using. Dispatch and
+                # preparation skip or cancel the rest.
+                if row is not None and not catchup:
+                    stopped_rows.append((row, definition.kind))
+                continue
             if row is None and (catchup or (eligible and not responded)):
                 row = ScheduleOccurrence.objects.create(
                     definition=definition,
@@ -328,7 +342,18 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
             if row is not None:
                 rows.append((row, definition.kind))
 
-        def decide(group, excluded=False):
+        # A Family whose invitation was stopped before it reached them waits,
+        # as one whose invitation was skipped: no reminder becomes its first
+        # email (#531). Catch-up never waits for it (it would hold the whole
+        # catch-up); dispatch and preparation do.
+        initial_stopped = not catchup and any(
+            definition.kind == "initial"
+            and definition.pk in stopped
+            and (definition.pk, "once") not in excluded
+            for definition in definitions
+        )
+
+        def decide(group, excluded=False, stopped=False):
             """Plan one group of rows (see plan_recovery)."""
             return plan_recovery(
                 tuple(
@@ -364,6 +389,8 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
                 deliverable=family["email_deliverable"],
                 initial_delivered=initial_delivered,
                 excluded=excluded,
+                stopped=stopped,
+                initial_stopped=initial_stopped and not stopped,
             )
 
         # A WorkGroup Family's reminders are their own group, skipped as
@@ -377,8 +404,14 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
                 [item for item in rows if item[1] == "reminder"],
             ]
         plans = [
-            decide(group, excluded=index == 1) for index, group in enumerate(groups)
+            decide(group, excluded=workgroup and index == 1)
+            for index, group in enumerate(groups)
         ]
+        # A stopped send's rows are their own last group, skipped as
+        # send_stopped (#531), so none is selected or coalesced into.
+        if stopped_rows:
+            groups.append(stopped_rows)
+            plans.append(decide(stopped_rows, stopped=True))
         for group, plan in zip(groups, plans, strict=True):
             if not plan.blocked:
                 _persist_decision(

@@ -656,6 +656,12 @@ FROZEN = {
     "0207_ministry_leader_list.sql": (
         "c57b51c0a031fde4b1e457ec82527fe79cd8669f9f3d62e77ac570e31bced57a"
     ),
+    "0208_family_send_stop.sql": (
+        "1311b990d1f8a7be0a0675c69e54bb5e7c6c228fef9233910f223910d8de4bb5"
+    ),
+    "0209_relay_daily_resume.sql": (
+        "3b24af8b1eeb623864b1fc3c5ffa42496239f3e1ca15ba8f1fd0f286187a1ae9"
+    ),
 }
 
 

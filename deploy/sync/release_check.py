@@ -4,8 +4,8 @@
 ``locks``: every package Sync's image locks must be pinned at the same
 version in the lock Sync's CI installed, so the release ships what CI
 tested. requirements/sync.txt is checked against the lock that
-requirements.txt's ``-c`` line names (Stewardship's today; #2494 may
-separate them, and this follows that line rather than naming the file),
+requirements.txt's ``-c`` line names (requirements/dev.txt since #2494;
+this follows that line rather than naming the file),
 and requirements/sync-build.txt against BUILD_CONSTRAINT, the build lock CI
 installs. A package that differs or is missing there refuses the release,
 naming the command that regenerates Sync's lock. There is deliberately no
@@ -42,8 +42,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SYNC_LOCK = "requirements/sync.txt"
 SYNC_BUILD_LOCK = "requirements/sync-build.txt"
-# The build lock CI installs before the project (ci.yml, release.yml):
-# #2494 changes this one constant if Stewardship separates its locks.
+# The build lock CI installs before the project (ci.yml, release.yml); #2494
+# kept it shared, as the products' only build lock.
 BUILD_CONSTRAINT = "requirements/stewardship-build.txt"
 ACCEPTED = "deploy/sync/scan-accepted.json"
 IMAGES = ("sync", "caddy")

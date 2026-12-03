@@ -218,6 +218,8 @@ FAMILY_ROWS = {
 # Bare "DUID" labels that name a Family's DUID in a line about one Family.
 FAMILY_LABELS = {
     "find-family-results.html": "a Family search result's DUID",
+    # Send this email to chosen Families' Add answer (#531): the same rows.
+    "find-family-pick-results.html": "a Family search result's DUID",
     # The hub tab headings, "Family (DUID n)" and "Name (DUID n)" for a
     # Member (R38 finding 17).
     "hub-census-panel.html": "the Family's or a Member's tab heading",
