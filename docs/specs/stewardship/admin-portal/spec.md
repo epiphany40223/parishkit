@@ -6148,7 +6148,7 @@ For staff validation, a Testing-mode draft campaign also offers a link from the
 test send, **Send this email to chosen real Families (Testing recipient only)**,
 to the page **Send this email to chosen Families**: an Administrator enters up to ten Family IDs (or finds them by name, below), reviews each Family's eligibility
 (each reviewed row names the Family as the Campaign Family directory does, the
-surname then the heads of household), and confirms that real Family data goes to the Testing recipient. Each eligible
+surname then the heads of household), and confirms that real Family data goes to the Testing recipient. The confirm button names the send with its count, **Send 3 Family tests** (**Send 1 Family test**; [an accept label that names a send](../ui-conventions/spec.md#review-dialog)); while a reviewed Family cannot be sent a test it is unavailable, as **Send these Family tests**, with the reason beside it. The page has no **See the email** sample: Preview and test email, which links to it, shows the email. Each eligible
 Family's real message for a template its invitation or reminder schedules use is
 prepared with that Family's own Testing credential (reusing the credential
 scheduled Testing mail already issued for that Family, which later scheduled
@@ -6473,10 +6473,22 @@ outcome.
      campaign dates on Check." Prepare shows the same state if the campaign
      closes before the links are ready.
    - **Confirm Production dialog** (a full review). Title "Go live now?" or
-     "Schedule the campaign?"; the body repeats only the target, the two
-     headline counts and the caution "Families can open the form and emails
-     start being sent. This cannot be undone after the campaign starts.",
-     then the field "Type Production to confirm". Apply stays unavailable
+     "Schedule the campaign?"; the body repeats only the target, the
+     headline counts (Families with an eligible email address, Family
+     emails due at once and Report emails due at once, as the step shows
+     them) and the caution "Families can open the form and emails start
+     being sent. This cannot be undone after the campaign starts.", then
+     the field "Type Production to confirm". When going live now sends
+     emails at once, Apply names the send with the Family and report
+     emails due at once together, since report emails can go to outside
+     addresses: **Go live and send 598 emails** (**Go live and send 1
+     email**), and the review's last line, "Nothing is sent until you
+     choose Go live and send 598 emails.", names it
+     ([an accept label that names a send](../ui-conventions/spec.md#review-dialog));
+     a scheduled start, or one with no email due at once, sends nothing at
+     Apply and keeps **Apply**. There is no **See the email**
+     sample: Preview and test email, the setup step before Go live, shows
+     each email. Apply stays unavailable
      until the field holds the word, ignoring spaces around it
      ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)),
      and the server refuses Apply without it. A refusal (below) is shown
@@ -6775,7 +6787,12 @@ were being handed to the provider at the backup, which the delivery warning
 settles after release. Each send offers "Assume these were sent" and "Send
 these again"; each shows the exact count and asks for a short note before the
 confirm (unavailable until the note is written), and a count that changed in
-the meantime settles nothing. "Send these again" is unavailable, with its
+the meantime settles nothing. The send-again confirm names the send, **Send
+12 emails again** (**Send 1 email again**), as its preview's heading does
+([an accept label that names a send](../ui-conventions/spec.md#review-dialog));
+when none of its emails would be sent now it settles them with **Confirm:
+send again**. Its emails go again as they were made, each with its own
+Family's code and link, so it shows no **See the email** sample. "Send these again" is unavailable, with its
 reason beside it, and a posted one is refused with nothing changed, when
 another restore's undecided or assumed-sent hold still keeps one of the
 send's emails back (a resend would send nothing) or a later reminder already
@@ -8104,7 +8121,15 @@ filters the selection posts.
 load. The review counts the emails the server will act on, by type of
 email, and asks for an evidence or reason note, recorded on every email,
 and for Record as not sent the "I checked the mail service's own records"
-checkbox; Apply is unavailable until they are filled in. The review is a
+checkbox; Apply is unavailable until they are filled in. Send again's
+accept button names the send, **Send 12 emails again** (**Send 1 email
+again**; **Send 12 more emails again** for Continue, below), and the
+review's last line names it
+([an accept label that names a send](../ui-conventions/spec.md#review-dialog));
+Record as not sent sends nothing and keeps **Apply**. Send again shows no
+**See the email** sample: each email goes again as it was first made, with
+its own Family's code and link, and one review can cover several types of
+email. The review is a
 signed preview that binds every selected email's identity and version and
 the Administrator, and expires after 15 minutes. The server refuses the
 whole review, changing nothing, when any selected email no longer

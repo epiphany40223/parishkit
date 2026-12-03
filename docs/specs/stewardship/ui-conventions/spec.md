@@ -884,7 +884,7 @@ never scrolls to show it (Administrator, pk-local review of
   fails within 10 seconds of the reader starting to leave never falls
   back, however slow their navigation. So it never undoes a newer choice
   or takes over the reader's own navigation. On Send to chosen
-  Families, Check these Families and Send these Family tests act in place.
+  Families, Check these Families and Send (**Send N Family tests**) act in place.
   That page's recent tests update by themselves only inside their status region, so
   Family DUIDs typed but not yet checked are kept, and after
   Send the requested notice takes focus. A file upload is
@@ -2184,18 +2184,29 @@ the campaign wizard in #1404 PR 4).
 - **An accept label that names a send.** The accept button reads
   **Apply**, except in a review whose Apply sends email to people outside
   the Admin portal: there it names the action and its count, **Send 3
-  emails** (**Send 1 email**), from the answer's `data-review-accept`, and
-  the review's last line names that label. **Why.** Apply reads as saving
+  emails** (**Send 1 email**), from the answer's `data-review-accept`;
+  in a review dialog, the review's last line names that label. **Why.** Apply reads as saving
   a setting; a send cannot be taken back once the mail is out, and the
   count on the button is the last thing the reader checks before sending.
   Everything else about Apply (the signed preview, the busy state, the
   status line) is unchanged. **Precedent.** Email Ministry leaders
   ([email Ministry leaders](../admin-portal/spec.md#email-ministry-leaders);
-  Administrator decision, 2026-12-02, on PR #2547). **Not yet
-  everywhere.** The other reviews whose Apply sends such email, for
-  example Sent mail's bulk **Send again**, still say Apply until
-  [#2549](https://github.com/epiphany40223/parishkit/issues/2549) converts
-  them; a new review of that kind names its send from the start.
+  Administrator decision, 2026-12-02, on PR #2547). **Where.** Every
+  review or in-place confirmation whose accept sends such email names its
+  send ([#2549](https://github.com/epiphany40223/parishkit/issues/2549)):
+  Sent mail's bulk
+  [Send again](../admin-portal/spec.md#sent-mail-bulk-actions), the
+  [Go live page](../admin-portal/spec.md#go-live-page)'s Confirm
+  Production when emails are due at once, the
+  [held emails](../admin-portal/spec.md#restore-release)' send again, the
+  [chosen-Family Testing send](../admin-portal/spec.md#production-transition),
+  and [Send to the rest](../admin-portal/spec.md#send-to-the-rest). The
+  in-place confirmations among them have no review, so only their button
+  names the send. A new review of that kind names its send from the start.
+  **Exception.** [Report emails](../report-emails/spec.md#report-list)'
+  **Send now** is a plain confirmation that keeps its **Send now** label
+  with no count, since a report's recipients are worked out when it
+  sends, so a count shown before could be wrong.
 - **Nothing left to do.** Users' Ministry leader reviews (Import Ministry
   leaders and Email Ministry leaders, #2419), when nobody is left to
   import or email (every chosen leader became a user, or was removed,

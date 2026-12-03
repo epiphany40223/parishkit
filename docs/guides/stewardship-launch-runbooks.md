@@ -159,13 +159,16 @@ the Family links were prepared makes the system prepare them again.
    is scheduled (with its start time), the Families with and without an
    eligible email, and the Family and report emails due at once. Check it,
    then choose **Confirm Production**. In the dialog ("Go live now?" or
-   "Schedule the campaign?") type `Production` and choose **Apply**. If
+   "Schedule the campaign?") type `Production` and choose **Apply** (going
+   live now with emails due at once, the button names them instead: **Go
+   live and send N emails**, counting the Family and report emails). If
    anything shown changed in between (ParishSoft data, emails that fell due,
    the start time passing, the public web address check), Apply confirms
    nothing and says so inside the dialog: close it, review the updated
    preview and confirm again. No step expires for the time it has been
    open.
-6. **Administrator: watch Production activation.** Apply opens
+6. **Administrator: watch Production activation.** Apply (or Go live and
+   send N emails) opens
    **Production activation** (`/admin/campaign/production/`, the step bar's
    Activation step). A campaign that became active shows three boxes:
    **Go live** (Done), **Prepare initial emails** and **Sending**. Initial

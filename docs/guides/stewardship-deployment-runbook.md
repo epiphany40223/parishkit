@@ -336,7 +336,8 @@ mailing the whole parish:
    choose **Send this email to chosen real Families (Testing recipient
    only)**. Enter up to ten Family IDs (ParishSoft Family DUIDs), choose
    **Check these Families**, review each Family's status, tick the
-   acknowledgment and choose **Send these Family tests**. If the page says
+   acknowledgment and choose **Send 3 Family tests** (the button counts the
+   Families). If the page says
    Testing credentials are not ready, wait for the scheduler's next pass.
    At most ten such tests are in progress per campaign.
 3. Each chosen Family's real message arrives at the Testing recipient's inbox (subject
