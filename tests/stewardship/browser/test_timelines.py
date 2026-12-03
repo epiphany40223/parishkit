@@ -345,12 +345,12 @@ def test_staff_see_the_full_timeline_with_review_lines(page, component_origin):
 
 
 def test_unavailable_open_form_is_disabled_with_its_reason(page, component_origin):
-    """In Testing mode the button cannot be used, and the page says why."""
+    """For another campaign the button cannot be used, and the page says why."""
     page.goto(component_origin + UNAVAILABLE)
     button = page.get_by_role("button", name="Open form")
     assert button.is_disabled()
     reason = page.locator("#open-form-reason")
-    visible(reason.get_by_text("accepts only Testing codes", exact=False))
+    visible(reason.get_by_text("this is not the current campaign", exact=False))
     assert page.locator("form[data-open-form]").count() == 0
 
 

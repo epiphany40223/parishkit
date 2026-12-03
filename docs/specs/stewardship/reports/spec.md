@@ -1250,14 +1250,10 @@ the campaign's name and Counted at, then, in the Timeline tab, a summary that bo
   directory, which explains Open form in its About panel, the page says
   nothing more about it (the Administrator's choice on #590; the directory's
   banner moved to About in #2143). Open form is a
-  disabled button with its reason beside it while the system is in Testing
-  mode (the Family sign-in then accepts only rehearsal codes), when the
+  disabled button with its reason beside it when the
   Family has no code for the campaign, when the campaign is not the current
   one, or when ParishSoft no longer lists the Family as active and
-  registered (#1331), the refusals Open form's hand-off makes (below). In
-  Testing mode the reason links "Try
-  the Family form as a chosen Family" for roles that may open that page
-  (Administrators).
+  registered (#1331), the refusals Open form's hand-off makes (below).
 
 While the Family is in the campaign's No-reminders WorkGroup, both roles see
 "Reminders skipped: in ParishSoft WorkGroup" with its name: the WorkGroup
@@ -1629,14 +1625,13 @@ not work. Choose Open form again in the Admin portal."), so it never
 misleads; the Timeline's disabled Open form, with its reason, is where a
 lasting reason shows.
 
-Under the [#205 design](../architecture/spec.md#testing-use-of-real-credentials)
-(not built yet) Open form also works in Testing mode for the current draft
-campaign while the portal admits Testing sign-ins: it signs in with the
+Open form also works in Testing mode for the current draft
+campaign while the portal admits Testing sign-ins
+([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials)):
+it signs in with the
 Family's real code into a Testing session of the current rehearsal, so its
 response is a Testing response, its receipt goes to the Testing recipient,
-and go-live deletes it with the other Testing data. Testing is then no
-longer a reason for a disabled Open form; the Timeline's Testing reason and
-its "Try the Family form as a chosen Family" link retire.
+and go-live deletes it with the other Testing data.
 
 ##### Open form after the campaign closes
 
@@ -2046,20 +2041,18 @@ one from Refresh from ParishSoft." Include response columns adds columns
 and lists the same Families, so it does not count as a filter here, though
 the panel's summary counts it.
 
-In Testing mode the Family sign-in accepts only rehearsal codes, so the page
-says the listed codes work only after go-live; its exports download in place
+In Testing mode the page says "These codes work now, in Testing, and keep
+working after go-live. Answers entered in Testing are deleted at go-live, so
+don't give codes to Families before go-live.", because a real Family's code
+opens a Testing session
+([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials));
+its exports download in place
 from that page ([downloads happen in place](../ui-conventions/spec.md#downloads-happen-in-place)),
 and an export status page opened directly says the same.
 For Administrators the notice links "Try the Family form as a chosen Family",
 the chosen-Family test send they alone may open; Staff get no link and are told
 to ask an Administrator for a test invitation
 ([#591](https://github.com/epiphany40223/parishkit/issues/591)).
-Under the [#205 design](../architecture/spec.md#testing-use-of-real-credentials)
-(not built yet) the listed codes work in Testing too, so the notice instead
-reads "These codes work now, in Testing, and keep working after go-live.
-Answers entered in Testing are deleted at go-live, so don't give codes to
-Families before go-live.", with the same Administrator link and Staff
-wording.
 
 The manual code is intentionally a low-sensitivity, campaign-bound access
 mechanism. Admin and Staff already hold broader parish-data access, and the code

@@ -510,9 +510,8 @@ def test_all_concrete_mutable_records_have_enabled_guard(db):
 
 def test_all_concrete_immutable_records_have_enabled_guard(db):
     """Inherited ORM protection must always have its SQL counterpart."""
-    # ARC-05 intentionally deletes invalidated rehearsal detail, retaining the
-    # separate anonymous code reservation forever. It is not append-only data.
-    retention_exceptions = {"stewardship_rehearsal_code_mac": "retention"}
+    # Append-only records whose own retention may delete them; none now.
+    retention_exceptions = {}
     # Shared guards must still prove their actual enabled row-level contracts;
     # nonstandard names are not exceptions to SQL immutability.
     shared_immutable_guards = {

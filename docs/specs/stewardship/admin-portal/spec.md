@@ -6366,14 +6366,11 @@ Testing submissions,
 test sends, campaign content/configuration changes, and Testing campaign work;
 existing authenticated pages explain that go-live is in progress. The same
 transaction invalidates the rehearsal epoch and its sessions; the cleanup
-inventory includes rehearsal credential detail under the
-[credential lifecycle](../architecture/spec.md#family-credential-security).
-Under the [#205 design](../architecture/spec.md#real-credential-lifecycle)
-there is no rehearsal credential detail: Testing used each Family's real
+inventory holds no credential: Testing used each Family's real
 code and link, and go-live ends the Testing sessions but keeps every code
-and link.
-Readiness/final confirmation verify that invalidation and completed credential
-cleanup without changing stable Production Family codes. Operational
+and link ([real credential lifecycle](../architecture/spec.md#real-credential-lifecycle)).
+Readiness/final confirmation verify that invalidation and completed
+cleanup. Operational
 notifications and ParishSoft refreshes continue; with the Go live page,
 scheduled refreshes
 [wait for the go-live](../background-processing/spec.md#refreshes-wait-for-go-live).
@@ -6469,16 +6466,20 @@ to the page **Send this email to chosen Families**: an Administrator enters up t
 (each reviewed row names the Family as the Campaign Family directory does, the
 surname then the heads of household), and confirms that real Family data goes to the Testing recipient. The confirm button names the send with its count, **Send 3 Family tests** (**Send 1 Family test**; [an accept label that names a send](../ui-conventions/spec.md#review-dialog)); while a reviewed Family cannot be sent a test it is unavailable, as **Send these Family tests**, with the reason beside it. The page has no **See the email** sample: Preview and test email, which links to it, shows the email. Each eligible
 Family's real message for a template its invitation or reminder schedules use is
-prepared with that Family's own Testing credential (reusing the credential
-scheduled Testing mail already issued for that Family, which later scheduled
-Testing mail also reuses), carries the Testing banner and goes only to the
-Testing recipient. It needs an active Testing credential set, which exists once
-the campaign dates include today and the source population is current; at most
-ten such sends are in progress per campaign. Under the
-[#205 design](../architecture/spec.md#testing-use-of-real-credentials) each
-test carries the Family's real code and link instead, which keep working
-after go-live, and it needs the campaign's active link generation and
-current rehearsal in place of a Testing credential set. It creates and
+prepared with that Family's real code and link, which keep working
+after go-live
+([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials)),
+carries the Testing banner and goes only to the
+Testing recipient. It needs the campaign's current rehearsal, which exists once
+the campaign dates include today and the source population is current, and
+the campaign's Family links, and the page says which is missing. Without
+the rehearsal it says "This campaign's Testing rehearsal has not started
+yet", which starts by itself. Without the links it says "This campaign's
+Family links are not made yet, so no Family test can be sent. A full
+ParishSoft refresh makes them.", with a **Refresh from ParishSoft** link,
+and the unavailable Send gives the same reason
+([real credential lifecycle](../architecture/spec.md#real-credential-lifecycle)).
+At most ten such sends are in progress per campaign. It creates and
 satisfies no scheduled occurrence or fulfillment, does not satisfy the
 readiness check,
 cannot be resent, and is deleted by Testing cleanup like all other Testing mail.
@@ -6576,13 +6577,6 @@ No go-live preparation is left from before that upgrade, which refuses to
 run while a go-live is in progress, so Check's link-discard **Stopping**
 and **Stop failed** states below are reached only by a go-live stopped
 before it.
-
-**Under #205 (not built yet).** With
-[real Family credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing),
-the **Start go-live dialog**'s caution ends "Testing sign-ins end now.
-Family codes and links keep working, so a code or link in a Testing email
-now opens that Family's real form." in place of "Testing links and codes
-stop working now."
 
 **Addresses.** Each step has its own address, and none carries a request or
 preparation id: the open ProductionTransitionRequest is found from the
@@ -6693,7 +6687,9 @@ outcome.
      Family has its link; nothing reaches Families until you confirm), then the
      cleanup counts with a link to Testing responses, and the caution
      "Deleted Testing data cannot be restored, even if you stop going live
-     later. Testing links and codes stop working now." Its buttons are
+     later. Testing sign-ins end now. Family codes and links keep working,
+     so a code or link in a Testing email now opens that Family's real
+     form." Its buttons are
      **Apply** and **Cancel**. Apply is the explicit acknowledgement that
      cleanup cannot be undone (no separate tick box). The server re-checks
      readiness at Apply and runs the public web address check again; if
@@ -12367,6 +12363,17 @@ reason ends (if known), and a link to act on it:
   [mail-provider outage runbook](../../../guides/stewardship-launch-runbooks.md#mail-provider-outage).
 - **The mail sender is halted** or **not running:** see the
   [mail sender panel](#mail-sender-panel).
+- **The Family links are not made yet:** the Testing draft campaign has no
+  active link generation, so its Family mail waits
+  ([real credential lifecycle](../architecture/spec.md#real-credential-lifecycle)).
+  Links Refresh from ParishSoft; its toggletip says that each Testing
+  email carries its Family's link, that a full ParishSoft refresh makes
+  the links, and that if they are still missing after one succeeds, the
+  step that makes them failed: the Administrator asks the server operator,
+  who finds why in the worker's log (most often the server's link key).
+  Planning is
+  held meanwhile for the same reason, so **Planning is held** is not also
+  listed.
 - **Planning is held:** the same reasons, in the same words, for which
   the [Family send progress](#family-send-progress) panel shows **Held**.
 - **Waiting to retry:** how many Family invitations and reminders of the
@@ -12401,10 +12408,11 @@ Administrator's pause holds everything else back
    sender is held at it;
 3. "Held at Gmail's limit until 4:00 PM", likewise, with the earliest
    time when both mail senders are held until different times;
-4. "Planning is held";
-5. "3 emails waiting to retry";
-6. "Sending", during a Family email send;
-7. "Nothing due".
+4. "Family links are not made yet";
+5. "Planning is held";
+6. "3 emails waiting to retry";
+7. "Sending", during a Family email send;
+8. "Nothing due".
 
 Each time is a browser-local clock time, with "tomorrow" or the full date
 when it falls on another day. A limit held only by a sender that is not

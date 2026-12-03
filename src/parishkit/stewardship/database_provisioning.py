@@ -297,11 +297,7 @@ def _admit_reader(cursor, login, tables, columns, tolerated=None):
     closure migration revokes (``runtime_grants.pending_table_revokes``):
     each is admitted as a table grant, and so for each of its columns.
     """
-    if tolerated:
-        tables = {
-            table: set(tables.get(table, ())) | set(tolerated.get(table, ()))
-            for table in set(tables) | set(tolerated)
-        }
+    tables = _with_tolerated_tables(tables, tolerated)
     cursor.execute("SELECT pg_has_role(%s,'pg_read_all_data','MEMBER')", [login])
     if cursor.fetchone() != (True,):
         raise ConfigError("The backup login lacks its read-all membership.")
@@ -711,8 +707,8 @@ def provision_grants(
     ``pending_tables``, ``pending_columns``); the grants after the full
     migration add it. A column grant one of those migrations revokes is
     still held there, so it is tolerated, never granted, until then
-    (``pending_revokes``), as is a backup login table grant one of them
-    revokes (``pending_table_revokes``).
+    (``pending_revokes``), as is a table grant one of them revokes or, with
+    its table, drops (``pending_table_revokes``).
     """
     from .runtime_grants import (
         pending_columns,
@@ -789,6 +785,7 @@ def provision_grants(
                     login,
                     tables,
                     _with_tolerated(columns, pending_revokes(role, applied)),
+                    pending_table_revokes(role, applied),
                 )
             for table, privileges in tables.items():
                 cursor.execute(
@@ -842,6 +839,15 @@ def _with_tolerated(columns, tolerated):
     return admitted
 
 
+def _with_tolerated_tables(tables, tolerated):
+    """A copy of ``tables`` that also admits the ``tolerated`` table grants."""
+    tolerated = tolerated or {}
+    return {
+        table: set(tables.get(table, ())) | set(tolerated.get(table, ()))
+        for table in set(tables) | set(tolerated)
+    }
+
+
 def _writer_guard_digest():
     """The md5 of the writer guard's body as this release's schema defines it."""
     text = (Path(__file__).with_name("schema") / "functions.sql").read_text()
@@ -879,12 +885,15 @@ def _admit_writer_guard(cursor):
         )
 
 
-def _admit_existing_grants(cursor, login, tables, columns):
+def _admit_existing_grants(cursor, login, tables, columns, tolerated=None):
     """Refuse superseded grants rather than silently succeeding with excess access.
 
     Initial provisioning is additive, not an authority-repair command. An operator
     must investigate unexpected grants; no broad REVOKE mutates unrelated state.
+    ``tolerated`` (table -> privileges) adds the table grants a pending
+    closure migration removes (``runtime_grants.pending_table_revokes``).
     """
+    tables = _with_tolerated_tables(tables, tolerated)
     cursor.execute(
         "SELECT n.nspname,c.relname,p FROM pg_class c "
         "JOIN pg_namespace n ON n.oid=c.relnamespace "

@@ -238,14 +238,9 @@ matches any corresponding row.
 
 Key usage distinguishes `active` (new fingerprints and authentication),
 `lookup-only` (authentication during migration), and `collision-only`
-(reservation checks, never authentication). Rehearsal reservations use a
-separate domain-separation prefix plus campaign UUID and canonical code; they
-are never queried as login fingerprints. Rehearsal issuance checks its active
-key and every key referenced by that campaign's retained reservations, including
-collision-only keys, using the stable key-set/generation lock protocol below.
-Missing a required reservation key blocks new rehearsal-code issuance with a
-sanitized diagnostic rather than silently weakening non-reuse; it does not
-make that key accepted for login.
+(never authentication). Nothing needs a collision-only key any more: the
+rehearsal reservations that did are
+[retired](#retired-rehearsal-credentials).
 
 MAC-key rotation installs the new key, makes it active, and idempotently
 backfills new-version fingerprint rows by decrypting each retained display code.
@@ -264,21 +259,11 @@ version row and every retained backup containing old-only rows either remains
 paired with the prior key or has been re-encrypted/migrated. Failure leaves both
 versions accepted and the migration retryable.
 
-Successful authentication-fingerprint migration may move an old key to
-collision-only even while anonymous rehearsal reservations still reference it.
-Those HMAC-only records cannot be rekeyed after their display-code ciphertext
-has been deleted: do not retain/reconstruct plaintext or pretend to migrate a
-digest without it. Retain the key for collision checking until the last
-referencing campaign reservation is purged, potentially indefinitely for an
-unpurged campaign. Only then may it leave the operational keyring; its escrow
-copy remains subject to every retained backup's key requirements. Key inventory,
-backup manifests, rotation status, and retirement checks include collision-only
-dependencies separately from login acceptance. Public code lookup iterates
-only active/lookup-only keys and cannot authenticate using a reservation.
-The [#205 design](#retired-rehearsal-credentials) retires rehearsal
-reservations; once their table is dropped, no new key gains a
-collision-only dependency, and existing escrow copies age out with the
-backups that need them ([runtime storage](../operations/spec.md#runtime-storage)).
+Public code lookup iterates only active/lookup-only keys. A collision-only
+key kept from before the [#205 upgrade](#real-credential-lifecycle) leaves
+the operational keyring under the same retirement checks as any other old
+key; its escrow copy ages out with the backups that need it
+([runtime storage](../operations/spec.md#runtime-storage)).
 
 ## Identity and session security
 
@@ -517,44 +502,25 @@ generation uses `ABCDEFGHJKMNPQRSTUVWXYZ`, excluding visually confusable
 the campaign, and never recycled within it. A reactivated Family regains its
 original code.
 
-Under the #205 design (not built yet), Testing uses each Family's real code
-and link, as
+Testing uses each Family's real code and link, as
 [Real Family credentials in Testing](#real-family-credentials-in-testing)
-specifies, and the rehearsal credentials described in the rest of this
-paragraph and the next retire. Until its code lands, Testing email uses a
-separate rehearsal credential set, never the Production
-code or token, including explicit readiness-test sends made while global mode
-is Production. Such sends may prepare rehearsal credentials under their
-maintenance/readiness authorization but never make them usable in Production
-or bypass restore, campaign-date, or go-live gates. Safe-sample previews without
-a real eligible Family use clearly labelled non-authenticating placeholders.
-Testing codes are eight letters: reserved leading `I` followed
-by seven random letters from the Production generation alphabet. This disjoint
-format prevents a retained Testing code from matching any Production code,
-including in a later campaign. Testing link tokens use a `test.` discriminator
-followed by an independent 256-bit random payload at the ordinary access route;
-Production tokens never use that discriminator. Both use the same encryption,
-redaction, normalization, abuse controls, and clean-session exchange protections
-as their Production equivalents. Testing lookup is additionally scoped to the
-current campaign and current rehearsal epoch; Production rejects Testing
-credentials without falling back to another namespace. Testing likewise does
-not accept Production credentials. Admin/Staff code reports retain their
-authorized access to the stable Production codes; rehearsal credentials are
-identified separately in Testing mail, not substituted into those reports.
+specifies. Previews and test sends that are not for a real Family in Testing
+use clearly labelled non-authenticating placeholders. A code with a leading
+`I` or a link token with the `test.` discriminator was a Testing-only
+credential before #205; none is issued or accepted in either mode.
 
 Go-live gate acquisition invalidates the rehearsal epoch and all its Family
 sessions before cleanup begins. Every Family request checks its session's mode
 and epoch; an existing Testing session cannot become a Production session.
-Cleanup destroys rehearsal credentials and sealed message substitutions. A
+Cleanup destroys sealed message substitutions. A
 cancelled transition, pre-start withdrawal, or later Testing return creates a
-fresh epoch lazily when rehearsal next begins, never reviving old credentials.
-Final Production activation requires the prior epoch to remain invalidated and
-its sensitive credential records to be removed. Stable Production codes and
-Production token generations are not replaced by this cleanup, and since #205
+fresh epoch lazily when rehearsal next begins.
+Final Production activation requires the prior epoch to remain invalidated.
+Family codes and
+token generations are not replaced by this cleanup, and
 no go-live step replaces, rotates or discards a code or link: the
 Testing draft's links are made before go-live
-([real credential lifecycle](#real-credential-lifecycle)). Storage and
-retired-code reservations follow the
+([real credential lifecycle](#real-credential-lifecycle)). Storage follows the
 [data model](../data/spec.md#family-campaign-identity).
 
 The manual code is a low-sensitivity, campaign-scoped access mechanism rather
@@ -600,14 +566,10 @@ Administrator's hard rule; see the
 Stored uniqueness and submitted lookup use one canonical value: remove ASCII
 spaces and hyphens, convert ASCII letters to uppercase, and require exactly
 eight ASCII `A`-`Z` letters. The HMAC input is that validated canonical value.
-Submitted `I`, `L`, and `O` are valid lookup candidates even though Production
-generation never emits them. Until the
-[#205 design](#real-family-credentials-in-testing) lands, only a matching
-current Testing code may succeed in Testing; otherwise, and in both modes
-afterwards, these candidates follow the same constant-behavior
-not-found path as any other nonmatching candidate. Case and friendly delimiters
-cannot
-create distinct credentials.
+Submitted `I`, `L`, and `O` are valid lookup candidates even though code
+generation never emits them: in both modes these candidates follow the same
+constant-behavior not-found path as any other nonmatching candidate. Case and
+friendly delimiters cannot create distinct credentials.
 
 Access-token routes never log token path segments. Successful exchange rotates
 the session, redirects to a clean URL, and emits `Referrer-Policy: no-referrer`.
@@ -706,17 +668,12 @@ episode observation per minute; notification repetition follows the independent
 
 ### Real Family credentials in Testing
 
-> **Status:** target design for
+> **Status:** built for
 > [#205](https://github.com/epiphany40223/parishkit/issues/205)
 > (Administrator decisions of 2026-12-02 and 2026-12-03, recorded on the
 > issue: real Family codes work in Testing, there are no separate Testing
-> codes, and the design stays simple). Partly built: the first of its
-> [code changes](#code-changes-for-real-testing-credentials) (links in the
-> Testing draft, and go-live without link preparation) is built; Testing
-> use of the real credentials is not built yet. Until the second lands,
-> Testing still issues the rehearsal credentials that
-> [Retired rehearsal credentials](#retired-rehearsal-credentials) lists,
-> and the draft's links are not used in Testing.
+> codes, and the design stays simple), in two
+> [code changes](#code-changes-for-real-testing-credentials).
 
 Each Family has one code and one link per campaign, and they are the same in
 Testing and in Production. The mode changes where Family mail goes and what
@@ -804,7 +761,9 @@ and no page, command or task replaces a code or link on request.
   is in progress (stop it first), so no go-live started under the old
   Prepare step is left waiting for its preparation. The scripted upgrade
   checks this in its step 1, before anything stops
-  ([deployment runbook](../../../guides/stewardship-deployment-runbook.md#family-links-in-the-testing-draft-205)). A draft campaign that
+  ([deployment runbook](../../../guides/stewardship-deployment-runbook.md#family-links-in-the-testing-draft-205)); the second
+  refuses an open go-live too, because a cleanup already under way has
+  counted the credentials it would delete. A draft campaign that
   exists then gets its links at the next refresh that promotes; the upgrade
   notes say to run a full ParishSoft refresh right after it (an unchanged
   quick update does not promote). The second stops accepting rehearsal
@@ -817,12 +776,18 @@ and no page, command or task replaces a code or link on request.
   ordinary cancel path, and the migration refuses to run while any is
   `submitting` or `delivery_unknown`, so no
   message is left needing a credential that no longer exists; testers send
-  again what they still need. That refusal fails the deploy closed: the
-  migration rolls back, nothing changes and the previous release keeps
-  running. The upgrade notes say so and tell the operator to let the
-  workers settle or resolve those messages on Sent mail ("Not sure it
-  arrived"), then run the deploy again. An unattended nightly deploy that
-  hits it simply fails and is retried the next night.
+  again what they still need. A retry of an already failed one is refused.
+  The scripted upgrade makes the same check in
+  its step 1, again once the background services have stopped, and once
+  more in step 2 once web has stopped (a go-live may have started during
+  the backup); a refusal changes nothing and the previous release keeps
+  running. The operator lets the workers settle or resolves those
+  messages on Sent mail ("Not sure it arrived"), then runs the deploy
+  again
+  ([deployment runbook](../../../guides/stewardship-deployment-runbook.md#real-family-codes-and-links-in-testing-205)).
+  An unattended nightly deploy that hits it fails the same way every night
+  until someone does: waiting does not settle a "Not sure it arrived"
+  email.
 
 #### Testing use of real credentials
 
@@ -849,7 +814,11 @@ and no page, command or task replaces a code or link on request.
   Production mail is, and goes only to the
   Testing recipient under [mode routing](../background-processing/spec.md#mode-routing).
   Preparing Testing mail writes no credential, so Testing preparation reads
-  and seals as Production preparation does.
+  and seals as Production preparation does. While the draft has no active
+  link generation (a link step that failed, or no promotion since the
+  campaign was made), planning, preparation and chosen-Family tests wait
+  for it rather than send mail without a link, and System health says so
+  ([Why sends are waiting](../admin-portal/spec.md#why-sends-are-waiting)).
 - **Test sends in Production.** While global mode is Production, a send to
   the Testing recipient (the readiness test, a test of unsaved text, report
   test sends) never carries a real Family's code or link; it keeps its
@@ -857,7 +826,8 @@ and no page, command or task replaces a code or link on request.
 - **Open form.** Staff [Open form](../reports/spec.md#open-form) works in
   Testing too, with the Family's code, and opens a Testing session whose
   form shows the Testing banner, so Staff see that what they enter is
-  deleted at go-live.
+  deleted at go-live. The hand-off records the mode it was made in and
+  opens nothing in the other one.
 - **After go-live.** A code or link in a Testing email opens that Family's
   live form, because it is the Family's real credential. The Start go-live
   dialog says so ([Go live page](../admin-portal/spec.md#go-live-page));
@@ -1039,7 +1009,8 @@ that needs them.
 - The frozen file's `DO` block also refuses to run while a go-live request
   is open (neither cancelled nor activated).
 
-**2. Real credentials in Testing; rehearsal credentials removed.**
+**2. Real credentials in Testing; rehearsal credentials removed.** Built
+(#205 code PR 2; frozen migration 0215).
 
 - The outbox checks `outbox_credential_namespace` and
   `outbox_family_test_testing`: admit the Production namespace on Testing
@@ -1058,7 +1029,6 @@ that needs them.
   (`stewardship_family_mail_write_admitted_v1`,
   `stewardship_family_test_write_admitted_v1`,
   `stewardship_family_mail_reservation_v1`,
-  `stewardship_family_mail_outbox_write_v1`,
   `stewardship_family_dispatch_live_v1` in `family_dispatch.sql`,
   `stewardship_family_test_dispatch_live_v1` in `family_mail_tests.sql`,
   which today requires the `rehearsal` namespace for chosen-Family tests,
@@ -1076,10 +1046,11 @@ that needs them.
   its moved Testing-cleanup check drops the `stewardship_rehearsal_credential`
   test.
 - The go-live cleanup functions (`stewardship_cleanup_inventory_v1`,
-  `stewardship_cleanup_relation_v1`, `stewardship_cleanup_batch_targets_v1`
-  and `stewardship_cleanup_runtime_command_v1`) and
+  `stewardship_cleanup_relation_v1` and
+  `stewardship_cleanup_batch_targets_v1`) and
   `campaigns/cleanup_types.py`: drop the `rehearsal_credentials` and
-  `rehearsal_macs` categories.
+  `rehearsal_macs` categories. A cleanup in progress has already counted
+  them, so the `DO` block refuses to run while a go-live request is open.
 - Testing mail in flight: the migration writes no message itself. Its `DO`
   block refuses to run while any Testing message in the `rehearsal`
   namespace is `submitting` or `delivery_unknown` (states with no cancel
@@ -1106,7 +1077,9 @@ that needs them.
   dropped table, matching whole identifiers (the retired tables' own
   functions, such as `stewardship_rehearsal_credential_mutable_v1`, contain
   the table names and are dropped first); a test proves the scan catches a
-  `LANGUAGE sql` body.
+  `LANGUAGE sql` body. The fresh-install baseline still creates the three
+  tables, because an earlier frozen migration names one, and 0215 drops
+  them on every install path.
 - Python: `accounts/family_authentication.py`,
   `jobs/family_mail_credentials.py`, `jobs/family_mail_preparation.py`,
   `jobs/family_mail_test_tasks.py`, `campaigns/rehearsals.py`, the models

@@ -19,11 +19,9 @@ from parishkit.stewardship.accounts.cryptography import (
 from parishkit.stewardship.audit.models import AuditEvent
 
 from .credential_keys import key_set_lock
-from .credential_models import FamilyAccessToken, FamilyCampaign, RehearsalCredential
+from .credential_models import FamilyAccessToken, FamilyCampaign
 from .family_identity import code_context
 from .link_tokens import token_context
-from .rehearsals import code_context as rehearsal_code_context
-from .rehearsals import token_context as rehearsal_token_context
 
 
 @dataclass(frozen=True)
@@ -38,18 +36,10 @@ class CipherSource:
 def _sources(ring):
     """General and token ciphertext migrations never share decryption authority."""
     if isinstance(ring, GeneralKeyring):
-        return ring, (
-            CipherSource(FamilyCampaign, "code_ciphertext", code_context),
-            CipherSource(
-                RehearsalCredential, "code_ciphertext", rehearsal_code_context
-            ),
-        )
+        return ring, (CipherSource(FamilyCampaign, "code_ciphertext", code_context),)
     if isinstance(ring, TokenPrivateKeyring):
         return ring.public(), (
             CipherSource(FamilyAccessToken, "ciphertext", token_context),
-            CipherSource(
-                RehearsalCredential, "token_ciphertext", rehearsal_token_context
-            ),
         )
     raise TypeError("Cipher migration requires its private-purpose keyring.")
 

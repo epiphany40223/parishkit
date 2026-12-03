@@ -14,11 +14,6 @@ from parishkit.stewardship.accounts.cryptography import Key
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.secret_models import SecretReplacementRequest
 from parishkit.stewardship.accounts.secret_requests import stage_secret_request
-from parishkit.stewardship.campaigns.credential_models import (
-    RehearsalCodeFingerprint,
-    RehearsalCodeReservation,
-    RehearsalCredential,
-)
 
 from .auth_builders import signed_in
 from .campaign_builders import add_draft
@@ -91,25 +86,4 @@ def test_sealed_credential_intake_requires_complete_consumers(consumers):
             reauthenticated_at=intent["reauthenticated_at"],
             expires_at=intent["expires_at"],
             required_consumers=list(consumers),
-        )
-
-
-@pytest.mark.parametrize("values", [{"algorithm": "other"}, {"digest": "A" * 64}])
-def test_rehearsal_mac_format_is_enforced_by_sql(family_service, values):  # noqa: F811
-    """Raw inserts cannot create unusable lookups or collision reservations."""
-    credential = RehearsalCredential.objects.get()
-    common = {"key_id": "other", "digest": "a" * 64, **values}
-    with (
-        pytest.raises(IntegrityError, match="rehearsal_code_mac_format"),
-        transaction.atomic(),
-    ):
-        RehearsalCodeFingerprint.objects.create(
-            credential=credential, epoch=credential.epoch, **common
-        )
-    with (
-        pytest.raises(IntegrityError, match="rehearsal_reservation_format"),
-        transaction.atomic(),
-    ):
-        RehearsalCodeReservation.objects.create(
-            campaign=family_service.campaign, **common
         )

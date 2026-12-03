@@ -2,7 +2,7 @@
 
 An Administrator names up to ten real Families for one invitation or reminder
 template. Each Family gets a ticket; the general worker later renders that
-Family's real message with its own Testing code and link, routed only to the
+Family's real message with its own code and link, routed only to the
 Testing recipient. Web reads eligibility and writes tickets; it never sees a
 code, a link, rendered content or a recipient address.
 """
@@ -17,6 +17,7 @@ from parishkit.stewardship.campaigns.credential_models import (
     FamilyCampaign,
     RehearsalEpoch,
 )
+from parishkit.stewardship.campaigns.link_tokens import links_current
 from parishkit.stewardship.campaigns.models import (
     Campaign,
     CampaignWorkGate,
@@ -87,6 +88,9 @@ class FamilyTestPreview:
     # A temporary gate (restore review, unreleased campaign work) refuses
     # confirmation for now without invalidating the review itself.
     held: bool = False
+    # Whether the draft has its current Family links, which a test carries
+    # (#205); its first ParishSoft refresh that promotes makes them.
+    links_ready: bool = True
 
     @property
     def available(self):
@@ -202,10 +206,9 @@ def families_link(runtime, campaign, revision_id):
 def chosen_family_test_url(runtime, campaign):
     """The chosen-Family test send for the campaign's invitation, if offered.
 
-    In Testing mode the Family sign-in accepts only rehearsal credentials from
-    such a send, not the live codes the directory lists, so pages that show
-    live codes point here. None outside Testing or before an invitation
-    schedule names its email.
+    The Testing way to try the form is such a send to the Testing recipient,
+    so the campaign page and the Family directory's Testing note link here.
+    None outside Testing or before an invitation schedule names its email.
     """
     if runtime.mode != "testing" or campaign is None:
         return None
@@ -298,6 +301,7 @@ def prepare(request, service, campaign_id, revision_id, duids=(), *, request_key
             ),
             in_progress=in_progress_count(campaign_id),
             testing_recipient=runtime.testing_recipient,
+            links_ready=links_current(campaign),
             held=held,
         )
 
@@ -386,7 +390,9 @@ def request_tests(
         if preview.binding() != binding:
             raise StaleRecordError("Review a fresh Family test preview.")
         if preview.epoch_id is None:
-            raise StaleRecordError("Testing credentials are not ready yet.")
+            raise StaleRecordError("The campaign's Testing rehearsal has not started.")
+        if not preview.links_ready:
+            raise StaleRecordError("The campaign's Family links are not made yet.")
         if preview.held:
             raise StaleRecordError("Campaign work is in progress; try again later.")
         if any(not choice.eligible for choice in preview.families):

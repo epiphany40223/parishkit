@@ -32,7 +32,7 @@
 <h2 id="family-{{ part.duid }}-heading">{% translate "Family Member of" %} {% family_link part.family_id part.name %}</h2>
 <p>{% translate "Family DUID" %} {{ part.duid|duid }}</p>
 {% if part.state == "shown" %}{% url 'admin:family_open_form' part.family_id as open_form_url %}{% with records=part.records %}<dl>
-{% include "stewardship/timeline-family-fields.html" with summary=records.summary email=records.summary.last_email identity=part.identity open_form=part.open_form.0 open_form_reason=part.open_form.1 open_form_url=open_form_url family_test_url=part.test_url full=True engagement=records.engagement reason_id=part.reason_id family_users=None %}
+{% include "stewardship/timeline-family-fields.html" with summary=records.summary email=records.summary.last_email identity=part.identity open_form=part.open_form.0 open_form_reason=part.open_form.1 open_form_url=open_form_url full=True engagement=records.engagement reason_id=part.reason_id family_users=None %}
 </dl>{% endwith %}
 {% elif part.state == "unavailable" %}<p>{% translate "This Family's form records are unavailable right now, for example while other campaign work (a restore review, or a cleanup, purge or go-live step) is under way. Try again when it finishes." %}</p>
 {% else %}<p>{% translate "Not in the current campaign, so there are no Family form records." %}</p>{% endif %}

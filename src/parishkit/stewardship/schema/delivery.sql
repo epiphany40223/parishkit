@@ -171,8 +171,7 @@ DECLARE
 BEGIN
     IF table_name NOT IN ('stewardship_schedule_occurrence','stewardship_occurrence_transition',
         'stewardship_schedule_fulfillment','stewardship_outbox_message',
-        'stewardship_outbox_render','stewardship_outbox_event',
-        'stewardship_rehearsal_credential','stewardship_rehearsal_code_mac') THEN RETURN false; END IF;
+        'stewardship_outbox_render','stewardship_outbox_event') THEN RETURN false; END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid()
         AND locktype='advisory' AND classid=736220 AND objid=1 AND objsubid=2
         AND mode='ExclusiveLock' AND granted) THEN RETURN false; END IF;
@@ -208,21 +207,6 @@ BEGIN
                  WHERE e.id=q.rehearsal_epoch_id AND e.id=p.rehearsal_epoch_id
                    AND e.campaign_id=c.id AND e.state='active')))
        THEN RETURN false; END IF;
-    IF table_name='stewardship_rehearsal_credential' THEN
-        RETURN previous IS NULL AND q.mode='testing'
-           AND (proposed->>'epoch_id')::uuid=q.rehearsal_epoch_id
-           AND o.target='family:'||(proposed->>'family_id')
-           AND o.state='pending' AND o.outbox_id IS NULL;
-    END IF;
-    IF table_name='stewardship_rehearsal_code_mac' THEN
-        RETURN previous IS NULL AND q.mode='testing' AND EXISTS (
-            SELECT 1 FROM public.stewardship_rehearsal_credential credential
-            WHERE credential.id=(proposed->>'credential_id')::uuid
-              AND credential.epoch_id=(proposed->>'epoch_id')::uuid
-              AND credential.epoch_id=q.rehearsal_epoch_id
-              AND o.target='family:'||credential.family_id::text
-              AND credential.correlation_id=t.id AND credential.actor_id=t.worker_id);
-    END IF;
     IF table_name='stewardship_schedule_occurrence' THEN
         RETURN proposed->>'target'=o.target AND proposed->>'mode'=o.mode
            AND EXISTS (SELECT 1 FROM public.stewardship_schedule_definition other
@@ -262,14 +246,15 @@ BEGIN
            AND proposed->>'purpose'=d.kind AND proposed->>'routing'=o.routing
            AND o.target='family:'||(proposed->>'family_id')
            AND (proposed->>'rehearsal_epoch_id')::uuid IS NOT DISTINCT FROM q.rehearsal_epoch_id
-           AND proposed->>'credential_namespace'=CASE q.mode WHEN 'testing' THEN 'rehearsal' ELSE 'production' END
-           AND (q.mode='testing' OR EXISTS (
+           -- The Family's real code and link, in both modes (#205).
+           AND proposed->>'credential_namespace'='production'
+           AND EXISTS (
                SELECT 1 FROM public.stewardship_family_token_generation generation
                JOIN public.stewardship_credential_deployment deployment
                  ON generation.credential_epoch=deployment.family_link_epoch
                WHERE generation.id=c.active_token_generation_id AND generation.state='active'
                  AND generation.id=(proposed->>'token_generation_id')::uuid
-                 AND generation.credential_epoch=(proposed->>'credential_epoch_id')::uuid))
+                 AND generation.credential_epoch=(proposed->>'credential_epoch_id')::uuid)
            AND EXISTS (SELECT 1 FROM public.stewardship_family_campaign f
                JOIN public.stewardship_campaign_credentials p ON p.campaign_id=f.campaign_id
                JOIN public.stewardship_source_current s ON s.snapshot_id=p.source_snapshot_id

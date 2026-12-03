@@ -579,9 +579,7 @@ def test_mail_dispatch_reads_tokens_only_through_the_claimed_token_definer():
     assert "stewardship_family_token" not in tables
     assert "stewardship_rehearsal_credential" not in tables
     assert "ciphertext" not in columns["stewardship_family_token"]["SELECT"]
-    assert (
-        "token_ciphertext" not in columns["stewardship_rehearsal_credential"]["SELECT"]
-    )
+    assert "stewardship_rehearsal_credential" not in columns
     # The address follow-up (#806) reads its token through its own claimed
     # definer too, and opens itself through another. Like every runtime
     # login, it reads whether the debug-off switch is set (#530).

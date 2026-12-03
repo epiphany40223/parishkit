@@ -382,7 +382,8 @@ def start_prompt_lines(caller, service, token):
         f"Testing responses: {cleanup.families}. Testing messages: {cleanup.messages}. "
         f"Testing records to delete: {cleanup.inventory.total}.",
         "Deleted Testing data cannot be restored, even if you stop going live "
-        "later. Testing links and codes stop working now.",
+        "later. Testing sign-ins end now. Family codes and links keep working, so "
+        "a code or link in a Testing email now opens that Family's real form.",
     )
 
 

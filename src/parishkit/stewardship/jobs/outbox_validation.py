@@ -105,9 +105,10 @@ class DeliveryIdentity:
         if (self.family_id is not None) != family_purpose:
             raise ValueError("Invalid delivery Family binding.")
         # A chosen-Family test send exists only in Testing: it carries that
-        # Family's rehearsal credential and can never be a Production delivery.
+        # Family's code and link to the Testing recipient and can never be a
+        # Production delivery.
         if self.purpose == "family_test" and (
-            self.mode != "testing" or self.credential_namespace != "rehearsal"
+            self.mode != "testing" or self.credential_namespace == "none"
         ):
             raise ValueError("Invalid delivery identity.")
         if self.purpose in ("operational", "security_event"):
@@ -136,12 +137,13 @@ class DeliveryIdentity:
         if self.credential_namespace == "none":
             valid = self.rehearsal_epoch_id is None
         elif self.credential_namespace == "production":
-            valid = (
-                family_purpose
-                and self.mode == "production"
-                and self.rehearsal_epoch_id is None
+            # The Family's real code and link, in both modes (#205); Testing
+            # mail also names its rehearsal.
+            valid = family_purpose and (self.mode == "testing") == (
+                self.rehearsal_epoch_id is not None
             )
         elif self.credential_namespace == "rehearsal":
+            # Testing mail recorded before #205, readable but never created.
             valid = (
                 family_purpose
                 and self.mode == "testing"

@@ -147,9 +147,9 @@ def test_testing_send_and_rehearsal_sign_in_go_through_the_real_paths(family_tes
     assert seeder.family_tests_sent([ticket.pk]) == (
         "1 Testing message(s) not yet delivered"
     )
-    # The driver reads the same rehearsal code the Testing message carries
+    # The driver reads the same code the Testing message carries
     # (read before delivery, which scrubs the sealed copy).
-    driver = seed_web.RehearsalFamilyWebDriver(harness.service, campaign, epoch)
+    driver = seed_web.FamilyWebDriver(harness.service, campaign)
     assert driver._actor(family.pk).code == code_of(harness, message)
     deliver(harness, message)
     assert seeder.family_tests_sent([ticket.pk]) is True

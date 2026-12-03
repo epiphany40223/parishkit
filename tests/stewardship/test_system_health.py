@@ -882,6 +882,11 @@ def test_the_mail_summary_names_the_first_wait_that_holds():
             f"Held at Gmail's limit until {until.isoformat()}",
         ),
         (
+            health(links_missing=True, planning_held=True, send_active=True),
+            "links_missing",
+            "Family links are not made yet",
+        ),
+        (
             health(planning_held=True, retry_waiting=3, send_active=True),
             "planning_held",
             "Planning is held",
@@ -987,6 +992,21 @@ def test_both_mail_senders_read_as_one_line_while_they_agree():
 def tip_texts(body):
     """The text of every toggletip bubble in ``body``."""
     return re.findall(r'class="toggletip-bubble" id="[^"]+" hidden>([^<]*)<', body)
+
+
+def test_missing_family_links_are_named_in_place_of_held_planning():
+    """A Testing draft without its links says so and where to make them; the
+    held planning it causes is not listed as a second reason (#205)."""
+    held = tiles({"health": health(links_missing=True, planning_held=True)})
+    assert "The Family links are not made yet." in held
+    assert "Planning is held." not in held
+    assert 'aria-describedby="mail-links"' in held
+    assert f'href="{reverse("admin:source_refresh")}"' in held
+    assert any(
+        "full ParishSoft refresh makes the links" in text for text in tip_texts(held)
+    )
+    assert "Nothing is holding Family email back" not in held
+    assert "The Family links" not in tiles({"health": health()})
 
 
 def test_mail_explanations_sit_in_toggletips_beside_their_reason():

@@ -73,6 +73,7 @@ def families_preview():
         in_progress=2,
         held=False,
         epoch_id=UUID(int=9),
+        links_ready=True,
         testing_recipient="test@example.org",
     )
     return admin_tests.families_preview_model(preview, "signed", REVISION)
@@ -389,6 +390,7 @@ def test_the_names_export_is_only_its_status_document():
             in_progress=2,
             held=False,
             epoch_id=None,
+            links_ready=False,
             testing_recipient="",
         ),
         "signed",

@@ -43,12 +43,7 @@ from parishkit.stewardship.workflows.models import MinistryRequest
 
 from .cleanup_types import CleanupCategory as CleanupCategory
 from .cleanup_types import CleanupTarget as CleanupTarget
-from .credential_models import (
-    FamilySession,
-    RehearsalCodeFingerprint,
-    RehearsalCredential,
-    RehearsalEpoch,
-)
+from .credential_models import FamilySession, RehearsalEpoch
 from .engagement_models import FamilyEngagement
 from .production_models import ProductionCleanupTarget
 from .production_storage import CleanupInventory
@@ -118,9 +113,6 @@ def inventory_queries(campaign_id):
         mode="testing",
         routing="testing_override",
     )
-    credentials = RehearsalCredential.objects.filter(
-        epoch_id__in=epochs, family__campaign_id=campaign_id
-    )
     snapshots = DailyDigestSnapshot.objects.filter(
         campaign_id=campaign_id,
         preparation__mode="testing",
@@ -164,10 +156,6 @@ def inventory_queries(campaign_id):
         ),
         CleanupCategory.PROPOSAL: ProposedChange.objects.filter(
             submission_id__in=responses.values("pk")
-        ),
-        CleanupCategory.REHEARSAL: credentials,
-        CleanupCategory.REHEARSAL_MAC: RehearsalCodeFingerprint.objects.filter(
-            credential_id__in=credentials.values("pk"), epoch_id__in=epochs
         ),
         CleanupCategory.FULFILLMENT: ScheduleFulfillment.objects.filter(
             definition__campaign_id=campaign_id,

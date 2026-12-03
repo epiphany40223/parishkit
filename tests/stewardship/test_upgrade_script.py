@@ -254,6 +254,10 @@ def test_the_optional_variables_reach_the_host(tmp_path):
 # there), and FAKE_CONVERTED what the conversion query answers (default t).
 # The draft links guard (#205) likewise: FAKE_DRAFT_LINKS for the image's
 # `test -f` of 0212, FAKE_NO_GO_LIVE for the query.
+# The Testing credentials guard (#205): FAKE_TESTING_CREDENTIALS for the
+# image's `test -f` of 0215; its query answers FAKE_TESTING_MAIL until the
+# background services stop, FAKE_TESTING_MAIL_LATER until web stops, and
+# FAKE_TESTING_MAIL_OFFLINE afterwards.
 # The users swap's pending state is kept in FAKE_STATE/swap_pending: the base
 # migration, or a full one that fails, leaves it; a full one that succeeds
 # clears it; and while it lasts every `up` is refused (recorded in
@@ -452,6 +456,16 @@ case "$*" in
     *"0041_report_conversion"*) echo "${FAKE_CONVERTED:-t}" ;;
     *" --entrypoint test "*0212_draft_links.sql) exit "${FAKE_DRAFT_LINKS:-0}" ;;
     *"stewardship_draft_links_v1"*) echo "${FAKE_NO_GO_LIVE:-t}" ;;
+    *" --entrypoint test "*0215_testing_credentials.sql)
+        exit "${FAKE_TESTING_CREDENTIALS:-0}" ;;
+    *"stewardship_rehearsal_credential"*)
+        if grep -qxF web "$stopped" 2>/dev/null; then
+            echo "${FAKE_TESTING_MAIL_OFFLINE:-t}"
+        elif grep -qxF worker "$stopped" 2>/dev/null; then
+            echo "${FAKE_TESTING_MAIL_LATER:-t}"
+        else
+            echo "${FAKE_TESTING_MAIL:-t}"
+        fi ;;
     "image inspect "*faketime-stewardship*) exit 1 ;;
     "image inspect "*) ;;
     *" stop "*)
@@ -1072,10 +1086,15 @@ def first(calls, fragment):
 def upgrade_checks(calls):
     """Indexes of the upgrade check's own read-only queries.
 
-    Not step 1's two release-order queries (0171's and 0212's), nor the hba
-    check's polls, which are read-only sessions too.
+    Not step 1's release-order queries (0171's, 0212's and 0215's), nor the
+    hba check's polls, which are read-only sessions too.
     """
-    others = ("0041_report_conversion", "stewardship_draft_links_v1", " -v since=")
+    others = (
+        "0041_report_conversion",
+        "stewardship_draft_links_v1",
+        "stewardship_rehearsal_credential",
+        " -v since=",
+    )
     return [
         i
         for i, call in enumerate(calls)
@@ -1305,7 +1324,11 @@ def test_the_retirement_guard_names_the_real_retire_digests_migration():
     would make that probe always miss and silently disable the guard.
     """
     names = re.findall(r"/migrations/(\d{4}_[a-z_]+\.sql)$", HOST.read_text(), re.M)
-    assert names == ["0171_retire_digests.sql", "0212_draft_links.sql"]
+    assert names == [
+        "0171_retire_digests.sql",
+        "0212_draft_links.sql",
+        "0215_testing_credentials.sql",
+    ]
     migrations = ROOT / "src/parishkit/stewardship/schema/migrations"
     for name in names:
         assert (migrations / name).is_file()
@@ -1396,6 +1419,16 @@ def test_the_draft_links_check_needs_the_file_and_an_upgrade(tmp_path):
             "the go-live check",
             "could not be confirmed that no go-live is in progress",
         ),
+        (
+            "0215_testing_credentials.sql",
+            f"looking for 0215_testing_credentials.sql in {TARGET}",
+            "retires the rehearsal credentials (exit 124); refusing",
+        ),
+        (
+            "stewardship_rehearsal_credential",
+            "the Testing mail check",
+            "could not be confirmed that no go-live is in progress",
+        ),
     ],
 )
 def test_a_release_order_check_that_hangs_is_logged_and_refuses(
@@ -1420,6 +1453,96 @@ def test_a_release_order_check_that_hangs_is_logged_and_refuses(
         assert not any(effect in call for call in calls)
 
 
+def test_the_testing_credentials_guard_asks_what_the_migration_refuses():
+    """Step 1's query is 0215's own two refusals; the table it names first is
+    one 0215 drops, so a database that has 0215 is never asked."""
+    host = HOST.read_text()
+    frozen = (
+        ROOT
+        / "src/parishkit/stewardship/schema/migrations/0215_testing_credentials.sql"
+    ).read_text()
+    refusal = frozen[frozen.index("DO $refuse$") : frozen.index("$refuse$;")]
+    for shared in (
+        "state NOT IN ('cancelled','activated')",
+        "credential_namespace='rehearsal'",
+        "state IN ('submitting','delivery_unknown')",
+    ):
+        assert shared in host and shared in refusal
+    assert "to_regclass('public.stewardship_rehearsal_credential') IS NULL" in host
+    assert "DROP TABLE public.stewardship_rehearsal_credential;" in frozen
+
+
+@pytest.mark.parametrize("answer", ["f", 'ERROR:  relation "x" does not exist'])
+@pytest.mark.parametrize("profile", [None, "local"])
+def test_unsettled_testing_mail_refuses_the_release_before_anything_stops(
+    tmp_path, answer, profile
+):
+    """An open go-live, unsettled old Testing mail or a failed query refuses."""
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", noop="f", schema_change="1", status=1,
+        testing_mail=answer, profile=profile,
+    )  # fmt: skip
+    query = first(calls, "stewardship_rehearsal_credential")
+    assert "default_transaction_read_only=on" in calls[query]
+    assert 'marked "Not sure it arrived" (answer:' in output
+    assert f"{answer})." in output
+    assert "Nothing was stopped or changed. Stop go-live" in output
+    assert "Failed before anything stopped; nothing changed" in output
+    for effect in (" stop ", "backup-worker", " retarget-image "):
+        assert not any(effect in call for call in calls)
+
+
+def test_a_send_begun_meanwhile_refuses_before_the_backup_and_restarts(tmp_path):
+    """Asked again once the background services stopped; they are restarted."""
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", noop="f", schema_change="1", status=1,
+        testing_mail_later="f",
+    )  # fmt: skip
+    asked = [i for i, c in enumerate(calls) if "stewardship_rehearsal_credential" in c]
+    stop = first(calls, " stop worker scheduler mail-dispatch")
+    assert len(asked) == 2 and asked[0] < stop < asked[1]
+    assert "Nothing was changed. Stop go-live" in output
+    assert "restarting the background services" in output
+    for effect in (" stop web", "run --rm -T backup-worker", " retarget-image "):
+        assert not any(effect in call for call in calls)
+    restart = first(calls, "up --detach --wait worker scheduler mail-dispatch")
+    assert restart > asked[1]
+
+
+def test_a_go_live_begun_during_the_backup_refuses_with_web_stopped(tmp_path):
+    """Asked a third time once web stops; the current release starts again."""
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", noop="f", schema_change="1", status=1,
+        testing_mail_offline="f",
+    )  # fmt: skip
+    asked = [i for i, c in enumerate(calls) if "stewardship_rehearsal_credential" in c]
+    web = first(calls, " stop web")
+    assert len(asked) == 3 and asked[1] < web < asked[2]
+    assert "default_transaction_read_only=on" in calls[asked[2]]
+    assert "Nothing was changed; the current release starts again. Stop" in output
+    assert "starting everything again" in output
+    for effect in (" retarget-image ", "--users-upgrade-base", " migrate "):
+        assert not any(effect in call for call in calls)
+    assert first(calls, "up --detach --wait") > asked[2]
+
+
+def test_the_testing_credentials_check_needs_the_file_and_an_upgrade(tmp_path):
+    """Only an upgrade to an image with 0215 asks; unknown refuses."""
+    name = "stewardship_rehearsal_credential"
+    calls, _, _ = run_host(tmp_path / "absent", "upgrade", testing_credentials="1")
+    assert not any(name in call for call in calls)
+    calls, output, _ = run_host(tmp_path / "quiet", "upgrade")
+    assert len([call for call in calls if name in call]) == 3
+    assert f"Upgraded to {TARGET} in" in output
+    calls, _, _ = run_host(tmp_path / "rollback", "rollback", kept="kept\n")
+    assert not any(name in call for call in calls)
+    calls, output, _ = run_host(
+        tmp_path / "broken", "upgrade", status=1, testing_credentials="125"
+    )
+    assert "retires the rehearsal credentials (exit 125); refusing" in output
+    assert not any(" stop " in call for call in calls)
+
+
 def test_a_refused_draft_links_migration_names_the_restore(tmp_path):
     """The step-4 fallback: earlier migrations may have committed."""
     _, output, _ = run_host(
@@ -1427,6 +1550,7 @@ def test_a_refused_draft_links_migration_names_the_restore(tmp_path):
     )
     assert "is left (migration 0212), the migrations before it may already" in output
     assert "stop the go-live there, then upgrade again" in output
+    assert "(migration 0215): restore that backup the same way" in output
 
 
 def test_the_retirement_guard_names_the_real_conversion_migration():

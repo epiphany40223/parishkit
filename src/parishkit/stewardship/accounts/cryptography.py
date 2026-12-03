@@ -232,26 +232,25 @@ class TokenPrivateKeyring(_Ring):
 
 
 class CodeMacKeyring(_Ring):
-    """Collision-only keys reserve historical codes but never authenticate them."""
+    """Collision-only keys are kept through retirement but never authenticate."""
 
     kind = "family_code_mac"
     usages = frozenset({"active", "lookup-only", "collision-only"})
     algorithm = "hmac-sha256-v1"
 
-    def digest(self, key_id, campaign_id, code, *, reservation=False):
-        """Domain-separate per-campaign authentication from anonymous reservations."""
+    def digest(self, key_id, campaign_id, code):
+        """The per-campaign authentication MAC of one canonical code."""
         if not isinstance(campaign_id, UUID) or canonical_code(code) != code:
             raise CryptographicError("A canonical campaign/code pair is required.")
         try:
             key = self.keys[key_id]
         except KeyError:
-            raise CryptographicError("Required collision key is unavailable.") from None
-        if not reservation and key.usage == "collision-only":
+            raise CryptographicError("Required MAC key is unavailable.") from None
+        if key.usage == "collision-only":
             raise CryptographicError("Collision-only keys cannot authenticate.")
-        purpose = b"rehearsal-reservation-v1" if reservation else b"family-code-v1"
         return hmac.new(
             key.material,
-            _pack(purpose, campaign_id.bytes, code.encode("ascii")),
+            _pack(b"family-code-v1", campaign_id.bytes, code.encode("ascii")),
             hashlib.sha256,
         ).hexdigest()
 
@@ -302,31 +301,33 @@ def canonical_code(value):
     return value.upper()
 
 
-def new_code(*, testing=False):
-    """Mode-disjoint eight-letter codes with cryptographically secure sampling."""
-    return ("I" if testing else "") + "".join(
-        secrets.choice(ALPHABET) for _ in range(7 if testing else 8)
-    )
+def new_code():
+    """Eight-letter codes (never I, L or O) with cryptographically secure sampling."""
+    return "".join(secrets.choice(ALPHABET) for _ in range(8))
 
 
-def new_token(*, testing=False):
-    """Independent 256-bit entropy; a rehearsal discriminator cannot collide live."""
-    return ("test." if testing else "") + encode(secrets.token_bytes(32))
+def new_token():
+    """Independent 256-bit entropy for one Family link."""
+    return encode(secrets.token_bytes(32))
 
 
 def token_digest(value, campaign_id):
-    """Digest lookup needs no private key and includes campaign/mode separation."""
+    """Digest lookup needs no private key and includes campaign separation.
+
+    Every link carries the ``production`` label, in Testing and in Production:
+    a Family has one link per campaign (#205). SQL's
+    ``stewardship_family_login_v1`` computes the same digest.
+    """
     if type(value) is not str or not isinstance(campaign_id, UUID):
         raise CryptographicError("Invalid link credential.")
-    testing = value.startswith("test.")
-    payload = decode(value[5:] if testing else value)
+    payload = decode(value)
     if len(payload) != 32:
         raise CryptographicError("Invalid link credential.")
     return hashlib.sha256(
         _pack(
             b"family-link-v1",
             campaign_id.bytes,
-            b"testing" if testing else b"production",
+            b"production",
             payload,
         )
     ).hexdigest()

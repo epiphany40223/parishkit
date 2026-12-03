@@ -290,11 +290,9 @@ def test_primary_address_nulls_and_unavailable_state(address, expected, label):
 
 
 @pytest.mark.parametrize("testing", [False, True])
-def test_open_form_follows_the_mode_and_keeps_the_code_out_of_urls(testing):
-    """Live rows post Open form's hand-off (#529); no URL carries the code.
-
-    In Testing mode live codes are refused, so the note replaces the buttons;
-    rows without a code never offer one.
+def test_open_form_is_offered_in_both_modes_and_keeps_the_code_out_of_urls(testing):
+    """Rows with a code post Open form's hand-off (#529, #205); no URL
+    carries the code, and rows without a code never offer one.
     """
     from uuid import UUID
 
@@ -331,10 +329,10 @@ def test_open_form_follows_the_mode_and_keeps_the_code_out_of_urls(testing):
         f'action="/admin/reports/families/{UUID(int=81)}/open-form/"'
         ' target="_blank" rel="noopener" data-open-form data-submit-repeatable>'
     )
-    assert html.count(action) == (0 if testing else 1)
+    assert html.count(action) == 1
     assert "#code=" not in html
     # The Name cell and the contact-details summary show the surname and heads;
-    # a live Open form link names the Family for screen readers too.
+    # an Open form link names the Family for screen readers too.
     # A Family's name opens its timeline by its opaque campaign record id;
     # a row without one (none in practice) stays plain text. The Family cell
     # heads its row (#932).
@@ -344,12 +342,12 @@ def test_open_form_follows_the_mode_and_keeps_the_code_out_of_urls(testing):
         "Example, Anna and John</a></th>"
     ) in html
     assert '<th scope="row">Codeless</th>' in html
-    assert html.count("Example, Anna and John") == (2 if testing else 3)
+    assert html.count("Example, Anna and John") == 3
     # The Open form explanation is in the About panel, not a banner above the
     # table (#2143).
     assert "data-open-form-notice" not in html
     assert "signs this browser in as that Family" in html
-    assert ("appear next to the codes once the campaign is live" in html) is testing
+    assert ("These codes work now, in Testing" in html) is testing
 
 
 @pytest.mark.parametrize("administrator", [False, True])
@@ -374,7 +372,11 @@ def test_testing_notice_links_the_test_page_only_when_given(administrator):
             "query": DirectoryQuery(),
         },
     )
-    assert "work only after go-live" in html
+    assert (
+        "These codes work now, in Testing, and keep working after go-live. "
+        "Answers entered in Testing are deleted at go-live, so don&#x27;t give "
+        "codes to Families before go-live."
+    ) in html.replace("don't", "don&#x27;t")
     assert ('<a href="/admin/test-send/">' in html) is administrator
     assert ("Try the Family form as a chosen Family" in html) is administrator
     assert ("send yourself a test invitation" in html) is administrator

@@ -22,7 +22,7 @@ from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
     FamilyCampaign,
     FamilySession,
-    RehearsalCredential,
+    RehearsalEpoch,
 )
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.runtime_grants import runtime_functions, runtime_grants
@@ -50,7 +50,7 @@ def mint(**credential):
 
 def test_web_cannot_insert_a_family_session_directly(family_service):  # noqa: F811
     """Only the definer function writes the table; web's INSERT is gone."""
-    family = RehearsalCredential.objects.get().family_id
+    family = FamilyCampaign.objects.get().pk
     tables, _ = runtime_grants(ServiceRole.WEB)
     assert "INSERT" not in tables["stewardship_family_session"]
     with web_login():
@@ -75,8 +75,7 @@ def test_web_cannot_insert_a_family_session_directly(family_service):  # noqa: F
 
 def test_login_function_requires_a_matching_credential(family_service):  # noqa: F811
     """Wrong, foreign or malformed credentials mint nothing; valid ones do."""
-    credential = RehearsalCredential.objects.get()
-    family = credential.family_id
+    family = FamilyCampaign.objects.get().pk
     # Another Family's id: an eligible one when the fixture has one.
     other = (
         FamilyCampaign.objects.exclude(pk=family).values_list("pk", flat=True).first()
@@ -85,8 +84,9 @@ def test_login_function_requires_a_matching_credential(family_service):  # noqa:
     digests = family_service.rings.mac.lookups(
         family_service.campaign.pk, family_service.code
     )
+    epoch = RehearsalEpoch.objects.get()
     token = family_service.token
-    forged = "test." + ("A" if token[5] != "A" else "B") + token[6:]
+    forged = ("A" if token[0] != "A" else "B") + token[1:]
     with web_login():
         refused = [
             dict(family=family, digests={key: "0" * 64 for key in digests}),
@@ -94,7 +94,7 @@ def test_login_function_requires_a_matching_credential(family_service):  # noqa:
             dict(family=family, digests={}),
             dict(family=family, token=forged),
             dict(family=other, token=token),
-            dict(family=family, token=token[5:]),
+            dict(family=family, token="test." + token),
             dict(family=family, token="not a token"),
             dict(family=family, digests=digests, token=token),
             dict(family=family),
@@ -108,7 +108,7 @@ def test_login_function_requires_a_matching_credential(family_service):  # noqa:
     rows = FamilySession.objects.filter(pk__in=[by_code, by_link])
     assert {row.family_id for row in rows} == {family}
     assert {row.mode for row in rows} == {"testing"}
-    assert all(row.rehearsal_epoch_id == credential.epoch_id for row in rows)
+    assert all(row.rehearsal_epoch_id == epoch.pk for row in rows)
     assert all(row.expires_at - row.authenticated_at == FAMILY_ABSOLUTE for row in rows)
 
 
@@ -116,7 +116,7 @@ def test_login_function_rechecks_admission_and_session_binding(
     family_service,  # noqa: F811
 ):
     """A dead or Admin session key, or a dirty population, refuse in SQL too."""
-    family = RehearsalCredential.objects.get().family_id
+    family = FamilyCampaign.objects.get().pk
     token = family_service.token
     with transaction.atomic():
         assert _mint_session("x" * 32, family, token=token) is None
@@ -245,7 +245,7 @@ def test_family_activity_cannot_be_recorded_in_the_future(family_service):  # no
 
 def test_an_already_bound_session_key_is_refused(family_service):  # noqa: F811
     """A Django session that already has a Family session gets no second row."""
-    family = RehearsalCredential.objects.get().family_id
+    family = FamilyCampaign.objects.get().pk
     key = fresh_key()
     with transaction.atomic():
         assert _mint_session(key, family, token=family_service.token) is not None

@@ -31,14 +31,11 @@ from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.credential_keys import initialize_key_inventories
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyCampaign,
-    RehearsalCredential,
 )
 from parishkit.stewardship.campaigns.family_identity import (
     code_context as live_code_context,
 )
-from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
 from parishkit.stewardship.campaigns.models import Campaign
-from parishkit.stewardship.campaigns.rehearsals import code_context, prepare_rehearsals
 from parishkit.stewardship.campaigns.schedule_models import (
     OccurrenceTransition,
     ScheduleDefinition,
@@ -73,7 +70,7 @@ from ..campaign_factory import schedule
 from ..configuration_factory import PARISH_TIMEZONE
 from ..content_factory import content
 from .campaign_builders import campaign_clock, change, complete_empty_catchup
-from .credential_builders import keys
+from .credential_builders import family_code, keys, rehearse
 from .response_builders import (
     ResponseHarness,
     activate_response_service,
@@ -231,30 +228,15 @@ def funnel(auth_service, settings):
     settings.STEWARDSHIP_FAMILY_RUNTIME = service
     settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://parish.example.org"
     with campaign_clock(campaign.active_configuration.starts_at):
-        prepare_rehearsals(
-            campaign_id=campaign.pk,
-            family_ids=list(
-                FamilyCampaign.objects.filter(portal_eligible=True).values_list(
-                    "pk", flat=True
-                )
-            ),
-            general=rings.general,
-            mac=rings.mac,
-            public=rings.public,
-            purpose=CampaignWorkKind.REHEARSAL,
-            admit=lambda *args: True,
-        )
-        credential = RehearsalCredential.objects.get(family__family_duid=1)
-        code = rings.general.decrypt(
-            credential.code_ciphertext, context=code_context(credential.pk)
-        ).decode()
+        epoch = rehearse(campaign)
+        code = family_code(rings, FamilyCampaign.objects.get(family_duid=1))
         client, response = login(code)
         assert response.status_code == 302
         yield (
             ResponseHarness(
                 campaign, rings, service, snapshot, client, response.wsgi_request, code
             ),
-            credential.epoch_id,
+            epoch.pk,
         )
 
 

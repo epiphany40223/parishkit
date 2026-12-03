@@ -2547,15 +2547,6 @@ BEGIN
         SELECT campaign_id INTO generation_campaign FROM stewardship_family_token_generation WHERE id=NEW.generation_id;
         IF NEW.campaign_id IS DISTINCT FROM family_campaign OR NEW.campaign_id IS DISTINCT FROM generation_campaign THEN
             RAISE EXCEPTION 'Token campaign scopes must agree' USING ERRCODE='23514'; END IF;
-    ELSIF TG_TABLE_NAME='stewardship_rehearsal_credential' THEN
-        SELECT campaign_id INTO family_campaign FROM stewardship_family_campaign WHERE id=NEW.family_id;
-        SELECT campaign_id INTO epoch_campaign FROM stewardship_rehearsal_epoch WHERE id=NEW.epoch_id;
-        IF family_campaign IS DISTINCT FROM epoch_campaign THEN
-            RAISE EXCEPTION 'Rehearsal Family/campaign scopes must agree' USING ERRCODE='23514'; END IF;
-    ELSIF TG_TABLE_NAME='stewardship_rehearsal_code_mac' THEN
-        IF TG_OP='UPDATE' THEN RAISE EXCEPTION 'MAC fingerprints are immutable' USING ERRCODE='23514'; END IF;
-        IF NOT EXISTS(SELECT 1 FROM stewardship_rehearsal_credential WHERE id=NEW.credential_id AND epoch_id=NEW.epoch_id) THEN
-            RAISE EXCEPTION 'Rehearsal fingerprint scopes must agree' USING ERRCODE='23514'; END IF;
     ELSIF TG_TABLE_NAME='stewardship_family_session' THEN
         IF NEW.mode<>'testing' THEN RETURN NEW; END IF;
         SELECT campaign_id INTO family_campaign FROM stewardship_family_campaign WHERE id=NEW.family_id;

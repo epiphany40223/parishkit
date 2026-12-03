@@ -1572,6 +1572,46 @@ if [ "$mode" = upgrade ]; then
     fi
 fi
 
+# Testing with the real Family credentials (#205, frozen file 0215) refuses
+# to install while a go-live is open, or while a Testing email sealed with
+# the retired rehearsal credentials is being sent or may have been (those
+# two states cannot be cancelled). Only the running release can settle
+# either, so refuse here, before anything stops; ask again once the
+# background services have stopped, since a send may have begun in between,
+# and once more once web has stopped, since a go-live may have started.
+# A database that has 0215 already (its tables are gone) is never asked.
+testing_mail=0
+testing_mail_settled() {
+    # testing_mail_settled: 0 when 0215 would not refuse; otherwise says why.
+    local settled
+    settled=$(hba_sql 60 "the Testing mail check" read-only -c \
+        "SELECT to_regclass('public.stewardship_rehearsal_credential') IS NULL OR NOT (EXISTS (SELECT 1 FROM public.stewardship_production_request WHERE state NOT IN ('cancelled','activated')) OR EXISTS (SELECT 1 FROM public.stewardship_outbox_message WHERE credential_namespace='rehearsal' AND state IN ('submitting','delivery_unknown')))" \
+        </dev/null || true)
+    [ "$settled" != t ] || return 0
+    echo "This release makes Testing use the Families' real codes and links (migration" >&2
+    echo "0215), but it could not be confirmed that no go-live is in progress and that no" >&2
+    echo "Testing email is still being sent or marked \"Not sure it arrived\" (answer:" >&2
+    echo "$(head -3 <<<"$settled"))." >&2
+    echo "$1 Stop go-live in the Admin portal if one is in" >&2
+    echo "progress; otherwise wait for Testing email to finish, or resolve it on Sent mail." >&2
+    echo "Then run this again; see" >&2
+    echo "$runbook (Real Family codes and links in Testing)." >&2
+    return 1
+}
+if [ "$mode" = upgrade ]; then
+    testing_credentials=/app/src/parishkit/stewardship/schema/migrations/0215_testing_credentials.sql
+    rc=0
+    image_has_file "$testing_credentials" || rc=$?
+    if [ "$rc" -gt 1 ]; then
+        echo "Could not ask $image whether it retires the rehearsal credentials (exit $rc); refusing." >&2
+        exit 1
+    fi
+    if [ "$rc" -eq 0 ]; then
+        testing_mail=1
+        testing_mail_settled "Nothing was stopped or changed." || exit 1
+    fi
+fi
+
 # The command-list probe (#235): one bounded `--help` capture per image, read
 # by has_command() as pk-restore reads its own. The new image's list says
 # whether it has the off-site uploader (it lists uploader-password-check,
@@ -1984,6 +2024,10 @@ restart_background() {
 phase=background
 # shellcheck disable=SC2086 # one service name per word
 [ -z "$background" ] || "${dc[@]}" stop $background 2>&1 | quiet
+if [ "$testing_mail" = 1 ]; then
+    # A failure restarts the background services (the EXIT trap).
+    testing_mail_settled "Nothing was changed." || exit 1
+fi
 
 step "1. Backup (required) and its off-host copy"
 # A repeated users upgrade (#952) whose earlier run already retargeted to
@@ -2100,6 +2144,15 @@ if [ -n "$still" ]; then
     echo "Online services restarted meanwhile ($still); stopping them too."
     # shellcheck disable=SC2086
     "${dc[@]}" stop $still 2>&1 | quiet
+fi
+
+if [ "$testing_mail" = 1 ]; then
+    # The last time 0215's refusal is asked (#205): web served until now, so
+    # an Administrator could have started a go-live during the backup. With
+    # nothing online it cannot change again before step 4. Nothing was
+    # retargeted, so a refusal starts the current release again (the EXIT
+    # trap, phase stopped).
+    testing_mail_settled "Nothing was changed; the current release starts again." || exit 1
 fi
 
 if [ "$mode" = rollback ]; then
@@ -2308,6 +2361,11 @@ if [ "$mode" = upgrade ]; then
             echo "is left (migration 0212), the migrations before it may already have" >&2
             echo "committed: restore the pre-upgrade backup with the previous release" >&2
             echo "($runbook#rollback), stop the go-live there, then upgrade again." >&2
+            # Testing with the real Family credentials (#205) refuses
+            # unsettled Testing mail too; step 1 checks for that twice.
+            echo "If it refused because of Testing email still being sent or marked \"Not sure it" >&2
+            echo "arrived\" (migration 0215): restore that backup the same way, settle the mail" >&2
+            echo "there (Sent mail), then upgrade again." >&2
             exit 1
         fi
         key_after_migration

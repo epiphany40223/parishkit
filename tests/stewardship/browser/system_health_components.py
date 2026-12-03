@@ -306,6 +306,7 @@ def health(
         paused_at=now - timedelta(minutes=30) if troubled else None,
         send_active=False,
         planning_held=False,
+        links_missing=troubled,
         retry_waiting=4 if troubled else 0,
         retry_waiting_other=0,
         next_retry_at=now + timedelta(minutes=3) if troubled else None,

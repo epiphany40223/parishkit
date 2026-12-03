@@ -400,7 +400,7 @@ def test_testing_note_is_a_report_detail_never_a_csv_row():
     )
     testing = directory_document(payload, parameters, testing=True, **common)
     live = directory_document(payload, parameters, **common)
-    assert "work only after go-live" in dict(testing.metadata)["Testing mode"]
+    assert "keep working after go-live" in dict(testing.metadata)["Testing mode"]
     assert "Testing mode" not in dict(live.metadata)
     assert csv_rows(testing) == csv_rows(live)
     output = io.BytesIO()
@@ -412,7 +412,7 @@ def test_testing_note_is_a_report_detail_never_a_csv_row():
 def test_testing_codes_context_follows_the_mode_and_role(
     monkeypatch, mode, shown, role
 ):
-    """The directory and export pages explain live codes only in Testing mode.
+    """The directory and export pages explain codes' use only in Testing mode.
 
     Only an Administrator gets the link to the chosen-Family test page, the
     one role that may open it (#591).

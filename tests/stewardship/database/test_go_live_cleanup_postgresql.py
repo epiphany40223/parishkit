@@ -21,22 +21,21 @@ from parishkit.stewardship.accounts.setup_completion import setup_is_complete
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
     FamilyCampaign,
-    RehearsalCredential,
+    FamilySession,
 )
 from parishkit.stewardship.campaigns.go_live_sequencing import attempts
-from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.production_models import (
     ProductionCleanupCancellation,
     ProductionCleanupManifest,
     ProductionTransitionRequest,
 )
-from parishkit.stewardship.campaigns.rehearsals import prepare_rehearsals
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from parishkit.stewardship.source.setup_completion import complete_setup
 
-from .credential_builders import keys
+from .campaign_builders import campaign_clock
+from .credential_builders import keys, rehearse, sign_in_testing
 from .preview_builders import previews_aged
 from .test_admin_navigation_postgresql import flow_steps
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
@@ -116,21 +115,15 @@ def ready_cleanup(setup_service, monkeypatch, tmp_path, config_role, settings):
     assert result.state == "accepted"
     # Populate disposable rehearsal detail through its ordinary storage owner;
     # cleanup tests must delete real artifacts, not only traverse an empty gate.
-    prepare_rehearsals(
-        campaign_id=campaign.pk,
-        family_ids=list(
-            FamilyCampaign.objects.filter(campaign=campaign).values_list(
-                "pk", flat=True
-            )
-        ),
-        general=ring.general,
-        mac=ring.mac,
-        public=ring.public,
-        purpose=CampaignWorkKind.READINESS_TEST,
-        admit=lambda *args: True,
-        actor_id=request.portal_session.principal_id,
-    )
-    assert RehearsalCredential.objects.exists()
+    rehearse(campaign, actor_id=request.portal_session.principal_id)
+    with campaign_clock(campaign.active_configuration.starts_at):
+        sign_in_testing(
+            ring,
+            FamilyCampaign.objects.filter(campaign=campaign, portal_eligible=True)
+            .order_by("family_duid")
+            .first(),
+        )
+    assert FamilySession.objects.exists()
     settings.STEWARDSHIP_PUBLIC_ORIGIN = "http://localhost:8000"
     settings.STEWARDSHIP_DEPLOYMENT_PROFILE = "test"
     monkeypatch.setattr(go_live_commands, "check_public_origin", lambda *args: True)
@@ -199,7 +192,7 @@ def test_admin_cancels_queued_or_completed_cleanup_without_activation(
     if complete:
         with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
             assert run(status)
-        assert not RehearsalCredential.objects.exists()
+        assert not FamilySession.objects.exists()
     with web_login():
         preview = go_live_progress.progress(
             request, service, campaign.pk, status.request_id
@@ -226,7 +219,7 @@ def test_admin_cancels_queued_or_completed_cleanup_without_activation(
         assert not go_live_progress.progress(
             request, service, campaign.pk, status.request_id
         )["controls"]
-    assert RehearsalCredential.objects.exists() is not complete
+    assert FamilySession.objects.exists() is not complete
     if not complete:
         # A historical cancellation must neither reacquire the old gate nor
         # authorize releasing a subsequent request's gate.
@@ -480,7 +473,7 @@ def test_admin_retry_resumes_failed_cleanup_without_recreating_inventory(
         ProductionTransitionRequest.objects.get(pk=status.request_id).state
         == "cleanup_complete"
     )
-    assert not RehearsalCredential.objects.exists()
+    assert not FamilySession.objects.exists()
 
 
 def test_readiness_confirmation_rechecks_actor_expiry_close_and_changed_configuration(
@@ -496,7 +489,7 @@ def test_readiness_confirmation_rechecks_actor_expiry_close_and_changed_configur
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
     from parishkit.stewardship.storage import StaleRecordError
 
-    from .campaign_builders import campaign_clock, change
+    from .campaign_builders import change
 
     request, service, campaign = ready_cleanup
     with web_login():
@@ -557,7 +550,7 @@ def test_readiness_confirmation_rechecks_actor_expiry_close_and_changed_configur
     with web_login(), pytest.raises(StaleRecordError):
         go_live_commands.start_cleanup(request, service, campaign.pk, **options)
     assert not ProductionTransitionRequest.objects.exists()
-    assert RehearsalCredential.objects.exists()
+    assert FamilySession.objects.exists()
     assert not CampaignCredentialState.objects.get(campaign=campaign).go_live_gate
 
 
@@ -653,7 +646,7 @@ def test_web_cancellation_waits_for_running_worker_safe_boundary(ready_cleanup):
         )
         assert page["status"].state == "cancelled"
         assert not CampaignCredentialState.objects.get(campaign=campaign).go_live_gate
-    assert RehearsalCredential.objects.exists()  # No batch had committed.
+    assert FamilySession.objects.exists()  # No batch had committed.
 
 
 def test_cancel_control_survives_committed_worker_progress(ready_cleanup):
@@ -773,7 +766,7 @@ def test_chosen_family_test_blocks_cleanup_until_settled_then_is_deleted(
     initialize_key_inventories(rings.private)
     harness = type("Harness", (), {"rings": rings})()
     (message,) = prepare_tests(harness)
-    credential = RehearsalCredential.objects.get(family=family)
+    session = FamilySession.objects.get(family=family)
     with web_login():
         inputs, verified, token = go_live_commands.verify_preview(
             request, service, campaign.pk
@@ -799,7 +792,7 @@ def test_chosen_family_test_blocks_cleanup_until_settled_then_is_deleted(
     with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
         assert run(status)
     assert not OutboxMessage.objects.filter(pk=message.pk).exists()
-    assert not RehearsalCredential.objects.filter(pk=credential.pk).exists()
+    assert not FamilySession.objects.filter(pk=session.pk).exists()
     ticket = FamilyMailTest.objects.get(pk=tickets[0].pk)
     assert ticket.state == "prepared" and ticket.family_id is None
     assert ticket.outbox_id == message.pk

@@ -146,12 +146,6 @@ def add_dispatch_grants(tables, columns):
             "destroyed_at",
             "digest",
         },
-        "stewardship_rehearsal_credential": {
-            "id",
-            "family_id",
-            "epoch_id",
-            "token_digest",
-        },
         "stewardship_submission": {"family_id", "mode", "rehearsal_epoch_id"},
     }.items():
         columns.setdefault(table, {}).setdefault("SELECT", set()).update(fields)

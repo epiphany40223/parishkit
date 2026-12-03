@@ -13,8 +13,6 @@ RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO pg_catalog, public, pg_te
         WHEN 'outbox_messages' THEN 'stewardship_outbox_message'
         WHEN 'outbox_renders' THEN 'stewardship_outbox_render'
         WHEN 'proposals' THEN 'stewardship_proposed_change'
-        WHEN 'rehearsal_credentials' THEN 'stewardship_rehearsal_credential'
-        WHEN 'rehearsal_macs' THEN 'stewardship_rehearsal_code_mac'
         WHEN 'schedule_fulfillments' THEN 'stewardship_schedule_fulfillment'
         WHEN 'source_pins' THEN 'stewardship_source_pin'
         WHEN 'submission_receipts' THEN 'stewardship_submission_receipt'
@@ -160,8 +158,6 @@ BEGIN
                 SELECT 1 FROM public.stewardship_proposed_change WHERE superseded_by_id=i.target_id)
             WHEN 'ministry_requests' THEN NOT EXISTS (
                 SELECT 1 FROM public.stewardship_ministry_request WHERE superseded_by_id=i.target_id)
-            WHEN 'rehearsal_credentials' THEN NOT EXISTS (
-                SELECT 1 FROM public.stewardship_rehearsal_code_mac WHERE credential_id=i.target_id)
             WHEN 'outbox_renders' THEN NOT EXISTS (
                 SELECT 1 FROM public.stewardship_outbox_message WHERE render_id=i.target_id)
                 AND NOT EXISTS (SELECT 1 FROM public.stewardship_outbox_event WHERE render_id=i.target_id)

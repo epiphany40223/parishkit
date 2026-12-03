@@ -326,27 +326,29 @@ no backup login, password, directory or record table, and must be reinstalled.
 ### Staff validation checklist
 
 **The Family form.** The portal opens in Testing only while today is inside
-the draft campaign's dates, and a Family signs in only with a Testing code or
-link, which only Testing mail carries. To test chosen Families without
-mailing the whole parish:
+the draft campaign's dates. A Family signs in with its real code or link, the
+same ones that work after go-live; Staff see each code in the Campaign Family
+directory, and **Open form** there opens a Testing session. To test chosen
+Families by email without mailing the whole parish:
 
 1. In the draft campaign, set the start date to today (not earlier: a past
    start makes the scheduler produce catch-up daily reports for the days in
    between) and leave the initial invitation and reminders at their real
    dates, so no scheduled invitation is due yet. On its next pass the
-   scheduler creates the campaign's Testing credentials; daily and weekly
+   scheduler starts the campaign's Testing rehearsal; daily and weekly
    Admin reports to the Testing recipient start too.
 2. On the campaign's content page, open the Family email's test page and
    choose **Send this email to chosen real Families (Testing recipient
    only)**. Enter up to ten Family IDs (ParishSoft Family DUIDs), choose
    **Check these Families**, review each Family's status, tick the
    acknowledgment and choose **Send 3 Family tests** (the button counts the
-   Families). If the page says
-   Testing credentials are not ready, wait for the scheduler's next pass.
+   Families). If the page says the rehearsal has not started yet, wait for
+   the scheduler's next pass; if it says the Family links are not made yet,
+   run a full ParishSoft refresh.
    At most ten such tests are in progress per campaign.
 3. Each chosen Family's real message arrives at the Testing recipient's inbox (subject
-   `[TEST]`, a banner naming the intended Family) with that Family's Testing
-   code (it starts with `I`) and Testing link (`/access/test.…`). Sign in by
+   `[TEST]`, a banner naming the intended Family) with that Family's
+   real code and link. Sign in by
    the link, or by the code on the portal's home page `/`, choose **Continue
    with test**, fill in the form, tick the acknowledgment and choose
    **Submit test response**. A Testing receipt then arrives at the Testing
@@ -380,7 +382,7 @@ reports and exports, deliveries, and background work.
 **Load.** The launch scope's single load check at the parish's real Family
 count runs against this deployment, inside its web container, while the
 Testing Family portal is open (the draft campaign's dates include today and
-its Testing credentials exist, as for the Family-form test above):
+its rehearsal has started, as for the Family-form test above):
 
 ```text
 docker compose ... exec -T web pk-stewardship load-check --config WEB_CONFIG > load-check.json
@@ -414,7 +416,7 @@ but a phase that measures fewer than half its samples fails.
   refreshed during the check (run it again); or an unexpected error stopped
   it (see the process log).
 
-If a Testing invitation run exists for the current Testing credentials, the
+If a Testing invitation run exists for the current rehearsal, the
 output also times it under `invitation_run`, for information only. Run the
 check outside an upgrade. The [load check guide](stewardship-load-check.md)
 records its design.
@@ -1617,6 +1619,50 @@ token key to add a new Family's, as a Production one does: if the worker
 has no public token key, or its keyring does not match the recorded
 `token_public` inventory, every refresh of the draft fails until it does.
 Any link or code that exists is never changed.
+
+### Real Family codes and links in Testing (#205)
+
+The release with frozen migration 0215 makes Testing use each Family's real
+code and link and drops the rehearsal credential tables with their rows
+([real credential
+lifecycle](../specs/stewardship/architecture/spec.md#real-credential-lifecycle)).
+It is a schema and grant change: set `STEWARDSHIP_SCHEMA_CHANGE=1`. No
+Family's code or link changes.
+
+1. Before it, stop any open go-live, as for the release before, and let
+   Testing mail settle: no Testing Family email may be sending or "Not sure
+   it arrived". Testing data and a rehearsal do not matter. The scripted
+   upgrade's step 1 checks both before anything stops, and again once the
+   background services have stopped; its step 2 checks once more once web
+   has stopped. A refusal changes nothing, leaves the previous release
+   running, names migration 0215 and says that "it could not be confirmed
+   that no go-live is in progress and that no Testing email is still being
+   sent or marked Not sure it arrived". Waiting does not settle a Not sure
+   it arrived email, so an unattended nightly deploy fails the same way
+   every night until someone settles it, in the Admin portal of the running
+   release:
+   - Stop go-live, if one is in progress, and wait until Check says it
+     stopped.
+   - On Sent mail, in Testing, open the **Not sure it arrived** view. For
+     each email, check the mail service's own records and answer its "What
+     did you find?"; if it was not sent, answer "Send it again?" No (an old
+     Testing email cannot be sent again after the upgrade anyway). Where
+     the bulk bar offers it, **Record as not sent** settles several at
+     once. A Testing email in **Still sending** finishes by itself or
+     becomes Not sure it arrived.
+
+   Then run the upgrade again.
+2. Testing codes (starting with `I`) and `test.` links in Testing email
+   already sent stop working; testers use the Family's real code or link, or
+   send themselves another test. Testing email not sent yet is cancelled:
+   send it again if it is still needed, and an invitation or reminder that
+   was waiting does not send for that rehearsal.
+3. Testing mail needs the draft's Family links. If System health's "Why sends
+   are waiting" says they are not made yet, run a full ParishSoft refresh.
+
+A backup taken before this upgrade that holds a Testing email in one of those
+two states cannot be restored straight into this release; restore it with its
+own release, settle the mail there, then upgrade.
 
 ### Worker connection limit (#339)
 

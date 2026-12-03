@@ -24,7 +24,6 @@ from parishkit.stewardship.campaigns.credential_keys import (
 )
 from parishkit.stewardship.campaigns.credential_models import (
     CredentialKeyState,
-    RehearsalCodeReservation,
 )
 from parishkit.stewardship.campaigns.key_retirement import RetirementProof, retire_keys
 from parishkit.stewardship.campaigns.mac_rotation import (
@@ -100,8 +99,8 @@ def test_missing_or_stale_owner_evidence_preserves_inventory(tmp_path, changes):
     assert not AuditEvent.objects.filter(event_type="credential_keys_retired").exists()
 
 
-def test_mac_reservations_block_retirement_after_login_migration(tmp_path):
-    """Anonymous non-reuse history survives removal of old-key login acceptance."""
+def test_a_mac_key_leaves_only_after_demotion(tmp_path):
+    """A key still accepted at sign-in cannot retire; a demoted one can."""
     _, campaign, _, keys = family_campaign(tmp_path)
     rotated = CodeMacKeyring(
         [Key("m1", "lookup-only", b"m" * 32), Key("m2", "active", b"n" * 32)]
@@ -115,31 +114,9 @@ def test_mac_reservations_block_retirement_after_login_migration(tmp_path):
         retire_keys(rotated, new, admit=admitted, dependencies=proof_owner())
     demoted = CodeMacKeyring([Key("m1", "collision-only", b"m" * 32), rotated.active])
     collision_only(rotated, demoted, admit=lambda: True)
-    RehearsalCodeReservation.objects.create(
-        campaign=campaign, key_id="m1", digest="a" * 64
-    )
-    with pytest.raises(CryptographicError, match="reservations"):
-        retire_keys(demoted, new, admit=admitted, dependencies=proof_owner())
-
-
-def test_backfilled_mac_without_reservations_can_leave_online_ring(tmp_path):
-    """Verified unused MAC keys can retire without deleting immutable history."""
-    _, campaign, _, keys = family_campaign(tmp_path)
-    rotated = CodeMacKeyring(
-        [Key("m1", "lookup-only", b"m" * 32), Key("m2", "active", b"n" * 32)]
-    )
-    add_rotation_key(keys.mac, rotated)
-    backfill_mac_batch(
-        campaign_id=campaign.pk, general=keys.general, mac=rotated, admit=lambda: True
-    )
-    demoted = CodeMacKeyring([Key("m1", "collision-only", b"m" * 32), rotated.active])
-    collision_only(rotated, demoted, admit=lambda: True)
-    assert retire_keys(
-        demoted,
-        CodeMacKeyring([rotated.active]),
-        admit=admitted,
-        dependencies=proof_owner(),
-    ) == {"m1"}
+    assert retire_keys(demoted, new, admit=admitted, dependencies=proof_owner()) == {
+        "m1"
+    }
 
 
 @pytest.mark.parametrize("window", [None, "future", "naive", "expired"])

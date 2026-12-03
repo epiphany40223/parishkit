@@ -10,16 +10,14 @@ from django.test import Client
 from parishkit.stewardship.campaigns import cleanup_tasks
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyCampaign,
-    RehearsalCredential,
 )
-from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
 from parishkit.stewardship.campaigns.production_models import (
     ProductionCleanupCheckpoint,
 )
-from parishkit.stewardship.campaigns.rehearsals import code_context, prepare_rehearsals
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.jobs.ownership import TaskClaim
 
+from .credential_builders import family_code
 from .response_builders import response_source
 from .test_cleanup_batches_postgresql import delete_batch, running_request
 from .test_cleanup_tasks_postgresql import queued, run
@@ -45,36 +43,21 @@ def response_population(harness, count):
         }
     snapshot, claim = prepare(data)
     snapshot = promote(snapshot, claim, harness.campaign, harness.rings)
-    families = list(
-        FamilyCampaign.objects.filter(portal_eligible=True).values_list("pk", flat=True)
-    )
-    for offset in range(0, len(families), 500):
-        prepare_rehearsals(
-            campaign_id=harness.campaign.pk,
-            family_ids=families[offset : offset + 500],
-            general=harness.rings.general,
-            mac=harness.rings.mac,
-            public=harness.rings.public,
-            purpose=CampaignWorkKind.REHEARSAL,
-            admit=lambda *args: True,
-        )
-    for index, credential in enumerate(RehearsalCredential.objects.order_by("pk")):
-        code = harness.rings.general.decrypt(
-            credential.code_ciphertext, context=code_context(credential.pk)
-        ).decode()
+    families = FamilyCampaign.objects.filter(portal_eligible=True).order_by("pk")
+    for index, family in enumerate(families):
         client, response = login(
-            code,
+            family_code(harness.rings, family),
             Client(
                 enforce_csrf_checks=True,
                 REMOTE_ADDR=f"192.0.{index // 250}.{index % 250 + 1}",
             ),
         )
         assert response.status_code == 302
-        family = replace(
+        signed_in = replace(
             harness, client=client, request=response.wsgi_request, snapshot=snapshot
         )
-        form, answers = form_and_answers(family)
-        assert submit(family, form, answers).submission is not None
+        form, answers = form_and_answers(signed_in)
+        assert submit(signed_in, form, answers).submission is not None
 
 
 def test_blocked_prefix_advances_without_rescanning(response_service):

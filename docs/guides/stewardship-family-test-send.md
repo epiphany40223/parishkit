@@ -16,8 +16,8 @@ how staff use it.
 ## Design
 
 - **A distinct outbox purpose.** Each send is an outbox message of purpose
-  `family_test`, routed `testing_override` in the rehearsal credential
-  namespace. Every scheduled-Family path filters on the `initial` and
+  `family_test`, routed `testing_override` and recording the current
+  rehearsal. Every scheduled-Family path filters on the `initial` and
   `reminder` purposes, and the occurrence guard ties a sender to its
   occurrence by semantic key, so a test message can never create, move or
   satisfy an occurrence or a fulfillment; the SQL additionally stops a
@@ -26,16 +26,17 @@ how staff use it.
   Family (`stewardship_family_mail_test`) and queues a `family_mail_test`
   task. SQL admits the ticket only for an Administrator whose sign-in is at
   most five minutes old, in Testing mode on the current draft campaign with a
-  live Workspace integration and an active Testing credential set, for a
+  live Workspace integration, a current rehearsal and the campaign's Family
+  links, for a
   Family that is active, eligible, deliverable and current, with at most ten
   tickets or messages in progress per campaign. Once a ticket leaves `queued`
   its Family is erased from it; only the outbox message, which Testing cleanup
   deletes, keeps the link.
-- **The general worker prepares it.** Under its claim, the worker issues or
-  reuses the Family's Testing credential (not date-gated, so it can run before
-  the invitation is due; scheduled Testing mail later reuses the same
-  credential), renders the chosen template for that Family, seals the
+- **The general worker prepares it.** Under its claim, the worker renders the
+  chosen template for that Family with its real code and link (not
+  date-gated, so it can run before the invitation is due), seals the
   credential substitutions and creates the outbox message, in one transaction.
+  It writes no credential, and waits while the campaign has no Family links.
   Preparation rechecks that the requesting Administrator is still enabled, the
   configuration still active and the template still in use. The mail-dispatch
   worker then sends it like any Family message, and before each attempt

@@ -863,8 +863,8 @@ class FakeSeedWeb:
         class Driver:
             """Records each Family's sign-in, form and submission."""
 
-            def __init__(self, service, campaign, epoch_id):
-                calls_.append(("driver", epoch_id))
+            def __init__(self, service, campaign):
+                calls_.append(("driver", campaign))
 
             def session(self, family_id, data):
                 calls_.append(("session", family_id))
@@ -875,7 +875,7 @@ class FakeSeedWeb:
             def submission(self, family_id, data):
                 calls_.append(("submission", family_id))
 
-        self.RehearsalFamilyWebDriver = Driver
+        self.FamilyWebDriver = Driver
 
     def admin_runtime(self):
         return self.service
@@ -986,8 +986,7 @@ def test_the_testing_step_runs_its_parts_in_order(monkeypatch):
         "driver",
     ]
     assert [o for o in order if o in set(expected)][: len(expected)] == expected
-    # The driver uses the epoch the tickets record.
-    assert ("driver", "epoch") in families
+    assert "driver" in order
     assert families[-8:] == [
         ("session", "family-1"),
         ("submission", "family-1"),

@@ -283,24 +283,17 @@ def test_days_are_browser_local_and_through_is_inclusive():
     assert TimelineQuery("sessions").carry == [("kind", "sessions")]
 
 
-def test_open_form_needs_a_code_and_production():
-    """Open form is offered only when its code would be accepted."""
-    assert open_form(IDENTITY, testing_codes=False) == (True, "")
-    assert open_form(IDENTITY, testing_codes=True) == (False, "testing")
-    no_code = Identity(1234)
-    assert open_form(no_code, testing_codes=False) == (False, "no_code")
+def test_open_form_needs_a_code():
+    """Open form is offered only when the Family has a code, in either mode
+    (the hand-off works in Testing too, #205)."""
+    assert open_form(IDENTITY) == (True, "")
+    assert open_form(Identity(1234)) == (False, "no_code")
 
 
 def test_open_form_needs_the_current_campaign_and_an_eligible_family():
     """The hand-off's other refusals are known on the page too (#1331)."""
-    assert open_form(IDENTITY, testing_codes=False, current=False) == (
-        False,
-        "not_current",
-    )
-    assert open_form(IDENTITY, testing_codes=False, eligible=False) == (
-        False,
-        "not_eligible",
-    )
+    assert open_form(IDENTITY, current=False) == (False, "not_current")
+    assert open_form(IDENTITY, eligible=False) == (False, "not_eligible")
     assert Identity(1, reach="provider_suppressed").reach_label.startswith("No:")
     assert Identity(1, email_deliverable=True, reach="?").reach_label == "Yes"
 
@@ -550,18 +543,13 @@ def test_request_lines_follow_their_response_and_have_their_own_kind():
 
 
 def test_open_form_is_unavailable_with_its_reason():
-    """In Testing mode, or without a code, the button is disabled and says why."""
-    page = render(TIMELINE, testing_codes=True, family_test_url="/admin/test")
+    """Without a code the button is disabled and says why, and so on."""
+    page = render(TIMELINE, identity=Identity(1234, "Adams, Ann"))
     assert (
         '<button type="button" disabled aria-describedby="open-form-reason">'
         "Open form</button>"
     ) in page
-    assert "accepts only Testing codes" in page
-    assert '<a href="/admin/test">Try the Family form as a chosen Family</a>' in page
     assert "data-open-form" not in page
-    # Without the page's permission the view passes no link.
-    assert "Try the Family form" not in render(TIMELINE, testing_codes=True)
-    page = render(TIMELINE, identity=Identity(1234, "Adams, Ann"))
     assert "Unavailable for this campaign" in page
     assert "this Family has no code for this campaign" in page
     page = render(TIMELINE, eligible=False)

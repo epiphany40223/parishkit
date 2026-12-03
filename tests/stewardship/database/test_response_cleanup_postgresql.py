@@ -6,8 +6,7 @@ import pytest
 from django.db import IntegrityError, connection
 
 from parishkit.stewardship.campaigns.credential_models import (
-    RehearsalCodeReservation,
-    RehearsalCredential,
+    FamilyAccessToken,
 )
 from parishkit.stewardship.campaigns.rehearsals import (
     cleanup_rehearsal,
@@ -24,6 +23,7 @@ from parishkit.stewardship.responses.models import (
 from parishkit.stewardship.source.models import SourceSnapshotPin
 from parishkit.stewardship.storage import StorageInvariantError
 
+from .credential_builders import rehearse
 from .response_builders import response_source
 from .test_family_auth_postgresql import login
 from .test_response_submission_postgresql import form_and_answers, submit
@@ -64,33 +64,17 @@ def test_new_rehearsal_epoch_does_not_reuse_retained_response_versions(
     response_service,
 ):
     """Cancelled go-live can reopen rehearsal before old cleanup finishes."""
-    from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
-    from parishkit.stewardship.campaigns.rehearsals import (
-        code_context,
-        prepare_rehearsals,
-        release_rehearsal_gate,
-    )
+    from parishkit.stewardship.campaigns.rehearsals import release_rehearsal_gate
 
     harness = response_service
     form, answers = form_and_answers(harness)
     old = submit(harness, form, answers).submission
     invalidate_rehearsal(campaign_id=harness.campaign.pk, admit=lambda *args: True)
     release_rehearsal_gate(campaign_id=harness.campaign.pk, admit=lambda *args: True)
-    credentials = prepare_rehearsals(
-        campaign_id=harness.campaign.pk,
-        family_ids=[old.family_id],
-        general=harness.rings.general,
-        mac=harness.rings.mac,
-        public=harness.rings.public,
-        purpose=CampaignWorkKind.REHEARSAL,
-        admit=lambda *args: True,
-    )
-    credential = RehearsalCredential.objects.get(pk=credentials[old.family_id])
-    code = harness.rings.general.decrypt(
-        credential.code_ciphertext, context=code_context(credential.pk)
-    ).decode()
-    client, response = login(code)
-    harness = replace(harness, client=client, request=response.wsgi_request, code=code)
+    rehearse(harness.campaign)
+    # The Family's code is the same in every rehearsal.
+    client, response = login(harness.code)
+    harness = replace(harness, client=client, request=response.wsgi_request)
     form, answers = form_and_answers(harness)
     new = submit(harness, form, answers).submission
     assert new.family_version == old.family_version + 1
@@ -99,7 +83,7 @@ def test_new_rehearsal_epoch_does_not_reuse_retained_response_versions(
     assert Submission.objects.count() == 2
 
 
-def test_bounded_cleanup_removes_chains_metadata_and_pins_but_keeps_reservations(
+def test_bounded_cleanup_removes_chains_metadata_and_pins_but_keeps_links(
     no_receipt_response,
 ):
     harness = no_receipt_response
@@ -115,7 +99,8 @@ def test_bounded_cleanup_removes_chains_metadata_and_pins_but_keeps_reservations
     epoch = invalidate_rehearsal(
         campaign_id=harness.campaign.pk, admit=lambda *args: True
     )
-    reservations = list(RehearsalCodeReservation.objects.values_list("pk", flat=True))
+    links = list(FamilyAccessToken.objects.order_by("pk").values())
+    assert links
     counts = []
     for _ in range(30):
         count = cleanup_rehearsal(epoch, batch_size=1)
@@ -130,10 +115,7 @@ def test_bounded_cleanup_removes_chains_metadata_and_pins_but_keeps_reservations
     assert not SourceSnapshotPin.objects.filter(
         parent_kind__in=["submission", "form_baseline"]
     ).exists()
-    assert (
-        list(RehearsalCodeReservation.objects.values_list("pk", flat=True))
-        == reservations
-    )
+    assert list(FamilyAccessToken.objects.order_by("pk").values()) == links
 
 
 def test_live_response_deletion_is_never_authorized_by_rehearsal_cleanup(

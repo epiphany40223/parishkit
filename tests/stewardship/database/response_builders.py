@@ -6,19 +6,14 @@ from uuid import UUID, uuid4
 import pytest
 
 from parishkit.stewardship.accounts.family_authentication import FamilyRuntime
-from parishkit.stewardship.campaigns.credential_models import (
-    FamilyCampaign,
-    RehearsalCredential,
-)
-from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
+from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.models import Campaign
-from parishkit.stewardship.campaigns.rehearsals import code_context, prepare_rehearsals
 from parishkit.stewardship.source.models import SourceCurrent, SourceMutationLease
 
 from ..campaign_factory import campaign as campaign_record
 from ..test_source_corpus import source
 from .campaign_builders import add_draft, campaign_clock, change
-from .credential_builders import keys
+from .credential_builders import family_code, keys, rehearse
 from .test_family_auth_postgresql import login
 from .test_source_families_postgresql import prepare, promote
 
@@ -52,9 +47,6 @@ def live_response_service(response_service):
 
 def activate_response_service(harness):
     """Activate a prepared synthetic campaign through its actual lifecycle owner."""
-    from parishkit.stewardship.campaigns.family_identity import (
-        code_context as live_code_context,
-    )
     from parishkit.stewardship.campaigns.lifecycle import Action
     from parishkit.stewardship.campaigns.rehearsals import (
         cleanup_rehearsal,
@@ -100,9 +92,7 @@ def activate_response_service(harness):
             pass
     command(harness.campaign, uuid4(), Action.ACTIVATE)
     family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
-    code = harness.rings.general.decrypt(
-        family.code_ciphertext, context=live_code_context(family.pk)
-    ).decode()
+    code = family_code(harness.rings, family)
     client, response = login(code)
     assert response.status_code == 302
     harness.campaign.refresh_from_db()
@@ -111,7 +101,7 @@ def activate_response_service(harness):
 
 @pytest.fixture
 def response_service(auth_service, settings, request):
-    """Promote coherent eligibility before issuing rehearsal credentials.
+    """Promote coherent eligibility before opening the rehearsal.
 
     A test may parametrize this fixture indirectly with a campaign Families
     rule (#1393): the campaign is created with it and its source is loaded
@@ -162,24 +152,11 @@ def response_service(auth_service, settings, request):
     settings.STEWARDSHIP_FAMILY_RUNTIME = service
     settings.STEWARDSHIP_PUBLIC_ORIGIN = "https://parish.example.org"
     with campaign_clock(campaign.active_configuration.starts_at):
-        prepare_rehearsals(
-            campaign_id=campaign.pk,
-            family_ids=list(
-                FamilyCampaign.objects.filter(portal_eligible=True).values_list(
-                    "pk", flat=True
-                )
-            ),
-            general=rings.general,
-            mac=rings.mac,
-            public=rings.public,
-            purpose=CampaignWorkKind.REHEARSAL,
-            admit=lambda *args: True,
-        )
+        rehearse(campaign)
         # The fixture's session is DUID 1's; a test may add other Families.
-        credential = RehearsalCredential.objects.get(family__family_duid=1)
-        code = rings.general.decrypt(
-            credential.code_ciphertext, context=code_context(credential.pk)
-        ).decode()
+        code = family_code(
+            rings, FamilyCampaign.objects.get(campaign=campaign, family_duid=1)
+        )
         client, response = login(code)
         assert response.status_code == 302
         yield ResponseHarness(

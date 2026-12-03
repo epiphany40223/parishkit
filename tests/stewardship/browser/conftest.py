@@ -1637,6 +1637,7 @@ def component_responses():
                 "subject": "Welcome",
                 "testing_recipient": "testing@example.org",
                 "epoch_ready": True,
+                "links_ready": True,
                 "available": 1,
                 "form": FamilyTestForm(),
                 "families": [

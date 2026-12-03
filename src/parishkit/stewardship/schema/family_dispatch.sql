@@ -57,20 +57,23 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path TO pg_catalog,public,pg_temp
                           AND later_message.state IN ('submitting','delivery_unknown','delivered'))
                     OR EXISTS (SELECT 1 FROM public.stewardship_schedule_fulfillment later_sent
                         WHERE later_sent.occurrence_id=later.id AND later_sent.disposition='delivered'))))
-          AND ((m.mode='testing' AND c.state='draft' AND m.credential_namespace='rehearsal'
+          -- Every message carries the Family's one real code and link (#205);
+          -- rehearsal-namespace mail (before #205) is cancelled by dispatch.
+          AND m.credential_namespace='production'
+          AND m.token_generation_id=c.active_token_generation_id
+          AND EXISTS (SELECT 1 FROM public.stewardship_family_token_generation generation
+              JOIN public.stewardship_credential_deployment deployment
+                ON deployment.family_link_epoch=generation.credential_epoch
+              WHERE generation.id=m.token_generation_id AND generation.state='active'
+                AND generation.credential_epoch=m.credential_epoch_id)
+          AND ((m.mode='testing' AND c.state='draft'
                 AND m.rehearsal_epoch_id=k.rehearsal_epoch_id
                 AND EXISTS (SELECT 1 FROM public.stewardship_rehearsal_epoch e
                     WHERE e.id=m.rehearsal_epoch_id AND e.state='active')
                 AND NOT EXISTS (SELECT 1 FROM public.stewardship_submission sub
                     WHERE sub.family_id=f.id AND sub.mode='test' AND sub.rehearsal_epoch_id=m.rehearsal_epoch_id))
             OR (m.mode='production' AND c.state IN ('scheduled','active') AND NOT c.delivery_paused
-                AND f.effective_submission_id IS NULL AND m.credential_namespace='production'
-                AND m.token_generation_id=c.active_token_generation_id
-                AND EXISTS (SELECT 1 FROM public.stewardship_family_token_generation generation
-                    JOIN public.stewardship_credential_deployment deployment
-                      ON deployment.family_link_epoch=generation.credential_epoch
-                    WHERE generation.id=m.token_generation_id AND generation.state='active'
-                      AND generation.credential_epoch=m.credential_epoch_id)
+                AND f.effective_submission_id IS NULL
                 AND NOT EXISTS (SELECT 1 FROM public.stewardship_activation_catchup demand
                     WHERE demand.campaign_id=c.id AND demand.completed_at IS NULL)))
     )

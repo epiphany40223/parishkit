@@ -532,7 +532,9 @@ def disposition(message, *, check_recipient=False):
         pk=message.semantic_key
     )
     if (
-        runtime.current_campaign_id != message.campaign_id
+        # Testing mail queued before #205: its credential no longer exists.
+        message.credential_namespace == "rehearsal"
+        or runtime.current_campaign_id != message.campaign_id
         or runtime.mode != message.mode
         or occurrence.revision_id != occurrence.definition.current_revision_id
         or occurrence.state in {"skipped", "coalesced"}

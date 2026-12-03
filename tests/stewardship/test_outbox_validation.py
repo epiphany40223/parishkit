@@ -171,11 +171,11 @@ def test_identity_rejects_cross_mode_routing_and_credential_fallback(changes):
         {"family_id": None},
     ],
 )
-def test_family_test_identity_is_testing_only_rehearsal_mail(changes):
-    """A chosen-Family test carries a rehearsal credential and never leaves Testing."""
+def test_family_test_identity_is_testing_only_mail(changes):
+    """A chosen-Family test has the real code and link and never leaves Testing."""
     valid = identity(
         purpose="family_test",
-        credential_namespace="rehearsal",
+        credential_namespace="production",
         rehearsal_epoch_id=uuid4(),
     )
     assert valid.purpose == "family_test"
@@ -184,7 +184,7 @@ def test_family_test_identity_is_testing_only_rehearsal_mail(changes):
             **(
                 dict(
                     purpose="family_test",
-                    credential_namespace="rehearsal",
+                    credential_namespace="production",
                     rehearsal_epoch_id=uuid4(),
                 )
                 | changes
@@ -193,8 +193,10 @@ def test_family_test_identity_is_testing_only_rehearsal_mail(changes):
 
 
 def test_valid_identity_namespaces_and_operational_scope():
-    """Legitimate disjoint modes and non-Family operational mail remain available."""
+    """Both modes' Family credentials and non-Family operational mail are valid."""
     assert identity().credential_namespace == "none"
+    assert identity(credential_namespace="production", rehearsal_epoch_id=uuid4())
+    # Testing mail recorded before #205 stays readable.
     assert identity(credential_namespace="rehearsal", rehearsal_epoch_id=uuid4())
     assert identity(
         mode="production", routing="production", credential_namespace="production"

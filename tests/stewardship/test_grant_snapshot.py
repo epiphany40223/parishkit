@@ -48,7 +48,43 @@ REGENERATE = (
 # That is the frozen migration, by file name, that REVOKEs it from the login
 # by name or DROPs its object (``removes``), such as
 #     "pk_stewardship_web table stewardship_example INSERT": "0300_example.sql",
-NARROWINGS = {}
+#
+# The rehearsal credentials retire (#205): 0215 drops their tables, and every
+# privilege on them with them.
+RETIRED_REHEARSAL = {
+    "pk_stewardship_mail_dispatch": (
+        "column stewardship_rehearsal_credential.epoch_id SELECT",
+        "column stewardship_rehearsal_credential.family_id SELECT",
+        "column stewardship_rehearsal_credential.id SELECT",
+        "column stewardship_rehearsal_credential.token_digest SELECT",
+    ),
+    "pk_stewardship_web": (
+        "column stewardship_rehearsal_credential.id UPDATE",
+        "table stewardship_rehearsal_code_mac SELECT",
+        "table stewardship_rehearsal_credential SELECT",
+        "table stewardship_rehearsal_reservation SELECT",
+    ),
+    "pk_stewardship_worker": (
+        "column stewardship_rehearsal_credential.actor_id SELECT",
+        "column stewardship_rehearsal_credential.code_ciphertext SELECT",
+        "column stewardship_rehearsal_credential.correlation_id SELECT",
+        "column stewardship_rehearsal_credential.created_at SELECT",
+        "column stewardship_rehearsal_credential.epoch_id SELECT",
+        "column stewardship_rehearsal_credential.family_id SELECT",
+        "column stewardship_rehearsal_credential.id SELECT",
+        "column stewardship_rehearsal_credential.updated_at SELECT",
+        "table stewardship_rehearsal_code_mac INSERT",
+        "table stewardship_rehearsal_code_mac SELECT",
+        "table stewardship_rehearsal_credential INSERT",
+        "table stewardship_rehearsal_reservation INSERT",
+        "table stewardship_rehearsal_reservation SELECT",
+    ),
+}
+NARROWINGS = {
+    f"{login} {line}": "0215_testing_credentials.sql"
+    for login, retired in RETIRED_REHEARSAL.items()
+    for line in retired
+}
 
 LINE = re.compile(
     r"(?P<login>pk_stewardship_\w+) (?:"

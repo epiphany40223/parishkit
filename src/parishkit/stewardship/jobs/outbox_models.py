@@ -216,15 +216,22 @@ class OutboxMessage(MutableRecord, DeliveryCommand):
                 ),
                 name="outbox_family_purpose",
             ),
-            # A chosen-Family test send is Testing-only rehearsal mail; no
-            # retry or resolution path may reclassify it as Production.
+            # A chosen-Family test send is Testing-only mail; no retry or
+            # resolution path may reclassify it as Production. The rehearsal
+            # namespace is mail recorded before #205.
             models.CheckConstraint(
                 condition=(
                     ~models.Q(purpose="family_test")
-                    | models.Q(mode="testing", credential_namespace="rehearsal")
+                    | models.Q(
+                        mode="testing",
+                        credential_namespace__in=["production", "rehearsal"],
+                    )
                 ),
                 name="outbox_family_test_testing",
             ),
+            # Family mail carries the Family's real code and link in both
+            # modes (#205); Testing mail also names its rehearsal. The
+            # rehearsal shape is Testing mail recorded before #205.
             models.CheckConstraint(
                 condition=(
                     models.Q(
@@ -238,12 +245,19 @@ class OutboxMessage(MutableRecord, DeliveryCommand):
                     | (
                         models.Q(family__isnull=False)
                         & (
-                            models.Q(
-                                credential_namespace="production",
-                                mode="production",
-                                rehearsal_epoch_id=None,
-                                token_generation_id__isnull=False,
-                                credential_epoch_id__isnull=False,
+                            (
+                                models.Q(
+                                    credential_namespace="production",
+                                    token_generation_id__isnull=False,
+                                    credential_epoch_id__isnull=False,
+                                )
+                                & (
+                                    models.Q(mode="production", rehearsal_epoch_id=None)
+                                    | models.Q(
+                                        mode="testing",
+                                        rehearsal_epoch_id__isnull=False,
+                                    )
+                                )
                             )
                             | models.Q(
                                 credential_namespace="rehearsal",

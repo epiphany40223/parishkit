@@ -164,7 +164,6 @@ def reference_inputs(monkeypatch):
     original_campaign = setup_inputs.first_campaign
     original_schedule = setup_inputs.schedule
     original_pages = cleanup_inputs.pages
-    original_rehearsals = cleanup_inputs.prepare_rehearsals
     original_schedules = preview_inputs.with_schedules
 
     def dated_campaign(*args, **kwargs):
@@ -220,12 +219,6 @@ def reference_inputs(monkeypatch):
             *values[5:],
         ]
 
-    def one_rehearsal(*args, **kwargs):
-        """Keep one Testing artifact; reference load concerns live Families."""
-        return original_rehearsals(
-            *args, **(kwargs | {"family_ids": kwargs["family_ids"][:1]})
-        )
-
     def many_schedules(service, patch):
         """Persist every reminder and its proper content slot through real setup."""
         request, status, initial, row = original_schedules(service, patch)
@@ -252,7 +245,6 @@ def reference_inputs(monkeypatch):
     monkeypatch.setattr(setup_inputs, "first_campaign", dated_campaign)
     monkeypatch.setattr(setup_inputs, "schedule", dated_schedule)
     monkeypatch.setattr(cleanup_inputs, "pages", many_pages)
-    monkeypatch.setattr(cleanup_inputs, "prepare_rehearsals", one_rehearsal)
     monkeypatch.setattr(preview_inputs, "with_schedules", many_schedules)
 
 

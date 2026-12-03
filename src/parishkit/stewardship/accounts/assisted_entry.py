@@ -6,7 +6,7 @@ with the Family's code in its fragment; the form then could not tell a
 response Staff typed in from the Family's own. Now it is a two-step hand-off:
 
 1. ``open_form`` (Admin namespace) is a CSRF-protected POST. It re-checks the
-   signed-in Admin's session and capabilities, the Production mode, the
+   signed-in Admin's session and capabilities, the
    current campaign and the Family, then stores a hand-off in Valkey under
    the SHA-256 of a fresh 256-bit secret, valid for ``HANDOFF_SECONDS``, and
    audits ``family_form_opened`` (a signed-in Admin's refusal is audited too,
@@ -19,7 +19,9 @@ response Staff typed in from the Family's own. Now it is a two-step hand-off:
    that the Admin may still see Family codes, then signs the browser in as
    the Family through the ordinary code sign-in (``issue_family``), whose
    SQL re-proves the Family's code. The Family session records who opened it,
-   and a submission in that session is marked ``entered_by_id``.
+   and a submission in that session is marked ``entered_by_id``. In Testing
+   it is a Testing session of the current rehearsal, whose form shows the
+   Testing banner (#205).
 
 Neither step creates, replaces or cancels a Family code or link: emailed
 Production codes and links keep working exactly as before.
@@ -115,6 +117,7 @@ def consume(client, secret):
             for name in ("admin", "session", "family", "campaign")
         }
         value["binding"] = str(record["binding"])
+        value["mode"] = str(record["mode"])
         return value
     except (ValueError, KeyError, TypeError, UnicodeError):
         return None
@@ -189,8 +192,9 @@ def open_form(request, campaign_id, family_id):
     """Start a hand-off for one Family and post it to the Family form.
 
     Refused, with one plain page and no reason, unless the signed-in Admin may
-    see Family codes now, the system is in Production, the campaign is the
-    current one and the Family is in it with a code and may use the portal.
+    see Family codes now, the campaign is the current one and the Family is in
+    it with a code and may use the portal. The hand-off names the mode, so one
+    made in Testing never opens a Production session.
     """
     from .authentication import runtime
     from .sessions import authenticated_admin
@@ -208,8 +212,7 @@ def open_form(request, campaign_id, family_id):
                 "active_configuration__parish"
             ).get()
             if (
-                system.mode != "production"
-                or system.current_campaign_id != campaign_id
+                system.current_campaign_id != campaign_id
                 or not FamilyCampaign.objects.filter(
                     pk=family_id,
                     campaign_id=campaign_id,
@@ -227,6 +230,7 @@ def open_form(request, campaign_id, family_id):
                     "session": str(request.portal_session.pk),
                     "family": str(family_id),
                     "campaign": str(campaign_id),
+                    "mode": system.mode,
                     "binding": _digest(binding),
                 },
             )
@@ -376,11 +380,11 @@ def assisted(request):
         # Open form's admission, which also holds after the campaign closes
         # (#2294): only this hand-off asks for it, never a Family's own code.
         identity = lookup(service, code=code, assisted=True) if code else None
-        # Only the hand-off's Family, in Production: never a Testing sign-in.
+        # Only the hand-off's Family, in the mode Open form was clicked in.
         if (
             identity is not None
             and identity[0] == record["family"]
-            and identity[2] == "production"
+            and identity[2] == record["mode"]
             and issue_family(
                 request,
                 service,

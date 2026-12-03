@@ -131,7 +131,6 @@ def prepare_owner(harness, bulk=ON):
     """The worker's preparation handler, with or without the bulk path."""
     return preparation_handler(
         general=harness.rings.general,
-        mac=harness.rings.mac,
         public=harness.rings.public,
         public_origin="http://localhost:8000",
         bulk=bulk,
@@ -283,7 +282,7 @@ def test_bulk_and_single_paths_finish_each_others_work(families, monkeypatch):
 def test_a_refused_family_does_not_hold_up_the_batch(families, monkeypatch):
     """One Family whose preparation fails rolls back alone; the rest proceed."""
     harness, path = families
-    from parishkit.stewardship.jobs import family_mail_preparation
+    from parishkit.stewardship.jobs import family_mail_inputs, family_mail_preparation
 
     real = family_mail_preparation.load_family_mail_source
     bad = []
@@ -297,6 +296,18 @@ def test_a_refused_family_does_not_hold_up_the_batch(families, monkeypatch):
         return real(family)
 
     monkeypatch.setattr(family_mail_preparation, "load_family_mail_source", refuse_one)
+    # Its build outside the lock is refused alike, so it is tried under it.
+    read = family_mail_inputs.read_family_mail_source
+
+    def refuse_build(family):
+        """Fail the same Family's build."""
+        if not bad:
+            bad.append(family.pk)
+        if family.pk == bad[0]:
+            raise PermissionError("synthetic refusal")
+        return read(family)
+
+    monkeypatch.setattr(family_mail_inputs, "read_family_mail_source", refuse_build)
     with campaign_clock(due()):
         plan()
         prepare_all(harness)

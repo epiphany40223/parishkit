@@ -108,15 +108,13 @@ def test_timeline_for_administrators_and_staff(
     assert b"Not yet" in body and b"None sent yet" in body
     assert b"Nothing recorded for this Family yet." in body
     assert b"mode-testing" not in body and b'name="mode"' not in body
-    # Testing mode: the live code is shown, but Open form is unavailable.
+    # Testing mode: the code is shown with Open form, which works too (#205).
     family = FamilyCampaign.objects.get(pk=families[1])
     code = harness.rings.general.decrypt(
         family.code_ciphertext, context=code_context(family.pk)
     ).decode()
     assert f"<code>{code}</code>".encode() in body
-    assert b"accepts only Testing codes" in body and b"data-open-form" not in body
-    # Administrators may open the chosen-Family test page, so they get its link.
-    assert b"Try the Family form as a chosen Family</a>" in body
+    assert b"data-open-form" in body and b"Try the Family form" not in body
     # The Testing invitation is not the Production last email either.
     _, body = as_web(admin, invited)
     assert b"None sent yet" in body
@@ -172,7 +170,7 @@ def test_timeline_for_administrators_and_staff(
     assert login.status_code == 302
     response, body = as_web(browser, corpus)
     assert response.status_code == 200 and f"<code>{code}</code>".encode() in body
-    assert b"accepts only Testing codes" in body
+    assert b"data-open-form" in body
     assert b"Try the Family form" not in body
 
     # Production: after the real activation the corpus Family signs in live,

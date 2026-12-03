@@ -327,7 +327,7 @@ def _revision(token):
 
 # ------------------------------------------------------- chosen-Family tests
 # ADM-11 PR 6c: Send to chosen Families. The worker renders each named
-# Family's real message with its Testing code and link and sends it only to
+# Family's real message with its code and link and sends it only to
 # the Testing recipient; this process never sees a code, a link, rendered
 # content or an address. Family names stay on the page.
 
@@ -344,8 +344,8 @@ class FamiliesPreview(ReadModel):
 
     ``families`` lists each DUID given, in order, with ``eligible`` and
     ``eligibility`` (the page's reason code); never a name.
-    ``credentials_ready`` is whether the Testing codes exist (an active
-    rehearsal epoch); ``held`` whether a restore review or campaign work
+    ``credentials_ready`` is whether the campaign's Testing rehearsal and its
+    Family links are ready; ``held`` whether a restore review or campaign work
     refuses sending for now. ``available``
     is how many more tests may be in progress. ``preview.token`` is valid
     for the page's preview lifetime. ``export`` is None unless ``--names``
@@ -383,7 +383,7 @@ def families_preview_model(preview, token, revision_id, export=None):
         available=preview.available,
         in_progress=preview.in_progress,
         held=preview.held,
-        credentials_ready=preview.epoch_id is not None,
+        credentials_ready=preview.epoch_id is not None and preview.links_ready,
         testing_recipient_set=bool(preview.testing_recipient),
         preview={"token": token},
         export=export,

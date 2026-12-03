@@ -31,7 +31,6 @@ def prepare_occurrence(
     claim,
     *,
     general,
-    mac,
     public,
     public_origin,
     prebuilt=None,
@@ -87,25 +86,20 @@ def prepare_occurrence(
         mode=ticket.mode,
         routing=row.routing,
         purpose=row.definition.kind,
-        credential_namespace="production"
-        if ticket.mode == "production"
-        else "rehearsal",
+        credential_namespace="production",
         rehearsal_epoch_id=ticket.rehearsal_epoch_id,
     )
     if prebuilt is not None and _current(
-        prebuilt, ticket, identity, family, general=general, public=public
+        prebuilt, identity, family, general=general, public=public
     ):
         render, sealed = prebuilt.render, prebuilt.sealed
     else:
         render, sealed = _build_here(
-            ticket,
-            claim,
             row,
             scope,
             family,
             identity,
             general=general,
-            mac=mac,
             public=public,
             public_origin=public_origin,
         )
@@ -114,12 +108,13 @@ def prepare_occurrence(
     return _write(ticket, claim, row, identity, render, sealed)
 
 
-def _current(prebuilt, ticket, identity, family, *, general, public):
+def _current(prebuilt, identity, family, *, general, public):
     """Whether a bulk build may be written as is, checked under the lock.
 
-    It must be this Production item's build, and everything it was built
-    from must be unchanged: its fingerprint, read in one query in this
-    transaction, still equals the build's (``family_mail_builds``).
+    It must be this item's build, for the same mode and (in Testing)
+    rehearsal, and everything it was built from must be unchanged: its
+    fingerprint, read in one query in this transaction, still equals the
+    build's (``family_mail_builds``).
 
     The credential key-set lock is taken first, shared and non-waiting with
     its inventory check, as sealing under the lock takes it. It is a
@@ -129,11 +124,7 @@ def _current(prebuilt, ticket, identity, family, *, general, public):
     progress) or the inventory is not current, the build is not used and
     the item is rebuilt under the lock, which refuses it as before.
     """
-    if (
-        ticket.mode != "production"
-        or prebuilt.occurrence_id != identity.semantic_key
-        or prebuilt.identity != identity
-    ):
+    if prebuilt.occurrence_id != identity.semantic_key or prebuilt.identity != identity:
         return False
     try:
         with key_set_lock(general, public):
@@ -143,41 +134,14 @@ def _current(prebuilt, ticket, identity, family, *, general, public):
     return fingerprint(identity.semantic_key, family.pk) == prebuilt.fingerprint
 
 
-def _build_here(
-    ticket, claim, row, scope, family, identity, *, general, mac, public, public_origin
-):
+def _build_here(row, scope, family, identity, *, general, public, public_origin):
     """Read, render and seal one item under the work-order lock, as always.
 
-    Returns ``(render, sealed)``. A Testing item first writes its Family's
-    rehearsal credential under this claim.
+    Returns ``(render, sealed)``. Nothing here writes a credential.
     """
     source = load_family_mail_source(family)
     if not source.recipients.status.email_deliverable:
         raise PermissionError("Family recipients require current reconciliation.")
-    if ticket.mode == "testing":
-        from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
-        from parishkit.stewardship.campaigns.rehearsals import prepare_rehearsals
-
-        def admit_credentials(campaign, purpose):
-            """Provision only the already-bound epoch under this live claim."""
-            lock_task_claim(claim)
-            return (
-                campaign.pk == scope.campaign.pk
-                and purpose is CampaignWorkKind.REHEARSAL
-                and disposition(ticket) is None
-            )
-
-        prepare_rehearsals(
-            campaign_id=scope.campaign.pk,
-            family_ids=[family.pk],
-            general=general,
-            mac=mac,
-            public=public,
-            purpose=CampaignWorkKind.REHEARSAL,
-            admit=admit_credentials,
-            actor_id=claim.worker_id,
-            correlation_id=claim.run_id,
-        )
     render = current_render(
         identity,
         UUID(row.revision.values["template_version"]),

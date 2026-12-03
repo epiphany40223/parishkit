@@ -23,6 +23,7 @@ from parishkit.stewardship.accounts import assisted_entry
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import (
+    CampaignCredentialState,
     FamilyCampaign,
     FamilySession,
 )
@@ -238,16 +239,77 @@ def test_a_role_without_family_codes_cannot_redeem(
     assert not AuditEvent.objects.filter(event_type="family_assisted_login")
 
 
-def test_open_form_is_refused_in_testing(response_service, google):
-    """Testing mode accepts only Testing codes, so Open form is refused."""
+def test_open_form_opens_a_testing_session_before_go_live(response_service, google):
+    """In Testing the same code opens a Testing session of the rehearsal,
+    marked as opened by Staff; its answers are Testing answers (#205)."""
+    harness = response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    epoch = CampaignCredentialState.objects.get(
+        campaign=harness.campaign
+    ).rehearsal_epoch_id
+    admin, _ = signed_in()
+    before = set(FamilySession.objects.values_list("pk", flat=True))
+    response, secret = open_form(admin, family.pk)
+    assert response.status_code == 200 and secret
+    redeemed = redeem(admin, secret)
+    assert redeemed.status_code == 302 and redeemed["Location"] == "/family/"
+    session = FamilySession.objects.exclude(pk__in=before).get()
+    assert session.family_id == family.pk and session.mode == "testing"
+    assert session.rehearsal_epoch_id == epoch is not None
+    assert session.assisted_by_id is not None
+    form = as_web(admin.get, "/family/")
+    assert form.status_code == 200 and b"Testing mode" in form.content
+
+
+def test_open_form_in_testing_needs_the_portal_to_admit_testing_sign_ins(
+    response_service, google
+):
+    """Outside the draft's dates, or without a rehearsal, nothing opens."""
+    from datetime import timedelta
+
+    from .campaign_builders import campaign_clock
+
     harness = response_service
     family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
     admin, _ = signed_in()
-    response, secret = open_form(admin, family.pk)
-    assert response.status_code == 403 and secret is None
-    refused = AuditEvent.objects.get(event_type="family_form_opened")
-    assert refused.subject_id == family.pk
-    assert refused.auditcontext.context == {"outcome": "denied"}
+    sessions = FamilySession.objects.count()
+    dates = harness.campaign.active_configuration
+    _, secret = open_form(admin, family.pk)
+    assert secret
+    with campaign_clock(dates.starts_at - timedelta(days=1)):
+        assert redeem(admin, secret).status_code == 403
+    _, secret = open_form(admin, family.pk)
+    assert secret
+    with unguarded():
+        CampaignCredentialState.objects.filter(campaign=harness.campaign).update(
+            rehearsal_epoch=None
+        )
+    assert redeem(admin, secret).status_code == 403
+    assert FamilySession.objects.count() == sessions
+
+
+def test_a_hand_off_made_in_testing_never_opens_a_production_session(
+    live_response_service, google, monkeypatch
+):
+    """The hand-off names the mode Open form was clicked in (#205)."""
+    harness = live_response_service
+    family = FamilyCampaign.objects.get(campaign=harness.campaign, family_duid=1)
+    admin, _ = signed_in()
+    consume = assisted_entry.consume
+    for record in ({"mode": "testing"}, {"mode": ""}):
+        _, secret = open_form(admin, family.pk)
+        assert secret
+        monkeypatch.setattr(
+            assisted_entry,
+            "consume",
+            lambda client, value, changed=record: consume(client, value) | changed,
+        )
+        sessions = FamilySession.objects.count()
+        assert redeem(admin, secret).status_code == 403
+        assert FamilySession.objects.count() == sessions
+        monkeypatch.setattr(assisted_entry, "consume", consume)
+    _, secret = open_form(admin, family.pk)
+    assert redeem(admin, secret).status_code == 302
 
 
 def test_a_family_no_longer_admitted_is_not_signed_in(live_response_service, google):
@@ -612,9 +674,10 @@ def test_a_family_session_cannot_reach_the_late_admission(
 
 
 def frozen_body(name, function):
-    """``function``'s whole CREATE OR REPLACE definition in frozen file ``name``."""
+    """``function``'s whole CREATE definition in frozen file ``name``."""
     text = (MIGRATIONS / name).read_text(encoding="utf-8")
-    start = text.index(f"CREATE OR REPLACE FUNCTION public.{function}(")
+    start = re.search(rf"CREATE (OR REPLACE )?FUNCTION public\.{function}\(", text)
+    start = start.start()
     return text[start : text.index("$$;", start) + 3]
 
 
@@ -656,12 +719,22 @@ INVOKERS_0188 = {
 
 @pytest.mark.parametrize("stale", [*STALE_0188, *INVOKERS_0188])
 def test_migration_0188_self_check_refuses_a_stale_install(stale):
-    """0188's DO block passes on the installed schema and fails when any one
+    """0188's DO block passes on its own schema and fails when any one
     replaced body lacks #2294's change, or a replaced definer lost SECURITY
-    DEFINER. Each stale install runs in a rolled-back transaction."""
+    DEFINER. Each stale install runs in a rolled-back transaction, with
+    0188's own Open form sign-in, which 0215 (#205) replaced."""
     text = (MIGRATIONS / "0188_staff_open_after_close.sql").read_text(encoding="utf-8")
     check = re.search(r"^DO \$check\$.*?\$check\$;", text, re.M | re.S)[0]
-    with connection.cursor() as cursor:
+    sign_in = frozen_body(
+        "0188_staff_open_after_close.sql", "stewardship_family_assisted_login_v1"
+    )
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET LOCAL check_function_bodies = false")
+        cursor.execute(sign_in.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"))
+        cursor.execute(
+            "ALTER FUNCTION public.stewardship_family_assisted_login_v1("
+            "character varying, uuid, uuid, jsonb, uuid) SECURITY DEFINER"
+        )
         cursor.execute(check)
         with transaction.atomic():
             if stale in INVOKERS_0188:
@@ -679,4 +752,4 @@ def test_migration_0188_self_check_refuses_a_stale_install(stale):
             ):
                 cursor.execute(check)
             transaction.set_rollback(True)
-        cursor.execute(check)
+        transaction.set_rollback(True)

@@ -55,9 +55,6 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST, require_safe
 
 from parishkit.stewardship.accounts.authentication import denial, runtime
-from parishkit.stewardship.accounts.campaign_family_test import (
-    chosen_family_test_url,
-)
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.accounts.family_authentication import (
     runtime as family_runtime,
@@ -296,20 +293,18 @@ class Identity:
         return REACH["deliverable"] if self.email_deliverable else _("No")
 
 
-def open_form(identity, *, testing_codes, current=True, eligible=True):
+def open_form(identity, *, current=True, eligible=True):
     """Whether Open form is offered, and if not, why: ``(available, reason)``.
 
-    The form is opened with the Family's code; in Testing mode the Family
-    sign-in accepts only rehearsal codes, so a live code would be refused.
-    The hand-off (``assisted_entry.open_form``) also refuses a campaign that
-    is not the current one (``current``) and a Family that may not use the
-    Family form (``eligible``, its ``portal_eligible``), so the page shows
-    those refusals too rather than offering a button that fails (#1331).
+    The form is opened with the Family's code, which signs in to Testing too
+    (#205). The hand-off (``assisted_entry.open_form``) also refuses a
+    campaign that is not the current one (``current``) and a Family that may
+    not use the Family form (``eligible``, its ``portal_eligible``), so the
+    page shows those refusals too rather than offering a button that fails
+    (#1331).
     """
     if identity.code is None:
         return False, "no_code"
-    if testing_codes:
-        return False, "testing"
     if not current:
         return False, "not_current"
     if not eligible:
@@ -433,9 +428,7 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
     ``timeline`` is the ``timelines.Timeline``. The ``options`` are ``full``
     (the timeline and its filters: Administrators' and Staff's view),
     ``show_codes`` (the role may see Family codes; without it the code and
-    Open form are left out), ``testing_codes`` and ``family_test_url`` (the
-    chosen-Family test page's link in Testing mode, given only to roles
-    that may open that page), ``current`` and ``eligible`` (whether the
+    Open form are left out), ``current`` and ``eligible`` (whether the
     campaign is the current one and the Family may use the Family form, for
     Open form), ``query``, the validated ``TimelineQuery``, ``values``, the
     timeline table's validated ``sort`` and ``size``, ``export``, the
@@ -459,7 +452,6 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
         table = timeline_table(timeline.events, query, options.get("values", {}))
     available, reason = open_form(
         identity,
-        testing_codes=options.get("testing_codes", False),
         current=options.get("current", True),
         eligible=options.get("eligible", True),
     )
@@ -520,7 +512,6 @@ def page_context(campaign, family_id, identity, timeline, as_of, **options):
         "open_form_reason": reason,
         # Open form posts here (#529); the code never goes into a URL.
         "open_form_url": reverse("admin:family_open_form", args=[family_id]),
-        "family_test_url": options.get("family_test_url"),
         "page_url": page_url,
         "export": options.get("export") if full else None,
         # Email lines link their Mail message page only for roles that may
@@ -733,12 +724,10 @@ def timeline(request, campaign_id, family_id):
             found = True
             full = _full(principal)
             codes = allows(principal, Capability.FAMILY_CODES)
-            # Read once: the runtime mode attributes sign-ins and decides
-            # whether a live code would be accepted now.
+            # Read once: the runtime mode attributes sign-ins.
             system = SystemConfiguration.objects.select_related(
                 "active_configuration__parish"
             ).get()
-            testing_codes = system.mode == "testing"
             # The hub's Family and Member tabs (#1678): read on every load,
             # whichever tab is chosen, since the Member tabs' names need it.
             sections = hub_sections(campaign.active_configuration.values)
@@ -782,10 +771,6 @@ def timeline(request, campaign_id, family_id):
             members = ()
             if chosen == "timeline" and allows(principal, Capability.MANAGE_USERS):
                 members = family_user_rows(family.family_duid, principal.identity)
-            # The chosen-Family test page is Administrator only (CONFIGURE).
-            test_url = None
-            if codes and testing_codes and allows(principal, Capability.CONFIGURE):
-                test_url = chosen_family_test_url(system, campaign)
             context = page_context(
                 campaign,
                 family.pk,
@@ -798,10 +783,8 @@ def timeline(request, campaign_id, family_id):
                 database_now(),
                 full=full,
                 show_codes=codes,
-                testing_codes=testing_codes,
                 current=system.current_campaign_id == campaign_id,
                 eligible=family.portal_eligible,
-                family_test_url=test_url,
                 query=query,
                 values=values,
                 export=export_context(campaign_id, family.pk) if full else None,

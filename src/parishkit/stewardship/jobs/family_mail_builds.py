@@ -1,6 +1,6 @@
 """Bulk preparation builds outside the work-order lock (BG-12, #447).
 
-On the bulk path each Production Family message used to be read, rendered and
+On the bulk path each Family message used to be read, rendered and
 sealed while its preparation batch held the deployment-wide work-order lock,
 so on the validation host every batch held a single Family. A *build* does
 that work before the batch, outside the lock, and the batch writes the
@@ -23,16 +23,17 @@ result under the lock only if nothing it depends on has changed:
    lock exactly as before.
 
 A build is dropped (``None``), and the item then prepares under the lock as
-before, when the ticket is not a pending Production one, the key-set lock is
+before, when the ticket is not a pending one of the current mode, the key-set
+lock is
 busy (a rotation in progress), a key inventory is not current, a
 serialization failure (``40001``) or other database error occurs, the
 source is not current, or decryption fails. Dropping costs time, never
 correctness: the guards decide every write either way.
 
 Builds run serially, in the worker's one process, on its own connection,
-between batches: no threads and no extra connections. Testing items are
-never built here, because Testing preparation writes the Family's rehearsal
-credential under its ticket, which needs the lock (#555).
+between batches: no threads and no extra connections. Testing items are built
+the same way: Testing mail carries the Family's real code and link, and
+preparing it writes no credential (#205).
 
 No credential changes. A build only reads the Family's code ciphertext and
 its current link token row, as preparation always has, and seals a
@@ -52,7 +53,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 
 DEBUG = logging.getLogger("parishkit.stewardship.debug")
 
-# Everything a Production preparation render and seal depend on, for one
+# Everything a preparation's render and seal depend on, for one
 # occurrence and Family, in one statement. Under the lock, a build whose
 # fingerprint differs is rebuilt there instead of being written. Every join
 # is by primary key or LIMIT 1, so the planner expects one row: a cross join
@@ -74,7 +75,9 @@ DEBUG = logging.getLogger("parishkit.stewardship.debug")
 #   links and banner the template names);
 # - the active link-token generation, its credential epoch, the
 #   deployment's current epoch and the Family's current token row (the
-#   sealed reference), and both key inventories' digests.
+#   sealed reference), and both key inventories' digests;
+# - in Testing, the current rehearsal and the recipient Testing mail goes to
+#   (the runtime row's, which the render routes to and names).
 _FINGERPRINT = """
 SELECT o.id, o.version, o.state, o.outbox_id, o.revision_id, o.due_at,
     d.current_revision_id,
@@ -85,6 +88,7 @@ SELECT o.id, o.version, o.state, o.outbox_id, o.revision_id, o.due_at,
     f.active, f.email_eligible, f.email_deliverable, f.effective_submission_id,
     f.source_generation, encode(sha256(convert_to(f.code_ciphertext,'UTF8')),'hex'),
     k.population_dirty, k.source_snapshot_id, k.source_generation, k.go_live_gate,
+    k.rehearsal_epoch_id, r.testing_recipient,
     s.snapshot_id, s.generation,
     (SELECT string_agg(refusal.address, ',' ORDER BY refusal.address COLLATE "C")
         FROM stewardship_recipient_refusal refusal
@@ -122,7 +126,7 @@ WHERE o.id=%s
 
 
 def fingerprint(occurrence_id, family_id):
-    """The digest of everything a Production build depends on (one query).
+    """The digest of everything a build depends on (one query).
 
     Returns None when the occurrence and Family do not belong together.
     The caller owns the transaction: a build's snapshot, its sealing
@@ -138,7 +142,7 @@ def fingerprint(occurrence_id, family_id):
 
 @dataclass(frozen=True)
 class PreparationBuild:
-    """One Production item prepared outside the lock, ready to recheck.
+    """One item prepared outside the lock, ready to recheck.
 
     ``render`` is the redacted rendered message and ``sealed`` its sealed
     substitutions (no plaintext code or link). Neither is ever logged.
@@ -156,8 +160,9 @@ def _snapshot(task_id, *, public_origin):
     """Read, render and fingerprint one item in one REPEATABLE READ snapshot.
 
     Returns ``(identity, family, campaign, render, fingerprint)`` or None when
-    the item is not a pending Production preparation (it then prepares
-    under the lock as before). Raises what the reads raise; the caller
+    the item is not a pending preparation of the current mode and, in
+    Testing, the current rehearsal (it then prepares under the lock as
+    before). Raises what the reads raise; the caller
     drops the build.
     """
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
@@ -187,12 +192,12 @@ def _snapshot(task_id, *, public_origin):
         ticket = FamilyMailPreparation.objects.filter(
             pk=task.domain_request_id, task_id=task.root_id
         ).first()
-        if ticket is None or ticket.mode != "production":
+        if ticket is None:
             return None
         row = _row(ticket.occurrence_id)
         if (
             row is None
-            or row.mode != "production"
+            or row.mode != ticket.mode
             or row.state != "pending"
             or row.outbox_id is not None
             or row.revision_id != row.definition.current_revision_id
@@ -205,7 +210,7 @@ def _snapshot(task_id, *, public_origin):
             "active_configuration"
         ).get()
         if (
-            runtime.mode != "production"
+            runtime.mode != ticket.mode
             or runtime.current_campaign_id != row.definition.campaign_id
         ):
             return None
@@ -221,11 +226,13 @@ def _snapshot(task_id, *, public_origin):
             campaign_id=campaign.pk,
             semantic_key=row.pk,
             family_id=family.pk,
-            mode="production",
+            mode=ticket.mode,
             routing=row.routing,
             purpose=row.definition.kind,
             credential_namespace="production",
-            rehearsal_epoch_id=None,
+            # The batch item refuses a ticket of another rehearsal, and the
+            # fingerprint holds the current one.
+            rehearsal_epoch_id=ticket.rehearsal_epoch_id,
         )
         render = build_render(
             identity,

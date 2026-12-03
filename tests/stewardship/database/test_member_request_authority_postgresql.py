@@ -11,6 +11,7 @@ from parishkit.stewardship.responses import submission as owner
 from parishkit.stewardship.responses.effective import proposal_index
 from parishkit.stewardship.responses.models import ProposedChange, Submission
 
+from .credential_builders import rehearse
 from .test_member_requests_postgresql import revisit, send
 from .test_response_http_postgresql import answers_for, load_form
 from .test_runtime_auth_grants_postgresql import web_login
@@ -87,31 +88,14 @@ def incomplete_history_fixture():
 
 def restart_rehearsal(harness):
     """Retain invalidated history while issuing a genuinely new rehearsal epoch."""
-    from parishkit.stewardship.campaigns.credential_models import RehearsalCredential
-    from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
     from parishkit.stewardship.campaigns.rehearsals import (
-        code_context,
         invalidate_rehearsal,
-        prepare_rehearsals,
         release_rehearsal_gate,
     )
 
-    prior = Submission.objects.latest("family_version")
     invalidate_rehearsal(campaign_id=harness.campaign.pk, admit=lambda *args: True)
     release_rehearsal_gate(campaign_id=harness.campaign.pk, admit=lambda *args: True)
-    credentials = prepare_rehearsals(
-        campaign_id=harness.campaign.pk,
-        family_ids=[prior.family_id],
-        general=harness.rings.general,
-        mac=harness.rings.mac,
-        public=harness.rings.public,
-        purpose=CampaignWorkKind.REHEARSAL,
-        admit=lambda *args: True,
-    )
-    credential = RehearsalCredential.objects.get(pk=credentials[prior.family_id])
-    harness.code = harness.rings.general.decrypt(
-        credential.code_ciphertext, context=code_context(credential.pk)
-    ).decode()
+    rehearse(harness.campaign)
 
 
 def foreign_parent_fixture(row, scope):

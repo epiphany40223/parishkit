@@ -103,7 +103,7 @@ def test_restricted_dispatch_preserves_outcome_and_scrubs_only_terminal(
                 ("valid@example.org",) if production else ("test@example.org",)
             )
             assert family_mail.code in mail.text and "/access/" in mail.text
-            assert ("/access/test." in mail.text) is not production
+            assert "/access/test." not in mail.text
             assert attempt == 1
             result = finish_submission(
                 message.pk, execution.claim, FamilyDeliveryResult(status, 1)

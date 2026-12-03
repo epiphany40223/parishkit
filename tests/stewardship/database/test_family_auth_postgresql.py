@@ -18,26 +18,17 @@ from parishkit.stewardship.accounts.family_authentication import FamilyRuntime
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import (
+    CampaignCredentialState,
     FamilyCampaign,
     FamilySession,
-    RehearsalCredential,
 )
 from parishkit.stewardship.campaigns.family_identity import FamilyStatus
-from parishkit.stewardship.campaigns.family_identity import (
-    code_context as production_code_context,
-)
-from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
 from parishkit.stewardship.campaigns.models import Campaign
-from parishkit.stewardship.campaigns.rehearsals import (
-    code_context,
-    invalidate_rehearsal,
-    prepare_rehearsals,
-    token_context,
-)
+from parishkit.stewardship.campaigns.rehearsals import invalidate_rehearsal
 
 from .auth_builders import unguarded
 from .campaign_builders import add_draft, campaign_clock
-from .credential_builders import keys, populate
+from .credential_builders import family_code, family_link, keys, populate, rehearse
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -65,26 +56,14 @@ def family_service(auth_service, settings):
     )
     settings.STEWARDSHIP_FAMILY_RUNTIME = service
     with campaign_clock(campaign.active_configuration.starts_at):
-        prepare_rehearsals(
-            campaign_id=campaign.pk,
-            family_ids=list(FamilyCampaign.objects.values_list("pk", flat=True)),
-            general=ring.general,
-            mac=ring.mac,
-            public=ring.public,
-            purpose=CampaignWorkKind.REHEARSAL,
-            admit=lambda *args: True,
-        )
-        credential = RehearsalCredential.objects.get()
+        rehearse(campaign, ring)
+        family = FamilyCampaign.objects.get()
         yield FamilyHarness(
             campaign,
             ring,
             service,
-            ring.general.decrypt(
-                credential.code_ciphertext, context=code_context(credential.pk)
-            ).decode(),
-            ring.private.decrypt(
-                credential.token_ciphertext, context=token_context(credential.pk)
-            ).decode(),
+            family_code(ring, family),
+            family_link(ring, family),
         )
 
 
@@ -239,13 +218,39 @@ def test_code_exchange_and_token_link_use_clean_isolated_session(family_service)
     assert set(row.session.get_decoded()) == {"family", "_session_expiry"}
 
 
-def test_production_code_never_authenticates_testing(family_service):
-    family = FamilyCampaign.objects.get()
-    code = family_service.rings.general.decrypt(
-        family.code_ciphertext, context=production_code_context(family.pk)
-    ).decode()
-    _, response = login(code)
+def test_testing_session_is_bound_to_the_open_rehearsal(family_service):
+    """#205: the real code signs in to Testing, in the rehearsal's scope only."""
+    campaign = family_service.campaign
+    for credential in (family_service.code, family_service.token):
+        if credential == family_service.code:
+            assert login(credential)[1].status_code == 302
+        else:
+            assert Client().get("/access/" + credential).status_code == 302
+    sessions = FamilySession.objects.all()
+    assert {row.mode for row in sessions} == {"testing"}
+    assert {row.rehearsal_epoch_id for row in sessions} == {
+        CampaignCredentialState.objects.get(campaign=campaign).rehearsal_epoch_id
+    }
+
+
+def test_old_testing_codes_and_links_fail_like_any_unknown_one(family_service):
+    """Retired shapes: a leading-I code and a ``test.`` link open nothing (#205)."""
+    _, response = login("IABCDEFG")
     assert response.status_code == 403
+    unknown = Client().get("/access/" + "A" * 43)
+    old = Client().get("/access/test." + "A" * 43)
+    assert old.status_code == unknown.status_code == 403
+    assert not FamilySession.objects.exists()
+
+
+def test_no_rehearsal_means_no_testing_sign_in(family_service):
+    """A real code or link opens nothing in Testing outside a rehearsal."""
+    with unguarded():
+        CampaignCredentialState.objects.filter(campaign=family_service.campaign).update(
+            rehearsal_epoch_id=None
+        )
+    assert Client().post("/", {"code": family_service.code}).status_code == 403
+    assert Client().get("/access/" + family_service.token).status_code == 403
     assert not FamilySession.objects.exists()
 
 
@@ -263,15 +268,14 @@ def test_invalidation_ends_testing_sessions_before_sensitive_cleanup(
     invalidate_rehearsal(
         campaign_id=family_service.campaign.pk, admit=lambda *args: True
     )
-    assert RehearsalCredential.objects.exists()
     if visit_after:
         assert client.get("/family/").status_code == 302
         assert FamilySession.objects.get().revoked_at is not None
     assert client.get("/access/" + family_service.token).status_code == 403
-    # A batch of one removes one session, one credential and the Family's
-    # Testing engagement row (#477) independently; parent session cleanup
-    # follows deletion of its PROTECT metadata child.
-    assert cleanup_rehearsal(session.rehearsal_epoch_id, batch_size=1) == 3
+    # A batch of one removes one session and the Family's Testing engagement
+    # row (#477) independently; parent session cleanup follows deletion of its
+    # PROTECT metadata child.
+    assert cleanup_rehearsal(session.rehearsal_epoch_id, batch_size=1) == 2
     assert not FamilySession.objects.filter(pk=session.pk).exists()
     assert not Session.objects.filter(pk=session.session_id).exists()
     assert cleanup_rehearsal(session.rehearsal_epoch_id, batch_size=1) == 0
@@ -485,15 +489,11 @@ def denial_kind(response):
 
 
 def test_every_rejected_code_reason_renders_one_identical_code_page(family_service):
-    """Unknown, malformed, wrong-mode and ineligible codes are indistinct.
+    """Unknown, malformed, retired and ineligible codes are indistinct.
 
     Each attempt uses its own source address so no limiter budget is reached;
     the page must name the code-denial kind and nothing about the reason.
     """
-    production = FamilyCampaign.objects.get()
-    production_code = family_service.rings.general.decrypt(
-        production.code_ciphertext, context=production_code_context(production.pk)
-    ).decode()
     addresses = iter(f"192.0.2.{index}" for index in range(1, 50))
 
     def attempt(code):
@@ -503,7 +503,7 @@ def test_every_rejected_code_reason_renders_one_identical_code_page(family_servi
     responses = [
         attempt("ZZZZZZZZ"),  # unknown
         attempt("bad"),  # malformed, never looked up
-        attempt(production_code),  # Production code during Testing
+        attempt("IABCDEFG"),  # a retired Testing code, like any unknown one
     ]
     populate(
         family_service.campaign,

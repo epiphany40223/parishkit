@@ -5,35 +5,25 @@ from types import SimpleNamespace
 import pytest
 
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
-from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
 from parishkit.stewardship.campaigns.production_models import (
     ProductionCleanupCheckpoint,
     ProductionTransitionRequest,
 )
-from parishkit.stewardship.campaigns.rehearsals import prepare_rehearsals
 
 from .campaign_builders import campaign_clock
-from .credential_builders import family_campaign
+from .credential_builders import family_campaign, rehearse, sign_in_testing
 from .test_cleanup_tasks_postgresql import queued, run
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def populated_cleanup(tmp_path, count):
-    """Create synthetic credentials through the real bounded rehearsal owner."""
+    """Sign every Family in to Testing, through the real login function."""
     _, campaign, _, rings = family_campaign(tmp_path, count=count)
-    families = list(FamilyCampaign.objects.values_list("pk", flat=True))
     with campaign_clock(campaign.active_configuration.starts_at):
-        for offset in range(0, len(families), 500):
-            prepare_rehearsals(
-                campaign_id=campaign.pk,
-                family_ids=families[offset : offset + 500],
-                general=rings.general,
-                mac=rings.mac,
-                public=rings.public,
-                purpose=CampaignWorkKind.REHEARSAL,
-                admit=lambda *args: True,
-            )
+        rehearse(campaign, rings)
+        for family in FamilyCampaign.objects.all():
+            sign_in_testing(rings, family)
         status = queued(SimpleNamespace(campaign=campaign))
     return status
 

@@ -653,7 +653,6 @@ def written(harness, ticket, prebuilt):
                     owned_preparation(status),
                     claim,
                     general=harness.rings.general,
-                    mac=harness.rings.mac,
                     public=harness.rings.public,
                     public_origin="http://localhost:8000",
                     prebuilt=prebuilt,
@@ -1097,9 +1096,8 @@ def test_a_build_is_dropped_and_the_item_prepared_under_the_lock(
     monkeypatch.setattr(
         family_mail_preparation,
         "_build_here",
-        lambda ticket, claim, row, *args, **kwargs: (
-            built_here.append(row.pk)
-            or real_build_here(ticket, claim, row, *args, **kwargs)
+        lambda row, *args, **kwargs: (
+            built_here.append(row.pk) or real_build_here(row, *args, **kwargs)
         ),
     )
     real_prepare = family_mail_preparation.prepare_occurrence
@@ -1218,11 +1216,12 @@ def test_an_unsent_invitation_never_absorbs_a_reminder_early(
     assert set(reminders().values_list("state", flat=True)) == {"pending"}
 
 
-def test_testing_items_are_never_built_outside_the_lock(
+def test_testing_items_are_built_outside_the_lock(
     families,  # noqa: F811
     monkeypatch,
 ):
-    """Testing preparation writes rehearsal credentials, so it stays inside."""
+    """Testing preparation writes no credential, so it builds ahead as
+    Production does, with the real link and the current rehearsal (#205)."""
     harness, path = families
     harness, _ = invite(harness, path, monkeypatch, production=False)
     due_at = add_reminder(harness)
@@ -1232,11 +1231,16 @@ def test_testing_items_are_never_built_outside_the_lock(
         ticket = FamilyMailPreparation.objects.filter(
             occurrence_id__in=reminders().values("pk")
         ).first()
-        assert build(harness, ticket) is None
+        built = build(harness, ticket)
+        assert built.identity.mode == "testing"
+        assert built.identity.credential_namespace == "production"
+        assert built.identity.rehearsal_epoch_id == ticket.rehearsal_epoch_id
+        assert built.sealed.token_generation_id is not None
         prepare_all(harness)
     assert reminder_messages().filter(state="pending").count() == FAMILIES
     prepared = [values for kind, values in timings if kind == "prepare"]
-    assert sum(values["prebuilt"] + values["rebuilt"] for values in prepared) == 0
+    assert sum(values["prebuilt"] for values in prepared) == FAMILIES
+    assert sum(values["rebuilt"] for values in prepared) == 0
     # Prepared at the due time: each delivery task is due at once.
     with transaction.atomic():
         now = database_now()

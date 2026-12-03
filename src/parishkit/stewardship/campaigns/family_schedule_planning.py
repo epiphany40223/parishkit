@@ -595,9 +595,27 @@ def _read_planning_scope(
             .filter(campaign_id=campaign_id, go_live_gate=False)
             .first()
         )
-    return scope, _planning_epoch(
+    epoch = _planning_epoch(
         runtime, credentials, campaign_id, allow_missing_epoch=allow_missing_epoch
     )
+    if not allow_missing_epoch:
+        _require_links(scope)
+    return scope, epoch
+
+
+def _require_links(scope):
+    """Hold Testing mail while the draft has no Family links yet (#205).
+
+    Testing mail carries each Family's real link, which the draft's first
+    refresh that promotes makes; a failed link step leaves none until the
+    next one. The Production campaign always has its active generation, so
+    this holds only Testing.
+    """
+    if (
+        scope.runtime.mode == "testing"
+        and scope.campaign.active_token_generation_id is None
+    ):
+        raise PermissionError("Testing planning requires the campaign's Family links.")
 
 
 def _planning_held(campaign_id, scope, *, postclose, gated, catching_up):
@@ -686,9 +704,11 @@ def snapshot_planning_scope(settings, *, postclose=False):
         catching_up=lambda: settings.catching_up,
     ):
         raise PermissionError("Ordinary schedule planning is held.")
-    return scope, _planning_epoch(
+    epoch = _planning_epoch(
         runtime, settings.credentials, campaign_id, allow_missing_epoch=False
     )
+    _require_links(scope)
+    return scope, epoch
 
 
 def _dispatch_cancellable(row):

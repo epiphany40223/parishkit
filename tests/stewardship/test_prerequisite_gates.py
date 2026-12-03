@@ -176,10 +176,11 @@ def test_a_pending_campaign_test_names_its_reason_on_send():
     assert "disabled" not in button and "aria-describedby" not in button
 
 
-def preview(*, epoch=True, held=False, eligible=(True,), available=10):
+def preview(*, epoch=True, links=True, held=False, eligible=(True,), available=10):
     """A Family test review as campaign_family_test.prepare returns it."""
     return Value(
         epoch_id=UUID(int=1) if epoch else None,
+        links_ready=links,
         held=held,
         families=[Value(eligible=value) for value in eligible],
         available=available,
@@ -189,7 +190,14 @@ def preview(*, epoch=True, held=False, eligible=(True,), available=10):
 @pytest.mark.parametrize(
     ("review", "words"),
     [
-        (preview(epoch=False, held=True, eligible=(False,)), "Test codes"),
+        (
+            preview(epoch=False, links=False, held=True, eligible=(False,)),
+            "This campaign's Testing rehearsal has not started yet",
+        ),
+        (
+            preview(links=False, held=True, eligible=(False,)),
+            "This campaign's Family links are not made yet",
+        ),
         (preview(held=True, eligible=(False,)), "Campaign work is in progress"),
         (preview(eligible=(True, False), available=1), "A chosen Family cannot"),
         (preview(eligible=(True, True), available=1), "Only 1 more Family test may"),
@@ -202,7 +210,7 @@ def test_family_tests_name_the_first_reason_they_cannot_be_sent(review, words):
 
 
 def test_family_tests_that_can_be_sent_have_no_reason():
-    """Eligible Families within the allowance and ready codes can be sent."""
+    """Eligible Families within the allowance, with links, can be sent."""
     assert _unavailable(preview(eligible=(True, True), available=2)) is None
 
 
@@ -216,6 +224,7 @@ def family_page(**values):
             "families": [{"name": "Sample", "duid": 1234, "label": "Eligible"}],
             "available": 3,
             "epoch_ready": True,
+            "links_ready": True,
         }
         | values,
     )
@@ -236,6 +245,21 @@ def test_family_tests_wait_for_a_duid_and_show_send_unavailable_with_why():
     (send,) = re.findall(r"<button[^>]*>(?=Send these Family tests)", html)
     assert 'type="button"' in send and " disabled" in send
     assert 'aria-describedby="family-test-unavailable"' in send
+
+
+def test_family_tests_without_links_say_to_refresh_and_link_it():
+    """The page names the missing links and how to make them (#205)."""
+    from django.urls import reverse
+
+    html = family_page(links_ready=False)
+    words = "This campaign's Family links are not made yet, so no Family test"
+    assert words in html and "A full ParishSoft refresh makes them." in html
+    notice = html.split(words, 1)[1].split("</p>", 1)[0]
+    assert f'<a href="{reverse("admin:source_refresh")}">' in notice
+    assert "Refresh from ParishSoft" in notice
+    # Without the rehearsal only its own notice shows.
+    html = family_page(epoch_ready=False, links_ready=False)
+    assert "rehearsal has not started yet" in html and words not in html
 
 
 class Records(list):

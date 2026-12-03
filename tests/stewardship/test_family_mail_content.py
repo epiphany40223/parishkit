@@ -37,7 +37,7 @@ def identity(*, testing=False):
         mode="testing" if testing else "production",
         routing="testing_override" if testing else "production",
         purpose="initial",
-        credential_namespace="rehearsal" if testing else "production",
+        credential_namespace="production",
         rehearsal_epoch_id=uuid4() if testing else None,
     )
 
@@ -66,15 +66,14 @@ def credentials(scope, content, **changes):
     """Only a public ring enters preparation; the token input is an opaque UUID."""
     private = TokenPrivateKeyring([Key("t1", "active", b"x" * 32)])
     token = uuid4()
-    production = scope.mode == "production"
     arguments = dict(
         identity=scope,
         render=content,
         public=private.public(),
         token_id=token,
-        code="ABCDEFGH" if production else "IABCDEFG",
-        token_generation_id=uuid4() if production else None,
-        credential_epoch_id=uuid4() if production else None,
+        code="ABCDEFGH",
+        token_generation_id=uuid4(),
+        credential_epoch_id=uuid4(),
     )
     return private, token, seal_family_credentials(**(arguments | changes))
 
@@ -97,7 +96,7 @@ def test_redacted_render_and_private_reference_round_trip(testing):
         identity=scope, render=content, sealed=sealed, private=private
     )
     assert reference.token_id == token
-    assert reference.code == ("IABCDEFG" if testing else "ABCDEFGH")
+    assert reference.code == "ABCDEFGH"
     assert reference.code not in repr(reference)
     assert reference.code not in str(content.fields())
     assert reference.code not in sealed.envelope
@@ -163,15 +162,46 @@ def test_public_input_cannot_supply_credential_values_or_reserved_markers(values
         render(identity(), values=values)
 
 
-@pytest.mark.parametrize(
-    "testing,code",
-    [(False, "IABCDEFG"), (True, "ABCDEFGH"), (False, "abcdefgh"), (True, "IABCDEF1")],
-)
-def test_sealing_never_falls_back_to_other_code_namespace(testing, code):
-    """Testing and Production code alphabets are intentionally disjoint."""
+@pytest.mark.parametrize("testing", [False, True])
+@pytest.mark.parametrize("code", ["IABCDEFG", "abcdefgh", "ABCDEFG1", "ABCDEFG"])
+def test_sealing_refuses_anything_but_a_family_code(testing, code):
+    """A retired Testing code (leading I, #205) seals in neither mode."""
     scope = identity(testing=testing)
     with pytest.raises(ValueError, match="credential reference"):
         credentials(scope, render(scope), code=code)
+
+
+@pytest.mark.parametrize("testing", [False, True])
+def test_mail_of_the_retired_namespace_is_neither_sealed_nor_opened(testing):
+    """A message recorded before #205 carries a credential that is gone."""
+    scope = identity(testing=testing)
+    content = render(scope)
+    private, _, sealed = credentials(scope, content)
+    if not testing:
+        with pytest.raises(ValueError):
+            replace(scope, credential_namespace="rehearsal")
+        return
+    old = replace(scope, credential_namespace="rehearsal")
+    with pytest.raises(ValueError, match="namespace"):
+        credentials(old, content)
+    with pytest.raises((CryptographicError, ValueError)):
+        open_family_credentials(
+            identity=old, render=content, sealed=sealed, private=private
+        )
+
+
+def test_a_testing_seal_never_opens_as_production_mail():
+    """The seal binds the mode and rehearsal, though both carry one code (#205)."""
+    testing = identity(testing=True)
+    content = render(testing)
+    private, _, sealed = credentials(testing, content)
+    production = replace(
+        testing, mode="production", routing="production", rehearsal_epoch_id=None
+    )
+    with pytest.raises(CryptographicError, match="unavailable"):
+        open_family_credentials(
+            identity=production, render=content, sealed=sealed, private=private
+        )
 
 
 @pytest.mark.parametrize(
@@ -206,7 +236,7 @@ def test_family_test_renders_like_an_invitation_with_the_testing_banner():
     reference = open_family_credentials(
         identity=scope, render=content, sealed=sealed, private=private
     )
-    assert reference.token_id == token and reference.code == "IABCDEFG"
+    assert reference.token_id == token and reference.code == "ABCDEFGH"
     with pytest.raises(ValueError):
         replace(identity(), purpose="family_test")
 
@@ -339,12 +369,12 @@ def test_malformed_sealed_token_reference_has_uniform_error(token_id):
     sealed = SealedSubstitutions(
         private.public().encrypt(
             json.dumps(
-                {"version": 1, "code": "IABCDEFG", "token_id": token_id}
+                {"version": 1, "code": "ABCDEFGH", "token_id": token_id}
             ).encode(),
             context=substitution_context(scope, content),
         ),
-        None,
-        None,
+        uuid4(),
+        uuid4(),
     )
     with pytest.raises(CryptographicError, match="unavailable"):
         open_family_credentials(

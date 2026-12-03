@@ -118,11 +118,9 @@ BEGIN
         RAISE EXCEPTION 'Production confirmation inputs changed' USING ERRCODE='23514';
     END IF;
     -- The Testing-cleanup checks token activation made until #205: no
-    -- current rehearsal, rehearsal credential, Testing submission, Testing
-    -- form baseline or Testing digest or report-email snapshot remains.
+    -- current rehearsal, Testing submission, Testing form baseline or
+    -- Testing digest or report-email snapshot remains.
     IF population.rehearsal_epoch_id IS NOT NULL
-       OR EXISTS(SELECT 1 FROM public.stewardship_rehearsal_credential c
-                 JOIN public.stewardship_rehearsal_epoch e ON e.id=c.epoch_id WHERE e.campaign_id=campaign.id)
        OR EXISTS(SELECT 1 FROM public.stewardship_submission WHERE campaign_id=campaign.id AND mode='test')
        -- A scalar PK lookup keeps this a baseline-driven existence probe. A
        -- join may instead scan every Family when cleanup left stale statistics.

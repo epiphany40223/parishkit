@@ -22,11 +22,10 @@ from parishkit.stewardship.accounts.cryptography import (
 )
 
 
-def test_rehearsal_marker_is_excluded_from_production_namespace():
-    """The prefix is a disjoint namespace, not merely an entry-format convention."""
+def test_no_code_is_ever_a_retired_testing_code():
+    """No code contains I, so a retired Testing code (#205) matches no Family."""
     assert "I" not in ALPHABET
-    assert new_code(testing=True).startswith("I")
-    assert not new_code().startswith("I")
+    assert "I" not in new_code()
 
 
 def test_general_envelopes_are_randomized_context_bound_and_versioned():
@@ -93,7 +92,7 @@ def test_token_rotation_preserves_plaintext_only_in_private_service():
     assert ring.decrypt(migrated, context=b"object") == b"secret"
 
 
-def test_mac_lookup_excludes_collision_only_and_reservations_are_separate():
+def test_mac_lookup_excludes_collision_only():
     ring = CodeMacKeyring(
         [
             Key("m1", "collision-only", b"a" * 32),
@@ -102,18 +101,13 @@ def test_mac_lookup_excludes_collision_only_and_reservations_are_separate():
         ]
     )
     campaign = uuid4()
-    assert set(ring.lookups(campaign, "IABCDEFG")) == {"m2", "m3"}
-    with pytest.raises(CryptographicError):
-        ring.digest("m1", campaign, "IABCDEFG")
-    assert ring.digest("m1", campaign, "IABCDEFG", reservation=True)
-    assert ring.digest("m2", campaign, "IABCDEFG", reservation=True) != ring.digest(
-        "m2", campaign, "IABCDEFG"
+    assert set(ring.lookups(campaign, "ABCDEFGH")) == {"m2", "m3"}
+    for unusable in ("m1", "missing"):
+        with pytest.raises(CryptographicError):
+            ring.digest(unusable, campaign, "ABCDEFGH")
+    assert ring.digest("m2", uuid4(), "ABCDEFGH") != ring.digest(
+        "m2", campaign, "ABCDEFGH"
     )
-    assert ring.digest("m2", uuid4(), "IABCDEFG") != ring.digest(
-        "m2", campaign, "IABCDEFG"
-    )
-    with pytest.raises(CryptographicError, match="Required collision key"):
-        ring.digest("missing", campaign, "IABCDEFG", reservation=True)
 
 
 @pytest.mark.parametrize(
@@ -135,20 +129,19 @@ def test_code_normalization_is_ascii_only(submitted, canonical):
     assert canonical_code(submitted) == canonical
 
 
-def test_mode_disjoint_generation_and_domain_separated_link_digest(monkeypatch):
-    """Check our sampler wiring and namespaces, not the RNG's collision rate."""
-    choice = Mock(side_effect="ABCDEFGHABCDEFG")
+def test_generation_and_campaign_separated_link_digest(monkeypatch):
+    """Check our sampler wiring and digest scope, not the RNG's collision rate."""
+    choice = Mock(side_effect="ABCDEFGH")
     monkeypatch.setattr(
         "parishkit.stewardship.accounts.cryptography.secrets.choice", choice
     )
     assert new_code() == "ABCDEFGH"
-    assert new_code(testing=True) == "IABCDEFG"
-    assert choice.call_args_list == [call(ALPHABET)] * 15
+    assert choice.call_args_list == [call(ALPHABET)] * 8
     campaign = uuid4()
     token = new_token()
     assert len(token) == 43
-    assert new_token(testing=True).startswith("test.")
-    assert token_digest(token, campaign) != token_digest("test." + token, campaign)
+    with pytest.raises(CryptographicError):
+        token_digest("test." + token, campaign)
     assert token_digest(token, campaign) != token_digest(token, uuid4())
 
 

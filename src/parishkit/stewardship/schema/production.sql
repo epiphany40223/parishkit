@@ -387,10 +387,6 @@ LANGUAGE sql STABLE AS $$
         SELECT o.id FROM public.stewardship_schedule_occurrence o
         JOIN public.stewardship_schedule_definition d ON d.id=o.definition_id
         WHERE d.campaign_id=campaign_uuid AND o.mode='testing' AND o.routing='testing_override'
-    ), credentials AS NOT MATERIALIZED (
-        SELECT c.id FROM public.stewardship_rehearsal_credential c
-        JOIN public.stewardship_family_campaign f ON f.id=c.family_id
-        WHERE f.campaign_id=campaign_uuid AND c.epoch_id IN (SELECT id FROM epochs)
     ), digest_snapshots AS NOT MATERIALIZED (
         SELECT s.id FROM public.stewardship_daily_digest_snapshot s
         JOIN public.stewardship_daily_digest_preparation p ON p.id=s.preparation_id
@@ -458,9 +454,6 @@ LANGUAGE sql STABLE AS $$
         WHERE message_id IN (SELECT id FROM messages)
     UNION ALL SELECT 'outbox_events',id FROM public.stewardship_outbox_event
         WHERE message_id IN (SELECT id FROM messages)
-    UNION ALL SELECT 'rehearsal_credentials',id FROM credentials
-    UNION ALL SELECT 'rehearsal_macs',id FROM public.stewardship_rehearsal_code_mac
-        WHERE credential_id IN (SELECT id FROM credentials) AND epoch_id IN (SELECT id FROM epochs)
     UNION ALL SELECT 'prior_inventory_targets',i.id FROM public.stewardship_production_target i
         JOIN public.stewardship_production_request r ON r.id=i.request_id
         WHERE r.campaign_id=campaign_uuid AND r.state='cancelled'

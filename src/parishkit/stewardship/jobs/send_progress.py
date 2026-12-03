@@ -313,7 +313,8 @@ _WAITING = (
 #   nothing more is owed), and no Administrator stopped it (#531);
 # - planning is held for now: a restore review, a campaign change in
 #   progress (an unreleased work gate), a campaign not yet started or not in
-#   a sending state, or no current credentials;
+#   a sending state, no current credentials, or a Testing draft with no
+#   Family links yet (#205);
 # - the population is being refreshed (Family rows changed and not yet
 #   re-counted), so who is owed is not known;
 # - the active rehearsal, whose Testing responses suppress a Family's email.
@@ -331,7 +332,8 @@ _SCOPE = (
     "AND " + IN_FORCE_SQL.format(x="x") + "), "
     "s.restore_review_required OR k.campaign_id IS NULL "
     "OR public.stewardship_campaign_now_v1()<cc.starts_at "
-    "OR (%(mode)s='testing' AND c.state<>'draft') "
+    "OR (%(mode)s='testing' AND (c.state<>'draft' "
+    "OR c.active_token_generation_id IS NULL)) "
     "OR (%(mode)s='production' AND c.state NOT IN ('scheduled','active','closed')) "
     "OR EXISTS (SELECT 1 FROM stewardship_campaign_work_gate g "
     "WHERE g.campaign_id=c.id AND g.state<>'released'), "
