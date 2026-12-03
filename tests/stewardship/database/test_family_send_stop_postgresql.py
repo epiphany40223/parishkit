@@ -39,7 +39,6 @@ from parishkit.stewardship.campaigns.schedule_models import (
 from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import (
     delivery_bulk,
-    family_mail_bulk,
     family_mail_delivery_tasks,
     family_mail_dispatch,
     mail_queue_views,
@@ -60,10 +59,10 @@ from .test_admin_test_sample_cli_postgresql import runner
 from .test_family_mail_bulk_postgresql import (
     EXTRA,
     Provider,
+    _expire_leases,
     _never,
     _one_batch,
     _reconciling,
-    _wait_for_lease_expiry,
     due,
     families,  # noqa: F401
     plan,
@@ -459,11 +458,6 @@ def test_a_crash_after_a_stop_never_resends(
     harness, path = families
     signed_in()
     provider = Provider()
-    monkeypatch.setattr(family_mail_bulk, "SEND_LEASE_SECONDS", 5)
-    monkeypatch.setattr(family_mail_bulk, "LEASE_MARGIN_SECONDS", 1)
-    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 4)
-    monkeypatch.setattr(family_mail_bulk, "DEADLINE_STEP_SECONDS", 0)
-    monkeypatch.setattr(family_mail_bulk, "MIN_LAUNCH_SECONDS", 1)
 
     class Killed(BaseException):
         """Stands in for the process being killed mid-send."""
@@ -487,7 +481,7 @@ def test_a_crash_after_a_stop_never_resends(
     assert recorded.impact["sending"] == len(submitting)
     monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
     monkeypatch.setattr(family_mail_dispatch, "finish_submission", real_finish)
-    _wait_for_lease_expiry()
+    _expire_leases()
     with campaign_clock(due()):
         for message in OutboxMessage.objects.exclude(state="delivered"):
             single(harness, path, message.task_id)

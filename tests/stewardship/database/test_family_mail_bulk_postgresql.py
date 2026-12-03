@@ -43,6 +43,7 @@ from parishkit.stewardship.jobs.queues import WorkQueue
 from parishkit.stewardship.jobs.scheduler import scheduler_session
 
 from . import response_builders
+from .auth_builders import unguarded
 from .campaign_builders import campaign_clock, complete_empty_catchup
 from .response_builders import activate_response_service
 from .test_background_grants_postgresql import task_login
@@ -382,12 +383,6 @@ def test_crash_after_submitting_never_resends(families, monkeypatch):
     """A batch that dies after its "submitting" commit becomes unknown, not resent."""
     harness, path = families
     provider = Provider()
-    # A short lease and deadline, so recovery is due within the test.
-    monkeypatch.setattr(family_mail_bulk, "SEND_LEASE_SECONDS", 5)
-    monkeypatch.setattr(family_mail_bulk, "LEASE_MARGIN_SECONDS", 1)
-    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 4)
-    monkeypatch.setattr(family_mail_bulk, "DEADLINE_STEP_SECONDS", 0)
-    monkeypatch.setattr(family_mail_bulk, "MIN_LAUNCH_SECONDS", 1)
 
     class Killed(BaseException):
         """Stands in for the process being killed mid-send."""
@@ -413,7 +408,7 @@ def test_crash_after_submitting_never_resends(families, monkeypatch):
     # batch delivery_unknown, and the rest are sent; none is sent twice.
     monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
     monkeypatch.setattr(family_mail_dispatch, "finish_submission", real_finish)
-    _wait_for_lease_expiry()
+    _expire_leases()
     with campaign_clock(due()):
         for message in submitting:
             single(harness, path, message.task_id)
@@ -433,25 +428,24 @@ def _never(*args, **kwargs):
     raise AssertionError("unreachable after the kill")
 
 
-def _wait_for_lease_expiry(limit=15):
-    """Wait until every running delivery task's lease has expired (DB clock)."""
-    from time import monotonic, sleep
+def _expire_leases():
+    """Age a dead batch's leases and provider deadlines, so recovery is due now.
 
-    deadline = monotonic() + limit
-    while monotonic() < deadline:
-        if not TaskRun.objects.filter(
-            task_type=TASK_TYPE, state="running", lease_expires_at__gt=_db_now()
-        ).exists():
-            return
-        sleep(0.2)
-    pytest.fail("Delivery leases did not expire in time.")
-
-
-def _db_now():
-    """PostgreSQL's wall clock."""
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT clock_timestamp()")
-        return cursor.fetchone()[0]
+    The batch itself runs with its real (long) lease and deadlines: short
+    ones that run out within the test leave a loaded runner too little time
+    to launch the first message (#2568).
+    """
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_task_run "
+            "SET lease_expires_at=clock_timestamp()-interval '1 second' "
+            "WHERE task_type=%s AND state='running'",
+            [TASK_TYPE],
+        )
+        cursor.execute(
+            "UPDATE stewardship_outbox_message SET provider_deadline=submitted_at "
+            "WHERE state='submitting'"
+        )
 
 
 def test_a_mode_switch_before_sending_sends_no_testing_mail(families, monkeypatch):
@@ -492,8 +486,15 @@ def _as_owner(statements):
 
 
 def _one_batch(monkeypatch):
-    """Let one send batch take every message (a long hold budget)."""
+    """Let one send batch take every message (a long hold budget).
+
+    The batch's first message spends the rest of the hold before it can
+    launch, so its provider deadline is longer too: otherwise a hold of over
+    5 s on a loaded runner leaves it less than MIN_LAUNCH_SECONDS, and it is
+    released unsent instead of sent (#2568).
+    """
     monkeypatch.setattr(family_mail_bulk, "HOLD_SECONDS", 60)
+    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 120)
 
 
 def _reconciling(message):
@@ -570,28 +571,36 @@ def test_a_transition_mid_batch_sends_nothing_more(families, monkeypatch, change
 def test_late_positions_are_released_unsent_not_rushed(families, monkeypatch):
     """A message whose deadline leaves under MIN_LAUNCH_SECONDS is not launched.
 
-    Per-position deadlines step by DEADLINE_STEP_SECONDS (here 1 s, with a
-    2 s provider), so alternate messages fall short; each is released as an
-    unspent hold and the shortfall is logged durably.
+    Per-position deadlines step by DEADLINE_STEP_SECONDS (here 1 s from
+    60 s), and the first send takes 50 s on the batch's own clock, so however
+    fast the runner, every later message has less than 25 s left; each is
+    released as an unspent hold and the shortfall is logged durably.
     """
+    from time import monotonic
+
     harness, path = families
     _one_batch(monkeypatch)
-    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 30)
+    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 60)
     monkeypatch.setattr(family_mail_bulk, "DEADLINE_STEP_SECONDS", 1)
-    monkeypatch.setattr(family_mail_bulk, "MIN_LAUNCH_SECONDS", 29)
-    provider = Provider(delay=2.0)
+    skipped = [0]
+    monkeypatch.setattr(family_mail_bulk, "monotonic", lambda: monotonic() + skipped[0])
+
+    def slow_first(count):
+        """The first send takes 50 s of the batch's clock."""
+        skipped[0] = 50
+
+    provider = Provider(on_call=slow_first)
     monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
     with campaign_clock(due()):
         plan()
         prepare_all(harness)
         send_all(harness, path)
     held = list(OutboxMessage.objects.filter(state="retry_wait"))
-    assert held and provider.calls
-    assert len(held) + len(provider.calls) == EXTRA + 1
-    assert all(seconds >= 29 for seconds in provider.seconds)
+    assert len(provider.calls) == 1 and len(held) == EXTRA
+    assert all(seconds >= 25 for seconds in provider.seconds)
     assert all(_reconciling(message) for message in held)
     (entry,) = _timeouts("mail_helper")
-    assert entry["limit_seconds"] == 29 and entry["count"] == len(held)
+    assert entry["limit_seconds"] == 25 and entry["count"] == len(held)
 
 
 def test_the_launch_cutoff_releases_the_rest_and_is_logged(families, monkeypatch):
@@ -634,21 +643,9 @@ def test_the_lease_margin_stops_a_late_helper_as_unknown(families, monkeypatch):
 
 
 def test_an_unrecorded_outcome_is_recovered_as_unknown(families, monkeypatch):
-    """An outcome the database refuses leaves its message for recovery only.
-
-    The lease is short so recovery is due within the test, but long enough
-    (15 s against a batch of about a second) that a busy CI CPU cannot run
-    the batch past it. With the 5 s lease once used here, packed CI
-    partitions ran a batch long enough that a sent message's outcome was
-    not recorded either, and the delivered count fell short (#697).
-    """
+    """An outcome the database refuses leaves its message for recovery only."""
     harness, path = families
     _one_batch(monkeypatch)
-    monkeypatch.setattr(family_mail_bulk, "SEND_LEASE_SECONDS", 15)
-    monkeypatch.setattr(family_mail_bulk, "LEASE_MARGIN_SECONDS", 1)
-    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 14)
-    monkeypatch.setattr(family_mail_bulk, "DEADLINE_STEP_SECONDS", 0)
-    monkeypatch.setattr(family_mail_bulk, "MIN_LAUNCH_SECONDS", 1)
     provider = Provider()
     monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
     real_finish, failed = family_mail_dispatch.finish_submission, []
@@ -670,7 +667,7 @@ def test_an_unrecorded_outcome_is_recovered_as_unknown(families, monkeypatch):
         OutboxMessage.objects.filter(state="delivered").count()
         == len(provider.calls) - 1
     )
-    _wait_for_lease_expiry(limit=30)
+    _expire_leases()
     message = OutboxMessage.objects.get(pk=failed[0])
     with campaign_clock(due()):
         single(harness, path, message.task_id)
@@ -684,11 +681,6 @@ def test_a_kill_before_the_first_send_leaves_only_unknowns(families, monkeypatch
     """Killed between the "submitting" commit and the first send: no resend."""
     harness, path = families
     _one_batch(monkeypatch)
-    monkeypatch.setattr(family_mail_bulk, "SEND_LEASE_SECONDS", 5)
-    monkeypatch.setattr(family_mail_bulk, "LEASE_MARGIN_SECONDS", 1)
-    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 4)
-    monkeypatch.setattr(family_mail_bulk, "DEADLINE_STEP_SECONDS", 0)
-    monkeypatch.setattr(family_mail_bulk, "MIN_LAUNCH_SECONDS", 1)
     provider = Provider()
     monkeypatch.setattr(family_mail_delivery_tasks, "submit_family", provider)
 
@@ -710,7 +702,7 @@ def test_a_kill_before_the_first_send_leaves_only_unknowns(families, monkeypatch
     submitting = list(OutboxMessage.objects.filter(state="submitting"))
     assert len(submitting) == EXTRA + 1
     monkeypatch.setattr(family_mail_dispatch, "finish_submission", real_finish)
-    _wait_for_lease_expiry()
+    _expire_leases()
     with campaign_clock(due()):
         for message in submitting:
             single(harness, path, message.task_id)
