@@ -750,19 +750,27 @@ and no page, command or task replaces a code or link on request.
   touches the go-live gate. Either the draft has a link for every
   Portal-eligible Family or it has none: there is no separate preparation
   task, staleness or discard. The step runs in a savepoint inside the
-  population transaction: if it fails (for example, a token-key rotation
-  holds its lock), only the links roll back, the refresh commits, the
-  failure is logged, and the next refresh that promotes tries again. From
+  population transaction: if it fails (for example, the worker's public
+  token keyring no longer matches the recorded `token_public` key
+  inventory, or no public token key is mounted), only the links roll back,
+  the refresh commits, the failure is logged, and the next refresh that
+  promotes tries again. From
   then on each promotion adds a link for each newly eligible Family in its
   own transaction, in Testing as it already does in Production, and a link
   that exists is never replaced.
-- **Lock order.** Promotion already holds, in order, the work-order lock,
-  the runtime row `FOR SHARE`, the deployment row `FOR SHARE`, the campaign
-  row and the campaign's credential population `FOR UPDATE`, and its Family
-  rows. The link step only adds, after those, the shared token-key lock
-  (a try-lock that fails rather than waits), the new generation and its
-  links; it never takes the runtime row `FOR UPDATE` and never goes through
-  campaign controls, so it adds no lock upgrade. Its pointer write raises
+- **Lock order.** Promotion runs under the work-order lock its caller
+  holds and already takes, in order, the shared key-set try-lock (first, in
+  `reconcile_families`; a busy key rotation fails the whole promotion
+  before anything else, as today), the runtime row `FOR SHARE`, the
+  deployment row `FOR SHARE`, the campaign row and the campaign's
+  credential population `FOR UPDATE`, and its Family rows. The link step
+  takes no new lock beyond the rows it creates (the generation and its
+  links) and shared reads of rows already held; it never takes the runtime
+  row `FOR UPDATE` and never goes through campaign controls, so it adds no
+  lock upgrade. Because the key-set lock does not compare the
+  `token_public` inventory, the link step itself checks that the public
+  keyring it seals with matches the recorded inventory before it seals.
+  Its pointer write raises
   the campaign's version, so an Admin review open at that moment (such as
   the Start go-live dialog) is refused once as stale and is simply opened
   again.
@@ -798,11 +806,17 @@ and no page, command or task replaces a code or link on request.
   their rows. Testing email already sent with them stops working; it
   reached only the Testing recipient. The current rehearsal stays, so
   Testing sessions already open and Testing answers already entered stay
-  until go-live. Its migration cancels and scrubs every Testing message in
-  the `rehearsal` namespace that is still `pending` or `retry_wait`, and
-  refuses to run while any is `submitting` or `delivery_unknown` (resolve
-  it on Sent mail first), so no message is left needing a credential that
-  no longer exists; testers send again what they still need.
+  until go-live. Dispatch cancels and scrubs every Testing message in the
+  `rehearsal` namespace that is still `pending` or `retry_wait` through its
+  ordinary cancel path, and the migration refuses to run while any is
+  `submitting` or `delivery_unknown`, so no
+  message is left needing a credential that no longer exists; testers send
+  again what they still need. That refusal fails the deploy closed: the
+  migration rolls back, nothing changes and the previous release keeps
+  running. The upgrade notes say so and tell the operator to let the
+  workers settle or resolve those messages on Sent mail ("Not sure it
+  arrived"), then run the deploy again. An unattended nightly deploy that
+  hits it simply fails and is retried the next night.
 
 #### Testing use of real credentials
 
@@ -922,35 +936,57 @@ that needs them.
   for the current draft in Testing as for a live campaign.
 - A new `SECURITY DEFINER` function, `stewardship_draft_links_v1`, that
   only the worker login (`pk_stewardship_worker`, which runs source
-  promotion) may execute. It requires the work-order lock and the campaign
-  and population rows its caller already holds, the current Testing
-  `draft` with no restore review and no active generation, and a clean
-  population at the current source generation. It then creates the
-  generation (`building`, current credential epoch and key inventory),
-  inserts the sealed links, marks it `ready` against the population and
-  sets the campaign's active generation, and writes one audit event. The
-  worker's own table grants (`source/grants.py`) are unchanged apart from
-  `EXECUTE` on it: the refresh owner gains no direct write on generations,
-  links, campaigns or campaign controls. Because it runs as the owner, the
-  worker-only preparation guards (`stewardship_production_token_insert_v1`,
+  promotion) may execute, following the repository's definer convention: a
+  fixed `search_path` (`pg_catalog, public, pg_temp`), `REVOKE ALL ... FROM
+  PUBLIC` with `EXECUTE` granted to the worker alone, and a
+  `session_user = 'pk_stewardship_worker'` check. It requires the
+  work-order lock and the campaign and population rows its caller already
+  holds; the current Testing `draft` with no restore review, no active
+  generation and no other `building` or `ready` generation; a clean
+  population at the current source generation; and a key inventory digest
+  equal to the recorded `token_public` inventory. Running as the owner
+  skips the worker-only checks that today validate each sealed link, so
+  the function repeats them for every link: the ciphertext passes
+  `stewardship_valid_sealed_candidate_v1`, its `kid` equals the
+  generation's `key_id`, and the digest has the 64-hex-character form. It
+  then creates the generation (`building`, current credential epoch and key
+  inventory), inserts the links, marks it `ready` against the population,
+  sets a transaction-local marker, sets the campaign's active generation,
+  and writes one audit event. The worker's own table grants
+  (`source/grants.py`) are unchanged apart from `EXECUTE` on it: the
+  refresh owner gains no direct write on generations, links, campaigns or
+  campaign controls. Because it runs as the owner, the worker-only
+  preparation guards (`stewardship_production_token_insert_v1`,
   `stewardship_production_token_write_v1` and
   `stewardship_boundary_scrub_v1`) pass it without change, while the
-  generation, issuance and activation triggers still check every row. This
-  is a deliberate, narrow widening of the refresh owner's authority.
+  generation-state, issuance, credential-scope and activation triggers
+  still check eligibility, campaign, epoch and exact coverage on every row.
+  This is a deliberate, narrow widening of the refresh owner's authority.
+  The migration's `DO` block refuses to run if the current campaign is a
+  draft with a `building` or `ready` generation, so none is left from an
+  old go-live preparation; afterwards nothing else creates one for a
+  draft.
 - `stewardship_campaign_runtime_v1`: admit, as lifecycle evidence, a write
   that changes only the active generation (from none) and the version
-  columns of the current Testing draft, made inside that definer function
-  (where `current_user` is the schema owner).
-  The write takes no runtime `FOR UPDATE` and goes through no campaign
-  control (see the lock order above).
+  columns of the current Testing draft, and only while the definer
+  function's transaction-local marker is set, so no other owner-context
+  write can set the pointer this way. The write takes no runtime
+  `FOR UPDATE` and goes through no campaign control (see the lock order
+  above).
 - `stewardship_token_issuance_v1`: admit a link into an active generation
   of the current `draft` campaign in Testing (no restore review), beside
   today's `scheduled`/`active` campaign in Production.
-- `stewardship_token_activation_v1`: keep the generation checks (ready,
-  current credential epoch and key inventory, exact coverage of the current
-  population, configuration) and drop the Testing-cleanup checks, which
-  move to the confirmation guard; admit only the definer function's first
-  pointer for a Testing draft, and reopen.
+- `stewardship_token_activation_v1` (latest in migration 0161): keep the
+  generation checks (ready, current credential epoch and key inventory,
+  exact coverage of the current population, configuration), and admit only
+  the definer function's first pointer for a Testing draft, and reopen.
+  Every Testing-cleanup check moves, explicitly, to the confirmation guard:
+  `population.rehearsal_epoch_id IS NOT NULL`, the rehearsal credentials,
+  Testing (`mode='test'`) submissions and form baselines, and the Testing
+  daily, weekly and report-email snapshots. Left in place, they would
+  refuse the link step on every refresh of a draft that already has a
+  rehearsal and Testing data, the usual case. A PR 1 test makes links on
+  such a draft.
 - `stewardship_token_gate_release_v1`: release the go-live gate when the
   campaign leaves `draft` through `activate`, instead of when the active
   generation changes.
@@ -999,7 +1035,9 @@ that needs them.
   A real link's digest always uses the `production` label, in both modes:
   the SQL sign-in stops hashing the runtime mode into it, matching the
   Python lookup (`token_digest` in `accounts/cryptography.py`), which
-  already labels every link without the `test.` prefix `production`.
+  already labels every link without the `test.` prefix `production`; the
+  SQL sign-in's check that a Testing link carries the `test.` prefix goes
+  too.
 - The Family mail admission and dispatch checks
   (`stewardship_family_mail_write_admitted_v1`,
   `stewardship_family_test_write_admitted_v1`,
@@ -1026,10 +1064,19 @@ that needs them.
   and `stewardship_cleanup_runtime_command_v1`) and
   `campaigns/cleanup_types.py`: drop the `rehearsal_credentials` and
   `rehearsal_macs` categories.
-- Testing mail in flight: the migration cancels and scrubs every Testing
-  message in the `rehearsal` namespace that is `pending` or `retry_wait`,
-  through the same state change dispatch uses, and its `DO` block refuses
-  to run while any is `submitting` or `delivery_unknown`.
+- Testing mail in flight: the migration writes no message itself. Its `DO`
+  block refuses to run while any Testing message in the `rehearsal`
+  namespace is `submitting` or `delivery_unknown` (states with no cancel
+  edge). A `pending` or `retry_wait` one is cancelled by the dispatcher
+  through its ordinary owner path: dispatch's disposition
+  (`jobs/family_mail_dispatch.py`) returns `scope_replaced` for a Testing
+  message in the `rehearsal` namespace, so `cancel_unsent` cancels it under
+  the message's own delivery task claim, with a new `command_id`,
+  `finished_at`, the outbox event row and the scrubbed sealed content that
+  `stewardship_outbox_state_v1` requires, and the task then finishes. No
+  credential is read on that path. A test cancels both a `pending` and a
+  `retry_wait` rehearsal-namespace message this way after the upgrade and
+  checks that their tasks finish.
 - Drop the three retired tables with their rows, their triggers
   (`production_cleanup_protect`, `family_mail_credential_write`,
   `family_mail_fingerprint_write` and the immutability and retention
@@ -1040,7 +1087,10 @@ that needs them.
   `check_function_bodies = false` and `LANGUAGE sql` bodies have no
   dependency tracking, the `DO` block also scans every remaining function
   body (`pg_proc.prosrc`, PL/pgSQL and SQL alike) and raises if one names a
-  dropped table; a test proves the scan catches a `LANGUAGE sql` body.
+  dropped table, matching whole identifiers (the retired tables' own
+  functions, such as `stewardship_rehearsal_credential_mutable_v1`, contain
+  the table names and are dropped first); a test proves the scan catches a
+  `LANGUAGE sql` body.
 - Python: `accounts/family_authentication.py`,
   `jobs/family_mail_credentials.py`, `jobs/family_mail_preparation.py`,
   `jobs/family_mail_test_tasks.py`, `campaigns/rehearsals.py`, the models

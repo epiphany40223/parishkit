@@ -3002,8 +3002,11 @@ Required suites include:
   go-live, Cancel go-live, going live again, restore and the upgrades keep
   them; cleanup never selects them; Testing submissions made with them
   never count as live; Production test sends carry only placeholders;
-  unsent rehearsal-sealed Testing mail is cancelled at the upgrade; and
-  rehearsal codes and `test.` links are refused in both modes after it;
+  unsent rehearsal-sealed Testing mail is cancelled by dispatch after the
+  upgrade, and the upgrade fails closed, changing nothing, while any is
+  `submitting` or `delivery_unknown`; links are made on a draft that
+  already has a rehearsal and Testing data; and rehearsal codes and
+  `test.` links are refused in both modes after it;
 - reusable-token tests for digest-only exchange, public-key sealing,
   dispatch/rotation-only private-key mounts and decryption, failure to decrypt
   from web/general-worker service profiles, repeat-mail rendering, atomic token
