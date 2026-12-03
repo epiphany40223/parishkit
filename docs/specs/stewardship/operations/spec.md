@@ -2138,9 +2138,12 @@ switch's upgrade check print the message (they never see `key_in_use`):
    prints: the lines from -----BEGIN PUBLIC KEY----- to -----END PUBLIC
    KEY-----.";
 7. anything else that is not one whole, well-formed public key
-   (`key_incomplete`): "This is not a complete public key. Copy all of the
+   (`key_incomplete`): "This is not one whole public key. Paste only the
    lines from -----BEGIN PUBLIC KEY----- to -----END PUBLIC KEY-----, those
-   two lines included.";
+   two lines included, and nothing before or after them (not the cat
+   command or the terminal prompt)." It names both mistakes, since a copy
+   from the terminal is as likely to take too much (the prompt or the
+   `cat` line) as too little;
 8. a key of another type, such as EC, Ed25519 or X25519 (`key_not_rsa`):
    "This is not an RSA key. Make the key pair with the commands above,
    which make the RSA key backups need.";
