@@ -2010,8 +2010,7 @@ the campaign wizard in #1404 PR 4).
   [field errors](#field-errors-and-live-checks) convention says, and becomes
   editable again. Where panes share one dialog and each pane has its own
   status line (see After Apply below), or a form sits far below the page
-  heading and names its region's status line (Backup encryption key's code,
-  [#750](https://github.com/epiphany40223/parishkit/issues/750)), the
+  heading and names its region's status line, the
   refusal is said in that line instead, which takes focus without
   scrolling, and the field is marked
   and described by it: no summary is placed above the heading, since moving
@@ -2026,7 +2025,12 @@ the campaign wizard in #1404 PR 4).
   Campaign calendar's Move…, #1521) names its refusal line the same way
   with `data-review-refused` instead, which leaves Apply's status line the
   page's: a refusal is said where the reader is, in the dialog, and the
-  applied change on the page the dialog closes onto.
+  applied change on the page the dialog closes onto. A form whose refusal
+  can only concern one field names that field's own reserved error line,
+  directly under it, the same way (Backup encryption key's code,
+  [#2548](https://github.com/epiphany40223/parishkit/issues/2548)): the
+  refusal is said at the field, which it describes, and the line keeps the
+  room of the longest refusal, so nothing below it moves.
 - **Opening the dialog.** An accepted Review opens the dialog. Its title
   names the change ("Review campaign settings") and labels the dialog
   (`aria-labelledby`); focus moves to that title, never to Apply, so the

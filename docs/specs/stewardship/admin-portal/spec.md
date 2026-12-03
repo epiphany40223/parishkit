@@ -3290,8 +3290,8 @@ X25519 key. This page's part:
   4. "Type the code it prints below."
 
   The code field is **Code from openssl** (missing hint: "Type the
-  12-character code the command printed."), then **Check code and
-  continue** and **Start over**.
+  12-character code the command printed."), with its reserved error line
+  directly under it, then **Check code and continue** and **Start over**.
 
   `pk-admin integration backup-key challenge` prints the same challenge
   line and the same three commands
@@ -3319,8 +3319,12 @@ X25519 key. This page's part:
   code field's refusal, with the same challenge; so is a code checked after
   the challenge's 15 minutes, which says the code expired and to choose
   **Start over** and paste the public key again. Either is said in the
-  change's status line under the step, where the reader is, never in a
-  summary above the page heading. Once applied, the key in use
+  code field's reserved error line, directly under the field, where the
+  reader is: the line describes the field and takes focus without
+  scrolling, never a summary above the page heading, and it keeps the room
+  of the longer refusal, so **Check code and continue** and **Start over**
+  never move
+  ([field errors stay on the form](../ui-conventions/spec.md#review-dialog)). Once applied, the key in use
   and the change, back at its paste step, are redrawn in place.
 - **Authority and audit.** Only Administrators with the Configure capability
   may use the page; neither starting a change nor confirming it checks the
