@@ -749,7 +749,7 @@ there for which changes reach it). Its new revision is a new send, not
 stopped, so the Families the stop skipped are owed it, as is every Family
 whose slot is not fulfilled.
 [Send to the rest](#sending-a-stopped-send-to-the-rest) makes exactly such
-a change, due now.
+a change, due at once.
 
 A report email's revision may carry `skip_dates`
 ([#1658](https://github.com/epiphany40223/parishkit/issues/1658), the
@@ -2622,7 +2622,8 @@ The Mail queue's
 skipped ([#2546](https://github.com/epiphany40223/parishkit/issues/2546)).
 They do not reopen the stopped revision: a stop is permanent, and the
 database refuses new work of a stopped send. Instead they make a new
-revision of the same schedule, due now, through the ordinary
+revision of the same schedule, due at once (**The new time**, below),
+through the ordinary
 [schedule replacement](#schedule-replacement-and-removal). So the same
 locks, audit, counts and guards apply as to any schedule edit. The
 Administrator capability that may stop a send may do this, and nobody else.
@@ -2641,17 +2642,23 @@ acted on never hides one that can:
 2. else one waiting for something else to finish or be resolved first:
    its own Send to the rest being applied, another change waiting, its
    time not come yet, emails still going out or not sure they arrived;
-3. else an invitation the invitation-before-reminder rule refuses;
-4. else one with no Family left to email.
+3. else one with no Family left to email (always so once the campaign's
+   end has passed on the campaign clock: planning then emails nobody, as
+   the panel's own scope already says, even before the campaign is
+   closed);
+4. else an invitation in the campaign's first minute, which can't move a
+   minute earlier (the offer line's rule state; see **The new time**).
 
 Within each, the invitation comes before a reminder (a Family's reminders
 are held behind its stopped invitation, so the invitation goes first),
 then the most recently stopped. Once the named send is sent to the rest
 its revision is replaced, and the offer names the next. So every stopped
-send with Families left is reached in turn, except that an invitation the
-invitation-before-reminder rule holds is named but cannot be sent to the
-rest from the page until its reminder is moved (`pk-admin schedule
-confirm`). Sent mail's `send_stopped` reason, which names Send to the
+send with Families left is reached in turn, an invitation included after
+a reminder's time has passed, except an invitation in the campaign's first
+minute ([#2563](https://github.com/epiphany40223/parishkit/issues/2563);
+see [Reminders already sent](#reminders-already-sent), which also says
+which Families a stopped reminder is still owed to). Sent mail's
+`send_stopped` reason, which names Send to the
 rest, points at a line that is there while a stopped send is left; once
 every stop has been sent to the rest, older reasons describe a control no
 longer shown. The offer stops at the first ready send and reads each send's
@@ -2667,22 +2674,52 @@ is unfinished (not yet applied, failed or cancelled): a Send to the rest of
 its own (then the offer says it is being applied) or any other change, such
 as a Pages and emails change to the email it sends. A send can be stopped
 only once it is due, since the panel follows only due sends, so the
-stopped revision's own time has normally passed: there is no later time
-to keep, for a reminder as for an invitation, and the new revision is
-always due now. Should the stopped revision's due time still be later
+stopped revision's own time has normally passed, and the new revision is
+always due at once. Should the stopped revision's due time still be later
 than now on the campaign clock, the offer and the preview say it is not
 due yet, with nothing to confirm, and the confirmation refuses it, so a
 reminder is never sent early.
 
-**The new time.** The change sets the schedule's date and time to now on
-the campaign clock (`stewardship_campaign_now_v1()`), in the campaign's
-time zone, to the minute (the seconds dropped, so it is never in the
-future). When that is the schedule's saved date and time already (the send
-was stopped and sent to the rest in the minute it fell due), it is one
-minute earlier, so the change always makes a new revision. Nothing else of
-the schedule changes: its email and kind stay. A reminder that belongs to
-a remembered series leaves it, as any reminder moved off its rule's dates
-does.
+**The new time.** The change always moves the schedule's date and time,
+so it always makes a new revision (the database's schedule activation
+keeps the current revision when the values are unchanged), and the new
+time has always passed, so the new send is due at once. Nothing else of
+the schedule changes: its email and kind stay.
+
+- **An invitation keeps its time, one minute earlier**: one minute before
+  the stopped revision's due time, written as a date and time in the
+  campaign's time zone
+  ([#2563](https://github.com/epiphany40223/parishkit/issues/2563)). It is
+  never moved after a reminder, so every reminder stays after it, as the
+  campaign's rules require, however many reminders' times have passed. The
+  Families it reaches skip the reminders already sent
+  ([Reminders already sent](#reminders-already-sent)). A second stop and
+  Send to the rest moves it one more minute earlier, so each is a new
+  revision. The minute is subtracted from the instant, not from the
+  written clock time, and the result is then written in the campaign's
+  zone, so the written date and time always differ from the stopped
+  one's (a new revision: activation compares the saved values) and the
+  new send is never later than the stopped one. Around clock changes:
+  - when clocks spring forward, 3:00 AM just after the gap (where clocks
+    jump from 2:00 to 3:00) becomes 1:59 AM, exactly one minute earlier;
+    the civil 2:59 AM, which does not exist and would read as 3:00 AM
+    again, is never written;
+  - when clocks fall back, a written time in the repeated hour reads as
+    its first occurrence (as every schedule time does), so an invitation
+    at the end of that hour (2:00 AM where clocks fall back at 2:00)
+    becomes 1:59 AM, which reads as the first 1:59 AM, 61 minutes
+    earlier: still past and still before every reminder.
+
+  An invitation in the campaign's first minute can't move a minute
+  earlier, since that is outside the campaign: the offer says so (its
+  rule state) and offers no button.
+- **A reminder moves to now** on the campaign clock
+  (`stewardship_campaign_now_v1()`), in the campaign's time zone, to the
+  minute (the seconds dropped, so it is never in the future). When that is
+  the schedule's saved date and time already (the send was stopped and
+  sent to the rest in the minute it fell due), it is one minute earlier. A
+  reminder that belongs to a remembered series leaves it, as any reminder
+  moved off its rule's dates does.
 
 **One schedule change.** The preview builds the same change document as
 `pk-admin schedule preview` (`{"schedules": [{"id", "date", "time"}]}`),
@@ -2694,12 +2731,15 @@ records it as `schedule confirm` does (`admin_editing.confirm_intent`):
   arrived, an email waiting to be resent after a resolution, running
   preparation), as for any edit;
 - the candidate must keep the campaign's rules: one invitation before
-  every reminder, distinct times and every email inside the campaign. An
-  invitation moved to now after a reminder's time is refused with the
-  rule's words. The offer checks that one rule against the schedules'
-  current times before offering the button, since a refused preview would
-  be a dead end; the preview's review checks them all;
-- the confirmation is [fresh-gated](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line)
+  every reminder, distinct times and every email inside the campaign. The
+  new times above keep them (an invitation never passes a reminder), except
+  an invitation in the campaign's first minute, which the offer checks
+  before offering the button (the new date and time before the campaign's
+  start), since a refused preview would be a dead end. The preview's
+  review still checks them all and, should one refuse, the preview says so
+  with the rule's words and nothing to confirm;
+- the confirmation is
+  [fresh-gated](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line)
   as `schedule confirm`'s privileged path is (`confirm_intent` with
   `privileged`): from the command line it holds the automation session
   `FOR SHARE` under the work lock and records `automation_fresh_gate`,
@@ -2725,22 +2765,284 @@ revision. Family planning owes it to every Family whose slot is not
 fulfilled, exactly as after an edit: the Families the stop skipped, those
 the stopped send never reached, and those whose email of it failed and
 can still be emailed. Families who got the stopped send keep their
-fulfillment and are not emailed again. For an invitation, the reminders
-held behind it (`initial_unfulfilled`) follow by the normal rules once
-each Family's invitation is delivered; the campaign's rules keep every
-reminder after the new invitation time. Everything that governs any send
-still applies: the live-delivery pause, the mail halt, the rolling daily
-limit, Testing routing to the Testing recipient, and the Production cycle.
-Sent mail still refuses a per-Family resend of the stopped send's emails
-(`send_stopped`): this action is the deliberate, whole-send way to reach
-the Families it skipped, so a stop is never undone one Family at a time by
-accident.
+fulfillment and are not emailed again. For an invitation, each Family it
+reaches skips the reminders already sent and gets only those still to
+come, after its invitation. For a reminder sent to the rest, a Family
+whose invitation was delivered at or after the stopped reminder's time is
+not owed it either. Both are in
+[Reminders already sent](#reminders-already-sent). Everything that governs
+any send still applies: the live-delivery pause, the mail halt, the
+rolling daily limit, Testing routing to the Testing recipient, and the
+Production cycle. Sent mail still refuses a per-Family resend of the
+stopped send's emails (`send_stopped`): this action is the deliberate,
+whole-send way to reach the Families it skipped, so a stop is never
+undone one Family at a time by accident.
 
 Confirming records `family_send_rest_requested` (subject: the
 configuration request; `count`: the Families the new send was owed when
 the confirmation recounted them under the work lock, not the preview's
 count, left out while it cannot be known), and, from the command line,
 `admin_cmd_send_rest_confirm` beside it, in the request's own transaction.
+
+#### Reminders already sent
+
+The Administrator decided (2026-12-03,
+[#2563](https://github.com/epiphany40223/parishkit/issues/2563)): "A
+family should never get a reminder before it gets an invitation. If
+reminders go out before family X gets an invitation, then family X just
+skips that reminder." So Send to the rest of an invitation works after a
+reminder's time has passed, and each Family it reaches gets only the
+reminders still to come. The campaign's rule that every reminder comes
+after the invitation is about planned dates and stays unchanged in the
+schedule review, the configuration validator and the database; Send to
+the rest keeps it by keeping the invitation's time
+([The new time](#sending-a-stopped-send-to-the-rest)).
+
+**Each Family's own invitation decides.** For the invitation's Send to the
+rest nothing new is needed in planning: it is how Family planning already
+treats a Family whose invitation comes late. While the stop is in force, a
+skipped Family's due
+reminders wait behind its stopped invitation (`initial_unfulfilled`;
+counted as Held on the
+[Family send panel](../admin-portal/spec.md#family-send-progress)). Once
+the new revision applies, its invitation is due at once. When Family
+planning (`plan_family`: the scheduler's sweep, preparation and dispatch
+alike) next plans that Family, the Family's group holds the new invitation
+and every reminder whose time has passed; `plan_recovery` selects the
+invitation and marks each of those reminders `coalesced` into it
+(`missed_family_recovery`), with a `coalesced` fulfillment, so no later
+planning sends them (see the missed-occurrence rule in
+[Schedule replacement and removal](#schedule-replacement-and-removal)). A
+group whose invitation is still owed never looks ahead, so reminders whose
+time is still to come are not in it: each goes out at its own time once
+that Family's invitation has been delivered (a reminder whose time comes
+first is skipped, below). The paused-delivery resume plan
+(`stewardship_delivery_family_recovery`) selects the invitation and
+coalesces those reminders the same way. Whether a reminder may go to a
+Family reads that Family's own invitation (its delivered fulfillment),
+never the invitation schedule's date.
+
+A reminder whose time comes after the Family's invitation was planned but
+before it is sent is skipped too. The rolling daily limit puts off the
+invitation's email before it is handed over, and dispatch
+(`begin_submission`) plans the Family again (`plan_family` with
+`dispatch`) at every attempt: the invitation's waiting email is still
+safely cancellable there, so a reminder now due joins the group and is
+coalesced into the invitation, and any email prepared for it is cancelled.
+A pause works the same way: the resume plan coalesces it, and dispatch
+plans again. "Already sent" therefore means the reminder's time had passed
+when the Family's invitation was dispatched, whether or not the reminder
+reached any Family, which is the Administrator's rule. The one exception
+is the few seconds while the invitation's email is being handed to the
+mail service (`submitting`): the group is then blocked, and a reminder
+falling due in exactly that moment follows the invitation; it never comes
+first.
+
+**A stopped reminder.** When a reminder was stopped too, a Family reached
+later by the invitation's Send to the rest has that reminder's occurrence
+skipped as `send_stopped` (it belongs to the stopped send), not coalesced,
+so nothing covers its slot, and a later Send to the rest of the reminder
+would otherwise owe it to that Family. The Administrator's rule decides
+it: that reminder went out (to the Families it reached) before the
+Family's invitation, so the Family skips it. So a reminder schedule with
+a stop on an earlier revision (in this mode and Production cycle; in
+Testing, this rehearsal) whose current revision is a resend due at once
+(its due time not after the moment the revision was made: a Send to the
+rest, or an edit into the past) is owed only to Families whose invitation
+was delivered before the earliest such stopped revision's due time (a
+restore review's assumed delivery counts as before). A reminder re-dated
+to a later time instead, still ahead when its revision was made, is a new
+reminder at that time: it is owed by the normal rules, so a Family whose
+invitation came before that new time gets it, the Families reached late
+included, since it now comes after their invitation. Every reader of who
+is owed applies this one test:
+
+- Family planning (`plan_family`) creates no occurrence for any other
+  Family, and skips an existing one (made by the resume plan or
+  activation catch-up) with the reason `invitation_after_reminder`, a new
+  skip reason that never coalesces into anything;
+- the panel's and the offer's counts (`send_progress`'s owed and
+  `owed_afresh` reads) leave those Families out, so the offer's Families
+  not reached and the preview's count are only the Families still owed;
+- the paused-delivery resume plan (`stewardship_delivery_family_recovery`)
+  materializes nothing for them and skips an existing occurrence with the
+  same reason, in a new migration (see the code changes below).
+
+A Family whose invitation reached it before the reminder's time but
+whose reminder the stop skipped is still owed it, as before.
+
+**The panel right after Send to the rest.** Until planning reaches each
+skipped Family, its passed reminder has an unprepared occurrence (or none
+yet) and the invitation's current send is no longer stopped, so the
+panel's existing held test (`send_progress._WAITING`, which only knew a
+stopped, failed or uncertain invitation) would count it as remaining, show
+that reminder as the send in progress (it fell due after the invitation's
+time) and point Stop this send at it. `_WAITING` therefore also counts a
+reminder as held while the Family's invitation's current send is due and
+not stopped but not yet delivered to it, its slot neither fulfilled nor
+restore-held: planning will coalesce that reminder into the invitation. So
+the reminder's send is not in progress, and the panel and Stop this send
+follow the new invitation send
+([Family send progress](../admin-portal/spec.md#family-send-progress)).
+
+**Example.** An invitation is due Nov 1 at 9:00 AM for 500 Families and is
+stopped after 100 of them got it. Reminder 1, due Nov 8 at 9:00 AM, goes
+to those 100; the other 400's reminder 1 waits behind the stopped
+invitation (Held). On Nov 10 the Administrator chooses Send to the rest.
+The preview says 400 Families get it, that reminders already sent are
+skipped for them, and that Dates and mail schedules will show the
+invitation at Nov 1, 8:59 AM instead of 9:00 AM. Once applied, the 400
+get the invitation; each one's reminder 1 is coalesced into it and never
+sent. Reminder 2, due Nov 15, goes at its time to every one of the 500
+who has not responded, each after its invitation (a Family whose
+invitation the daily limit still puts off on Nov 15 skips it). Nobody
+gets a reminder before its invitation, and none of the 400 gets
+reminder 1.
+
+**What shows where.**
+
+- **Dates and mail schedules** shows the invitation at its new time, one
+  minute before the old one, still as sent; the preview says so before
+  confirming. No reminder's date changes.
+- **The Mail queue.** Right after Send to the rest the passed reminder's
+  send is not in progress (its skipped Families' reminders count as held,
+  above), so the panel shows the new invitation send, and Stop this send
+  acts on it. Once planning reaches each Family, reminder 1's counts move
+  the 400 from Held to Not needed.
+- **Reports.** A Family's
+  [Timeline](../reports/spec.md#timeline) lists its invitation when it
+  was sent and no line for the skipped reminder, which never had an
+  email, as for any reminder coalesced into a late invitation. The funnel
+  counts Families by the emails they got, not by the schedule's date. The
+  [response activity](../reports/spec.md#response-activity-over-time)
+  series marks each send at its scheduled time, so the new send's marker
+  sits at the invitation's time (Nov 1, 8:59 AM, beside the stopped
+  send's), and its first and last delivery instants say when it went out.
+- **Scheduled refreshes** are skipped only around Family emails due in
+  the last two days
+  ([Skipped around Family emails](#skipped-around-family-emails)), so an
+  invitation sent to the rest days after its time opens no such window.
+
+**Built so far.** Until the code for #2563 lands, Send to the rest moves an
+invitation to now, as a reminder, and once any reminder's time has passed
+the offer refuses it ("A schedule rule refuses it"); moving that reminder
+later with `pk-admin schedule confirm` first is the workaround.
+
+**Open PR #2561.** It carries a stop onto a new revision when a change
+leaves the date and time unchanged (a Pages and emails text change) and
+rewrites some of the same sentences above, so whichever lands second
+merges the wording by hand. The two fit together: an invitation's Send to
+the rest always changes the time, so its revision is never carried, and a
+carried stop's revision keeps the stopped one's due time, so "one minute
+before the stopped revision's due time" is the same either way.
+
+**Code changes (#2563).** No new configuration validator schema, and the
+schedule rule is unchanged in the review, the validator and the database:
+
+- `jobs/send_rest_offer.py`: `send_time` takes the schedule's kind and the
+  stopped revision's due time, and for an invitation returns that instant
+  less one minute (UTC arithmetic), written in the campaign's zone. The
+  `rule` state stays, now
+  only for an invitation whose new date and time is before the campaign's
+  start, a cheap check that replaces `_REMINDER_DUE`. The Families owed
+  read as nobody once the campaign's end has passed on the campaign clock
+  (`owed_afresh`, as the panel's `_SCOPE` already reads it).
+- `jobs/send_progress.py`: `_WAITING` also counts a reminder held behind a
+  due, unstopped invitation not yet delivered to the Family; the owed
+  counts (`_OWED`, `owed_afresh`'s `_INVITED`) apply the stopped-reminder
+  test.
+- `campaigns/family_schedule_planning.py`: the stopped-reminder test
+  (no occurrence created; an existing one skipped as
+  `invitation_after_reminder`), with the reason added beside
+  `SEND_STOPPED` in `schedule_recovery.py`. A prepared email that dispatch
+  cancels with that reason is, like a stopped send's, never sent again
+  from Sent mail: its resend is refused with the same reason, which gets
+  a plain label beside `send_stopped`'s in `audit/log_details.py` (for
+  example "the Family's invitation reached it after this reminder's
+  time"), an entry beside `send_stopped` in `audit/refusal_context.py`,
+  and a row in admin-portal's Sent mail reasons table when the code
+  lands; the admin-wording tests cover them.
+- A new forward migration, at the next free number (0211 and 0212 are
+  reserved by open PRs), with its frozen SQL file: the resume view
+  `stewardship_delivery_family_recovery` (and its summary) applies the
+  same test, `schema/delivery_recovery.sql` follows, and the file ends
+  with a `DO` block that raises unless the new view definition is
+  installed, tested against the old one.
+- `accounts/family_send_rest_commands.py`: `REMINDERS_FOLLOW` becomes the
+  preview's new invitation line, a new line for a reminder ("Families
+  whose invitation reached them after this reminder's time skip it."),
+  and `_reason` keeps `rule` for the offer's state and the review's
+  refusals.
+- `accounts/family_send_stop_commands.py`: `REMINDERS_WAIT` becomes
+  "Reminders whose time passes before the invitation reaches them are
+  skipped for those Families."
+- `mail-queue-rest.html` (the invitation and reminder lines; the `rule`
+  notice's fallback words), `mail-queue-stop-offer.html` (the rule state's
+  new words), the panel's Held label ("Held: invitation not sent yet,
+  failed, stopped or not sure it arrived") and
+  `admin_delivery_control.rest_prompt_lines` (the same lines at the
+  `send rest-confirm` prompt).
+
+**Tests.**
+
+- Unit (`tests/stewardship/test_family_send_rest.py`): `send_time` for an
+  invitation (one minute before its due time in the campaign's zone,
+  across midnight, 1:59 AM, one minute earlier, for 3:00 AM on a
+  spring-forward night, never the nonexistent 2:59 AM, and 61 minutes for
+  2:00 AM on a fall-back night) and
+  for a reminder (unchanged); the offer's `rule` state only for an
+  invitation in the campaign's first minute; `_reason`; the preview's
+  invitation and reminder lines; the Stop preview's new caution.
+- PostgreSQL (`tests/stewardship/database/test_family_send_rest_postgresql.py`
+  and the planning and send-progress test files), in Testing mode unless
+  said:
+  - the example above with fewer Families (an invitation stopped after
+    some Families got it, a reminder whose time passes and reaches those
+    Families, then Send to the rest): the offer is ready, the rest get the
+    invitation, their reminder 1 occurrences are `coalesced`
+    (`missed_family_recovery`) with no email, reminder 2 reaches every
+    Family at its time, and no Family's reminder email precedes its
+    invitation email. It replaces the refusal in
+    `test_reminders_follow_once_the_rest_get_the_invitation`;
+  - the same example in Production mode (Production cycle, and
+    `PREPARE_AHEAD` pinned: it only looks ahead for reminder-only groups,
+    so it never reaches these Families early);
+  - the panel right after the change is installed and before planning:
+    `read_send` returns the new invitation send, reminder 1 counts the
+    rest as held, not remaining, and Stop this send's preview names the
+    invitation;
+  - the daily limit: an invitation's email put off by the rolling limit,
+    a reminder falls due, then dispatch: the invitation is delivered, the
+    reminder is `coalesced`, and no reminder email exists;
+  - a stopped reminder too (extending
+    `test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one`): the
+    invitation is now ready; after its Send to the rest the rest's
+    reminder 1 occurrences are `send_stopped`, and the offer names
+    reminder 1 with nobody left; with a second Family that got the
+    invitation before reminder 1's time but whose reminder 1 the stop
+    skipped, reminder 1's Send to the rest counts and emails that Family
+    only, none of the Families reached late;
+  - the same stops, but reminder 1 re-dated to a later time (an edit
+    still ahead when made) instead of sent to the rest: the Families
+    reached late are owed it by the normal rules and get it at its new
+    time, after their invitation;
+  - a second stop and a second Send to the rest of the invitation: two
+    minutes earlier, a new revision, only the Families still not reached;
+  - an invitation in the campaign's first minute: the offer's `rule` state,
+    no button, and a preview with the review's words and no token;
+  - a campaign whose end has passed but which is not closed yet: the offer
+    says nobody left;
+  - the paused-delivery resume plan: it coalesces the same reminders, and
+    skips a stopped reminder's resend for the Families reached late;
+  - with open PR #2561: an invitation stopped, its email's text changed
+    (the stop carried), then Send to the rest: one minute before the
+    original due time, the new text, and only the Families the stop
+    skipped;
+  - `pk-admin send rest-preview` and `send rest-confirm` give the same
+    `send_at`, reason, counts and prompt lines as the page.
+- Browser fixtures (`tests/stewardship/browser/send_progress_components.py`):
+  the offer's `rule` state with its new words; the preview's `rule`
+  reason stays.
 
 ## Submission confirmation
 
