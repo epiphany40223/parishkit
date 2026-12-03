@@ -7382,7 +7382,8 @@ being applied there is no button.
   arrived. Resolve them on Sent mail first.", with Sent mail linked to its
   Not sure it arrived view in the current mode.
 - **Nobody left**, when the panel's count of Families not reached is 0:
-  "No Family is left to email from this send."
+  "No Family is left to email." (short enough to keep the line and its
+  button on one line at laptop width)
 - **A schedule rule refuses it**, for an invitation while a reminder's send
   time has already passed (every reminder must come after the
   invitation): "A reminder of this campaign is already due, and every
