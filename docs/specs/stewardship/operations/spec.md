@@ -2255,8 +2255,8 @@ private key on their own computer and types the code back:
   a line with leading spaces, so the page copies the line with none. A
   wrong key, a damaged line or a wrong passphrase makes `openssl` print an
   error and no code. Whether Git for Windows' `openssl` can prompt for a
-  passphrase in Git Bash's window without `winpty` is checked in the
-  recorded Windows run, and the page's Windows note follows its result.
+  passphrase in Git Bash's window without `winpty` is untested on
+  Windows, and the page has no note about it.
 - **No decryption oracle.** The server only compares the typed code's keyed
   hash; it never decrypts anything the Administrator sends, so the proof
   reveals nothing about the private key whatever is typed, and a wrong code
