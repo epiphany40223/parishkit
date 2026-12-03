@@ -89,7 +89,7 @@ SCHEDULE_CHANGE_WAITING = _(
 # The preview's lines (the panel draws them and ``pk-admin send
 # rest-confirm`` prints them at its prompt).
 NOT_AGAIN = _("Families who already got it are not emailed again.")
-NO_FAMILY = _("No Family is left to email from this send.")
+NO_FAMILY = _("No Family is left to email.")
 REMINDERS_FOLLOW = _(
     "Their reminders then go out at their own times, once the invitation reaches them."
 )
