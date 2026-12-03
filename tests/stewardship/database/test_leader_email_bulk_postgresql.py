@@ -23,7 +23,7 @@ from parishkit.stewardship.family_delivery import (
     ProviderHealth,
 )
 from parishkit.stewardship.family_delivery_process import FamilyMailSession
-from parishkit.stewardship.jobs import family_mail_bulk
+from parishkit.stewardship.jobs import family_mail_bulk, family_mail_dispatch
 from parishkit.stewardship.jobs.dispatch import execute_hint, recover_hint
 from parishkit.stewardship.jobs.family_mail_bulk import BulkSettings
 from parishkit.stewardship.jobs.models import TaskRun, TaskRunEvent
@@ -35,6 +35,7 @@ from parishkit.stewardship.jobs.queues import WorkQueue
 from .auth_builders import signed_in
 from .leader_builders import leader
 from .test_background_grants_postgresql import task_login
+from .test_family_mail_bulk_postgresql import _expire_leases
 from .test_leader_emails_postgresql import (  # noqa: F401
     PAUSE,
     RESUME,
@@ -61,16 +62,25 @@ def address(index):
 
 
 @pytest.fixture(autouse=True)
-def roomy_hold_budget(monkeypatch):
-    """Give each batch transaction a generous lock-hold budget.
+def roomy_batches(monkeypatch):
+    """Give each batch transaction a generous hold budget and first deadline.
 
     The budget's clock starts when the lock is taken, so on a slow CI runner
     the setup inside the lock can use up the real 0.75 s budget before a
     batch has claimed every email, and a test that expects one batch to take
     them all fails by timing alone. No test here checks the budget itself
     (the Family batch tests do), so every test gets room.
+
+    A longer hold needs a longer first deadline too. An email's provider
+    deadline runs from its own "submitting" write, inside the transaction, so
+    the batch's first email has spent the rest of the hold when its turn to
+    launch comes. The real budget leaves it nearly all of its 30 s; a hold of
+    over 5 s (20 emails on a loaded CI shard) leaves less than
+    MIN_LAUNCH_SECONDS, and the email is released unsent, to be retried
+    later, instead of sent by the drain under test (#2568).
     """
     monkeypatch.setattr(family_mail_bulk, "HOLD_SECONDS", 60)
+    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 120)
 
 
 @pytest.fixture
@@ -396,7 +406,7 @@ def test_a_switch_to_production_mid_batch_fails_the_rest_unsent(leaders, monkeyp
         assert '"health":"unobserved"' in message.evidence_note
         assert TaskRun.objects.get(pk=message.task_id).state == "failed"
     # Nothing is left for recovery to mark uncertain.
-    _wait_for_lease_expiry()
+    _expire_leases()
     for message in rest:
         single(handler(store, path, None), message)
     assert [m.state for m in emails()[1:]] == ["permanent_failure"] * 2
@@ -520,23 +530,48 @@ def test_refused_first_emails_do_not_end_the_drain(leaders, monkeypatch):
 def test_a_late_position_is_held_and_its_timeout_names_the_weekly_helper(
     leaders, monkeypatch
 ):
-    """An email whose deadline leaves under MIN_LAUNCH_SECONDS is held, and
-    the shortfall's durable timeout entry names the weekly helper."""
+    """An email whose deadline leaves under MIN_LAUNCH_SECONDS is held, the
+    shortfall's durable timeout entry names the weekly helper, and the next
+    drain sends it, once.
+
+    The first send takes 50 s on the batch's own clock, so however fast the
+    runner, every later position (60 s deadlines, a second apart) has less
+    than 25 s left, and the first launches unless the commit itself takes
+    over 35 s.
+    """
+    from parishkit.stewardship.jobs import leader_email_bulk
+
     store, path = leaders
-    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 30)
+    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 60)
     monkeypatch.setattr(family_mail_bulk, "DEADLINE_STEP_SECONDS", 1)
-    monkeypatch.setattr(family_mail_bulk, "MIN_LAUNCH_SECONDS", 29)
-    provider = Provider(delay=2.0)
+    # A failure that did count would end each email's budget at once.
+    monkeypatch.setattr(family_mail_dispatch, "MAX_ATTEMPTS", 1)
+    skipped = [0]
+    monkeypatch.setattr(
+        leader_email_bulk, "monotonic", lambda: monotonic() + skipped[0]
+    )
+
+    def slow_first(count):
+        """The first send takes 50 s of the batch's clock."""
+        skipped[0] = 50 if count == 1 else 0
+
+    provider = Provider(on_call=slow_first)
     monkeypatch.setattr(family_delivery_process, "submit_weekly", provider)
     prepared(store, [address(index) for index in range(3)])
     drain(handler(store, path), emails()[0])
-    late = [message for message in emails() if message.state == "retry_wait"]
-    assert late and provider.calls
-    assert len(late) + len(provider.calls) == 3
+    first, *late = emails()
+    assert first.state == "delivered" and len(provider.calls) == 1
+    # Never offered to Google: each waits for a retry and spent no attempt.
+    assert {message.state for message in late} == {"retry_wait"}
     assert all(held(message) and message.attempt == 1 for message in late)
     (entry,) = timeouts("mail_helper")
     assert entry["helper"] == "weekly_delivery_worker"
-    assert entry["limit_seconds"] == 29 and entry["count"] == len(late)
+    assert entry["limit_seconds"] == 25 and entry["count"] == len(late)
+    skipped[0] = 0
+    due(late)
+    assert drain(handler(store, path), late[0]) == len(late)
+    assert {message.state for message in emails()} == {"delivered"}
+    assert len(provider.calls) == 3
 
 
 def test_the_launch_cutoff_is_logged(leaders, monkeypatch):
@@ -649,11 +684,6 @@ def test_a_crash_after_submitting_never_resends(leaders, monkeypatch):
     store, path = leaders
     from parishkit.stewardship.jobs import operational_dispatch
 
-    monkeypatch.setattr(family_mail_bulk, "SEND_LEASE_SECONDS", 5)
-    monkeypatch.setattr(family_mail_bulk, "LEASE_MARGIN_SECONDS", 1)
-    monkeypatch.setattr(family_mail_bulk, "FIRST_DEADLINE_SECONDS", 4)
-    monkeypatch.setattr(family_mail_bulk, "DEADLINE_STEP_SECONDS", 0)
-    monkeypatch.setattr(family_mail_bulk, "MIN_LAUNCH_SECONDS", 1)
     provider = Provider()
 
     class Killed(BaseException):
@@ -683,33 +713,13 @@ def test_a_crash_after_submitting_never_resends(leaders, monkeypatch):
     assert len(submitting) == 3
     monkeypatch.setattr(leader_email_bulk, "finish_submission", real)
     monkeypatch.setattr(family_delivery_process, "submit_weekly", provider)
-    _wait_for_lease_expiry()
+    _expire_leases()
     owner = handler(store, path, None)
     for message in submitting:
         single(owner, message)
     # Every email of the dead batch is uncertain; none is sent again.
     assert {message.state for message in emails()} == {"delivery_unknown"}
     assert len(provider.calls) == 1
-
-
-def _wait_for_lease_expiry(limit=15):
-    """Wait until every running delivery Task's lease and deadline have passed."""
-    from time import sleep
-
-    deadline = monotonic() + limit
-    while monotonic() < deadline:
-        clock = now()
-        if (
-            not TaskRun.objects.filter(
-                task_type="outbox_delivery", state="running", lease_expires_at__gt=clock
-            ).exists()
-            and not OutboxMessage.objects.filter(
-                state="submitting", provider_deadline__gt=clock
-            ).exists()
-        ):
-            return
-        sleep(0.2)
-    pytest.fail("Delivery leases did not expire in time.")
 
 
 def test_batches_send_faster_than_one_at_a_time(leaders, monkeypatch, capsys):
