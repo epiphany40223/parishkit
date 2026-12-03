@@ -3194,7 +3194,11 @@ X25519 key. This page's part:
      The `cat` command.
   5. "Keep stewardship-backup.key, the private key, in two safe places away
      from this server and out of any cloud-synced folder, with its
-     fingerprint. Never paste it into any web page."
+     fingerprint. Never paste it into any web page." Then, as its own
+     paragraph, the [key-holder rule](../operations/spec.md#backup-encryption-key):
+     "Give a copy of the private key, with its fingerprint, to at least one
+     other trusted person (for example the parish's IT administrator), so
+     it is never held by one person only."
 
   Then **New public key**, a text area of 14 lines in a fixed-width font,
   required, with `backup_key.MAX_KEY_TEXT` (16,384) as its `maxlength`,
@@ -3219,7 +3223,9 @@ X25519 key. This page's part:
   **New public key** keeps a reserved error line directly under the text
   area, as a [ruled field](../ui-conventions/spec.md#field-errors-and-live-checks)
   does: in the error style, a polite live region, with its height kept
-  while it is empty so a message coming or going moves nothing. The
+  while it is empty at that of the longest refusal it can show (the
+  gate's and each of the server's, as invisible copies), so a message
+  coming or going moves nothing. The
   gate's refusal shows there as soon as the text matches, not only when
   the field is left, and the field is marked `aria-invalid="true"` and
   described by it; the server's refusals show in the same line. While the
@@ -3228,7 +3234,8 @@ X25519 key. This page's part:
   pasted by mistake leaves the screen at once without selecting its 50
   lines by hand; the line keeps room for the button, so it appears and goes
   without moving anything. The refusal is also Continue's reason, after
-  the button.
+  the button; only Continue is described by that reason, never the field,
+  so a screen reader reads the refusal at the field once.
 
   The challenge step, under **Prove you have the new private key**:
   "New key fingerprint: FINGERPRINT. It must match the fingerprint you
