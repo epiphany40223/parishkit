@@ -1158,6 +1158,23 @@ must end in the same catalog. The rules:
   tree built in a third database; any difference fails CI, whose database
   shards therefore check out the full history. Downgrade remains by database
   restore only.
+- **A login never loses a privilege by accident.** `database-grants` never
+  revokes: it refuses a login holding a table or column privilege the new
+  release no longer declares, and a service refuses to start while its login
+  holds `EXECUTE` on an undeclared definer routine. Both stop an upgrade with
+  the site down, and no database test sees it, because CI provisions every
+  database fresh
+  ([#2573](https://github.com/epiphany40223/parishkit/issues/2573)). So
+  `tests/stewardship/fixtures/runtime-grants.txt` records every login's
+  declared privileges, and `tests/stewardship/test_grant_snapshot.py` runs the
+  admission over it. A new privilege only needs the file regenerated (the
+  failure prints the command). An intended narrowing needs a forward migration
+  that revokes the privilege from that login by name, or drops its object, which
+  the upgrade runs before `database-grants`, and an entry in that test's
+  `NARROWINGS` naming the migration. On
+  the users upgrade's base that migration is still pending, so a grant a site
+  may hold there also needs `runtime_grants.CLOSURE_REVOKES` or
+  `CLOSURE_TABLE_REVOKES` (the latter covers only the backup login).
 
 Adding a forward migration, in order:
 
@@ -1180,7 +1197,8 @@ Adding a forward migration, in order:
    prove the model state matches the models.
 6. Regenerate `tests/stewardship/database/schema-baseline.json`; the
    [schema baseline guide](../../../guides/stewardship-schema.md#equivalence-and-regression-evidence)
-   describes that fingerprint.
+   describes that fingerprint. If a login's declared grants changed, also
+   regenerate the grant snapshot (above).
 7. Announce the change in the release notes, which tells operators to run the
    [scripted upgrade](../../../guides/stewardship-deployment-runbook.md#scripted-upgrade)
    with `STEWARDSHIP_SCHEMA_CHANGE=1`.
