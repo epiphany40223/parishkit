@@ -1945,8 +1945,7 @@ one. **Never one holder.** The private key is shared with at least one
 other trusted holder (for example the parish's IT administrator, when
 someone else made it), so the parish never depends on one person to open
 its backups; the same goes for each old X25519 private key kept until its
-last set leaves retention ([the switch](#switching-to-the-openssl-key),
-item 1). The release image
+last set leaves retention. The release image
 only opens sets (`backup-open`) and checks a public key
 (`backup-key-check`). `backup-keygen`, `backup-prove`, X25519 keys and the
 sealed-box format they used are removed, with no backward compatibility:
@@ -2503,6 +2502,16 @@ message. The first installation and the switch use it before a key is
 installed. Its presence in an image's command list is also how the
 switch's host steps tell a release with this design from one without it.
 
+**The upgrade check's key guard.** `upgrade-check` reads the installed
+`backup_data` file, and takes a new key's file as `--backup-public-key
+FILE` (only the [switch](#switching-to-the-openssl-key) gives one). It
+refuses to render, so the upgrade stops with nothing changed, when the
+installed file holds no admitted key and no new key is given, when the
+given key is not admitted (with that list's message), or when the given
+key differs from an admitted installed key: an upgrade never replaces a
+working key, which stays the page's job, with its proof. A given key equal
+to the installed one is accepted.
+
 **Historical configuration.** Applied configurations may hold a key set on
 the page before the switch: one canonical base64 line of a 32-byte X25519
 key (44 characters). The configuration schema keeps admitting exactly that
@@ -2535,8 +2544,7 @@ schema name changes, and one constraint is widened.
 `applied_integration.settings` JSON and the configuration documents have no
 length limit that the stored form exceeds. One constraint and two functions
 change, in frozen migration 0211 under the
-[post-launch schema policy](#post-launch-schema-policy), and the migration
-itself is the switch's main rollback guard:
+[post-launch schema policy](#post-launch-schema-policy):
 
 - `operational_event_safe`, the closed list of event names
   `stewardship_operational_log` admits, gains `backup_key_unusable`, the
@@ -2544,21 +2552,6 @@ itself is the switch's main rollback guard:
   database's stay equal. 0211 drops it and adds it again with 0187's list
   plus that name; `ADD CONSTRAINT` re-validates the existing rows, which
   the old list already admitted.
-- **The rollback guard (its main value).** Once 0211 is committed, the
-  previous release's upgrade check no longer answers `t` (it compares
-  `django_migrations` exactly), so its image-only rollback
-  (`tools/stewardship-upgrade.sh --rollback`) refuses before anything
-  stops, as for any schema change, and the runbook's manual
-  application-only rollback is ruled out as for every release that
-  migrates. The switch installs the new key only after 0211 commits
-  ([host step 4](#switching-to-the-openssl-key)), so no image-only path
-  can reach the previous image once the key has changed; the only way back
-  is the database restore, whose whole-tree credentials restore brings the
-  old key file back. Without
-  a migration, an image-only rollback would be allowed after the key
-  changed. A test renders the upgrade check as a release without 0211
-  renders it and requires that it does not answer `t` on a database with
-  0211 applied.
 - `stewardship_policy_activation_v1()`, the activation trigger that records
   `backup_key_replaced`, treats a previous configured key in the retired
   form (32 bytes once decoded) as no configured key, and so names the
@@ -2573,325 +2566,25 @@ itself is the switch's main rollback guard:
 The migration keeps each function's owner, `search_path`, grants and
 security setting (repeating `ALTER … SECURITY DEFINER` for a function that
 has it), and its DO block refuses unless the constraint's new list
-(validated) and both new bodies are installed.
+(validated) and both new bodies are installed. As after any migration, the
+previous release's upgrade check no longer answers `t` once 0211 has
+committed, so its image-only rollback is refused; a test checks it.
 
 ### Switching to the openssl key
 
-The one-time switch of a running deployment, which the backup runbook
-gives step by step and `pk-local` rehearses first. It is an **attended
-deploy**, with the Administrator and the key maker available, as soon as its code is ready (the Administrator, 2026-12-02)
-and before the second parish's launch; the [delivery order](#delivery-order-for-the-switch) below says
-how its code lands. Here "host step N" is step N of the host half
-(`tools/stewardship-upgrade-host.sh`, the deployment runbook's
-[scripted upgrade](../../../guides/stewardship-deployment-runbook.md#scripted-upgrade)
-steps 1 to 6, with its phases `prepare`, `background`, `stopped`,
-`offline` and `online`), and "item N" is an item of this list.
-
-1. **Before the upgrade**, the key maker the parish chose makes the new
-   pair on their own computer with the [commands](#backup-encryption-key)
-   above: they record its fingerprint with the private key and its
-   copies, give a copy of the private key, with its fingerprint, to at
-   least one other trusted holder (for example the parish's IT
-   administrator), so it is never held by one person only, and give the
-   server operator the public key file `stewardship-backup.pub`, which is
-   not secret, and its fingerprint. **Old keys:** every X25519 private key
-   whose fingerprint appears in a retained manifest (the install-time key,
-   and any key set on the page before the switch) is kept until the last
-   set sealed to it has left retention, about a year (30 daily and 12
-   monthly sets), under the same rule: at least two trusted holders, so
-   one whose only holder it is shares it with another before the switch.
-2. **The new public key reaches the host as a file, with its
-   fingerprint.** The operator copies `stewardship-backup.pub` to the host
-   first (for example with `scp`) into a private folder of their own, such
-   as their home folder there, never `/tmp` or another folder other users
-   can write. The upgrade takes two variables, both or neither, and
-   refuses both with `--rollback`:
-   - `STEWARDSHIP_BACKUP_PUBLIC_KEY`, the file's absolute path on the host,
-     which the laptop half admits only when it matches
-     `^/[A-Za-z0-9._/-]+$`;
-   - `STEWARDSHIP_BACKUP_KEY_FINGERPRINT`, the 16 lowercase hexadecimal
-     digits the key maker recorded (`^[0-9a-f]{16}$`).
-
-   The key itself never travels in a variable or on standard input: ssh
-   forwards no variables and its standard input already carries the host
-   half, so the laptop half passes the two values the way it passes the
-   users-upgrade variables, in the `env NAME=VALUE` prefix of the remote
-   command; because both match those patterns, no quoting ever reaches the
-   remote login shell. **Sudo.** The code change adds a supported option to
-   the laptop half, `STEWARDSHIP_HOST_SUDO=1`, which runs the host half as
-   `sudo -n env NAME=VALUE … bash "$f" ARGS` (and the pruning after it as
-   `sudo -n bash "$f" ARGS`):
-   `-n` refuses rather than prompts, since ssh's standard input carries the
-   script, and `env` after `sudo` sets the variables that `sudo`'s reset
-   would otherwise drop. A deployment whose operator runs the host half
-   under `sudo` through a private wrapper script uses this option instead
-   for the switch, since a wrapper's own `sudo` drops the prefix.
-
-   The host half then, before anything stops, refuses a path that is not
-   absolute, a symbolic link, anything but a regular file, a file over the
-   [admitted-key limit](#admitted-public-keys), a file owned by anyone but
-   root or the operator who invoked `sudo` (`SUDO_UID`), or a file whose
-   folder a group or other users can write. Those checks only turn away an
-   unsafe hand-off. It then copies the file once, reading at most one byte
-   more than the limit, into its private work folder, and every check that
-   decides runs on that staged copy alone, never on the source again, so a
-   file changed after its checks cannot slip through: the size, the
-   target image's `backup-key-check` (item 4) and the fingerprint, which
-   must equal `STEWARDSHIP_BACKUP_KEY_FINGERPRINT`. A public key needs no
-   secrecy, only integrity, and the fingerprint is what ties the staged
-   copy to the key the parish's trusted holders keep.
-3. **The key file's path.** The host half reads the `backup_data` file's
-   path from the running render
-   (`jq -er '.deployment.secrets.backup_data' RUNTIME_ROOT/config/services/backup-worker.yaml`,
-   [Stored forms](#backup-encryption-key)) and, in host step 1 before
-   anything stops, refuses a run given the two variables (item 2) unless
-   that path is the default: the running render's
-   `.deployment.paths.credentials` followed by `/backup_data/credential`
-   (`RUNTIME_ROOT/credentials/backup_data/credential` unless `paths`
-   overrides `credentials`). Only a file there is
-   sure both to be in host step 1's set, which archives the `config`,
-   `credentials` and `media` trees (`backup.ARCHIVED_TREES`) and nothing
-   else, so the database-restore rollback brings it back (item 7), and to
-   be inside the runtime root, where every `retarget-image` sees its
-   folder. The
-   refusal names the default path and the backup runbook's steps for
-   moving the file there with the current release, before the switch:
-   1. stop the online services, as for any retarget;
-   2. copy the file to the default path (folder `0700`, file `0600` with
-      one link, both owned by `10001:10001`). The folder must hold only
-      `credential`: if it also holds `.replacement.json`,
-      `.replacement.lock` or `.bootstrap-candidate`, finish or cancel
-      that replacement first and then copy;
-   3. remove `backup_data` from the deployment YAML's `secrets`;
-   4. move `.stewardship-provisioned.json` aside under a new name (never
-      delete it) and put in its place a copy without that entry
-      (write it to a new file, then install it with the owner and mode
-      `read_provisioning_record` requires: `jq -c
-      'del(.deployment.secrets.backup_data)' OLD > NEW && install -o
-      10001 -g 10001 -m 0600 NEW .stewardship-provisioned.json`), since
-      `retarget-image` refuses deployment inputs that differ from the
-      record;
-   5. run the current release's `retarget-image` with the current digest,
-      which re-renders the documents to name the default path, and start
-      the services. If the retarget refuses, put back the YAML entry and
-      the record that was moved aside, then stop;
-   6. take a backup, check that it prints the same `recipient_fingerprint`
-      as the backups before it, and only then remove the old file.
-
-   The install (item 6) reads the path again from the re-rendered file
-   after the retarget and refuses, with the maintenance page up, unless it
-   is still the default. The install's one other file sits in the same
-   folder: `credential.next`. `retarget-image` admits nothing in a
-   credential's folder but the credential and its replacement journal
-   files (`runtime_paths.admit_credential_directory`), so it refuses while
-   a `credential.next` is there, with the maintenance page up, rather than
-   start anything; no release's admission changes. The install removes a
-   stale one first and its own when a later step of it fails, so only a
-   kill between its steps leaves one behind, and each way on from there
-   removes it: the re-run's install (item 8) or the database-restore
-   rollback's whole-tree credentials restore (item 7). The upgrade check
-   and the backup worker do not call that admission, so a leftover
-   `credential.next` never stops the re-run before its install.
-4. **The guard travels with the image.** In host step 1 the host half
-   already renders the new image's `upgrade-check`, with the runtime root
-   mounted read-only, before anything stops. The switch release's
-   `upgrade-check` reads the installed `backup_data` file itself and takes
-   the staged copy as `--backup-public-key FILE`; the host half passes that
-   option only to an image whose command list (host step 1's probe, which
-   then runs before the rendering) has `backup-key-check`. It refuses to
-   render, so the run stops with nothing changed, when:
-   - the installed file holds no [admitted key](#admitted-public-keys) and
-     no new key is given;
-   - a new key is given that is not admitted (with that list's message); or
-   - a new key is given and the installed file already holds an admitted
-     key that is not the same key: an upgrade never replaces a working
-     key, which stays the page's job (with its proof).
-
-   A given key equal to the installed one is accepted and installs nothing,
-   so a repeated run is harmless. Because the check is in the image, a host
-   half from an older checkout, which knows nothing of the key, cannot
-   move a deployment that still has an X25519 file to the switch release.
-   The host half runs the new image's `backup-key-check` on the staged copy
-   and compares the fingerprint it prints with
-   `STEWARDSHIP_BACKUP_KEY_FINGERPRINT` (item 2), and prints both for the
-   operator.
-5. **The required backup** is taken in host step 1, as for every upgrade,
-   with the release being replaced: older format, old key. It is the
-   restore point before the switch, opened with that release's image and
-   the old private key.
-6. **The install, right after 0211 commits.** Nothing touches the key
-   file before migration 0211 has committed. In host step 4, right after
-   the migration command succeeds, and before `database-grants`, the
-   report email conversion and host step 6 start anything, the host half
-   installs the staged copy, unless the installed file already is that key
-   (a re-run that installed it in host step 1, item 8), in steps that are
-   each safe to repeat:
-   1. it reads the path again (item 3) and removes a stale
-      `credential.next` left by an earlier run;
-   2. it writes the staged copy as `credential.next` (owner
-      `10001:10001`, mode `0600`, as every credential file) and flushes
-      it to disk (`sync FILE`, which calls `fsync`);
-   3. it renames `credential.next` over `credential` and flushes the
-      folder (`sync` on the folder).
-
-   A `credential` file exists at every moment, and afterwards the folder
-   holds `credential` alone, with the new key; the old key stays in host
-   step 1's set (item 5). When step 2 or 3 fails, the install removes its
-   `credential.next` before the run stops, with the maintenance page up. A
-   failure in phase `prepare`, `background` or `stopped` is handled exactly
-   as today (the current release keeps running or is started again, or,
-   for a run that began with web already stopped, stays stopped), and the
-   failure handler changes no key file in any phase.
-7. **The ways back.** The rule is that `backup_data` always holds a key
-   that the image the Compose documents name, and any image a documented
-   path can reach from there, can read:
-   - **Before 0211 commits** the old file is still installed, so every way
-     back to the previous image finds the key it reads: the scripted
-     rollback and the runbook's manual application-only rollback (stop,
-     `retarget-image` back, start), whenever their own rules admit them,
-     as for any release.
-   - **After 0211 commits** neither is possible: the previous image's
-     upgrade check no longer answers `t`
-     ([Schema](#sealed-backup-files)), and the runbook already rules out
-     an application-only rollback for a release that migrates. So the
-     install comes only after the last point an image-only path could
-     reach the previous image, and the scripted rollback needs no key
-     handling of its own.
-   - **The database-restore rollback**, the deployment runbook's manual
-     restore of the first run's host step 1 set (item 8) with
-     `retarget-image` back to the previous digest, needs no key step of
-     its own. Its
-     [Restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real)
-     restores the whole `credentials` tree from that set before the
-     database, moving the current tree aside, so the old X25519
-     `credential` comes back and any `credential.next` goes aside with the
-     rest; item 3 keeps the file inside that tree. The deployment
-     runbook's Rollback says so, and lists a `credential.next` beside the
-     `backup_data` credential, left by a killed install (item 3), among
-     the causes of a refused `retarget-image`, with its fix: remove it (it
-     holds only a public key) and run `retarget-image` again.
-   - **`pk-restore` needs no change.** It puts the set's own credentials
-     tree in place, so a set from before the switch brings back its X25519
-     file and a set from after it brings the new key, and its
-     `restore-check` refuses an image that does not match the set.
-8. **A re-run after a failure.**
-   - **After the retarget, before 0211 commits:** the re-run's host step 1
-     backup runs the switch image (the documents name it), which refuses
-     the pending migration, as it would for any release, so the old key
-     file adds no refusal there; that state is left as today, by the
-     paths of item 7 or a database restore.
-   - **After 0211 commits, before the install finished** (a kill between
-     them): a re-run with both variables that finds the documents already
-     naming an image whose command list has `backup-key-check`, 0211
-     applied (a read-only query on `django_migrations`, as host step 1's
-     digest-retirement check reads it) and a `backup_data` file that
-     image's `backup-key-check` does not admit, does item 6's install right
-     after its own staging and fingerprint check (item 2), before host step
-     1's backup, which then seals to the new key. Without the variables,
-     the switch image's upgrade check refuses the run before anything
-     stops (item 4).
-   - **After the install:** the re-run finds the key admitted and equal to
-     the given one, or no key given, and installs nothing.
-   - **The restore point** for a rollback is always the FIRST run's host
-     step 1 set (item 5), the last one sealed to the old key over a
-     database without 0211, never a re-run's: a re-run after the retarget
-     but before 0211 commits makes no backup (above), and one after 0211
-     commits seals its backup to the new key over a database with 0211
-     applied. The runbook says to record which set that is.
-9. **Tests the code change adds** (host-stub tests of the host and laptop
-   halves, plus the image's commands):
-   - a failure in each phase before the retarget, and one after it but
-     before 0211 commits, leaves `backup_data` unchanged and creates no
-     `credential.next`; before the retarget the old release runs again;
-   - a kill after 0211 commits, before and at each install step: the
-     re-run installs before host step 1's backup, removing a stale
-     `credential.next`, and its backup prints the new fingerprint;
-   - a failure of install step 2 or 3 removes `credential.next`, keeps
-     the old `credential` and stops with the maintenance page up;
-   - the install's order (`credential.next` written and flushed, the
-     rename, the folder flushed), with a `credential` file after each step
-     and `credential` alone in the folder at the end; a re-run after the
-     install installs nothing;
-   - in a run given the variables, a `backup_data` path other than the
-     default, inside or outside the runtime root, is refused in host step 1
-     before anything stops, with the default path named in the message;
-     and a path that is no longer
-     the default after the retarget refuses the install;
-   - `retarget-image` refuses a folder with a leftover `credential.next`
-     (unchanged admission, as every release has it), and the re-run's
-     install removes it so the run goes on;
-   - after 0211 commits, the image-only rollback is refused (the
-     migration's own test, above);
-   - the switch image's `upgrade-check` refuses an X25519 file with no key
-     given, a refused key, and a different key over an admitted one, and
-     accepts the same key again; and a host half that passes no key (an
-     older checkout's) is refused before anything stops;
-   - the host half refuses each bad source above (a relative path, a
-     symbolic link, a file that is not regular, too large, owned by
-     someone else with and without `SUDO_UID`, or in a folder a group or
-     other users can write), and a staged copy whose fingerprint differs
-     from `STEWARDSHIP_BACKUP_KEY_FINGERPRINT`; a source changed after its
-     checks is caught by the copy's;
-   - the laptop half refuses a path or a fingerprint outside its pattern,
-     one variable without the other, and either with `--rollback`, and
-     forwards both in the `env` prefix, with and without
-     `STEWARDSHIP_HOST_SUDO=1` (`sudo -n env …`);
-   - while the target image has no `backup-key-check`, a run without the
-     variables prints and does exactly what it does today (production mode
-     stays byte-identical), and a run with them is refused before anything
-     stops;
-   - a backup that refuses its key exits non-zero on a database without
-     0211 too, where its `backup_key_unusable` entry is refused.
-10. **A key set on the page** (in the retired form) is passed over from
-    then on, as **Historical configuration** says; no configuration
-    changes. The page says that backups now use the key installed at the
-    switch.
-11. **The first backup in the new format.** When the upgrade installed a
-    key in item 6, its last step, after the checks, takes a backup with the
-    new release, which must print the new key's `recipient_fingerprint`;
-    the page's Key in use then shows it. That backup changes the key, so
-    the `backup_key_changed` incident opens as CRITICAL at once (a file
-    change, not a portal one) and stays open for its two days; the runbook
-    says to expect it. No configuration changes, so no
-    `backup_key_replaced` security event is recorded. The operator or a
-    holder of the new private key then opens that set's manifest key check
-    and its `database.pgdump.sealed` with each kept copy of it, as
-    the runbook's checking the kept keys says, and a restore drill in the
-    new format on a disposable host is recorded before the second parish's
-    launch.
-12. **Old sets.** Host and Google Drive retention keep pruning sets of the
-    older format by date, as today; nothing in the new release opens them.
-    Opening one needs a release from before the switch and the old private
-    key, as the pinned
-    [`stewardship-v1.35.0` backup runbook](https://github.com/epiphany40223/parishkit/blob/stewardship-v1.35.0/docs/guides/stewardship-backup-runbook.md#restore-for-real)
-    describes. Backups made before the switch need not stay readable
-    (Administrator decision, 2026-12-02), but the old private keys are kept
-    until they leave retention (item 1), so they stay readable until then.
-
-A first installation of the switch release, or a later one, installs the
-PEM as `backup_data` from the start, after `backup-key-check` admits it.
-
-#### Delivery order for the switch
-
-The code lands in three parts, so the switch support is on the host
-before anything needs it:
-
-- **A: upgrade and rollback switch support** (the laptop and host halves'
-  parts of items 2 to 9). It is inert while the target image has no
-  `backup-key-check`, so it lands first and may ship in any release.
-- **B: the crypto core, the commands and migration 0211** (the admitted-key
-  parser, sealing, `backup-open`, `backup-key-check`, `upgrade-check`'s key
-  checks, the backup worker's refusal and the removal of X25519).
-- **C: the page, `pk-admin`, `pk-local` and the guides.**
-
-B and C merge on the switch day itself, once the key maker's
-`stewardship-backup.pub` is on the host and its fingerprint recorded, and
-ship together in one attended release, with no other release cut between
-them, since B alone would leave the page on the removed X25519 code. The
-nightly deploy treats a release with the switch pending (one with
-`backup-key-check`, on a deployment whose installed `backup_data` file
-that release does not admit) as a night to skip, never as something to fix
-forward; only the attended deploy switches a deployment.
+The deployment installed before this design switches to the openssl key
+once, in an attended upgrade; every installation after it uses the openssl
+key from the start, installing the PEM as `backup_data` after
+`backup-key-check` admits it. The switch is an ordinary
+[upgrade](../../../guides/stewardship-deployment-runbook.md#scripted-upgrade)
+given two settings, `STEWARDSHIP_BACKUP_PUBLIC_KEY` (the path on the host
+of the new `stewardship-backup.pub`) and
+`STEWARDSHIP_BACKUP_KEY_FINGERPRINT` (its recorded fingerprint), plus
+`STEWARDSHIP_HOST_SUDO=1` when the ssh user is not root: the upgrade checks
+the key before anything stops and installs it as the `backup_data` file
+right after its migration commits. The steps are in the deployment
+runbook. The code only the switch uses is removed after it
+([#2564](https://github.com/epiphany40223/parishkit/issues/2564)).
 
 ## Restore
 
