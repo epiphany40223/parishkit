@@ -135,6 +135,7 @@ def confirmation_page():
             "shown": Value(target="active", preview=Value(readiness=readiness)),
             "email_eligibility": Percentage(2, 3),
             "families": Value(messages=2),
+            "report_messages": 1,
         },
     )
 

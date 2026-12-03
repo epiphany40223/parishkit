@@ -13,6 +13,11 @@ from .go_live_components import CONFIRM, PREPARE, PRODUCTION
 from .test_components import axe_violations
 from .waits import focused, hidden, visible
 
+# Apply names the send when going live now sends Family emails (#2549; UX
+# conventions, "Review dialog", an accept label that names a send): the
+# fixture's preview has 1,031 Family and 3 report emails due at once.
+SEND = "Go live and send 1,034 emails"
+
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
@@ -164,7 +169,8 @@ def test_confirm_production_waits_for_the_typed_word_in_the_dialog(
     focused(dialog.get_by_role("heading", name="Go live now?"))
     expect(dialog).to_contain_text("The campaign becomes active at once")
     expect(dialog).to_contain_text("Families can open the form")
-    apply = dialog.get_by_role("button", name="Apply")
+    expect(dialog).to_contain_text(f"Nothing is sent until you choose {SEND}.")
+    apply = dialog.get_by_role("button", name=SEND)
     status = dialog.locator("[data-confirm-status]")
     typed = dialog.get_by_label("Type Production to confirm")
     text = "Type Production exactly as shown to confirm."
@@ -251,7 +257,7 @@ def test_the_dialog_fits_and_passes_the_scan(page, component_origin, axe_source,
     assert fits(page, dialog)
     assert axe_violations(page, axe_source) == []
     dialog.get_by_label("Type Production to confirm").fill("Production")
-    dialog.get_by_role("button", name="Apply").click()
+    dialog.get_by_role("button", name=SEND).click()
     expect(dialog).to_contain_text("ParishSoft data changed since this preview")
     assert fits(page, dialog)
     assert axe_violations(page, axe_source) == []
@@ -272,7 +278,7 @@ def test_a_refused_apply_names_the_change_inside_the_dialog(
     page.get_by_role("button", name="Confirm Production").click()
     dialog = page.get_by_role("dialog", name="Go live now?")
     dialog.get_by_label("Type Production to confirm").fill("Production")
-    apply = dialog.get_by_role("button", name="Apply")
+    apply = dialog.get_by_role("button", name=SEND)
     apply.click()
     expect(dialog).to_contain_text(words)
     assert apply.is_disabled()

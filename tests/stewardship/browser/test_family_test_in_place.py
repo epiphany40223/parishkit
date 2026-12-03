@@ -1,4 +1,4 @@
-"""Check these Families and Send these Family tests act in place (#519 PR 7c).
+"""Check these Families and Send act in place (#519 PR 7c).
 
 The page is served at its real addresses (family_test_components). A route
 answers Check with the page the view renders; the fixture server answers
@@ -105,7 +105,8 @@ def test_check_shows_the_review_in_place(page, component_origin):
         "Families checked.",
     )
     visible(page.get_by_role("heading", name="Reviewed Families"))
-    visible(page.get_by_role("button", name="Send these Family tests"))
+    # Send names the send with its count (#2549).
+    visible(page.get_by_role("button", name="Send 1 Family test"))
     assert page.evaluate(MARKED) == "kept"
     assert page.evaluate("scrollY") >= offset - 1
     assert page.evaluate(FOCUSED, CHECK_BUTTON)
@@ -144,7 +145,7 @@ def test_send_follows_its_redirect_in_place(page, component_origin):
     posts = count_requests(page, "POST", SEND)
     page.get_by_label("I understand", exact=False).check()
     wheel_below(page, "#family-test-review form[data-in-place='family-test-send']")
-    page.get_by_role("button", name="Send these Family tests").dblclick()
+    page.get_by_role("button", name="Send 1 Family test").dblclick()
     notice = (
         "1 Family test was requested. Its status appears below and updates by itself."
     )
@@ -166,7 +167,7 @@ def test_a_refused_send_shows_the_error_page_whole(page, component_origin):
     page.goto(component_origin + DENIED)
     posts = count_requests(page, "POST", DENIED)
     page.get_by_label("I understand", exact=False).check()
-    page.get_by_role("button", name="Send these Family tests").click()
+    page.get_by_role("button", name="Send 1 Family test").click()
     visible(page.get_by_role("heading", name="Not allowed", level=1))
     hidden(page.locator("#family-test-review"))
     assert posts == [component_origin + DENIED]

@@ -249,7 +249,9 @@ def test_send_again_reviews_then_applies_in_place(page, component_origin):
     assert sent[0]["action"] == ["preview"] and sent[0]["scope"] == ["page"]
     assert sent[0]["delivery"] == [str(UUID(int=22961))]
     visible(dialog.get_by_text("Initial invitation: 2"))
-    apply = dialog.get_by_role("button", name="Apply")
+    # Apply names the send (#2549), and the review's last line names it.
+    apply = dialog.get_by_role("button", name="Send 3 emails again")
+    visible(dialog.get_by_text("Nothing is sent until you choose Send 3 emails again."))
     assert apply.is_disabled()
     visible(dialog.get_by_text("Enter the evidence or reason to apply."))
     dialog.get_by_label("Evidence or reason, recorded on every email").fill(
@@ -324,7 +326,7 @@ def test_continue_reviews_the_rest_with_the_same_note(page, component_origin):
     dialog = page.get_by_role("dialog", name="Send 148 more emails again?")
     visible(dialog)
     visible(dialog.get_by_text("Gmail was down from 2 to 3 PM."))
-    assert dialog.get_by_role("button", name="Apply").is_enabled()
+    assert dialog.get_by_role("button", name="Send 148 more emails again").is_enabled()
     assert sent[0]["action"] == ["continue"]
     assert sent[0]["preview"] == ["signed-continue"]
     assert sent[0]["note"] == ["Gmail was down from 2 to 3 PM."]
