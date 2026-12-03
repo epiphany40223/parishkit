@@ -912,16 +912,70 @@ def test_a_replayed_apply_during_a_pause_says_its_emails_are_held(production):
     assert LeaderEmailRequest.objects.count() == 1
 
 
-def test_a_testing_pause_flag_does_not_refuse(testing):
-    """Pause holds only Production mail, so a Testing review and request are
-    not refused by it, in Python or in SQL."""
+def test_a_testing_pause_refuses_the_review(testing):
+    """A Testing pause holds Testing mail too (#531): the review is refused
+    in plain words. The request guard in SQL stays Production's; a Testing
+    email written meanwhile is held at submission instead."""
     _store, browser = testing
     seed(PAUSE)
     with web():
         review = post(browser, EMAILS, EVERYONE_PRODUCTION)
-    assert review.status_code == 200
+    assert review.status_code == 400
+    assert "Mail is paused" in review.content.decode()
     request, created = recorded(["ann@example.org"])
     assert created and request.mode == "testing"
+
+
+def test_a_testing_pause_holds_a_prepared_email_until_resume(testing):
+    """A Testing pause holds a prepared Testing leader email (#531): the
+    per-task and batched checks report it held, dispatch refuses it, the
+    outbox state guard refuses it when the Python check is skipped, and
+    after Resume it goes to the Testing recipient."""
+    from parishkit.stewardship.jobs import leader_email_owner
+    from parishkit.stewardship.jobs.leader_email_bulk import held_now
+
+    store, _browser = testing
+    row = prepared(store, ["ann@example.org"])["ann@example.org"]
+    message = row.outbox
+    assert message.mode == "testing" and not leader_email_owner._held(message)
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True), work_transaction():
+        early = leader_email_owner._current_mail(
+            store, row.cohort, row.address, message.semantic_key
+        )
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
+        execution = claim(message, store)
+    seed(PAUSE)
+    configuration = SystemConfiguration.objects.get().active_configuration_id
+    assert leader_email_owner._held(message)
+    assert held_now(message.pk, configuration, None) == "paused"
+    with (
+        task_login(ServiceRole.MAIL_DISPATCH, exact=True),
+        pytest.raises(FamilyDeliveryHeld, match="paused"),
+    ):
+        begin(message, execution, store)
+    owner = leader_owner()
+    skipping = owner.__class__(
+        **{name: getattr(owner, name) for name in owner.__dataclass_fields__}
+        | {"current_mail": lambda *args: early}
+    )
+    with (
+        task_login(ServiceRole.MAIL_DISPATCH, exact=True),
+        pytest.raises(IntegrityError, match="Testing delivery is paused"),
+    ):
+        begin_submission(
+            message.pk,
+            execution.claim,
+            store=store,
+            configuration_id=configuration,
+            owner=skipping,
+        )
+    message.refresh_from_db()
+    assert message.state == "pending" and message.attempt == 0
+    seed(RESUME)
+    with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
+        mail, _, attempt = begin(message, execution, store)
+    runtime = SystemConfiguration.objects.get()
+    assert mail.recipients == (runtime.testing_recipient,) and attempt == 1
 
 
 def test_an_expired_review_gets_the_shared_refusal(production, monkeypatch):

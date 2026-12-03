@@ -248,7 +248,7 @@ def health(**values):
             "retry_waiting_other": 0,
             "next_retry_at": None,
             "daily_sent": 0,
-            "daily_limit": 1600,
+            "daily_limit": 9550,
             "daily_resume_at": None,
             "incidents": {},
             "refresh": FullRefreshStatus(NOW, None, False),
@@ -703,7 +703,7 @@ def test_the_status_region_states_problems_and_panels_in_words():
         retry_waiting=3,
         retry_waiting_other=2,
         next_retry_at=NOW,
-        daily_sent=1612,
+        daily_sent=9562,
         refused_at=NOW,
         refused_counts=(
             DropCount("email_eligible_families", 1084, 612, 25, True),
@@ -732,8 +732,8 @@ def test_the_status_region_states_problems_and_panels_in_words():
     assert "3 Family emails wait to retry" in body
     # The 24-hour count is shown with the limit it is compared with (2c).
     assert (
-        "Emails went to 1,612 recipients in the last 24 hours. Family "
-        "invitations, reminders and Family tests stop at 1,600." in body
+        "Emails went to 9,562 recipients in the last 24 hours. Family "
+        "invitations, reminders and Family tests stop at 9,550." in body
     )
     # Each mode's count links Sent mail in its own mode, never summed (#1576).
     assert "?state=retry_wait&amp;purpose=family&amp;mode=production" in body
@@ -764,7 +764,7 @@ def test_the_status_region_states_problems_and_panels_in_words():
 def test_the_resume_time_shows_only_while_the_count_is_at_the_limit():
     """At the limit the count line says when sending resumes, as a local clock time."""
     resume = NOW + timedelta(hours=5, minutes=10)
-    _, body = page({"health": health(daily_sent=1612, daily_resume_at=resume)})
+    _, body = page({"health": health(daily_sent=9562, daily_resume_at=resume)})
     line = body.split("data-daily-count>", 1)[1].split("</p>", 1)[0]
     assert "Sending resumes at about" in line
     # The browser shows it in its own time zone as a clock time (it is always
@@ -787,17 +787,28 @@ def test_the_daily_limit_shown_is_where_family_mail_stops():
 
 
 def test_the_resume_function_uses_the_family_limit():
-    """0076 fixes the Family limit in its body; it must be the mail sender's."""
+    """The resume function fixes the Family limit in its body; it must be the
+    mail sender's.
+
+    0076 created the function and 0209 (#2541) replaced it for the SMTP
+    relay; the latest frozen file that defines it is the one installed.
+    """
     from pathlib import Path
 
     from parishkit.stewardship.jobs import family_mail_dispatch as dispatch
 
-    sql = (
-        Path(dispatch.__file__).resolve().parents[1]
-        / "schema/migrations/0076_daily_send_resume.sql"
-    ).read_text(encoding="utf-8")
+    migrations = Path(dispatch.__file__).resolve().parents[1] / "schema/migrations"
+    latest = [
+        path
+        for path in sorted(migrations.glob("*.sql"))
+        if "FUNCTION public.stewardship_family_daily_resume_v1()"
+        in path.read_text(encoding="utf-8")
+    ][-1]
+    assert latest.name == "0209_relay_daily_resume.sql"
+    sql = latest.read_text(encoding="utf-8")
     limit = dispatch.DAILY_SEND_LIMIT - dispatch.RESERVED_SENDS
-    assert sql.count(f"<{limit}") == 2 and sql.count(f">={limit}") == 1
+    # Twice in the body and once in the closing check, each way.
+    assert sql.count(f"remaining<{limit}") == 2 and sql.count(f">={limit}") == 2
     assert limit == health().daily_limit
 
 

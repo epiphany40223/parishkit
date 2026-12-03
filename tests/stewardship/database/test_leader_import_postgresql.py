@@ -8,6 +8,7 @@ leaders and Apply records one configuration change with its audit rows;
 ``pk-admin users import-leaders`` runs the same code.
 """
 
+import json
 import re
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -41,6 +42,7 @@ from .user_builders import (
     installed,
     post,
     token,
+    user_change,
     users,
     web,
 )
@@ -464,10 +466,10 @@ def test_import_selected_reviews_and_applies_one_change(deployment):
     # The review dialog's fragment (#750), never a page of its own.
     assert "data-review-answer" in text
     assert "<h1" not in text and "<html" not in text and "<form" not in text
-    assert 'data-review-done="Leaders imported."' in text
+    assert 'data-review-done="2 leaders imported at {time}."' in text
     # Every ticked leader is imported, nobody skipped: a confirmation
     # (#1356) that lists none of the rows the reader just ticked.
-    assert 'data-review-title="Import the selected leaders?"' in text
+    assert 'data-review-title="Import 2 Ministry leaders?"' in text
     assert (
         '<p id="leader-import-summary">This adds the 2 chosen leaders as users' in text
     )
@@ -530,7 +532,8 @@ def test_the_review_skips_users_and_leaders_no_longer_listed(deployment):
     assert "1 new user" in text and "Example 4, Leader" in text
     assert "Already a user" in text and "No longer a ParishSoft" in text
     # Skipped rows are news: the full review, not a confirmation (#1356).
-    assert "data-review-title" not in text
+    assert "data-review-describedby" not in text
+    assert 'data-review-title="Import 1 Ministry leader?"' in text
     with web():
         applied = post(
             browser, USERS, {"action": "confirm", "preview": token(response)}
@@ -551,7 +554,7 @@ def test_import_all_and_nothing_left(deployment):
     # Import all takes rows the page may not show: the full review (#1356),
     # each new user's Member DUID in its own column right after the Member
     # (Administrator, 2026-10-12, #932).
-    assert "data-review-title" not in text
+    assert "data-review-describedby" not in text
     assert re.search(r"Member</th>\s*<th[^>]*numeric[^>]*>Member DUID</th>", text)
     assert '<td class="numeric">900</td>' in text
     with web():
@@ -577,6 +580,312 @@ def test_import_all_and_nothing_left(deployment):
     text = response.content.decode()
     assert response.status_code == 200 and "Nobody to import" in text
     assert 'name="preview"' not in text
+
+
+EMAILS = "/admin/users/leader-emails/"
+NEXT = "Next, you can review an email telling them how to sign in."
+# The import answer's email step (#2419): its address and its two fields,
+# inside a template, so the import's own Apply never posts them.
+STEP = re.compile(r'<template data-review-next="([^"]+)"(.*?)>(.*?)</template>', re.S)
+
+
+def email_step(response):
+    """The import answer's email step: ``(address, its fields)``, or None."""
+    found = STEP.search(response.content.decode())
+    if found is None:
+        return None
+    return found[1], dict(re.findall(r'name="([^"]+)" value="([^"]+)"', found[3]))
+
+
+def refusal(response):
+    """A JSON refusal's message and fix, as the dialog shows them."""
+    said = json.loads(response.content)["refusal"]
+    return said["message"], said.get("fix") or ""
+
+
+def import_and_apply(store, browser, emails=("Shared@Example.org", "ann@example.org")):
+    """Import the chosen leaders through Users' Apply; the import's answer."""
+    with web():
+        response = post(browser, IMPORT, {"scope": "selected", "email": list(emails)})
+    assert response.status_code == 200, response.content
+    with web():
+        applied = post(
+            browser, USERS, {"action": "confirm", "preview": token(response)}
+        )
+    installed(store, applied)
+    return response
+
+
+def test_an_applied_import_goes_on_to_its_email_step(deployment):
+    """The import names its email step; once applied, the step takes exactly
+    the leaders that change added.
+
+    #2419 (admin-portal "Import, then email"): Step 1 of 2 says the email
+    follows and names the step's address with ``follow_on=import`` and the
+    import's own request key, never an address, outside its own Apply's
+    fields. The step is refused until the import is applied; then it reviews
+    emailing exactly those leaders (the applied result) in the step's words,
+    with the See the email sample, and its Apply records one request for
+    them, marked only for its wording.
+    """
+    from django.core import signing
+
+    from parishkit.stewardship.accounts import leader_email_views, user_views
+    from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRequest
+
+    store, browser = deployment
+    with web():
+        response = post(
+            browser,
+            IMPORT,
+            {"scope": "selected", "email": ["Shared@Example.org", "ann@example.org"]},
+        )
+    text = response.content.decode()
+    assert response.status_code == 200, text
+    # The confirmation's one sentence says what follows (#1356 still holds).
+    assert re.search(
+        r'<p id="leader-import-summary">This adds the 2 chosen leaders as users'
+        rf"[^<]*{re.escape(NEXT)}<template",
+        text,
+    )
+    assert 'data-review-step="Step 1 of 2: Import"' in text
+    assert 'data-review-title="Import 2 Ministry leaders?"' in text
+    assert 'data-review-done="2 leaders imported at {time}."' in text
+    address, fields = email_step(response)
+    assert address == EMAILS and set(fields) == {"follow_on", "import"}
+    assert fields["follow_on"] == "import"
+    # The key is the import's own: Users' Apply records the change under it.
+    intent = signing.loads(token(response), salt=user_views.SALT)
+    assert fields["import"] == intent["key"]
+    # The template's fields are not the import's own: one preview only.
+    assert text.count('name="preview"') == 1
+    # Before the import is applied there is nobody to email from it.
+    with web():
+        early = post(browser, EMAILS, fields)
+    assert early.status_code == 400
+    assert refusal(early)[0].startswith("That import is not applied")
+    with web():
+        applied = post(
+            browser, USERS, {"action": "confirm", "preview": token(response)}
+        )
+    installed(store, applied)
+    # Not one email was asked for by the import.
+    assert not LeaderEmailRequest.objects.exists()
+    with web():
+        review = post(browser, EMAILS, fields)
+    body = review.content.decode()
+    assert review.status_code == 200, body
+    assert 'data-review-step="Step 2 of 2: Email"' in body
+    assert (
+        'data-review-title="2 leaders imported. Email them now about how to '
+        'sign in?"' in body
+    )
+    assert 'data-review-cancel="Not now"' in body
+    assert 'data-review-accept="Send 2 emails"' in body
+    assert (
+        'data-review-done="2 leaders imported at {imported} and emailed at {time}."'
+        in body
+    )
+    assert "They are users now. Not now keeps them as users" in body
+    assert "Nothing is sent until you choose Send 2 emails.</p>" in body
+    assert "Each one sends again" not in body and "Skipped" not in body
+    for email in ("ann@example.org", "shared@example.org"):
+        assert f'title="{email}"' in body
+    # See the email: the send's own compiled email, links shown as text.
+    sample = body[body.index('<details class="email-sample"') :]
+    assert "How to sign in" in sample and "Waiting in your Ministries" in sample
+    assert "href" not in sample and "https://" not in sample
+    assert not LeaderEmailRequest.objects.exists()
+    # The step's signed review carries its marker for wording only; its
+    # Apply records one request for exactly the imported leaders.
+    signed = signing.loads(token(review), salt=leader_email_views.SALT)
+    assert signed["follow_on"] == "import"
+    assert signed["addresses"] == ["ann@example.org", "shared@example.org"]
+    with web():
+        sent = post(browser, EMAILS, {"action": "confirm", "preview": token(review)})
+    assert sent.status_code == 200, sent.content
+    assert LeaderEmailRequest.objects.get().addresses == signed["addresses"]
+
+
+def test_the_email_step_takes_only_its_own_applied_import(deployment):
+    """The marker and key, and nothing else; an unknown key is no import."""
+    from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRequest
+
+    store, browser = deployment
+    response = import_and_apply(store, browser, ["ann@example.org"])
+    _address, fields = email_step(response)
+    with web():
+        unknown = post(browser, EMAILS, {"follow_on": "import", "import": str(uuid4())})
+        assert unknown.status_code == 400
+        assert refusal(unknown)[0].startswith("That import is not applied")
+        for posted in (
+            fields | {"email": "ann@example.org"},
+            {"follow_on": "import"},
+            {"import": fields["import"]},
+            fields | {"follow_on": "imports"},
+            fields | {"import": "not a key"},
+        ):
+            assert post(browser, EMAILS, posted).status_code == 400, posted
+        # Its own applied import's marker and key, and only those, review it.
+        assert post(browser, EMAILS, fields).status_code == 200
+    assert not LeaderEmailRequest.objects.exists()
+
+
+def test_another_administrators_import_is_no_email_step(auth_service, google):
+    """#2547's review: a second Administrator who posts the first one's real,
+    applied import key is refused like an unknown key, and nothing is sent;
+    the first Administrator's own step still reviews."""
+    from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRequest
+
+    store = auth_service.store
+    add_rules(
+        store,
+        address("staff@example.org", ("staff",)),
+        address("second@example.org", ("administrator",)),
+    )
+    convert(store)
+    leaders_source(store)
+    browser, login = signed_in()
+    assert login.status_code == 302
+    response = import_and_apply(store, browser, ["ann@example.org"])
+    _address, fields = email_step(response)
+    google[0].update(email="second@example.org", sub="second-subject")
+    second, login = signed_in()
+    assert login.status_code == 302
+    with web():
+        refused = post(second, EMAILS, fields)
+        assert refused.status_code == 400
+        assert refusal(refused)[0].startswith("That import is not applied")
+        assert post(browser, EMAILS, fields).status_code == 200
+    assert not LeaderEmailRequest.objects.exists()
+
+
+def test_only_a_leader_import_is_an_email_step(deployment):
+    """#2547's review: a change that added a Ministry leader user some other
+    way (New user) has no leader-import audit event, so its key is refused."""
+    from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRequest
+
+    store, browser = deployment
+    added = user_change(
+        store,
+        browser,
+        "/admin/users/new/",
+        {"email": "lee@example.org", "name": "Leader, Lee", "role": "ministry_leader"},
+    )
+    with web():
+        refused = post(
+            browser, EMAILS, {"follow_on": "import", "import": str(added.request_key)}
+        )
+    assert refused.status_code == 400
+    assert refusal(refused)[0].startswith("That import is not applied")
+    assert not LeaderEmailRequest.objects.exists()
+
+
+def test_the_email_step_warns_again_once_a_leader_was_emailed(deployment):
+    """#2547's review: once one of the imported leaders has an email request
+    since the import (here from the email table; a Send whose answer was
+    lost is the same), the step keeps the re-send warning."""
+    store, browser = deployment
+    response = import_and_apply(store, browser, ["ann@example.org"])
+    _address, fields = email_step(response)
+    with web():
+        first = post(browser, EMAILS, fields)
+    assert first.status_code == 200
+    assert "Each one sends again" not in first.content.decode()
+    with web():
+        table = post(browser, EMAILS, {"email": "ann@example.org"})
+        sent = post(browser, EMAILS, {"action": "confirm", "preview": token(table)})
+        assert sent.status_code == 200, sent.content
+        again = post(browser, EMAILS, fields)
+    body = again.content.decode()
+    assert again.status_code == 200, body
+    assert 'data-review-step="Step 2 of 2: Email"' in body
+    assert (
+        "Nothing is sent until you choose Send 1 email. Each one sends again, so "
+        "check Last emailed first." in body
+    )
+
+
+def test_the_full_import_review_also_says_the_email_step_follows(deployment):
+    """Import all's full review names the step after its Apply sentence."""
+    _store, browser = deployment
+    with web():
+        response = post(browser, IMPORT, {"scope": "all"})
+    text = response.content.decode()
+    assert response.status_code == 200, text
+    assert f"Nothing changes until you choose Apply. {NEXT}<template" in text
+    assert email_step(response)[0] == EMAILS
+    assert f'data-review-title="Import {len(LISTED)} Ministry leaders?"' in text
+
+
+@pytest.mark.parametrize(
+    ("blocked", "said"),
+    [
+        ("paused", "Mail is paused, so email them from Email Ministry leaders"),
+        ("archived", "The campaign is archived, so no email follows."),
+    ],
+)
+def test_no_email_step_is_promised_while_none_could_be_sent(
+    deployment, monkeypatch, blocked, said
+):
+    """Paused mail, or an archived campaign: the review says so instead, and
+    names no step; nor does an answer with nothing to apply."""
+    from parishkit.stewardship.accounts import leader_email_views
+
+    _store, browser = deployment
+    if blocked == "paused":
+        monkeypatch.setattr(leader_email_views, "mail_paused", lambda: True)
+    else:
+        monkeypatch.setattr(
+            leader_email_views, "unavailable", lambda: leader_email_views.ARCHIVED
+        )
+    with web():
+        response = post(browser, IMPORT, {"scope": "all"})
+    text = response.content.decode()
+    assert response.status_code == 200, text
+    assert f"Nothing changes until you choose Apply. {said}" in text
+    assert email_step(response) is None and NEXT not in text
+    assert "data-review-step" not in text
+    monkeypatch.undo()
+    with web():
+        nothing = post(browser, IMPORT, {"scope": "selected", "email": "x@example.org"})
+    assert nothing.status_code == 200 and "Nobody to import" in nothing.content.decode()
+    assert email_step(nothing) is None
+
+
+def test_a_refused_email_step_says_the_leaders_were_imported(deployment, monkeypatch):
+    """Mail paused after the import (#2419): the step's review, and an Apply
+    refused after it, start with the import that was made and offer the step
+    again rather than picking the leaders again."""
+    from parishkit.stewardship.accounts import leader_email_views
+    from parishkit.stewardship.jobs.leader_email_models import LeaderEmailRequest
+
+    store, browser = deployment
+    response = import_and_apply(store, browser, ["ann@example.org"])
+    _address, fields = email_step(response)
+    monkeypatch.setattr(leader_email_views, "mail_paused", lambda: True)
+    with web():
+        refused = post(browser, EMAILS, fields)
+    assert refused.status_code == 400
+    message, fix = refusal(refused)
+    assert message.startswith("The leaders were imported. Mail is paused")
+    assert "Email them now" in fix and "choose the leaders" not in fix
+    monkeypatch.undo()
+    with web():
+        review = post(browser, EMAILS, fields)
+    assert review.status_code == 200
+    monkeypatch.setattr(leader_email_views, "mail_paused", lambda: True)
+    with web():
+        late = post(browser, EMAILS, {"action": "confirm", "preview": token(review)})
+    assert late.status_code == 400
+    message, fix = refusal(late)
+    assert message.startswith("The leaders were imported. Mail is paused")
+    assert "Email them now" in fix
+    # The email table's own review keeps its own words.
+    with web():
+        own = post(browser, EMAILS, {"email": "ann@example.org"})
+    assert refusal(own)[0].startswith("Mail is paused")
+    assert not LeaderEmailRequest.objects.exists()
 
 
 def test_the_import_form_is_checked(deployment):

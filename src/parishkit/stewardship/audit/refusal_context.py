@@ -88,6 +88,10 @@ REASONS = frozenset(
         # send work in progress blocks (#1404 PR 4b): INFO, the reader waits
         # for it or resolves it on Sent mail, then saves again.
         "send_work_blocks",
+        # Sent mail's resend of a Family email whose send an Administrator
+        # stopped (#531): INFO, Send to the rest (#2546) emails the
+        # Families the stop skipped.
+        "send_stopped",
         # Update ParishSoft's Check ParishSoft (#528, ADM-09; #1688): the
         # switch off, nothing Ready to update, a run unfinished, or other
         # campaign work holding the campaign. INFO: the page already draws

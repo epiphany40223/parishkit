@@ -8,6 +8,7 @@ from django.core import signing
 from django.db import connection
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
 from parishkit.stewardship.campaigns.delivery_control_models import (
     DeliveryControlCommand,
 )
@@ -60,6 +61,18 @@ CAUTIONS = {
         "ends only when no email is held or waiting for a decision on "
         "whether it arrived."
     ),
+    # A Testing pause and resume (#531): Testing email, no sender check.
+    "testing_pause": _(
+        "Email may keep going out while you read this. Confirming holds every "
+        "unsent Testing email at that moment and records the counts. If the "
+        "campaign settings or your permissions change first, you need a new "
+        "preview."
+    ),
+    "testing_resume": _(
+        "When you confirm, the email counts and your sign-in are checked "
+        "again. If either changed, nothing is released and you need a new "
+        "preview."
+    ),
 }
 COVERAGE_LABELS = {
     "items": _("Follow-up items covered"),
@@ -107,12 +120,33 @@ def inventory(campaign_id):
 
 
 def _available(campaign, runtime):
-    """Pause is independent of lifecycle and never changes global routing."""
+    """Whether Pause and resume mail serves this campaign now.
+
+    Production's scheduled, active or closed campaign, independent of its
+    lifecycle; or in Testing the current draft until go-live starts (#531),
+    since a pause must never cross into Production. Never changes routing.
+    """
+    if runtime.mode == "testing":
+        return (
+            campaign.state == "draft"
+            and not CampaignCredentialState.objects.filter(
+                campaign=campaign, go_live_gate=True
+            ).exists()
+        )
     return runtime.mode == "production" and campaign.state in {
         "scheduled",
         "active",
         "closed",
     }
+
+
+def _testing(campaign):
+    """A Testing pause's campaign: the current draft (``_available`` admits it).
+
+    A draft is current only in Testing, so its state alone tells the two
+    modes' pause and resume apart once ``_available`` has passed.
+    """
+    return campaign.state == "draft"
 
 
 def health(campaign_id):
@@ -167,7 +201,13 @@ def _family_resume(campaign):
 
 
 def _resume_selection(campaign):
-    """Bind the same complete count-only plan which the SQL effect will recheck."""
+    """Bind the same complete count-only plan which the SQL effect will recheck.
+
+    A Testing resume (#531) releases every held Testing message to the
+    Testing recipient: no sender check and no overdue recovery to plan.
+    """
+    if _testing(campaign):
+        return {"plan": "testing"}
     proof = health(campaign.pk)
     if _prestart_resume(campaign):
         return {"plan": "before_start", "health": proof}
@@ -179,12 +219,19 @@ def _resume_selection(campaign):
     }
 
 
+def _resume_available(campaign):
+    """Resume is offered while paused: in Testing always, in Production per plan."""
+    if _testing(campaign):
+        return campaign.delivery_paused
+    return _prestart_resume(campaign) or _family_resume(campaign)
+
+
 def _action_available(campaign, action):
     """Keep post-close resolution separate from ordinary live resume."""
     if action == "pause":
         return not campaign.delivery_paused
     if action == "resume":
-        return _prestart_resume(campaign) or _family_resume(campaign)
+        return _resume_available(campaign)
     return (
         action == "resolve" and campaign.delivery_paused and campaign.state == "closed"
     )
@@ -340,7 +387,7 @@ def page(request, service, campaign_id):
 
 
 def controls(campaign, runtime):
-    """The page's count-only status of the current campaign's live mail.
+    """The page's count-only status of the current campaign's mail.
 
     Request-free, so the page (``page``) and ``pk-admin send controls`` read
     the same inventory, sender check, availability, resolution choices, next
@@ -349,21 +396,38 @@ def controls(campaign, runtime):
     page shows them only then.
     """
     current = inventory(campaign.pk)
-    proof = health(campaign.pk)
+    # Testing (#531) has no sender check and no overdue recovery: its resume
+    # is ready exactly while paused and releases every held message.
+    testing = runtime.mode == "testing"
+    proof = _testing_health(campaign) if testing else health(campaign.pk)
+    recovery = campaign.delivery_paused and not testing
     return {
         "available": _available(campaign, runtime),
-        "resume_available": _prestart_resume(campaign) or _family_resume(campaign),
+        "testing": testing,
+        "resume_available": _resume_available(campaign),
         "resolve_available": _action_available(campaign, "resolve"),
         "inventory": current,
         "resolution": resolution_choices(current, proof),
         "next_due": next_due(campaign, _now()),
         "health": proof,
-        "family_recovery": (
-            family_recovery_impact(campaign.pk) if campaign.delivery_paused else None
-        ),
-        "digest_recovery": (
-            digest_recovery_impact(campaign.pk) if campaign.delivery_paused else None
-        ),
+        "family_recovery": family_recovery_impact(campaign.pk) if recovery else None,
+        "digest_recovery": digest_recovery_impact(campaign.pk) if recovery else None,
+    }
+
+
+def _testing_health(campaign):
+    """``health``'s shape in Testing: ready exactly while paused, never required.
+
+    The sender check guards live email only; Testing email goes to the
+    Testing recipient (#531, admin-automation "send controls").
+    """
+    return {
+        "ready": campaign.delivery_paused,
+        "required": False,
+        "trouble": None,
+        "proof": None,
+        "checked_at": None,
+        "expires_at": None,
     }
 
 
@@ -407,7 +471,11 @@ def _preview(
             raise StaleRecordError("This delivery control is not currently available.")
         selected = {}
         current = inventory(campaign_id)
-        if action == "resume":
+        if action == "resume" and _testing(campaign):
+            # A Testing resume (#531) needs no sender check, and email still
+            # being sent or not sure it arrived keeps its own handling.
+            selected = _resume_selection(campaign)
+        elif action == "resume":
             if current["submitting"] or current["unknown"]:
                 raise StaleRecordError(
                     "Resume requires resolved delivery: resolve email still being sent "
@@ -532,7 +600,12 @@ def confirm(request, service, campaign_id, *, token, record=None):
             binding["action"] == "resolve"
             and binding["selection"].get("decision") == "release"
         )
-        if releases and campaign.delivery_paused and not health(campaign_id)["ready"]:
+        if (
+            releases
+            and campaign.delivery_paused
+            and not _testing(campaign)
+            and not health(campaign_id)["ready"]
+        ):
             raise SenderCheckRequired("Send a test email first.")
         if (
             not _action_available(campaign, binding["action"])
@@ -552,7 +625,10 @@ def confirm(request, service, campaign_id, *, token, record=None):
                 binding["action"] == "resume"
                 and (
                     binding["selection"] != _resume_selection(campaign)
-                    or not binding["selection"].get("health", {}).get("ready")
+                    or not (
+                        _testing(campaign)
+                        or binding["selection"].get("health", {}).get("ready")
+                    )
                 )
             )
             or (

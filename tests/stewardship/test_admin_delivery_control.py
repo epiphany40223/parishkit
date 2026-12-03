@@ -302,6 +302,28 @@ def test_without_controls_only_the_facts_print(paused):
     assert result["inventory"]["queued"] == 2
 
 
+@pytest.mark.parametrize("paused", [False, True])
+def test_a_testing_draft_resumes_everything_without_a_sender_check(paused):
+    """A Testing pause (#531): Resume is offered exactly while paused, binds
+    the plan ``testing`` (every held message, no recovery plan) and needs no
+    sender check; its health reads ready exactly while paused."""
+    from parishkit.stewardship.accounts import delivery_control_commands as commands
+
+    draft = SimpleNamespace(pk=CAMPAIGN, state="draft", delivery_paused=paused)
+    assert commands._action_available(draft, "resume") is paused
+    assert commands._action_available(draft, "pause") is not paused
+    assert commands._action_available(draft, "resolve") is False
+    assert commands._resume_selection(draft) == {"plan": "testing"}
+    assert commands._testing_health(draft) == {
+        "ready": paused,
+        "required": False,
+        "trouble": None,
+        "proof": None,
+        "checked_at": None,
+        "expires_at": None,
+    }
+
+
 def test_the_catalog_entry():
     """Any session, no state change, no event, prompt or recent sign-in."""
     entry = {item["name"]: item for item in admin_cli.catalog()}["send controls"]

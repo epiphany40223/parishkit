@@ -218,9 +218,16 @@ def test_a_resolution_preview_prints_its_choice_and_coverage():
     assert "d" * 64 not in json.dumps(result)
 
 
-def prompt(monkeypatch, value):
-    """The prompt's lines for a token the page's own parser reads as ``value``."""
+def prompt(monkeypatch, value, *, testing=False):
+    """The prompt's lines for a token the page's own parser reads as ``value``.
+
+    ``testing`` says whether the token's campaign is a Testing draft (#531),
+    which the prompt reads from the database for a pause.
+    """
     monkeypatch.setattr(commands, "_binding", lambda token: value)
+    monkeypatch.setattr(
+        admin_delivery_control, "_testing_campaign", lambda campaign_id: testing
+    )
     return admin_delivery_control.confirm_prompt_lines("token")
 
 
@@ -234,6 +241,15 @@ RESUME_CAUTION = (
     "When you confirm, the test email check, the email counts, the campaign "
     "dates and your sign-in are checked again. If any of them changed, nothing "
     "is released and you need a new preview."
+)
+TESTING_PAUSE_CAUTION = (
+    "Email may keep going out while you read this. Confirming holds every "
+    "unsent Testing email at that moment and records the counts. If the "
+    "campaign settings or your permissions change first, you need a new preview."
+)
+TESTING_RESUME_CAUTION = (
+    "When you confirm, the email counts and your sign-in are checked again. If "
+    "either changed, nothing is released and you need a new preview."
 )
 RESOLVE_CAUTION = (
     "These counts are checked again when you confirm. Other held types and "
@@ -261,6 +277,21 @@ def test_the_prompt_says_what_each_confirmation_does(monkeypatch):
         "Overdue Family emails to send: 4. Duplicate overdue sends to skip: 1. "
         "Overdue sends that no longer apply: 2. Report emails to send: 1.",
         RESUME_CAUTION,
+    )
+    # A Testing pause and resume (#531) say Testing email; Resume releases
+    # every held message to the Testing recipient.
+    assert prompt(monkeypatch, binding("pause", {}), testing=True) == (
+        "Pause Testing email for the current campaign: every unsent "
+        "Testing email is held when you confirm.",
+        "Reason: Wrong reminder text",
+        "Unsent messages to hold: 3. Still sending: 1. Not sure it arrived: 0.",
+        TESTING_PAUSE_CAUTION,
+    )
+    assert prompt(monkeypatch, binding("resume", {"plan": "testing"})) == (
+        "Resume Testing email for the current campaign.",
+        "Reason: Wrong reminder text",
+        "Held Testing messages to release to the Testing recipient: 2.",
+        TESTING_RESUME_CAUTION,
     )
     early = binding("resume", {"plan": "before_start", "health": HEALTH})
     assert prompt(monkeypatch, early) == (
@@ -313,7 +344,7 @@ def test_the_prompt_and_the_page_share_their_cautions():
         / "stewardship"
         / "delivery-control.html"
     ).read_text()
-    for name in ("pause", "resume", "resolve"):
+    for name in ("pause", "resume", "resolve", "testing_pause", "testing_resume"):
         assert f"{{{{ cautions.{name} }}}}" in template
     for name in ("items", "daily_ranges"):
         assert f"{{{{ coverage_labels.{name} }}}}" in template
@@ -321,6 +352,8 @@ def test_the_prompt_and_the_page_share_their_cautions():
         PAUSE_CAUTION,
         RESUME_CAUTION,
         RESOLVE_CAUTION,
+        TESTING_PAUSE_CAUTION,
+        TESTING_RESUME_CAUTION,
     ]
     # Nor does the template keep its own copy of any of them.
     for text in (PAUSE_CAUTION, RESUME_CAUTION, RESOLVE_CAUTION):

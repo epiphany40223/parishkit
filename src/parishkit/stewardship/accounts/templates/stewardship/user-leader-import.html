@@ -19,10 +19,18 @@ rows are on the page behind the dialog, so it lists none of them, says in
 one sentence what Apply does, with the count, and names its own question
 (data-review-title) and that sentence (data-review-describedby), which
 replace the dialog's for this answer only.
-{% endcomment %}{% if confirmation %}<div data-review-answer data-review-done="{% translate 'Leaders imported.' %}" data-review-title="{% translate 'Import the selected leaders?' %}" data-review-describedby="leader-import-summary">
-<p id="leader-import-summary">{% blocktranslate count count=added|length trimmed %}This adds the chosen leader as a user with the role Ministry leader.{% plural %}This adds the {{ count }} chosen leaders as users with the role Ministry leader.{% endblocktranslate %}</p>
+Either kind asks "Import 2 Ministry leaders?" (data-review-title), and its
+status line once applied is "2 leaders imported at 3:42 PM." ({time} is
+filled in by ui-v1.js). With nobody left to import, closing the dialog
+brings the lists up to date in place (data-review-refresh).
+With ``next_step`` (#2419, admin-portal spec "Import, then email") the
+import is Step 1 of 2 (data-review-step) of a two-step review, and
+user-leader-step.html adds the sentence and the template naming Step 2;
+with ``step_blocked`` it adds why no email follows instead.
+{% endcomment %}{% blocktranslate count count=added|length trimmed asvar done %}{{ count }} leader imported at {time}.{% plural %}{{ count }} leaders imported at {time}.{% endblocktranslate %}{% blocktranslate count count=added|length trimmed asvar question %}Import {{ count }} Ministry leader?{% plural %}Import {{ count }} Ministry leaders?{% endblocktranslate %}{% if confirmation %}<div data-review-answer data-review-done="{{ done }}" data-review-title="{{ question }}" data-review-describedby="leader-import-summary"{% if next_step %} data-review-step="{% translate 'Step 1 of 2: Import' %}"{% endif %}>
+<p id="leader-import-summary">{% blocktranslate count count=added|length trimmed %}This adds the chosen leader as a user with the role Ministry leader.{% plural %}This adds the {{ count }} chosen leaders as users with the role Ministry leader.{% endblocktranslate %}{% include "stewardship/user-leader-step.html" %}</p>
 <input type="hidden" name="preview" value="{{ preview }}" data-review-preview>
-</div>{% else %}<div data-review-answer data-review-done="{% translate 'Leaders imported.' %}">
+</div>{% else %}<div data-review-answer data-review-done="{{ done }}"{% if added %} data-review-title="{{ question }}"{% endif %}{% if next_step %} data-review-step="{% translate 'Step 1 of 2: Import' %}"{% endif %}{% if not preview %} data-review-refresh{% endif %}>
 <h3 id="leader-import-title">{% if added %}{% blocktranslate count count=added|length %}{{ count }} new user{% plural %}{{ count }} new users{% endblocktranslate %}{% else %}{% translate "Nobody to import" %}{% endif %}</h3>
 {% if added %}<p>{% translate "Each person below becomes a user with the role Ministry leader, named as the Member column shows. You can change a Name later with Edit." %}</p>
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="leader-import-caption">
@@ -40,7 +48,7 @@ replace the dialog's for this answer only.
 </table>
 </div>
 {% if remaining %}<p class="notice">{% blocktranslate count count=remaining with limit=limit %}One change adds at most {{ limit }} users, so {{ count }} more leader stays in the list; import it after this change is applied.{% plural %}One change adds at most {{ limit }} users, so {{ count }} more leaders stay in the list; import them after this change is applied.{% endblocktranslate %}</p>{% endif %}
-{% else %}<p>{% translate "None of the chosen leaders can be imported now. Cancel, then reload the page to see the current list." %}</p>{% endif %}
+{% else %}<p>{% translate "None of the chosen leaders can be imported now. Closing this brings the lists up to date." %}</p>{% endif %}
 {% if skipped %}<h3 id="leader-skipped-title">{% translate "Skipped" %}</h3>
 <p>{% translate "These were chosen but are left as they are." %}</p>
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="leader-skipped-caption">
@@ -52,6 +60,6 @@ replace the dialog's for this answer only.
   </tbody>
 </table>
 </div>{% endif %}
-{% if preview %}<p>{% translate "Nothing changes until you choose Apply." %}</p>
+{% if preview %}<p>{% translate "Nothing changes until you choose Apply." %}{% include "stewardship/user-leader-step.html" %}</p>
 <input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endif %}
 </div>{% endif %}

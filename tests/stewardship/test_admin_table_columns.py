@@ -229,13 +229,15 @@ FAMILY_LABELS = {
 # Update ParishSoft writes each Member whole and leaves its Conflicts and
 # Cannot checks for staff to find in ParishSoft (#528). Plus
 # the Users page's ParishSoft Ministry leaders table and its import review,
-# kept at the Administrator's request (2026-10-12, #932).
+# kept at the Administrator's request (2026-10-12, #932), and the Ministries
+# page's Leaders tab, which lists the same leaders (#2418).
 MEMBER_DUID_PAGES = {
     "census-changes.html",
     "update-parishsoft.html",
     # Census Add's dialog asks for the Member's DUID (#1710).
     "census-worklist-add.html",
     "limitations-report.html",
+    "ministries-leaders.html",
     "ministry-followup.html",
     # Ministry requests' review worklist (#1684): its help and Add's Member.
     "ministry-requests.html",

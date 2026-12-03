@@ -39,7 +39,11 @@ from parishkit.stewardship.accounts.integration_forms import (
     InlineCredentialForm,
     IntegrationForm,
 )
-from parishkit.stewardship.accounts.ministry_views import CATALOG_SORTING
+from parishkit.stewardship.accounts.ministry_views import (
+    CATALOG_SORTING,
+    TABS_ID,
+    ministry_tabs,
+)
 from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.presence import PRESENCE_SORTING
 from parishkit.stewardship.accounts.schedule_changes import describe as _describe
@@ -158,6 +162,7 @@ from .live_status_components import POSTS as LIVE_STATUS_POSTS
 from .live_status_components import components as live_status_components
 from .log_components import components as log_components
 from .menu_components import components as menu_components
+from .ministry_leaders_components import components as ministry_leaders_components
 from .not_found_components import components as not_found_components
 from .past_campaign_components import POSTS as PAST_CAMPAIGN_POSTS
 from .past_campaign_components import components as past_campaign_components
@@ -636,6 +641,9 @@ def component_responses():
         "name": "Community outreach",
         "included": True,
     }
+
+    # The Ministries page on its Catalog tab, the default (#2418).
+    catalog_tab = {"tabs": ministry_tabs("/ministries", {}), "tabs_id": TABS_ID}
 
     def ministries_table(parameters, search=""):
         """The two-row Ministry catalog table under the given sort/page choice,
@@ -2093,7 +2101,7 @@ def component_responses():
         (
             "/ministries",
             "ministries",
-            {"table": ministries_table({}), "query": ""},
+            catalog_tab | {"table": ministries_table({}), "query": ""},
         ),
         (
             "/parish-settings",
@@ -2178,7 +2186,7 @@ def component_responses():
             (
                 "/ministries?" + query,
                 "ministries",
-                {"table": ministries_table(chosen), "query": ""},
+                catalog_tab | {"table": ministries_table(chosen), "query": ""},
             )
             for query, chosen in (
                 (ministries_table({}).heading_query("name"), {"sort": "-name"}),
@@ -2201,7 +2209,8 @@ def component_responses():
             (
                 f"/ministries?q={search}&size=50&sort=name",
                 "ministries",
-                {
+                catalog_tab
+                | {
                     "table": ministries_table({}, search),
                     "query": search,
                 },
@@ -2269,6 +2278,7 @@ def component_responses():
     responses.update(dashboard_components(context, admin))
     responses.update(timeline_components(context, admin))
     responses.update(tabs_components(context, admin))
+    responses.update(ministry_leaders_components(context, admin))
     responses.update(find_family_components(context, admin))
     responses.update(user_components(context, admin))
     responses.update(user_timeline_components(context, admin))

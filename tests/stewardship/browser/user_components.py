@@ -36,6 +36,20 @@ The browser checks need no database:
   from ``EMAILED``, where the never-emailed leader's email is queued;
   ``EMAILS_UNAVAILABLE`` has no current campaign with Ministries, so the
   section says so in place of the table.
+- ``LIST_FOLLOW`` (#2419, "Import, then email"): ``LIST`` whose import
+  posts to ``IMPORT_FOLLOW``, Step 1 of 2: a confirmation for Ann Jones
+  naming its email step at ``STEP`` (its marker and a request key). Once
+  Apply is applied the page is redrawn from ``FOLLOWED`` (Ann a Ministry
+  leader user, never emailed) and the step posts to ``STEP``, which answers
+  Step 2 of 2 for her with the See the email sample; its Send 1 email posts
+  there too and redraws from ``FOLLOWED_EMAILED`` (her email queued).
+  ``LIST_FOLLOW_ALL``'s Import all posts to ``IMPORT_FOLLOW_ALL``, the full
+  review of all three leaders, whose step at ``STEP_ALL`` reviews three
+  emails. ``LIST_FOLLOW_GONE`` redraws from ``FOLLOWED_GONE``, whose email
+  section is unavailable (``EMAILS_UNAVAILABLE``'s). ``LIST_PAUSED``'s
+  import (``IMPORT_PAUSED``) says mail is paused instead of naming a step;
+  ``LIST_STEP_REFUSED``'s step (``STEP_REFUSED``) is refused as paused
+  mail is after an applied import.
 - ``LEADERS_WIDE``: ``LIST`` whose leaders table holds ``WIDE_LEADERS``
   (#2342): seven-digit Member DUIDs, and a leader of every Ministry in
   ``MANY_MINISTRIES``, whose whole list wraps within the row.
@@ -68,7 +82,14 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from django import forms
 from django.template.loader import render_to_string
 
-from parishkit.stewardship.accounts.leader_email_views import NO_CAMPAIGN
+from parishkit.stewardship.accounts.leader_email_views import (
+    IMPORTED,
+    NO_CAMPAIGN,
+    PAUSED,
+    PAUSED_AGAIN_FIX,
+    STEP_PAUSED,
+    strip_links,
+)
 from parishkit.stewardship.accounts.leader_email_views import PREFIX as EMAIL_PREFIX
 from parishkit.stewardship.accounts.leader_emails import (
     EMAIL_SORTING,
@@ -94,7 +115,11 @@ from parishkit.stewardship.accounts.user_views import (
     review_lines,
     table_rows,
 )
-from parishkit.stewardship.jobs.leader_email_content import LeaderMinistry
+from parishkit.stewardship.jobs.leader_email_content import (
+    LeaderEmailFacts,
+    LeaderMinistry,
+    render_leader_email,
+)
 from parishkit.stewardship.web.part_status import part_status
 from parishkit.stewardship.web.tables import paginate
 
@@ -141,6 +166,23 @@ LEADERS_WAITING = "/users-leaders-waiting"
 # imported, nobody skipped.
 LIST_CONFIRM = "/users-import-confirm"
 IMPORT_CONFIRM = "/users/leaders/import-confirm"
+# Import, then email (#2419): the import's follow-on email review.
+LIST_FOLLOW = "/users-import-then-email"
+IMPORT_FOLLOW = "/users/leaders/import-follow"
+FOLLOWED = "/users-imported"
+FOLLOWED_EMAILED = "/users-imported-emailed"
+STEP = "/users/leader-emails-step"
+LIST_FOLLOW_ALL = "/users-import-all-then-email"
+IMPORT_FOLLOW_ALL = "/users/leaders/import-follow-all"
+FOLLOWED_ALL = "/users-imported-all"
+STEP_ALL = "/users/leader-emails-step-all"
+LIST_FOLLOW_GONE = "/users-import-then-unavailable"
+FOLLOWED_GONE = "/users-imported-unavailable"
+LIST_PAUSED = "/users-import-paused"
+IMPORT_PAUSED = "/users/leaders/import-paused"
+LIST_STEP_REFUSED = "/users-import-step-refused"
+IMPORT_STEP_REFUSED = "/users/leaders/import-step-refused"
+STEP_REFUSED = "/users/leader-emails-step-refused"
 # Email Ministry leaders (#1592).
 EMAILS = "/users/leader-emails"
 LIST_EMAILS = "/users-emails"
@@ -225,6 +267,17 @@ EMAIL_ROWS = [
         emailed=MOMENT,
         label="Delivered",
     ),
+]
+# EMAIL_ROWS once Ann Jones is imported (#2419), then once she is emailed.
+IMPORTED_ROWS = [email_row("ann.jones@example.org", "Jones, Ann"), *EMAIL_ROWS]
+IMPORTED_EMAILED_ROWS = [
+    email_row(
+        "ann.jones@example.org",
+        "Jones, Ann",
+        emailed=MOMENT,
+        label="Still sending (queued)",
+    ),
+    *EMAIL_ROWS,
 ]
 # EMAIL_ROWS once the never-emailed leader's email is queued.
 QUEUED_ROWS = [
@@ -384,6 +437,48 @@ def _entry(
     )
 
 
+def sample(email, name, ministries):
+    """The See the email sample (#2419) of ``email``'s email, in Testing,
+    compiled by the send's own renderer as the review's view does."""
+    subject, html, _text, _routed = render_leader_email(
+        LeaderEmailFacts(
+            parish="St. Example Parish",
+            campaign="Stewardship 2027",
+            public_origin="https://stewardship.example",
+            mode="testing",
+            testing_recipient="test@example.org",
+            ministries={email: ministries},
+        ),
+        email,
+    )
+    return {"name": name, "subject": subject, "html": strip_links(html)}
+
+
+def email_step(leaders):
+    """Step 2 of 2 for ``leaders`` just imported (#2419): one Choir each, in
+    Testing, with the See the email sample."""
+    ministries = (LeaderMinistry(4, "Choir", 2, 1),)
+    return render_to_string(
+        "stewardship/user-leader-emails.html",
+        {
+            "emailed": [
+                {
+                    "email": row["email"],
+                    "name": row["name"],
+                    "facts": LeaderFacts(row["email"], ministries),
+                }
+                for row in leaders
+            ],
+            "skipped": [],
+            "remaining": 0,
+            "testing_recipient": "test@example.org",
+            "preview": "synthetic-preview",
+            "imported": len(leaders),
+            "sample": sample(leaders[0]["email"], leaders[0]["name"], ministries),
+        },
+    )
+
+
 def components(context, admin):
     """Every page above, and the POST answers (see the module docstring)."""
     values = context | {"admin_chrome": admin}
@@ -446,6 +541,31 @@ def components(context, admin):
             "confirmation": True,
         },
     )
+
+    # Import, then email (#2419): Step 1 of 2 for Ann Jones, for all three,
+    # and with mail paused; and their steps.
+    def leader_step(added, url, *, confirmation=True, blocked=None):
+        """An import review naming its email step at ``url`` (or ``blocked``)."""
+        return render_to_string(
+            "stewardship/user-leader-import.html",
+            {
+                "added": added,
+                "skipped": [],
+                "remaining": 0,
+                "limit": 100,
+                "preview": "synthetic-preview",
+                "confirmation": confirmation,
+                "next_step": None if blocked else {"url": url, "key": uuid4()},
+                "step_blocked": blocked,
+            },
+        )
+
+    leader_follow = leader_step(LEADERS[:1], STEP)
+    leader_follow_all = leader_step(LEADERS, STEP_ALL, confirmation=False)
+    leader_paused = leader_step(LEADERS[:1], None, blocked=STEP_PAUSED)
+    leader_step_refused = leader_step(LEADERS[:1], STEP_REFUSED)
+    step_review = email_step(LEADERS[:1])
+    step_all_review = email_step(LEADERS)
     email_review = render_to_string(
         "stewardship/user-leader-emails.html",
         {
@@ -479,6 +599,14 @@ def components(context, admin):
             "remaining": 0,
             "testing_recipient": "test@example.org",
             "preview": "synthetic-preview",
+            "sample": sample(
+                "leader@example.org",
+                "Leader, Lee",
+                (
+                    LeaderMinistry(4, "Choir", 2, 1),
+                    LeaderMinistry(9, "Food pantry", 0, 0),
+                ),
+            ),
         },
     )
     status = render_to_string(
@@ -512,6 +640,45 @@ def components(context, admin):
         PENDING: ("text/html", pending),
         LIST_PENDING: _list(values, records, delete=DELETE_PENDING),
         LIST_CONFIRM: _list(values, records, import_url=IMPORT_CONFIRM),
+        LIST_FOLLOW: _list(values, records, import_url=IMPORT_FOLLOW, refresh=FOLLOWED),
+        FOLLOWED: _list(
+            values,
+            records,
+            refresh=FOLLOWED_EMAILED,
+            leaders=LEADERS[1:],
+            emails=IMPORTED_ROWS,
+        ),
+        LIST_FOLLOW_ALL: _list(
+            values, records, import_url=IMPORT_FOLLOW_ALL, refresh=FOLLOWED_ALL
+        ),
+        FOLLOWED_ALL: _list(
+            values,
+            records,
+            refresh=FOLLOWED_EMAILED,
+            leaders=[],
+            emails=IMPORTED_ROWS,
+        ),
+        LIST_FOLLOW_GONE: _list(
+            values, records, import_url=IMPORT_FOLLOW, refresh=FOLLOWED_GONE
+        ),
+        FOLLOWED_GONE: _list(
+            values,
+            records,
+            refresh=FOLLOWED_GONE,
+            leaders=LEADERS[1:],
+            emails_unavailable=NO_CAMPAIGN,
+        ),
+        LIST_PAUSED: _list(values, records, import_url=IMPORT_PAUSED),
+        LIST_STEP_REFUSED: _list(
+            values, records, import_url=IMPORT_STEP_REFUSED, refresh=FOLLOWED
+        ),
+        FOLLOWED_EMAILED: _list(
+            values,
+            records,
+            refresh=FOLLOWED_EMAILED,
+            leaders=LEADERS[1:],
+            emails=IMPORTED_EMAILED_ROWS,
+        ),
         LEADERS_WIDE: _list(
             values, records, refresh=LEADERS_WIDE, leaders=WIDE_LEADERS
         ),
@@ -595,6 +762,25 @@ def components(context, admin):
             ),
             IMPORT: (200, None, leader_review),
             IMPORT_CONFIRM: (200, None, leader_confirm),
+            IMPORT_FOLLOW: (200, None, leader_follow),
+            STEP: (200, None, step_review),
+            IMPORT_FOLLOW_ALL: (200, None, leader_follow_all),
+            STEP_ALL: (200, None, step_all_review),
+            IMPORT_PAUSED: (200, None, leader_paused),
+            IMPORT_STEP_REFUSED: (200, None, leader_step_refused),
+            STEP_REFUSED: (
+                400,
+                None,
+                json.dumps(
+                    {
+                        "errors": [{"code": "invalid"}],
+                        "refusal": {
+                            "message": f"{IMPORTED} {PAUSED}",
+                            "fix": str(PAUSED_AGAIN_FIX),
+                        },
+                    }
+                ),
+            ),
             EMAILS: (200, None, email_review),
         }
     )

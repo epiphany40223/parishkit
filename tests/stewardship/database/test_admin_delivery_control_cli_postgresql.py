@@ -59,9 +59,10 @@ def page_document(item):
     return controls_model(status["campaign"], status).to_document()
 
 
-def test_a_testing_draft_offers_no_control(admin):
-    """In Testing the page offers no control; a read-only session reads the
-    counts, and nothing is recorded."""
+def test_a_testing_draft_offers_pause(admin):
+    """In Testing the page offers Pause for the current draft (#531), with
+    no sender check or recovery; a read-only session reads the counts, and
+    nothing is recorded."""
     store = admin.service.store
     _, row, _ = add_draft(store, store.active(), uuid4())
     _, reader, _ = paired(admin.service, scope="read-only")
@@ -70,7 +71,8 @@ def test_a_testing_draft_offers_no_control(admin):
     assert code == 0, document
     result = document["result"]
     assert result["campaign_id"] == row["id"]
-    assert not result["available"] and not result["paused"]
+    assert result["available"] and not result["paused"]
+    assert result["pause_available"]
     assert result["paused_at"] is None and result["reason"] is None
     assert result["inventory"]["queued"] == result["inventory"]["held"] == 0
     assert result["health"] == {

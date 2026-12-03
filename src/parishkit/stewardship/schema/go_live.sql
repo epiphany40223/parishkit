@@ -32,7 +32,7 @@ BEGIN
         JOIN public.stewardship_campaign campaign ON campaign.id=runtime.current_campaign_id
         JOIN public.stewardship_portal_user actor ON actor.id=NEW.actor_id AND NOT actor.disabled
         JOIN public.stewardship_address_rule rule ON rule.configuration_id=runtime.active_configuration_id
-            AND rule.email=actor.email AND rule.roles @> '["administrator"]'::jsonb
+            AND rule.email=actor.email AND rule.roles OPERATOR(pg_catalog.@>) '["administrator"]'::jsonb
         JOIN public.stewardship_portal_session login ON login.principal_id=actor.id
             AND login.revoked_at IS NULL AND login.expires_at>clock_timestamp()
             AND login.last_activity_at>clock_timestamp()-interval '60 minutes'
@@ -44,6 +44,13 @@ BEGIN
         RAISE EXCEPTION 'Go-live command requires current Admin scope' USING ERRCODE='23514';
     END IF;
     IF TG_TABLE_NAME='stewardship_production_request' AND TG_OP='INSERT' THEN
+        -- Start go-live waits for Testing email to be resumed (#531), so the
+        -- campaign never enters Production paused; the go-live gate then
+        -- refuses a new pause until go-live is stopped or done.
+        IF EXISTS (SELECT 1 FROM public.stewardship_campaign
+                   WHERE id=campaign_uuid AND delivery_paused) THEN
+            RAISE EXCEPTION 'Go-live requires Testing email to be resumed first' USING ERRCODE='23514';
+        END IF;
         IF NEW.initiated_by_id IS DISTINCT FROM NEW.actor_id
            OR NOT EXISTS (
             SELECT 1 FROM public.stewardship_portal_session

@@ -78,7 +78,12 @@ def test_the_section_and_its_review_are_accessible(
         "checkbox", name="Select Leader, Lee (leader@example.org)"
     ).check()
     page.get_by_role("button", name="Email selected").click()
-    visible(page.get_by_role("dialog", name="Review Ministry leader emails"))
+    dialog = page.get_by_role("dialog", name="Email 2 Ministry leaders?")
+    visible(dialog)
+    assert axe_violations(page, axe_source) == []
+    # The See the email sample, opened, too (#2419).
+    dialog.get_by_text("See the email").click()
+    visible(dialog.locator("[data-email-sample]"))
     assert axe_violations(page, axe_source) == []
 
 
@@ -166,12 +171,22 @@ def test_email_selected_reviews_then_applies_in_place(page, component_origin):
     fields = parse_qs(sent.value.post_data or "")
     assert fields["email"] == ["cy.young@example.org"]
     assert set(fields) == {"csrfmiddlewaretoken", "email"}
-    dialog = page.get_by_role("dialog", name="Review Ministry leader emails")
+    dialog = page.get_by_role("dialog", name="Email 2 Ministry leaders?")
     visible(dialog)
     assert page.evaluate("document.activeElement.id") == "emails-review-title"
+    # Its accept button names the send (UX conventions, an accept label that
+    # names a send, #2419); its last line names that label.
+    visible(
+        dialog.get_by_text(
+            "Nothing is sent until you choose Send 2 emails. Each one sends "
+            "again, so check Last emailed first."
+        )
+    )
+    assert dialog.get_by_role("button", name="Apply").count() == 0
     visible(dialog.get_by_role("heading", name="2 emails"))
-    visible(dialog.get_by_text("Choir: 2 asking to join · 1 asking to leave"))
-    visible(dialog.get_by_text("Food pantry: None to review"))
+    listed = dialog.get_by_label("Emails to send")
+    visible(listed.get_by_text("Choir: 2 asking to join · 1 asking to leave"))
+    visible(listed.get_by_text("Food pantry: None to review"))
     visible(
         dialog.get_by_text(
             "Testing mode: every email goes to the Testing recipient, "
@@ -180,12 +195,16 @@ def test_email_selected_reviews_then_applies_in_place(page, component_origin):
     )
     visible(dialog.get_by_role("heading", name="Skipped"))
     with page.expect_request(lambda request: request.method == "POST") as applied:
-        dialog.get_by_role("button", name="Apply").click()
+        dialog.get_by_role("button", name="Send 2 emails").click()
     fields = parse_qs(applied.value.post_data or "")
     assert fields["action"] == ["confirm"]
     assert fields["preview"] == ["synthetic-preview"]
     eventually(page, "!document.getElementById('emails-review').open")
-    visible(page.locator("#emails-outcome").get_by_text("Emails queued."))
+    eventually(
+        page,
+        "/^2 leaders emailed at \\S+/.test("
+        "document.getElementById('emails-outcome').textContent)",
+    )
     visible(region(page).get_by_text("· Still sending (queued)"))
     assert page.evaluate("window.notReloaded === true")
     assert not failures

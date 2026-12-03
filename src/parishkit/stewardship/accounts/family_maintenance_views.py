@@ -31,10 +31,8 @@ def _page(request, *, message="", error=None):
     beside it (400), not on an error page.
     """
     state = family_maintenance.current_state(cached=False)
-    campaign = SystemConfiguration.objects.values_list(
-        "current_campaign_id", "mode"
-    ).first()
-    campaign_id, mode = campaign or (None, None)
+    campaign = SystemConfiguration.objects.values_list("current_campaign_id").first()
+    campaign_id = (campaign or (None,))[0]
     response = render(
         request,
         "stewardship/family-portal-maintenance.html",
@@ -43,9 +41,8 @@ def _page(request, *, message="", error=None):
             # By name, linked to the user's Timeline (#2259).
             "closed_by": actor_names([state.actor_id]).get(str(state.actor_id)),
             "message_limit": family_maintenance.MESSAGE_LIMIT,
-            "delivery_url": reverse("admin:delivery_control")
-            if campaign_id and mode == "production"
-            else None,
+            # Either mode: Testing email can be paused too (#531).
+            "delivery_url": reverse("admin:delivery_control") if campaign_id else None,
             "message": message,
             "message_error": error,
         },

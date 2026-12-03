@@ -102,6 +102,9 @@ PROBLEMS = {
     "campaign_work_held": _(
         "Another campaign operation currently holds this workflow."
     ),
+    "testing_mail_paused": _(
+        "Resume Testing email on Pause and resume mail before going live."
+    ),
     "other_campaign_live": _("Another campaign is scheduled or active."),
     "configuration_pending": _("Wait for the pending configuration change to finish."),
     "parishsoft_check_required": _(
@@ -146,6 +149,7 @@ FIXES = {
     "testing_delivery_unresolved": "deliveries",
     "production_delivery_unresolved": "deliveries",
     "campaign_work_held": "background",
+    "testing_mail_paused": "delivery_control",
     "parishsoft_check_required": "integrations",
     "google_workspace_check_required": "integrations",
     "slack_check_required": "integrations",

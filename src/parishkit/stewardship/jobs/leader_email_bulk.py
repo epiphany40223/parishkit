@@ -425,7 +425,7 @@ def held_now(message_id, configuration_id, leader):
         return "restore"
     if runtime["active_configuration_id"] != configuration_id:
         return "configuration"
-    if message.mode == "production" and runtime["current_campaign__delivery_paused"]:
+    if runtime["current_campaign__delivery_paused"]:  # Testing too (#531)
         return "paused"
     if not leader.recipient_current(message):
         return "recipient"
