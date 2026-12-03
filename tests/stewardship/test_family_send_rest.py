@@ -26,17 +26,66 @@ ADMIN = Actor("Pat Admin")
 PAUSED_LINE = "Mail is paused, so these emails wait until it resumes."
 
 
-def test_the_new_time_is_now_to_the_minute_in_the_campaign_zone():
+def test_a_reminders_new_time_is_now_to_the_minute_in_the_campaign_zone():
     """Seconds dropped, in the campaign's zone; the saved time itself is one
-    minute earlier, so the change always makes a new revision."""
+    minute earlier, so the change always makes a new revision. The stopped
+    revision's due time does not matter for a reminder."""
     zone = "America/New_York"
     assert rests.send_time(NOW, zone, {}) == ("2054-10-01", "10:00:00")
     saved = {"date": "2054-10-01", "time": "10:00:00"}
     assert rests.send_time(NOW, zone, saved) == ("2054-10-01", "09:59:00")
+    assert rests.send_time(NOW, zone, saved, "reminder", NOW - timedelta(days=3)) == (
+        "2054-10-01",
+        "09:59:00",
+    )
     # Just after midnight, the minute before is the day before.
     midnight = datetime(2054, 10, 2, 4, 0, 5, tzinfo=UTC)
     saved = {"date": "2054-10-02", "time": "00:00:00"}
     assert rests.send_time(midnight, zone, saved) == ("2054-10-01", "23:59:00")
+
+
+def written(day, clock, zone="America/New_York"):
+    """The instant a schedule saved as ``day`` and ``clock`` is due at, as
+    the installer reads it (a repeated hour's first occurrence)."""
+    return send_rest_offer.instant(day, clock, zone, NOW)
+
+
+@pytest.mark.parametrize(
+    ("saved", "new", "earlier"),
+    [
+        # An ordinary time: one minute before, whatever now is.
+        (("2054-10-01", "09:00:00"), ("2054-10-01", "08:59:00"), 1),
+        # Across midnight: the day before.
+        (("2054-10-02", "00:00:00"), ("2054-10-01", "23:59:00"), 1),
+        # Spring forward (2:00 AM becomes 3:00 AM on 2055-03-14): 3:00 AM
+        # just after the gap becomes 1:59 AM, exactly one minute earlier,
+        # never the nonexistent 2:59 AM, which would read as 3:00 AM again.
+        (("2055-03-14", "03:00:00"), ("2055-03-14", "01:59:00"), 1),
+        # Fall back (2:00 AM becomes 1:00 AM again on 2054-11-01): 2:00 AM
+        # becomes 1:59 AM, which reads as the first 1:59 AM, 61 minutes
+        # earlier: still past and before every reminder.
+        (("2054-11-01", "02:00:00"), ("2054-11-01", "01:59:00"), 61),
+    ],
+)
+def test_an_invitation_keeps_its_time_one_minute_earlier(saved, new, earlier):
+    """An invitation's new time is its stopped revision's due instant less
+    one minute, written in the campaign's zone (#2563), so it differs from
+    the saved one (a new revision) and is never later; now does not
+    matter."""
+    due = written(*saved)
+    later = due + timedelta(days=9)
+    assert (
+        rests.send_time(
+            later,
+            "America/New_York",
+            dict(zip(("date", "time"), saved, strict=True)),
+            "initial",
+            due,
+        )
+        == new
+    )
+    assert new != saved
+    assert due - written(*new) == timedelta(minutes=earlier)
 
 
 def offer(**values):
@@ -81,8 +130,8 @@ def offer(**values):
 )
 def test_the_offer_line_says_the_first_state_that_applies(values, state):
     """Being applied, another change waits, not due yet, still going out,
-    not sure they arrived, nobody left, the rule, then ready, in that
-    order."""
+    not sure they arrived, nobody left, an invitation in the campaign's
+    first minute (the rule), then ready, in that order."""
     assert offer(**values).state == state
 
 
@@ -207,7 +256,8 @@ def test_the_preview_gives_its_context_and_names_its_button():
     assert "Families who get it: 590." in html
     assert "Dates and mail schedules will show this email at" in html
     assert "instead of" in html and "It leaves its series." not in html
-    assert str(rests.NOT_AGAIN) in html and str(rests.REMINDERS_FOLLOW) in html
+    assert str(rests.NOT_AGAIN) in html and str(rests.REMINDERS_SKIPPED) in html
+    assert str(rests.REMINDER_LATE) not in html
     assert "Send to 590 Families</button>" in html
     assert (
         "Nothing is sent until you choose Send to 590 Families. If something is "
@@ -249,7 +299,9 @@ def test_testing_sends_test_emails_and_a_reminder_may_leave_its_series():
             )
         }
     )
-    assert str(rests.REMINDERS_FOLLOW) not in html
+    # A reminder's own line: Families reached late skip it (#2563).
+    assert str(rests.REMINDERS_SKIPPED) not in html
+    assert str(rests.REMINDER_LATE) in html
     assert PAUSED_LINE in html and "Testing mode" not in html
     assert (
         "Families who get it: 590 (the 588 the stop skipped and 2 whose email failed)."
@@ -283,7 +335,7 @@ def test_testing_sends_test_emails_and_a_reminder_may_leave_its_series():
             {"reason": "rule", "problems": ("Every reminder must be sent after.",)},
             "shows each email's send time.",
         ),
-        ({"reason": "rule"}, "can't be sent to the rest"),
+        ({"reason": "rule"}, "set for the campaign's first minute, so it can't"),
     ],
 )
 def test_a_preview_with_nothing_to_confirm_says_why(values, words):
@@ -371,7 +423,7 @@ def test_the_offer_line_keeps_its_space_and_says_its_state():
         ({"remaining": 3}, "Waiting for 3 emails of this send to finish going out."),
         ({"uncertain": 1}, "1 email of this send is not sure it arrived."),
         ({"families": 0}, str(rests.NO_FAMILY)),
-        ({"rule": True}, "every reminder must be sent after the invitation"),
+        ({"rule": True}, "set for the campaign's first minute"),
         ({"request_id": uuid4(), "changes_email": True}, str(rests.CHANGE_WAITING)),
         ({"early": True}, "has not come yet"),
     ):
@@ -390,14 +442,15 @@ def test_the_offer_line_keeps_its_space_and_says_its_state():
 
 def test_a_send_that_cant_be_acted_on_never_hides_one_that_can():
     """The offer names the first send in the best tier: ready, then waiting
-    (being applied, another change, not due, going out, not sure), then the
-    invitation rule, then nobody left; within one, the first in the
-    statement's order (the invitation, then the most recently stopped). It
-    reads no further than the first ready one."""
+    (being applied, another change, not due, going out, not sure), then
+    nobody left, then an invitation in the campaign's first minute (#2563);
+    within one, the first in the statement's order (the invitation, then
+    the most recently stopped). It reads no further than the first ready
+    one."""
     nobody, rule = offer(families=0), offer(rule=True)
     sending, ready = offer(remaining=3), offer(kind="reminder")
     assert pick([nobody, ready]) is ready
-    assert pick([nobody, rule]) is rule
+    assert pick([rule, nobody]) is nobody
     assert pick([rule, sending]) is sending
     assert pick([sending, ready]) is ready
     first, second = offer(), offer(kind="reminder")
@@ -416,10 +469,10 @@ def test_a_send_that_cant_be_acted_on_never_hides_one_that_can():
 
 
 class Cursor:
-    """A cursor that answers the offer's two statements."""
+    """A cursor that answers the offer's one statement."""
 
     def __init__(self, rows):
-        """Answer ``_STOPPED`` with ``rows``; the rule with False."""
+        """Answer ``_STOPPED`` with ``rows``."""
         self.rows, self.statements = rows, []
 
     def __enter__(self):
@@ -437,10 +490,6 @@ class Cursor:
     def fetchall(self):
         """The stopped sends."""
         return self.rows
-
-    def fetchone(self):
-        """The invitation rule: no reminder is due."""
-        return (False,)
 
 
 def stopped_row(kind="reminder", request=None, due_at=None):
@@ -493,8 +542,11 @@ def reads(monkeypatch):
     campaign = SimpleNamespace(
         pk=uuid4(),
         state="draft",
-        active_configuration=SimpleNamespace(values={"timezone": "UTC"}),
+        active_configuration=SimpleNamespace(
+            values={"timezone": "UTC"}, starts_at=NOW - timedelta(days=30)
+        ),
     )
+    calls.campaign = campaign
 
     def run(rows, shown=None, full=False):
         """``read_offer`` over ``rows``."""
@@ -516,6 +568,39 @@ def test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one(reads):
     found = reads.run([newer, older])
     assert found.revision_id == older[2] and found.state == "ready"
     assert found.families == 5
+
+
+def test_only_an_invitation_in_the_campaigns_first_minute_is_refused(reads):
+    """The offer's rule state (#2563): an invitation whose new time, one
+    minute before its own, is before the campaign's start; never a reminder,
+    whose new time is now, and never an invitation anywhere later, however
+    many reminders' times have passed."""
+    start = reads.campaign.active_configuration.starts_at
+    first = stopped_row(kind="initial", due_at=start)
+    found = reads.run([first])
+    assert found.state == "rule" and found.send_at == start - timedelta(minutes=1)
+    later = stopped_row(kind="initial", due_at=start + timedelta(minutes=1))
+    found = reads.run([later])
+    assert found.state == "ready" and found.send_at == start
+    reminder = stopped_row(kind="reminder", due_at=start)
+    assert reads.run([reminder]).state == "ready"
+    # Nobody left comes first, so it is never hidden by the rule.
+    reads.owed_answers[first[0]] = 0
+    assert reads.run([first]).state == "nobody"
+
+
+def test_the_stop_previews_caution_says_late_reminders_are_skipped():
+    """Stop this send's preview of an invitation says the Families it skips
+    skip the reminders whose time passes before the invitation reaches them
+    (#2563); a reminder's says nothing of reminders."""
+    from parishkit.stewardship.accounts import family_send_stop_commands as stops
+
+    assert str(stops.REMINDERS_WAIT) == (
+        "Reminders whose time passes before the invitation reaches them are "
+        "skipped for those Families."
+    )
+    assert str(stops.REMINDERS_WAIT) in stops.caution("initial")
+    assert str(stops.REMINDERS_WAIT) not in stops.caution("reminder")
 
 
 def test_the_offer_reads_each_send_only_as_far_as_its_state_needs(reads):

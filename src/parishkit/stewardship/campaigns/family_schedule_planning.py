@@ -25,7 +25,7 @@ from parishkit.stewardship.storage import StorageInvariantError
 
 from .credential_models import CampaignCredentialState, FamilyCampaign, RehearsalEpoch
 from .deliverability_recovery import prepare_initial_recovery
-from .family_send_stop import stopped_definitions
+from .family_send_stop import resend_cutoffs, stopped_definitions
 from .models import ActivationCatchUpDemand, CampaignWorkGate, RestoreDeliveryHold
 from .schedule_evaluation import SchedulePlan
 from .schedule_models import ScheduleDefinition, ScheduleFulfillment, ScheduleOccurrence
@@ -253,6 +253,19 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
         # send_stopped in a group of their own (below).
         stopped = stopped_definitions(definitions, mode, cycle)
         stopped_rows = []
+        # A stopped reminder's resend due at once (#2563) is owed only to
+        # Families whose invitation was delivered before the reminder's own
+        # time (``resend_cutoffs``): nothing new is created for this Family when its
+        # invitation came later (or has not come yet), and an unused row
+        # (made by the resume plan or activation catch-up) is skipped as
+        # invitation_after_reminder in a group of its own (below).
+        cutoffs = resend_cutoffs(definitions, mode, cycle)
+        late = {
+            definition
+            for definition, cutoff in cutoffs.items()
+            if not _invited_before(definitions, mode, target, cutoff)
+        }
+        late_rows = []
         # Work-order serialization fences all occurrence writes. DISTINCT ON
         # keeps one current attempt per semantic slot without loading an
         # unbounded recovery history; PostgreSQL cannot combine it with FOR UPDATE.
@@ -299,6 +312,12 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
                 # preparation skip or cancel the rest.
                 if row is not None and not catchup:
                     stopped_rows.append((row, definition.kind))
+                continue
+            if definition.pk in late:
+                # Catch-up leaves these rows alone too, as a stopped send's;
+                # dispatch and preparation skip or cancel them.
+                if row is not None and not catchup:
+                    late_rows.append((row, definition.kind))
                 continue
             if row is None and (catchup or (eligible and not responded)):
                 row = ScheduleOccurrence.objects.create(
@@ -353,7 +372,7 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
             for definition in definitions
         )
 
-        def decide(group, excluded=False, stopped=False):
+        def decide(group, excluded=False, stopped=False, late=False):
             """Plan one group of rows (see plan_recovery)."""
             return plan_recovery(
                 tuple(
@@ -391,6 +410,7 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
                 excluded=excluded,
                 stopped=stopped,
                 initial_stopped=initial_stopped and not stopped,
+                late=late,
             )
 
         # A WorkGroup Family's reminders are their own group, skipped as
@@ -412,6 +432,12 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
         if stopped_rows:
             groups.append(stopped_rows)
             plans.append(decide(stopped_rows, stopped=True))
+        # A stopped reminder's resend rows this Family is not owed (#2563)
+        # are another, skipped as invitation_after_reminder: the Family
+        # skips that reminder, so none is sent or coalesced into.
+        if late_rows:
+            groups.append(late_rows)
+            plans.append(decide(late_rows, late=True))
         for group, plan in zip(groups, plans, strict=True):
             if not plan.blocked:
                 _persist_decision(
@@ -440,6 +466,38 @@ def plan_family(guard, *, family_id, worker_id, nested=False, ahead=False):
             blocked.reason if blocked is not None else decision.reason,
             len(rows),
         )
+
+
+def _invited_before(definitions, mode, target, cutoff):
+    """Whether the Family ``target``'s invitation was delivered (or a
+    restore review assumed so) before ``cutoff`` (#2563).
+
+    A delivered invitation's fulfillment is recorded when the mail service
+    accepts it, so its time is when the invitation reached the Family. One
+    not sure it arrived counts from when an Administrator resolved it as
+    delivered, later than it was sent: the logins that read this cannot all
+    read when an email was handed over, and the difference only leaves a
+    Family out of a resend. The SQL readers apply the same test
+    (``family_send_stop.INVITED_BEFORE_SQL``).
+    """
+    initial = [row for row in definitions if row.kind == "initial"]
+    return (
+        ScheduleFulfillment.objects.filter(
+            definition__in=initial,
+            mode=mode,
+            target=target,
+            slot="once",
+            disposition="delivered",
+            created_at__lt=cutoff,
+        ).exists()
+        or RestoreDeliveryHold.objects.filter(
+            definition__in=initial,
+            mode=mode,
+            target=target,
+            slot="once",
+            state="assumed_delivered",
+        ).exists()
+    )
 
 
 def _horizon(scope, through, *, ahead, occurrence):

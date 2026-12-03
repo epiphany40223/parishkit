@@ -2887,8 +2887,14 @@ a stop on an earlier revision (in this mode and Production cycle; in
 Testing, this rehearsal) whose current revision is a resend due at once
 (its due time not after the moment the revision was made: a Send to the
 rest, or an edit into the past) is owed only to Families whose invitation
-was delivered before the earliest such stopped revision's due time (a
-restore review's assumed delivery counts as before). A reminder re-dated
+was delivered before the reminder's own time: the due time of its latest
+selected revision set ahead (due after the moment it was made), or, when
+none was, the earliest such stopped revision's, and never later than the
+resend's own due time. So a chain of Sends to the rest keeps the original
+time, and a reminder re-dated to a later time, then stopped again or its
+text edited after that time, counts from the new time. A restore review's
+assumed delivery counts as before; an invitation not sure it arrived counts
+from when an Administrator resolved it as delivered. A reminder re-dated
 to a later time instead, still ahead when its revision was made, is a new
 reminder at that time: it is owed by the normal rules, so a Family whose
 invitation came before that new time gets it, the Families reached late
@@ -2960,11 +2966,8 @@ reminder 1.
   the last two days
   ([Skipped around Family emails](#skipped-around-family-emails)), so an
   invitation sent to the rest days after its time opens no such window.
-
-**Built so far.** Until the code for #2563 lands, Send to the rest moves an
-invitation to now, as a reminder, and once any reminder's time has passed
-the offer refuses it ("A schedule rule refuses it"); moving that reminder
-later with `pk-admin schedule confirm` first is the workaround.
+  Its last email comes days after its time, so until a reminder's send has
+  been measured the estimated send length is the two-hour allowance.
 
 **Open PR #2561.** It carries a stop onto a new revision when a change
 leaves the date and time unchanged (a Pages and emails text change) and
@@ -2995,17 +2998,19 @@ schedule rule is unchanged in the review, the validator and the database:
   `SEND_STOPPED` in `schedule_recovery.py`. A prepared email that dispatch
   cancels with that reason is, like a stopped send's, never sent again
   from Sent mail: its resend is refused with the same reason, which gets
-  a plain label beside `send_stopped`'s in `audit/log_details.py` (for
-  example "the Family's invitation reached it after this reminder's
-  time"), an entry beside `send_stopped` in `audit/refusal_context.py`,
-  and a row in admin-portal's Sent mail reasons table when the code
-  lands; the admin-wording tests cover them.
-- A new forward migration, at the next free number (0211 and 0212 are
-  reserved by open PRs), with its frozen SQL file: the resume view
-  `stewardship_delivery_family_recovery` (and its summary) applies the
-  same test, `schema/delivery_recovery.sql` follows, and the file ends
-  with a `DO` block that raises unless the new view definition is
-  installed, tested against the old one.
+  a plain label beside `send_stopped`'s in `audit/log_details.py`, an
+  entry beside `send_stopped` in `audit/refusal_context.py`, and a row in
+  admin-portal's
+  [Sent mail reasons table](../admin-portal/spec.md#resolution-questions);
+  the admin-wording tests cover them.
+- A forward migration, frozen file `0211_resend_after_reminder.sql`: the
+  resume view `stewardship_delivery_family_recovery` (and its summary)
+  applies the same test, `schema/delivery_recovery.sql` follows, and the
+  file ends with a `DO` block that raises unless the new view definition
+  is installed, tested against the old one. The worker, scheduler and
+  mail-dispatch logins also read which revisions a schedule selected
+  (`stewardship_schedule_selection`, identifiers only), for the reminder's
+  own time.
 - `accounts/family_send_rest_commands.py`: `REMINDERS_FOLLOW` becomes the
   preview's new invitation line, a new line for a reminder ("Families
   whose invitation reached them after this reminder's time skip it."),
@@ -3063,7 +3068,8 @@ schedule rule is unchanged in the review, the validator and the database:
   - the same stops, but reminder 1 re-dated to a later time (an edit
     still ahead when made) instead of sent to the rest: the Families
     reached late are owed it by the normal rules and get it at its new
-    time, after their invitation;
+    time, after their invitation; stopped again there, or its text edited
+    after that time, it counts from the new time;
   - a second stop and a second Send to the rest of the invitation: two
     minutes earlier, a new revision, only the Families still not reached;
   - an invitation in the campaign's first minute: the offer's `rule` state,

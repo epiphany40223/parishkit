@@ -17,8 +17,11 @@ the stop. A Production stop is always in force: its send is already one
 Production cycle's.
 """
 
+from django.db.models import F
+
 from .credential_models import CampaignCredentialState
 from .delivery_control_models import FamilySendStop
+from .schedule_models import ScheduleSelection
 
 # The reason a stopped send's occurrences are skipped and its unsent email
 # is cancelled with.
@@ -30,6 +33,66 @@ IN_FORCE_SQL = (
     "{x}.rehearsal_epoch_id IS NOT DISTINCT FROM (CASE WHEN {x}.mode='testing' "
     "THEN (SELECT k.rehearsal_epoch_id FROM stewardship_campaign_credentials k "
     "WHERE k.campaign_id={x}.campaign_id ORDER BY k.id LIMIT 1) END)"
+)
+
+
+# A stopped reminder's resend (#2563; background-processing spec,
+# "Reminders already sent"): when the reminder schedule ``{definition}``'s
+# revision ``{revision}`` is a resend due at once (its due time not after
+# the moment it was made: a Send to the rest, or an edit into the past)
+# and a stop in force names an earlier revision of it, the reminder's own
+# time; else NULL. The resend is then owed only to Families whose
+# invitation was delivered before that time. The reminder's own time is
+# the due time of its latest selected revision that was set ahead (due
+# after the moment it was made), so a chain of resends keeps the original
+# time, and a reminder re-dated later and stopped again has the new one;
+# when none was set ahead, the earliest stopped revision's. It is never
+# later than the resend's own due time. Only selected revisions count: an
+# applied configuration gives an unchanged schedule a revision row too,
+# which is never selected. ``{revision}`` may be NULL: a revision not made
+# yet, which Send to the rest's count reads as a resend due now, every
+# stop in force then counting (``owed_afresh``). ``{mode}`` and
+# ``{cycle}`` are the send's.
+RESEND_CUTOFF_SQL = (
+    "(SELECT least(coalesce("
+    "(SELECT ar.due_at FROM stewardship_schedule_selection a "
+    "JOIN stewardship_schedule_revision ar ON ar.id=a.selected_revision_id "
+    "WHERE a.definition_id={definition} AND ar.due_at>ar.created_at "
+    "ORDER BY a.version DESC LIMIT 1), min(sr.due_at)), "
+    "coalesce((SELECT dr.due_at FROM stewardship_schedule_revision dr "
+    "WHERE dr.id={revision}), "
+    "date_trunc('minute',public.stewardship_campaign_now_v1()))) "
+    "FROM stewardship_family_send_stop x "
+    "JOIN stewardship_schedule_revision sr ON sr.id=x.revision_id "
+    "WHERE x.definition_id={definition} "
+    "AND x.revision_id IS DISTINCT FROM {revision} "
+    "AND x.mode={mode} AND x.production_cycle={cycle} "
+    "AND " + IN_FORCE_SQL.format(x="x") + " "
+    "AND ({revision} IS NULL OR EXISTS (SELECT 1 "
+    "FROM stewardship_schedule_revision cr "
+    "WHERE cr.id={revision} AND cr.due_at<=cr.created_at)) "
+    # No such stop: no row, so NULL.
+    "HAVING count(*)>0)"
+)
+# Whether the Family ``{target}``'s invitation was delivered (or a restore
+# review assumed so) before ``{cutoff}``, as planning reads it
+# (``_invited_before``): its delivered fulfillment was recorded before
+# then (for an email not sure it arrived, when an Administrator resolved it
+# as delivered). Like planning, only a selected (not removed) invitation
+# counts.
+INVITED_BEFORE_SQL = (
+    "(EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
+    "JOIN stewardship_schedule_fulfillment c ON c.definition_id=i.id "
+    "WHERE i.campaign_id={campaign} AND i.kind='initial' "
+    "AND i.current_revision_id IS NOT NULL AND c.mode={mode} "
+    "AND c.target={target} AND c.slot='once' AND c.disposition='delivered' "
+    "AND c.created_at<{cutoff}) "
+    "OR EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
+    "JOIN stewardship_restore_delivery_hold h ON h.definition_id=i.id "
+    "WHERE i.campaign_id={campaign} AND i.kind='initial' "
+    "AND i.current_revision_id IS NOT NULL AND h.mode={mode} "
+    "AND h.target={target} AND h.slot='once' "
+    "AND h.state='assumed_delivered'))"
 )
 
 
@@ -77,6 +140,61 @@ def stopped_definitions(definitions, mode, cycle):
     }
 
 
+def resend_cutoffs(definitions, mode, cycle):
+    """Each stopped reminder's resend due at once in ``definitions``, and
+    the time a Family's invitation must have been delivered before for the
+    resend to be owed to it (#2563; ``RESEND_CUTOFF_SQL``).
+
+    ``definitions`` are one campaign's ScheduleDefinition rows with their
+    current revisions; ``mode`` and ``cycle`` are the planning scope's.
+    Returns ``{definition_id: cutoff}`` for every reminder whose current
+    revision is a resend due at once (its due time not after the moment it
+    was made) while a stop in force names an earlier revision of it. The
+    cutoff is the reminder's own time: the due time of its latest selected
+    revision set ahead (due after the moment it was made), or, when none
+    was, the earliest such stopped revision's; never later than the
+    resend's own. A reminder re-dated to a later time is owed by the normal
+    rules, so it is absent.
+    """
+    resends = {
+        row.pk: row.current_revision
+        for row in definitions
+        if row.kind == "reminder"
+        and row.current_revision is not None
+        and row.current_revision.due_at <= row.current_revision.created_at
+    }
+    if not resends:
+        return {}
+    earliest = {}
+    for definition, revision, due_at in (
+        _in_force(definitions[0].campaign_id, mode, cycle)
+        .filter(definition_id__in=resends)
+        .values_list("definition_id", "revision_id", "revision__due_at")
+    ):
+        if revision != resends[definition].pk and (
+            definition not in earliest or due_at < earliest[definition]
+        ):
+            earliest[definition] = due_at
+    return {
+        definition: min(_set_ahead(definition) or stopped, resends[definition].due_at)
+        for definition, stopped in earliest.items()
+    }
+
+
+def _set_ahead(definition_id):
+    """The due time of the schedule's latest selected revision set ahead
+    (due after the moment it was made), or None when none was."""
+    return (
+        ScheduleSelection.objects.filter(
+            definition_id=definition_id,
+            selected_revision__due_at__gt=F("selected_revision__created_at"),
+        )
+        .order_by("-version")
+        .values_list("selected_revision__due_at", flat=True)
+        .first()
+    )
+
+
 def occurrence_stopped(occurrence, mode):
     """Whether ``occurrence`` belongs to a stopped send in ``mode``."""
     return (
@@ -104,6 +222,21 @@ MESSAGE_STOPPED_SQL = (
 )
 
 
+# Whether the outbox message whose id is the SQL expression ``{message}``
+# is a reminder email that planning cancelled because the Family's
+# invitation reached it after a stopped reminder's time (#2563): its
+# occurrence was skipped as ``invitation_after_reminder``. The Family skips
+# that reminder, so Sent mail offers no resend of it and refuses one, as
+# for a stopped send's email; its bulk Send again leaves it out. Rows the
+# web login reads.
+MESSAGE_LATE_SQL = (
+    "EXISTS (SELECT 1 FROM stewardship_outbox_message lm "
+    "JOIN stewardship_schedule_occurrence lo ON lo.id=lm.semantic_key "
+    "WHERE lm.id={message} AND lm.purpose='reminder' AND lo.state='skipped' "
+    "AND lo.reason='invitation_after_reminder')"
+)
+
+
 def message_send_stopped(message_id):
     """Whether a Family email (invitation or reminder) belongs to a stopped send.
 
@@ -117,4 +250,15 @@ def message_send_stopped(message_id):
         cursor.execute(
             "SELECT " + MESSAGE_STOPPED_SQL.format(message="%s"), [message_id]
         )
+        return cursor.fetchone()[0]
+
+
+def message_invitation_after_reminder(message_id):
+    """Whether a reminder email was cancelled because the Family's
+    invitation reached it after a stopped reminder's time (#2563;
+    ``MESSAGE_LATE_SQL``). Sent mail refuses to send it again."""
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT " + MESSAGE_LATE_SQL.format(message="%s"), [message_id])
         return cursor.fetchone()[0]

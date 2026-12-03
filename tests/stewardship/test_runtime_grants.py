@@ -726,3 +726,19 @@ def test_publication_plans_have_one_writer_each():
         audited = PUBLICATION_AUDITED_FUNCTION in runtime_functions(role, target=target)
         assert audited is (role is ServiceRole.WORKER), role
     assert CLOSURE_FUNCTIONS[PUBLICATION_AUDITED_FUNCTION] == key
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        (ServiceRole.WORKER, {"SELECT", "INSERT"}),
+        (ServiceRole.SCHEDULER, {"SELECT"}),
+        (ServiceRole.MAIL_DISPATCH, {"SELECT"}),
+    ],
+)
+def test_the_logins_that_plan_read_the_schedule_selections(role, expected):
+    """A stopped reminder's own time (#2563) is read from the schedule
+    selections; only the worker, which completes setup, also inserts them."""
+    tables, columns = runtime_grants(role)
+    assert tables["stewardship_schedule_selection"] == expected
+    assert "stewardship_schedule_selection" not in columns

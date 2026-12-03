@@ -56,8 +56,11 @@ CAUTION = _(
 # Its added line for an invitation: planning holds the reminders of a
 # Family whose invitation a stop skipped (initial_unfulfilled) until Send
 # to the rest (#2546) or a schedule edit makes a new invitation send that
-# reaches the Family.
-REMINDERS_WAIT = _("Their reminders also wait until the invitation reaches them.")
+# reaches the Family; then it skips those whose time has passed (#2563).
+REMINDERS_WAIT = _(
+    "Reminders whose time passes before the invitation reaches them are "
+    "skipped for those Families."
+)
 # How a count that cannot be known yet reads (Families not reached yet,
 # while the Family population is being refreshed).
 NOT_KNOWN = _("not known yet")

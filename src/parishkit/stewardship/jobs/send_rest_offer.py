@@ -72,21 +72,12 @@ _STOPPED = (
     "AND " + IN_FORCE_SQL.format(x="x") + " "
     "ORDER BY d.kind='initial' DESC, x.created_at DESC, x.id DESC"
 )
-# Whether a reminder of the campaign is due at or before %(at)s: an
-# invitation sent to the rest then would come after it, which the
-# campaign's rules refuse (schedule_forms, "reminder_before_initial").
-_REMINDER_DUE = (
-    "SELECT EXISTS (SELECT 1 FROM stewardship_schedule_definition d "
-    "JOIN stewardship_schedule_revision r ON r.id=d.current_revision_id "
-    "WHERE d.campaign_id=%(campaign)s AND d.kind='reminder' "
-    "AND r.due_at<=%(at)s)"
-)
-
 # The offer's tiers, best first (background-processing spec, "Which
 # send"): a send that can be sent to the rest now; one waiting for
-# something else to finish or be resolved; an invitation the
-# invitation-before-reminder rule refuses; one with nobody left. A send in
-# a later tier never hides one in an earlier tier.
+# something else to finish or be resolved; one with nobody left; an
+# invitation in the campaign's first minute, which can't move a minute
+# earlier (#2563). A send in a later tier never hides one in an earlier
+# tier.
 TIERS = {
     "ready": 0,
     "pending": 1,
@@ -94,8 +85,8 @@ TIERS = {
     "notdue": 1,
     "sending": 1,
     "unknown": 1,
-    "rule": 2,
-    "nobody": 3,
+    "nobody": 2,
+    "rule": 3,
 }
 
 
@@ -112,8 +103,9 @@ class RestOffer:
     ``remaining`` emails are still going out and ``uncertain`` not sure
     they arrived. ``families`` is how many Families a new send would be
     owed now (None while that cannot be known). ``send_at`` is the time
-    Send to the rest would give it, and ``rule`` whether the
-    invitation-before-reminder rule would refuse that time. ``request_id``
+    Send to the rest would give it, and ``rule`` whether that time is
+    before the campaign's start (an invitation in its first minute, #2563),
+    which the campaign's rules refuse. ``request_id``
     names an unfinished configuration request naming the schedule, made at
     ``requested_at`` by ``requested_by``; ``own`` says it is a Send to the
     rest, and ``changes_email`` that it changes the text of an email (a
@@ -173,15 +165,28 @@ class RestOffer:
         return "ready"
 
 
-def send_time(now, zone, saved):
-    """The new send time's civil date and time for a schedule saved as
-    ``saved``: ``now`` in the campaign's ``zone``, to the minute.
+def send_time(now, zone, saved, kind="reminder", due_at=None):
+    """The new send time's civil date and time for a ``kind`` schedule
+    saved as ``saved`` and stopped at its revision due at ``due_at``.
 
+    An invitation keeps its time, one minute earlier (#2563): one minute
+    before ``due_at``, subtracted from the instant (UTC arithmetic) and
+    then written in the campaign's ``zone``. So it stays before every
+    reminder, the written date and time always differ from the saved ones
+    (a new revision), 3:00 AM just after a spring-forward gap becomes
+    1:59 AM (never the nonexistent 2:59 AM), and a time at the end of a
+    fall-back hour becomes one in that hour, which reads as its first
+    occurrence, 61 minutes earlier.
+
+    A reminder moves to ``now`` in the campaign's ``zone``, to the minute.
     The seconds are dropped, so the time is never in the future. When that
     is the schedule's saved date and time already (stopped and sent to the
     rest in the minute it fell due), it is one minute earlier, so the change
     always makes a new revision. Returns ``(date, time)`` as ISO strings.
     """
+    if kind == "initial":
+        local = (due_at - timedelta(minutes=1)).astimezone(ZoneInfo(zone))
+        return local.date().isoformat(), local.time().isoformat(timespec="seconds")
     local = now.astimezone(ZoneInfo(zone)).replace(second=0, microsecond=0)
     if (local.date().isoformat(), local.time().isoformat()) == (
         saved.get("date"),
@@ -275,7 +280,7 @@ def _offer(row, mode, cycle, now, zone):
         stopped_by=stopped_by,
         counts=None,
         families=None,
-        send_at=instant(*send_time(now, zone, saved), zone, now),
+        send_at=instant(*send_time(now, zone, saved, kind, due_at), zone, now),
         request_id=request,
         requested_at=requested_at,
         requested_by=requested_by,
@@ -292,9 +297,9 @@ def _read(campaign, offer, now, shown, full=False):
 
     Being applied, another change waiting and not due yet are decided
     before any count; still going out and not sure they arrived by the
-    counts, before the Families; the rule is read only while some Family
-    is left. The counts are the panel's own (``shown``) when it is the
-    panel's send.
+    counts, before the Families; the rule (an invitation whose new time is
+    before the campaign's start, #2563) only while some Family is left.
+    The counts are the panel's own (``shown``) when it is the panel's send.
     """
     decided = offer.request_id is not None or offer.early
     if offer.counted == 0 and (full or not decided):
@@ -319,12 +324,10 @@ def _read(campaign, offer, now, shown, full=False):
         families = owed_afresh(
             campaign.pk, offer.definition_id, offer.kind, offer.mode, offer.cycle
         )
-        rule = False
-        if offer.kind == "initial" and families != 0:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    _REMINDER_DUE, {"campaign": campaign.pk, "at": offer.send_at}
-                )
-                rule = cursor.fetchone()[0]
+        rule = (
+            offer.kind == "initial"
+            and families != 0
+            and offer.send_at < campaign.active_configuration.starts_at
+        )
         offer = replace(offer, families=families, rule=rule, counted=2)
     return offer

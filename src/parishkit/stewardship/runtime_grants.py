@@ -1258,6 +1258,10 @@ def runtime_grants(role, *, target=None):
         # Stopped Family sends (0208, #531): the bulk send's pre-launch
         # check, dispatch admission and planning read them.
         tables[SEND_STOP_TABLE] = {"SELECT"}
+        # Which revisions a schedule selected, for a stopped reminder's own
+        # time (#2563): planning reads it at dispatch. Identifiers only;
+        # applied by the upgrade's database-grants step.
+        tables.setdefault("stewardship_schedule_selection", set()).add("SELECT")
         columns["stewardship_mailbox_check"] = {"UPDATE": set(MAILBOX_CHECK_COLUMNS)}
         # The main process claims a check also while a mail-dispatch status
         # record says Halted (a halt the other process holds with no
@@ -1272,6 +1276,11 @@ def runtime_grants(role, *, target=None):
         # Stopped Family sends (0208, #531): Family mail planning, which
         # preparation, catch-up and the scheduler's sweep run, reads them.
         tables[SEND_STOP_TABLE] = {"SELECT"}
+        # And a stopped reminder's own time (#2563), as mail dispatch does.
+        # Added to the worker's INSERT (setup completion), never in its
+        # place: database-grants refuses an installed site whose login holds
+        # a privilege this no longer declares.
+        tables.setdefault("stewardship_schedule_selection", set()).add("SELECT")
         tables["stewardship_postclose_current"] = {"SELECT"}
         columns.setdefault("stewardship_postclose_resolution", {}).setdefault(
             "SELECT", set()

@@ -24,9 +24,10 @@ the same revision). An occurrence's email is the outbox message it points
 to; before preparation there is none yet, and the email still counts as
 remaining, except for a reminder whose Family's invitation failed or is
 uncertain, or never reached the Family because an Administrator stopped it
-(#531): planning holds that reminder until the invitation is resolved or
-the invitation's schedule is edited, so it waits in a bucket of its own
-instead of keeping the send in progress. A
+(#531), or is due but not delivered to the Family yet (#2563): planning
+holds that reminder until the invitation is resolved, coalesces it into the
+invitation, or holds it until the invitation's schedule is edited, so it
+waits in a bucket of its own instead of keeping the send in progress. A
 preparation that failed for good also leaves its occurrence pending with no
 email; its failed preparation task (``_PREPARATION_FAILED``) makes it count
 as failed instead (#482).
@@ -60,7 +61,11 @@ from uuid import UUID
 from django.db import connection
 from django.db.models import Exists, OuterRef
 
-from parishkit.stewardship.campaigns.family_send_stop import IN_FORCE_SQL
+from parishkit.stewardship.campaigns.family_send_stop import (
+    IN_FORCE_SQL,
+    INVITED_BEFORE_SQL,
+    RESEND_CUTOFF_SQL,
+)
 
 FAMILY_KINDS = ("initial", "reminder")
 # The current rate counts emails settled within this recent window.
@@ -237,16 +242,46 @@ _INVITATION_STOPPED = (
     "AND h.slot='once' AND h.state IN ('unreviewed','assumed_delivered'))) "
     "AND NOT " + _INVITATION_DELIVERED + ")"
 )
+# A Family's invitation is owed to it but not delivered yet (#2563): the
+# current revision of an invitation schedule is due on the campaign clock
+# and not stopped in this mode and cycle (and, in Testing, this
+# rehearsal), its slot is neither fulfilled nor restore-held for the
+# Family, and no invitation reached the Family. That is a new send of a
+# stopped invitation (Send to the rest, or another change to its
+# schedule), or an invitation still going out when a reminder fell due:
+# planning coalesces the Family's due reminders into the invitation, so
+# they are never sent to it. ``{target}`` is the Family's target.
+_INVITATION_OWED = (
+    "(EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
+    "JOIN stewardship_schedule_revision ir ON ir.id=i.current_revision_id "
+    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
+    "AND ir.due_at<=public.stewardship_campaign_now_v1() "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_family_send_stop x "
+    "WHERE x.definition_id=i.id AND x.revision_id=i.current_revision_id "
+    "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
+    "AND " + IN_FORCE_SQL.format(x="x") + ") "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_schedule_fulfillment c "
+    "WHERE c.definition_id=i.id AND c.mode=%(mode)s AND c.target={target} "
+    "AND c.slot='once') "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_restore_delivery_hold h "
+    "WHERE h.definition_id=i.id AND h.mode=%(mode)s AND h.target={target} "
+    "AND h.slot='once' AND h.state IN ('unreviewed','assumed_delivered'))) "
+    "AND NOT " + _INVITATION_DELIVERED + ")"
+)
 # For a reminder only: how many of its not-yet-prepared emails wait behind
 # the Family's invitation, because the Family's newest invitation failed or
 # is uncertain (schedule_recovery's initial_unfulfilled and
-# delivery_unresolved), or because an Administrator stopped the invitation
-# before it reached the Family (``_INVITATION_STOPPED``). Planning holds
-# those reminders until the invitation is resolved or its schedule edited,
-# so they would otherwise stay "remaining" forever. Only the unprepared
-# reminders' Families' invitations are read. A reminder whose own
-# preparation failed is already counted as failed, not remaining, so it is
-# not counted here as well.
+# delivery_unresolved), because an Administrator stopped the invitation
+# before it reached the Family (``_INVITATION_STOPPED``), or because the
+# invitation is owed to the Family but not delivered yet
+# (``_INVITATION_OWED``, #2563). Planning holds the first ones until the
+# invitation is resolved or its schedule edited, and coalesces the last
+# into the invitation, so they would otherwise stay "remaining" (right
+# after Send to the rest, the panel and Stop this send would then follow
+# the passed reminder rather than the new invitation send). Only the
+# unprepared reminders' Families' invitations are read. A reminder whose
+# own preparation failed is already counted as failed, not remaining, so
+# it is not counted here as well.
 _WAITING = (
     "WITH latest AS (" + _LATEST + "), unprepared AS ("
     "SELECT l.target FROM latest l "
@@ -266,7 +301,8 @@ _WAITING = (
     "ORDER BY o.target, o.recovery_generation DESC, o.created_at DESC, o.id DESC"
     ") SELECT count(*) FROM unprepared u "
     "LEFT JOIN invitation v ON v.target=u.target "
-    "WHERE v.undelivered OR " + _INVITATION_STOPPED.format(target="u.target")
+    "WHERE v.undelivered OR " + _INVITATION_STOPPED.format(target="u.target") + " "
+    "OR " + _INVITATION_OWED.format(target="u.target")
 )
 # What decides whether planning still owes Families this send, read on the
 # campaign clock as planning reads it (``_planning_scope``):
@@ -320,7 +356,8 @@ _SCOPE = (
 # deliverable address that has not responded (its effective live submission
 # in Production, a submission in the active rehearsal in Testing), with no
 # occurrence of the send's revision, no fulfillment of the schedule and no
-# restore hold on it, and, for a reminder, whose invitation was delivered.
+# restore hold on it, and, for a reminder, whose invitation was delivered
+# (before a stopped reminder's time, for its resend: ``_LATE``).
 # An undeliverable Family is skipped once planned, and an ineligible one is
 # never planned, so neither is owed. Each NOT EXISTS is an anti-join on the
 # Family's target, read through the definition's own index, so the cost
@@ -355,6 +392,26 @@ _RESPONDED = {
 # instead, or holds the reminder behind a failed or uncertain invitation.
 # Like planning, only a selected (not removed) invitation schedule counts.
 _INVITED = " AND " + _INVITATION_DELIVERED.format(target=_TARGET)
+# A stopped reminder's resend due at once (#2563; background-processing
+# spec, "Reminders already sent") is owed only to Families whose
+# invitation was delivered before the stopped reminder's time: a Family
+# whose invitation came later skips it. %(revision)s is the send's
+# revision, or None for a revision not made yet (Send to the rest's count,
+# ``owed_afresh``), which counts as a resend due at once.
+_LATE = (
+    " AND NOT EXISTS (SELECT 1 FROM (SELECT "
+    + RESEND_CUTOFF_SQL.format(
+        definition="%(definition)s",
+        revision="%(revision)s::uuid",
+        mode="%(mode)s",
+        cycle="%(cycle)s",
+    )
+    + " AS cutoff) t WHERE t.cutoff IS NOT NULL AND NOT "
+    + INVITED_BEFORE_SQL.format(
+        campaign="%(campaign)s", mode="%(mode)s", target=_TARGET, cutoff="t.cutoff"
+    )
+    + ")"
+)
 
 
 # Whether an Administrator stopped the send (#531), when and who. A Testing
@@ -367,12 +424,16 @@ _STOP = (
     "AND " + IN_FORCE_SQL.format(x="x")
 )
 # What decides the Families a new revision of a schedule would be owed now
-# (Send to the rest, #2546): whether the population is being refreshed (so
-# the count is not known yet) and the campaign's active rehearsal, whose
-# Testing responses suppress a Family's email. The same reads as ``_SCOPE``.
+# (Send to the rest, #2546): whether the campaign's end has passed on the
+# campaign clock (planning then emails nobody, #2563), whether the
+# population is being refreshed (so the count is not known yet) and the
+# campaign's active rehearsal, whose Testing responses suppress a Family's
+# email. The same reads as ``_SCOPE``.
 _AFRESH_SCOPE = (
-    "SELECT coalesce(k.population_dirty,false), e.id "
+    "SELECT public.stewardship_campaign_now_v1()>=cc.ends_at, "
+    "coalesce(k.population_dirty,false), e.id "
     "FROM stewardship_campaign c "
+    "JOIN stewardship_campaign_configuration cc ON cc.id=c.active_configuration_id "
     "LEFT JOIN LATERAL (SELECT population_dirty, rehearsal_epoch_id "
     "FROM stewardship_campaign_credentials "
     "WHERE campaign_id=c.id AND NOT go_live_gate ORDER BY id LIMIT 1) k ON true "
@@ -386,7 +447,7 @@ def owed_statement(mode, kind):
     """The ``_OWED`` count for one mode and send kind."""
     return _OWED.format(
         responded=_RESPONDED[mode],
-        reminder=_INVITED + _NOT_WORKGROUP if kind == "reminder" else "",
+        reminder=_INVITED + _LATE + _NOT_WORKGROUP if kind == "reminder" else "",
     )
 
 
@@ -398,7 +459,8 @@ class SendCounts:
     existed (so Sent mail cannot show it). ``waiting`` counts reminders
     held until the Family's failed or uncertain invitation is resolved, or
     until a schedule edit replaces an invitation stopped before it reached
-    the Family;
+    the Family, and those whose Family's invitation is due but not
+    delivered to it yet (planning coalesces them into it, #2563);
     ``unreachable`` Families could not be emailed (no deliverable address, or
     no longer eligible); ``not_needed`` emails were dropped because the
     Family responded, a later email replaced them or the campaign closed.
@@ -666,8 +728,12 @@ def owed_afresh(campaign_id, definition_id, kind, mode, cycle, failed_of=None):
     yet (``_OWED``, by planning's rules), for a revision that has no
     occurrence yet, so every Family whose slot of the schedule is not
     fulfilled (or restore-held) and that planning would email counts. None
-    while the Family population is being refreshed, when it cannot be known.
-    With ``failed_of`` (a revision), only those whose email of that revision
+    while the Family population is being refreshed, when it cannot be known;
+    0 once the campaign's end has passed on the campaign clock, even before
+    it is closed, since planning then emails nobody (#2563). For a reminder
+    whose stopped send it resends, only Families whose invitation was
+    delivered before the stopped reminder's time count (``_LATE``). With
+    ``failed_of`` (a revision), only those whose email of that revision
     failed are counted.
     """
     values = {
@@ -684,7 +750,9 @@ def owed_afresh(campaign_id, definition_id, kind, mode, cycle, failed_of=None):
         row = cursor.fetchone()
         if row is None:
             return 0
-        dirty, epoch = row
+        ended, dirty, epoch = row
+        if ended:
+            return 0
         if dirty:
             return None
         also = "" if failed_of is None else _FAILED_OF

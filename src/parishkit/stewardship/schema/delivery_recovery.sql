@@ -48,6 +48,49 @@ WITH scope AS (
     JOIN public.stewardship_schedule_definition d ON d.campaign_id=s.id
     WHERE public.stewardship_family_send_stopped_v1(
         d.id,d.current_revision_id,'production',s.production_cycle)
+), late AS (
+    -- A stopped reminder's resend (#2563): a reminder whose current revision
+    -- is a resend due at once (its due time not after the moment it was
+    -- made) while an earlier revision of it was stopped in this Production
+    -- cycle is owed only to Families whose invitation was delivered (or a
+    -- restore review assumed so) before the reminder's own time: the due
+    -- time of its latest selected revision set ahead (due after the moment
+    -- it was made), or, when none was, the earliest such stopped revision's,
+    -- and never later than the resend's own. Each other Family of the campaign,
+    -- by reminder: planning creates nothing for it and skips an existing
+    -- occurrence as invitation_after_reminder. Only selected revisions are
+    -- read: an applied configuration also gives an unchanged schedule a
+    -- revision row that is never selected, and so never stopped.
+    SELECT l.definition_id,f.id AS family_id
+    FROM (SELECT d.id AS definition_id,s.id AS campaign_id,least(coalesce((
+                SELECT ar.due_at FROM public.stewardship_schedule_selection a
+                JOIN public.stewardship_schedule_revision ar ON ar.id=a.selected_revision_id
+                WHERE a.definition_id=d.id AND ar.due_at>ar.created_at
+                ORDER BY a.version DESC LIMIT 1),min(sr.due_at)),cr.due_at) AS cutoff
+        FROM scope s
+        JOIN public.stewardship_schedule_definition d ON d.campaign_id=s.id
+            AND d.kind='reminder'
+        JOIN public.stewardship_schedule_revision cr ON cr.id=d.current_revision_id
+            AND cr.due_at<=cr.created_at
+        JOIN public.stewardship_schedule_selection sel ON sel.definition_id=d.id
+        JOIN public.stewardship_schedule_revision sr ON sr.id=sel.selected_revision_id
+            AND sr.id<>cr.id
+        WHERE public.stewardship_family_send_stopped_v1(
+            d.id,sr.id,'production',s.production_cycle)
+        GROUP BY d.id,s.id,cr.due_at) l
+    JOIN public.stewardship_family_campaign f ON f.campaign_id=l.campaign_id
+    WHERE NOT EXISTS(SELECT 1 FROM public.stewardship_schedule_definition initial
+            JOIN public.stewardship_schedule_fulfillment c ON c.definition_id=initial.id
+            WHERE initial.campaign_id=l.campaign_id AND initial.kind='initial'
+                AND initial.current_revision_id IS NOT NULL AND c.mode='production'
+                AND c.target='family:'||f.id::text AND c.slot='once'
+                AND c.disposition='delivered' AND c.created_at<l.cutoff)
+        AND NOT EXISTS(SELECT 1 FROM public.stewardship_schedule_definition initial
+            JOIN public.stewardship_restore_delivery_hold h ON h.definition_id=initial.id
+            WHERE initial.campaign_id=l.campaign_id AND initial.kind='initial'
+                AND initial.current_revision_id IS NOT NULL AND h.mode='production'
+                AND h.target='family:'||f.id::text AND h.slot='once'
+                AND h.state='assumed_delivered')
 ), inputs AS (
     SELECT s.id AS campaign_id,f.id AS family_id,f.version AS family_version,
         f.source_generation,f.active,f.email_eligible,f.email_deliverable,
@@ -86,18 +129,27 @@ WITH scope AS (
             AND h.state IN ('unreviewed','assumed_delivered'))
       AND (o.id IS NOT NULL OR (f.active AND f.email_eligible
           AND f.effective_submission_id IS NULL
-          -- A stopped send materializes nothing more (#531).
-          AND NOT EXISTS(SELECT 1 FROM stopped WHERE stopped.definition_id=d.id)))
+          -- A stopped send materializes nothing more (#531), nor a stopped
+          -- reminder's resend for a Family whose invitation came later
+          -- (#2563).
+          AND NOT EXISTS(SELECT 1 FROM stopped WHERE stopped.definition_id=d.id)
+          AND NOT EXISTS(SELECT 1 FROM late
+              WHERE late.definition_id=d.id AND late.family_id=f.id)))
 ), groups AS (
     SELECT inputs.*,
         bool_or(uncertain OR state='delivery_unknown') OVER family AS group_uncertain,
         bool_or(kind='initial' AND state IN ('failed','skipped','coalesced'))
             OVER family AS initial_unfulfilled,
-        -- A stopped send's occurrence is skipped, never selected (#531).
+        -- A stopped send's occurrence is skipped, never selected (#531), as
+        -- is a stopped reminder's resend for a Family whose invitation came
+        -- later (#2563).
         first_value(definition_id) OVER (
             PARTITION BY family_id ORDER BY
                 CASE WHEN state IN ('pending','running') AND NOT EXISTS(
                     SELECT 1 FROM stopped WHERE stopped.definition_id=inputs.definition_id)
+                    AND NOT EXISTS(SELECT 1 FROM late
+                        WHERE late.definition_id=inputs.definition_id
+                            AND late.family_id=inputs.family_id)
                     THEN 0 ELSE 1 END,
                 CASE kind WHEN 'initial' THEN 0 ELSE 1 END,
                 due_at DESC,definition_id DESC,occurrence_id DESC
@@ -111,6 +163,11 @@ WITH scope AS (
         -- is skipped, as planning skips it.
         WHEN EXISTS(SELECT 1 FROM stopped WHERE stopped.definition_id=groups.definition_id)
             THEN 'send_stopped'
+        -- A stopped reminder's resend the Family is not owed (#2563): its
+        -- pending occurrence is skipped, as planning skips it.
+        WHEN EXISTS(SELECT 1 FROM late WHERE late.definition_id=groups.definition_id
+                AND late.family_id=groups.family_id)
+            THEN 'invitation_after_reminder'
         WHEN public.stewardship_campaign_now_v1()>=ends_at THEN 'campaign_closed'
         WHEN NOT active OR NOT email_eligible THEN 'family_ineligible'
         WHEN effective_submission_id IS NOT NULL THEN 'family_responded'

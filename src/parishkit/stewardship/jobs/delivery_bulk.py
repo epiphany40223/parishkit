@@ -165,10 +165,12 @@ def candidates(kind):
     included only when its own page offers ``kind`` now: the campaign is not
     archived and its exports are admitted, the latest delivery task failed,
     and, for a retry, the message's resend admission holds and it is not a
-    Family email of a stopped send (#531).
+    Family email of a stopped send (#531) or a reminder the Family skips
+    because its invitation came later (#2563).
     """
     from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
     from parishkit.stewardship.campaigns.family_send_stop import (
+        MESSAGE_LATE_SQL,
         MESSAGE_STOPPED_SQL,
     )
     from parishkit.stewardship.campaigns.models import Campaign
@@ -193,12 +195,15 @@ def candidates(kind):
     rows = rows.annotate(task_state=Subquery(latest))
     if kind == "retry_failed":
         # The same per-message admission the message's page reads, which
-        # also offers no resend of a stopped send's email (#531).
+        # also offers no resend of a stopped send's email (#531) or of a
+        # reminder the Family skips (#2563).
         rows = rows.annotate(
             can_retry=RawSQL(
                 "stewardship_delivery_retry_admitted_v1(stewardship_outbox_message.id)"
                 " AND NOT "
-                + MESSAGE_STOPPED_SQL.format(message="stewardship_outbox_message.id"),
+                + MESSAGE_STOPPED_SQL.format(message="stewardship_outbox_message.id")
+                + " AND NOT "
+                + MESSAGE_LATE_SQL.format(message="stewardship_outbox_message.id"),
                 (),
             )
         )

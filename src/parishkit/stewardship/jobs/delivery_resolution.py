@@ -10,7 +10,10 @@ from parishkit.stewardship.accounts.cryptography import (
 )
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.family_schedule_planning import _planning_scope
-from parishkit.stewardship.campaigns.family_send_stop import message_send_stopped
+from parishkit.stewardship.campaigns.family_send_stop import (
+    message_invitation_after_reminder,
+    message_send_stopped,
+)
 from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.models import ReportEmailCoverageDecision
@@ -19,7 +22,12 @@ from parishkit.stewardship.web.refusals import UserFacingStale
 
 from .delivery_admin import authorize, evidence_note
 from .delivery_metadata import EVIDENCE_PURPOSES, NOTICE_ACTIONS, PURPOSES
-from .delivery_reads import COUNT_ACTIONS, SEND_STOPPED_TEXT, coverage_undecided
+from .delivery_reads import (
+    COUNT_ACTIONS,
+    INVITATION_AFTER_REMINDER_TEXT,
+    SEND_STOPPED_TEXT,
+    coverage_undecided,
+)
 from .delivery_resolution_models import ACTIONS, DeliveryResolution
 from .family_dispatch_grants import METADATA_FIELDS
 from .family_mail_credentials import seal_current_credentials
@@ -51,6 +59,28 @@ class SendStopped(UserFacingStale):
     def __init__(self):
         """The one refusal, with its closed reason."""
         super().__init__(SEND_STOPPED_TEXT, reason="send_stopped")
+
+
+class InvitationAfterReminder(SendStopped):
+    """A resend of a reminder email that planning cancelled because the
+    Family's invitation reached it after a stopped reminder's time (#2563).
+
+    The Family skips that reminder (the Administrator's rule: no reminder
+    before the invitation), so Sent mail and ``pk-admin delivery resolve``
+    refuse a resend, as for a stopped send's email, with
+    ``INVITATION_AFTER_REMINDER_TEXT`` (HTTP 409, ``stale_version`` with
+    the reason ``invitation_after_reminder``). A subclass, so every place
+    that answers a stopped send's refusal answers this one too.
+    """
+
+    command_reason = "invitation_after_reminder"
+    command_message = INVITATION_AFTER_REMINDER_TEXT
+
+    def __init__(self):
+        """The one refusal, with its closed reason."""
+        UserFacingStale.__init__(
+            self, INVITATION_AFTER_REMINDER_TEXT, reason="invitation_after_reminder"
+        )
 
 
 def _identity(message):
@@ -320,6 +350,10 @@ def resolve_delivery(
         # ordered.
         if retry and message_send_stopped(message.pk):
             raise SendStopped()
+        # Nor a reminder the Family skips because its invitation came after
+        # a stopped reminder's time (#2563).
+        if retry and message_invitation_after_reminder(message.pk):
+            raise InvitationAfterReminder()
         correlation_id = command_id
         if retry:
             inputs = (

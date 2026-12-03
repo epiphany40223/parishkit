@@ -660,6 +660,9 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # 0210's file can run again, so ``CLOSURE_REPLACED_LAST`` runs it whole
 # after them; 0179's ``CLOSURE_REPLACED_ONLY`` entry then finds 0210's guard
 # (its operators are qualified too) and leaves it.
+# 0211 (#2563) creates nothing: it replaces 0208's resume plan view, which
+# 0208's rerun (``CLOSURE_CREATED``) brings back older;
+# ``CLOSURE_REPLACED_VIEWS`` runs its file again after it.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1589,6 +1592,19 @@ CLOSURE_CONSTRAINTS = {
     ("stewardship_operational_log", "operational_event_safe"): (
         ("stewardship_audit", "0008_consumer_readmission_log"),
         "'consumer_readmission'",
+    ),
+}
+
+
+# Run after ``CLOSURE_CONSTRAINTS``: closure migrations whose frozen files
+# replace a view in place, by view, with the text that marks the later
+# definition. 0211 (#2563) replaces 0208's resume plan, which 0208's rerun
+# above puts back older; its file only replaces that view, so it runs again
+# whole.
+CLOSURE_REPLACED_VIEWS = {
+    "public.stewardship_delivery_family_recovery": (
+        ("stewardship_jobs", "0046_resend_after_reminder"),
+        "'invitation_after_reminder'",
     ),
 }
 
@@ -2616,6 +2632,7 @@ def swap_pending():
     assert {key for key, _ in CLOSURE_REPLACED_AGAIN.values()} <= set(closure)
     assert {key for key, _ in CLOSURE_REPLACED_LAST.values()} <= set(closure)
     assert {key for key, _ in CLOSURE_CONSTRAINTS.values()} <= set(closure)
+    assert {key for key, _ in CLOSURE_REPLACED_VIEWS.values()} <= set(closure)
     assert set(CLOSURE_RERUN) | set(CLOSURE_RERUN.values()) <= set(closure)
     assert set(CLOSURE_OLD_BODIES) <= set(closure)
     assert {key for key, _ in CLOSURE_REPLACED_ONLY.values()} <= set(closure)
@@ -2712,6 +2729,14 @@ def swap_pending():
                     "SELECT strpos(pg_get_constraintdef(oid), %s)>0 "
                     "FROM pg_constraint WHERE conrelid=%s::regclass AND conname=%s",
                     [phrase, f"public.{table}", name],
+                )
+                if not cursor.fetchone()[0]:
+                    module = sys.modules[loader.disk_migrations[key].__module__]
+                    cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # A view an earlier file's rerun (0208's) put back older.
+            for view, (key, phrase) in CLOSURE_REPLACED_VIEWS.items():
+                cursor.execute(
+                    "SELECT strpos(pg_get_viewdef(%s::regclass), %s)>0", [view, phrase]
                 )
                 if not cursor.fetchone()[0]:
                     module = sys.modules[loader.disk_migrations[key].__module__]

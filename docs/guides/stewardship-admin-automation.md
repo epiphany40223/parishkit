@@ -1035,7 +1035,8 @@ when that count is not known yet).
 The token is the page's own and lasts five minutes, so a preview made on
 the page confirms here and the other way round. It is a privileged action
 and always asks, naming the send, its counts and the page's caution
-(for an invitation, that its Families' reminders also wait);
+(for an invitation, that reminders whose time passes before it reaches
+those Families are skipped for them);
 `--yes` answers, and `--token -` needs it. The page then checks everything
 again and records the stop with the counts it applied at that moment. The
 result is `created`, `stop_id`, `definition_id`, `revision_id`, `mode` and
@@ -1092,7 +1093,8 @@ confirm.
 `send rest-confirm --token TOKEN` is the preview's Send to N Families
 button. The token is the page's own and lasts five minutes. It is a
 privileged action and always asks, naming the send, its new send time and
-the Families who get it; `--yes` answers, and `--token -` needs it. It
+the Families who get it, and which reminders are skipped; `--yes` answers,
+and `--token -` needs it. It
 records the schedule change as `schedule confirm` would, and the
 configuration installer applies it, usually within a minute. The result is
 `created`, `definition_id`, `revision_id`, `send_at`, `families` (the
@@ -2380,7 +2382,10 @@ key rotation is being applied it is exit 3 (`unavailable`): retry shortly.
 A retry never changes a Family's code or link. An invitation or reminder
 of a send an Administrator stopped is not sent again: it is exit 1
 (`stale_version`) with the reason `send_stopped`; `send rest-preview` and
-`send rest-confirm` email the Families a stop skipped. The result has `created`,
+`send rest-confirm` email the Families a stop skipped. A stopped reminder
+sent to the rest is not sent again to a Family whose invitation reached it
+after that reminder's time: it is exit 1 (`stale_version`) with the reason
+`invitation_after_reminder`. The result has `created`,
 `request_key` and `resolution` (`id`, `message_id`, `action`,
 `expected_version`, `previous_task_id`, `retry_task_id`, `created_at`).
 System logs show it as `admin_cmd_delivery_resolve`.
@@ -3975,6 +3980,13 @@ Each change is recorded in System logs as on the page
 
 ## Output changelog
 
+- `pk-admin/1` (#2563): a deliberate change of meaning, kept on version 1.
+  `send rest-preview` and `send rest-confirm` of an invitation give it a
+  send time one minute before its own, not now, and no longer refuse it
+  (`rule`) once a reminder's time has passed; `nobody` also covers a
+  campaign whose end has passed. `delivery resolve` and `delivery resend`
+  gain the refusal reason `invitation_after_reminder` (`stale_version`),
+  which `delivery show` also reports.
 - `pk-admin/1` (#2546): additive. `send rest-preview` (full scope, no
   event) and `send rest-confirm --token TOKEN|-` (full scope, fresh-gated
   and prompting, recording `admin_cmd_send_rest_confirm`), the Mail
