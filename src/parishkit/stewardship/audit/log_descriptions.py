@@ -271,6 +271,15 @@ DESCRIPTIONS = {
         "An automation session cancelled go-live before the campaign "
         "started, as Production activation's Cancel go-live does."
     ),
+    "family_send_stopped": _(
+        "An Administrator stopped a Family email send: its emails not yet "
+        "sent were cancelled, and the Families it had not reached get "
+        "nothing more from it unless the schedule is edited."
+    ),
+    "admin_cmd_send_stop_confirm": _(
+        "An automation session stopped a Family email send, as the Mail "
+        "queue's Stop this send does."
+    ),
     "admin_cmd_send_confirm": _(
         "An automation session confirmed a reviewed pause, resume or "
         "resolution of held email, as the Pause and resume mail page does."
@@ -930,6 +939,10 @@ DESCRIPTIONS = {
     "ministry_followup_viewed": _(
         "Someone opened Ministry requests (formerly Ministry follow-up) or one "
         "of its follow-up requests."
+    ),
+    "ministry_leaders_listed": _(
+        "Someone read who leads each Ministry in ParishSoft, for the Leaders "
+        "tabs on Ministries."
     ),
     "ministry_leader_coverage_viewed": _(
         "Someone read which Ministries have a leader who can sign in, for the "

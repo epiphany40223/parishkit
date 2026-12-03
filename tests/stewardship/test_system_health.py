@@ -1015,10 +1015,39 @@ def test_mail_explanations_sit_in_toggletips_beside_their_reason():
     # The outage pause links its runbook, as the spec asks.
     assert "stewardship-launch-runbooks.md#mail-provider-outage" in held
     halted = tiles({"health": health(processes=senders("halted", "running"))})
-    assert "A fault that waiting cannot fix stopped all sending" in " ".join(
-        tip_texts(halted)
+    halted_tips = " ".join(tip_texts(halted))
+    assert "A fault that waiting cannot fix stopped all sending" in halted_tips
+    # The relay checks its rule only once mail is offered, so a wrong rule
+    # shows only as this halt (#2541): its help names it.
+    assert (
+        "or a Google Workspace SMTP relay rule that doesn't allow this server."
+        in halted_tips
     )
     assert 'id="mail-sender-main-tip"' in halted
+
+
+def test_a_passed_mailbox_check_says_the_probe_tests_the_relay_rule():
+    """A passed check proves only the sign-in, which the SMTP relay takes from
+    any address (#2541), so the page says the probe email tests the relay
+    rule; a refused check names the relay causes too."""
+
+    def render(status):
+        check = SimpleNamespace(live=False, status=status, finished_at=NOW)
+        return render_to_string(
+            "stewardship/system-health-clear-halt-check.html",
+            {
+                "clear_halt": SimpleNamespace(check=check, reason="check_needed"),
+                "health": SimpleNamespace(runbooks={"mail_outage": "#runbook"}),
+            },
+        )
+
+    # Kept to the two lines the status line reserves, so Confirm never moves.
+    assert "The probe email tests the rest, including the SMTP relay rule." in render(
+        "passed"
+    )
+    assert "does not list this server's public IP address" in render("refused").replace(
+        "&#x27;", "'"
+    )
 
 
 def test_an_unrecorded_follow_up_refusal_is_a_problem_linking_its_email():

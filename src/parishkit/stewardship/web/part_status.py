@@ -34,7 +34,9 @@ class Part:
     the follow-up re-read redraws, ``notice`` the sentence said in place of
     the part (with its element's ``notice_id`` and ``notice_class``), and
     ``interval`` a fixed polling pace in milliseconds (None backs off as
-    usual, 2 s to 10 s).
+    usual, 2 s to 10 s). ``view`` is an extra ``name=value`` the status
+    address carries, for a status shared by several parts of one page
+    (the Ministries page's two leaders tabs, #2418, each its own region).
     """
 
     name: str
@@ -44,6 +46,7 @@ class Part:
     notice_id: str
     notice_class: str = "notice"
     interval: int | None = None
+    view: str = ""
 
 
 def current_generation():
@@ -60,6 +63,7 @@ def part_status(part, *, shown, retry=False, ready=False):
     it ``ready``, with the follow-up link.
     """
     query = f"?shown={shown}" + ("&retry=1" if retry else "")
+    query += f"&{part.view}" if part.view else ""
     return {
         "name": part.name,
         "url": reverse(f"admin:{part.route}") + query,

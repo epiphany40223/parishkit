@@ -1189,11 +1189,24 @@ def test_find_a_family_runs_the_directory_search_privately(
             assert harness.code.encode() not in body and b"See all" not in body
         response, body = search(browser, find, {"search": "nobody here"})
         assert response.status_code == 200 and b"No Family matches." in body
-        # Too short, another filter, a query string, or no CSRF token.
+        # Send this email to chosen Families' box (#531) asks with pick=1:
+        # the same match, with an Add button carrying its DUID, no Timeline
+        # link and no code.
+        response, body = search(browser, find, {"search": "examp", "pick": "1"})
+        assert response.status_code == 200
+        assert response["Cache-Control"] == "no-store"
+        assert b"1 Family found" in body and b"<a " not in body
+        assert re.search(rb'data-find-family-result data-family-pick="\d+"', body)
+        assert harness.code.encode() not in body and b"See all" not in body
+        # Too short, another filter, a query string, or no CSRF token; and
+        # pick only as 1, once.
         for values in (
             {"search": "e"},
             {"search": " e "},
             {"search": "ex", "sort": "duid"},
+            {"search": "ex", "pick": "0"},
+            {"search": "ex", "pick": ""},
+            {"search": "ex", "pick": ["1", "1"]},
         ):
             response, body = search(browser, find, values)
             assert response.status_code == 400 and body == b"", values

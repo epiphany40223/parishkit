@@ -65,11 +65,18 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   starts a reply line, never by prose elsewhere in it: `5.4.5` on a 5xx
   reply (the daily user sending limit, at any stage), `421 4.7.x` (Gmail
   closing the connection for a sending rate) and `454 4.7.x` in reply to
-  AUTH (login rate). The one exception reads Gmail's wording: `454 4.7.0
-  Cannot authenticate due to a temporary system problem` in reply to AUTH
-  is Gmail's own login service failing, so it is a shared outage like any
-  other temporary handshake reply, not a limit, and it counts toward the
-  outage pause below (#382). Other `4.7.x` refusals, for example to one RCPT, stay
+  AUTH (login rate). The one exception reads Google's wording: `454 4.7.0
+  Cannot authenticate due to a temporary system problem` (Gmail) or `454
+  4.7.0 Cannot sign in due to a temporary problem or too many sign-in
+  attempts` (the SMTP relay's wording, #2541) in reply to AUTH is Google's
+  own sign-in service failing, so it is a shared outage like any other
+  temporary handshake reply, not a limit, and it counts toward the outage
+  pause below (#382). The relay's wording also covers too many sign-in
+  attempts. Batched Family sending signs in once per connection, but the
+  one-email fallback, receipts, digests and alerts sign in for every email,
+  so a real attempt limit would also pause sending and raise the outage
+  alert. Nothing is lost or sent twice, and sending resumes when the check
+  passes, so the reply is read as an outage either way. Other `4.7.x` refusals, for example to one RCPT, stay
   ordinary per-address or per-message temporary refusals. A limit refusal
   blames no address and trips no outage circuit. The helper reports the
   limit on its output line only; the stored attempt is an ordinary definitive
@@ -113,12 +120,12 @@ ADM-06 retains the broader campaign-control UI. Gate 3 remains closed.
   crash before the Task's retry transition keeps it (#382); recovery then
   retries the Task as a hold.
 - Stewardship also stops before Google does. All mail goes through the
-  Google Workspace SMTP relay
-  ([#2541](https://github.com/epiphany40223/parishkit/issues/2541)), which
-  limits one sending user to 10,000 recipients per rolling 24 hours (see
-  Google's "Route outgoing SMTP relay messages through Google"), so
-  Stewardship counts the RECIPIENTS of accepted and uncertain submissions in
-  the last 24 hours and sends nothing more at 9,750 (`DAILY_SEND_LIMIT`).
+  Workspace SMTP relay, which limits a sending user to 10,000 unique
+  recipients per rolling 24 hours (see
+  [Sending through the Workspace SMTP relay](../specs/stewardship/background-processing/spec.md#sending-through-the-workspace-smtp-relay)),
+  and Stewardship counts the
+  RECIPIENTS of accepted and uncertain submissions in the last 24 hours and
+  sends nothing more at 9,750 (`DAILY_SEND_LIMIT`).
   The 250 left under 10,000 covers what the count cannot see: an address retry
   more than 24 hours after its message, the one message another process
   may have in flight, and small timing differences between the two

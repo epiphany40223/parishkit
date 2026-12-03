@@ -28,11 +28,9 @@ class Migration(migrations.Migration):
         # The jobs app's previous migration (frozen 0202), so the app keeps
         # one leaf.
         ("stewardship_jobs", "0043_family_signin_abuse_title"),
-        # The migration that installs the previous frozen file, so the files
-        # apply in prefix order: 0206 on this branch; re-pointed to the
-        # migration that installs 0208 when the pull requests holding 0207
-        # and 0208 (#2522, #2532) merge first.
-        ("stewardship_accounts", "0045_drop_address_match"),
+        # The migration that installs the previous frozen file (0208), so
+        # the files apply in prefix order.
+        ("stewardship_campaigns", "0022_family_send_stop"),
     ]
 
     operations = [migrations.RunSQL(FROZEN_SQL.read_text(encoding="utf-8"))]

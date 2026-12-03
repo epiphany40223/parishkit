@@ -1,0 +1,11 @@
+{% load i18n stewardship %}{% comment %}
+  Stop this send's button (#531), drawn only while the send the Family send
+  panel shows can be stopped (send.counts.stoppable: work left and not
+  stopped), so it appears and goes with the send (the conditional-fields
+  rule). Every viewer of the Mail queue is an Administrator who may stop a
+  send (the configure capability is the Administrator's, as is the page's
+  background_work). Shared by the #send-stop region (mail-queue-stop.html)
+  and its copy in the polled status region
+  (template[data-live-mirror="send-stop-offer"]); ``mirrored`` (the polled
+  copy) leaves the CSRF token empty for live-status-v1.js to fill.
+{% endcomment %}{% if send and send.counts.stoppable %}<form class="send-stop-offer" method="post" action="{% url 'admin:mail_queue' %}#send-stop" data-in-place="stop-preview" data-in-place-only data-in-place-message="{% translate 'Review stopping this send.' %}"><input type="hidden" name="csrfmiddlewaretoken" value="{% if not mirrored %}{{ csrf_token }}{% endif %}"><input type="hidden" name="action" value="stop_preview"><p>{% button type="submit" variant="secondary" %}{% translate "Stop this send" %}{% endbutton %}</p></form>{% endif %}

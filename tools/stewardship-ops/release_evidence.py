@@ -928,26 +928,58 @@ def recheck_commands(product, others, python):
     return commands
 
 
+def ruff_lock(checkout):
+    """The lock that pins the checked tree's ruff, relative to checkout.
+
+    That is the one constraint file requirements.txt names (``-c PATH``,
+    ``--constraint PATH``, or either with ``=PATH``), which CI's validate
+    installs against. Every tree has named exactly one since the first
+    commit, so anything else (no requirements.txt, no constraint, two, an
+    empty path) is refused rather than guessed. A trailing `` # comment`` is
+    not part of the path.
+    """
+    try:
+        lines = (Path(checkout) / "requirements.txt").read_text().splitlines()
+    except OSError as error:
+        raise RuntimeError(f"cannot read requirements.txt: {error}") from error
+    named = []
+    for line in lines:
+        option = re.match(r"(?:-c|--constraint)(?=\s|=|$)(.*)", line)
+        if option:
+            path = re.sub(r"(?:^|\s+)#.*", "", option.group(1)).strip()
+            named.append(path.removeprefix("=").strip())
+    if len(named) != 1 or not named[0] or re.search(r"\s", named[0]):
+        raise RuntimeError(
+            "requirements.txt must name exactly one constraint lock "
+            f"(-c PATH), but names {named or 'none'}"
+        )
+    return named[0]
+
+
 def require_pinned_ruff(checkout, commit, python, run):
     """Refuse unless python's ruff is the version the checked tree pins.
 
-    CI's validate installs requirements/stewardship.txt, so another ruff
-    could judge the same tree differently. Checked only when the re-check
-    will run ruff; run is recheck's limited() wrapper.
+    CI's validate installs requirements.txt, constrained to the lock
+    ruff_lock names (requirements/dev.txt since #2494), so another ruff
+    could judge the same tree differently. The lock must pin ruff exactly
+    once. Checked only when the re-check will run ruff; run is recheck's
+    limited() wrapper.
     """
-    path = Path(checkout) / "requirements" / "stewardship.txt"
+    lock = ruff_lock(checkout)
     try:
-        pinned = re.search(r"^ruff==([0-9][0-9.]*)", path.read_text(), re.MULTILINE)
+        text = (Path(checkout) / lock).read_text()
     except OSError:
-        pinned = None
-    pinned = pinned.group(1) if pinned else None
+        text = ""
+    pins = re.findall(r"^ruff==([0-9][0-9.]*)", text, re.MULTILINE)
+    pinned = pins[0] if len(pins) == 1 else None
     version = run("ruff --version", GIT_SECONDS, [python, "-m", "ruff", "--version"])
     installed = re.match(r"ruff ([0-9][0-9.]*)", version.stdout or "")
     installed = installed.group(1) if installed and not version.returncode else None
     if pinned is None or installed != pinned:
+        problem = f"{len(pins)} pins" if pins else "no pin"
         raise RuntimeError(
             f"{python} has ruff {installed or '(none)'}, but {commit} pins "
-            f"ruff=={pinned or '(no pin in requirements/stewardship.txt)'}; "
+            f"ruff=={pinned or f'({problem} in {lock})'}; "
             "reinstall requirements (pip install -r requirements.txt)"
         )
 

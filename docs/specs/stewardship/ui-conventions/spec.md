@@ -696,8 +696,10 @@ never scrolls to show it (Administrator, pk-local review of
   without one (a daily-table link followed before the zone was applied):
   every other parameter and the address's own fragment are kept, focus
   stays where it is and nothing is announced (the request is a link marked
-  `data-in-place-quiet`), and if it gets no answer the same address is
-  loaded the ordinary way, without a jump to a panel. Because the chart,
+  `data-in-place-quiet`), and if it gets no answer, or an error answer,
+  the same address is loaded the ordinary way, without a jump to a panel,
+  when a quiet read falls back (see **Errors and fallback** under
+  [in-place controls](#in-place-controls)). Because the chart,
   statistics and export panels are all regions, paging or sorting the daily
   table refreshes all three from the same answer: an open "Technical
   details" returns to its default, as an ordinary load would leave it. A
@@ -865,7 +867,23 @@ never scrolls to show it (Administrator, pk-local review of
   that fails falls back to the ordinary load, except when the browser cut
   it off because the reader is leaving the page: their own navigation goes
   ahead. A save with no answer still shows its note then, since a download
-  link also starts leaving the page and the page stays. On Send to chosen
+  link also starts leaving the page and the page stays. A read a page
+  script follows on the reader's behalf (a link marked
+  `data-in-place-quiet`: a report applying this browser's time zone, a
+  status region's follow-up once its work settles, a page's re-read when
+  it is shown again) falls back the same way, after no answer or an error
+  answer, but only once the page has finished loading, so the ordinary
+  load never replaces a page still loading
+  ([#2511](https://github.com/epiphany40223/parishkit/issues/2511)). A
+  periodic re-read never falls back; it simply tries again later. If the
+  page's load has still not finished 10 seconds after the read failed (a
+  resource that never arrives), it falls back then, rather than keep the
+  read's old state. While it waits, a newer in-place request drops it (a
+  sort of a report's daily table, which applies the zone itself), and so
+  does the reader leaving the page, even for a download; a read that
+  fails within 10 seconds of the reader starting to leave never falls
+  back, however slow their navigation. So it never undoes a newer choice
+  or takes over the reader's own navigation. On Send to chosen
   Families, Check these Families and Send these Family tests act in place.
   That page's recent tests update by themselves only inside their status region, so
   Family DUIDs typed but not yet checked are kept, and after
@@ -5575,7 +5593,9 @@ of ParishSoft DUID:
   requests and its Export these requests, the host's join and leave lists,
   the Limitations report, Families the form cannot open, and the
   Users page's ParishSoft Ministry leaders table and its import review
-  (Administrator, 2026-10-12, so staff can find each leader in ParishSoft).
+  (Administrator, 2026-10-12, so staff can find each leader in ParishSoft),
+  and the Ministries page's Leaders tab, which lists the same leaders
+  ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)).
   Elsewhere a Member is named without it.
 
 A Ministry, fund, WorkGroup, role or any other ParishSoft record is

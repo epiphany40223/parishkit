@@ -502,7 +502,10 @@ provider-neutral interface.
 - **`google_workspace`**: sends via Gmail SMTP using **XOAUTH2** with the same
   service account + domain-wide delegation (scope `https://mail.google.com/`,
   delegated to a real mailbox) — no stored passwords. Refreshes the OAuth token
-  only when needed.
+  only when needed. Its SMTP host defaults to `smtp.gmail.com`. Stewardship
+  does not send through this provider: it sends everything through the
+  Workspace SMTP relay
+  ([Sending through the Workspace SMTP relay](../stewardship/background-processing/spec.md#sending-through-the-workspace-smtp-relay)).
 - **`ms365`**: accepted as configuration today but a placeholder — real sending
   raises `ConfigError`; only dry-run works. (Illustrates the intended pattern for
   adding providers.)

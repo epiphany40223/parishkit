@@ -29,6 +29,7 @@ def payload():
             "candidate": base64.b64encode(b"synthetic-private").decode(),
             "mail": sample().payload(),
             "profile": "test",
+            "ehlo_name": "stewardship.example.org",
         }
     ).encode()
 
@@ -249,6 +250,7 @@ def banner_payload(origin):
         "candidate": base64.b64encode(b"synthetic-private").decode(),
         "mail": mail.payload(),
         "profile": "test",
+        "ehlo_name": "stewardship.example.org",
     }
     if origin is not None:
         request["banner_origin"] = origin

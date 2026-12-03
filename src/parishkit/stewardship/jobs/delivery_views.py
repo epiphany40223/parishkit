@@ -89,7 +89,7 @@ from .delivery_reads import (
     with_refusal_counts,
     with_user_links,
 )
-from .delivery_resolution import resolve_delivery
+from .delivery_resolution import SendStopped, resolve_delivery
 from .models import TaskRun
 from .outbox_models import OutboxMessage
 from .recipient_models import RecipientRefusal
@@ -1125,6 +1125,15 @@ def resolution_command(request, message_id):
         response = redirect("admin:delivery", message_id=message_id)
         response["Cache-Control"] = "no-store"
         return response
+    except SendStopped as error:
+        # A resend of a stopped send's email (#531): its own words, since
+        # the page no longer offers it once it is drawn again.
+        return _error(
+            ErrorCode.STALE,
+            409,
+            error,
+            back=reverse("admin:delivery", kwargs={"message_id": message_id}),
+        )
     except (StaleRecordError, TaskRetryConflict):
         return _error(ErrorCode.STALE, 409)
     except SHARED_REFUSALS as error:

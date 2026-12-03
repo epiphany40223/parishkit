@@ -208,6 +208,7 @@ REFUSAL_TEXT = {
         "the reviewed send time had passed; review it again"
     ),
     "send_work_blocks": gettext_lazy("sending in progress blocked the change"),
+    "send_stopped": gettext_lazy("the email's send was stopped"),
     "publication_off": gettext_lazy("Update ParishSoft is switched off"),
     "publication_nothing_approved": gettext_lazy(
         "nothing was Ready to update in ParishSoft"

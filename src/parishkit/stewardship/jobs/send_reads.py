@@ -12,6 +12,7 @@ never slows it down. Nothing here takes a request or checks authority.
 
 from dataclasses import replace
 
+from parishkit.stewardship.accounts.actor_names import actor_names, actor_of
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.campaigns.work_locks import read_transaction
 from parishkit.stewardship.web.tables import WINDOW_SIZES, paginate
@@ -46,9 +47,11 @@ def read_progress():
     """Read the current send in one read-only snapshot, without any lock.
 
     Returns ``campaign``, ``testing``, ``paused``, ``send`` (a
-    ``send_progress.SendProgress`` or None) and ``upcoming`` (a Production
-    send about to start), or None when the system is unavailable. System
-    health reads its Family send line through it too.
+    ``send_progress.SendProgress`` or None), ``upcoming`` (a Production
+    send about to start) and ``stopped_by`` (the Administrator who stopped
+    the send shown, an ``actor_names.Actor``, or None; #531), or None when
+    the system is unavailable. System health reads its Family send line
+    through it too.
     """
     with read_transaction():
         configuration = _configuration()
@@ -59,12 +62,14 @@ def read_progress():
         # Only Production mail can be paused; use the pause control itself,
         # since messages are held one by one as workers reach them.
         paused = bool(production and campaign and campaign.delivery_paused)
-        sent = soon = None
+        sent = soon = stopper = None
         if campaign is not None:
             cycle = campaign.production_cycle if production else 0
             now = database_now()
             counts = read_send(campaign.pk, configuration.mode, cycle, now)
             sent = None if counts is None else progress(counts, paused=paused)
+            if counts is not None and counts.stopped_at is not None:
+                stopper = actor_of(actor_names([counts.stopped_by]), counts.stopped_by)
             if sent is None or not sent.active:
                 soon = upcoming(campaign, configuration.mode, cycle, now)
         return {
@@ -73,6 +78,7 @@ def read_progress():
             "paused": paused,
             "send": sent,
             "upcoming": bool(soon),
+            "stopped_by": stopper,
         }
 
 

@@ -1,7 +1,9 @@
 # Convenience install for local development and CI.
 #
-# pyproject.toml owns supported ranges; this lock pins tested inputs.
+# pyproject.toml owns supported ranges; requirements/dev.txt pins tested
+# inputs for every extra. The Stewardship image installs only its own lock,
+# requirements/stewardship.txt, which is constrained to that one (#2494).
 # Install requirements/stewardship-build.txt first, then install this file with
 # --no-build-isolation. See docs/development/stewardship.md#checkout-installation.
--c requirements/stewardship.txt
+-c requirements/dev.txt
 -e .[dev,google,slack,stewardship,sync]

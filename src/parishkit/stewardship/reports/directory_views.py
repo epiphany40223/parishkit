@@ -442,6 +442,12 @@ def directory(request, campaign_id):
             finish(False)
 
 
+# The header box's answer, and the Add answer of Send this email to chosen
+# Families' own box (#531), which asks for it with ``pick=1``.
+FIND_TEMPLATE = "stewardship/find-family-results.html"
+PICK_TEMPLATE = "stewardship/find-family-pick-results.html"
+
+
 def _finder(request, store, *, read_only=False):
     """A viewer who may open the directory page and the Timeline."""
     principal = _principal(request, store, read_only=read_only)
@@ -465,6 +471,11 @@ def find_family(request, campaign_id):
     role changed since the page was drawn): it gets the shared role
     refusal's typed JSON, whose sentence and fix the script shows, so a
     signed-in reader is never told to sign in again (#2189).
+
+    Send this email to chosen Families posts here too, from its own Find a
+    Family to add box (#531), with one more field, ``pick=1``: the same
+    search answers with Add buttons that put a Family's DUID in that page's
+    list instead of Timeline links (``PICK_TEMPLATE``).
     """
     finish, handed_off = None, False
     try:
@@ -472,7 +483,8 @@ def find_family(request, campaign_id):
         principal = _finder(request, service.store)
         parameters = request.POST.copy()
         parameters.pop("csrfmiddlewaretoken", None)
-        if request.GET or set(parameters) != {"search"}:
+        pick = parameters.pop("pick", None)
+        if request.GET or set(parameters) != {"search"} or pick not in (None, ["1"]):
             raise ValueError("Find a Family takes only its search text.")
         query = DirectoryQuery.parse({"search": parameters["search"].strip()})
         if len(query.search) < FIND_MINIMUM:
@@ -529,7 +541,7 @@ def find_family(request, campaign_id):
             return iter(
                 (
                     render_to_string(
-                        "stewardship/find-family-results.html",
+                        PICK_TEMPLATE if pick else FIND_TEMPLATE,
                         context,
                         request=request,
                     ).encode(),

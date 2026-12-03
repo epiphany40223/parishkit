@@ -469,6 +469,9 @@ def _send_counts(sent):
         "unreachable": counts.unreachable,
         "not_needed": counts.not_needed,
         "workgroup_skipped": counts.workgroup,
+        # Stop this send (#531): emails a stop cancelled, and when.
+        "stopped": counts.stopped,
+        "stopped_at": counts.stopped_at,
         "rate_per_minute": sent.rate,
         "started_at": counts.started_at,
         "last_settled_at": counts.last_settled_at,

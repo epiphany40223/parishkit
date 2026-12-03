@@ -2100,7 +2100,8 @@ none.
 | `share_settings` | `campaign shares`, `campaign shares-preview`, `campaign shares-confirm` ([#463](https://github.com/epiphany40223/parishkit/issues/463)), Share options' read, Review and Apply |
 | `reminder_workgroup` (its review and apply, #750) | `workgroup show`, `workgroup preview`, `workgroup confirm` ([#463](https://github.com/epiphany40223/parishkit/issues/463)) |
 | `content_catalog`, `content_edit`, `content_revision`, `content_delete`, `content_history`, `content_history_revision`, `content_plain_text` | `content list`, `content show`, `content history`, `content preview` (the editor's Preview changes, the Delete and the plain-text preview), `content confirm` (the review dialog's Apply and the Delete's) ([#463](https://github.com/epiphany40223/parishkit/issues/463), [#1873](https://github.com/epiphany40223/parishkit/issues/1873)) |
-| `parish_settings`, `ministries` | `parish show`, `parish preview`, `parish confirm`, `ministries list` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); Ministries changes nothing since [#1267](https://github.com/epiphany40223/parishkit/issues/1267) |
+| `parish_settings`, `ministries` | `parish show`, `parish preview`, `parish confirm`, `ministries list` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); Ministries changes nothing since [#1267](https://github.com/epiphany40223/parishkit/issues/1267). Its Leaders tabs ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)) have no command of their own yet: see `ministry_leaders_status` below |
+| `ministry_leaders_status` (the Ministries page's Leaders tabs' passive status, [#2418](https://github.com/epiphany40223/parishkit/issues/2418)) | `users import-leaders --preview`, which lists the leaders who are not users yet with the Ministries they lead; `users list` gives each user's role and last sign-in. The command for which Ministries each user leads (the Leaders tabs' other half) is missing and tracked in [#2523](https://github.com/epiphany40223/parishkit/issues/2523) |
 | `hosted_files`, `hosted_file_delete`, `hosted_file_rename` | `files list`, `files delete`, `files rename` ([#463](https://github.com/epiphany40223/parishkit/issues/463)) |
 | `artwork_settings` (its upload and removal reviews, #750) | `artwork show`, `artwork remove-preview`, `artwork remove` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); uploads are `artwork_upload`'s, below |
 | `branding_settings` (its upload, review dialog and **Apply**, #750) | `branding show`, `branding preview`, `branding confirm` ([#1865](https://github.com/epiphany40223/parishkit/issues/1865)); the preview takes the image on standard input |
@@ -2911,7 +2912,7 @@ action's own transaction, so nothing is recorded when the action is not.
 
 | URL names | Command or exemption |
 | --- | --- |
-| `mail_queue`, `mail_queue_status` | `mail queue --watch` ([#1562](https://github.com/epiphany40223/parishkit/issues/1562); replaced `send progress`, PR 3a; see below) |
+| `mail_queue`, `mail_queue_status` | `mail queue --watch` ([#1562](https://github.com/epiphany40223/parishkit/issues/1562); replaced `send progress`, PR 3a; see below); the page's Stop this send posts, `send stop-preview` and `send stop-confirm --token …` ([#531](https://github.com/epiphany40223/parishkit/issues/531); see below) |
 | `family_email_sends` | `send history` (PR 3a) |
 | `delivery_control` | `send controls` ([#463](https://github.com/epiphany40223/parishkit/issues/463)), the page's read (any session; no event, as the page's read records none; see below); `send pause-preview`, `send resume-preview`, `send resolve-preview` and `send confirm --token …` (PR 7b; see below) |
 | `family_portal` | `portal maintenance show` (any session; no event, as the page's read records none), `portal maintenance set --state closed\|open [--message TEXT\|-]` (PR 7a; see below) |
@@ -2968,6 +2969,33 @@ overdue report emails) are null unless the campaign is also paused. The
 fingerprints a preview binds are internal, so they do not print. The
 [operator guide](../../../guides/stewardship-admin-automation.md#pause-and-resume-mail)
 lists the fields.
+
+The Mail queue's [Stop this send](../admin-portal/spec.md#stop-this-send)
+control is `send stop-preview` and `send stop-confirm --token TOKEN|-`
+([#531](https://github.com/epiphany40223/parishkit/issues/531)), for the
+send the Family send progress panel shows, in Testing or Production. They
+run the page's own functions in `family_send_stop_commands` (`preview` and
+`confirm`) with the command's caller, so every check the page makes, and
+`stewardship_family_send_stop_guard_v1` beneath `confirm`, apply unchanged.
+They need the role that may pause live delivery. `send stop-preview` needs a
+full-scope session, as the page's preview post records activity, records
+no event, and prints `campaign_id`, `definition_id`, `revision_id`, `kind`,
+`mode`, `due_at`, `expires_at`, the preview's counts (`impact`) and
+`preview.token`, the page's own five-minute signed binding, so a token from
+either channel confirms on the other. With no send to stop it is
+`stale_version`. `send stop-confirm` is
+[fresh-gated](#fresh-gated-actions-from-the-command-line) and always asks
+at the [prompt](#command-line-confirmation) (`--yes` answers it), naming
+the send, its counts (the Families not reached yet as "not known yet", and
+`null` in the preview's `impact`, while the Family list is being refreshed)
+and the page's own caution (for an invitation, that its Families' reminders
+also wait), after the role check and
+the token's signature check (an altered token is `invalid` before the
+prompt). The page's `confirm` records the stop and the page's own
+`family_send_stopped` event, and its `record` hook records the command's
+`admin_cmd_send_stop_confirm` beside it in that transaction. It prints the
+applied counts. An expired or out of date token, or a send already
+stopped, is `stale_version`, and another Administrator's is `denied`.
 
 The page's controls are `send pause-preview --reason TEXT|-`,
 `send resume-preview --reason TEXT|-`,
@@ -3883,7 +3911,11 @@ lists (null when the answer is allowed), so a script can follow the same
 questions; an allowed choice's action is always in `actions`. A check or uniqueness refusal from the database
 (SQLSTATE 23514 or 23505) during `task retry`, `delivery resolve`,
 `delivery resend` or `delivery refusal-clear` is `stale_version`, as the
-pages answer 409. The refusal's detail is its own verb,
+pages answer 409. A resend of a Family email of a
+[stopped send](../admin-portal/spec.md#stop-this-send) (`retry_failed`,
+`retry_unsent` or `resend`) is `stale_version` with the page's reason
+`send_stopped` and its words as `message` ([#531](https://github.com/epiphany40223/parishkit/issues/531); a default, pending the
+Administrator's decision). The refusal's detail is its own verb,
 `delivery refusal-show` (a default, pending Administrator confirmation).
 `delivery resolve` is the delivery page's resolution form in the page's
 command scope, keyed by its `command_id`, recording

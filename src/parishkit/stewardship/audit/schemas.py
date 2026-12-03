@@ -115,6 +115,10 @@ class Action(StrEnum):
     # definer records itself (``count`` is the Ministries answered, never an
     # address).
     MINISTRY_LEADER_COVERAGE_VIEWED = "ministry_leader_coverage_viewed"
+    # The Ministries page's Leaders tabs (#2418): each read, which the
+    # definer records itself (``count`` is the leader rows, never an
+    # address).
+    MINISTRY_LEADERS_LISTED = "ministry_leaders_listed"
     # The queue's Export these requests download (#1157).
     MINISTRY_FOLLOWUP_EXPORTED = "ministry_followup_exported"
     MINISTRY_REQUEST_UPDATED = "ministry_request_updated"
@@ -211,6 +215,9 @@ class Action(StrEnum):
     DEBUG_LOGGING_ALLOWED = "debug_logging_allowed"
     # Clear the halt (ADM-13 PR 4a); the subject is the clear signal.
     MAIL_HALT_CLEARED = "mail_halt_cleared"
+    # Stop this send (#531); the subject is the stop, which holds the send
+    # and every count it applied; ``count`` is the emails it cancelled.
+    FAMILY_SEND_STOPPED = "family_send_stopped"
     # Accept this change once (ADM-13 PR 5b); the subject is the acceptance.
     SOURCE_DROP_ACCEPTED = "source_drop_accepted"
     PRESENCE_VIEWED = "family_presence_viewed"
@@ -368,6 +375,8 @@ class Action(StrEnum):
     ADMIN_CMD_PORTAL_MAINTENANCE_SET = "admin_cmd_portal_maintenance_set"
     # send confirm: Pause and resume mail's Confirm (ADM-11 PR 7b, #463).
     ADMIN_CMD_SEND_CONFIRM = "admin_cmd_send_confirm"
+    # send stop-confirm: the Mail queue's Stop this send (#531).
+    ADMIN_CMD_SEND_STOP_CONFIRM = "admin_cmd_send_stop_confirm"
     # The Go live page's actions (ADM-11 PR 12, #1809): Start go-live, a
     # step's Retry, Refresh and prepare again, Stop go-live, Confirm
     # Production and Cancel go-live.
