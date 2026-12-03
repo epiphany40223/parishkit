@@ -22,6 +22,8 @@ from parishkit.stewardship.storage import StaleRecordError
 
 NOW = datetime(2054, 10, 1, 14, 0, 37, tzinfo=UTC)
 ADMIN = Actor("Pat Admin")
+# The preview's paused line, the same in Testing and Production (#2558).
+PAUSED_LINE = "Mail is paused, so these emails wait until it resumes."
 
 
 def test_the_new_time_is_now_to_the_minute_in_the_campaign_zone():
@@ -231,7 +233,7 @@ def test_testing_sends_test_emails_and_a_reminder_may_leave_its_series():
     assert "Send 590 test emails</button>" in html
     assert "Nothing is sent until you choose Send 590 test emails." in html
     assert "Testing mode: these emails go only to the Testing recipient." in html
-    assert "(Testing)" in html
+    assert "(Testing)" in html and PAUSED_LINE not in html
     assert "Send 1 test email</button>" in region(
         {"rest_preview": preview(mode="testing", families=1)}
     )
@@ -248,7 +250,7 @@ def test_testing_sends_test_emails_and_a_reminder_may_leave_its_series():
         }
     )
     assert str(rests.REMINDERS_FOLLOW) not in html
-    assert "Live delivery is paused" in html and "Testing mode" not in html
+    assert PAUSED_LINE in html and "Testing mode" not in html
     assert (
         "Families who get it: 590 (the 588 the stop skipped and 2 whose email failed)."
         in html
@@ -306,9 +308,21 @@ def test_see_the_email_comes_after_the_buttons_and_is_collapsed():
     assert "See the email" not in region({"rest_preview": preview()})
 
 
+def test_a_testing_pause_says_the_emails_wait_in_the_preview():
+    """A Testing pause holds a rehearsal's emails as a Production pause
+    holds live ones (#2558), so the preview says so under the Testing line,
+    in the same mode-neutral words; unpaused, neither mode says it."""
+    html = region({"rest_preview": preview(mode="testing", paused=True)})
+    testing = "Testing mode: these emails go only to the Testing recipient."
+    assert testing in html and PAUSED_LINE in html
+    assert html.index(testing) < html.index(PAUSED_LINE)
+    assert "Live delivery" not in html
+    assert PAUSED_LINE not in region({"rest_preview": preview()})
+
+
 def test_the_outcome_says_it_is_recorded_not_sent():
-    """Its own heading and line; paused Production says it waits for live
-    delivery too; a count not known is left out."""
+    """Its own heading and line; paused, in either mode, it says it waits
+    for mail to resume too; a count not known is left out."""
     sent = rests.RestRequest(
         receipt=SimpleNamespace(request_id=uuid4()),
         created=True,
@@ -329,7 +343,7 @@ def test_the_outcome_says_it_is_recorded_not_sent():
     paused = rests.RestRequest(**(vars(sent) | {"paused": True, "families": None}))
     html = region({"rest_sent": paused})
     assert "Send to the rest recorded. Its emails start once the change is " in html
-    assert "and once live delivery resumes." in html
+    assert "and once mail resumes." in html and "live delivery" not in html
 
 
 def offer_line(rest, **extra):

@@ -294,12 +294,21 @@ def test_a_finished_send_is_one_line_with_no_bar_and_the_page_keeps_checking():
 
 
 def test_a_paused_send_says_so_instead_of_estimating():
-    """A pause stops the send; the page says so and estimates nothing."""
-    html = render(progress(counts(sent=100, remaining=1000, recent=100), paused=True))
-    assert "<strong>Paused.</strong>" in html
-    assert "Not while delivery is paused" in html
-    assert "Sending Family emails" not in html
-    assert "data-live-pending" in region(html)
+    """A pause stops the send; the page says so, in words true in Testing
+    and Production alike (#2558), and estimates nothing."""
+    send = progress(counts(sent=100, remaining=1000, recent=100), paused=True)
+    for testing in (False, True):
+        html = render(send, testing=testing)
+        assert (
+            "<strong>Paused.</strong> Mail is paused. The remaining emails wait "
+            "until it resumes." in html
+        )
+        # The panel's own words (the Paused tile has its own, #2555).
+        panel = html.split('id="send-progress"')[1].split("</section>")[0]
+        assert "Live delivery" not in panel
+        assert "Not while mail is paused" in html
+        assert "Sending Family emails" not in html
+        assert "data-live-pending" in region(html)
 
 
 def test_a_stalled_send_says_nothing_finished_recently():

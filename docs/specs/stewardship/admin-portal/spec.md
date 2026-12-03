@@ -7003,15 +7003,16 @@ later. The command line's `send` controls work the same way
   Testing recipient, and it leaves out the sender check and the overdue
   recovery panels, which Testing does not use.
 - **Where else it shows.** Every place that shows Production's pause shows
-  a Testing pause too: Home's Next steps
-  ([Mail paused](#home-page): Pause and resume mail first, then the Draft
-  in Testing list), the link to Pause and resume mail on
-  [Family portal maintenance](#family-portal-maintenance), the paused
-  notice above the sends a schedule review lists ("Testing email is
-  paused, so these sends are held."), System health's
-  [why sends are waiting](#why-sends-are-waiting) line and Mail tile, the
-  Mail queue's Family send panel and Family email history (Paused, with no
-  estimated finish), and the outcome panel on an email's
+  a Testing pause too: Home's Next steps ([Mail paused](#home-page): Pause
+  and resume mail first, then the Draft in Testing list), the link to Pause
+  and resume mail on [Family portal
+  maintenance](#family-portal-maintenance), the paused notice above the
+  sends a schedule review lists ("Testing email is paused, so these sends
+  are held."), System health's [why sends are
+  waiting](#why-sends-are-waiting) line and Mail tile, the Mail queue's
+  Family send panel and Family email history (Paused, with no estimated
+  finish), [Send to the rest](#send-to-the-rest)'s preview and recorded
+  line (its emails wait for Resume), and the outcome panel on an email's
   [Sent mail](#sent-mail) page ("Campaign email is paused, so it waits
   until mail is resumed"). One explanation stays Production's by design:
   Sent mail's reason `paused` for a refused send again. A Testing campaign
@@ -7293,17 +7294,18 @@ A labelled progress bar shows the finished share (sent, failed and
 uncertain), which reaches 100% only when nothing remains. The current rate
 is emails finished per minute over the last five minutes (or since the send
 started, if that is sooner, with at least 30 seconds to measure). When
-nothing finished in that window, the panel says so instead of showing a zero
-rate. The estimated finish assumes the rate continues; there is none while
-nothing is finishing or while the campaign's email is paused (live
-delivery, or [Testing email](#pause-and-resume-in-testing) in Testing). A
-pause is read from
-the campaign's pause control, not from held messages, which workers hold
-only as they reach them, and the panel then says **Paused**. The panel also
-shows when the send started (its first email was prepared). The summary's
-finish time is the last change to any of the send's settled emails, so a
-later resolution (accepting an uncertain email, or retrying a failed one)
-moves it; this is accepted for v1.
+nothing finished in that window, the panel says so instead of showing a
+zero rate. The estimated finish assumes the rate continues; there is none
+while nothing is finishing or while the campaign's email is paused (live
+delivery, or [Testing email](#pause-and-resume-in-testing) in Testing), and
+the panel says "Not while mail is paused" in its place. A pause is read
+from the campaign's pause control, not from held messages, which workers
+hold only as they reach them, and the panel then says "**Paused.** Mail is
+paused. The remaining emails wait until it resumes.", in either mode. The
+panel also shows when the send started (its first email was prepared). The
+summary's finish time is the last change to any of the send's settled
+emails, so a later resolution (accepting an uncertain email, or retrying a
+failed one) moves it; this is accepted for v1.
 
 **Updates.** The panel is part of the Mail queue's status region and is
 re-read with it (see [Mail queue](#mail-queue)), so a page left open with
@@ -7524,8 +7526,11 @@ focus. The panel's polling never replaces it. In this order it says:
 - for an invitation, "Their reminders then go out at their own times, once
   the invitation reaches them.";
 - in Testing, "Testing mode: these emails go only to the Testing
-  recipient."; in Production while live delivery is paused, "Live delivery
-  is paused, so these emails wait until it resumes.";
+  recipient.";
+- while mail is paused, "Mail is paused, so these emails wait until it
+  resumes.", in Testing as in Production (a
+  [Testing pause](#pause-and-resume-in-testing) holds a rehearsal's emails
+  as [live delivery's](#live-delivery-pause) holds Production's);
 - "Email content last changed Nov 30, 4:05 PM by Administrator, IT.", when
   the applied configuration request that added the email's current text is
   known (a portal Administrator's change); otherwise the line is left out.
@@ -7577,9 +7582,9 @@ reviewed schedule edit is recorded, and it applies the same way, usually
 within a minute. The outcome takes the region's heading, **Send to the rest
 recorded**, which takes focus, and its line: "Send to the rest recorded for
 590 Families. Its emails start once the change is applied. See the change's
-status." (", and once live delivery resumes" before the full stop in
-Production while live delivery is paused; "Send to the rest recorded." when
-the count is not known), with a link to the change's status. The count is
+status." (", and once mail resumes" before the full stop while mail is
+paused, in either mode; "Send to the rest recorded." when the count is not
+known), with a link to the change's status. The count is
 the one the confirmation recounted under the work lock, not the preview's.
 It never says the emails were sent: until the change is applied, the offer
 line says Send to the rest is being applied; then the panel shows the new
