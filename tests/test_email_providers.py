@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import smtplib
+import ssl
 
 import pytest
 
@@ -113,7 +114,7 @@ def test_google_workspace_send_uses_smtp_mock():
     class SMTP:
         """Fake SMTP client recording every interaction into ``sent``."""
 
-        def __init__(self, host, port):
+        def __init__(self, host, port, *, context):
             sent.append(("connect", host, port))
 
         def __enter__(self):
@@ -190,7 +191,7 @@ def test_google_workspace_send_refreshes_invalid_credentials(monkeypatch):
     class SMTP:
         """Fake SMTP client that accepts auth and records sends in ``sent``."""
 
-        def __init__(self, *_args):
+        def __init__(self, *_args, **_kwargs):
             pass
 
         def __enter__(self):
@@ -246,7 +247,7 @@ def test_google_workspace_send_maps_smtp_failures_to_config_error():
     class SMTP:
         """Fake SMTP client that fails during message delivery."""
 
-        def __init__(self, *_args):
+        def __init__(self, *_args, **_kwargs):
             pass
 
         def __enter__(self):
@@ -298,7 +299,7 @@ def test_google_workspace_send_rejects_refused_recipients():
     class SMTP:
         """Fake SMTP client that refuses one recipient."""
 
-        def __init__(self, *_args):
+        def __init__(self, *_args, **_kwargs):
             pass
 
         def __enter__(self):
@@ -336,6 +337,94 @@ def test_google_workspace_send_rejects_refused_recipients():
                 text="Plain",
             )
         )
+
+
+class _ValidCredentials:
+    """Already-valid credentials, so send never refreshes them."""
+
+    token = "token"
+    valid = True
+
+
+def _email():
+    """A minimal message for the send tests below."""
+    return Email(
+        subject="Subject", sender="from@example.org", to=["to@example.org"], text="t"
+    )
+
+
+def _assert_verifying(context):
+    """Assert that context requires the server's certificate and checks its
+    host name."""
+    assert isinstance(context, ssl.SSLContext)
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname
+
+
+def test_google_workspace_send_passes_an_explicit_tls_context():
+    """The connection is opened with an explicit TLS context, as Stewardship's
+    relay does: one that requires the server's certificate and checks its
+    host name."""
+    seen = []
+
+    class SMTP:
+        """Fake SMTP client that keeps the context it is given."""
+
+        def __init__(self, host, port, *, context):
+            seen.append(context)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def ehlo(self):
+            return 250, b"ok"
+
+        def docmd(self, command, payload):
+            return 235, b"ok"
+
+        def send_message(self, message, *, from_addr, to_addrs):
+            return {}
+
+    provider = GoogleWorkspaceSMTPProvider(
+        smtp_host="smtp.example.org",
+        smtp_port=465,
+        user="user@example.org",
+        credentials=_ValidCredentials(),
+        smtp_factory=SMTP,
+    )
+    provider.send(_email())
+
+    (context,) = seen
+    _assert_verifying(context)
+
+
+def test_google_workspace_default_factory_gets_the_tls_context(monkeypatch):
+    """With the default factory (smtplib.SMTP_SSL) a verifying TLS context
+    reaches it too: its constructor is replaced by one that keeps its
+    arguments and stops before any connection is made."""
+    seen = []
+
+    def stop(self, host, port, **kwargs):
+        seen.append(kwargs)
+        raise OSError("stopped before connecting")
+
+    monkeypatch.setattr(smtplib.SMTP_SSL, "__init__", stop)
+    provider = GoogleWorkspaceSMTPProvider(
+        smtp_host="smtp.example.org",
+        smtp_port=465,
+        user="user@example.org",
+        credentials=_ValidCredentials(),
+    )
+    assert provider.smtp_factory is smtplib.SMTP_SSL
+
+    with pytest.raises(ConfigError, match="stopped before connecting"):
+        provider.send(_email())
+
+    (kwargs,) = seen
+    _assert_verifying(kwargs.get("context"))
 
 
 def test_google_workspace_config_requires_key_and_user(monkeypatch, tmp_path):
