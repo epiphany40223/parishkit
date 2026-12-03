@@ -7242,20 +7242,34 @@ its outbox message state, or, before preparation, by its occurrence:
 - **Remaining**: pending, waiting to retry or submitting, or not yet
   prepared, including the Families planning still owes. The part not yet
   prepared is shown beside it, in brackets.
-- **Held: invitation failed, stopped or not sure it arrived** (reminders
-  only, shown when non-zero): a reminder not yet prepared for a Family whose
+- **Held: invitation not sent yet, failed, stopped or not sure it arrived**
+  (reminders only, shown when non-zero): a reminder not yet prepared for a
+  Family whose
   newest invitation failed or may not have arrived, or whose invitation an
   Administrator [stopped](#stop-this-send) before it reached them: the
   invitation's current send is stopped (in Testing, in the current
   rehearsal), its slot is neither fulfilled nor restore-held for the Family,
-  and no invitation was delivered to them. Planning holds such a reminder
+  and no invitation was delivered to them. Since
+  [#2563](https://github.com/epiphany40223/parishkit/issues/2563) it also
+  counts a reminder for a Family whose invitation's current send is due
+  and not stopped but has not been delivered to them yet, its slot neither
+  fulfilled nor restore-held (a new send of a stopped invitation, or an
+  invitation still going out when the reminder fell due): planning
+  coalesces such a reminder into the invitation, so it is never sent to
+  that Family and must not count as remaining. So right after Send to the
+  rest, the passed reminder's send is not in progress, and the panel and
+  Stop this send follow the new invitation send. Planning holds such a reminder
   until the invitation is resolved, or, for a stopped one, until a new
   send of the invitation reaches the Family
   ([Send to the rest](#send-to-the-rest), or another change to its
   schedule, see
   [Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest))
   (`initial_unfulfilled` or `delivery_unresolved`), so
-  it is not remaining and the send can still finish. A reminder whose own preparation
+  it is not remaining and the send can still finish. When a new send of a
+  stopped invitation is planned for the Family, its held reminders (whose
+  times have passed) are skipped for it, never sent, and count as Not needed
+  ([Reminders already sent](../background-processing/spec.md#reminders-already-sent)).
+  A reminder whose own preparation
   failed counts as Failed, not held. This is a narrower test than
   planning's own: a reminder held for rarer reasons (a newest invitation
   skipped or coalesced without delivery, an unreviewed restore hold, or
@@ -7397,9 +7411,12 @@ that confirming stops every email of the send that has not gone out at that
 moment, and that the Families it skips get nothing from this send until
 **Send to the rest**, which the line below the panel then offers, sends
 it to them ([Send to the rest](#send-to-the-rest)).
-For an invitation it adds that those Families' reminders also wait until
-the invitation reaches them: they are held, not sent
-([Family send progress](#family-send-progress)).
+For an invitation it adds "Reminders whose time passes before the
+invitation reaches them are skipped for those Families.": they are held,
+not sent ([Family send progress](#family-send-progress)), and skipped once
+the invitation is sent to the rest
+([Reminders already sent](../background-processing/spec.md#reminders-already-sent),
+[#2563](https://github.com/epiphany40223/parishkit/issues/2563)).
 **Stop this send** confirms and
 **Cancel** closes the preview. Confirming records the stop with the counts
 it applied at that moment, which may differ from the preview's while the
@@ -7443,10 +7460,14 @@ An Administrator can send a [stopped](#stop-this-send) send to the Families
 it skipped, in Testing and in Production
 ([#2546](https://github.com/epiphany40223/parishkit/issues/2546)), for
 example an invitation stopped after some Families got it. It makes a new
-revision of the same schedule, due now, which is a new send, owed to every
-Family whose slot is not fulfilled. Families who already got the stopped
-send keep their fulfillment and are not emailed again. How it is made, and
-what still applies, is in
+revision of the same schedule, due at once, which is a new send, owed to
+every Family whose slot is not fulfilled. Families who already got the
+stopped send keep their fulfillment and are not emailed again. An
+invitation can be sent to the rest even after a reminder's time has
+passed: the Families it reaches skip the reminders already sent
+([Reminders already sent](../background-processing/spec.md#reminders-already-sent),
+[#2563](https://github.com/epiphany40223/parishkit/issues/2563)). How it
+is made, and what still applies, is in
 [Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest).
 Only an Administrator may do it (the `configure` capability, as for a
 stop); Staff never see it. The Administrator applied the Impeccable design
@@ -7500,15 +7521,19 @@ being applied there is no button.
 - **Not sure they arrived**: "2 emails of this send are not sure they
   arrived. Resolve them on Sent mail first.", with Sent mail linked to its
   Not sure it arrived view in the current mode.
-- **Nobody left**, when the panel's count of Families not reached is 0:
+- **Nobody left**, when the panel's count of Families not reached is 0
+  (always so once the campaign's end has passed on the campaign clock,
+  even before the campaign is closed, since planning then emails nobody):
   "No Family is left to email." (short enough to keep the line and its
   button on one line at laptop width)
-- **A schedule rule refuses it**, for an invitation while a reminder's send
-  time has already passed (every reminder must come after the
-  invitation): "A reminder of this campaign is already due, and every
-  reminder must be sent after the invitation, so this invitation can't be
-  sent to the rest. See Dates and mail schedules.", with that page linked.
-  This is the rule the review applies; the preview still checks every rule.
+- **Before the campaign starts**, for an invitation whose time is the
+  campaign's first minute, so one minute earlier would be outside the
+  campaign
+  ([#2563](https://github.com/epiphany40223/parishkit/issues/2563)): "This
+  invitation is set for the campaign's first minute, so it can't be sent
+  to the rest. See Dates and mail schedules.", with that page linked. The
+  offer checks this before offering the button, so the button never
+  leads to a preview with nothing to confirm.
 - **Ready**: "; 590 Families not reached." ("1 Family", or "Families not
   reached: not known yet." while the Family list is being refreshed),
   with the button available.
@@ -7516,7 +7541,12 @@ being applied there is no button.
 The Families not reached are the ones the new send would be owed, counted
 with the panel's own rules for Families not reached yet: active, able to be
 emailed, not responded, no fulfillment or restore hold of the schedule and,
-for a reminder, invitation delivered and not in the Reminder WorkGroup.
+for a reminder, invitation delivered and not in the Reminder WorkGroup. For
+a stopped reminder (whose Send to the rest is due at once) the invitation
+must also have been delivered before the stopped reminder's time: a
+Family whose invitation came later skips that reminder. A stopped
+reminder re-dated to a later time instead is owed by the normal rules
+([Reminders already sent](../background-processing/spec.md#reminders-already-sent)).
 
 **Preview, then confirm, in place.** The button asks for a preview and
 changes nothing. The preview is of the send the line names (the same
@@ -7538,10 +7568,16 @@ focus. The panel's polling never replaces it. In this order it says:
   whose email failed).";
 - "Families who already got it are not emailed again.";
 - "Dates and mail schedules will show this email at 2:14 PM instead of
-  9:00 AM." For a reminder that belongs to a remembered series and whose
-  new date its series' rule does not give, it adds "It leaves its series.";
-- for an invitation, "Their reminders then go out at their own times, once
-  the invitation reaches them.";
+  9:00 AM." (a reminder moves to now; an invitation keeps its time, one
+  minute earlier: "at 8:59 AM instead of 9:00 AM", see
+  [the new time](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)).
+  For a reminder that belongs to a remembered series and whose new date
+  its series' rule does not give, it adds "It leaves its series.";
+- for an invitation, "Reminders already sent are skipped for these
+  Families. They get only the reminders still to come, after the
+  invitation." ([Reminders already sent](../background-processing/spec.md#reminders-already-sent));
+  for a reminder, "Families whose invitation reached them after this
+  reminder's time skip it." (they are not in the count);
 - in Testing, "Testing mode: these emails go only to the Testing
   recipient.";
 - while mail is paused, "Mail is paused, so these emails wait until it

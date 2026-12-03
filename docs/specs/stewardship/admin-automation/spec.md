@@ -3024,7 +3024,9 @@ them had their email of the stopped send fail), `blocking` (the stopped
 send's work that blocks the change), `reason` (why there is nothing to
 confirm, or `null`: `changing` for another change to the schedule still
 waiting, `notdue` for a send time still to come, `sending`, `unknown`,
-`nobody` or `rule`, as the page's offer line words them), `problems` (the
+`nobody` (also once the campaign's end has passed) or `rule` (an
+invitation in the campaign's first minute, or any other refusal of the
+schedule review), as the page's offer line words them), `problems` (the
 schedule rules' refusals, in the page's words), `expires_at` and `preview`
 (`{"token"}`, or `null` when there is nothing to confirm). With no stopped
 send to send (none, its schedule already changed, its own Send to the rest

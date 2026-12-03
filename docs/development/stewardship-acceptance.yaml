@@ -253,6 +253,7 @@ sections:
     "Batches, crashes and stale state": [BG-12]
     "Stopping a Family send": [BG-06]
     "Sending a stopped send to the rest": [BG-06]
+    "Reminders already sent": [BG-06]
     "Submission confirmation": [BG-07]
     "Administrator report emails": [BG-07]
     "Post-close reporting obligations": [BG-07]

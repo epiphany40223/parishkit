@@ -1052,10 +1052,15 @@ email them, use `send rest-preview` and `send rest-confirm` (below).
 `send rest-preview` and `send rest-confirm` are the Mail queue's
 [Send to the rest](../specs/stewardship/admin-portal/spec.md#send-to-the-rest):
 they send a stopped Family send to the Families it skipped, in Testing or
-Production, by moving its schedule's send time to now. That is a schedule
-change like any other, so it makes a new send, owed to every Family whose
-email of that schedule has not gone out; Families who already got it are
-not emailed again. They act on the stopped send the Mail queue's offer
+Production. A reminder's send time moves to now; an invitation keeps its
+send time, one minute earlier, so it stays before every reminder and can
+be sent to the rest even after a reminder has gone out. That is a
+schedule change like any other, so it makes a new send, due at once and
+owed to every Family whose email of that schedule has not gone out;
+Families who already got it are not emailed again. Families reached by an
+invitation sent to the rest skip the reminders already sent
+([Reminders already sent](../specs/stewardship/background-processing/spec.md#reminders-already-sent)).
+They act on the stopped send the Mail queue's offer
 line names: when several are stopped, one that can be sent to the rest
 now comes first, and the preview's `revision_id` says which. Like the page,
 they need an Administrator. The preview needs a full-scope session and
@@ -1077,9 +1082,12 @@ stopped send still going out or not sure they arrived: resolve them on Sent
 mail first), `reason` (why there is nothing to confirm: `changing`, another
 change to the schedule, such as a Pages and emails change to its email, is
 still waiting; `notdue`, its send time has not come yet; `sending`;
-`unknown`; `nobody`; or `rule`), `problems` (the schedule's rules refusing
-the new time, in the page's words), `expires_at` and `preview`. `preview` is
-`null` when there is nothing to confirm.
+`unknown`; `nobody`, which includes a campaign whose end has passed; or
+`rule`, an invitation in the campaign's first minute, which can't move a
+minute earlier, or any other refusal of the schedule review), `problems`
+(the schedule's rules refusing the new time, in the page's words),
+`expires_at` and `preview`. `preview` is `null` when there is nothing to
+confirm.
 
 `send rest-confirm --token TOKEN` is the preview's Send to N Families
 button. The token is the page's own and lasts five minutes. It is a
