@@ -2618,9 +2618,13 @@ In v1 the application/schema compatibility check is the read-only
 before anything is restored: it compares the set's migration set (from its
 manifest, or for older sets from its decrypted dump's `django_migrations`
 rows) with the image's migration files, exits 0 on an exact match and 3 on
-a mismatch, and names the set's own image to use. A set whose only gap is
-the users swap and its dependents (#952) is no mismatch: it exits 4,
-`swap_pending`, and restores under this image into the state between the
+a mismatch, and names the set's own image to use. A set is never
+restored into a release that cannot take it: the operator re-installs the
+release that made it, the one `restore-check` names, and restores with that
+release (the Administrator, on
+[#2548](https://github.com/epiphany40223/parishkit/issues/2548)). A set
+whose only gap is the users swap and its dependents (#952) is no
+mismatch: it exits 4, `swap_pending`, and restores under this image into the state between the
 [users upgrade](#users-upgrade-from-sign-in-rules)'s two migrations (see
 the backup runbook's
 [Restore for real](../../../guides/stewardship-backup-runbook.md#restore-for-real)).
