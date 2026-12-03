@@ -140,6 +140,10 @@ def collect_inputs(caller, service, campaign_id):
             problems.append("cleanup_already_started")
         if CampaignWorkGate.objects.filter(state__in=("preparing", "running")).exists():
             problems.append("campaign_work_held")
+        # A Testing pause must end before go-live (#531), so the campaign
+        # enters Production unpaused; Start go-live refuses it in SQL too.
+        if campaign.delivery_paused:
+            problems.append("testing_mail_paused")
         if (
             Campaign.objects.exclude(pk=campaign_id)
             .filter(state__in=("scheduled", "active"))

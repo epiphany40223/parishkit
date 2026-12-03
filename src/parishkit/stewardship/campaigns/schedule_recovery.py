@@ -97,6 +97,9 @@ class RecoveryPlan:
 # campaign's Reminder WorkGroup (#861).
 WORKGROUP_EXCLUDED = "workgroup_excluded"
 
+# The skip reason of Family mail of a send an Administrator stopped (#531).
+SEND_STOPPED = "send_stopped"
+
 
 def plan_recovery(
     slots,
@@ -108,6 +111,8 @@ def plan_recovery(
     deliverable=True,
     initial_delivered=False,
     excluded=False,
+    stopped=False,
+    initial_stopped=False,
 ):
     """Choose at most one due Family message or report email send.
 
@@ -117,7 +122,11 @@ def plan_recovery(
     Family status affects only Family mail, never completed-day reporting.
     ``excluded`` skips the group's due Family mail as ``workgroup_excluded``:
     the caller passes it only for a group of a Reminder WorkGroup Family's
-    reminders (#861), never with its invitation.
+    reminders (#861), never with its invitation. ``stopped`` skips it as
+    ``send_stopped``: the caller passes it only for a group of the rows of
+    sends an Administrator stopped (#531). ``initial_stopped`` says the
+    Family's undelivered invitation belongs to a stopped send, so, as for a
+    skipped invitation, no reminder replaces it (``initial_unfulfilled``).
     """
     if (
         type(slots) is not tuple
@@ -134,6 +143,8 @@ def plan_recovery(
                 deliverable,
                 initial_delivered,
                 excluded,
+                stopped,
+                initial_stopped,
             )
         )
     ):
@@ -157,7 +168,9 @@ def plan_recovery(
     kind = slots[0].kind
     if kind in {"initial", "reminder"}:
         reason = (
-            "campaign_closed"
+            SEND_STOPPED
+            if stopped
+            else "campaign_closed"
             if closed
             else "family_ineligible"
             if not eligible
@@ -173,9 +186,13 @@ def plan_recovery(
             return RecoveryPlan(
                 skipped=tuple(row.occurrence_id for row in candidates), reason=reason
             )
-        if not initial_delivered and any(
-            row.kind == "initial" and row.state in {"failed", "skipped", "coalesced"}
-            for row in overdue
+        if not initial_delivered and (
+            initial_stopped
+            or any(
+                row.kind == "initial"
+                and row.state in {"failed", "skipped", "coalesced"}
+                for row in overdue
+            )
         ):
             # A reminder cannot replace an unsuccessful initial invitation.
             # Only explicit retry/resolution or the deliverability-recovery

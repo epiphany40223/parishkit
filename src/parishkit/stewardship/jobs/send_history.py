@@ -299,8 +299,8 @@ def list_sends(campaign_id):
 def count_row(campaign, listed, *, mode, paused, now):
     """Count one listed send with the panel's rules, plus its emails by state.
 
-    ``mode`` is the system's current mode and ``paused`` whether live
-    delivery is paused now; a pause applies only to sends in the current
+    ``mode`` is the system's current mode and ``paused`` whether the
+    campaign's email is paused now; a pause applies only to sends in the current
     mode and cycle. ``live`` is left for ``mark_live``.
     """
     key = listed.key

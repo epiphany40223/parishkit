@@ -120,11 +120,8 @@ def report_disposition(message, *, check_recipient=False):
             return "recipient_revoked"
     from .delivery_pause import message_released
 
-    if (
-        message.mode == "production"
-        and scope.campaign.delivery_paused
-        and not message_released(message)
-    ):
+    # A Testing pause holds Testing report emails too (#531).
+    if scope.campaign.delivery_paused and not message_released(message):
         return "delivery_paused"
     if message.not_before > database_now():
         raise FamilyDeliveryHeld("Report delivery retry is not due.")

@@ -18,6 +18,9 @@ def test_pause_resume_and_resolution_accessibility(
     for action, label in (
         ("pause", "Reason for pausing live delivery"),
         ("resume", "Reason for resuming live delivery"),
+        # Testing's own words (#531).
+        ("testing-pause", "Reason for pausing Testing email"),
+        ("testing-resume", "Reason for resuming Testing email"),
         ("resolve", "Reason"),
     ):
         page.goto(component_origin + f"/delivery-{action}")
@@ -46,6 +49,28 @@ def test_pause_resume_and_resolution_accessibility(
     page.get_by_label("Submission receipts", exact=False).check()
     page.get_by_label("Resolution", exact=True).select_option("cancel")
     visible(page.get_by_role("button", name="Confirm held-message resolution"))
+
+
+def test_testing_pause_and_resume_say_testing_and_skip_the_sender_check(
+    page, component_origin
+):
+    """A Testing pause (#531) names Testing email; its Resume needs no sender
+    check and releases every held message to the Testing recipient."""
+    page.goto(component_origin + "/delivery-testing-pause")
+    main = page.locator("main")
+    visible(page.get_by_role("heading", name="Current Testing mail"))
+    visible(page.get_by_role("button", name="Confirm pause of Testing email"))
+    assert "Provider and sender check" not in main.inner_text()
+    page.goto(component_origin + "/delivery-testing-resume")
+    visible(page.get_by_role("heading", name="Testing email is paused"))
+    assert "Provider and sender check" not in main.inner_text()
+    assert "No test email is needed before resuming" in main.inner_text()
+    visible(page.get_by_role("button", name="Preview resume"))
+    assert (
+        "Held Testing emails to release to the Testing recipient: 1,234."
+        in main.inner_text()
+    )
+    visible(page.get_by_role("button", name="Confirm resume of Testing email"))
 
 
 def test_closed_resolution_previews_with_ordinary_controls(page, component_origin):

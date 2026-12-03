@@ -722,7 +722,9 @@ def test_every_campaign_entry_is_greyed_out_without_a_current_campaign():
 @pytest.mark.parametrize(
     "campaign,mode,name,reason",
     [
-        ("draft", "testing", "delivery_control", "Available in Production mode"),
+        # Pause and resume mail works in Testing too (#531); only an
+        # archived campaign greys it out.
+        ("archived", "testing", "delivery_control", "The campaign is archived"),
         (
             "draft",
             "testing",
@@ -798,7 +800,6 @@ REASONS = (
     navigation.CENSUS_MISSING,
     navigation.ALREADY_LIVE,
     navigation.NOT_CONFIRMED,
-    navigation.PRODUCTION_ONLY,
     navigation.NO_SOURCE_DATA,
 )
 
@@ -860,11 +861,9 @@ def test_way_forward_links_only_entries_the_viewer_is_offered():
     assert greyed.forward == ("Campaign settings", reverse("admin:campaign_settings"))
     assert greyed.refusal().refusal.link == reverse("admin:campaign_settings")
     assert str(greyed.refusal().refusal.link_label) == "Go to Campaign settings"
+    # Pause and resume mail works on a Testing draft too (#531).
     draft = _menu("administrator", CAMPAIGNS["draft"], "testing")
-    assert navigation.greyed_entry("delivery_control", draft).forward == (
-        "Go live",
-        reverse("admin:go_live"),
-    )
+    assert navigation.greyed_entry("delivery_control", draft) is None
     live = _menu("administrator", CAMPAIGNS["active"], "production")
     assert navigation.greyed_entry("go_live", live).forward == (
         "Production activation",

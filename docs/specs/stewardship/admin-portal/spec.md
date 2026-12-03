@@ -1539,7 +1539,7 @@ these groups, each listing the entries the viewer's role may open:
 | Campaign setup | No-reminders WorkGroup | `/admin/campaign/no-reminders-workgroup/` | Administrator | No current campaign, or it is archived |
 | Campaign setup | Go live | `/admin/campaign/go-live/` | Administrator | The campaign is not a draft (it points to Production activation) |
 | Campaign setup | Production activation | `/admin/campaign/production/` | Administrator | Production has not been confirmed for this campaign |
-| Mail and Family portal | Pause and resume mail | `/admin/mail/controls/` | Administrator | Testing mode |
+| Mail and Family portal | Pause and resume mail | `/admin/mail/controls/` | Administrator | No current campaign, or it is archived |
 | Mail and Family portal | Mail queue | `/admin/mail/queue/` | Administrator | Never |
 | Mail and Family portal | Family email history | `/admin/mail/family-history/` | Administrator | No current campaign |
 | Mail and Family portal | Sent mail | `/admin/mail/sent/` | Administrator | Never |
@@ -1923,7 +1923,7 @@ instead, so it is not repeated here):
 | Draft in Testing | Continue campaign setup (the Campaign setup stepper's first step not done yet, #1404), Campaign settings, Pages and emails, Dates and mail schedules, Preview and test email (for the initial invitation's current revision), Go live |
 | Production being activated | Production activation, Sent mail (while the campaign is still a draft, Go live leads) |
 | Active | Census changes, Ministry requests to enter by hand, Additional information and Ministry requests (each with its count), Mail queue, Sent mail problems (with count) |
-| Mail paused | Pause and resume mail first, then the Active list |
+| Mail paused | Pause and resume mail first, then the Active list (for a paused Testing draft, the Draft in Testing list) |
 | Closed or archived | Census changes, Ministry requests to enter by hand, Additional information, Ministry requests (each with its count), Report emails |
 | No current campaign | Create the campaign when the deployment has never had one; otherwise says so, with no next steps |
 
@@ -1975,7 +1975,9 @@ do"), and its start bar is the warning colour while the count is above
 zero and the accent at zero; a card without a count has the plain edge.
 "Production being activated" is a scheduled campaign, or Production
 preparation in progress; "Mail paused" is
-Production with live mail paused, in any state not closed. Sent mail
+Production with live mail paused, in any state not closed, or a Testing
+draft with Testing email paused
+([Pause and resume in Testing](#pause-and-resume-in-testing)). Sent mail
 problems are the emails that may not have arrived (the header's "Not sure
 it arrived — review needed" counts), and the card links Sent mail filtered
 to the operating mode's, counted as "N may not have arrived", or plain Sent
@@ -2200,7 +2202,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `daily_digest_snapshot` | Daily report | Report emails | Administrator, Staff | (report document title) daily report | `/admin/reports/emailed/daily/<snapshot>/` | (same) | Its old address, which daily report emails sent before NAV-12 link, is gone, with no redirect (#864). |
 | `parish_settings` | Parish settings | Menu: Parish settings | Administrator | (same) | `/admin/parish/settings/` | (same) | Hand-written Administration link removed. |
 | `branding_settings` | Parish logos | Menu: Parish logos | Administrator | (same) | `/admin/parish/logos/` | (same) | An upload answers with the review dialog's review of the staged logos, and the dialog's Apply posts here (#750); a refused upload re-renders Parish logos (status 400). The page takes no query: the old Review parish logos address and the `?review=` and `?request=` addresses are gone. |
-| `ministries` | Ministries | Menu: Ministries | Administrator | Ministry activity | `/admin/parish/ministries/` | (same) | A read-only catalog: no Activity column, sort, filter or Review activation / inactivation, and every POST is refused (Administrator, 2026-10-13, #1267). |
+| `ministries` | Ministries | Menu: Ministries | Administrator | Ministry activity | `/admin/parish/ministries/` | (same) | A read-only catalog: no Activity column, sort, filter or Review activation / inactivation, and every POST is refused (Administrator, 2026-10-13, #1267). Tabs (`?tab=`): Catalog, Leaders and Leaders by Ministry ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)). |
 | `hosted_files` | Hosted files | Menu: Hosted files | Administrator | (same) | `/admin/parish/files/` | (same) |  |
 | `hosted_file_delete` | Delete hosted files | Hosted files | Administrator | (same) | `/admin/parish/files/deletion/` (POST only) | (same) | The table's confirmation dialog posts here (#879); it answers with a redirect or a refusal, never a page. |
 | `hosted_file_rename` | Change placeholder name | Hosted files | Administrator | (same) | `/admin/parish/files/<file>/name/` | (same) |  |
@@ -3497,7 +3499,10 @@ The command line offers the same schedule, validation and preview (see the
 
 ### Ministries page
 
-The Ministries page lists the current ParishSoft Ministry catalog with each
+The Ministries page has three [tabs](../ui-conventions/spec.md#tabs):
+**Catalog** (the default, described here), and **Leaders** and **Leaders
+by Ministry** ([below](#ministry-leaders-tabs)). The Catalog tab lists the
+current ParishSoft Ministry catalog with each
 Ministry's name and whether it is in the current campaign, and supports
 searching by name, in a shared
 [Admin table](../ui-conventions/spec.md#admin-tables); it shows no Ministry
@@ -3568,6 +3573,162 @@ Ministries are those present in the current catalog and chosen for the
 campaign, so removing a Ministry from the selections removes it from its
 leaders' Ministries on their next request. It does not change any
 [user's](#portal-user-management) role.
+
+#### Ministry leaders tabs
+
+The Leaders and Leaders by Ministry tabs answer who leads which of the
+current campaign's Ministries, in both directions
+([#2418](https://github.com/epiphany40223/parishkit/issues/2418)): which
+Ministries each leader can open, who leads a given Ministry, which leader
+user leads nothing (and so signs in to no Ministry), and which Ministry has
+no leader who is a user (so only Staff and Administrators review its
+requests). Leaders come only from ParishSoft, by the
+[leaders definition](../data/spec.md#ministry-leaders)
+([Ministry leaders from ParishSoft](#ministry-leaders-from-parishsoft));
+nothing on these tabs is entered or changed here. A leader changes in
+ParishSoft or in the campaign's
+[Ministry leader roles](#ministry-leader-roles), and the tabs show it after
+the next full refresh.
+
+**Leaders** has one row per leader: each address a leader Member lists, as
+the [import table](#parishsoft-ministry-leaders-without-a-user) counts them
+(one row per address; when several leader Members list one address, the
+Member the [Name default order](#name-from-parishsoft) puts first gives the
+Member and Member DUID, and Ministries led is the union, as their sign-in
+scope is), each leader Member with no usable email address (one row per
+Member), and each user whose role is Ministry leader who leads none of
+the campaign's Ministries. A leader has no usable email address when their
+ParishSoft contact record lists no valid one (the leaders the import table
+counts as having none) or lists only one the users schema refuses; they
+cannot sign in or be imported, so the tabs name them for the Administrator
+to fix in ParishSoft (Administrator, 2026-12-02). Its columns, in the
+[shared order](../ui-conventions/spec.md#table-column-order), are:
+
+- **Member**, the row header: the leader Member's name, worded as the
+  import table words it (a Ministry leader user who leads nothing has no
+  Member, so their Name), linked to that user's Edit page when the leader is
+  a user;
+- **Member DUID**, so staff can find the leader in ParishSoft, as on the
+  import table; blank for a user who leads nothing;
+- **Email**, or "No usable email in ParishSoft" for a leader without one;
+- **User**: the user's role (Administrator, Staff or Ministry leader), or
+  **Not a user**, which links to the Users page's import table, where the
+  Administrator imports them; a leader with no usable email is **Not a
+  user** without the link, since the import table cannot import them;
+- **Last successful sign-in**, as the Users table shows it, in the
+  browser's own time zone, or "Never" for a user who never signed in;
+  empty for a leader who is not a user; and
+- **Ministries led**: every Ministry the leader leads, by name in
+  alphabetical order, wrapping as the import table's column does (#2342),
+  or **None in ParishSoft** for a Ministry leader user who leads none.
+
+Member (the default), Member DUID, Email, User (Administrator first, Not a
+user last) and Last successful sign-in (newest first) sort. A leader with
+no usable email sorts among the others by Member, Member DUID and User,
+and last by Email in either direction, as
+[every Admin table](../ui-conventions/spec.md#admin-tables) lists rows
+without a value. Last successful
+sign-in lists rows without a sign-in last in either direction, as
+every Admin table does: first
+the users who never signed in ("Never"), then the leaders who are not
+users (empty), each group in the default order. A Staff or
+Administrator user who leads nothing is not listed, since they see every
+Ministry anyway. When the table has rows, a line under it counts the
+leaders who are not users yet but can be imported, and the leaders with no
+usable email, who cannot.
+
+**Leaders by Ministry** has one row for each Ministry of the current
+campaign that the current ParishSoft data lists. Its columns are
+**Ministry** (the row header) and **Leaders**. Leaders names each leader
+as the Leaders tab does, in name order, with
+"user, signed in", "user, not signed in yet", "not a user" or "no usable
+email". "Signed in"
+means what Ministry requests' Leaders column
+([#1594](https://github.com/epiphany40223/parishkit/issues/1594)) counts:
+a Google identity of the user's address that is not disabled has signed
+in, so a user who signed in only through an identity since disabled is not
+signed in yet. A user's name links to their Edit page; a leader who is not
+a user is named without a link, and their "not a user" links to the import
+table, as the Leaders tab's **Not a user** does. A leader with no usable
+email is named without a link, followed by "no usable email" (for example
+"White, Grace: no usable email"). A Ministry ParishSoft lists nobody in the
+campaign's [Ministry leader roles](#ministry-leader-roles) on says "No
+leader in ParishSoft". A Ministry with leaders but none who is a user ends
+with a line that says why only Staff and Administrators can review its
+requests: "No leader with a usable email in ParishSoft" when none of its
+leaders has a usable email address (Ministry requests' "No leader"), so
+importing would not help, or "No leader is a user" otherwise. Ministry
+sorts (the default); the table has no count column.
+
+With no current campaign, or one that does not ask about Ministries, both
+tabs say that nobody leads a Ministry and why. Both tables are shared
+[Admin tables](../ui-conventions/spec.md#admin-tables): they sort and page
+in place, wrap their cells and scroll sideways inside their own box at
+phone width, and the page never does. The tabs show the leaders' names
+only: open request counts per Ministry are on
+[Ministry requests](../reports/spec.md#ministry-change-summary).
+
+Only the chosen tab's panel is drawn ([tabs](../ui-conventions/spec.md#tabs)),
+so the Catalog tab never reads leaders. Each draw of a leaders tab reads
+them once, through one SECURITY DEFINER function,
+`stewardship_ministry_leader_list_v1(session, correlation)` (frozen
+migration 0207). It reads the one leaders definition whole, never
+restating it, plus each leader Member's name and Member DUID, and returns
+one row per address with its Ministries. It also returns each leader
+Member whose contact record lists no usable address, with their name,
+Member DUID and Ministries, read exactly as the import table's no-email
+count reads them (0054's leader Members, contact record optional); a
+PostgreSQL test pins the two reads to the same Members (every Member either
+read must leave out lacks an address too). An address row whose address
+the users schema refuses is shown as a leader with no usable email too,
+merged with that Member's other no-email entries so each Member is named
+once with every Ministry they lead. Such a row names the Member the Name
+default order puts first for that address, so a refused address two
+Members share names only that Member (rare: ParishSoft marks the address
+valid while the users schema refuses it). It answers only a
+live Admin session whose user is an Administrator now, as the import table's
+`stewardship_leaders_without_user_v1` does, takes no address, and records
+its own `ministry_leaders_listed` audit event with the number of rows (both
+kinds) and never an address or name. The page joins those rows to the users
+it already reads
+(role, last sign-in, Edit page, and whether an identity that is not
+disabled has signed in); it never decides who leads what. A PostgreSQL
+test pins each user's row to `stewardship_address_leader_scope_v1`, which
+is what that user sees once signed in, and the rows that are not users to
+the import table's read. The tabs need user management as well as the
+page's configuration access; both are Administrator-only, so Staff get
+the standard Administrators-only refusal.
+
+If the leaders cannot be read, the tab says so in place of its table, and
+it never asks for a reload: like the import table, it
+[brings them in by itself](../ui-conventions/spec.md#pages-that-update-themselves).
+Its notice is a status region that reads the passive status
+`/admin/parish/ministries/leaders/status/` (`ministry_leaders_status`)
+every 60 seconds, with the same `shown` and `retry` rules as
+`user_leaders_status`; it admits Administrators only, never extends the
+sign-in, records no audit event and never reads a leader.
+
+The Administrator's open choices on #2418 were settled this way: the tabs
+sit on Ministries rather than on Users, because the subject is the
+campaign's Ministries and Users is already three tables long; they are for
+Administrators only, as the page is, since Staff see leader counts only on
+Ministry requests (#1594); and they cover only the current campaign's
+Ministries, the only ones the leaders definition covers. A download and a
+`pk-admin` command, optional in the issue, are not built
+([#2523](https://github.com/epiphany40223/parishkit/issues/2523)). After
+checking the tabs (2026-12-02) the Administrator asked for the leaders with
+no usable email to be named on both tabs, removed a "Leaders who are users"
+count column from Leaders by Ministry, and left out a Ministry DUID column
+(Ministry DUIDs are not visible in ParishSoft's own screens) and an open
+requests column.
+
+Rejected: a section of Users (the Users page already holds three tables,
+and the question is about Ministries); a separate page with its own menu
+entry (one subject across two pages); a binary choice between the two
+leaders views (the page already has a third view, the Catalog, and a page
+has at most one row of tabs); and naming leaders in Ministry requests'
+Leaders column, which Staff also see and which was kept to counts on
+purpose (#1594).
 
 ### ParishSoft Ministry catalog changes
 
@@ -4171,7 +4332,9 @@ sends move with the new dates is reviewed here too, its sides listed as
 sends: this email's time has passed."), where it showed nothing before.
 While [live delivery is paused](#live-delivery-pause) the sends are
 listed under the component's paused notice, with a link to Pause and
-resume mail, which shows what resume's recovery plan sends. The
+resume mail, which shows what resume's recovery plan sends (while
+[Testing email is paused](#pause-and-resume-in-testing), the notice says
+Testing email is paused instead). The
 daylight-saving sentence is shown only when a listed send is affected. The
 page takes the browser's zone with the post, as it does for typed times,
 so the server groups the sends by the browser's day; a posted zone it
@@ -5839,6 +6002,9 @@ Going live is a dedicated workflow, not a toggle. It requires:
   `permanent_failure`, or `cancelled`), with none `pending`, `submitting`,
   `retry_wait`, or `delivery_unknown`, plus a terminal-delivery summary ready
   for aggregation;
+- Testing email not paused
+  ([Pause and resume in Testing](#pause-and-resume-in-testing)), so the
+  campaign enters Production unpaused;
 - a cleanup inventory of all Testing submissions/workflows, sensitive test
   audit payloads, Testing outbox detail, Testing
   [Family engagement](../data/spec.md#family-engagement) rows, and Testing
@@ -6662,8 +6828,11 @@ session).
 ### Live delivery pause
 
 An Admin may pause production delivery without changing global mode or Campaign
-lifecycle state. Pause and resume mail is available only in Production, for
-the current campaign while it is `scheduled`, `active` or `closed`. The action
+lifecycle state. Pause and resume mail is available in Production, for
+the current campaign while it is `scheduled`, `active` or `closed`, and in
+Testing, for the current `draft` campaign until go-live starts, as
+[Pause and resume in Testing](#pause-and-resume-in-testing) describes; the
+rest of this section describes Production. The action
 requires a reason, explicit
 confirmation, and a preview of queued, submitting, delivery-unknown, and next-
 due counts. It atomically sets the Campaign's durable delivery-pause control and
@@ -6694,7 +6863,7 @@ unknown and resume can proceed (see the
 Workers recheck the pause immediately before provider submission, so no later
 production attempt crosses the pause.
 Every Admin page shows a persistent "Live campaign email delivery is paused."
-banner; for an Administrator it also names who paused and why, since when
+banner ("Testing email is paused." in Testing); for an Administrator it also names who paused and why, since when
 (and for how long), the held, still-being-handed-to-the-mail-service and
 not-sure-it-arrived counts, and links to Pause and resume mail, which shows the
 held counts by message type.
@@ -6766,6 +6935,92 @@ still being prepared is checked only by the server, when the preview is built.
 Preview otherwise follows the
 [complete-before-submit rule](../ui-conventions/spec.md#prerequisite-gates).
 
+#### Pause and resume in Testing
+
+In Testing, Pause and resume mail works on the current draft campaign's
+Testing email, with the same reason, preview and confirmation as in
+Production ([#531](https://github.com/epiphany40223/parishkit/issues/531)),
+so an Administrator can stop a rehearsal's email and let it go again
+later. The command line's `send` controls work the same way
+([admin automation](../admin-automation/spec.md#family-email-sends-and-delivery-controls)).
+
+- **What it holds.** The same kinds of email as in Production: Testing
+  invitations and reminders, submission receipts, report emails (and
+  digests held from before them) and Ministry leader emails, and new
+  Ministry leader emails are refused until resume. Administrator and
+  security notices, and the test emails an Administrator sends (Preview and
+  test email, Send this email to chosen Families, report email tests),
+  still go out. Every Testing email goes to the Testing recipient anyway;
+  the pause changes when it goes, never where.
+- **Preparation goes on.** Unlike Production's, a Testing pause does not
+  stop Testing email from being planned and prepared: each new Testing
+  email is held as it is created, so the held count includes it.
+  Production stops preparing so that its Resume can merge overdue sends;
+  Testing's Resume merges nothing.
+- **What the held count leaves out.** The held count is the held campaign
+  email, not quite everything that goes out after Resume. Ministry leader
+  emails waiting for the pause carry no pause hold, so they are not
+  counted, and they go out after Resume too. A held invitation or reminder
+  that no longer applies when its turn comes (for example, one for an
+  earlier rehearsal) is cancelled then instead of sent, as it would be
+  without a pause.
+- **Resume.** Preview resume shows how many held emails it releases, and
+  confirming releases every held Testing email to the Testing recipient,
+  with no catch-up merging (Administrator decision, 2026-12-01). It needs
+  no sender check and no test email first: Testing email reaches only the
+  Testing recipient, so a sender problem reaches no Family, and each email
+  still gets the ordinary delivery retries. It does not wait for email
+  still being handed to the mail service or not sure it arrived: Resume
+  touches only held email, and those keep their own handling on
+  [Sent mail](#sent-mail). Confirming rechecks the held counts and the
+  Administrator's session; if the counts changed (a receipt or a newly
+  prepared email was held meanwhile), it releases nothing and asks for a
+  new preview. So while a send is still preparing its emails, each newly
+  held one changes the counts; the resume preview always says that Resume
+  can be confirmed once the send has finished preparing. The binding is
+  not narrowed to let a confirmation through meanwhile, since every newly
+  held email is one more that Resume would release.
+- **Keyed to the campaign and the current mode.** The pause belongs to the
+  campaign (its pause control and pause version), not to a Production
+  cycle or a rehearsal, and it holds only the email of the mode the
+  deployment is in. The mode cannot change while the pause is on: going
+  live is refused while Testing email is paused (below), and Cancel go-live
+  already refuses while Production email is paused. So a pause always ends
+  in the mode it began in, and a Testing pause never holds Production
+  email. Email of an earlier rehearsal is never sent, paused or not.
+- **Going live.** While Testing email is paused, Go live's Check lists
+  "Resume Testing email on Pause and resume mail before going live."
+  (readiness problem `testing_mail_paused`, linking Pause and resume mail),
+  and Start go-live is refused, in the database too. Once go-live has
+  started, the go-live gate refuses a pause, as it refuses other Testing
+  campaign work, and the page says that mail cannot be paused while
+  go-live is in progress. The campaign therefore always enters Production
+  unpaused.
+- **Words.** The page, the banner and the Mail queue say Testing where
+  Production says live: the page's headings, fields and buttons name
+  Testing email ("Testing email is paused", "Preview resume", "Confirm
+  resume of Testing email"), its help says that everything goes to the
+  Testing recipient, and it leaves out the sender check and the overdue
+  recovery panels, which Testing does not use.
+- **Where else it shows.** Every place that shows Production's pause shows
+  a Testing pause too: Home's Next steps
+  ([Mail paused](#home-page): Pause and resume mail first, then the Draft
+  in Testing list), the link to Pause and resume mail on
+  [Family portal maintenance](#family-portal-maintenance), the paused
+  notice above the sends a schedule review lists ("Testing email is
+  paused, so these sends are held."), System health's
+  [why sends are waiting](#why-sends-are-waiting) line and Mail tile, the
+  Mail queue's Family send panel and Family email history (Paused, with no
+  estimated finish), and the outcome panel on an email's
+  [Sent mail](#sent-mail) page ("Campaign email is paused, so it waits
+  until mail is resumed"). One explanation stays Production's by design:
+  Sent mail's reason `paused` for a refused send again. A Testing campaign
+  email's send again is not refused for the pause: the email is queued
+  again and held at once, so that refusal never comes from a Testing pause.
+  A Testing Ministry leader email sent again is not held that way: it stays
+  unsent because the leader email check or the outbox state guard stops it
+  while mail is paused, and it goes out after Resume.
+
 ### Mail queue
 
 The read-only **Mail queue** page (`/admin/mail/queue/`, Mail and Family
@@ -6811,7 +7066,9 @@ operating mode's queued emails of every kind:
   [live delivery pause](#live-delivery-pause) (the message carries a pause
   hold). Its explanation line says whether live delivery is paused now
   ("Live delivery is paused" or "Live delivery is not paused"; in Testing,
-  "Testing email is never paused", since only Production mail can be),
+  "Testing email is paused" or "Testing email is not paused", since Testing
+  email can be paused too, see
+  [Pause and resume in Testing](#pause-and-resume-in-testing)),
   so the tile never changes height. Workers
   hold messages only as they reach them, so while the pause is on, Queued
   still counts the emails no worker has reached yet.
@@ -6918,10 +7175,13 @@ replaces a failed invitation is not counted twice.
 - a total that cannot be known yet.
 
 Sent, failed and uncertain emails are settled. Families not emailed, and
-reminders held behind a failed or uncertain invitation, are not work to do.
+reminders held behind a failed, uncertain or stopped invitation, are not
+work to do.
 A finished send is therefore not in progress, and neither is one whose
 remaining emails were cancelled, for example because its schedule was moved
-to a later time. A due send that planning has not started yet is in
+to a later time. A [stopped](#stop-this-send) send owes no Family, so it
+stays in progress only until the emails still in flight when it was stopped
+settle. A due send that planning has not started yet is in
 progress, as long as some Family is owed it. Every due send is checked, not
 only the one that fell due most recently, and the panel shows the in-progress
 send that fell due most recently. A reminder therefore takes over from the
@@ -6936,7 +7196,11 @@ in progress right now"), with no progress bar. It summarises the send whose
 occurrences fell due most recently in one line: its kind, when it finished,
 and how many emails were sent, failed or not sent, and how many are Not
 sure it arrived. It links to
-Sent mail.
+Sent mail. A send [stopped](#stop-this-send) before planning reached any
+Family has no occurrences; when it fell due as recently as that send or
+later, the panel summarises the stopped send instead, so its Stopped line
+and [Send to the rest](#send-to-the-rest) show
+([#2546](https://github.com/epiphany40223/parishkit/issues/2546)).
 
 **Counts while a send is in progress.** Each Family's email is counted by
 its outbox message state, or, before preparation, by its occurrence:
@@ -6960,12 +7224,20 @@ its outbox message state, or, before preparation, by its occurrence:
 - **Remaining**: pending, waiting to retry or submitting, or not yet
   prepared, including the Families planning still owes. The part not yet
   prepared is shown beside it, in brackets.
-- **Held: invitation failed or not sure it arrived** (reminders only, shown
-  when non-zero): a reminder not yet prepared for a Family whose newest
-  invitation failed or may not have arrived. Planning holds such a reminder
-  until the invitation is resolved (`initial_unfulfilled` or
-  `delivery_unresolved`), so it is not remaining and the send can still
-  finish. A reminder whose own preparation
+- **Held: invitation failed, stopped or not sure it arrived** (reminders
+  only, shown when non-zero): a reminder not yet prepared for a Family whose
+  newest invitation failed or may not have arrived, or whose invitation an
+  Administrator [stopped](#stop-this-send) before it reached them: the
+  invitation's current send is stopped (in Testing, in the current
+  rehearsal), its slot is neither fulfilled nor restore-held for the Family,
+  and no invitation was delivered to them. Planning holds such a reminder
+  until the invitation is resolved, or, for a stopped one, until a new
+  send of the invitation reaches the Family
+  ([Send to the rest](#send-to-the-rest), or another change to its
+  schedule, see
+  [Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest))
+  (`initial_unfulfilled` or `delivery_unresolved`), so
+  it is not remaining and the send can still finish. A reminder whose own preparation
   failed counts as Failed, not held. This is a narrower test than
   planning's own: a reminder held for rarer reasons (a newest invitation
   skipped or coalesced without delivery, an unreviewed restore hold, or
@@ -6981,6 +7253,9 @@ its outbox message state, or, before preparation, by its occurrence:
   cancelled, because the Family is in the campaign's No-reminders WorkGroup
   (`workgroup_excluded`, #861). Such a Family is never owed a reminder, so it
   is not remaining either.
+- **Stopped** (shown when non-zero): skipped, or its unsent email
+  cancelled, because an Administrator
+  [stopped the send](#stop-this-send) (`send_stopped`).
 - **Not needed** (shown when non-zero): skipped, coalesced or cancelled for
   any other reason, such as the Family having responded, a later email
   replacing this one, or the campaign closing.
@@ -7020,7 +7295,9 @@ is emails finished per minute over the last five minutes (or since the send
 started, if that is sooner, with at least 30 seconds to measure). When
 nothing finished in that window, the panel says so instead of showing a zero
 rate. The estimated finish assumes the rate continues; there is none while
-nothing is finishing or while live delivery is paused. A pause is read from
+nothing is finishing or while the campaign's email is paused (live
+delivery, or [Testing email](#pause-and-resume-in-testing) in Testing). A
+pause is read from
 the campaign's pause control, not from held messages, which workers hold
 only as they reach them, and the panel then says **Paused**. The panel also
 shows when the send started (its first email was prepared). The summary's
@@ -7054,6 +7331,283 @@ and messages), the reads take about 0.5, 3 and 2 ms on the test database;
 with 50,000 other messages, about 0.7, 6 and 2.5 ms. Counting the owed
 Families adds under 1 ms in both, and under 10 ms on the validation server
 during a live 1,100-Family Testing send.
+
+#### Stop this send
+
+An Administrator can stop the send the panel shows, in Testing and in
+Production ([#531](https://github.com/epiphany40223/parishkit/issues/531)),
+for example to end a rehearsal run cleanly or to stop an invitation sent
+with the wrong content. What a stop does, and what it leaves to the workers
+in flight, is in
+[Stopping a Family send](../background-processing/spec.md#stopping-a-family-send).
+Who may stop a send is who may pause live delivery: an Administrator
+(the `configure` capability, the one the
+[Pause and resume mail](#live-delivery-pause) page needs). Staff never see the
+button.
+
+**The button.** **Stop this send** is offered just below the panel while
+the send it shows has work left and is not stopped: while it is in
+progress, held or paused. It appears and goes with the send as the panel
+updates. It is not offered for a finished send or to anyone else. The panel
+of a stopped send says **Stopped**, with the time and the Administrator who
+stopped it, and shows its Stopped count.
+
+**Preview, then confirm, in place.** The button asks for a preview and
+changes nothing. The preview opens in its own region just below the panel,
+which the panel's polling never replaces, so an open preview is not lost.
+The preview names the send (its kind and due time) and how many emails
+will not go out:
+
+- **Cancelled now**: emails of the send that are planned or prepared and
+  that no worker is using. These are the emails the stop cancels when it is
+  confirmed.
+- **Families not reached yet**: Families planning still owes the send, as
+  the panel counts them. They get nothing from it. While the Family list is
+  being refreshed this count cannot be known, and the preview says **not
+  known yet**, never 0.
+- **Being handed to the mail service now** (shown when non-zero): emails a
+  worker is sending at this moment. Each one either goes out, with its
+  outcome recorded, or is stopped before it is sent.
+- **Not sure it arrived** (shown when non-zero): these stay for you to
+  resolve on Sent mail, as now.
+- **Being prepared** (shown when non-zero): emails a worker is preparing at
+  this moment. The worker stops them when it next checks.
+
+The preview's caution says that email may keep going out while it is open,
+that confirming stops every email of the send that has not gone out at that
+moment, and that the Families it skips get nothing from this send until
+**Send to the rest**, which the line below the panel then offers, sends
+it to them ([Send to the rest](#send-to-the-rest)).
+For an invitation it adds that those Families' reminders also wait until
+the invitation reaches them: they are held, not sent
+([Family send progress](#family-send-progress)).
+**Stop this send** confirms and
+**Cancel** closes the preview. Confirming records the stop with the counts
+it applied at that moment, which may differ from the preview's while the
+send moves; the outcome line says how many emails it cancelled. A preview
+lasts five minutes. An expired preview, a send that changed (a schedule
+edit made a new revision, the mode changed or the send finished) or a
+stop already made is refused in place with its error code, and the preview
+must be requested again. A preview made by another Administrator is refused
+in place as theirs; any other permission refusal is the usual closed
+refusal. A sign-in that ended before the stop was recorded, including one
+the database's own check finds ended after the page's checks passed, is
+the signed-out refusal. None of these stops anything. No page reload and no
+jump: both forms post in place, and focus moves to the outcome.
+
+**Nothing moves under the pointer.** A poll can change the panel's height
+(the "not prepared yet" part going, a Held line coming, the send
+finishing), which would move the button or the preview below it. So, by
+the [no layout shift](../ui-conventions/spec.md#no-layout-shift) rule, the
+panel's polls wait while the pointer is over the button or the preview,
+and while a preview is open, and the copy of the button the polls keep
+current is not swapped in or out. The panel catches up at once when the
+pointer leaves and no preview is open, or when Cancel closes the preview.
+Confirming redraws the panel at once, with its Stopped line and count; by
+then the outcome, which has focus, has replaced both of the preview's
+buttons, so no control is left under the pointer to move.
+
+**Recorded.** A stop records one `family_send_stopped` audit event naming the
+Administrator, the stop record (which keeps the schedule definition and
+revision, the mode and every count it applied) and how many emails it
+cancelled. The event appears in the Activity log and on the
+Timeline of each skipped Family's occurrence, which names the reason
+"stopped by an Administrator".
+
+**Command line.** `pk-admin send stop-preview` and `pk-admin send
+stop-confirm` run the same preview and confirm functions; see
+[the command line](../admin-automation/spec.md#family-email-sends-and-delivery-controls).
+
+#### Send to the rest
+
+An Administrator can send a [stopped](#stop-this-send) send to the Families
+it skipped, in Testing and in Production
+([#2546](https://github.com/epiphany40223/parishkit/issues/2546)), for
+example an invitation stopped after some Families got it. It makes a new
+revision of the same schedule, due now, which is a new send, owed to every
+Family whose slot is not fulfilled. Families who already got the stopped
+send keep their fulfillment and are not emailed again. How it is made, and
+what still applies, is in
+[Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest).
+Only an Administrator may do it (the `configure` capability, as for a
+stop); Staff never see it. The Administrator applied the Impeccable design
+critique of this flow in full (2026-12-02, on
+[#2551](https://github.com/epiphany40223/parishkit/pull/2551)), as for
+[#2547](https://github.com/epiphany40223/parishkit/pull/2547).
+
+**The offer line.** Just below the Family send panel, in the place of Stop
+this send (after it, while the panel shows a send that can still be
+stopped), one line names a stopped send that has not been sent to the
+rest, whatever send the panel shows: its stop is in force (in Testing, in
+the current rehearsal), its revision is still its schedule's current one,
+and the campaign still sends that email (a draft in Testing; scheduled or
+active in Production). When more than one is stopped, it names the one
+[Which send](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)
+picks, so a send that can't be acted on never hides one that can; once
+that one is sent to the rest, the line names the next. The line's space
+is always reserved, at least one button high, so the line coming or going
+never moves what is above it (the
+[no layout shift](../ui-conventions/spec.md#no-layout-shift) rule). It is
+the last thing on the page, and its words change only under Stop this
+send's hover hold (above), never under the pointer; at a phone's width a
+longer state's words wrap and the slot grows downward. It starts with the
+send and its stop ("Invitation email stopped Dec 2, 2:10 PM", or
+"Reminder email …", the time in the browser's time zone), then says one
+of these, the first that applies. The **Send to the rest** button follows
+the words, available only when the send is ready, and otherwise shown
+unavailable with those words as its reason; while Send to the rest is
+being applied there is no button.
+
+- **Being applied**, once Send to the rest is confirmed and until its
+  change is applied: "Send to the rest is being applied (requested 2:14 PM
+  by Administrator, IT). See the change's status.", with a link to the
+  change's status, so the button never goes without a word.
+- **Another change waits**, while another configuration request that names
+  the schedule is unfinished, with a link to the change's status. For a
+  change to the email's text on Pages and emails (which switches every
+  schedule that sends it): "A change to this email is waiting to be
+  applied. Applying it makes a new send of this email, owed to the
+  Families the stop skipped. See the change's status." For any other
+  change naming the schedule (such as an edit of its date or time),
+  neutrally: "A change to this send's schedule is waiting to be
+  applied. See the change's status."
+- **Not due yet**, while the stopped revision's own send time is still to
+  come on the campaign clock: "Its send time, Dec 3, 9:00 AM, has not come
+  yet, so it can be sent to the rest only from then." (the time in the
+  browser's time zone). A reminder is never sent early.
+- **Still going out**: "Waiting for 3 emails of this send to finish going
+  out." (emails of the stopped send still being handed to the mail
+  service, or waiting to be resent).
+- **Not sure they arrived**: "2 emails of this send are not sure they
+  arrived. Resolve them on Sent mail first.", with Sent mail linked to its
+  Not sure it arrived view in the current mode.
+- **Nobody left**, when the panel's count of Families not reached is 0:
+  "No Family is left to email." (short enough to keep the line and its
+  button on one line at laptop width)
+- **A schedule rule refuses it**, for an invitation while a reminder's send
+  time has already passed (every reminder must come after the
+  invitation): "A reminder of this campaign is already due, and every
+  reminder must be sent after the invitation, so this invitation can't be
+  sent to the rest. See Dates and mail schedules.", with that page linked.
+  This is the rule the review applies; the preview still checks every rule.
+- **Ready**: "; 590 Families not reached." ("1 Family", or "Families not
+  reached: not known yet." while the Family list is being refreshed),
+  with the button available.
+
+The Families not reached are the ones the new send would be owed, counted
+with the panel's own rules for Families not reached yet: active, able to be
+emailed, not responded, no fulfillment or restore hold of the schedule and,
+for a reminder, invitation delivered and not in the Reminder WorkGroup.
+
+**Preview, then confirm, in place.** The button asks for a preview and
+changes nothing. The preview is of the send the line names (the same
+choice, made again as it is read); its context line names that send, and
+its signed binding names its revision, so the confirmation acts on that
+revision only. The preview opens in the same region below the panel as
+Stop this send's, under the heading **Send to the rest**, which takes
+focus. The panel's polling never replaces it. In this order it says:
+
+- a context line: "Invitation email, scheduled for 9:00 AM, stopped 2:10
+  PM by Administrator, IT. 412 Families got it before the stop." (in
+  Testing, "(Testing)" after the times; "1 Family got it", "No Family got
+  it");
+- **Families who get it: 590.** While the Family list is being refreshed
+  this count cannot be known, and the preview says "Families who get it:
+  not known yet, because the Family list is being refreshed.", never 0.
+  When some of them are Families whose email of the stopped send failed,
+  it says which: "Families who get it: 590 (the 588 the stop skipped and 2
+  whose email failed).";
+- "Families who already got it are not emailed again.";
+- "Dates and mail schedules will show this email at 2:14 PM instead of
+  9:00 AM." For a reminder that belongs to a remembered series and whose
+  new date its series' rule does not give, it adds "It leaves its series.";
+- for an invitation, "Their reminders then go out at their own times, once
+  the invitation reaches them.";
+- in Testing, "Testing mode: these emails go only to the Testing
+  recipient."; in Production while live delivery is paused, "Live delivery
+  is paused, so these emails wait until it resumes.";
+- "Email content last changed Nov 30, 4:05 PM by Administrator, IT.", when
+  the applied configuration request that added the email's current text is
+  known (a portal Administrator's change); otherwise the line is left out.
+
+Then, when it can be confirmed, the final line: "Nothing is sent until you
+choose Send to 590 Families. If something is still wrong, Stop this send
+works on the new send too." When it cannot, one notice says why instead,
+with the offer line's words (another change waits, not due yet, still
+going out, not sure they arrived, nobody left), or, when the review
+refuses the new time, the rule's own words followed by "Dates and mail
+schedules shows each email's send time." with that page linked, worded
+neutrally since the fix may be elsewhere or nothing.
+
+**The buttons.** **Send to 590 Families** (**Send to 1 Family**, or **Send
+to the rest** while the count is not known) confirms; in Testing, where
+every email goes to the Testing recipient, it is **Send 590 test emails**
+(**Send 1 test email**), which says what happens there. The confirm
+button names what it does, as Stop this send's does: this is an in-place
+operational action on the Mail queue, not an editor's
+[review dialog](../ui-conventions/spec.md#review-dialog), whose **Apply** it
+does not use. **Keep it stopped** closes the preview, saying "Still
+stopped; nothing was sent.", and focus returns to the offer line's Send to
+the rest button. A preview with nothing to confirm has only Keep it
+stopped.
+
+**See the email.** After the buttons, so opening it never moves them, a
+collapsed **See the email** disclosure shows one sample of the email the
+new send uses: the applied email the schedule sends, compiled by the real
+send's own renderer (`render_family_mail`), with the campaign banner and,
+in Testing, the TEST banner. It names no real Family: the Family's name,
+code and link are made-up sample values, its links are shown as text
+without their addresses, and it says so ("A sample with made-up Family
+details. Its links are shown here as text."). It is left out when the email
+cannot be compiled now (in Testing without a Testing recipient).
+
+**A change to the email's text.** The email a stopped send uses is changed
+on Pages and emails, as any email is. That change switches every schedule
+that sends the email, the stopped one included, so once applied it is
+itself a new send of the email, owed to the Families the stop skipped (see
+[Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)).
+While such a change is recorded but not yet applied, the offer line and
+the preview say so (above), the preview offers no confirm button, and the
+server refuses a confirmation, so Send to the rest never sends text other
+than what the preview showed.
+
+**Confirming** records the schedule change as a
+[configuration request](#review-apply-and-change-status), exactly as a
+reviewed schedule edit is recorded, and it applies the same way, usually
+within a minute. The outcome takes the region's heading, **Send to the rest
+recorded**, which takes focus, and its line: "Send to the rest recorded for
+590 Families. Its emails start once the change is applied. See the change's
+status." (", and once live delivery resumes" before the full stop in
+Production while live delivery is paused; "Send to the rest recorded." when
+the count is not known), with a link to the change's status. The count is
+the one the confirmation recounted under the work lock, not the preview's.
+It never says the emails were sent: until the change is applied, the offer
+line says Send to the rest is being applied; then the panel shows the new
+send. A preview lasts five minutes. An expired preview, a send that
+changed (its schedule was changed, the mode changed, a Testing rehearsal
+ended, or it was already sent to the rest), another change to the schedule
+that is waiting, an email of the stopped send going out again or not sure
+it arrived since the preview, and no Family left to email are each refused
+in place,
+with the reason in words and "Nothing was sent.", and the preview must be
+requested again. A preview made by another Administrator is refused in
+place as theirs; any other permission refusal is the usual closed refusal,
+and a sign-in that ended is the signed-out refusal. None of these changes
+anything. No page reload and no jump: every form posts in place, and the
+hover hold of Stop this send (above) applies unchanged, since both share
+the region.
+
+**Recorded.** Confirming records one `family_send_rest_requested` audit
+event naming the Administrator, the configuration request (its subject)
+and the Families the new send was owed when the confirmation recounted
+them under the work lock (`count`, left out while not known). The request
+itself is recorded and applied as any schedule edit's is, with its own
+events (`configuration_requested`, `schedule_selected` with the old and new
+revisions and the counts it cancelled).
+
+**Command line.** `pk-admin send rest-preview` and `pk-admin send
+rest-confirm` run the same preview and confirm functions; see
+[the command line](../admin-automation/spec.md#family-email-sends-and-delivery-controls).
 
 ### Family email sends
 
@@ -7900,13 +8454,26 @@ in this order, the first that applies:
 | `task_running` | Its latest background task has not failed | This email's background task has not finished, so it can be answered once it has. |
 | `notice_held` | A notice or Ministry leader email; the deployment has no active configuration, or a restore is under review | This email can be settled once the system's setup is active and no restore is waiting for review. |
 | `notice_task_running` | A notice or Ministry leader email; its latest background task has not failed | This email's background task has not finished, so it can be settled once it has. |
+| `send_stopped` | A Family invitation or reminder of a send an Administrator [stopped](#stop-this-send) (in Testing, in the current rehearsal) | This send was stopped, so this email is not sent again. "Send to the rest", below the Mail queue's Family send panel, emails the Families a stopped send skipped. |
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can no longer be emailed (ParishSoft no longer gives it a usable address, or it left the campaign). |
-| `paused` | Production campaign email is paused, and the email is not Not sure it arrived | Campaign email is paused; it can be sent again once mail is resumed. |
+| `paused` | Production campaign email is paused, and the email is not Not sure it arrived (Production only: a Testing pause never refuses a send again, [Pause and resume in Testing](#pause-and-resume-in-testing)) | Campaign email is paused; it can be sent again once mail is resumed. |
 | `not_admitted` | The resend admission refuses for any other reason | The generic reason: it needs the campaign to be open, campaign email not paused, up-to-date ParishSoft data, and no other email already covering this one. |
 
-The last five apply only to the two send-again answers, and only after
+The last six apply only to the two send-again answers. `send_stopped`
+applies whatever the resend admission says ([#531](https://github.com/epiphany40223/parishkit/issues/531)): the stop covers the
+whole send, so a resend would only be cancelled. The server refuses one
+too, with the same words (409; `stale_version` with the reason
+`send_stopped` on the command line), and Sent mail's **Send again** leaves
+such emails out (Administrator decision, 2026-12-02, on
+[#2532](https://github.com/epiphany40223/parishkit/pull/2532)). A
+deliberate [Send to the rest](#send-to-the-rest) emails the Families a
+stop skipped (for the other changes that do, see
+[Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)).
+The words name the control in quotation marks, since the reason is
+plain text on the page and on the command line. The other five apply
+only after
 `stewardship_delivery_retry_admitted_v1` has refused them: the page never
 diagnoses an admitted resend, so the admitted or refused answer is always
 the server's own. The diagnosis reads only columns the web login already
@@ -8034,7 +8601,9 @@ every Admin page, for every Admin role, says the portal is closed.
 The switch does not stop email. No new receipt can arise while no Family can
 submit, and receipts already queued are still sent. Scheduled invitations and
 reminders continue unless an Administrator also uses [Live delivery
-pause](#live-delivery-pause), which the page links to.
+pause](#live-delivery-pause), which the page links to whenever there is a
+current campaign, in Testing too
+([Pause and resume in Testing](#pause-and-resume-in-testing)).
 
 ### Reopen and archive
 
@@ -8659,6 +9228,10 @@ Ministry pages to show, never the generic sign-in denial. The
 [data specification](../data/spec.md#ministry-leaders) defines the rule. A
 change in ParishSoft reaches the portal with the next full refresh.
 
+The Ministries page's [Leaders tabs](#ministry-leaders-tabs) show the
+answer as a whole: each leader with the Ministries they lead, and each
+Ministry with its leaders and whether each is a user (#2418).
+
 The Ministry assignments editor and the Chairperson suggestion, confirmation
 and review pages are removed (#922); what became of their records is in the
 [data specification](../data/spec.md#administration-user-and-policy).
@@ -8675,7 +9248,16 @@ address, it is one row: the Member that the
 [Name default order](#name-from-parishsoft) puts first gives the Name and
 Member DUID, and Ministries led is the union, as their sign-in scope would
 be. Leaders with no usable email are not rows; a muted line under the table
-counts them, since they cannot sign in.
+counts them, since they cannot sign in or be imported, and says that the
+Ministries page's [Leaders tab](#ministry-leaders-tabs) names them.
+
+A line under the section's heading links to the Ministries page's
+[Leaders tab](#ministry-leaders-tabs), which lists every leader, users
+included, with the Ministries each leads (#2418). The link follows the
+menu's Ministries entry: while the menu greys Ministries out (before the
+first ParishSoft download), the line is greyed out the same way, with the
+menu's reason
+([navigation rule 6](../ui-conventions/spec.md#navigation-rules)).
 
 The columns, in the [shared order](../ui-conventions/spec.md#table-column-order),
 are the selection checkbox, Member (the Member's name, worded as the
@@ -8705,19 +9287,128 @@ with the role Ministry leader and their default Name, and lists separately
 anyone skipped because they became a user meanwhile. When Import selected
 imports every ticked row, with nobody skipped and none left over for the
 per-change limit, the dialog is a
-[confirmation](../ui-conventions/spec.md#review-dialog) instead (#1356),
-"Import the selected leaders?": the ticked rows are on the page behind it,
-so it says only "This adds the 2 chosen leaders as users with the role
-Ministry leader." Import all (which takes rows on other pages), a skipped
-row or the limit keeps the full review. **Apply** records one
+[confirmation](../ui-conventions/spec.md#review-dialog) instead (#1356): the
+ticked rows are on the page behind it, so it says only "This adds the 2
+chosen leaders as users with the role Ministry leader." Import all (which
+takes rows on other pages), a skipped row or the limit keeps the full
+review. Either way the dialog's title asks "Import 2 Ministry leaders?"
+("Import 1 Ministry leader?"); with nobody left to import it is "Import
+Ministry leaders", the review says so, and closing it brings the lists up
+to date in place. **Apply** records one
 configuration change for the whole batch, with one audit entry naming the
 count and one audit row per new user, and both tables then refresh in place.
 Import never changes an existing user, never grants more than Ministry
 leader, and so raises no security alert; the last-Administrator guard is
 unaffected. Each imported Name stays editable on that user's Edit page.
-Import sends nothing to the leaders, so the Administrator tells them; the
-About panel's [Google Account guidance](#login-and-denial-behavior) is what
-to pass on to a leader whose address has no Google Account (#1593).
+Import itself sends nothing to the leaders; the About panel's
+[Google Account guidance](#login-and-denial-behavior) is what to pass on to
+a leader whose address has no Google Account (#1593).
+
+#### Import, then email
+
+Bringing a leader in is one flow, not two searches
+([#2419](https://github.com/epiphany40223/parishkit/issues/2419)): the
+import and the [Email Ministry leaders](#email-ministry-leaders) email for
+exactly the leaders it imported are the two steps of one
+[two-step review](../ui-conventions/spec.md#review-dialog) in the same
+dialog, so the Administrator never picks the same people again in the
+email table. Each step's heading starts with its place, **Step 1 of 2:
+Import** and **Step 2 of 2: Email**. Each step is applied, or dismissed, on
+its own, so nothing is sent unless the Administrator chooses to send it, as
+the [by-hand rule](#email-ministry-leaders) requires (Administrator
+decision, 2026-12-02, adopting a design critique of PR #2547 in full).
+
+1. **Step 1 of 2: Import.** The import review (or its confirmation) says,
+   after its own sentence, "Next, you can review an email telling them how
+   to sign in." While the server can already tell that no email could be
+   sent, the review promises none and says why instead, and there is no
+   second step: "Mail is paused, so email them from Email Ministry leaders
+   once it resumes." while [Pause and resume mail](#live-delivery-pause)
+   holds the current campaign's Production mail; "The campaign is
+   archived, so no email follows." or "There is no current campaign with
+   Ministries, so no email follows." while the email section shows nothing
+   to email. Apply then imports only.
+2. **Between the steps.** Once the import is applied the dialog stays
+   open. Behind it the tables are redrawn in place and the status line
+   above the leaders table, where the Administrator acted, says "3 leaders
+   imported at 3:42 PM." ("1 leader imported at 3:42 PM."); the leaders
+   table's form stays inert until the step finishes, so a second import
+   cannot race it. The dialog's own reserved status line says "Imported.
+   Preparing the email…" while the email step's review is read, long
+   enough to be heard, and then the body is swapped for the email step and
+   focus moves to its heading. No email step follows when the import was
+   saved but is not applied yet (the dialog says it is still waiting, as
+   for any change), or when the page could not be redrawn in place and is
+   reloaded instead.
+3. **Step 2 of 2: Email.** Its title gives the context, "3 leaders
+   imported. Email them now about how to sign in?" ("1 leader imported.
+   …"), and its first line says "They are users now. Not now keeps them as
+   users and sends nothing." Below that is the Email Ministry leaders
+   review of exactly those leaders: their Ministries and open requests,
+   the Testing notice, anyone skipped, and the **See the email** sample.
+   Its last line is "Nothing is sent until you choose Send 3 emails.",
+   without the email table's "check Last emailed first", since these
+   leaders have not been emailed yet. The warning stays when any of them
+   has had an Email Ministry leaders request since the import (from
+   another tab, or a Send whose answer was lost): "Each one sends again,
+   so check Last emailed first." Its accept button says what it does,
+   **Send 3 emails** (**Send 1 email**), and its dismiss button is **Not
+   now**.
+4. **The outcome.** Send ends on the import's status line, which takes
+   focus: "3 leaders imported at 3:42 PM and emailed at 3:43 PM." (with
+   "; 2 emailed at 3:43 PM" instead when the review skipped someone). Not
+   now, or closing the step after a refusal, ends there too: "3 leaders
+   imported at 3:42 PM, not emailed yet.", followed in the line's reserved
+   space by an **Email them now** button. It opens the email step again in
+   the same dialog, for the same leaders and through the same server
+   checks. It stays until the next change applied on the page (any
+   review's or table action's Apply redraws the page and clears it) or the
+   page is reloaded: by then the Email Ministry leaders table is the place
+   to email them. The page never jumps to the email table at its foot.
+   While the step is read again, the page's other reviews (Import selected,
+   Email selected) and confirmations do nothing.
+   When Send's answer was lost ("The server could not be reached. Reload
+   the page to check whether this was done."), the emails may have been
+   queued, so closing the step says "3 leaders imported at 3:42 PM; the
+   email may have been sent. Check Last emailed." and offers no Email them
+   now. When the step finds nobody left to email (each imported user has
+   been removed since), it offers no Email them now either, and closing it
+   brings the lists up to date.
+5. **Refusals.** An email step refused after the import was applied (mail
+   paused in between, the campaign archived, a change since the review, an
+   expired review) is shown in the dialog and starts "The leaders were
+   imported."; its fix never asks to pick the leaders again, but to choose
+   Not now and then Email them now (once mail is resumed, when paused).
+   A step whose review never answers is abandoned after 30 seconds and
+   said as an unreachable server ("The server could not be reached, so
+   nothing was reviewed."), with Not now working again.
+
+The email step's review is posted with `follow_on=import` and the import's
+own request key, never with addresses. The server reads that request (the
+same Administrator's, and applied) and emails the Ministry leader users its
+applied change added: the applied result, not the review's plan. A change
+applies only onto the configuration it was reviewed against, so a leader
+another Administrator imported between the review and Apply makes the
+import's Apply refused, and no email step follows. A request that is not
+this Administrator's, not an import of ParishSoft leaders (Users' Apply
+records it with its `user_leaders_import_requested` audit event), not
+applied or added no Ministry leader user is refused, and nothing is sent.
+The marker changes only the review's wording
+(its title, first line, dismiss label, done line and refusals), never what
+may be sent: the email review, its 100-row limit, its skipped rows, its
+Testing notice, its pause refusal, its guard and its audit are unchanged,
+and the signed review records the marker only to word an Apply's refusal.
+One import adds at most 100 users, the same as one email Apply's limit, so
+the email step covers every imported leader. The import and the email
+request keep their own audit events, and the command line keeps its two
+commands, `users import-leaders --confirm` and then `users email-leaders`
+([admin automation](../admin-automation/spec.md#users-and-follow-up)).
+One Apply for both is not built: the email review reads, and its guard
+admits, only Ministry leader users, which the imported leaders become only
+once the import is applied, so a single Apply would need a schema change.
+The chained flow is kept as a step toward one combined leaders view (#2419
+suggestions A and D), and the email step is always offered rather than
+opted into.
 
 The bulk bar is the [shared one](../ui-conventions/spec.md#admin-tables):
 while no row is ticked, its reserved reason line under the buttons says
@@ -8787,8 +9478,9 @@ are waiting for them
 leaders table, a third section, **Email Ministry leaders**, lets an
 Administrator send each chosen Ministry leader user one email that says so.
 It is sent **by hand only** (Administrator decision, 2026-10-17, on #1592):
-only when an Administrator applies this section's review, never on import,
-on a schedule or after any other change, and never to Staff or
+only when an Administrator applies this section's review (which an applied
+import offers as its second step, [import, then email](#import-then-email)), never on
+import itself, on a schedule or after any other change, and never to Staff or
 Administrators, who see every Ministry and have no "Staff copy". A scheduled
 "new requests in your Ministries" email is not built.
 
@@ -8827,17 +9519,35 @@ ParishSoft (their email would have nothing to show). In Testing mode the
 review says that every email goes to the Testing recipient instead, naming
 that address. One Apply emails at most 100 leaders; when more are chosen, the review emails
 the first 100 by Name and says how many remain for another Apply. With
-nobody left to email the review says so and offers no Apply. **Apply**
-queues one email per listed leader, then the section is redrawn in place,
-and its status line, above the table, says the emails were queued. Each
-Apply is one request: replaying it (a double click, a resent request)
-queues nothing more, while a new Apply emails the chosen leaders again, so
-Last emailed is the place to check first. A review lasts fifteen minutes,
+nobody left to email the review says so and offers no Apply, and closing it
+brings the lists up to date in place. The dialog's title asks "Email 2
+Ministry leaders?" ("Email 1 Ministry leader?"), and its accept button says
+what it does, **Send 2 emails** (**Send 1 email**), rather than Apply
+([an accept label that names a
+send](../ui-conventions/spec.md#review-dialog)). A collapsed **See the
+email** disclosure at the end of the review shows one sample email, the
+first listed leader's, rendered by the same code as the real send (so it
+cannot drift), Google Account guidance included. It has no per-person
+link or code, and its two links (sign-in and Ministry requests) are shown
+as text, not followed from the dialog. Opening it moves neither the
+review's buttons nor anything above it: the review keeps its height and
+scrolls to the sample. **Send** queues one email per listed leader, then
+the section is redrawn in place, and its status line, above the table,
+says "2 leaders emailed at 3:43 PM." ("1 leader emailed …"). Each Apply is
+one request: replaying it (a double click, a resent request) queues
+nothing more, while a new one emails the chosen leaders again, so the
+review ends "Nothing is sent until you choose Send 2 emails. Each one
+sends again, so check Last emailed first." A review lasts fifteen minutes,
 as every review does. While
 [Pause and resume mail](#live-delivery-pause) has the current campaign's
-delivery paused in Production, the review and Apply are refused with that
-reason and nothing is queued; an email already queued waits and is sent
-after resume. A replayed Apply that lands during the pause says instead
+delivery paused, in Production or
+([#531](https://github.com/epiphany40223/parishkit/issues/531)) in Testing,
+the review and Apply are refused with that reason and nothing is queued;
+an email already queued waits and is sent after resume. In Production the
+request's database guard refuses it too; in Testing only the page's own
+check does, which is enough, since a Testing leader email reaches only the
+Testing recipient and the outbox state guard refuses to send any Testing
+leader email while paused. A replayed Apply that lands during the pause says instead
 that its first Apply's emails are queued and held. An expired review gets
 the shared expired-review refusal.
 
@@ -11202,12 +11912,13 @@ every reason Family email is waiting right now, with a count, when the
 reason ends (if known), and a link to act on it:
 
 - **Mail is paused by an Administrator** ([live delivery
-  pause](#live-delivery-pause)): who paused it, when, the reason they gave,
-  and a link to Pause and resume mail.
+  pause](#live-delivery-pause), or in Testing a
+  [Testing pause](#pause-and-resume-in-testing)): who paused it, when, the
+  reason they gave, and a link to Pause and resume mail.
 - **Waiting for the daily limit:** the recipients sent in the last 24 hours,
   the limit, and, while the count is at the limit, when sending resumes.
-  For example: "Emails went to 1,612 recipients in the last 24 hours.
-  Family invitations, reminders and Family tests stop at 1,600. Sending
+  For example: "Emails went to 9,562 recipients in the last 24 hours.
+  Family invitations, reminders and Family tests stop at 9,550. Sending
   resumes at about 3:10 PM." The limit shown is the share Family
   invitations, reminders and Family tests may use (the daily limit less
   the sends kept for receipts, reports and alerts). The resume time is
@@ -11222,8 +11933,9 @@ reason ends (if known), and a link to act on it:
   shown. It needs each counted send's time and recipient count, which the
   web login cannot read, so it comes from a second argument-free
   `SECURITY DEFINER` function, `stewardship_family_daily_resume_v1()`
-  (frozen migration 0076), with the limit fixed in its body, that returns
-  one instant (#530). The count is the same count the mail
+  (frozen migration 0076; 0209 replaced it with the 9,550 limit, #2541),
+  with the limit fixed in its body, that returns one instant (#530). The
+  count is the same count the mail
   sender compares with the limit, read by a definer function
   (see [bulk Family send](../background-processing/spec.md#bulk-family-send)
   and the

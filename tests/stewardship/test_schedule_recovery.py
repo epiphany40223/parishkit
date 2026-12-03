@@ -261,3 +261,32 @@ def test_slot_rejects_invalid_metadata(values):
 def test_plan_requires_bounded_typed_complete_group(rows, options):
     with pytest.raises(ValueError):
         plan_recovery(rows, **({"cutoff": NOW} | options))
+
+
+def test_a_stopped_sends_rows_are_skipped_with_their_own_reason():
+    """The rows of a send an Administrator stopped are skipped (#531), even
+    for a Family that responded or a closed campaign: the stop is why."""
+    rows = (slot(1, kind="initial"), slot(2))
+    for values in ({}, {"responded": True}, {"closed": True}):
+        plan = plan_recovery(rows, cutoff=NOW, stopped=True, **values)
+        assert plan.skipped == tuple(row.occurrence_id for row in rows)
+        assert plan.reason == "send_stopped" and plan.selected is None
+    # Uncertain work still holds the group: a stop never settles it.
+    held = (slot(1, state="delivery_unknown", safely_cancellable=False), slot(2))
+    assert plan_recovery(held, cutoff=NOW, stopped=True) == RecoveryPlan(
+        blocked=True, reason="delivery_unresolved"
+    )
+
+
+def test_a_stopped_invitation_holds_the_reminders_as_an_unfulfilled_one():
+    """An undelivered invitation whose send was stopped: no reminder stands
+    in for it until a schedule edit or the invitation is delivered."""
+    rows = (slot(2), slot(3))
+    assert plan_recovery(rows, cutoff=NOW, initial_stopped=True) == RecoveryPlan(
+        blocked=True, reason="initial_unfulfilled"
+    )
+    assert plan_recovery(
+        rows, cutoff=NOW, initial_stopped=True, initial_delivered=True
+    ).selected == (rows[-1].occurrence_id)
+    with pytest.raises(ValueError):
+        plan_recovery(rows, cutoff=NOW, stopped=1)

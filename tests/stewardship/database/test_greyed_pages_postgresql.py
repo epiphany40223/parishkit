@@ -148,11 +148,14 @@ def test_missing_module_leads_to_campaign_settings(auth_service, google):
 
 
 def test_testing_mode_leads_to_go_live_readiness(auth_service, google):
-    """Production-only pages in Testing mode point to Go live."""
+    """Production-only pages in Testing mode point to Go live; Pause and
+    resume mail works in Testing too (#531)."""
     store = auth_service.store
     add_draft(store, store.active(), uuid4())
     browser, _ = signed_in()
-    _opened(browser, "delivery_control", navigation.PRODUCTION_ONLY, "go_live")
+    assert browser.get(f"/admin/{_path('delivery_control')}", **PAGE).status_code == (
+        200
+    )
     _opened(browser, "production_progress", navigation.NOT_CONFIRMED, "go_live")
     # A self-updating page's status read (live-status-v1.js: a fetch() sent
     # with Accept text/html) gets the JSON refusal it settles on (#1805).
@@ -167,9 +170,8 @@ def test_testing_mode_leads_to_go_live_readiness(auth_service, google):
         "label": f"Go to {navigation.PAGES['go_live'].label}",
     }
     # HEAD is answered the same way, without the page's body.
-    assert browser.head(f"/admin/{_path('delivery_control')}", **PAGE).status_code == (
-        409
-    )
+    path = f"/admin/{_path('production_progress')}"
+    assert browser.head(path, **PAGE).status_code == 409
 
 
 def test_structure_fixed_once_live(auth_service, google):
@@ -233,13 +235,13 @@ def test_a_signed_out_visitor_is_not_told_why(auth_service, google):
 
     store = auth_service.store
     add_draft(store, store.active(), uuid4())
-    path = f"/admin/{_path('delivery_control')}"
+    path = f"/admin/{_path('production_progress')}"
     response = Client().get(path, **PAGE)
     assert (response.status_code, response["Location"]) == (
         302,
         f"/admin/login?next={quote(path, safe='')}",
     )
-    assert str(navigation.PRODUCTION_ONLY).encode() not in response.content
+    assert str(navigation.NOT_CONFIRMED).encode() not in response.content
 
 
 def test_a_command_sessions_key_is_refused_once(auth_service, google):

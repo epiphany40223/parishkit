@@ -10,10 +10,28 @@ requests, read now, then anyone skipped and why. In Testing it says that
 every email goes to the Testing recipient instead. The signed review
 (data-review-preview) is what the dialog's Apply posts back, which records
 one request; once recorded the page's regions are redrawn in place and the
-section's status line starts with data-review-done. With nobody left to
-email there is no review to apply, so the dialog offers only Cancel. A
-review lasts fifteen minutes, as every review does.
-{% endcomment %}<div data-review-answer data-review-done="{% translate 'Emails queued.' %}">
+section's status line is data-review-done, "2 leaders emailed at 3:43 PM."
+({time} filled in by ui-v1.js). The title asks "Email 2 Ministry
+leaders?", and Apply is labelled with the send, "Send 2 emails"
+(data-review-accept: UX conventions, "Review dialog", an accept label that
+names a send). With nobody left to email there is no review to apply, so
+the dialog offers only Cancel, and closing it brings the lists up to date
+in place (data-review-refresh). A review lasts fifteen minutes, as every
+review does. ``sample`` is the See the email disclosure at the end: one
+leader's email as the send compiles it (leader_email_views.sample_email),
+its links shown as text; opening it keeps the dialog's height
+(data-keep-dialog-height), so the buttons never move.
+With ``imported`` (the import's Step 2 of 2, #2419; admin-portal spec
+"Import, then email") the title says the import first ("3 leaders
+imported. Email them now about how to sign in?"), the first line that Not
+now (data-review-cancel) keeps them as users, the last line drops "check
+Last emailed first" (they have not been emailed yet) unless ``resend``
+says one of them has had an email request since the import (another tab,
+or a Send whose answer was lost), and the status line says both times
+({imported} is the import's).
+{% endcomment %}{% if imported is not None %}{% if imported == emailed|length %}{% blocktranslate count count=imported trimmed asvar done %}{{ count }} leader imported at {imported} and emailed at {time}.{% plural %}{{ count }} leaders imported at {imported} and emailed at {time}.{% endblocktranslate %}{% else %}{% blocktranslate count count=imported with sent=emailed|length trimmed asvar done %}{{ count }} leader imported at {imported}; {{ sent }} emailed at {time}.{% plural %}{{ count }} leaders imported at {imported}; {{ sent }} emailed at {time}.{% endblocktranslate %}{% endif %}{% blocktranslate count count=imported trimmed asvar question %}{{ count }} leader imported. Email them now about how to sign in?{% plural %}{{ count }} leaders imported. Email them now about how to sign in?{% endblocktranslate %}{% else %}{% blocktranslate count count=emailed|length trimmed asvar done %}{{ count }} leader emailed at {time}.{% plural %}{{ count }} leaders emailed at {time}.{% endblocktranslate %}{% blocktranslate count count=emailed|length trimmed asvar question %}Email {{ count }} Ministry leader?{% plural %}Email {{ count }} Ministry leaders?{% endblocktranslate %}{% endif %}{% blocktranslate count count=emailed|length trimmed asvar accept %}Send {{ count }} email{% plural %}Send {{ count }} emails{% endblocktranslate %}<div data-review-answer data-review-done="{{ done }}"{% if imported is not None or emailed %} data-review-title="{{ question }}"{% endif %}{% if imported is not None %} data-review-step="{% translate 'Step 2 of 2: Email' %}" data-review-cancel="{% translate 'Not now' %}" data-review-describedby="leader-emails-context"{% endif %}{% if preview %} data-review-accept="{{ accept }}"{% else %} data-review-refresh{% endif %}>
+{% if imported is not None %}<p id="leader-emails-context">{% translate "They are users now. Not now keeps them as users and sends nothing." %}</p>
+{% endif %}
 <h3 id="leader-emails-title">{% if emailed %}{% blocktranslate count count=emailed|length %}{{ count }} email{% plural %}{{ count }} emails{% endblocktranslate %}{% else %}{% translate "Nobody to email" %}{% endif %}</h3>
 {% if emailed %}<p>{% translate "Each leader below gets one email saying they can sign in, which address to sign in with, and the open requests in their Ministries, as listed. It names no parishioner." %}</p>
 {% if testing_recipient %}<p class="notice" id="leader-emails-testing">{% blocktranslate with recipient=testing_recipient %}Testing mode: every email goes to the Testing recipient, {{ recipient }}, instead of the leader.{% endblocktranslate %}</p>{% endif %}
@@ -31,7 +49,7 @@ review lasts fifteen minutes, as every review does.
 </table>
 </div>
 {% if remaining %}<p class="notice">{% blocktranslate count count=remaining %}One Apply emails at most 100 leaders, so {{ count }} more chosen leader is left for another Apply.{% plural %}One Apply emails at most 100 leaders, so {{ count }} more chosen leaders are left for another Apply.{% endblocktranslate %}</p>{% endif %}
-{% else %}<p>{% translate "None of the chosen leaders can be emailed now. Cancel, then reload the page to see the current list." %}</p>{% endif %}
+{% else %}<p>{% translate "None of the chosen leaders can be emailed now. Closing this brings the lists up to date." %}</p>{% endif %}
 {% if skipped %}<h3 id="leader-emails-skipped-title">{% translate "Skipped" %}</h3>
 <p>{% translate "These were chosen but get no email." %}</p>
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="leader-emails-skipped-caption">
@@ -43,6 +61,12 @@ review lasts fifteen minutes, as every review does.
   </tbody>
 </table>
 </div>{% endif %}
-{% if preview %}<p>{% translate "Nothing is sent until you choose Apply. Each Apply sends again, so check Last emailed first." %}</p>
+{% if preview %}<p>{% if imported is not None and not resend %}{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}.{% endblocktranslate %}{% else %}{% blocktranslate trimmed %}Nothing is sent until you choose {{ accept }}. Each one sends again, so check Last emailed first.{% endblocktranslate %}{% endif %}</p>
 <input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endif %}
+{% if sample %}<details class="email-sample" data-keep-dialog-height>
+<summary>{% translate "See the email" %}</summary>
+<p class="help">{% blocktranslate with name=sample.name trimmed %}A sample: the email to {{ name }}. Each leader's lists their own Ministries. Its links are shown here as text.{% endblocktranslate %}</p>
+<p><strong>{% translate "Subject:" %}</strong> <span data-sample-subject>{{ sample.subject }}</span></p>
+<div class="report-email-copy light-card email-sample-copy" role="region" aria-label="{% translate 'The sample email' %}" data-email-sample>{{ sample.html }}</div>
+</details>{% endif %}
 </div>

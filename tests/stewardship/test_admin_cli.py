@@ -91,6 +91,12 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "send resume-preview",
         "send resolve-preview",
         "send confirm",
+        # The Mail queue's Stop this send (#531).
+        "send stop-preview",
+        "send stop-confirm",
+        # The Mail queue's Send to the rest (#2546).
+        "send rest-preview",
+        "send rest-confirm",
     }
     configuration = {
         "files list",
@@ -336,6 +342,10 @@ def test_the_catalog_lists_every_command_with_its_flags():
                 "integration key replace",
                 "integration backup-key confirm",
                 "send confirm",
+                # The Mail queue's Stop this send (#531).
+                "send stop-confirm",
+                # The Mail queue's Send to the rest (#2546).
+                "send rest-confirm",
                 "go-live start",
                 "go-live confirm",
                 "go-live cancel",
@@ -1032,6 +1042,10 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_portal_maintenance_set",
         # send confirm: Pause and resume mail's Confirm (PR 7b, #463).
         "admin_cmd_send_confirm",
+        # send stop-confirm: the Mail queue's Stop this send (#531).
+        "admin_cmd_send_stop_confirm",
+        # send rest-confirm: the Mail queue's Send to the rest (#2546).
+        "admin_cmd_send_rest_confirm",
         "admin_cmd_content_confirm",
         "admin_cmd_files_delete",
         "admin_cmd_files_rename",

@@ -33,6 +33,13 @@ patterns = [
         name="branding_asset",
     ),
     path("parish/ministries/", ministry_views.ministries, name="ministries"),
+    # The Leaders tabs' passive status while the leaders cannot be read
+    # (#2418, as Users' #1863): never audited, never extends the sign-in.
+    path(
+        "parish/ministries/leaders/status/",
+        ministry_views.ministry_leaders_status,
+        name="ministry_leaders_status",
+    ),
     path("parish/files/", hosted_file_views.library, name="hosted_files"),
     path("parish/files/uploads/", hosted_file_views.upload, name="hosted_file_upload"),
     path("parish/files/deletion/", hosted_file_views.delete, name="hosted_file_delete"),

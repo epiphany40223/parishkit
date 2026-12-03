@@ -86,8 +86,10 @@ def portal_chrome(request):
             campaign=campaign, go_live_gate=True
         ).exists()
     )
+    # The pause banner's detail, in either mode: a Testing pause (#531) holds
+    # Testing email the way a Production pause holds live email.
     delivery_pause = None
-    if admin and campaign and configuration.mode == "production":
+    if admin and campaign:
         from .actor_names import actor_names
         from .delivery_control_commands import inventory
 

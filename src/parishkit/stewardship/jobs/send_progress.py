@@ -13,7 +13,7 @@ message pending, waiting to retry or being submitted), or a Family planning
 still owes it (its revision is the schedule's current one and is due, and
 planning can still create it), or a total that cannot be known yet. Settled
 emails (sent, failed or uncertain), Families not emailed and reminders held
-behind a failed or uncertain invitation are not work to do, so a send whose
+behind a failed, uncertain or stopped invitation are not work to do, so a send whose
 remaining emails were cancelled, or which finished, is not in progress. The
 panel shows the in-progress send that fell due most recently; with none, it
 summarises the send whose occurrences fell due most recently.
@@ -23,8 +23,10 @@ deliverability recovery replaces a failed invitation with a new occurrence of
 the same revision). An occurrence's email is the outbox message it points
 to; before preparation there is none yet, and the email still counts as
 remaining, except for a reminder whose Family's invitation failed or is
-uncertain: planning holds that reminder until the invitation is resolved, so
-it waits in a bucket of its own instead of keeping the send in progress. A
+uncertain, or never reached the Family because an Administrator stopped it
+(#531): planning holds that reminder until the invitation is resolved or
+the invitation's schedule is edited, so it waits in a bucket of its own
+instead of keeping the send in progress. A
 preparation that failed for good also leaves its occurrence pending with no
 email; its failed preparation task (``_PREPARATION_FAILED``) makes it count
 as failed instead (#482).
@@ -57,6 +59,8 @@ from uuid import UUID
 
 from django.db import connection
 from django.db.models import Exists, OuterRef
+
+from parishkit.stewardship.campaigns.family_send_stop import IN_FORCE_SQL
 
 FAMILY_KINDS = ("initial", "reminder")
 # The current rate counts emails settled within this recent window.
@@ -160,6 +164,7 @@ _COUNTS = (
     "WHEN l.state IN ('skipped','coalesced') AND l.reason=ANY(%(unreachable)s) "
     "THEN 'unreachable' "
     "WHEN l.state='skipped' AND l.reason='workgroup_excluded' THEN 'workgroup' "
+    "WHEN l.state='skipped' AND l.reason='send_stopped' THEN 'stopped' "
     "WHEN l.state IN ('skipped','coalesced') THEN 'not_needed' "
     "WHEN l.state='failed' THEN 'failed' "
     "WHEN l.state='delivery_unknown' THEN 'uncertain' "
@@ -171,6 +176,7 @@ _COUNTS = (
     "WHEN m.state='delivery_unknown' THEN 'uncertain' "
     "WHEN m.state='cancelled' AND l.reason=ANY(%(unreachable)s) THEN 'unreachable' "
     "WHEN m.state='cancelled' AND l.reason='workgroup_excluded' THEN 'workgroup' "
+    "WHEN m.state='cancelled' AND l.reason='send_stopped' THEN 'stopped' "
     "WHEN m.state='cancelled' THEN 'not_needed' "
     "ELSE 'remaining' END AS bucket, "
     "m.id IS NULL AS unprepared, m.created_at, m.updated_at "
@@ -186,18 +192,59 @@ _COUNTS = (
     "count(*) FILTER (WHERE bucket='unreachable'), "
     "count(*) FILTER (WHERE bucket='not_needed'), "
     "count(*) FILTER (WHERE bucket='workgroup'), "
+    "count(*) FILTER (WHERE bucket='stopped'), "
     "min(created_at), "
     "max(updated_at) FILTER (WHERE bucket IN ('sent','failed','uncertain')), "
     "count(*) FILTER (WHERE bucket IN ('sent','failed','uncertain') "
     "AND updated_at>=%(since)s) "
     "FROM emails"
 )
+# A Family's invitation was delivered (or a restore review assumed so), as
+# planning's ``initial_delivered`` reads it; ``{target}`` is the Family's
+# target. Like planning, only a selected (not removed) invitation counts.
+_INVITATION_DELIVERED = (
+    "(EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
+    "JOIN stewardship_schedule_fulfillment c ON c.definition_id=i.id "
+    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
+    "AND i.current_revision_id IS NOT NULL AND c.mode=%(mode)s "
+    "AND c.target={target} AND c.slot='once' AND c.disposition='delivered') "
+    "OR EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
+    "JOIN stewardship_restore_delivery_hold h ON h.definition_id=i.id "
+    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
+    "AND i.current_revision_id IS NOT NULL AND h.mode=%(mode)s "
+    "AND h.target={target} AND h.slot='once' "
+    "AND h.state='assumed_delivered'))"
+)
+# A Family's invitation is held because an Administrator stopped it before
+# it reached them (#531), as planning's ``initial_stopped`` reads it: the
+# current revision of an invitation schedule is stopped in this mode and
+# cycle (and, in Testing, this rehearsal), its slot is neither fulfilled
+# nor restore-held for the Family, and no invitation reached the Family.
+# Planning then holds the Family's reminders (initial_unfulfilled) until a
+# schedule edit makes a new send. ``{target}`` is the Family's target.
+_INVITATION_STOPPED = (
+    "(EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
+    "JOIN stewardship_family_send_stop x ON x.definition_id=i.id "
+    "AND x.revision_id=i.current_revision_id "
+    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
+    "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
+    "AND " + IN_FORCE_SQL.format(x="x") + " "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_schedule_fulfillment c "
+    "WHERE c.definition_id=i.id AND c.mode=%(mode)s AND c.target={target} "
+    "AND c.slot='once') "
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_restore_delivery_hold h "
+    "WHERE h.definition_id=i.id AND h.mode=%(mode)s AND h.target={target} "
+    "AND h.slot='once' AND h.state IN ('unreviewed','assumed_delivered'))) "
+    "AND NOT " + _INVITATION_DELIVERED + ")"
+)
 # For a reminder only: how many of its not-yet-prepared emails wait behind
-# the Family's newest invitation, because that invitation failed or is
-# uncertain (schedule_recovery's initial_unfulfilled and
-# delivery_unresolved). Planning holds those reminders until the invitation
-# is resolved, so they would otherwise stay "remaining" forever. Only the
-# unprepared reminders' Families' invitations are read. A reminder whose own
+# the Family's invitation, because the Family's newest invitation failed or
+# is uncertain (schedule_recovery's initial_unfulfilled and
+# delivery_unresolved), or because an Administrator stopped the invitation
+# before it reached the Family (``_INVITATION_STOPPED``). Planning holds
+# those reminders until the invitation is resolved or its schedule edited,
+# so they would otherwise stay "remaining" forever. Only the unprepared
+# reminders' Families' invitations are read. A reminder whose own
 # preparation failed is already counted as failed, not remaining, so it is
 # not counted here as well.
 _WAITING = (
@@ -207,7 +254,7 @@ _WAITING = (
     "WHERE l.outbox_id IS NULL AND l.state IN ('pending','running') "
     "AND f.failed IS NOT TRUE"
     "), invitation AS ("
-    "SELECT DISTINCT ON (o.target) "
+    "SELECT DISTINCT ON (o.target) o.target, "
     "(o.state IN ('failed','delivery_unknown') "
     "OR m.state IN ('permanent_failure','delivery_unknown')) AS undelivered "
     "FROM stewardship_schedule_definition d "
@@ -217,15 +264,17 @@ _WAITING = (
     "AND o.mode=%(mode)s AND o.production_cycle=%(cycle)s "
     "AND o.target IN (SELECT target FROM unprepared) "
     "ORDER BY o.target, o.recovery_generation DESC, o.created_at DESC, o.id DESC"
-    ") SELECT count(*) FILTER (WHERE undelivered) FROM invitation"
+    ") SELECT count(*) FROM unprepared u "
+    "LEFT JOIN invitation v ON v.target=u.target "
+    "WHERE v.undelivered OR " + _INVITATION_STOPPED.format(target="u.target")
 )
 # What decides whether planning still owes Families this send, read on the
 # campaign clock as planning reads it (``_planning_scope``):
 # - planning still creates the send's emails: the send is in the current mode
 #   and Production cycle, its revision is the schedule's current one and is
-#   due, the campaign has not closed, and a Testing send has an active
+#   due, the campaign has not closed, a Testing send has an active
 #   rehearsal (without one, Testing planning and sending are both held, so
-#   nothing more is owed);
+#   nothing more is owed), and no Administrator stopped it (#531);
 # - planning is held for now: a restore review, a campaign change in
 #   progress (an unreleased work gate), a campaign not yet started or not in
 #   a sending state, or no current credentials;
@@ -238,7 +287,12 @@ _SCOPE = (
     "AND d.current_revision_id IS NOT NULL AND r.id=%(revision)s "
     "AND r.due_at<=public.stewardship_campaign_now_v1() "
     "AND public.stewardship_campaign_now_v1()<cc.ends_at "
-    "AND (%(mode)s<>'testing' OR e.id IS NOT NULL), "
+    "AND (%(mode)s<>'testing' OR e.id IS NOT NULL) "
+    # A stopped send (#531): planning creates none of its emails.
+    "AND NOT EXISTS (SELECT 1 FROM stewardship_family_send_stop x "
+    "WHERE x.definition_id=d.id AND x.revision_id=%(revision)s "
+    "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
+    "AND " + IN_FORCE_SQL.format(x="x") + "), "
     "s.restore_review_required OR k.campaign_id IS NULL "
     "OR public.stewardship_campaign_now_v1()<cc.starts_at "
     "OR (%(mode)s='testing' AND c.state<>'draft') "
@@ -300,18 +354,31 @@ _RESPONDED = {
 # restore review assumed so); otherwise planning sends the invitation
 # instead, or holds the reminder behind a failed or uncertain invitation.
 # Like planning, only a selected (not removed) invitation schedule counts.
-_INVITED = (
-    " AND (EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
-    "JOIN stewardship_schedule_fulfillment c ON c.definition_id=i.id "
-    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
-    "AND i.current_revision_id IS NOT NULL AND c.mode=%(mode)s "
-    "AND c.target=" + _TARGET + " AND c.slot='once' AND c.disposition='delivered') "
-    "OR EXISTS (SELECT 1 FROM stewardship_schedule_definition i "
-    "JOIN stewardship_restore_delivery_hold h ON h.definition_id=i.id "
-    "WHERE i.campaign_id=%(campaign)s AND i.kind='initial' "
-    "AND i.current_revision_id IS NOT NULL AND h.mode=%(mode)s "
-    "AND h.target=" + _TARGET + " AND h.slot='once' "
-    "AND h.state='assumed_delivered'))"
+_INVITED = " AND " + _INVITATION_DELIVERED.format(target=_TARGET)
+
+
+# Whether an Administrator stopped the send (#531), when and who. A Testing
+# stop counts only during the rehearsal it was made in. Send to the rest
+# (#2546) reads its own offer apart (send_rest_offer).
+_STOP = (
+    "SELECT x.created_at, x.actor_id FROM stewardship_family_send_stop x "
+    "WHERE x.definition_id=%(definition)s AND x.revision_id=%(revision)s "
+    "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
+    "AND " + IN_FORCE_SQL.format(x="x")
+)
+# What decides the Families a new revision of a schedule would be owed now
+# (Send to the rest, #2546): whether the population is being refreshed (so
+# the count is not known yet) and the campaign's active rehearsal, whose
+# Testing responses suppress a Family's email. The same reads as ``_SCOPE``.
+_AFRESH_SCOPE = (
+    "SELECT coalesce(k.population_dirty,false), e.id "
+    "FROM stewardship_campaign c "
+    "LEFT JOIN LATERAL (SELECT population_dirty, rehearsal_epoch_id "
+    "FROM stewardship_campaign_credentials "
+    "WHERE campaign_id=c.id AND NOT go_live_gate ORDER BY id LIMIT 1) k ON true "
+    "LEFT JOIN stewardship_rehearsal_epoch e ON e.id=k.rehearsal_epoch_id "
+    "AND e.campaign_id=c.id AND e.state='active' "
+    "WHERE c.id=%(campaign)s"
 )
 
 
@@ -329,7 +396,9 @@ class SendCounts:
 
     ``prepare_failed`` is the part of ``failed`` that failed before an email
     existed (so Sent mail cannot show it). ``waiting`` counts reminders
-    held until the Family's failed or uncertain invitation is resolved;
+    held until the Family's failed or uncertain invitation is resolved, or
+    until a schedule edit replaces an invitation stopped before it reached
+    the Family;
     ``unreachable`` Families could not be emailed (no deliverable address, or
     no longer eligible); ``not_needed`` emails were dropped because the
     Family responded, a later email replaced them or the campaign closed.
@@ -344,6 +413,11 @@ class SendCounts:
     only the planned Families, and the send's total is unknown. ``held``
     is whether planning is held for now. ``workgroup`` counts reminders
     skipped because the Family is in the campaign's Reminder WorkGroup.
+
+    ``definition_id`` and ``revision_id`` name the send, which ``mode`` and
+    ``cycle`` complete. ``stopped`` counts emails not sent because an
+    Administrator stopped the send (#531), and ``stopped_at`` and
+    ``stopped_by`` say when and who, or are None while it is not stopped.
     """
 
     kind: str
@@ -364,6 +438,13 @@ class SendCounts:
     unplanned: int | None = 0
     held: bool = False
     workgroup: int = 0
+    definition_id: UUID | None = None
+    revision_id: UUID | None = None
+    mode: str = ""
+    cycle: int = 0
+    stopped: int = 0
+    stopped_at: datetime | None = None
+    stopped_by: UUID | None = None
 
     @property
     def outbox_failed(self):
@@ -377,9 +458,14 @@ class SendCounts:
 
     @property
     def not_sent(self):
-        """Families the send did not email: unreachable, no longer needed or
-        in the Reminder WorkGroup."""
-        return self.unreachable + self.not_needed + self.workgroup
+        """Families the send did not email: unreachable, no longer needed,
+        in the Reminder WorkGroup or skipped by a stop."""
+        return self.unreachable + self.not_needed + self.workgroup + self.stopped
+
+    @property
+    def stoppable(self):
+        """Whether Stop this send applies: work left and not stopped (#531)."""
+        return self.in_progress and self.stopped_at is None
 
 
 def read_send(campaign_id, mode, cycle, now):
@@ -392,7 +478,10 @@ def read_send(campaign_id, mode, cycle, now):
     Families are owed, and an invitation still sending is not hidden by a
     reminder that fell due after it. With nothing in
     progress, the most recent send with occurrences is returned (its
-    ``in_progress`` is False), for the panel's one-line summary.
+    ``in_progress`` is False), for the panel's one-line summary, unless a
+    send that fell due as recently or later was stopped before any Family
+    was planned (#2546): that stopped send is returned instead, so the
+    panel shows it and offers Send to the rest for it.
 
     ``cycle`` is the campaign's Production cycle in Production and 0 in
     Testing, so a campaign returned to Testing and confirmed again shows only
@@ -422,8 +511,8 @@ def read_send(campaign_id, mode, cycle, now):
         # Newest due first; on a tie the send whose occurrences fell due most
         # recently goes first.
         sends.sort(key=lambda send: (send[3], send is latest), reverse=True)
-        last = None
-        for definition, kind, revision, _ in sends:
+        last = stopped = None
+        for definition, kind, revision, due_at in sends:
             counts = _count(
                 cursor,
                 values | {"definition": definition, "revision": revision},
@@ -434,7 +523,34 @@ def read_send(campaign_id, mode, cycle, now):
                 return counts
             if latest is not None and (definition, revision) == (latest[0], latest[2]):
                 last = counts
-    return last
+            elif (
+                stopped is None
+                and counts.stopped_at is not None
+                and (latest is None or due_at >= latest[3])
+            ):
+                # Stopped before planning reached any Family: no occurrence
+                # makes it the latest send, however recently it fell due.
+                stopped = counts
+    return stopped or last
+
+
+def count_send(campaign_id, definition_id, revision_id, kind, mode, cycle, now):
+    """Count one named send, as ``read_send`` counts the one it returns.
+
+    Stop this send (#531) reads the send its preview names with it, in
+    whatever transaction its caller holds.
+    """
+    values = {
+        "campaign": campaign_id,
+        "mode": mode,
+        "cycle": cycle,
+        "since": now - RATE_WINDOW,
+        "unreachable": list(UNREACHABLE_REASONS),
+        "definition": definition_id,
+        "revision": revision_id,
+    }
+    with connection.cursor() as cursor:
+        return _count(cursor, values, kind, now)
 
 
 def _count(cursor, values, kind, now):
@@ -450,6 +566,7 @@ def _count(cursor, values, kind, now):
         unreachable,
         not_needed,
         workgroup,
+        stopped,
         started_at,
         last_settled_at,
         recent,
@@ -459,6 +576,8 @@ def _count(cursor, values, kind, now):
         cursor.execute(_WAITING, values)
         waiting = cursor.fetchone()[0]
     unplanned, held = _owed(cursor, values, kind)
+    cursor.execute(_STOP, values)
+    stop = cursor.fetchone() or (None, None)
     return SendCounts(
         kind=kind,
         sent=sent,
@@ -478,6 +597,13 @@ def _count(cursor, values, kind, now):
         unplanned=unplanned,
         held=held,
         workgroup=workgroup,
+        definition_id=values["definition"],
+        revision_id=values["revision"],
+        mode=values["mode"],
+        cycle=values["cycle"],
+        stopped=stopped,
+        stopped_at=stop[0],
+        stopped_by=stop[1],
     )
 
 
@@ -496,6 +622,15 @@ def _owed(cursor, values, kind):
     _, held, dirty, epoch = row
     if dirty:
         return None, held
+    return _owed_count(cursor, values, kind, epoch), held
+
+
+def _owed_count(cursor, values, kind, epoch, also=""):
+    """Run the ``_OWED`` count for ``values`` and the rehearsal ``epoch``.
+
+    ``also`` is one more SQL condition on the Family row ``f`` (with its
+    own parameters in ``values``), for a part of the count.
+    """
     extra = {"epoch": epoch}
     if kind == "reminder":
         from parishkit.stewardship.campaigns.models import Campaign
@@ -507,8 +642,53 @@ def _owed(cursor, values, kind):
             .first()
         )
         extra["workgroup"] = sorted(excluded_duids(settings or {}))
-    cursor.execute(owed_statement(values["mode"], kind), values | extra)
-    return cursor.fetchone()[0], held
+    cursor.execute(owed_statement(values["mode"], kind) + also, values | extra)
+    return cursor.fetchone()[0]
+
+
+# Of the Families a new revision is owed, those whose email of the
+# revision %(failed_of)s failed (its occurrence failed, or its email failed
+# for good): Send to the rest's preview names them apart (#2546).
+_FAILED_OF = (
+    " AND EXISTS (SELECT 1 FROM stewardship_schedule_occurrence o "
+    "LEFT JOIN LATERAL (" + _EMAIL.format("o") + ") m ON true "
+    "WHERE o.definition_id=%(definition)s AND o.revision_id=%(failed_of)s "
+    "AND o.mode=%(mode)s AND o.production_cycle=%(cycle)s "
+    "AND o.target=" + _TARGET + " "
+    "AND (o.state='failed' OR m.state='permanent_failure'))"
+)
+
+
+def owed_afresh(campaign_id, definition_id, kind, mode, cycle, failed_of=None):
+    """The Families a new revision of one schedule would be owed now (#2546).
+
+    Send to the rest's count: the panel's own count of Families not reached
+    yet (``_OWED``, by planning's rules), for a revision that has no
+    occurrence yet, so every Family whose slot of the schedule is not
+    fulfilled (or restore-held) and that planning would email counts. None
+    while the Family population is being refreshed, when it cannot be known.
+    With ``failed_of`` (a revision), only those whose email of that revision
+    failed are counted.
+    """
+    values = {
+        "campaign": campaign_id,
+        "definition": definition_id,
+        # No occurrence has a null revision, so none is excluded by it.
+        "revision": None,
+        "mode": mode,
+        "cycle": cycle,
+        "failed_of": failed_of,
+    }
+    with connection.cursor() as cursor:
+        cursor.execute(_AFRESH_SCOPE, values)
+        row = cursor.fetchone()
+        if row is None:
+            return 0
+        dirty, epoch = row
+        if dirty:
+            return None
+        also = "" if failed_of is None else _FAILED_OF
+        return _owed_count(cursor, values, kind, epoch, also)
 
 
 def upcoming(campaign, mode, cycle, now):

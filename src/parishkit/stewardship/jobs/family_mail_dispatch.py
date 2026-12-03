@@ -19,6 +19,10 @@ from parishkit.stewardship.campaigns.family_schedule_planning import (
     _planning_scope,
     plan_family,
 )
+from parishkit.stewardship.campaigns.family_send_stop import (
+    SEND_STOPPED,
+    occurrence_stopped,
+)
 from parishkit.stewardship.campaigns.models import RestoreDeliveryHold
 from parishkit.stewardship.campaigns.restore_review import later_reminder_reached
 from parishkit.stewardship.campaigns.schedule_models import (
@@ -81,15 +85,28 @@ RECIPIENT_RETRY_SECONDS = (900, 3600, 14400, 43200)
 DAY = timedelta(hours=24)
 
 
-# Google Workspace limits one mailbox, per rolling 24 hours, to about 2,000
-# messages, 10,000 recipients in total, 3,000 external recipients and 2,000
-# unique external recipients (support.google.com/a/answer/166852). Recipients
-# are always at least messages, so Stewardship counts RECIPIENTS and stops a
-# little short of the tightest (2,000 unique external), leaving staff some
-# headroom. RESERVED_SENDS of that is held back for receipts, digests and
-# alerts, so a large bulk send (invitations, reminders, Family tests) can never
-# crowd out a Family's submission receipt.
-DAILY_SEND_LIMIT = 1800
+# All Stewardship mail goes through the Google Workspace SMTP relay (#2541),
+# which limits one sending user, per rolling 24 hours, to 10,000 messages and
+# 10,000 unique recipients (Google Workspace Admin Help, "Route outgoing SMTP
+# relay messages through Google"). Every recipient counts here even when
+# repeated, so this count is never below Google's unique-recipient count;
+# Stewardship counts RECIPIENTS and stops at 9,750. The 250 left under 10,000
+# covers what this count cannot see: mail that never goes through the outbox
+# (security alerts, the setup Test email and readiness samples, and smoke
+# --send-to, all few), an address retry's extra SMTP tries, which
+# Google counts as new messages although their recipients were counted once
+# with the original message, and any try more than 24 hours after its message
+# (see address_retry), the other mail consumer's one message in flight, and
+# timing differences between this count's window and Google's. A message has
+# at most 100 recipients, so the worst overshoots are bounded: RESERVED_SENDS
+# of the limit is held back for receipts, digests and alerts, so bulk mail
+# (invitations, reminders, Family tests) stops at 9,550, and two consumers
+# that both pass that check can reach at most 9,550 + 100 = 9,650, still
+# inside the 200 reserve; receipts and alerts may use the reserve and pass
+# 9,750 by at most 100, to 9,850. Both are under 10,000. Frozen migration
+# 0209 (0076's resume time) holds DAILY_SEND_LIMIT - RESERVED_SENDS in its
+# body; tests keep the two equal.
+DAILY_SEND_LIMIT = 9750
 RESERVED_SENDS = 200
 BULK_PURPOSES = frozenset({"initial", "reminder", "family_test"})
 # How long a Gmail sending-limit refusal holds the refused message: the daily
@@ -208,7 +225,8 @@ def daily_resume():
     """When ``daily_sends`` falls below the Family limit, or None if it is below.
 
     Read for the web through the SECURITY DEFINER function of
-    ``schema/migrations/0076_daily_send_resume.sql``, which walks the same
+    ``schema/migrations/0076_daily_send_resume.sql`` (its limit replaced by
+    ``0209_relay_daily_resume.sql``), which walks the same
     counted submissions oldest first and returns the instant the first one
     whose leaving the 24-hour window brings the count under
     ``DAILY_SEND_LIMIT - RESERVED_SENDS`` (fixed in its body; a test keeps the
@@ -535,6 +553,12 @@ def disposition(message, *, check_recipient=False):
         and occurrence.production_cycle != scope.campaign.production_cycle
     ):
         return "scope_replaced"
+    # An Administrator stopped this send (#531): its unsent email is
+    # cancelled, including one a bulk batch held before launch and a resend
+    # authorized after the stop. An email already handed over keeps its
+    # outcome; this runs only before a submission.
+    if occurrence_stopped(occurrence, message.mode):
+        return SEND_STOPPED
     if (
         scope.instant >= scope.campaign.active_configuration.ends_at
         or scope.campaign.state in {"closed", "archived"}
@@ -544,7 +568,7 @@ def disposition(message, *, check_recipient=False):
         _planning_scope(message.campaign_id, share=True)
     except PermissionError:
         raise FamilyDeliveryHeld("Family delivery awaits current scope.") from None
-    if message.mode == "production" and scope.campaign.delivery_paused:
+    if scope.campaign.delivery_paused:  # Testing too (#531)
         return "delivery_paused"
     if population is None or population.population_dirty:
         raise FamilyDeliveryHeld("Family delivery awaits source reconciliation.")

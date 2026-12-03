@@ -10,14 +10,16 @@ from parishkit.stewardship.accounts.cryptography import (
 )
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.family_schedule_planning import _planning_scope
+from parishkit.stewardship.campaigns.family_send_stop import message_send_stopped
 from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.reports.models import ReportEmailCoverageDecision
 from parishkit.stewardship.storage import StaleRecordError
+from parishkit.stewardship.web.refusals import UserFacingStale
 
 from .delivery_admin import authorize, evidence_note
 from .delivery_metadata import EVIDENCE_PURPOSES, NOTICE_ACTIONS, PURPOSES
-from .delivery_reads import COUNT_ACTIONS, coverage_undecided
+from .delivery_reads import COUNT_ACTIONS, SEND_STOPPED_TEXT, coverage_undecided
 from .delivery_resolution_models import ACTIONS, DeliveryResolution
 from .family_dispatch_grants import METADATA_FIELDS
 from .family_mail_credentials import seal_current_credentials
@@ -27,6 +29,28 @@ from .models import TaskRun
 from .outbox_models import OutboxMessage
 from .outbox_validation import DeliveryIdentity
 from .storage import retry_failed
+
+
+class SendStopped(UserFacingStale):
+    """A resend of a Family email whose send an Administrator stopped (#531).
+
+    The stop covers the whole send, so dispatch would only cancel the
+    email; Sent mail and ``pk-admin delivery resolve`` refuse it instead,
+    with ``SEND_STOPPED_TEXT`` (HTTP 409, ``stale_version`` with the reason
+    ``send_stopped``). Send to the rest (#2546), the deliberate whole-send
+    way, or a schedule edit emails the Families a stop skipped; the
+    Administrator kept this refusal (2026-12-02), so a stop is never undone
+    one Family at a time.
+    """
+
+    # The command line's code, closed reason and words (admin_cli).
+    command_code = "stale_version"
+    command_reason = "send_stopped"
+    command_message = SEND_STOPPED_TEXT
+
+    def __init__(self):
+        """The one refusal, with its closed reason."""
+        super().__init__(SEND_STOPPED_TEXT, reason="send_stopped")
 
 
 def _identity(message):
@@ -291,6 +315,11 @@ def resolve_delivery(
             raise StaleRecordError(
                 "This action does not match the current delivery state."
             )
+        # A stopped send's email is not sent again (#531): checked under the
+        # work-order lock a stop also takes, so a stop and a resend are
+        # ordered.
+        if retry and message_send_stopped(message.pk):
+            raise SendStopped()
         correlation_id = command_id
         if retry:
             inputs = (

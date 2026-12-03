@@ -2334,10 +2334,20 @@ BEGIN
     SELECT * INTO c FROM stewardship_campaign WHERE id=NEW.campaign_id FOR UPDATE;
     SELECT * INTO p FROM stewardship_campaign_configuration WHERE id=c.active_configuration_id;
     IF c.id IS DISTINCT FROM r.current_campaign_id OR c.version<>NEW.expected_version OR r.version<>NEW.expected_runtime_version
-       OR NEW.actor_id IS NULL OR r.mode<>'production' OR r.restore_review_required
-       OR c.state NOT IN ('scheduled','active','closed') OR NEW.occurred_at>stewardship_campaign_now_v1()
+       OR NEW.actor_id IS NULL OR r.restore_review_required
+       -- Production's scheduled, active or closed campaign; in Testing only
+       -- a pause or resume of the current draft (#531).
+       OR NOT ((r.mode='production' AND c.state IN ('scheduled','active','closed'))
+           OR (r.mode='testing' AND c.state='draft' AND NEW.action IN ('pause','resume')))
+       OR NEW.occurred_at>stewardship_campaign_now_v1()
        OR EXISTS(SELECT 1 FROM stewardship_campaign_work_gate WHERE campaign_id=c.id AND state IN ('preparing','running','tombstone')) THEN
         RAISE EXCEPTION 'Campaign control has stale or blocked inputs' USING ERRCODE='23514'; END IF;
+    -- Nor once go-live has started: its gate holds the Testing draft (#531).
+    -- Nested, so a Production control never reads the credentials row.
+    IF r.mode='testing' THEN
+        IF EXISTS(SELECT 1 FROM stewardship_campaign_credentials k WHERE k.campaign_id=c.id AND k.go_live_gate) THEN
+            RAISE EXCEPTION 'Campaign control has stale or blocked inputs' USING ERRCODE='23514'; END IF;
+    END IF;
     CASE NEW.action
         WHEN 'pause' THEN
             IF c.delivery_paused OR NEW.reason='' OR NEW.evidence_id IS NOT NULL THEN RAISE EXCEPTION 'Invalid delivery pause' USING ERRCODE='23514'; END IF;

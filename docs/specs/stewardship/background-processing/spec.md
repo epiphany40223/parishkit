@@ -269,16 +269,35 @@ the [restore specification](../operations/spec.md#restore). Clearing the gate
 atomically installs the state/mode-specific admission policy before normal
 workers can claim preserved work.
 
-For a `production` OutboxMessage linked to the current Campaign, dispatch also
-locks/rechecks the durable live-delivery-pause version immediately before
-provider submission. While paused, schedulers and submission transactions may
-materialize idempotent due occurrences/receipts, but they attach a pause hold
-and create no dispatch hint. A worker holding an older hint leaves the message
-pending/held without counting an attempt. `operational` messages and explicit
-test-recipient sends are exempt by immutable type; no Admin/caller flag can
-claim the exemption.
+For an OutboxMessage of the current Campaign in the deployment's current
+mode (`production`, or `testing` mail while
+[paused in Testing](../admin-portal/spec.md#pause-and-resume-in-testing)),
+dispatch also locks/rechecks the durable live-delivery-pause version
+immediately before provider submission. While paused, schedulers and
+submission transactions may materialize idempotent due occurrences/receipts,
+but they attach a pause hold and create no dispatch hint. A worker holding an
+older hint leaves the message pending/held without counting an attempt.
+`operational` messages and explicit test-recipient sends are exempt by
+immutable type; no Admin/caller flag can claim the exemption.
 
-Resume first computes the recovery/coalescing plan under the affected schedule,
+The pause control belongs to the campaign, and its holds to the current
+mode: pausing, the new-message hold and resuming each act on the campaign's
+messages of the mode the deployment is in. Neither mode change is admitted
+while the pause is on (Start go-live refuses a paused campaign, Cancel
+go-live a paused Production one), so a hold never outlives its mode. A
+Testing pause stops sending only: Testing planning and preparation go on
+and their new mail is held as it is created, and a Testing resume releases
+every held Testing message with no recovery plan
+([#531](https://github.com/epiphany40223/parishkit/issues/531)). In Testing
+the pause is enforced by the pause hold, the Python dispositions and the
+outbox state guard, which refuses to submit Testing campaign mail and
+Ministry leader email while paused ("Testing delivery is paused"). The
+database's dispatch and resend admission functions
+(`stewardship_*_dispatch_live_v1`, `stewardship_delivery_retry_admitted_v1`)
+keep checking Production's pause only: a Testing email they admit while
+paused is held, or refused at submission, by those checks instead.
+
+Production resume first computes the recovery/coalescing plan under the affected schedule,
 occurrence, fulfillment, and outbox locks. Coalesced originals receive their
 coverage rows, redundant pending messages become `cancelled`, distinct held
 receipts remain selected, and only then does the transaction clear pause holds
@@ -724,6 +743,13 @@ targets/slots not already fulfilled; removing a schedule creates none. The
 transaction records old/new revisions, all affected counts, and the confirming
 Admin in audit history. Failure rolls back both the revision change and every
 cancellation.
+
+A [stopped send](#stopping-a-family-send) is changed the same way (see
+there for which changes reach it). Its new revision is a new send, not
+stopped, so the Families the stop skipped are owed it, as is every Family
+whose slot is not fulfilled.
+[Send to the rest](#sending-a-stopped-send-to-the-rest) makes exactly such
+a change, due now.
 
 A report email's revision may carry `skip_dates`
 ([#1658](https://github.com/epiphany40223/parishkit/issues/1658), the
@@ -1821,12 +1847,12 @@ message.
 Its tries are not added to the 24-hour send count. The addresses it sends
 to were already counted with the message's routed recipients when the
 message was sent, so a try within 24 hours of the message is already in
-that count, and each try must fit under the bulk limit (1,600 recipients
+that count, and each try must fit under the bulk limit (9,550 recipients
 a day, as invitations and reminders do). A try that holds push past 24
 hours after the message goes uncounted in Stewardship's 24-hour total,
-though Google still counts it. Such tries are few, a handful of addresses
-against the 200 recipients the count holds back for receipts, report emails and
-alerts, so they fit within that margin in practice; nothing enforces it.
+though Google still counts it, and Google also counts every try as a new
+message. Such tries are few, a handful of addresses, and the 250 the daily
+limit leaves under the relay's 10,000 covers them; nothing enforces it.
 
 ### Family schedule sweep
 
@@ -2071,10 +2097,12 @@ lease expiry.
   provider circuit and, without the lock, what family mail admission checks
   under it: mode, current campaign and rehearsal epoch, revision and
   occurrence state, production cycle, close and campaign end, pause, go-live
-  gate, source reconciliation, work gates, catch-up and restore holds. A
-  message not launched then, or past the batch's launch cutoff or short of
-  its deadline, is recorded as definitely unsent. Like the per-task path's
-  admission holds this spends none of its attempt budget, and the
+  gate, source reconciliation, work gates, catch-up and restore holds, and
+  whether an Administrator has
+  [stopped the send](#stopping-a-family-send). A message not launched then,
+  or past the batch's launch cutoff or short of its deadline, is recorded as
+  definitely unsent. Like the per-task path's admission holds this spends
+  none of its attempt budget, and the
   Task waits in the reconciling phase until it is looked at again. A message
   whose mode, epoch or revision has changed, or a Testing message held by a
   closed go-live gate, is recorded as a definitive failure instead: it was
@@ -2142,9 +2170,12 @@ failure for one Family records an error and does not block others.
 
 Mail dispatch respects the sending mailbox's daily limits. It sends nothing
 more once the recipients of the last 24 hours' accepted or uncertain
-submissions reach a fixed 1,800, well inside the
+submissions reach a fixed 9,750, a margin under the
 [relay's](#sending-through-the-workspace-smtp-relay) 10,000 recipients per
-user, stopping invitations, reminders and Family test
+user per rolling 24 hours, which all Stewardship mail goes through; the
+margin covers sends the count cannot see, such as an address retry more
+than 24 hours after its message. It stops invitations, reminders and
+Family test
 mail 200 earlier so receipts, report emails and alerts keep a reserve; capped mail
 waits as a hold, not a failed attempt. A provider refusal at Google's own
 daily or rate limit defers the message without spending its attempt budget,
@@ -2451,6 +2482,266 @@ and then deferred, since it needs a larger guard migration
 revisited only if a measured send on this path still takes more than about
 15 minutes.
 
+### Stopping a Family send
+
+An Administrator may stop one Family send
+([#531](https://github.com/epiphany40223/parishkit/issues/531)), in Testing
+and in Production. A send is what the Mail queue's
+[Family send progress](../admin-portal/spec.md#family-send-progress) panel
+calls one: one revision of one invitation or reminder schedule of the
+current campaign, in the current mode and, in Production, the current
+Production cycle. The panel's
+[Stop this send](../admin-portal/spec.md#stop-this-send) and
+`pk-admin send stop-confirm` record a stop. Whoever may pause live delivery
+may stop a send, and nobody else: the same Administrator capability, and in
+SQL the same live-session and authority check as the pause control.
+
+**The stop record.** A stop is one immutable `FamilySendStop` row (see
+[Schedule revisions and fulfillment](../data/spec.md#schedule-revisions-and-fulfillment)),
+unique per send: schedule definition, revision, mode, Production cycle
+(0 in Testing) and, in Testing, the rehearsal it was made in (see below).
+Its guard (`stewardship_family_send_stop_guard_v1`) admits it
+only from the web login, or the schema owner, while that transaction holds
+the campaign and work-order locks. It also requires:
+
+- a live Administrator session of the named actor, as the pause control
+  checks one;
+- the current campaign's current revision of an invitation or reminder
+  schedule, in the current mode and Production cycle, with the revision
+  already due or planned ahead;
+- in Testing, the campaign's current rehearsal, which the stop names (a
+  Production stop names none);
+- a campaign that sends in that mode: a draft in Testing, or scheduled,
+  active or closed in Production;
+- no restore review, no closed go-live gate and no unreleased work gate;
+- a preview at most five minutes old; and
+- the counts it names equal to what the stop applies at that moment.
+
+A second stop of the same send is refused. The row stays as history; it is
+never changed or removed while its campaign exists.
+
+**A Testing stop belongs to its rehearsal.** A Testing stop is in force only
+while the rehearsal it was made in is the campaign's current one, as a
+Testing preparation is (`RehearsalEpoch`; see
+[Family campaign identity](../data/spec.md#family-campaign-identity)). A
+go-live clears the campaign's rehearsal, and its cleanup deletes that
+rehearsal's Testing occurrences but never a stop. So after a go-live is cancelled or
+withdrawn, the new rehearsal owes the send again, as it would have without
+the stop, and can be stopped on its own. A Production stop names no
+rehearsal and is always in force.
+
+**What the stop settles at once.** In the same transaction, the stop's
+effect (`stewardship_family_send_stop_effect_v1`) settles every part of the
+send that no worker is using, exactly the rows its counts name. These are
+the send's `pending` and `running` occurrences that the schedule work view
+does not mark as blocking, the same test a schedule edit applies (see
+[Schedule replacement and removal](#schedule-replacement-and-removal)).
+Each such occurrence becomes `skipped` with the reason `send_stopped`. Its
+prepared email, when it is `pending` or `retry_wait`, is cancelled unsent
+with the same reason, and its sealed code-and-link reference is scrubbed,
+as for any cancellation. Its waiting preparation and delivery tasks are
+cancelled. Family codes and links are never touched: the stop acts only on
+unsent mail.
+
+**What the stop leaves to its owner.** Work in flight is settled by its own
+owner, never cancelled under it:
+
+- An email being handed to the mail service (`submitting`) keeps the outcome
+  the provider gives it: accepted, refused, or not sure it arrived, recorded
+  normally. A refusal for now is not tried again: the email is cancelled as
+  `send_stopped` when it is next looked at.
+- An email not sure it arrived (`delivery_unknown`) stays for an
+  Administrator to resolve, as always. Accepting it, or recording that it
+  was not sent, works as before. Sent mail offers no resend of it, says
+  why, and refuses one on the page and the command line, as for every
+  email of a stopped send
+  ([resolution questions](../admin-portal/spec.md#resolution-questions); a
+  default, pending the Administrator's decision). A resend authorized
+  before the stop is cancelled unsent as `send_stopped` before it goes out,
+  since it belongs to the stopped send.
+- An email a bulk batch committed `submitting` but has not launched yet is
+  not sent. The bulk send's check just before each launch (see
+  [Bulk Family send](#bulk-family-send)) reads the stop, records the email
+  as definitely unsent (a hold, which spends no attempt), and the
+  per-task path then cancels it as `send_stopped`. So a stop takes
+  effect no later than the next email, even within a batch. The one email
+  already being sent at that moment finishes, and its outcome is recorded.
+- A preparation or delivery claim that is under way finds the stop when it
+  next plans or is admitted: planning skips its occurrence as
+  `send_stopped`, and Family dispatch admission cancels its email.
+
+A consumer that dies after a batch's `submitting` commit leaves its emails
+to recovery, stop or not: after their lease and provider deadline they
+become `delivery_unknown`, since nobody can tell whether each was launched,
+and none is sent again automatically. Abandoned preparation recovers
+through its normal path and finds the stop when it plans.
+
+**Nothing new is planned.** Once a send is stopped, Family planning creates
+no occurrence for it and skips its unused pending occurrences as
+`send_stopped`. This covers the scheduler's sweep, preparation, dispatch,
+activation catch-up and the catch-up invitation after a deliverability
+change. The paused-delivery resume plan does the same
+(`stewardship_delivery_family_recovery`): it materializes nothing for a
+stopped send and skips its pending occurrences as `send_stopped`. A Family
+whose invitation was stopped is treated like one whose invitation was
+skipped: its reminders wait behind it (`initial_unfulfilled`), so a stop
+never makes a reminder a Family's first email. The Family send panel counts
+those reminders as held, not remaining, so the reminder send can finish
+([Family send progress](../admin-portal/spec.md#family-send-progress)).
+Beneath all of these, the
+database refuses a new occurrence of a stopped send, and any claim that
+would move one of its occurrences to `running`
+(`stewardship_family_send_stop_occurrence_v1`). No worker can therefore
+prepare or submit an email of a stopped send, whatever it planned.
+
+**The Families a stop skipped get nothing from that send.** A stop never
+sends again by itself. Only a change to the stopped schedule afterwards
+emails them: [Send to the rest](#sending-a-stopped-send-to-the-rest), the
+way the Mail queue offers. Dates and mail schedules shows a stopped
+schedule that prepared any email as sent and read-only, so the only other
+changes that reach it are a schedule change recorded with `pk-admin
+schedule confirm`, and a change to the email's text on Pages and emails,
+which switches every schedule that sends that email, the stopped one
+included. A send stopped before any of its emails was prepared has no
+work there, so that page shows it "Not sent yet" and it can still be
+edited like any schedule whose time has passed; saving an edit is a
+fourth such change, at the time the edit gives (while it waits to be
+applied, the Mail queue's offer line says another change waits). Each
+makes a new revision, which is a new send and is not stopped, and it is
+owed to every Family whose slot is not fulfilled, exactly as after any
+edit (for a send stopped before any email, every Family it would email;
+a text change's new revision keeps the stopped revision's past time, so
+it is due at once). Families the stopped revision reached keep their
+fulfillment and are not emailed again.
+
+### Sending a stopped send to the rest
+
+The Mail queue's
+[Send to the rest](../admin-portal/spec.md#send-to-the-rest) and
+`pk-admin send rest-confirm` send a stopped Family send to the Families it
+skipped ([#2546](https://github.com/epiphany40223/parishkit/issues/2546)).
+They do not reopen the stopped revision: a stop is permanent, and the
+database refuses new work of a stopped send. Instead they make a new
+revision of the same schedule, due now, through the ordinary
+[schedule replacement](#schedule-replacement-and-removal). So the same
+locks, audit, counts and guards apply as to any schedule edit. The
+Administrator capability that may stop a send may do this, and nobody else.
+
+**Which send.** A stopped send of the current campaign that has not been
+sent to the rest, whatever send the Family send panel shows
+(`jobs/send_rest_offer.py`, read in the panel's own lock-free snapshot):
+its stop is in force (in Testing, in the current rehearsal), its
+schedule's current revision is still the stopped one, and the campaign
+still sends that email (a draft in Testing; scheduled or active in
+Production). There is at most one per schedule. When there are several,
+the offer names the first of these that applies, so a send that can't be
+acted on never hides one that can:
+
+1. one that can be sent to the rest now (the offer line's ready state);
+2. else one waiting for something else to finish or be resolved first:
+   its own Send to the rest being applied, another change waiting, its
+   time not come yet, emails still going out or not sure they arrived;
+3. else an invitation the invitation-before-reminder rule refuses;
+4. else one with no Family left to email.
+
+Within each, the invitation comes before a reminder (a Family's reminders
+are held behind its stopped invitation, so the invitation goes first),
+then the most recently stopped. Once the named send is sent to the rest
+its revision is replaced, and the offer names the next. So every stopped
+send with Families left is reached in turn, except that an invitation the
+invitation-before-reminder rule holds is named but cannot be sent to the
+rest from the page until its reminder is moved (`pk-admin schedule
+confirm`). Sent mail's `send_stopped` reason, which names Send to the
+rest, points at a line that is there while a stopped send is left; once
+every stop has been sent to the rest, older reasons describe a control no
+longer shown. The offer stops at the first ready send and reads each send's
+counts only as far as its state needs: the panel's own counts when it is
+the panel's send, and the Families owed only once no earlier state
+applies. The preview and `pk-admin send rest-preview` make the same
+choice, then read that send in full; the preview names the send, and its
+signed binding names the stopped revision, which the confirmation
+rechecks.
+
+It is confirmable only while no configuration request naming that schedule
+is unfinished (not yet applied, failed or cancelled): a Send to the rest of
+its own (then the offer says it is being applied) or any other change, such
+as a Pages and emails change to the email it sends. A send can be stopped
+only once it is due, since the panel follows only due sends, so the
+stopped revision's own time has normally passed: there is no later time
+to keep, for a reminder as for an invitation, and the new revision is
+always due now. Should the stopped revision's due time still be later
+than now on the campaign clock, the offer and the preview say it is not
+due yet, with nothing to confirm, and the confirmation refuses it, so a
+reminder is never sent early.
+
+**The new time.** The change sets the schedule's date and time to now on
+the campaign clock (`stewardship_campaign_now_v1()`), in the campaign's
+time zone, to the minute (the seconds dropped, so it is never in the
+future). When that is the schedule's saved date and time already (the send
+was stopped and sent to the rest in the minute it fell due), it is one
+minute earlier, so the change always makes a new revision. Nothing else of
+the schedule changes: its email and kind stay. A reminder that belongs to
+a remembered series leaves it, as any reminder moved off its rule's dates
+does.
+
+**One schedule change.** The preview builds the same change document as
+`pk-admin schedule preview` (`{"schedules": [{"id", "date", "time"}]}`),
+through the same forms, review and signed intent, and the confirmation
+records it as `schedule confirm` does (`admin_editing.confirm_intent`):
+
+- it is refused, with the review's own counts, while work of the stopped
+  revision blocks a replacement (an email being handed over or not sure it
+  arrived, an email waiting to be resent after a resolution, running
+  preparation), as for any edit;
+- the candidate must keep the campaign's rules: one invitation before
+  every reminder, distinct times and every email inside the campaign. An
+  invitation moved to now after a reminder's time is refused with the
+  rule's words. The offer checks that one rule against the schedules'
+  current times before offering the button, since a refused preview would
+  be a dead end; the preview's review checks them all;
+- the confirmation is [fresh-gated](../admin-automation/spec.md#fresh-gated-actions-from-the-command-line)
+  as `schedule confirm`'s privileged path is (`confirm_intent` with
+  `privileged`): from the command line it holds the automation session
+  `FOR SHARE` under the work lock and records `automation_fresh_gate`,
+  and a repeat of a recorded confirmation passes the same check without
+  recording it again;
+- the confirmation rechecks the applied configuration and the campaign's
+  work fingerprint under the work lock, as `schedule confirm` does, and,
+  in the request's own transaction, that the schedule's current revision
+  is still the stopped one and due, the stop is still in force, no email
+  of it is still going out or not sure it arrived, the mode and campaign
+  are unchanged and no other unfinished request names the schedule. It
+  then recounts the Families the new send would be owed, with the same
+  rules as the preview, and refuses when none is left. Otherwise nothing
+  is recorded and the preview must be requested again.
+
+The configuration installer then applies the request like any schedule
+edit: `schedule_selected` records the old and new revisions, and
+`stewardship_schedule_reconcile_v1` settles what is left of the stopped
+revision with `schedule_replaced`. The stop stays as history.
+
+**The new send.** The new revision is not stopped, since a stop names its
+revision. Family planning owes it to every Family whose slot is not
+fulfilled, exactly as after an edit: the Families the stop skipped, those
+the stopped send never reached, and those whose email of it failed and
+can still be emailed. Families who got the stopped send keep their
+fulfillment and are not emailed again. For an invitation, the reminders
+held behind it (`initial_unfulfilled`) follow by the normal rules once
+each Family's invitation is delivered; the campaign's rules keep every
+reminder after the new invitation time. Everything that governs any send
+still applies: the live-delivery pause, the mail halt, the rolling daily
+limit, Testing routing to the Testing recipient, and the Production cycle.
+Sent mail still refuses a per-Family resend of the stopped send's emails
+(`send_stopped`): this action is the deliberate, whole-send way to reach
+the Families it skipped, so a stop is never undone one Family at a time by
+accident.
+
+Confirming records `family_send_rest_requested` (subject: the
+configuration request; `count`: the Families the new send was owed when
+the confirmation recounted them under the work lock, not the preview's
+count, left out while it cannot be known), and, from the command line,
+`admin_cmd_send_rest_confirm` beside it, in the request's own transaction.
+
 ## Submission confirmation
 
 When at least one deliverable eligible-head address exists, the final
@@ -2576,8 +2867,9 @@ under its own compiled owner:
   the unsent email is cancelled (`recipient_revoked`), never redirected. A
   restore under review holds it, and so does
   [Pause and resume mail](../admin-portal/spec.md#live-delivery-pause)
-  while the current campaign's delivery is paused: a Production leader
-  email stays pending and is sent after resume. Python and the outbox state
+  while the current campaign's delivery is paused: a leader email (a
+  Testing one too, [#531](https://github.com/epiphany40223/parishkit/issues/531))
+  stays pending and is sent after resume. Python and the outbox state
   guard both check this. While it is held, mail dispatch does not claim it
   at all (as for held campaign mail), so a long pause writes no Task
   activity; the scheduler offers it again after resume. A provider refusal for now, a sending

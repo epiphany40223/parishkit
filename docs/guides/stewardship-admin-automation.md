@@ -254,7 +254,9 @@ every kind, and the Family send in progress. It replaced `send progress`
 
 Each send has `kind`, `active`, `paused`, `stalled`, `held`, `total`,
 `done`, `percent`, the counts `sent`, `failed`, `uncertain`, `remaining`,
-`unprepared`, `unplanned`, `waiting`, `unreachable` and `not_needed`,
+`unprepared`, `unplanned`, `waiting`, `unreachable`, `not_needed`,
+`workgroup_skipped` and `stopped` (emails an Administrator's stop
+cancelled), `stopped_at` (when the send was stopped, or `null`),
 `rate_per_minute`, `started_at`, `last_settled_at`, `finished_at`,
 `finish_at` and `minutes_left`. In `send history` each also has `send` (the
 value Sent mail's send filter takes), `number`, `mode`, `cycle`,
@@ -942,17 +944,17 @@ pk-admin send controls
 | Field | What it holds |
 | --- | --- |
 | `campaign_id` | The current campaign |
-| `available` | Whether the page offers its controls: the current campaign is live (Production) and scheduled, active or closed |
-| `paused` | Whether live delivery is paused |
+| `available` | Whether the page offers its controls: the current campaign is live (Production) and scheduled, active or closed, or in Testing it is the current draft and go-live has not started |
+| `paused` | Whether the campaign's email is paused (live email in Production, Testing email in Testing) |
 | `paused_at`, `reason` | When it was paused and the reason the pausing Administrator gave (both null when not paused) |
 | `inventory` | Live mail by state: `queued` (unsent, held or not), `held` (stopped by the pause), `submitting` (being handed to the mail service), `unknown` (not sure it arrived), `stranded` (held invitations and reminders a closed campaign will not send), and `types`, one entry per mail type: its `kind` and the same four counts |
 | `next_due` | The next scheduled send: `at` (null when none remain), `count` (schedules due then) and `types` (each `kind` and `count`); it counts schedules, not emails |
-| `health` | The [sender check](../specs/stewardship/admin-portal/spec.md#live-delivery-pause) a resume or release needs: `ready` (true while paused when no check is needed or it has passed), `required`, `trouble` (why one is needed: `test_in_progress`, `provider_failure`, `test_failed` or `sender_changed`; null when not), `checked_at` and `expires_at` |
+| `health` | The [sender check](../specs/stewardship/admin-portal/spec.md#live-delivery-pause) a resume or release needs: `ready` (true while paused when no check is needed or it has passed; in Testing, which needs no check, true exactly while paused), `required`, `trouble` (why one is needed: `test_in_progress`, `provider_failure`, `test_failed` or `sender_changed`; null when not), `checked_at` and `expires_at` |
 | `pause_available` | Whether the page offers Preview pause: `available` and not paused |
 | `resume_available`, `resolve_available` | Whether the page offers Preview resume, or Resolve held messages (a paused, closed campaign); both false unless `available` |
 | `resolution` | The Resolve held messages choices, null unless `resolve_available`: `types` (each `kind`, `name`, `held` and `cancellable`), and whether `release`, `cancel` and `clear` are offered |
-| `family_recovery` | While paused, the page's overdue Family email counts: `selected`, `coalesced`, `skipped`, `blocked`, `deferred` and `unmaterialized` (null unless `available` and paused) |
-| `report_recovery` | While paused, the page's overdue Admin digest counts: `selected`, `slots`, `unmaterialized`, `prepared` and `blocked` (null unless `available` and paused) |
+| `family_recovery` | While paused, the page's overdue Family email counts: `selected`, `coalesced`, `skipped`, `blocked`, `deferred` and `unmaterialized` (null unless `available` and paused, and always null in Testing) |
+| `report_recovery` | While paused, the page's overdue Admin digest counts: `selected`, `slots`, `unmaterialized`, `prepared` and `blocked` (null unless `available` and paused, and always null in Testing) |
 
 `paused`, `paused_at`, `reason`, `inventory`, `next_due` and `health` print
 whatever `available` says; the controls and choices follow the page, which
@@ -963,7 +965,7 @@ Pausing, resuming and resolving held messages work as on the page: a
 preview first, then its confirmation. Each preview asks for a reason (the
 page shows it), needs a full-scope session and records nothing; each runs
 the page's own preview, so it is refused exactly where the page offers no
-such button (exit 1, `stale_version`), for example a resume while any
+such button (exit 1, `stale_version`), for example a Production resume while any
 email is still being handed to the mail service or not sure it arrived, or
 before a needed sender check has passed.
 
@@ -982,7 +984,7 @@ closed campaign: `--decision release` or `cancel` takes one or more
 none. A preview prints `action`, `campaign_id`, the `reason`, `expires_at`, the
 `inventory` it bound (as `send controls` prints it), for a resume its
 `plan` (`before_start`: nothing is overdue yet; `family`: the overdue
-`family_recovery` and `report_recovery` counts), for a resolution its
+`family_recovery` and `report_recovery` counts; `testing`: every held Testing email is released to the Testing recipient), for a resolution its
 `resolution` (`decision`, `types` and each type's follow-up `coverage`),
 and `preview.token`.
 
@@ -1001,6 +1003,99 @@ token is exit 1 (`stale_version`): preview again. Repeating a confirmed
 token returns the same control with `created` false and records nothing.
 The result is `created`, `command_id`, `action` and `status`, which is
 `send controls`'s document after the change.
+
+## Stop this send
+
+`send stop-preview` and `send stop-confirm` are the Mail queue's
+[Stop this send](../specs/stewardship/admin-portal/spec.md#stop-this-send):
+they stop the Family send the Family send panel shows, in Testing or
+Production, for example to end a rehearsal or to stop an invitation sent
+with the wrong content. Like the page, they need an Administrator. The
+preview needs a full-scope session and records nothing; with no send to
+stop (none in progress, or the one shown already stopped) it is exit 1
+(`stale_version`).
+
+```sh
+pk-admin send stop-preview > stop.json
+jq -r .result.preview.token stop.json | pk-admin send stop-confirm --token - --yes
+```
+
+The preview prints `campaign_id`, `definition_id`, `revision_id`, `kind`
+(`initial` or `reminder`), `mode`, `due_at`, `expires_at`, `impact` and
+`preview.token`. `impact` holds the counts: `skipped` (emails the stop
+cancels now, `cancelled` of them already prepared), `sending` (being handed
+to the mail service now: each goes out with its outcome recorded, or is
+stopped before it is sent), `unknown` (not sure it arrived: they stay for
+you to resolve on Sent mail), `busy` (being prepared: the worker stops
+them) and `unreached` (Families planning has not reached: they get
+nothing from this send; `null` while the Family list is being refreshed,
+when that count is not known yet).
+
+`send stop-confirm --token TOKEN` is the preview's Stop this send button.
+The token is the page's own and lasts five minutes, so a preview made on
+the page confirms here and the other way round. It is a privileged action
+and always asks, naming the send, its counts and the page's caution
+(for an invitation, that its Families' reminders also wait);
+`--yes` answers, and `--token -` needs it. The page then checks everything
+again and records the stop with the counts it applied at that moment. The
+result is `created`, `stop_id`, `definition_id`, `revision_id`, `mode` and
+`impact`. System logs show `family_send_stopped` with
+`automation_fresh_gate` and `admin_cmd_send_stop_confirm` beside it. An
+expired or out-of-date token, or a send already stopped, is exit 1
+(`stale_version`); another Administrator's is `denied`. Repeating a
+confirmed token returns the same stop with `created` false and records
+nothing. The Families a stop skipped get nothing more from that send; to
+email them, use `send rest-preview` and `send rest-confirm` (below).
+
+## Send to the rest
+
+`send rest-preview` and `send rest-confirm` are the Mail queue's
+[Send to the rest](../specs/stewardship/admin-portal/spec.md#send-to-the-rest):
+they send a stopped Family send to the Families it skipped, in Testing or
+Production, by moving its schedule's send time to now. That is a schedule
+change like any other, so it makes a new send, owed to every Family whose
+email of that schedule has not gone out; Families who already got it are
+not emailed again. They act on the stopped send the Mail queue's offer
+line names: when several are stopped, one that can be sent to the rest
+now comes first, and the preview's `revision_id` says which. Like the page,
+they need an Administrator. The preview needs a full-scope session and
+records nothing; with no stopped send to send (none, its schedule already
+changed, its own Send to the rest still being applied, or a campaign that
+no longer sends it) it is exit 1 (`stale_version`).
+
+```sh
+pk-admin send rest-preview > rest.json
+jq -r .result.preview.token rest.json | pk-admin send rest-confirm --token - --yes
+```
+
+The preview prints `campaign_id`, `definition_id`, `revision_id`, `kind`
+(`initial` or `reminder`), `mode`, `due_at`, `stopped_at`, `send_at` (the
+new send time), `sent` (the Families who got the stopped send), `families`
+(the Families who get it; `null` while the Family list is being refreshed),
+`failed` (how many of those had their email fail), `blocking` (emails of the
+stopped send still going out or not sure they arrived: resolve them on Sent
+mail first), `reason` (why there is nothing to confirm: `changing`, another
+change to the schedule, such as a Pages and emails change to its email, is
+still waiting; `notdue`, its send time has not come yet; `sending`;
+`unknown`; `nobody`; or `rule`), `problems` (the schedule's rules refusing
+the new time, in the page's words), `expires_at` and `preview`. `preview` is
+`null` when there is nothing to confirm.
+
+`send rest-confirm --token TOKEN` is the preview's Send to N Families
+button. The token is the page's own and lasts five minutes. It is a
+privileged action and always asks, naming the send, its new send time and
+the Families who get it; `--yes` answers, and `--token -` needs it. It
+records the schedule change as `schedule confirm` would, and the
+configuration installer applies it, usually within a minute. The result is
+`created`, `definition_id`, `revision_id`, `send_at`, `families` (the
+Families counted again when it was confirmed) and `request` (follow it
+with `config request show`). System logs show
+`family_send_rest_requested` with `automation_fresh_gate` and
+`admin_cmd_send_rest_confirm` beside it. An expired or out-of-date token,
+a send already sent to the rest, another change to its schedule still
+waiting, or no Family left is exit 1 (`stale_version`); another
+Administrator's is `denied`. Repeating a confirmed token returns the same
+request with `created` false and records nothing.
 
 ## Hosted files
 
@@ -2274,7 +2369,10 @@ loads the web's Family keys for that one command; if they differ from the
 running web's (a key rotation in progress), it is exit 2
 (`credential_mismatch`): retry after the web service is recreated. While a
 key rotation is being applied it is exit 3 (`unavailable`): retry shortly.
-A retry never changes a Family's code or link. The result has `created`,
+A retry never changes a Family's code or link. An invitation or reminder
+of a send an Administrator stopped is not sent again: it is exit 1
+(`stale_version`) with the reason `send_stopped`; `send rest-preview` and
+`send rest-confirm` email the Families a stop skipped. The result has `created`,
 `request_key` and `resolution` (`id`, `message_id`, `action`,
 `expected_version`, `previous_task_id`, `retry_task_id`, `created_at`).
 System logs show it as `admin_cmd_delivery_resolve`.
@@ -3869,7 +3967,18 @@ Each change is recorded in System logs as on the page
 
 ## Output changelog
 
+- `pk-admin/1` (#2546): additive. `send rest-preview` (full scope, no
+  event) and `send rest-confirm --token TOKEN|-` (full scope, fresh-gated
+  and prompting, recording `admin_cmd_send_rest_confirm`), the Mail
+  queue's Send to the rest. The `send_stopped` refusal's message names it.
 - `pk-admin/1` (ADM-11 PR 2): the first version, with the session commands.
+- `pk-admin/1` (#531): additive. `send stop-preview` (full scope, no
+  event) and `send stop-confirm --token TOKEN|-` (full scope, fresh-gated
+  and prompting, recording `admin_cmd_send_stop_confirm`), the Mail
+  queue's Stop this send. `mail queue` and `send history` sends gain
+  `stopped` and `stopped_at`. `delivery resolve` and `delivery resend`
+  refuse a resend of a stopped send's email: `stale_version`, with the
+  reason `send_stopped`.
 - `pk-admin/1` (ADM-11 PR 3a): additive. The status commands above,
   `watch` and `arguments` in each catalog entry, and the error code
   `watch_interrupted`.

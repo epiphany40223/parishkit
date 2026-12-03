@@ -433,8 +433,8 @@ sooner; until it applies, every test email is refused.
 **Limits.** The relay lets one user send to 10,000 different recipients in
 any 24 hours, and takes at most 100 recipients in one SMTP transaction.
 Stewardship stays inside both: it sends each email as its own transaction,
-to at most 100 addresses, and stops at 1,800 recipients in 24 hours, with
-Family invitations, reminders and tests stopping at 1,600 so receipts,
+to at most 100 addresses, and stops at 9,750 recipients in 24 hours, with
+Family invitations, reminders and tests stopping at 9,550 so receipts,
 report emails and alerts keep a reserve of 200. A message to a Family with
 two head-of-household addresses counts as two recipients. When a send
 reaches the limit, the rest of it waits and goes out by itself as the

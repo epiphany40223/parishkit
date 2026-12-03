@@ -2100,7 +2100,8 @@ none.
 | `share_settings` | `campaign shares`, `campaign shares-preview`, `campaign shares-confirm` ([#463](https://github.com/epiphany40223/parishkit/issues/463)), Share options' read, Review and Apply |
 | `reminder_workgroup` (its review and apply, #750) | `workgroup show`, `workgroup preview`, `workgroup confirm` ([#463](https://github.com/epiphany40223/parishkit/issues/463)) |
 | `content_catalog`, `content_edit`, `content_revision`, `content_delete`, `content_history`, `content_history_revision`, `content_plain_text` | `content list`, `content show`, `content history`, `content preview` (the editor's Preview changes, the Delete and the plain-text preview), `content confirm` (the review dialog's Apply and the Delete's) ([#463](https://github.com/epiphany40223/parishkit/issues/463), [#1873](https://github.com/epiphany40223/parishkit/issues/1873)) |
-| `parish_settings`, `ministries` | `parish show`, `parish preview`, `parish confirm`, `ministries list` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); Ministries changes nothing since [#1267](https://github.com/epiphany40223/parishkit/issues/1267) |
+| `parish_settings`, `ministries` | `parish show`, `parish preview`, `parish confirm`, `ministries list` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); Ministries changes nothing since [#1267](https://github.com/epiphany40223/parishkit/issues/1267). Its Leaders tabs ([#2418](https://github.com/epiphany40223/parishkit/issues/2418)) have no command of their own yet: see `ministry_leaders_status` below |
+| `ministry_leaders_status` (the Ministries page's Leaders tabs' passive status, [#2418](https://github.com/epiphany40223/parishkit/issues/2418)) | `users import-leaders --preview`, which lists the leaders who are not users yet with the Ministries they lead; `users list` gives each user's role and last sign-in. The command for which Ministries each user leads (the Leaders tabs' other half) is missing and tracked in [#2523](https://github.com/epiphany40223/parishkit/issues/2523) |
 | `hosted_files`, `hosted_file_delete`, `hosted_file_rename` | `files list`, `files delete`, `files rename` ([#463](https://github.com/epiphany40223/parishkit/issues/463)) |
 | `artwork_settings` (its upload and removal reviews, #750) | `artwork show`, `artwork remove-preview`, `artwork remove` ([#463](https://github.com/epiphany40223/parishkit/issues/463)); uploads are `artwork_upload`'s, below |
 | `branding_settings` (its upload, review dialog and **Apply**, #750) | `branding show`, `branding preview`, `branding confirm` ([#1865](https://github.com/epiphany40223/parishkit/issues/1865)); the preview takes the image on standard input |
@@ -2911,7 +2912,7 @@ action's own transaction, so nothing is recorded when the action is not.
 
 | URL names | Command or exemption |
 | --- | --- |
-| `mail_queue`, `mail_queue_status` | `mail queue --watch` ([#1562](https://github.com/epiphany40223/parishkit/issues/1562); replaced `send progress`, PR 3a; see below) |
+| `mail_queue`, `mail_queue_status` | `mail queue --watch` ([#1562](https://github.com/epiphany40223/parishkit/issues/1562); replaced `send progress`, PR 3a; see below); the page's Stop this send posts, `send stop-preview` and `send stop-confirm --token …` ([#531](https://github.com/epiphany40223/parishkit/issues/531); see below); its Send to the rest posts, `send rest-preview` and `send rest-confirm --token …` ([#2546](https://github.com/epiphany40223/parishkit/issues/2546); see below) |
 | `family_email_sends` | `send history` (PR 3a) |
 | `delivery_control` | `send controls` ([#463](https://github.com/epiphany40223/parishkit/issues/463)), the page's read (any session; no event, as the page's read records none; see below); `send pause-preview`, `send resume-preview`, `send resolve-preview` and `send confirm --token …` (PR 7b; see below) |
 | `family_portal` | `portal maintenance show` (any session; no event, as the page's read records none), `portal maintenance set --state closed\|open [--message TEXT\|-]` (PR 7a; see below) |
@@ -2919,8 +2920,10 @@ action's own transaction, so nothing is recorded when the action is not.
 `mail queue` is the [Mail queue](../admin-portal/spec.md#mail-queue) page's
 read, through the same request-free function (`jobs.send_reads`), and
 records the page's `delivery_viewed` event on its first read only, as the
-page does. Its document holds the operating `mode`, whether live delivery
-is `paused`, the current `campaign_id` (null with none), the four
+page does. Its document holds the operating `mode`, whether the current
+campaign's email is `paused` (live email, or in Testing Testing email,
+[#531](https://github.com/epiphany40223/parishkit/issues/531)), the
+current `campaign_id` (null with none), the four
 headline counts as `counts` (`queued`, `sending`, `retry_wait`, `paused`),
 `other_mode_queued`, and `kinds`: one row per row of the page's By kind
 table (a purpose kept only for past emails has none), in that order, with the
@@ -2960,14 +2963,89 @@ names. The facts print whatever the campaign: `paused`, `paused_at`,
 `reason`, the live mail `inventory` by state and type, `next_due` and the
 provider and sender check (`health`). What the page draws only under its
 `available` check (a current Production campaign that is scheduled, active
-or closed) follows the page's nesting: `pause_available`,
+or closed, or in Testing the current draft campaign before go-live starts,
+[#531](https://github.com/epiphany40223/parishkit/issues/531)) follows the
+page's nesting: `pause_available`,
 `resume_available` and `resolve_available` are false without it; the
 Resolve held messages choices (`resolution`) are null unless
 `resolve_available`; and `family_recovery` and `report_recovery` (the
-overdue report emails) are null unless the campaign is also paused. The
+overdue report emails) are null unless the campaign is also paused, and
+always in Testing, which has no recovery plan. In Testing no sender check
+applies: `health` is `ready` exactly while paused and never `required`. The
 fingerprints a preview binds are internal, so they do not print. The
 [operator guide](../../../guides/stewardship-admin-automation.md#pause-and-resume-mail)
 lists the fields.
+
+The Mail queue's [Stop this send](../admin-portal/spec.md#stop-this-send)
+control is `send stop-preview` and `send stop-confirm --token TOKEN|-`
+([#531](https://github.com/epiphany40223/parishkit/issues/531)), for the
+send the Family send progress panel shows, in Testing or Production. They
+run the page's own functions in `family_send_stop_commands` (`preview` and
+`confirm`) with the command's caller, so every check the page makes, and
+`stewardship_family_send_stop_guard_v1` beneath `confirm`, apply unchanged.
+They need the role that may pause live delivery. `send stop-preview` needs a
+full-scope session, as the page's preview post records activity, records
+no event, and prints `campaign_id`, `definition_id`, `revision_id`, `kind`,
+`mode`, `due_at`, `expires_at`, the preview's counts (`impact`) and
+`preview.token`, the page's own five-minute signed binding, so a token from
+either channel confirms on the other. With no send to stop it is
+`stale_version`. `send stop-confirm` is
+[fresh-gated](#fresh-gated-actions-from-the-command-line) and always asks
+at the [prompt](#command-line-confirmation) (`--yes` answers it), naming
+the send, its counts (the Families not reached yet as "not known yet", and
+`null` in the preview's `impact`, while the Family list is being refreshed)
+and the page's own caution (for an invitation, that its Families' reminders
+also wait), after the role check and
+the token's signature check (an altered token is `invalid` before the
+prompt). The page's `confirm` records the stop and the page's own
+`family_send_stopped` event, and its `record` hook records the command's
+`admin_cmd_send_stop_confirm` beside it in that transaction. It prints the
+applied counts. An expired or out of date token, or a send already
+stopped, is `stale_version`, and another Administrator's is `denied`.
+
+The Mail queue's [Send to the rest](../admin-portal/spec.md#send-to-the-rest)
+control is `send rest-preview` and `send rest-confirm --token TOKEN|-`
+([#2546](https://github.com/epiphany40223/parishkit/issues/2546)), for the
+stopped send the Mail queue's offer line names (the choice
+[Which send](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)
+describes; `revision_id` names it). They run the page's own
+functions in `family_send_rest_commands` (`preview` and `confirm`) with the
+command's caller, so every check the page makes applies unchanged, and the
+schedule change they record is the one `schedule preview` and `schedule
+confirm` would record (see
+[Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)).
+They need the role that may stop a send. `send rest-preview` needs a
+full-scope session, as the page's preview post records activity, records no
+event, and prints `campaign_id`, `definition_id`, `revision_id`, `kind`,
+`mode`, `due_at`, `stopped_at`, `send_at` (the new send time), `sent` (the
+Families who got the stopped send), `families` (the Families who get it,
+`null` while the Family list is being refreshed), `failed` (how many of
+them had their email of the stopped send fail), `blocking` (the stopped
+send's work that blocks the change), `reason` (why there is nothing to
+confirm, or `null`: `changing` for another change to the schedule still
+waiting, `notdue` for a send time still to come, `sending`, `unknown`,
+`nobody` or `rule`, as the page's offer line words them), `problems` (the
+schedule rules' refusals, in the page's words), `expires_at` and `preview`
+(`{"token"}`, or `null` when there is nothing to confirm). With no stopped
+send to send (none, its schedule already changed, its own Send to the rest
+still being applied, or a campaign that no longer sends it) it is
+`stale_version`. `send rest-confirm` is
+[fresh-gated](#fresh-gated-actions-from-the-command-line) and always asks
+at the [prompt](#command-line-confirmation) (`--yes` answers it), naming the
+send, its new send time and the Families who get it (or "not known yet"),
+after the role check and the token's signature check (an altered token is
+`invalid` before the prompt). The page's `confirm` records the
+configuration request and the page's own `family_send_rest_requested`
+event, and its `attach` hook records the command's
+`admin_cmd_send_rest_confirm` beside them in that transaction. It prints
+`created`, `definition_id`, `revision_id`, `send_at`, `families` (the
+count the confirmation recounted under the work lock, as its event
+records) and `request`, the configuration request's status as `config
+request show` reads it. An expired or out of date token, a send already
+sent to the rest, another change to the schedule still waiting, or no
+Family left is `stale_version`, and another Administrator's is `denied`.
+Repeating a confirmed token passes the fresh gate again, returns the same
+request with `created` false and records nothing.
 
 The page's controls are `send pause-preview --reason TEXT|-`,
 `send resume-preview --reason TEXT|-`,
@@ -2978,8 +3056,9 @@ current campaign only. They run the page's own functions in
 `delivery_control_commands` with the command's caller (`preview_pause`,
 `preview_resume`, `preview_resolution` and `confirm`), so every check the
 page makes, and `stewardship_delivery_control_guard_v1` beneath `confirm`,
-apply unchanged; in particular a resume is refused while any mail is still
-being handed to the mail service or not sure it arrived. They add no send
+apply unchanged; in particular a Production resume is refused while any
+mail is still being handed to the mail service or not sure it arrived (a
+Testing resume is not, as on the page). They add no send
 path: a resume or a release lets held mail go through the ordinary delivery
 workers, as the page's does. The previews need a full-scope session, as
 the page's preview posts record activity, and record no event; `--type` is
@@ -2989,7 +3068,8 @@ the Resolve held messages form's message types (`receipt` and
 error, as the form cannot send either). Each prints `action`, `campaign_id`, the
 `reason`, `expires_at`, the bound `inventory` as `send controls` prints it,
 a resume's `plan` (`before_start` or `family`, with `family_recovery` and
-`report_recovery`), a resolution's `resolution` (`decision`, `types` and
+`report_recovery`; `testing` in Testing, which releases every held Testing
+email), a resolution's `resolution` (`decision`, `types` and
 each type's follow-up `coverage`) and `preview.token`, the page's own
 five-minute signed binding, so a token from either channel confirms on the
 other; the binding's fingerprints are no document member and travel only
@@ -3883,7 +3963,11 @@ lists (null when the answer is allowed), so a script can follow the same
 questions; an allowed choice's action is always in `actions`. A check or uniqueness refusal from the database
 (SQLSTATE 23514 or 23505) during `task retry`, `delivery resolve`,
 `delivery resend` or `delivery refusal-clear` is `stale_version`, as the
-pages answer 409. The refusal's detail is its own verb,
+pages answer 409. A resend of a Family email of a
+[stopped send](../admin-portal/spec.md#stop-this-send) (`retry_failed`,
+`retry_unsent` or `resend`) is `stale_version` with the page's reason
+`send_stopped` and its words as `message` ([#531](https://github.com/epiphany40223/parishkit/issues/531); a default, pending the
+Administrator's decision). The refusal's detail is its own verb,
 `delivery refusal-show` (a default, pending Administrator confirmation).
 `delivery resolve` is the delivery page's resolution form in the page's
 command scope, keyed by its `command_id`, recording
@@ -4006,7 +4090,10 @@ checks, audit and alerts:
   read under the command's own session, as the page reads them, so each
   listing is audited and a session the definer refuses is `session_ended`.
   The confirmation records `admin_cmd_users_import_leaders` and the page's
-  import audit events.
+  import audit events. It sends nothing: the page's second step, the email
+  review ([import, then email](../admin-portal/spec.md#import-then-email)),
+  is `users email-leaders` with the imported addresses as `--email`, run
+  once the import is applied.
 - `users email-leaders --preview` is the
   [Email Ministry leaders](../admin-portal/spec.md#email-ministry-leaders)
   review: `--all` or repeated `--email` choose whom (one is required), and

@@ -30,16 +30,19 @@ REVOKE ALL ON public.stewardship_delivery_stranded FROM PUBLIC;
 
 -- Admin delivery commands expose only aggregate mail metadata. Immutable
 -- routing, not a browser exemption flag, distinguishes live campaign messages.
+-- It counts the campaign mail of the mode the deployment is in: Production's
+-- live mail, or in Testing the Testing mail a Testing pause holds (#531). The
+-- outbox routing check ties each mode to its one routing.
 CREATE VIEW public.stewardship_delivery_control_inventory AS
     WITH scope AS (
-        SELECT current_campaign_id AS campaign_id FROM public.stewardship_system_configuration
+        SELECT current_campaign_id AS campaign_id,mode FROM public.stewardship_system_configuration
     ), messages AS (
         SELECT id,version,purpose,state,pause_hold_id,
             EXISTS(SELECT 1 FROM public.stewardship_delivery_uncertain u WHERE u.message_id=m.id) AS uncertain,
             EXISTS(SELECT 1 FROM public.stewardship_delivery_stranded s WHERE s.message_id=m.id) AS stranded
         FROM public.stewardship_outbox_message m
         WHERE campaign_id=(SELECT campaign_id FROM scope)
-          AND mode='production' AND routing='production'
+          AND m.mode=(SELECT scope.mode FROM scope)
           AND purpose IN ('initial','reminder','receipt','daily_digest','weekly_digest','admin_report')
           AND state IN ('pending','retry_wait','submitting','delivery_unknown')
     ), types AS (
@@ -220,11 +223,15 @@ BEGIN
                    OR public.stewardship_automation_fresh_v1(login.id,NEW.actor_id))) THEN
         RAISE EXCEPTION 'Delivery control requires a live Admin session' USING ERRCODE='42501';
     END IF;
+    -- Production's current scheduled, active or closed campaign, or in
+    -- Testing the current draft (#531); the go-live gate below refuses a
+    -- Testing pause once go-live has started.
     IF campaign.id IS NULL OR runtime.current_campaign_id IS DISTINCT FROM campaign.id
-       OR runtime.mode<>'production' OR runtime.restore_review_required
+       OR runtime.restore_review_required
        OR runtime.version IS DISTINCT FROM NEW.expected_runtime_version
        OR campaign.version IS DISTINCT FROM NEW.expected_campaign_version
-       OR campaign.state NOT IN ('scheduled','active','closed')
+       OR NOT ((runtime.mode='production' AND campaign.state IN ('scheduled','active','closed'))
+           OR (runtime.mode='testing' AND campaign.state='draft'))
        OR NEW.preview_at>instant OR NEW.preview_at>=NEW.expires_at OR NEW.expires_at<=instant
        OR NEW.expires_at>NEW.preview_at+interval '5 minutes' OR btrim(NEW.reason)=''
        OR EXISTS(SELECT 1 FROM public.stewardship_campaign_work_gate
@@ -285,6 +292,14 @@ BEGIN
         IF campaign.delivery_paused OR NEW.selection<>'{}'::jsonb THEN
             RAISE EXCEPTION 'Delivery pause is not admitted' USING ERRCODE='23514';
         END IF;
+    ELSIF runtime.mode='testing' THEN
+        -- A Testing resume (#531) releases every held Testing message to the
+        -- Testing recipient: no sender check, no recovery plan, and email
+        -- still being sent or not sure it arrived keeps its own handling.
+        IF NOT campaign.delivery_paused
+           OR NEW.selection IS DISTINCT FROM jsonb_build_object('plan','testing') THEN
+            RAISE EXCEPTION 'Testing resume requires a paused Testing campaign' USING ERRCODE='23514';
+        END IF;
     ELSE
         SELECT health INTO current_health FROM public.stewardship_delivery_control_health
             WHERE campaign_id=campaign.id;
@@ -334,7 +349,7 @@ CREATE TRIGGER delivery_control_guard BEFORE INSERT OR UPDATE OR DELETE
 
 CREATE FUNCTION public.stewardship_delivery_control_effect_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,public,pg_temp AS $$
-DECLARE hold uuid; pause bigint;
+DECLARE hold uuid; pause bigint; current_mode text;
 BEGIN
     IF NEW.action='resolve' THEN
         PERFORM public.stewardship_delivery_resolve_closed_v1(NEW.id);
@@ -352,13 +367,17 @@ BEGIN
         NEW.expected_runtime_version,NEW.reason,public.stewardship_campaign_now_v1(),
         NEW.actor_id,NEW.correlation_id);
     SELECT pause_version INTO pause FROM public.stewardship_campaign WHERE id=NEW.campaign_id;
+    -- Pause and resume act on the campaign mail of the mode the deployment
+    -- is in (#531): Production's live mail, or a Testing pause's Testing
+    -- mail. Neither mode change is admitted while paused.
+    SELECT mode INTO current_mode FROM public.stewardship_system_configuration;
     IF NEW.action='resume' THEN
         UPDATE public.stewardship_outbox_message m SET
             action='release_hold',version=m.version+1,pause_hold_id=NULL,
             actor_id=NEW.actor_id,correlation_id=NEW.correlation_id,command_id=gen_random_uuid(),
             command_digest=encode(sha256(convert_to(jsonb_build_array(
                 'delivery_resume',NEW.id,m.id,m.version)::text,'UTF8')),'hex')
-        WHERE m.campaign_id=NEW.campaign_id AND m.mode='production' AND m.routing='production'
+        WHERE m.campaign_id=NEW.campaign_id AND m.mode=current_mode
             AND m.purpose IN ('initial','reminder','receipt','daily_digest','weekly_digest','admin_report')
             AND m.state IN ('pending','retry_wait') AND m.pause_hold_id IS NOT NULL;
         RETURN NEW;
@@ -371,7 +390,7 @@ BEGIN
         command_digest=encode(sha256(convert_to(jsonb_build_array(
             'delivery_pause',NEW.id,m.id,m.version)::text,'UTF8')),'hex'),
         reason='pause_'||pause::text
-    WHERE m.campaign_id=NEW.campaign_id AND m.mode='production' AND m.routing='production'
+    WHERE m.campaign_id=NEW.campaign_id AND m.mode=current_mode
         AND m.purpose IN ('initial','reminder','receipt','daily_digest','weekly_digest','admin_report')
         AND m.state IN ('pending','retry_wait');
     RETURN NEW;
@@ -382,21 +401,30 @@ CREATE TRIGGER delivery_control_effect AFTER INSERT ON public.stewardship_delive
 
 -- Report preparation may continue during a live pause. Attach the same durable
 -- hold before a new outbox exists, so count previews never depend on whether a
--- mail worker happened to inspect that message. Operational/Testing routing is
--- immutable and exempt; this trigger cannot reroute any message.
+-- mail worker happened to inspect that message. Operational routing is
+-- immutable and exempt; this trigger cannot reroute any message. Only the
+-- mode the deployment is in is held (#531): Production's live mail, or in
+-- Testing the Testing mail. Testing mail is checked for a pause first,
+-- without the work-order lock, so an unpaused rehearsal takes no new lock
+-- here; one written unheld just as a pause begins is refused at submission
+-- (stewardship_outbox_state_v1) and held by the worker instead.
 CREATE FUNCTION public.stewardship_delivery_new_hold_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,public,pg_temp AS $$
 DECLARE campaign public.stewardship_campaign%ROWTYPE; hold uuid;
 BEGIN
-    IF NEW.mode<>'production' OR NEW.routing<>'production'
-       OR NEW.purpose NOT IN ('initial','reminder','receipt','daily_digest','weekly_digest','admin_report') THEN RETURN NEW; END IF;
+    IF NEW.purpose NOT IN ('initial','reminder','receipt','daily_digest','weekly_digest','admin_report')
+       OR (NEW.mode<>'production' AND NOT EXISTS(SELECT 1 FROM public.stewardship_campaign
+            WHERE id=NEW.campaign_id AND delivery_paused)) THEN RETURN NEW; END IF;
     IF TG_OP='UPDATE' THEN
         IF NEW.state NOT IN ('pending','retry_wait') OR NEW.state=OLD.state
            OR public.stewardship_delivery_message_released_v1(NEW.id) THEN RETURN NEW; END IF;
     END IF;
     PERFORM pg_advisory_xact_lock(736220,1);
     SELECT * INTO campaign FROM public.stewardship_campaign WHERE id=NEW.campaign_id;
-    IF NOT campaign.delivery_paused THEN RETURN NEW; END IF;
+    IF NOT campaign.delivery_paused
+       OR NEW.mode IS DISTINCT FROM (SELECT mode FROM public.stewardship_system_configuration) THEN
+        RETURN NEW;
+    END IF;
     INSERT INTO public.stewardship_delivery_pause_hold(id,campaign_id,pause_version,actor_id,correlation_id)
         VALUES(gen_random_uuid(),campaign.id,campaign.pause_version,NEW.actor_id,NEW.correlation_id)
         ON CONFLICT(campaign_id,pause_version) DO NOTHING;
