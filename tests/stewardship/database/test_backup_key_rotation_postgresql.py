@@ -62,12 +62,28 @@ def test_a_portal_rotation_opens_a_warning_that_escalates_like_any_other(rotated
     the whole key-change window, so that always happens. The scheduler
     login can judge it too.
     """
+    from django.db import connection
+
+    from parishkit.stewardship.accounts.runtime_models import (
+        ConfigurationActivation,
+    )
     from parishkit.stewardship.jobs.operational_models import OperationalNotice
 
     from .auth_builders import unguarded
 
+    # The escalation window is simulated below by moving the episode's
+    # first_seen back 20 minutes. In production the backup that changed the
+    # key completed before the collection that first saw it, so it must
+    # stay no later than first_seen here too, or the collection would take
+    # it for a further change (#2637): the key is applied an hour ago and
+    # its backup completed 30 minutes ago.
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            f"UPDATE {ConfigurationActivation._meta.db_table} "
+            "SET created_at=created_at-interval '1 hour'"
+        )
     recorded(age=timedelta(days=3))
-    recorded(recipient_fingerprint=rotated)
+    recorded(age=timedelta(minutes=30), recipient_fingerprint=rotated)
     with task_login(ServiceRole.WORKER, exact=True), transaction.atomic():
         assert backup_health.key_change() == "portal"
     with task_login(ServiceRole.SCHEDULER, exact=True), work_transaction():
@@ -98,6 +114,32 @@ def test_a_hand_made_change_after_a_rotation_is_critical_at_once(rotated):
     recorded(recipient_fingerprint="e" * 16)
     observe()
     assert key_episode().signal_level == "CRITICAL"
+
+
+def test_a_portal_change_after_an_unexpected_one_opens_critical_at_once(rotated):
+    """A new episode opens at the level the changes still counting call for.
+
+    An earlier hand-made change nobody confirmed still counts, so a later
+    portal rotation's new episode opens CRITICAL with its one notice rather
+    than as a WARNING escalated about 15 minutes later (#2637).
+    """
+    from parishkit.stewardship.jobs.operational_models import OperationalNotice
+
+    recorded(age=timedelta(days=3))
+    recorded(age=timedelta(hours=1), recipient_fingerprint="e" * 16)
+    observe()
+    first = key_episode()
+    assert first.signal_level == "CRITICAL"
+    recorded(recipient_fingerprint=rotated)
+    observe()
+    second = key_episode()
+    assert second.pk != first.pk and second.level == "CRITICAL"
+    observe()
+    assert key_episode().pk == second.pk
+    phases = OperationalNotice.objects.filter(incident=second).values_list(
+        "phase", flat=True
+    )
+    assert list(phases) == ["opened"]
 
 
 def test_a_change_before_the_key_was_applied_still_alerts(rotated):

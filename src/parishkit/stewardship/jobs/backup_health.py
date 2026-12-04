@@ -115,7 +115,7 @@ def key_changed(instant=None):
     return key_change(instant) is not None
 
 
-def key_change(instant=None):
+def key_change(instant=None, *, after=None):
     """How a backup in the last ``KEY_CHANGE_WINDOW`` changed the key, or None.
 
     Returns "unexpected" when any change was not made in the portal, else
@@ -140,7 +140,10 @@ def key_change(instant=None):
     window after a change and is not missed when later backups used the new
     key before this check ran. Resolving says only that no backup in the
     window changed the key, not that anyone confirmed the kept key opens
-    them. A few small row reads, and one more per change.
+    them. A few small row reads, and one more per change. With ``after``,
+    only changes whose backup completed later than it count:
+    ``observe_backup_health`` asks for the changes made since the open
+    episode was announced.
     """
     instant = database_now() if instant is None else instant
     since = instant - KEY_CHANGE_WINDOW
@@ -163,7 +166,7 @@ def key_change(instant=None):
     changes = [
         newer[0] in configured_keys(newer[1])
         for newer, older in zip(keys, keys[1:], strict=False)
-        if newer[0] != older[0]
+        if newer[0] != older[0] and (after is None or newer[1] > after)
     ]
     if not changes:
         return None
@@ -295,6 +298,26 @@ def observe_backup_health():
         record_recovery(IncidentKind.BACKUP_OFFSITE_FAILED)
     change = key_change()
     if change is not None:
+        # Each key change is announced once (#2637): the episode sends only
+        # its opening (or escalation) notice, so a further change made after
+        # the open episode was first seen resolves it, silently, and opens a
+        # new one that announces the new change. The new episode opens at
+        # the level every change still counting calls for, the level each
+        # later collection observes, so it is not escalated minutes later:
+        # an earlier unexpected change still in the window keeps it CRITICAL.
+        # This relies on the change that opened the episode having
+        # completed no later than its first_seen. It holds: completed_at is
+        # the backup's insert transaction's start, and first_seen is taken
+        # by a later statement, after the collection read the committed row.
+        opened = (
+            OperationalIncident.objects.filter(
+                kind=IncidentKind.BACKUP_KEY_CHANGED, resolved_at__isnull=True
+            )
+            .values_list("first_seen", flat=True)
+            .first()
+        )
+        if opened is not None and key_change(after=opened) is not None:
+            record_recovery(IncidentKind.BACKUP_KEY_CHANGED)
         episode = record_observation(
             IncidentKind.BACKUP_KEY_CHANGED,
             IncidentLevel.CRITICAL if change == "unexpected" else IncidentLevel.WARNING,
