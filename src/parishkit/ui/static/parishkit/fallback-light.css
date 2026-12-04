@@ -1,0 +1,48 @@
+/*
+ * ParishKit light colours for browsers without light-dark() (#2607).
+ *
+ * Such a browser (an iPhone before iOS 17.5, for example) cannot use any
+ * colour token parishkit.css declares: each use of one becomes invalid. A
+ * page that must stay readable there loads this sheet after parishkit.css,
+ * which declares the tokens with the same specificity; other browsers skip
+ * the block. It gives each token its light value whatever the device's or
+ * the person's scheme, so color-scheme is light too, pinned choices
+ * included: otherwise a dark device would draw check boxes and other native
+ * parts dark on the light page. A product's own light-dark() values (its
+ * accent, focus and selection, and any other) need their own light values in
+ * its layer; without them its focus ring vanishes.
+ * tests/test_ui_family_layer.py keeps the values equal to parishkit.css.
+ */
+
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    --surface: #ffffff;
+    --surface-subtle: #f6f7f9;
+    --surface-sunken: #f1f3f6;
+    --surface-hover: #f2f4f7;
+    --border: #e2e5ea;
+    --border-control: #878e99;
+
+    --text: #111827;
+    --text-muted: #4b5563;
+    --text-subtle: #5f6672;
+
+    --success: #157a3b;
+    --success-soft: #edf8f1;
+    --success-border: #9fd9b4;
+    --warning: #8f4a0b;
+    --warning-soft: #fff7e8;
+    --warning-border: #eccb85;
+    --danger: #b42020;
+    --danger-soft: #fdf1f1;
+    --danger-border: #f0b5b5;
+    --danger-hover: #931a1a;
+    --danger-on: #ffffff;
+
+    --shadow-pop: 0 1px 2px rgb(16 24 40 / 6%),
+      0 8px 24px rgb(16 24 40 / 14%);
+    --scrim: rgb(15 18 24 / 45%);
+  }
+
+  :root, :root[data-theme] { color-scheme: light; }
+}
