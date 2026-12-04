@@ -3398,7 +3398,18 @@ A backup key change (`backup_key_changed`) is announced once (#2637): its one
 notification is the opening one, or, for a key applied in the portal, which
 opens as a WARNING, the escalation. Its episode stays open for the two-day
 key-change window as a reminder, observed every collection, so it never
-repeats and its end sends no resolved notification. The database's episode
+repeats and its end sends no resolved notification. Each further change is
+announced once too: a backup that changes the key again after the open
+episode was first seen resolves that episode, silently, and opens a new one
+(`jobs/backup_health.py`). The new episode opens at the level every change
+still counting calls for, the level each later collection observes: CRITICAL
+while any of them, the new one or an earlier one nobody confirmed, was not
+made in the portal; so it is not escalated minutes later. An Administrator
+who has opened the newest backup with the kept private key confirms it on the
+[Backup encryption key](../admin-portal/spec.md#parish-and-integration-configuration) page,
+which covers every change whose backup completed no later than that backup,
+whatever key each switched to, and ends the episode at the next collection; a
+later change still opens a new one. The database's episode
 state and notice triggers (`stewardship_ops_incident_state_v1`,
 `stewardship_ops_incident_notice_v1`, frozen migration
 `0214_backup_key_change_once.sql`) decide this from the episode's kind, so an
@@ -3591,9 +3602,11 @@ of the CRITICAL entry that opened the incident, and names that entry, so
 the related-entries icon on either lists the two together. An incident opened without a
 log entry (backup and sign-in health) keeps its own correlation. An episode
 whose end still needs follow-up (a backup encryption key change, which ends
-when the change is no longer recent rather than when anyone checked the key)
-reads "Ended", with the same instruction its resolved notice gives, never
-"Recovered". Automation-session notices get no entry: they end after an hour
+when the change is no longer recent, or when an Administrator confirms the
+newest backup opens with the kept private key, rather than when anything
+checked the key) reads "Ended", with the instruction a resolved notice of its
+kind would carry (`operational_content.RESOLVED_INSTRUCTIONS`), never
+"Recovered"; a key change itself sends no resolved notice (#2637). Automation-session notices get no entry: they end after an hour
 without events, which is not a recovery, and the dashboard's automation
 notices already say what happened. The
 [critical-problems banner](../admin-portal/spec.md#navigation-and-home)

@@ -394,6 +394,68 @@ def key_status(configuration):
     return KeyStatus("installed", newest[0], backup_at=newest[1])
 
 
+def unconfirmed_change():
+    """The newest backup, while a key change it shows still needs its proof.
+
+    ``(id, fingerprint)`` of the newest backup while a backup in the
+    key-change window changed the key and nobody has confirmed opening a
+    backup made at or after that change (``jobs.backup_health.key_change``,
+    which skips confirmed changes), else None (#2637). The page offers "I opened the
+    newest backup with the kept private key" only then. A few small reads,
+    in their own transaction because the check reads the database's clock.
+    """
+    from django.db import transaction
+
+    from parishkit.stewardship.jobs.backup_health import key_change
+    from parishkit.stewardship.jobs.backup_models import BackupRun
+
+    with transaction.atomic():
+        if key_change() is None:
+            return None
+        return (
+            BackupRun.objects.order_by("-completed_at", "-id")
+            .values_list("id", "recipient_fingerprint")
+            .first()
+        )
+
+
+def confirm_opened(actor_id, parish_id, backup, *, record_more=None):
+    """Record that the newest backup was opened with the kept private key.
+
+    ``backup`` is the newest backup's ID as the page (or ``pk-admin
+    integration backup-key confirm-opened``) showed it. Only while a key
+    change still needs its proof and ``backup`` is still the newest backup
+    is ``backup_key_opened`` recorded, naming that backup as its subject;
+    the scheduler's next collection then stops counting every change up to
+    that backup, whatever key each switched to, and resolves the incident,
+    which sends nothing (#2637). Nothing then waits, so a repeated
+    confirmation records nothing. Returns the backup's key fingerprint, or
+    None when the page was stale and nothing was recorded. ``record_more``
+    (the command's own event) runs in the same transaction, only when the
+    event is recorded. Two Administrators confirming at once may each
+    record one, which is harmless.
+    """
+    from django.db import transaction
+
+    from parishkit.stewardship.audit.schemas import Action, ActorKind
+    from parishkit.stewardship.audit.services import record_action
+
+    with transaction.atomic():
+        pending = unconfirmed_change()
+        if pending is None or str(pending[0]) != str(backup):
+            return None
+        record_action(
+            Action.BACKUP_KEY_OPENED,
+            actor_kind=ActorKind.PORTAL_USER,
+            actor_id=actor_id,
+            subject_id=pending[0],
+            parish_id=parish_id,
+        )
+        if record_more is not None:
+            record_more()
+    return pending[1]
+
+
 def _proof(nonce, code):
     """The code's keyed hash; the server key keeps it from being guessed offline."""
     return salted_hmac(PROOF_SALT, f"{nonce}:{code}", algorithm="sha256").hexdigest()
@@ -554,6 +616,9 @@ def _render(request, configuration, *, status=200, codes=(), **context):
             "label": LABEL,
             "breadcrumb_label": LABEL,
             "current": key_status(configuration),
+            # The newest backup while its key change still needs the proof
+            # (#2637): the page then offers to confirm it.
+            "unconfirmed": unconfirmed_change(),
             "errors": errors,
             **page_context(context.get("challenge")),
             # Every step posts to, and the review dialog's Apply redraws
@@ -642,11 +707,30 @@ def backup_key_page(request, service, actor):
       the change to apply (#750).
     - ``confirm`` records the configuration request, like any settings
       change.
+    - ``opened`` records that the newest backup was opened with the kept
+      private key, ending its key change's incident (#2637).
     """
     configuration = editable_configuration(service)
     if request.method != "POST":
         return _render(request, configuration)
     action = request.POST.get("action")
+    if action == "opened":
+        allowed = {"action", "csrfmiddlewaretoken", "backup"}
+        if set(request.POST) - allowed:
+            raise unexpected_fields(request.POST, allowed=allowed)
+        fingerprint = confirm_opened(
+            actor.identity,
+            configuration.active_configuration.parish.pk,
+            _field(request, "backup"),
+        )
+        # The key in use is drawn again; its status line says what was
+        # recorded, or that the page was out of date and nothing was.
+        return _render(
+            request,
+            configuration,
+            opened=fingerprint,
+            opened_stale=fingerprint is None,
+        )
     if action == "confirm":
         form_action(request.POST, preview_fields=set())
         return confirm(

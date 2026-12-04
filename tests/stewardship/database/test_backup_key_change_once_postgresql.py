@@ -129,6 +129,33 @@ def test_other_kinds_still_repeat_and_announce_recovery():
     assert phases(OTHER) == ["opened", "repeated", "resolved"]
 
 
+def test_a_second_change_while_open_is_announced_once_more():
+    """A key change after the open episode was first seen opens a new one.
+
+    Each change is announced once: the open episode resolves, silently, and
+    a new episode announces the new change; observed again with no newer
+    change, it stays the same episode (#2637 review).
+    """
+    from .test_backup_postgresql import key_episode, recorded
+    from .test_backup_postgresql import observe as observe_backups
+
+    recorded(age=timedelta(days=3), recipient_fingerprint="b" * 16)
+    recorded(age=timedelta(hours=1), recipient_fingerprint="c" * 16)
+    observe_backups()
+    first = key_episode()
+    observe_backups()
+    assert key_episode().pk == first.pk and phases(KEY) == ["opened"]
+    recorded(recipient_fingerprint="d" * 16)
+    observe_backups()
+    second = key_episode()
+    assert second.pk != first.pk
+    first.refresh_from_db()
+    assert first.resolved_at is not None
+    assert phases(KEY) == ["opened", "opened"]
+    observe_backups()
+    assert key_episode().pk == second.pk and phases(KEY) == ["opened", "opened"]
+
+
 def test_an_episode_open_before_the_migration_sends_nothing_more():
     """An episode opened under the older bodies stops on the file alone.
 

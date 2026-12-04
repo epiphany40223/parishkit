@@ -246,8 +246,9 @@ each backup's printed `recipient_fingerprint` (or its row in
 stays open for two days after the backup that changed the key, even if
 later backups use the new key, and then resolves by itself: resolving means
 only that no backup in the last two days changed the key, not that anyone
-confirmed the kept key opens them, and nothing clears it earlier. The change
-is announced once: the incident's alert is sent when it opens (or escalates)
+confirmed the kept key opens them. It ends earlier once an Administrator
+confirms the proof on the portal's **Backup encryption key** page (below).
+The change is announced once: the incident's alert is sent when it opens (or escalates)
 and never repeats, and its end sends no "resolved" alert (#2637). Unless
 you installed a new key on purpose, find out why; either way, open the new
 set with each kept copy of the private key, as the restore drill does. The
@@ -366,6 +367,13 @@ announced once: no repeats while the incident stays open, and no
 parish planned the change, replace the key again with the parish's own key
 and find out who made it. Open that backup with the
 new private key, as in [Checking the kept keys](#checking-the-kept-keys).
+Once every kept copy has opened it, an Administrator selects **I opened the
+newest backup with the kept private key** on the **Backup encryption key**
+page (or runs `pk-admin integration backup-key confirm-opened --fingerprint
+FP` with the key's fingerprint), and the incident ends at the next check,
+within a few minutes. That covers every key change up to the newest backup,
+including an unplanned key replaced since, because the key in use now opens
+with the kept key. A later change to any key opens it again.
 
 Keep every old private key, and its copies, until every set sealed to it
 has left retention on the host and in Google Drive (the monthly sets keep
@@ -464,6 +472,11 @@ each step and its check in the parish's operations notes:
    fine). On pk-local, a same-host restore of the closing set only
    rehearses this drill
    ([Restoring on pk-local](stewardship-local-environment.md#restoring-on-pk-local)).
+   Once the proof is done, an Administrator selects **I opened the newest
+   backup with the kept private key** on the portal's **Backup encryption
+   key** page (or runs `pk-admin integration backup-key confirm-opened
+   --fingerprint FP` with the new fingerprint), which ends the
+   `backup_key_changed` incident at the next check.
 8. **Delete every pre-switch set and destroy the old private key**, only
    after step 7, as
    [Deleting every pre-switch set](#deleting-every-pre-switch-set) says.

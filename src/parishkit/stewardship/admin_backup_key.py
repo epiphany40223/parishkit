@@ -27,7 +27,17 @@ pieces so the two cannot drift:
   ``backup_key_replaced`` security event every Administrator is told
   about, as for the page.
 
-Each step needs a live full-scope automation session
+``integration backup-key confirm-opened --fingerprint FP`` is the page's
+"I opened the newest backup with the kept private key" (#2637): while a
+key change still waits for its proof and the newest backup is sealed to
+``FP``, it records the page's ``backup_key_opened`` (subject: that backup)
+and ``admin_cmd_integration_backup_key_confirm_opened`` together, through the
+page's own ``confirm_opened``. The page asks no confirmation, so it does
+not prompt, and its action is not privileged, so it is not fresh-gated and
+skips the privileged check below.
+
+Each of the three key-change steps (challenge, preview, confirm) also
+passes the privileged check, a live full-scope automation session
 (``sessions.sign_in_instant``); a sign-in of any age does on the page
 (#1547).
 The challenge and preview record no event, as the page's steps record none.
@@ -96,6 +106,20 @@ class BackupKeyConfirm(ReadModel):
 
     created: bool
     request: dict
+
+
+@dataclass(frozen=True)
+class BackupKeyOpened(ReadModel):
+    """``integration backup-key confirm-opened``'s outcome.
+
+    ``recorded`` is false, and ``backup`` None, when no key change is
+    waiting for its proof, or the newest backup is not sealed to
+    ``fingerprint``: as on a stale page, nothing is then recorded.
+    """
+
+    fingerprint: str
+    backup: str | None
+    recorded: bool
 
 
 def _field_problem(field, message):
@@ -402,4 +426,57 @@ def confirm(caller, service, *, token, context):
     context["committed"] = True
     return BackupKeyConfirm(
         created=bool(created), request=config_request(receipt).to_document()
+    )
+
+
+def confirm_opened(caller, service, *, fingerprint, context):
+    """``integration backup-key confirm-opened``: the page's confirmation.
+
+    Admits as the page's post does, then, when a key change still waits for
+    its proof and the newest backup is sealed to ``fingerprint``, records
+    through the page's own ``confirm_opened`` (which checks both again in
+    its transaction) with ``admin_cmd_integration_backup_key_confirm_opened``. The
+    scheduler's next collection then resolves the incident (#2637).
+    """
+    from .accounts.admin_editing import editable_configuration
+    from .accounts.backup_key import confirm_opened as record_opened
+    from .accounts.backup_key import unconfirmed_change
+    from .accounts.policy import Capability
+    from .admin_integration_actions import _command_event
+    from .audit.schemas import Action
+    from .observability import _guard_refusal
+
+    actor = _admit_change(caller, service)
+    configuration = _held(lambda: editable_configuration(service))
+    pending = unconfirmed_change()
+    written = []
+
+    def also():
+        """The command's event, in the page's transaction."""
+        _command_event(
+            Action.ADMIN_CMD_INTEGRATION_BACKUP_KEY_CONFIRM_OPENED, caller, actor
+        )
+        written.append(True)
+
+    recorded = None
+    if pending is not None and pending[1] == fingerprint:
+        try:
+            recorded = record_opened(
+                actor.identity,
+                configuration.active_configuration.parish.pk,
+                pending[0],
+                record_more=also,
+            )
+        except PermissionError as error:
+            _ended_or_raise(caller, service, actor, error)
+        except DatabaseError as error:
+            if written and not _guard_refusal(error):
+                context["committed"] = True
+            raise
+    context["committed"] = recorded is not None
+    _recheck(caller, service.store, actor, Capability.CONFIGURE)
+    return BackupKeyOpened(
+        fingerprint=fingerprint,
+        backup=str(pending[0]) if recorded is not None else None,
+        recorded=recorded is not None,
     )

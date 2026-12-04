@@ -4469,7 +4469,7 @@ lists them.
 | Key change status, the settings page's status line (`integration_status`; the separate `credential_status` page is retired, #1568) | `integration key status TARGET [--request-id ID] [--watch S]` ([#463](https://github.com/epiphany40223/parishkit/issues/463); see below) |
 | Key replacement through `integration_settings` | `integration key replace TARGET` ([#463](https://github.com/epiphany40223/parishkit/issues/463); see [secret replacement](#secret-replacement) and below) |
 | Finish switching through `integration_settings` (its review dialog; the separate `select_credential` page is retired, #1568) | `integration key finish-switching-preview TARGET` and `integration key finish-switching TARGET` ([#463](https://github.com/epiphany40223/parishkit/issues/463); see below) |
-| Backup encryption key change, through `integration_settings` with proof of possession | `integration backup-key challenge`, `integration backup-key preview` and `integration backup-key confirm` ([#463](https://github.com/epiphany40223/parishkit/issues/463); see [secret replacement](#secret-replacement) and below) |
+| Backup encryption key change, through `integration_settings` with proof of possession | `integration backup-key challenge`, `integration backup-key preview` and `integration backup-key confirm`; the page's I opened the newest backup with the kept private key is `integration backup-key confirm-opened` ([#2637](https://github.com/epiphany40223/parishkit/issues/2637)) ([#463](https://github.com/epiphany40223/parishkit/issues/463); see [secret replacement](#secret-replacement) and below) |
 
 ParishSoft's organization is read-only for these commands
 ([#1554](https://github.com/epiphany40223/parishkit/issues/1554)):
@@ -4711,7 +4711,8 @@ the key or its fingerprint. Each run is a new key change, with no
 `--request-key`: a repeat while the first is pending is `not_available`,
 and a later error is `outcome_unknown` naming the selection request.
 
-The Backup encryption key page's three steps run through the page's own
+The Backup encryption key page's three key-change steps, and its
+confirmation that the newest backup opens, run through the page's own
 pieces in `accounts.backup_key` (full scope, as the page's posts record
 activity; Administrators only, the role checked before the value's line is
 read, so Staff is `denied` before anything else; a read-only session is
@@ -4766,6 +4767,19 @@ refused; the page has no step-up any more, #1547):
   the page. It prints `created` and `request`; a repeat returns the
   original request and records nothing new, and a later error is
   `outcome_unknown` naming the request.
+- `integration backup-key confirm-opened --fingerprint FP` is the page's
+  **I opened the newest backup with the kept private key** (#2637): full
+  scope, and not fresh-gated, as the page's action is not privileged; the
+  page asks no confirmation, so it does not prompt. While a key change still
+  waits for its proof and the newest backup is sealed to `FP` (16
+  lowercase hex characters), it records, through the page's own
+  `backup_key.confirm_opened`, the page's `backup_key_opened` (subject: that
+  backup) and `admin_cmd_integration_backup_key_confirm_opened` (subject:
+  the automation session) in one transaction. It prints `fingerprint`,
+  `backup` and `recorded`; `recorded` false (and `backup` null) means no
+  key change waits for its proof or the newest backup is sealed to another
+  key, and nothing was recorded. A confirmation covers every key change up
+  to that backup, whatever its key, so a repeat records nothing.
 
 No private key, typed code or pasted text appears in any output, log or
 audit row; the fingerprints are printed only where the page shows them.
