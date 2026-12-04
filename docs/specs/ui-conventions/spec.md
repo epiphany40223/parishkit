@@ -7,20 +7,37 @@ product it belongs to
 
 ## Scope and precedence
 
-- **Governs:** [ParishKit Sync](../sync/spec.md) and every new ParishKit
-  web product.
-- **Does not govern Stewardship yet.** Stewardship keeps its own
-  [UX conventions](../stewardship/ui-conventions/spec.md) until its revamp
-  ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) brings
-  it into this family. Rules here that came from Stewardship are restated
-  and owned here, not linked, so a Stewardship-only change never moves
-  them.
+- **Governs:** [ParishKit Sync](../sync/spec.md), every new ParishKit web
+  product, and every Stewardship page on a new base template.
+- **Stewardship, page by page.** Stewardship joins this family during its
+  revamp ([#2420](https://github.com/epiphany40223/parishkit/issues/2420),
+  [#2599](https://github.com/epiphany40223/parishkit/issues/2599)). A
+  Stewardship page's base template says which spec governs its look and
+  layout; behaviour rules that did not change (what "stays" in
+  [where each rule lives](../stewardship/ui/spec.md#where-each-rule-lives-now))
+  stay in force on both.
+  - A page on a new base follows this spec and the
+    [Stewardship UI spec](../stewardship/ui/spec.md), which names the base
+    templates and records Stewardship's exceptions.
+  - A classic page follows the
+    [Stewardship UX conventions](../stewardship/ui-conventions/spec.md)
+    until it is converted, except the Admin shell around it
+    ([which pages](../stewardship/ui/spec.md#which-pages-this-governs)).
+- **Shared by default.** ParishKit's web products have one common theme,
+  language and look and feel. When it is unclear whether a UI component,
+  style or behaviour belongs to one product or to all, it belongs here and
+  in the family's shared code; a product keeps one to itself only for a
+  recorded reason. Administrator, 2026-12-03
+  ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)).
+- **Rules that came from Stewardship** are restated and owned here, not
+  linked, so a change for classic pages never moves them.
 - **Outranks product UI specs on general rules.** A product's UI spec, such
-  as the [Sync UI spec](../sync/ui/spec.md), holds only that product's own
-  UI: its accent and identity, its shell, its pages and components, and its
-  recorded [exceptions](#changing-this-spec). When a product spec disagrees
-  with a general rule here, this spec wins and the product spec is
-  corrected, unless the product spec records an exception.
+  as the [Sync UI spec](../sync/ui/spec.md) or the
+  [Stewardship UI spec](../stewardship/ui/spec.md), holds only that
+  product's own UI: its accent and identity, its shell, its pages and
+  components, and its recorded [exceptions](#changing-this-spec). When a
+  product spec disagrees with a general rule here, this spec wins and the
+  product spec is corrected, unless the product spec records an exception.
 - **Rule IDs.** Each rule has a stable ID such as `UI-R-001`. IDs are never
   reused or renumbered; a dropped rule keeps its ID with the word
   "Retired". Code comments, tests and reviews cite rules by ID.
@@ -39,7 +56,8 @@ product it belongs to
   tests use synthetic names and addresses only.
 
 Each product records its own users and main job in its UI spec (Sync:
-[users and main job](../sync/ui/spec.md#users-and-main-job)).
+[users and main job](../sync/ui/spec.md#users-and-main-job); Stewardship:
+[users and main jobs](../stewardship/ui/spec.md#users-and-main-jobs)).
 
 ## Interaction rules
 
@@ -75,14 +93,118 @@ that changed in the move says so. The rules not carried over are listed in
   way to see the current version.
 - **UI-R-005 Page help.**
   - The page's data comes first.
-  - Longer explanation sits in a closed "About this page" panel.
+  - Longer explanation sits one click away: in a closed "About this page"
+    panel, or in help topics ([UI-R-006](#help-topics)), as the product's
+    UI spec says. A product may need neither. Changed 2026-12-03
+    ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)): the
+    panel was the only form.
   - A field has at most one short help line, about 25 words.
   - More help sits behind an "i" toggletip that opens on click or keyboard.
+    The toggletip has one shared implementation, in the family's shared
+    code, that every product with a toggletip uses; its text is announced
+    once, by a live region, when it opens; its button carries
+    `aria-expanded` and `aria-controls` and no `aria-describedby` pointing
+    at its text (one pointing at its field's label is fine); its script
+    never writes `innerHTML` from a template; and the shared component test
+    of [help topics](#help-topics) covers it. Added 2026-12-03
+    ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)).
+    - Sync's Search help
+      ([Logs and Audit](../sync/ui/spec.md#logs-and-audit)) specifies a
+      note that is also the field's description, heard without opening it,
+      and is said aloud when it opens. It is unaffected until Sync's own
+      adoption,
+      [#2601](https://github.com/epiphany40223/parishkit/issues/2601).
   - Nothing is ever shown only on hover.
   - Help is written for the product's main user, named in its UI spec.
   - Internal identifiers (run numbers, key IDs, error codes) may appear
     where the person who fixes problems needs them. Changed 2026-11-29: the
     Stewardship rule bans technical-details panes.
+- **UI-R-006 Help topics.** Optional; see [help topics](#help-topics).
+
+### Help topics
+
+UI-R-006 binds only a product whose UI spec chooses help topics; it asks
+nothing of any other. Added 2026-12-03
+([#2599](https://github.com/epiphany40223/parishkit/issues/2599)). The Administrator
+decided the points below on 2026-12-03 (#2599 and
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
+
+**The Help control and panel:**
+
+- A page has one Help control, on its heading's line, which opens the
+  page's topic in a help panel. Any other help link on the page (by a
+  section heading, in a toggletip or an empty state) opens the same panel
+  at its section.
+- The panel is non-modal and floats over the page. Opening or closing it
+  moves nothing on the page ([UI-R-011](#controls-and-saving)), and the
+  page keeps its unsaved edits. While the panel floats, the page stays
+  usable.
+- Below 60rem it is a full-height sheet over the page, with Close at its
+  top.
+- Escape, Close or the Help control closes it and returns focus to the
+  control that opened it.
+  - Closing a panel that was reopened from its remembered state (below),
+    which no control opened, moves focus to the page's Help control.
+- When a person opens it, focus moves to its heading once the panel is
+  visible, found by its state and not by a fixed delay, so the reduced
+  motion preference ([UI-A-007](#accessibility)) needs no second path.
+- **Keyboard focus is never left hidden under the panel** (WCAG 2.2, 2.4.11
+  Focus Not Obscured) at any width, including a wide screen, where the panel
+  floats over the row controls at a table's right. When keyboard focus
+  lands on a control under the open panel, the panel closes and focus stays
+  on that control; pointer use leaves the panel open. (Administrator,
+  2026-12-03, [#2420](https://github.com/epiphany40223/parishkit/issues/2420).)
+  - Focus that a script moves onto a covered control (returned to a
+    control by [UI-R-010](#controls-and-saving), to an error summary, or by
+    a closing dialog) closes the panel too, whatever the last input, and
+    stays there.
+  - Rejected: the panel moves aside or narrows until the control shows,
+    because the help being read would reflow or jump.
+  - Rejected: the page always keeps a column free for the panel, because
+    every page would lose that width, open or not.
+  - A panel closed this way keeps its remembered state below; only an
+    explicit close (Escape, Close or the Help control) clears it.
+- Whether the panel is open, and at which topic, is remembered per
+  browser, so the steps stay in view through a task that spans pages. With
+  nothing stored, or with storage missing or refused, the panel is closed.
+  A panel reopened from that memory as a page loads takes no focus.
+  - Below 60rem a page does not reopen the sheet, which would cover each
+    page a person moves to; it opens there only when asked for, and the
+    remembered state is kept.
+- A read that fetches a topic is passive
+  ([UI-S-003](#security-relevant-ui)); a failed one says so in the panel
+  and links the topic's full page.
+
+**The "i" toggletip:**
+
+- A field's toggletip ([UI-R-005](#pages-and-navigation)) may end with a
+  link to the topic section that says more.
+
+**Topics:**
+
+- A help centre lists every topic the person's role may use, and is where
+  the panel's "Open in full page" goes.
+- A topic has one audience and one voice, which the product's UI spec
+  names. Its audience takes the place of the main user in
+  [UI-R-005](#pages-and-navigation) for that topic.
+- A topic never explains another audience's task. Where a task crosses to
+  IT, an "Ask IT" callout says what to ask for and links the IT topic.
+- A change to what a page does changes its topic in the same pull request.
+- CI fails when a page has no topic, outside a reviewed list that may only
+  shrink, or when a page, section anchor or control that a topic names no
+  longer exists.
+
+**Shared code and tests:**
+
+- The panel has one shared implementation, in the family's shared code. A
+  product that chooses help topics uses it and never keeps its own copy.
+  The toggletip's is in [UI-R-005](#pages-and-navigation).
+- The panel's script never writes `innerHTML` from a template; it clones
+  nodes or writes text nodes.
+- One shared Playwright component test covers the panel in the three
+  browser engines (Chromium, Firefox and WebKit), with axe at 320 px,
+  across 641 to 760 px and at 1440 px, beyond the widths of
+  [UI-A-002](#accessibility).
 
 ### Controls and saving
 
@@ -307,6 +429,17 @@ disagree on a number.
 Where the switch sits is the product's choice (Sync: the foot of its
 sidebar).
 
+### Density
+
+- **UI-V-004 Comfortable size.** Optional: a product may offer the family's
+  comfortable size on public-facing pages, where its UI spec says so.
+  - The values live only in the family's `comfortable.css`, which changes
+    sizes and spacing, never a colour. A product switches it on with
+    `data-density="comfortable"` and sets no sizes of its own.
+  - Admin pages keep the family's standard size.
+  - Approved 2026-12-03
+    ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
+
 ### Icons
 
 One authored SVG sprite per product family, drawn on a 24 px grid in
@@ -334,7 +467,8 @@ A product stylesheet imports the family layer and adds its own layer.
 **A product does not set:** the success, warning and danger colours,
 neutrals, the type scale, the spacing grid, corner radii, or the focus
 ring's shape (its colour is the product's `--focus`). A product needing
-one of those changes this spec.
+one of those changes this spec. Switching on the family's comfortable size
+([UI-V-004](#density)) is not setting one.
 
 The accent marks only primary actions, the current place in navigation,
 selection and links. It is never decoration. It also serves as the
@@ -359,7 +493,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Segmented choice | `.segmented` | Native radios; one selected; for two to four short options |
 | Tabs | `.tabs` | ARIA tabs with arrow keys, for panels of one form or one view; the current tab in the URL; an unavailable tab greyed out, with its reason |
 | Section navigation | `.tabs` on a `<nav>` | Links styled as tabs, for sections that each have their own address (and, where they edit, their own Save); the `<nav>` named for what it navigates (for example aria-label "Settings sections"); the current one marked `aria-current="page"`; one line that scrolls sideways on a narrow screen, keeping the current link in view |
-| Notices | `.notice-info`, `-success`, `-warning`, `-danger` | An icon, a title, a body and at most one action; a full border; the action wraps below the text on narrow screens |
+| Notices | `.notice-info`, `-success`, `-warning`, `-danger` | An icon, a title, a body and at most one action; a full border; the action wraps below the text on narrow screens; at 320 px the icon stays beside its text (approved 2026-12-03, [#2420](https://github.com/epiphany40223/parishkit/issues/2420); ships as its own change to the family stylesheet, tested on Sync's pages too) |
 | Badges | `.badge-*` | A status word with an icon ([UI-R-022](#buttons-and-status)) |
 | Panels and facts | `.panel`, `.facts` | A header, a body and an optional footer; facts as a definition list |
 | Tables | `.table-wrap`, `.table`, `.sort`, `.table-footer` | Sortable headings with `aria-sort`, a pager, and the empty, filtered-empty and loading states ([UI-R-030](#tables) to [UI-R-032](#tables)) |
@@ -384,14 +518,16 @@ and their rules apply to any product that needs one:
 The Administrator kept only the rules above for now (2026-11-29). The other
 general rules in the
 [Stewardship conventions](../stewardship/ui-conventions/spec.md#convention-index)
-stay with Stewardship. Each one is added here, reworded and given an ID,
-when a product first needs it, or replaced by a new design decision. That
-covers organization names, number formatting, translation-ready strings,
-disclosures, binary-choice links, Basic and Advanced modes, choices that
-fill a form, unavailable menu pages, access-refused pages, capitalization,
-overview pages, stat tiles, schedules and schedule previews, column and row
-order, Family and Member names, "no longer in ParishSoft" badges, names of
-people who acted, downloads, charts and the site footer.
+stay with Stewardship, on its converted pages too
+([Stewardship's own rules](../stewardship/ui/spec.md#stewardships-own-rules)).
+Each one is added here, reworded and given an ID, when a product first needs
+it, or replaced by a new design decision. That covers organization names,
+number formatting, translation-ready strings, disclosures, binary-choice
+links, Basic and Advanced modes, choices that fill a form, unavailable menu
+pages, access-refused pages, capitalization, overview pages, stat tiles,
+schedules and schedule previews, column and row order, Family and Member
+names, "no longer in ParishSoft" badges, names of people who acted,
+downloads, charts and the site footer.
 
 Decided for when they are added:
 

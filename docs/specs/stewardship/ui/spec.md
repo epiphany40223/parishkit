@@ -1,0 +1,259 @@
+# Stewardship — UI
+
+Stewardship's product UI spec: its accent and identity, its shells, and the
+places it departs from the general rules, for every page on a new base
+template
+([#2599](https://github.com/epiphany40223/parishkit/issues/2599), part of
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420),
+[#2396](https://github.com/epiphany40223/parishkit/issues/2396) and
+[#2582](https://github.com/epiphany40223/parishkit/issues/2582)). The
+Administrator approved the direction and the mockups on 2026-12-03.
+Overview: [Stewardship spec](../spec.md).
+
+General UI rules, the family visual foundation and the product layer
+contract are in the
+[ParishKit UI conventions](../../ui-conventions/spec.md), which win over
+this spec on general rules. This spec cites them by ID and never restates
+them; a departure is recorded under [exceptions](#exceptions).
+
+## Which pages this governs
+
+The [precedence rule](../../ui-conventions/spec.md#scope-and-precedence)
+decides by a page's base template:
+
+| Base template | Page | Look and layout |
+|---|---|---|
+| `admin-page.html` | A converted Admin page | ParishKit UI conventions and this spec |
+| `family-base.html` | A Family portal or public page, once converted | ParishKit UI conventions and this spec |
+| `admin-base.html` | A classic Admin page | [UX conventions](../ui-conventions/spec.md), for the page's body |
+| `base.html` | A Family portal or public page not yet converted | [UX conventions](../ui-conventions/spec.md) |
+
+- The two new bases ship with the first pages that use them. Until then
+  every page is classic.
+- **The Admin shell is one shell.** Once the [new shell](#shells) ships, it
+  frames every Admin page, and this spec governs it around a classic body
+  too. The [UX conventions](../ui-conventions/spec.md) still govern the
+  body: its layout, its components and its look.
+  - From the same release, the family's shared tokens (type, neutrals,
+    corner radii, accent and focus ring) also colour a classic body, in
+    place of the serif type, gold and focus ring of
+    [shared visual style](../ui-conventions/spec.md#shared-visual-style),
+    [colour scheme](../ui-conventions/spec.md#colour-scheme) and
+    [accessibility](../ui-conventions/spec.md#accessibility-and-client-behavior).
+    The UX conventions keep the body's layout and components.
+    (Administrator, 2026-12-03,
+    [#2599](https://github.com/epiphany40223/parishkit/issues/2599).)
+- **Help moves page by page**, apart from the base template; see
+  [help](#help).
+- A page converts whole, in one pull request. A test lists the converted
+  pages; the list may only grow. When it holds every page, the test goes,
+  and the UX conventions keep only
+  [Stewardship's own rules](#stewardships-own-rules).
+- Feature rules stay in their feature's spec, whichever base its page uses.
+
+## Users and main jobs
+
+- **Administrators** set up and run the campaign: in depth about once a
+  year, and weekly while it runs.
+- **Staff** do the daily review work and read reports during a campaign.
+- **Ministry leaders** are volunteers who visit a few times a year, for
+  their Review work only.
+- **IT staff** install Stewardship, connect its integrations and handle
+  failures. They may also be an Administrator.
+- **Families** are parishioners who use the Family portal about once a
+  year, often on a phone.
+
+The main job of the Admin portal is running the campaign and reviewing its
+responses. Its help, for
+[UI-R-005](../../ui-conventions/spec.md#pages-and-navigation), has the
+audiences under [help](#help).
+
+## Accent and identity
+
+- **Accent: teal**, the approved mockups' set of the seven accent tokens in
+  the
+  [product layer contract](../../ui-conventions/spec.md#the-product-layer-contract).
+  The values live in `stewardship-accent.css`, and a test ties them to
+  `design_tokens.py`, which emails, files and charts read. The revamp does
+  not change those values.
+- **Name and mark:** the parish's own logo and name lead, with
+  "Stewardship" beneath.
+- Everything else comes from the family layer unchanged.
+
+## Shells
+
+- **Admin:** a sidebar, as
+  [Sync's shell](../../sync/ui/spec.md#syncs-layer), plus Find a Family at
+  its top, to-review counts beside the review entries, and Help, Appearance
+  and the account at its foot. Below 60rem it is a drawer behind a menu
+  button. A page's heading and its Help control share one line, with the
+  page's data line beneath.
+- **Family:** a header with the parish's identity, the step bar, and a
+  sticky bar with Back and the filled primary button. It has no sidebar and
+  no account.
+
+## Help
+
+Stewardship's Admin portal chooses help topics
+([UI-R-006](../../ui-conventions/spec.md#help-topics)). Family and public
+pages need neither help form.
+
+- **No page has both forms.** An Admin page, classic or converted, keeps its
+  "About this page" panel, under
+  [page help](../ui-conventions/spec.md#page-help), until its help topic
+  replaces it.
+- **Two audiences, two voices** (Administrator, 2026-12-02,
+  [#2420](https://github.com/epiphany40223/parishkit/issues/2420)):
+
+| Audience | Topics | Voice |
+|---|---|---|
+| Church staff and Ministry leaders | Campaigns, Ministries, pledges, additional information, Families, responses, review work, reports, and mail as a campaign task | Plain and task first: what to do and why. Explains any term the reader would not know, with no IT vocabulary |
+| IT staff | Setup, integrations, users and access, backups, System health, logs | Precise and technical; may assume DNS, OAuth and admin consoles. Marked "For IT staff" |
+
+- **The help centre opens with a getting-started guide** by the campaign's
+  life: before, during and after it. Each step links its page and topic.
+- **Role-filtered:** a person sees only the topics whose pages they may
+  open.
+
+When the help centre has its own spec, this section links it instead of
+listing the guide and the audiences.
+
+## Size of Family pages
+
+Family and public pages use the family's comfortable size
+([UI-V-004](../../ui-conventions/spec.md#density)). Admin pages use the
+standard size.
+
+## Where each rule lives now
+
+On a converted page, the ParishKit rule governs the subject of each
+[UX conventions](../ui-conventions/spec.md) section below and wins wherever
+the two conflict, unless an [exception](#exceptions) is recorded. For each
+section:
+
+- **Gives way** names the parts that no longer apply on a converted page. A
+  section's look and layout, and the stylesheet that draws them, always give
+  way, unless "Stays" names them.
+- **Stays:** everything else in the section stays in force on classic and
+  converted pages alike, alongside the ParishKit rule, as one of
+  [Stewardship's own rules](#stewardships-own-rules). The column names only
+  the parts most easily missed.
+
+When the last page converts, a section keeps only what stays, with a link to
+the ParishKit rule.
+
+| UX conventions section | ParishKit rule | Gives way | Stays |
+|---|---|---|---|
+| [JavaScript requirement](../ui-conventions/spec.md#javascript-requirement) | UI-R-001 | Nothing | All of it, on Admin pages |
+| [Navigation rules](../ui-conventions/spec.md#navigation-rules), [unavailable menu pages](../ui-conventions/spec.md#unavailable-menu-pages), [not-found pages](../ui-conventions/spec.md#not-found-pages) | UI-R-002, UI-R-003, UI-R-013 | Nothing | The numbered navigation rules, and what each refusal page says |
+| [Page help](../ui-conventions/spec.md#page-help) | UI-R-005, UI-R-006 | About panels and their guards, as [help](#help) topics replace them | Data first, visible cautions, Filters panels, the first-data target, field rows, the one-help-line detail |
+| [In-place controls](../ui-conventions/spec.md#in-place-controls), [no layout shift](../ui-conventions/spec.md#no-layout-shift), [pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves) | UI-R-010, UI-R-011, UI-R-012 | Nothing | Their detail, with the [exceptions](#exceptions) |
+| [Prerequisite gates](../ui-conventions/spec.md#prerequisite-gates), [conditional fields](../ui-conventions/spec.md#conditional-fields), [field errors](../ui-conventions/spec.md#field-errors-and-live-checks) | UI-R-013, UI-R-014, UI-R-015 | The error style, for the family's | Their behaviour; [exceptions](#exceptions) |
+| [Review, Apply and Change status](../ui-conventions/spec.md#review-apply-and-change-status), [review dialog](../ui-conventions/spec.md#review-dialog) | UI-R-016 leaves this to the product | Nothing | Both sections |
+| [Secret fields](../ui-conventions/spec.md#secret-fields) | UI-R-017, UI-S-004 | Nothing | Its detail; one [exception](#exceptions) |
+| [Dates and times](../ui-conventions/spec.md#dates-and-times) | UI-R-018 | Nothing | Its detail, with the [exceptions](#exceptions) |
+| [Button emphasis](../ui-conventions/spec.md#button-emphasis), [button labels](../ui-conventions/spec.md#button-labels) | UI-R-020, UI-R-021 | "Green", for the accent | Their wording and placement rules |
+| [Status indicators](../ui-conventions/spec.md#status-indicators), [working spinner](../ui-conventions/spec.md#working-spinner) | UI-R-022, UI-R-023 | The icons and badges, for the family's | The states and their words |
+| [Table fit](../ui-conventions/spec.md#table-fit-and-row-height), [empty tables](../ui-conventions/spec.md#empty-tables-and-lists), [row actions](../ui-conventions/spec.md#row-actions-and-confirmation) | UI-R-030, UI-R-031, UI-R-032 | Icons for review decisions ([exception](#exceptions)) | Their other detail |
+| [Wizards](../ui-conventions/spec.md#wizards), [stepper button row](../ui-conventions/spec.md#stepper-button-row) | UI-R-040 | Centred actions: Back is at the left and the primary button at the right | The other numbered rules |
+| [Accessibility](../ui-conventions/spec.md#accessibility-and-client-behavior), [shared visual style](../ui-conventions/spec.md#shared-visual-style), [colour scheme](../ui-conventions/spec.md#colour-scheme) | UI-A-001 to UI-A-007, the visual foundation, UI-V-001 to UI-V-003 | The type, colours and focus ring of pages, for the family's | Error pages, refusals and drag equivalents; emails, print, files and charts; the Appearance [exception](#exceptions) |
+| [Tabs](../ui-conventions/spec.md#tabs), [disclosures](../ui-conventions/spec.md#disclosures) | The family's [tabs](../../ui-conventions/spec.md#family-components); none for disclosures | Their look | Their behaviour |
+
+### Stewardship's own rules
+
+Every section of the UX conventions, or part of one, that the table above
+does not list as giving way and the
+[dropped list](#dropped-on-converted-pages) does not name is Stewardship's
+own, in force on classic and converted pages. These rules live in the UX
+conventions, and stay there after the last page converts; a converted page
+draws them as the product's
+[own components](../../ui-conventions/spec.md#the-product-layer-contract).
+
+Where they disagree on a converted page, the ParishKit rule wins over this
+spec, this spec over the UX conventions, and the UX conventions over a
+feature spec. An exception recorded below wins over the rule it departs
+from.
+
+Among the sections the table above does not list:
+
+- **Language and devices:**
+  [language](../ui-conventions/spec.md#language-and-localization),
+  [devices and browsers](../ui-conventions/spec.md#devices-and-browsers).
+- **Values and names:**
+  [organization names](../ui-conventions/spec.md#parishsoft-organization-names),
+  [numbers and money](../ui-conventions/spec.md#numbers-and-money),
+  [date format](../ui-conventions/spec.md#date-format),
+  [time entry](../ui-conventions/spec.md#time-entry),
+  [Family and Member names](../ui-conventions/spec.md#family-and-member-names),
+  [no longer in ParishSoft](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft),
+  [people who acted](../ui-conventions/spec.md#admin-users-who-acted).
+- **Wording:** every terminology section,
+  [capitalization](../ui-conventions/spec.md#capitalization),
+  [retired words](../ui-conventions/spec.md#retired-words).
+- **Controls:** [step bars](../ui-conventions/spec.md#step-bars),
+  [binary choices](../ui-conventions/spec.md#binary-choices),
+  [Clear filters](../ui-conventions/spec.md#clear-filters),
+  [Basic and Advanced modes](../ui-conventions/spec.md#basic-and-advanced-modes),
+  [choices that fill a form](../ui-conventions/spec.md#choices-that-fill-a-form),
+  [image previews](../ui-conventions/spec.md#image-previews),
+  [decision toggles](../ui-conventions/spec.md#decision-toggles).
+- **Pages:** [overview pages](../ui-conventions/spec.md#overview-pages),
+  [stat tiles](../ui-conventions/spec.md#stat-tiles),
+  [report population](../ui-conventions/spec.md#population-of-report-figures),
+  [stage boxes](../ui-conventions/spec.md#stage-boxes),
+  [schedules](../ui-conventions/spec.md#schedules) and
+  [their previews](../ui-conventions/spec.md#schedule-previews),
+  [charts](../ui-conventions/spec.md#charts),
+  [site footer](../ui-conventions/spec.md#site-footer),
+  [pages the role may not open](../ui-conventions/spec.md#pages-the-role-may-not-open),
+  [legacy URLs](../ui-conventions/spec.md#addresses-and-legacy-urls),
+  [single-campaign interim](../ui-conventions/spec.md#single-campaign-interim).
+- **Tables and files:**
+  [Admin tables](../ui-conventions/spec.md#admin-tables),
+  [new pages and in-page panes](../ui-conventions/spec.md#new-pages-and-in-page-panes),
+  [review work tables](../ui-conventions/spec.md#review-work-tables),
+  [short labels](../ui-conventions/spec.md#short-labels-in-tables),
+  [column](../ui-conventions/spec.md#table-column-order) and
+  [row order](../ui-conventions/spec.md#default-row-order),
+  [downloaded files](../ui-conventions/spec.md#downloaded-files),
+  [downloads in place](../ui-conventions/spec.md#downloads-happen-in-place),
+  [point-in-time downloads](../ui-conventions/spec.md#point-in-time-downloads).
+- **[No Technical details panes](../ui-conventions/spec.md#no-technical-details-panes)**,
+  which is stricter than UI-R-005, as a product may be.
+- **[Family portal](../ui-conventions/spec.md#family-portal)**, except what
+  is dropped below.
+
+None of these is promoted to the ParishKit conventions now; each is
+[added there](../../ui-conventions/spec.md#not-carried-over) when a second
+product first needs it.
+
+### Dropped on converted pages
+
+- The gold stripe, serif headings, amber focus ring and side-stripe notices.
+- The Family portal's light-only rule and its own spacing.
+- `window.confirm` in the Family form.
+
+## Exceptions
+
+Stewardship departs from these general rules. Each has the Administrator's
+decision of 2026-12-03 on
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420), unless its
+row names another. An exception that a UX conventions section already
+records with its decision stays in force on converted pages, whether or not
+it has a row here.
+
+| Departs from | Exception | Reason | Decision |
+|---|---|---|---|
+| [UI-R-032](../../ui-conventions/spec.md#tables) | Review decisions (Accept, Edit, Ignore) are labelled buttons, not icon buttons; each is still named for its row | As icons they needed a paragraph of help | Approved with the mockups, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
+| [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | In the Family form, a Member's field has one reserved line for its error or its Updated mark | Nothing moves as either appears | Approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)) |
+| [UI-R-001](../../ui-conventions/spec.md#pages-and-navigation) | Family sign-in and status pages work without script; the Family form shows a notice | Families use whatever device they have, and an emailed link cannot be re-sent | Existing rule ([Family portal](../ui-conventions/spec.md#family-portal)) |
+| [UI-V-001 to UI-V-003](../../ui-conventions/spec.md#appearance) | Family pages follow the device, with no switch; until their dark scheme ships they stay light | A Family has no account to keep a choice | Approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)) |
+| [UI-V-002, UI-V-003](../../ui-conventions/spec.md#appearance) | The Admin portal's Appearance choice is kept per browser, as in [colour scheme](../ui-conventions/spec.md#colour-scheme) | Keeping it on the account needs a schema change | Kept for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
+| [UI-R-018](../../ui-conventions/spec.md#controls-and-saving) | Stewardship keeps its parish [date format](../ui-conventions/spec.md#date-format) and typed [time boxes](../ui-conventions/spec.md#time-entry) | Shipped, parish-chosen settings | Kept, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
+| [Icons](../../ui-conventions/spec.md#icons) | The 13 icons the mockups add live in a Stewardship sprite, beside the family's one | Adding them to the shared sprite needs Sync's agreement | Kept in Stewardship for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)); some may join the shared sprite later |
+| [UI-R-010 and UI-R-012](../../ui-conventions/spec.md#controls-and-saving), [UI-R-030 to UI-R-032](../../ui-conventions/spec.md#tables) | These do not bind the Family portal, except that its confirmations use a native dialog ([dropped](#dropped-on-converted-pages)) | They are Admin conventions; pages that work without script cannot act in place | Existing rule ([Family portal](../ui-conventions/spec.md#family-portal)) |
+| [UI-R-018](../../ui-conventions/spec.md#controls-and-saving) | The ParishSoft refresh times are shown and entered in the refresh schedule's own time zone | The parish's own clock decides when each refresh runs | Existing exception, permanent ([dates and times](../ui-conventions/spec.md#dates-and-times)) |
+| [UI-R-011](../../ui-conventions/spec.md#controls-and-saving) | Paging a mail message's attempt history may move what follows it; the line under a review row's stage has no reserved space | The page's reading order; row height | Existing exceptions, 2026-10-11 ([#1015](https://github.com/epiphany40223/parishkit/issues/1015)) and 2026-10-21 ([#1905](https://github.com/epiphany40223/parishkit/pull/1905)), in [no layout shift](../ui-conventions/spec.md#no-layout-shift) |
+| [UI-R-005](../../ui-conventions/spec.md#pages-and-navigation) | A share method's short label in a table carries its full label as a bare `title`, which is also its accessible name | A toggletip on every chip would add a control per method for little gain | Existing exception, 2026-10-25 ([#2198](https://github.com/epiphany40223/parishkit/issues/2198)), in [short labels](../ui-conventions/spec.md#short-labels-in-tables) |
+| [UI-R-017](../../ui-conventions/spec.md#controls-and-saving) | A multi-line secret (the service-account key) is a visible text area ([secret fields](../ui-conventions/spec.md#secret-fields)) | Browsers cannot mask a text area in a standard way | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |
+| [UI-R-014](../../ui-conventions/spec.md#controls-and-saving) | The hidden Advanced panel of an editor with [Basic and Advanced modes](../ui-conventions/spec.md#basic-and-advanced-modes) is still sent | Its fields carry the configuration the server validates | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |

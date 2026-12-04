@@ -47,9 +47,13 @@ write-back (ParishSoft publication) is not built yet; it is the
 Implementation tracking: [plans](../../plans/stewardship/README.md) and
 [per-spec task lists](../../tasks/stewardship/README.md).
 
+- [UI](ui/spec.md): Stewardship's product UI spec, for pages on the new base
+  templates: accent, shells, pages and recorded exceptions to the
+  [ParishKit UI conventions](../ui-conventions/spec.md).
 - [UX conventions](ui-conventions/spec.md): the general, portal-wide UX
-  rules of both portals, their shared code and precedents; it has precedence
-  over the other specifications for general UX rules.
+  rules of classic pages and the rules that stay Stewardship's own, their
+  shared code and precedents; it has precedence over the feature
+  specifications for general UX rules.
 - [Architecture](architecture/spec.md): components, technology, security,
   deployment, configuration, and nonfunctional requirements.
 - [Data and reconciliation](data/spec.md): durable records, snapshots, campaign
@@ -352,7 +356,7 @@ Every source requirement maps to one normative section:
 | Review of Family changes and ParishSoft publication | [Review pipeline](review-pipeline/spec.md), [data](data/spec.md) and [admin portal](admin-portal/spec.md) |
 | Commands for Administrators on the deployment host | [Admin automation](admin-automation/spec.md) |
 | Past campaigns, the archive workbook and comparison | [Campaign history](campaign-history/spec.md) |
-| General, portal-wide UX conventions | [UX conventions](ui-conventions/spec.md) |
+| General, portal-wide UX conventions | [UI](ui/spec.md) and [UX conventions](ui-conventions/spec.md) |
 | Logs and campaign replay | [Admin portal](admin-portal/spec.md) and [data](data/spec.md) |
 | Compose, TLS, persistence, release, backups, tests | [Operations](operations/spec.md) |
 | Hosted parishioner files and file placeholders | [Hosted files](hosted-files/spec.md) |

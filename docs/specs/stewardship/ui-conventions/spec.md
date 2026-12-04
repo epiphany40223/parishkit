@@ -1,27 +1,34 @@
-# Stewardship UX conventions
+# Stewardship UX conventions (classic pages)
 
-This specification governs Stewardship only: the ParishKit-wide UI
-conventions for Sync and every new product are in
-[ParishKit UI conventions](../../ui-conventions/spec.md), and the two
-converge in the Stewardship revamp
-([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
+This specification governs Stewardship's classic pages until every page has
+converted in the Stewardship revamp
+([#2420](https://github.com/epiphany40223/parishkit/issues/2420)), and then
+only [Stewardship's own rules](../ui/spec.md#stewardships-own-rules). A page
+on a new base template follows the
+[ParishKit UI conventions](../../ui-conventions/spec.md) and the
+[Stewardship UI spec](../ui/spec.md) instead; the
+[precedence rule](../../ui-conventions/spec.md#scope-and-precedence) says how
+a page's base template decides, and which rules below stay in force on both.
 
 This specification is the home and the index of the general, portal-wide user
 experience conventions of the Admin portal and the Family portal: the rules
 that apply to every page, table, form and download rather than to one feature.
-Every new page, every UX design decision and every piece of shared UI code
-starts here.
+Every UX design decision and piece of shared UI code for a classic page, and
+every rule that stays Stewardship's own, starts here.
 
 ## Precedence and scope
 
-This specification has the highest precedence for general, portal-wide UX
-rules (Administrator decision, 2026-10-10,
+Within its scope above, this specification has the highest precedence for
+general, portal-wide UX rules (Administrator decision, 2026-10-10,
 [#956](https://github.com/epiphany40223/parishkit/issues/956)). When another
-specification disagrees with it on a general UX rule, this one wins, and the
-other is corrected to match.
+Stewardship specification disagrees with it on a general UX rule, this one
+wins, and the other is corrected to match. The one exception is the
+[Stewardship UI spec](../ui/spec.md#stewardships-own-rules), which wins on a
+converted page.
 
 - **General rules live here only.** A change to a general or portal-wide UX
-  principle is made in this specification, never in another one. A feature
+  principle of classic pages, or to one of Stewardship's own rules, is made
+  in this specification, never in a feature one. A feature
   specification links the convention it follows instead of restating it, as
   the repository's specification rules require.
 - **Feature rules stay with their feature.** What one page shows, which
@@ -110,11 +117,11 @@ when it lands.
 ### Devices and browsers
 
 **Why.** Staff work at desks; Families mostly answer on phones; neither may be
-locked out on the other kind of device. **Shared code.** `ui-v1.css` (one
-theme for both portals); the button-label browser test at 320 px and 1280 px
-([button labels](#button-labels)). **Precedent.** The original presentation
-rules; #227 (laptop-first Admin layout); #614; #1844 (report email rows, a
-regression from #1564).
+locked out on the other kind of device. **Shared code.** On classic pages,
+`ui-v1.css` (one theme for both portals); the button-label browser test at
+320 px and 1280 px ([button labels](#button-labels)). **Precedent.** The
+original presentation rules; #227 (laptop-first Admin layout); #614; #1844
+(report email rows, a regression from #1564).
 
 The Admin portal is desktop-first, laid out for a laptop screen, but fully
 functional on tablets and phones. The Family portal is mobile-first with equivalent desktop fidelity.
@@ -3375,6 +3382,9 @@ field tips, with only short visible text. **Why.** Staff come to a page to do
 a task; long visible prose pushes the data below the fold and is skipped.
 **Shared code.** The `{% aboutpage %}` template tag, the field toggletip
 (`field-tip.html`); `test_admin_help_guards.py`. **Precedent.** #227.
+
+A page keeps its "About this page" panel until a help topic replaces it
+([help](../ui/spec.md#help)).
 
 Admin pages put the page's data first and keep explanation one deliberate
 click away, without removing any of it. A page leads with its heading, its own

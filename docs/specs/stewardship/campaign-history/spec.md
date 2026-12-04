@@ -20,9 +20,10 @@ are roadmap Tier 2 (Administrator decision, 2026-10-11): leadership wants
 updated comparisons before the current campaign ends.
 
 General UX rules come from the [UX conventions](../ui-conventions/spec.md),
-which take precedence over this specification for portal-wide rules. Report
-behavior shared by every report (headers, privacy of URLs, `no-store`,
-download formats, the chart engine) is in
+which take precedence over this specification for portal-wide rules, within
+the [precedence rule](../../ui-conventions/spec.md#scope-and-precedence).
+Report behavior shared by every report (headers, privacy of URLs,
+`no-store`, download formats, the chart engine) is in
 [shared report behavior](../reports/spec.md#shared-report-behavior) and is
 not repeated here.
 
