@@ -175,8 +175,10 @@ appears (for example, if the host updater outgrows a short script).
   identical; a Sync-only change runs only lint and Sync's `sync-tests`,
   `sync-browser-engine`, `sync-browser` and `sync-image` jobs (the browser
   jobs run Sync's browser and axe checks in Chromium, Firefox and WebKit,
+  each engine in shards,
   [#2458](https://github.com/epiphany40223/parishkit/issues/2458),
-  [#2490](https://github.com/epiphany40223/parishkit/issues/2490); the
+  [#2490](https://github.com/epiphany40223/parishkit/issues/2490),
+  [#2531](https://github.com/epiphany40223/parishkit/issues/2531); the
   image job builds and smoke-tests Sync's image,
   [#2209](https://github.com/epiphany40223/parishkit/issues/2209)).
   Sync owns the classifier

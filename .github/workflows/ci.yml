@@ -246,16 +246,33 @@ jobs:
     needs: validate
     if: ${{ github.event_name != 'push' && needs.validate.outputs.sync != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # One job per engine (#2490), as stewardship-browser-engine: each runs
-    # the whole Sync browser suite in its own pytest process. Measured in
-    # the pinned image in November 2026: Chromium about 3.5 minutes,
-    # Firefox and WebKit about 5 each.
+    timeout-minutes: 15
+    # One job per shard of an engine's suite (#2490, #2531), each its own
+    # pytest process. The whole suite's test step, measured here in November
+    # and December 2026, per engine: WebKit 927-1122 s, Firefox about 805 s,
+    # Chromium 514-600 s; a shard is estimated at 6-8 minutes with setup.
+    # WebKit's shards come first because WebKit holds the gate. Each `shard`
+    # is I/N, as stewardship-browser-engine's are; a test checks that they
+    # are whole (tests/test_ci_affected.py). A list of objects, not
+    # `include`, which release evidence's count of a full run's jobs refuses
+    # (test_release_evidence.py); the names are the same, such as
+    # "sync-browser-engine (webkit, 2/3)".
     # sync-browser below keeps one check name for the result.
     strategy:
       fail-fast: false
+      # A limit on runner use: a dispatched run (which releases use) shares
+      # the runner pool with Stewardship's jobs, so it starts at most 3 of
+      # these at once; a pull request gets every shard at once.
+      max-parallel: ${{ github.event_name == 'pull_request' && 7 || 3 }}
       matrix:
-        engine: [chromium, firefox, webkit]
+        run:
+          - {engine: webkit, shard: 1/3}
+          - {engine: webkit, shard: 2/3}
+          - {engine: webkit, shard: 3/3}
+          - {engine: firefox, shard: 1/2}
+          - {engine: firefox, shard: 2/2}
+          - {engine: chromium, shard: 1/2}
+          - {engine: chromium, shard: 2/2}
     # As stewardship-browser-engine: the image holds every engine and its
     # OS packages; the runner's DejaVu fonts keep text wrapping as on the
     # Stewardship engines; --ipc=host gives Chromium shared memory.
@@ -304,7 +321,7 @@ jobs:
           done
       - name: Install browser test dependencies
         env:
-          ENGINE: ${{ matrix.engine }}
+          ENGINE: ${{ matrix.run.engine }}
         run: |
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt -r requirements/stewardship-browser.txt
@@ -314,8 +331,38 @@ jobs:
       - name: Sync browser and accessibility tests
         env:
           PARISHKIT_RUN_SYNC_BROWSER_TESTS: "1"
-          PARISHKIT_SYNC_BROWSER_ENGINES: ${{ matrix.engine }}
-        run: python -m pytest tests/sync/browser --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -q
+          PARISHKIT_SYNC_BROWSER_ENGINES: ${{ matrix.run.engine }}
+          PARISHKIT_SYNC_BROWSER_SHARD: ${{ matrix.run.shard }}
+          # Seconds: below the job's limit, at which GitHub would cancel the
+          # job and nothing below would run.
+          LIMIT: "660"
+        # At the limit pytest gets an INT (a Ctrl-C), so it still writes the
+        # results of the tests that had ended; the one it was in has no name
+        # there. 30 seconds later, if it has not ended, it is killed, and
+        # writes none. -v names each test in the log as it starts, so the
+        # log says which one was running.
+        run: |
+          status=0
+          start=$SECONDS
+          timeout --signal=INT --kill-after=30 "$LIMIT" python -m pytest tests/sync/browser --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --junitxml=test-results/sync-browser.xml || status=$?
+          elapsed=$((SECONDS - start))
+          if [ "$status" -ne 0 ] && [ "$elapsed" -ge "$LIMIT" ]; then
+            echo "::error::Sync browser tests stopped: limit ${LIMIT}s, elapsed ${elapsed}s (status $status)"
+          fi
+          exit "$status"
+      # On failure keep the shard's results (the name, time and traceback of
+      # each test that ended); pytest writes the file as it ends, so there is
+      # none when it had to be killed. A path relative to the workspace is
+      # the same inside and outside the container.
+      - name: Retain the shard's results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          # The job's index: a shard's "/" is not allowed in a name.
+          name: sync-browser-${{ matrix.run.engine }}-${{ strategy.job-index }}
+          path: test-results/sync-browser.xml
+          if-no-files-found: ignore
+          retention-days: 7
 
   # One check name for every engine's result, as stewardship-browser does
   # for its engines: release evidence requires sync-browser by name. Unlike

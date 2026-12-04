@@ -8,6 +8,8 @@ workflow steps that read the outputs.
 """
 
 import importlib.util
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -546,27 +548,27 @@ def test_sync_tests_are_their_own_job_outside_validate():
 SYNC_BROWSER_GATE = "PARISHKIT_RUN_SYNC_BROWSER_TESTS"
 SYNC_BROWSER_COMMAND = (
     "python -m pytest tests/sync/browser --ds=parishkit.sync.settings.test "
-    "-p no:cacheprovider --require-no-skips -q"
+    "-p no:cacheprovider --require-no-skips -v "
+    "--junitxml=test-results/sync-browser.xml"
 )
+# Shards per engine, in the order the jobs start: WebKit holds the gate.
+SYNC_BROWSER_SHARDS = {"webkit": 3, "firefox": 2, "chromium": 2}
 
 
 def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
     """sync-browser-engine runs Sync's browser and axe tests in every engine
-    (#2458, #2490), one job per engine.
+    (#2458, #2490), one job per shard of an engine's tests (#2531).
 
     It follows validate's sync output as sync-tests does, in Stewardship's
     pinned Playwright image (no second toolchain), and no skip passes. Each
-    engine has its own job and pytest process. No job but sync-browser
-    needs it, so a red engine never skips anything else.
+    job has its own pytest process. No job but sync-browser needs it, so a
+    red shard never skips anything else.
     """
     jobs = workflow_jobs()
     job = jobs["sync-browser-engine"]
     assert job["needs"] == "validate"
     assert job["if"] == jobs["sync-tests"]["if"]
-    assert job["strategy"] == {
-        "fail-fast": False,
-        "matrix": {"engine": ["chromium", "firefox", "webkit"]},
-    }
+    assert job["timeout-minutes"] == 15
     engine = jobs["stewardship-browser-engine"]
     for key in ("container", "defaults"):
         assert job[key] == engine[key], key
@@ -574,7 +576,7 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
     steps = {step.get("name"): step for step in job["steps"]}
     names = list(steps)
     install = steps["Install browser test dependencies"]
-    assert install["env"] == {"ENGINE": "${{ matrix.engine }}"}
+    assert install["env"] == {"ENGINE": "${{ matrix.run.engine }}"}
     assert "-r requirements/stewardship-browser.txt" in install["run"]
     assert "npm ci --ignore-scripts --prefix tests/sync/browser" in install["run"]
     assert 'python -m playwright install "$ENGINE"' in install["run"]
@@ -589,10 +591,31 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
     run = steps["Sync browser and accessibility tests"]
     assert run["env"] == {
         SYNC_BROWSER_GATE: "1",
-        "PARISHKIT_SYNC_BROWSER_ENGINES": "${{ matrix.engine }}",
+        "PARISHKIT_SYNC_BROWSER_ENGINES": "${{ matrix.run.engine }}",
+        "PARISHKIT_SYNC_BROWSER_SHARD": "${{ matrix.run.shard }}",
+        "LIMIT": "660",
     }
-    assert run["run"] == SYNC_BROWSER_COMMAND
-    assert names[-1] == "Sync browser and accessibility tests"
+    # The tests' own limit, with the time to end after it, leaves the job at
+    # least three minutes for setup and the results.
+    assert job["timeout-minutes"] * 60 >= 660 + 30 + 180
+    (command,) = [row for row in run["run"].splitlines() if "pytest" in row]
+    assert command == (
+        f'timeout --signal=INT --kill-after=30 "$LIMIT" {SYNC_BROWSER_COMMAND}'
+        " || status=$?"
+    )
+    # Nothing follows the tests but the failed shard's results, whose name
+    # no other shard uses.
+    assert names[-2:] == [
+        "Sync browser and accessibility tests",
+        "Retain the shard's results",
+    ]
+    retain = steps["Retain the shard's results"]
+    assert retain["if"] == "${{ failure() }}"
+    assert retain["uses"].startswith("actions/upload-artifact@")
+    assert retain["with"]["name"] == (
+        "sync-browser-${{ matrix.run.engine }}-${{ strategy.job-index }}"
+    )
+    assert f"--junitxml={retain['with']['path']}" in run["run"]
     # The fonts are checked before the tests they protect.
     assert names.index("Require the runner's DejaVu fonts") < names.index(
         "Sync browser and accessibility tests"
@@ -602,6 +625,63 @@ def test_sync_browser_runs_sync_ui_checks_in_stewardships_browser_image():
         for name, other in jobs.items()
         if "sync-browser" in str(other.get("needs", ""))
     ] == ["sync-browser"]
+
+
+def test_sync_browser_runs_every_shard_of_every_engine():
+    """The matrix is 1/N..N/N for each engine (#2531): a missing shard's
+    tests would never run, and nothing else would show it. WebKit's shards
+    start first. max-parallel limits a dispatched run, which shares the
+    runner pool with Stewardship's jobs, to 3, and lets a pull request run
+    every shard at once."""
+    job = workflow_jobs()["sync-browser-engine"]
+    strategy = job["strategy"]
+    runs = strategy["matrix"]["run"]
+    assert strategy == {
+        "fail-fast": False,
+        "max-parallel": "${{ github.event_name == 'pull_request' && 7 || 3 }}",
+        "matrix": {"run": runs},
+    }
+    assert runs == [
+        {"engine": engine, "shard": f"{shard}/{count}"}
+        for engine, count in SYNC_BROWSER_SHARDS.items()
+        for shard in range(1, count + 1)
+    ]
+    assert len(runs) == 7
+
+
+@pytest.mark.parametrize(
+    ("status", "elapsed", "stopped"),
+    [(0, 0, False), (1, 5, False), (124, 660, True), (137, 690, True), (0, 661, False)],
+)
+def test_a_sync_browser_run_past_its_limit_says_so(tmp_path, status, elapsed, stopped):
+    """The step fails as pytest did; a run its limit ended says what was
+    stopped, the limit and the time spent. ``timeout`` is a stand-in, which
+    ends at once and moves bash's clock on."""
+    (step,) = [
+        step
+        for step in workflow_jobs()["sync-browser-engine"]["steps"]
+        if step.get("name") == "Sync browser and accessibility tests"
+    ]
+    stand_in = f"timeout() {{ SECONDS=$((SECONDS + {elapsed})); return {status}; }}\n"
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", stand_in + step["run"]],
+        env={**os.environ, "LIMIT": step["env"]["LIMIT"]},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == status, result.stderr
+    message = re.search(
+        r"^::error::Sync browser tests stopped: limit 660s, elapsed (\d+)s "
+        rf"\(status {status}\)$",
+        result.stdout,
+        re.M,
+    )
+    assert bool(message) == stopped
+    if stopped:
+        assert int(message[1]) >= elapsed
 
 
 def test_sync_browser_requires_every_engine():
