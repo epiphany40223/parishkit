@@ -1889,9 +1889,10 @@ sudo tools/stewardship-ops/pk-restore plan --confirm-deployment UUID \
 
 `--project` defaults to `stewardship`, the name the deploy tool and
 `pk-admin` use; pass the deployment's own when it differs (pk-local's is
-`parishkit-local`). `plan` does not check that the project runs: it prints
-whatever name it was given, so read its first line. `run` refuses a
-project that has no Compose file.
+`parishkit-local`). `plan` needs Docker running and reachable: it runs one
+read-only `docker compose ls` (under the same logged time limit as `run`)
+and refuses, like `run`, a project that does not exist or whose Compose file
+is missing. Pass `--compose FILE` to skip that lookup.
 
 The UUID is the database's provisioning marker. On the host, read it with
 the deployment's `docker compose` prefix (`DATABASE_NAME` as in step 2):

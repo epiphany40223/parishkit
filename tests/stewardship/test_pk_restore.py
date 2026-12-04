@@ -195,7 +195,13 @@ case "$*" in
     "network disconnect "*)
         [ -n "${FAKE_STUCK:-}" ] || echo "$3" >>"$FAKE_STATE/disconnected" ;;
     *"PortBindings"*) echo "${FAKE_PORTS:-0} ${FAKE_PUBLISH_ALL:-false}" ;;
-    "compose ls"*) echo '[{"Name":"stewardship","ConfigFiles":"'"$FAKE_COMPOSE"'"}]' ;;
+    "compose ls"*)
+        if [ -n "${FAKE_LS_FAIL:-}" ]; then
+            echo "Cannot connect to the Docker daemon" >&2
+            exit 1
+        fi
+        name=${FAKE_PROJECT:-stewardship}
+        echo '[{"Name":"'"$name"'","ConfigFiles":"'"$FAKE_COMPOSE"'"}]' ;;
     *" ps --services --status running") printf '%s\n' postgres valkey web caddy ;;
     *" config --services") printf '%s\n' postgres valkey web worker scheduler caddy ;;
     "ps --quiet "*)
@@ -526,7 +532,8 @@ def test_plan_runs_nothing_and_writes_nothing(host):
     before = sorted(p.relative_to(host["root"]) for p in host["root"].rglob("*"))
     result, calls = restore(host, mode="plan")
     assert result.returncode == 0, result.stderr
-    assert calls == []
+    # Only the read-only project lookup `run` also makes (#2632).
+    assert len(calls) == 1 and calls[0].startswith("compose ls ")
     for text in (SET, IMAGE, "\n1. ", "\n4. ", "\n6. ", "\n7. ", "\n8. "):
         assert text in result.stdout
     after = sorted(p.relative_to(host["root"]) for p in host["root"].rglob("*"))
@@ -776,6 +783,8 @@ def local_environment(
     manifest = json.loads(host["manifest"].read_text())
     host["manifest"].write_text(json.dumps({**manifest, "image": image}))
     host["env"]["FAKE_RECORDED"] = sha256(host["manifest"])
+    # The local environment's project (the script's local default).
+    host["env"]["FAKE_PROJECT"] = "parishkit-local"
 
 
 def test_the_local_environment_restores_with_its_local_tag(host):
@@ -835,7 +844,64 @@ def test_the_local_plan_says_nothing_is_pulled(host):
     assert result.returncode == 0, output(result)
     assert "nothing is pulled" in result.stdout
     assert "is pulled and carries" not in result.stdout
-    assert calls == []
+    assert len(calls) == 1 and calls[0].startswith("compose ls ")
+
+
+def test_the_plan_refuses_a_project_that_does_not_exist(host):
+    """`plan` checks the project the way `run` does (#2632)."""
+    result, calls = restore(host, mode="plan", FAKE_PROJECT="other")
+    assert result.returncode == 1, output(result)
+    assert "project stewardship has no Compose file" in output(result)
+
+
+def test_the_plan_refuses_a_missing_compose_file(host):
+    """`plan` checks the Compose file exists, as `run` does (#2632)."""
+    result, _ = restore(
+        host, mode="plan", FAKE_COMPOSE=str(host["root"] / "config" / "gone.yml")
+    )
+    assert result.returncode == 1, output(result)
+    assert "project stewardship has no Compose file" in output(result)
+
+
+def test_the_plan_refuses_clearly_when_docker_is_unreachable(host):
+    """`plan` needs Docker for its one read-only query; without it the
+    refusal says so (and names --compose), not a bare failure (#2632)."""
+    result, _ = restore(host, mode="plan", FAKE_LS_FAIL="1")
+    assert result.returncode == 1, output(result)
+    text = output(result)
+    assert "plan needs Docker running" in text and "--compose" in text
+
+
+def test_the_local_plan_refuses_a_named_project_that_does_not_exist(host):
+    """In local mode an explicit --project that does not exist is refused
+    too, not silently replaced by the local default (#2632)."""
+    local_environment(host)
+    result, _ = restore(
+        host, "--project", "nope", mode="plan", FAKE_PROJECT="parishkit-local"
+    )
+    assert result.returncode == 1, output(result)
+    assert "project nope has no Compose file" in output(result)
+
+
+def test_the_local_environment_defaults_to_its_own_project(host):
+    """On pk-local the project defaults to parishkit-local (#2632)."""
+    local_environment(host)
+    result, _ = restore(host, mode="plan")
+    assert result.returncode == 0, output(result)
+    assert "onto project parishkit-local" in result.stdout
+    # An explicit --project still wins.
+    result, _ = restore(
+        host, "--project", "stewardship", mode="plan", FAKE_PROJECT="stewardship"
+    )
+    assert "onto project stewardship" in result.stdout
+
+
+def test_the_local_closing_list_names_the_local_start(host):
+    """Only the local environment's list points at stewardship-local.sh."""
+    local_environment(host)
+    result, _ = restore(host)
+    assert result.returncode == 0, output(result)
+    assert "tools/stewardship-local.sh start" in result.stdout
 
 
 def test_the_local_environment_takes_only_a_local_tag(host):
