@@ -3907,7 +3907,7 @@ frozen migration 0202. A new occurrence fails.
 | the response dashboard | the page's own name: the Response dashboard, the System logs, Campaign comparison |
 | member | Member, where it names the record ("Family Members", "any Member's name") |
 | ministry | Ministry, Ministries |
-| staff | Staff |
+| staff | Staff (the role); "IT staff", a [help topic's audience](../ui/spec.md#help), stays |
 | administrator | Administrator; "whoever runs the server" |
 
 ### Shared visual style

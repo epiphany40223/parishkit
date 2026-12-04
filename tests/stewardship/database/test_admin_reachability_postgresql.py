@@ -420,7 +420,14 @@ def test_a_ministry_leader_reaches_their_ministry_pages(auth_service, google, me
     reached = _check(browser, "leader")
     # The review wizard is theirs too (review pipeline spec, "Wizard entry
     # points"): its start page offers them only Ministry requests (#2123).
-    assert reached == {"index", "ministry_report", "review_wizard"}
+    # Help, and the topics it lists for them, are open to every role (#2614).
+    assert reached == {
+        "index",
+        "ministry_report",
+        "review_wizard",
+        "help",
+        "help_topic",
+    }
 
 
 def _go_live_in_production(auth_service, settings):

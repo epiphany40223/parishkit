@@ -3,12 +3,14 @@
 Stewardship's UI spec, "Help", and UI-R-006 of the ParishKit UI conventions
 give the rules. A topic is one file, ``en/<topic>.md``:
 
-- YAML front matter between two ``---`` lines, with exactly these keys:
+- YAML front matter between two ``---`` lines, with these keys:
   ``title``; ``audience`` (``staff`` or ``it``); ``summary``, one sentence;
   ``pages``, the navigation-registry keys of the pages it is the help of;
   ``roles``, who sees it; and ``phase`` (``before``, ``during``, ``after`` or
   ``any``). A page that one address pattern serves several of is named with
-  its argument: ``integration_settings/parishsoft``.
+  its argument: ``integration_settings/parishsoft``. ``steps`` is optional,
+  for a guide: the anchors of ``##`` headings, each with one sentence that the
+  help centre shows under that step.
 - A CommonMark body with ``##`` and ``###`` headings, each ending in its
   anchor: ``## Decide a request {#decide}``. A ``##`` heading may keep its
   section to some of the topic's roles: ``{#enter roles=administrator,staff}``.
@@ -24,7 +26,8 @@ give the rules. A topic is one file, ``en/<topic>.md``:
 - Only paragraphs, lists (one inside another at most), Ask IT callouts, bold,
   emphasis, links and code words. No code block: name a command in the text.
 
-``topics`` reads and checks the files, ``access`` decides who sees what and
-``rendering`` draws a topic as sanitized HTML. Nothing shows them yet (#2606).
+``topics`` reads and checks the files, ``access`` decides who sees what,
+``rendering`` draws a topic as sanitized HTML and ``centre`` gathers them for
+the help centre (``accounts/help_views.py``).
 ``tests/stewardship/test_admin_help_topics.py`` checks the topics themselves.
 """

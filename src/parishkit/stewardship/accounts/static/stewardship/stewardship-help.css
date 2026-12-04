@@ -1,0 +1,81 @@
+/*
+ * The help centre and its topic pages (#2614), converted pages in the
+ * family look (#2420): the family's panels, badges, search field and
+ * segmented control, laid out as the approved help-centre mockup, from
+ * family tokens only. Only help-centre.html and help-topic.html link it,
+ * from their head blocks, after the sheets admin-page.html links.
+ * Behaviour stays in help-centre-v1.js, through data attributes.
+ * Specification: docs/specs/stewardship/ui/spec.md, "The help centre".
+ */
+
+/* ---- The search -------------------------------------------------------- */
+
+.help-search { max-width: 34rem; }
+.help-search .label { display: block; margin-bottom: var(--s1); }
+/* Always one line high, so a count that appears moves nothing; its words fit
+   one line at 320px. */
+.help-search-status { min-height: 1.6em; margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+
+/* ---- The results ------------------------------------------------------- */
+
+/* Its own formatting context: no heading's margin reaches out of it, so
+   hiding the first part cannot move the top of the results. */
+.help-centre { display: flow-root; }
+.help-centre > section > h2 { margin: var(--s6) 0 var(--s3); }
+.help-summary { color: var(--text-muted); }
+.help-centre p { margin: var(--s2) 0; }
+/* Links in lists of links are at least 24px high (WCAG 2.5.8). Inline, so a
+   step's number stays beside the first line of a link that wraps. */
+.help-centre :is(li, p, h2, h3) > a, .help-phase-head > h3 > a { padding-block: .2rem; }
+.help-centre li > .help-summary { display: block; font-size: var(--text-sm); }
+.help-centre ul, .help-centre ol { margin: var(--s2) 0 0; padding-inline-start: 1.4rem; }
+.help-centre li + li { margin-top: var(--s2); }
+.help-centre .badge { vertical-align: middle; }
+
+/* Getting started's three parts, side by side where they fit. */
+.help-phases, .help-audiences { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--s4); align-items: start; }
+.help-centre ol.help-phases { margin: 0; padding: 0; list-style: none; }
+.help-centre .help-phases > li + li { margin-top: 0; }
+.help-phases > .panel, .help-audiences > .panel, .help-steps, .help-glossary { margin: 0; padding: var(--s4) var(--s5); }
+.help-centre ol.help-steps { padding-inline-start: 2.6rem; }
+/* The marked part's heading stays level with its neighbours': its padding
+   gives the 2px its thicker top border takes. */
+.help-phases > .panel[aria-current] { border-color: var(--accent); border-top-width: 3px; padding-top: calc(var(--s4) - 2px); }
+.help-phase-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.help-phase-head > h3, .help-audiences h3 { margin: 0; font-size: var(--text-lg); }
+.help-phase > .help-summary { margin: var(--s2) 0; }
+.help-audience { margin: var(--s2) 0; }
+.help-audiences h4 { margin: var(--s4) 0 0; }
+
+/* Both audiences' panels keep the width they have together, at most two in a
+   row, when the filter or the search hides one. */
+.help-audiences-both { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(16rem, (100% - var(--s4)) / 2)), 1fr)); }
+.help-topics-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin: var(--s6) 0 var(--s3); }
+.help-topics-head > h2 { margin: 0; }
+.help-filter { margin: 0; padding: 0; border: 0; min-width: 0; }
+/* The family's segmented control, its three choices sharing a phone's row;
+   their words wrap rather than widen the page. */
+.help-filter .segmented { display: flex; max-width: 100%; }
+.help-filter .segmented label { position: relative; flex: 1 1 auto; justify-content: center; min-height: 2.75rem; text-align: center; }
+
+/* ---- The glossary ------------------------------------------------------ */
+
+.help-glossary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: var(--s3) var(--s8); }
+.help-glossary dt { font-weight: 600; }
+.help-glossary dd, .help-glossary dd p { margin: 0; }
+.help-glossary .help-summary { font-size: var(--text-sm); }
+
+/* ---- A topic's page ---------------------------------------------------- */
+
+.help-body { max-width: 48rem; padding: var(--s4) var(--s5); }
+.help-body > :first-child { margin-top: 0; }
+.help-body > :last-child { margin-bottom: 0; }
+.help-body h2 { margin: var(--s6) 0 var(--s2); font-size: var(--text-lg); }
+.help-body h3 { margin: var(--s4) 0 var(--s2); font-size: var(--text-base); }
+.help-body p, .help-body ul, .help-body ol { margin: var(--s2) 0; }
+.help-body h2, .help-body h3, .help-glossary > div { scroll-margin-top: var(--s4); }
+.help-body li + li, .help-body li > ul, .help-body li > ol { margin-top: var(--s1); }
+/* An Ask IT callout. */
+.help-body blockquote { margin: var(--s4) 0; padding: var(--s3) var(--s4); border-inline-start: 4px solid var(--accent); border-radius: var(--radius-sm); background: var(--accent-soft); }
+.help-body blockquote > :first-child { margin-top: 0; }
+.help-body blockquote > :last-child { margin-bottom: 0; }

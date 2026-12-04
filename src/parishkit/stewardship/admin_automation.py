@@ -339,6 +339,10 @@ NOT_PERSONAL = frozenset(
         "system",
         "system_health_status",
         "maintenance",
+        # The help centre and its topics (#2614): the same text for every
+        # reader of a role.
+        "help",
+        "help_topic",
     }
 )
 PERSONAL_DATA = {
