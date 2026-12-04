@@ -9,7 +9,9 @@ will see: a fictional sample of the current and the proposed content
 (content-sample.html: subject, the page or email, its plain-text version)
 and the schedules the new text switches at once, in sending order and
 named as Dates and mail schedules names them, with those that already sent
-listed apart (content_views._affected_rows). The signed preview
+listed apart, and those whose send an Administrator stopped listed apart
+again under Stays stopped (#2553), each with how many Families Send to the
+rest would email (content_views._affected_rows). The signed preview
 (data-review-preview) is what the dialog's Apply posts to the editor; once
 the change is applied the reader returns to Pages and emails, whose status
 line starts with data-review-done. A review lasts fifteen minutes, as every
@@ -18,6 +20,6 @@ review does.
 <p class="notice">{% translate "Fictional sample preview — not a live Family or an email delivery. Placeholders are filled in with sample values, and any markup that is not allowed has been removed." %}</p>
 <section aria-labelledby="content-review-current"><h3 id="content-review-current">{% translate "Current content" %}</h3>{% include 'stewardship/content-sample.html' with sample=before %}</section>
 <section aria-labelledby="content-review-proposed"><h3 id="content-review-proposed">{% translate "Proposed content" %}</h3>{% include 'stewardship/content-sample.html' with sample=after %}</section>
-{% if affected or already_sent %}<section aria-labelledby="content-review-schedules"><h3 id="content-review-schedules">{% translate "Schedules using this template" %}</h3>{% if affected %}<p>{% translate "Applying this change switches these schedules to the new text and subject at once. If one of them is sending right now, the change waits until that finishes." %}</p>{% include 'stewardship/content-review-schedules.html' with rows=affected %}{% endif %}{% if already_sent %}<h4 id="content-review-sent">{% translate "Already sent" %}</h4><p>{% translate "These schedules have already sent. They switch to the new text too, but Families who already got them are not sent them again." %}</p>{% include 'stewardship/content-review-schedules.html' with rows=already_sent %}{% endif %}</section>{% endif %}
+{% if affected or already_sent or stays_stopped %}<section aria-labelledby="content-review-schedules"><h3 id="content-review-schedules">{% translate "Schedules using this template" %}</h3>{% if affected %}<p>{% translate "Applying this change switches these schedules to the new text and subject at once. If one of them is sending right now, the change waits until that finishes." %}</p>{% include 'stewardship/content-review-schedules.html' with rows=affected %}{% endif %}{% if already_sent %}<h4 id="content-review-sent">{% translate "Already sent" %}</h4><p>{% translate "These schedules have already sent. They switch to the new text too, but Families who already got them are not sent them again." %}</p>{% include 'stewardship/content-review-schedules.html' with rows=already_sent %}{% endif %}{% if stays_stopped %}<h4 id="content-review-stopped">{% translate "Stays stopped" %}</h4><p>{% translate "An Administrator stopped these sends. They switch to the new text too, but stay stopped: applying this change sends them to no Family." %}</p>{% include 'stewardship/content-review-schedules.html' with rows=stays_stopped stopped=True %}{% endif %}</section>{% endif %}
 <input type="hidden" name="preview" value="{{ preview }}" data-review-preview>
 </div>

@@ -929,6 +929,64 @@ def test_the_content_review_is_a_full_review_fragment_for_the_dialog():
     assert "data-review-title" not in text
 
 
+def test_the_content_review_lists_a_stopped_send_as_staying_stopped():
+    """A schedule whose send an Administrator stopped is listed under Stays
+    stopped, apart from the schedules the text switches and those that
+    already sent, each with what Send to the rest would then do (#2553):
+    the Families the stop skipped, counted, not known, or none left."""
+    from datetime import UTC, datetime
+
+    from parishkit.stewardship.accounts.content_views import StoppedRow
+    from parishkit.stewardship.accounts.schedule_table import ScheduleRow
+
+    def row(label, kind="reminder"):
+        """One schedule the change switches, as the review lists it."""
+        return ScheduleRow(
+            id=label,
+            label=label,
+            kind=kind,
+            subject="Please reply",
+            status="sent",
+            due=datetime(2054, 10, 8, 13, 0, tzinfo=UTC),
+        )
+
+    text = render_to_string(
+        "stewardship/content-review.html",
+        {
+            "label": "Invitation",
+            "before": None,
+            "after": {"subject": "Hi", "html": "<p>Hello</p>", "text": "Hello"},
+            "affected": [],
+            "already_sent": [],
+            "stays_stopped": [
+                StoppedRow(row("Initial invitation", "initial"), 1590),
+                StoppedRow(row("Reminder 1"), 1),
+                StoppedRow(row("Reminder 2"), None),
+                StoppedRow(row("Reminder 3"), 0),
+            ],
+            "preview": "signed",
+        },
+    )
+    assert "Schedules using this template" in text
+    assert "switches these schedules" not in text and "Already sent" not in text
+    stopped = text.split('<h4 id="content-review-stopped">Stays stopped</h4>')[1]
+    assert "They switch to the new text too, but stay stopped" in stopped
+    lines = re.findall(r"<li data-stays-stopped>(.*?)</li>", stopped)
+    assert [line.split(" — ")[0] for line in lines] == [
+        "Initial invitation",
+        "Reminder 1",
+        "Reminder 2",
+        "Reminder 3",
+    ]
+    assert lines[0].endswith(
+        "Please reply<br>Use Send to the rest on the Mail queue to email the "
+        "1,590 Families the stop skipped."
+    )
+    assert lines[1].endswith("email the 1 Family the stop skipped.")
+    assert lines[2].endswith("to email the Families the stop skipped.")
+    assert lines[3].endswith("<br>No Family is left to email.")
+
+
 def test_the_content_editor_reviews_in_the_dialog_and_returns_to_its_list():
     """Outside the campaign wizard the editor's form opens content-review,
     whose Apply posts to the editor and returns to Pages and emails, which

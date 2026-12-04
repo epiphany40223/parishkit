@@ -495,11 +495,14 @@ class Cursor:
 def stopped_row(kind="reminder", request=None, due_at=None):
     """One ``_STOPPED`` row: a send of ``kind``, due an hour ago unless
     ``due_at``, with an unfinished ``request`` (``"own"`` for its own Send
-    to the rest, ``"other"`` for another change)."""
+    to the rest, ``"other"`` for another change). The stop is the
+    revision's own, not carried (#2553), so the revision first stopped is
+    the send's."""
+    revision = uuid4()
     return (
         uuid4(),
         kind,
-        uuid4(),
+        revision,
         due_at or NOW - timedelta(hours=1),
         {"date": "2054-10-01", "time": "09:00:00"},
         NOW - timedelta(minutes=50),
@@ -509,6 +512,7 @@ def stopped_row(kind="reminder", request=None, due_at=None):
         uuid4() if request else None,
         request == "own",
         False,
+        revision,
     )
 
 
