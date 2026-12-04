@@ -73,8 +73,10 @@ def test_the_row_is_small_secondary_and_fits(
     if width == 1280:
         tops = {round(buttons.nth(index).bounding_box()["y"]) for index in range(3)}
         assert len(tops) == 1
-    # Below the page's table, where it has one.
-    tables = page.locator("main table")
+    # Below the page's table, where it has one. Only shown tables count: a
+    # table in a closed <details> (the queue's By Ministry) has no box in
+    # Playwright 1.62, but its laid-out, unpainted one in 1.65 (#2473).
+    tables = page.locator("main table").filter(visible=True)
     if tables.count():
         bottom = max(
             box["y"] + box["height"]

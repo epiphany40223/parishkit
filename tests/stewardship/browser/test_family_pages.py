@@ -42,6 +42,17 @@ NAV_BUTTON_LOOK = """() => {
 }"""
 
 
+def nav_button_look(page):
+    """The visible Next button's look (NAV_BUTTON_LOOK), with the pointer
+    moved off it first: the click that opened the page leaves the pointer
+    where Next is, and whether the button under it shows :hover depends on
+    the engine. WebKit 27.2 (Playwright 1.65) hovers a Next that stayed in
+    place but not one that replaced it there, such as the last page's
+    (#2473)."""
+    page.mouse.move(0, 0)
+    return page.evaluate(NAV_BUTTON_LOOK)
+
+
 def paged_form():
     """Every module on, with a surname and a one-person ParishSoft mailing name."""
     form = financial_form(census=True, ministry=True)
@@ -108,7 +119,7 @@ def test_pages_navigate_with_buttons_steps_and_browser_history(
             page.get_by_label("Annual pledge in dollars").fill("0")
         if index == 1:
             # The first page with Back beside Next, like the last page.
-            earlier_next = page.evaluate(NAV_BUTTON_LOOK)
+            earlier_next = nav_button_look(page)
         if index < len(titles) - 1:
             next_page(page)
     # The last page's button is the form's submit (which checks every page
@@ -119,7 +130,7 @@ def test_pages_navigate_with_buttons_steps_and_browser_history(
     expect(last_next).to_have_attribute("data-page-review", "")
     expect(page.locator("[data-page-next]")).to_be_hidden()
     expect(page.get_by_text("Review response")).to_have_count(0)
-    assert page.evaluate(NAV_BUTTON_LOOK) == earlier_next
+    assert nav_button_look(page) == earlier_next
     page.go_back()
     assert step_text(page).endswith(titles[-2])
     page.go_forward()
