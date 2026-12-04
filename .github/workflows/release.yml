@@ -117,7 +117,7 @@ jobs:
               "")
                 # A just-dispatched run can take a moment to appear.
                 if test "${attempt}" -ge 5; then
-                  echo "::error::No full CI run exists on ${RELEASE_COMMIT} or on a commit whose tree differs from it only in docs-safe paths or Sync's own; run gh workflow run ci.yml --ref main (all jobs) while it is main's head, then re-run this release."
+                  echo "::error::No full CI run exists on ${RELEASE_COMMIT} or on a commit whose tree differs from it only in docs-safe paths or Sync's own; start one on that commit (git push origin ${RELEASE_COMMIT}:refs/heads/release-evidence/${GITHUB_REF_NAME#stewardship-v}, then gh workflow run ci.yml --ref release-evidence/${GITHUB_REF_NAME#stewardship-v} -f jobs=all), or on main (gh workflow run ci.yml --ref main -f jobs=all) while main differs from it only in such paths, then re-run this release."
                   exit 1
                 fi ;;
               *)
