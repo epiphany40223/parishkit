@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Navigation sketch · Stewardship · St. Example Parish</title>
+<script src="../../../sync/ui/prototypes/static/theme.js"></script>
+<link rel="stylesheet" href="../../../sync/ui/prototypes/static/parishkit.css">
+<link rel="stylesheet" href="static/family-additions.css">
+<link rel="stylesheet" href="static/stewardship.css">
+<link rel="stylesheet" href="static/admin-shell.css">
+<link rel="stylesheet" href="static/components/navigation-sketch.css">
+<script src="../../../sync/ui/prototypes/static/parishkit.js" defer></script>
+<script src="static/admin-shell.js" defer></script>
+<script src="static/proto.js" defer></script>
+</head>
+<body>
+<div class="panel no-js-panel"><h1>Stewardship needs JavaScript</h1><p>Turn it on in your browser settings, then reload this page.</p></div>
+<div class="js-required">
+<div class="shell">
+<header class="topbar">
+  <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar"><svg class="icon icon-lg" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-menu"/></svg><span class="visually-hidden">Menu</span></button>
+  <span class="brand-name">St. Example Parish</span>
+</header>
+<aside class="sidebar" id="sidebar" aria-label="Sidebar">
+  <a class="brand" href="admin-nav.html">
+    <img class="brand-logo" src="../../../sync/ui/prototypes/static/demo-logo.svg" alt="">
+    <span><span class="brand-name">St. Example Parish</span><span class="brand-product">ParishKit Stewardship</span></span>
+  </a>
+  <form class="find" role="search" aria-label="Find a Family" action="#">
+    <label class="label" for="find-family">Find a Family</label>
+    <input class="input" id="find-family" type="search" placeholder="Name or Family code" autocomplete="off">
+  </form>
+  <nav class="nav" aria-label="Main">
+<div class="nav-group">
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-home"/></svg>Home</a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Campaign</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-flag"/></svg>Campaign</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-doc"/></svg>Pages and emails</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-calendar"/></svg>Dates and mail</a></li>
+<li><a href="#" aria-disabled="true" aria-describedby="reason-golive"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-play"/></svg><span><span class="nav-label">Go live</span><span class="nav-reason" id="reason-golive">Already live</span></span></a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Mail and Family portal</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-mail"/></svg>Mail</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-pause"/></svg>Pause and resume</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye"/></svg>Families on the form now</a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Review work</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-list-check"/></svg>Review one at a time</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-user"/></svg>Census changes<span class="nav-todo">2<span class="visually-hidden"> to review</span></span></a></li>
+<li><a href="admin-page-help.html"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-groups"/></svg>Ministry requests<span class="nav-todo">12<span class="visually-hidden"> to review</span></span></a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-coin"/></svg>Pledges<span class="nav-todo">12<span class="visually-hidden"> to review</span></span></a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-info"/></svg>Additional information<span class="nav-todo">3<span class="visually-hidden"> to review</span></span></a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-heart"/></svg>Limitations<span class="nav-todo">2<span class="visually-hidden"> to review</span></span></a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Reports</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-chart"/></svg>Responses</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-sheet"/></svg>Families</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-coin"/></svg>Giving</a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Parish</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-groups"/></svg>Ministries</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-download"/></svg>ParishSoft data</a></li>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-building"/></svg>Parish</a></li>
+</ul></div>
+<div class="nav-group">
+<h2 class="nav-heading">Administration</h2>
+<ul>
+<li><a href="#"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-key"/></svg>People and access</a></li>
+<li><a href="admin-nav.html#hub"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-settings"/></svg>System</a></li>
+</ul></div>
+  </nav>
+  <nav class="nav-foot" aria-label="Help">
+    <ul><li><a href="admin-help-centre.html"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-help"/></svg>Help</a></li></ul>
+  </nav>
+  <form class="appearance" data-appearance>
+    <fieldset>
+      <legend>Appearance</legend>
+      <div class="segmented">
+        <label title="Light"><input type="radio" name="appearance" value="light"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+        <label title="Dark"><input type="radio" name="appearance" value="dark"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+        <label title="Match this device"><input type="radio" name="appearance" value="device" checked><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+      </div>
+    </fieldset>
+    <p class="status-line" data-appearance-status role="status"></p>
+  </form>
+  <div class="account">
+    <span class="avatar" aria-hidden="true">ML</span>
+    <span><span class="account-name">Morgan Lee</span><span class="account-email">Administrator</span></span>
+    <form class="account-signout" action="#"><button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-signout"/></svg>Sign out</button></form>
+  </div>
+</aside>
+
+<main class="main" id="main">
+  <div class="page">
+    <div class="page-head"><h1>Navigation sketch</h1></div>
+    <p class="data-line">The Administrator’s menu on December 3, 2026, and the proposed one, which is the sidebar on this page. A first sketch: names and groups are settled when the menu changes.</p>
+
+    <div class="cmp">
+<section class="cmp-col" aria-labelledby="today-h"><h2 id="today-h">Today <span class="cmp-count">40 entries</span></h2>
+<ul class="cmp-list">
+<li><span class="cmp-name">Home</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Home</span></li>
+</ul>
+<h3>Campaign setup <span class="cmp-n">8</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name">Campaign settings</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Campaign › Settings</span></li>
+<li><span class="cmp-name">Pages and emails</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Pages and emails</span></li>
+<li><span class="cmp-name">Campaign images</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Pages and emails › Images</span></li>
+<li><span class="cmp-name">Dates and mail schedules</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Dates and mail</span></li>
+<li><span class="cmp-name">Share options</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Campaign › What it asks</span></li>
+<li><span class="cmp-name">No-reminders WorkGroup</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Campaign › No-reminders WorkGroup</span></li>
+<li><span class="cmp-name">Go live</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Go live › Check</span></li>
+<li><span class="cmp-name">Production activation</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Go live › Production activation</span></li>
+</ul>
+<h3>Mail and Family portal <span class="cmp-n">7</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name">Pause and resume mail</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Pause and resume › Mail</span></li>
+<li><span class="cmp-name">Mail queue</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Mail › Queue</span></li>
+<li><span class="cmp-name">Family email history</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Mail › Family email history</span></li>
+<li><span class="cmp-name">Sent mail</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Mail › Sent</span></li>
+<li><span class="cmp-name">Report emails</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Mail › Report emails</span></li>
+<li><span class="cmp-name">Family portal availability</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Pause and resume › Family portal</span></li>
+<li><span class="cmp-name">Families on the form now</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Families on the form now</span></li>
+</ul>
+<h3>Review work <span class="cmp-n">6</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name">Review one at a time</span><span class="cmp-to subtle">stays as it is</span></li>
+<li><span class="cmp-name">Census changes</span><span class="cmp-to subtle">stays as it is</span></li>
+<li><span class="cmp-name">Ministry requests</span><span class="cmp-to subtle">stays as it is</span></li>
+<li><span class="cmp-name">Pledges</span><span class="cmp-to subtle">stays as it is</span></li>
+<li><span class="cmp-name">Additional information</span><span class="cmp-to subtle">stays as it is</span></li>
+<li><span class="cmp-name">Limitations</span><span class="cmp-to subtle">stays as it is</span></li>
+</ul>
+<h3>Reports and queries <span class="cmp-n">4</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name">Response dashboard</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Responses › Dashboard</span></li>
+<li><span class="cmp-name">Campaign comparison</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Responses › Comparison</span></li>
+<li><span class="cmp-name">Financial stewardship</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Giving</span></li>
+<li><span class="cmp-name">Campaign Family directory</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Families</span></li>
+</ul>
+<h3>Parish data <span class="cmp-n">7</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name">Parish settings</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Parish › Settings</span></li>
+<li><span class="cmp-name">Parish logos</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Parish › Logos</span></li>
+<li><span class="cmp-name">Ministries</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Ministries</span></li>
+<li><span class="cmp-name">Hosted files</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Parish › Hosted files</span></li>
+<li><span class="cmp-name">Past campaigns</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>Parish › Past campaigns</span></li>
+<li><span class="cmp-name">Refresh from ParishSoft</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>ParishSoft data › Refresh</span></li>
+<li><span class="cmp-name">Data to fix in ParishSoft</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>ParishSoft data › Data to fix</span></li>
+</ul>
+<h3>Users and access <span class="cmp-n">3</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name">Users</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>People and access › Users</span></li>
+<li><span class="cmp-name">Signed-in sessions</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>People and access › Sessions</span></li>
+<li><span class="cmp-name">Automation access</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>People and access › Automation access</span></li>
+</ul>
+<h3>System <span class="cmp-n">4</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name">System health</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>System › Health</span></li>
+<li><span class="cmp-name">Integrations</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>System › Integrations</span></li>
+<li><span class="cmp-name">Background work</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>System › Background work</span></li>
+<li><span class="cmp-name">System logs</span><span class="cmp-to"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-arrow-right"/></svg>System › Logs</span></li>
+</ul>
+</section>
+<section class="cmp-col" aria-labelledby="prop-h"><h2 id="prop-h">Proposed <span class="cmp-count">23 entries</span></h2>
+<ul class="cmp-list">
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-home"/></svg>Home</span><span class="cmp-sec">Adds a Getting started card for the campaign’s phase</span></li>
+</ul>
+<h3>Campaign <span class="cmp-n">4</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-flag"/></svg>Campaign</span><span class="cmp-sec">Settings · What it asks · No-reminders WorkGroup</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-doc"/></svg>Pages and emails</span><span class="cmp-sec">Pages and emails · Images</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-calendar"/></svg>Dates and mail</span><span class="cmp-sec">List · Calendar</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-play"/></svg>Go live</span><span class="cmp-sec">Check · Prepare · Confirm · Production activation</span></li>
+</ul>
+<h3>Mail and Family portal <span class="cmp-n">3</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-mail"/></svg>Mail</span><span class="cmp-sec">Queue · Sent · Family email history · Report emails</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-pause"/></svg>Pause and resume</span><span class="cmp-sec">Mail · Family portal</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-eye"/></svg>Families on the form now</span></li>
+</ul>
+<h3>Review work <span class="cmp-n">6</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-list-check"/></svg>Review one at a time</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-user"/></svg>Census changes</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-groups"/></svg>Ministry requests</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-coin"/></svg>Pledges</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-info"/></svg>Additional information</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-heart"/></svg>Limitations</span></li>
+</ul>
+<h3>Reports <span class="cmp-n">3</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-chart"/></svg>Responses</span><span class="cmp-sec">Dashboard · Comparison</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-sheet"/></svg>Families</span><span class="cmp-sec">Directory</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-coin"/></svg>Giving</span><span class="cmp-sec">Financial stewardship</span></li>
+</ul>
+<h3>Parish <span class="cmp-n">3</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-groups"/></svg>Ministries</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-download"/></svg>ParishSoft data</span><span class="cmp-sec">Refresh · Data to fix</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-building"/></svg>Parish</span><span class="cmp-sec">Settings · Logos · Hosted files · Past campaigns</span></li>
+</ul>
+<h3>Administration <span class="cmp-n">2</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-key"/></svg>People and access</span><span class="cmp-sec">Users · Sessions · Automation access</span></li>
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-settings"/></svg>System</span><span class="cmp-sec">Health · Integrations · Background work · Logs</span></li>
+</ul>
+<h3>Sidebar foot <span class="cmp-n">1</span></h3>
+<ul class="cmp-list">
+<li><span class="cmp-name"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-help"/></svg>Help</span><span class="cmp-sec">New: the help centre, with the getting-started guide</span></li>
+</ul>
+</section>
+    </div>
+
+    <section class="hub" id="hub" aria-labelledby="hub-h">
+      <h2 id="hub-h">What a hub looks like</h2>
+      <p class="muted">One menu entry, four pages inside it. Each section keeps its own address and its own Save, as Sync’s Settings pages do. Choose a tab to see the sections change.</p>
+      <div class="hub-frame">
+        <h3>System</h3>
+        <p class="data-line">1 warning · Stewardship 1.0.0</p>
+        <nav class="tabs" aria-label="System sections">
+          <a href="#hub-health" aria-current="page">Health</a>
+          <a href="#hub-integrations">Integrations</a>
+          <a href="#hub-work">Background work</a>
+          <a href="#hub-logs">Logs</a>
+        </nav>
+        <div class="hub-section" id="hub-health" tabindex="-1">
+          <h4>Health</h4>
+          <ul class="health">
+            <li><span class="name">ParishSoft</span><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-ok"/></svg>Working</span><span class="muted">Refreshed today at 6:02 AM</span></li>
+            <li><span class="name">Google Workspace mail</span><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-pause"/></svg>Paused</span><span class="muted">Paused since Dec 2, 7:24 PM</span></li>
+            <li><span class="name">Backups</span><span class="badge badge-warning"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-warning"/></svg>Late</span><span class="muted">Last backup 26 hours ago. Check the Drive connection.</span></li>
+            <li><span class="name">Slack</span><span class="badge badge-neutral"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-off"/></svg>Not set up</span><span class="muted">Optional. Connect it on Integrations.</span></li>
+          </ul>
+        </div>
+        <div class="hub-section" id="hub-integrations" tabindex="-1" hidden><h4>Integrations</h4><p class="muted">ParishSoft, Google sign-in, Google Workspace mail, Slack and Drive backups, each with its own Save.</p></div>
+        <div class="hub-section" id="hub-work" tabindex="-1" hidden><h4>Background work</h4><p class="muted">Jobs running and waiting, with their progress, replaces the header pill that says “Background work: 71”.</p></div>
+        <div class="hub-section" id="hub-logs" tabindex="-1" hidden><h4>Logs</h4><p class="muted">System logs with search and filters.</p></div>
+      </div>
+    </section>
+
+    <section class="hub" aria-labelledby="notes-h">
+      <h2 id="notes-h">Notes on the sketch</h2>
+      <ul class="notes">
+        <li>The menu keeps the same shape all year. The campaign’s phase shows on Home and in the help guide, not in the menu.</li>
+        <li>Review work keeps its own entries and counts, because people visit them most. Ministry leaders see only that group.</li>
+        <li>Find a Family moves to the top of the sidebar. The header pills become counts on their entries.</li>
+        <li>Administration (People and access, System) is the IT half. It matches the IT topics in Help.</li>
+        <li>Moved pages get no redirects. The setup wizard keeps its own steps.</li>
+      </ul>
+    </section>
+  </div>
+</main>
+</div>
+</div>
+
+</body>
+</html>

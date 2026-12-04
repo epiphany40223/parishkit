@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-density="comfortable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family code not accepted · Stewardship 2027 · St. Example Parish</title>
+<link rel="stylesheet" href="../../../sync/ui/prototypes/static/parishkit.css">
+<link rel="stylesheet" href="static/comfortable.css">
+<link rel="stylesheet" href="static/family-additions.css">
+<link rel="stylesheet" href="static/stewardship.css">
+<link rel="stylesheet" href="static/family-shell.css">
+<link rel="stylesheet" href="static/components/signin.css">
+<link rel="stylesheet" href="static/proto.css">
+<script src="static/proto.js" defer></script>
+</head>
+<body class="fam">
+
+<main class="signin" id="main">
+  <div class="panel signin-card">
+    <img class="signin-logo" src="../../../sync/ui/prototypes/static/demo-logo.svg" alt="">
+    <p class="signin-parish">St. Example Parish</p>
+    <p class="signin-campaign">Stewardship 2027</p>
+    <h1>Family code not accepted</h1>
+
+    <div class="notice notice-danger" id="refused">
+      <svg class="icon icon-lg" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-error"/></svg>
+      <div class="notice-body">
+        <p>This Family code cannot be found or used. Check that it matches your invitation exactly, or use the personal link in your invitation email.</p>
+      </div>
+    </div>
+
+    <form method="post" action="#" novalidate>
+      <div class="field">
+        <label class="label" for="code">Family code</label>
+        <p class="help" id="code-help">8 letters, from your invitation</p>
+        <input class="input code-input" id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" maxlength="8" aria-invalid="true" aria-describedby="refused code-help">
+      </div>
+      <button class="btn btn-primary signin-btn" type="submit">Try this code</button>
+    </form>
+
+    <section class="stuck" aria-labelledby="stuck-h">
+      <h2 id="stuck-h">Still can’t get in?</h2>
+      <p>Contact the St. Example Parish office and we’ll help.</p>
+      <ul>
+        <li><a href="tel:+15550100100"><svg class="icon" aria-hidden="true"><use href="static/stewardship-icons.svg#i-phone"/></svg>Call (555) 010-0100</a></li>
+        <li><a href="mailto:office@example.org"><svg class="icon" aria-hidden="true"><use href="../../../sync/ui/prototypes/static/icons.svg#i-mail"/></svg>Email office@example.org</a></li>
+      </ul>
+    </section>
+  </div>
+</main>
+<footer class="fam-legal-row"><a href="#">About this site</a><a href="#">Privacy</a><a href="#">Terms of use</a></footer>
+
+</body>
+</html>

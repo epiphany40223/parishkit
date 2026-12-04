@@ -1,0 +1,19 @@
+/*
+ * Approved changes to family components that parishkit.css does not hold
+ * yet (#2617). Each rule leaves this file when the family layer gains it.
+ * Specification: docs/specs/stewardship/ui/spec.md, Prototypes.
+ */
+
+/* hidden always wins over a component's display (UI-R-014). */
+[hidden] { display: none !important; }
+
+/* Notices: the icon stays beside the text at 320 px (the family layer's
+   flex-wrap leaves it alone on a line); the action goes under the text on
+   narrow screens and to the right on wide ones.
+   Approved 2026-12-03 (#2420). */
+.notice { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s3); row-gap: var(--s2); }
+.notice-action { grid-column: 2; justify-self: start; margin: 0; }
+@media (width >= 40rem) {
+  .notice:has(.notice-action) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .notice-action { grid-column: 3; justify-self: end; }
+}

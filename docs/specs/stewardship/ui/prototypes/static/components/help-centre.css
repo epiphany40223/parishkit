@@ -1,0 +1,51 @@
+/*
+ * The help centre, a reading page (#2617).
+ */
+
+.hc { max-width: 68rem; }
+.hc-search { max-width: 28rem; margin: 0 0 var(--s6); }
+.hc > section { margin-top: var(--s10); }
+.hc > section:first-of-type { margin-top: 0; }
+.hc h2 { margin-bottom: var(--s2); }
+.hc-lede { color: var(--text-muted); max-width: 64ch; margin-bottom: var(--s5); }
+
+/* The campaign year: three phases side by side, divided by rules, the
+   current one marked with a word and an icon (never colour alone). */
+.phases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; list-style: none; margin: 0; padding: 0; }
+.phase { padding: 0 var(--s6); border-inline-start: 1px solid var(--border); }
+.phase:first-child { padding-inline-start: 0; border-inline-start: 0; }
+.phase:last-child { padding-inline-end: 0; }
+.phase-head { display: flex; align-items: center; gap: var(--s2); min-height: 2rem; padding-bottom: var(--s2); border-bottom: 2px solid var(--border); margin-bottom: var(--s3); }
+.phase[data-now] .phase-head { border-bottom-color: var(--accent); }
+.phase h3 { font-size: var(--text-lg); }
+.phase ol { margin: 0; padding-inline-start: 1.5rem; }
+.phase li { margin-bottom: var(--s3); padding-inline-start: .2rem; }
+.phase li::marker { color: var(--text-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.phase li a { font-weight: 500; }
+.phase li .step-sub { display: block; font-size: var(--text-sm); color: var(--text-muted); }
+.phase-foot { margin-top: var(--s2); font-size: var(--text-sm); color: var(--text-muted); }
+@media (width < 64rem) {
+  .phases { grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
+  .phase { padding: 0; border: 0; }
+}
+
+/* Topics: two audiences, two columns of linked lists with summaries. */
+.topics-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
+.audiences { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s8) var(--s10); margin-top: var(--s5); }
+@media (width < 56rem) { .audiences { grid-template-columns: minmax(0, 1fr); } }
+.aud h3 { margin-bottom: var(--s1); font-size: var(--text-lg); }
+.aud .aud-note { color: var(--text-muted); font-size: var(--text-sm); margin-bottom: var(--s4); }
+.aud h4 { margin: var(--s4) 0 var(--s1); font-size: var(--text-sm); font-weight: 600; color: var(--text-muted); }
+.topic-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.topic-list li { padding: var(--s2) 0; border-bottom: 1px solid var(--border); scroll-margin-top: var(--s4); }
+.topic-list a { font-weight: 500; }
+.topic-list .sum { display: block; font-size: var(--text-sm); color: var(--text-muted); }
+.topic-list li:target { background: var(--accent-soft); box-shadow: 0 0 0 var(--s1) var(--accent-soft); border-radius: var(--radius-sm); }
+.for-leaders ul { margin: 0; padding-inline-start: 1.2rem; }
+.for-leaders li { margin-bottom: var(--s2); }
+
+.glossary { margin: 0; max-width: 46rem; }
+.glossary > div { padding: var(--s3) 0; border-top: 1px solid var(--border); scroll-margin-top: var(--s4); }
+.glossary dt { font-weight: 600; }
+.glossary dd { margin: 0; }
+.glossary .used { display: block; margin-top: var(--s1); font-size: var(--text-sm); color: var(--text-muted); }

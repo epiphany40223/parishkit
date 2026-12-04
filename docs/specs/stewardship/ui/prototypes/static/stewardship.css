@@ -1,0 +1,19 @@
+/*
+ * Stewardship product layer (#2617), prototype version.
+ *
+ * Only Stewardship's accent: the seven tokens the product layer contract
+ * gives a product, as approved with the mockups (#2420, 2026-12-03). The
+ * shells are family-shell.css and admin-shell.css; everything else is the
+ * family layer, linked from its one reference copy in Sync's prototypes.
+ * Specification: docs/specs/stewardship/ui/spec.md.
+ */
+
+:root {
+  --accent: light-dark(#115e56, #5cc0b2);
+  --accent-hover: light-dark(#0c4a44, #86d5ca);
+  --accent-text: light-dark(#115e56, #86d5ca);
+  --accent-soft: light-dark(#e4f0ee, #173c38);
+  --accent-on: light-dark(#ffffff, #0b1f1c);
+  --focus: light-dark(#115e56, #86d5ca);
+  --selection: light-dark(#cfe6e2, #245a53);
+}
