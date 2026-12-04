@@ -280,8 +280,22 @@ previously provided update remains pending and may be edited.
 ## Common validation
 
 Client validation runs on blur/change and at step navigation. Invalid fields
-show an accessible inline message and error style. Final Submit repeats all
-validation server-side against the latest campaign/schema/authorization.
+show an accessible inline message and error style: a line directly under the
+field, above any status line such as "Changed from parish records.", in the
+error color with a circled mark (never color alone). The line always keeps
+room for the longest message its field can show
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)), and the
+browser's message names the field ("Enter a first name.", "Choose a
+country."), except one short line for a pasted tab or other control character
+("Retype as plain text."), for which nearly every field keeps room. A server refusal takes the same line, in place of the browser's
+words both on the page and for a screen reader, and its room stays once the
+Family corrects it; so does the line of a refusal of a whole Member, at the
+top of that Member's section. A status line that comes while the Family types
+moves what follows by its own line only. The field's error border stays
+visible inside its focus ring
+([#2598](https://github.com/epiphany40223/parishkit/issues/2598)). Final
+Submit repeats all validation server-side against the latest
+campaign/schema/authorization.
 
 Text is Unicode-normalized, whitespace-trimmed where appropriate, length
 bounded, and preserved without altering meaningful punctuation/case. Emails
