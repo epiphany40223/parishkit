@@ -129,7 +129,7 @@ def _portal_title():
     return title
 
 
-def denied(kind="", *, status=403, retry=None):
+def denied(kind="", *, status=403, retry=None, branding=None):
     """Unknown, inactive and non-parishioner credentials use identical responses.
 
     ``kind`` names only the denial category ("code" or "link"), never the
@@ -137,6 +137,7 @@ def denied(kind="", *, status=403, retry=None):
     Rate limiting (429) and outages (503) always use the generic temporary
     unavailability text instead: the status already distinguishes them, and a
     Family that is merely throttled must not be told its code is wrong.
+    ``branding`` (``parish_branding``'s values) puts the parish in the header.
     """
     if status in {429, 503}:
         kind = "unavailable"
@@ -144,11 +145,23 @@ def denied(kind="", *, status=403, retry=None):
         status=status,
         public_content=_optional_public_help("access_denied"),
         kind=kind,
+        branding=branding,
     )
     response.stewardship_safe_error = True
     if retry:
         response["Retry-After"] = str(min(3600, max(1, int(retry))))
     return response
+
+
+def _branding(request):
+    """The header's parish name and logo, or None for the neutral header.
+
+    The same lookup the sign-in page's header makes; it returns nothing when
+    the configuration cannot be read, so a denial never becomes an error page.
+    """
+    from .branding_context import parish_branding
+
+    return parish_branding(request).get("parish_branding")
 
 
 def _availability(request, page, *, status=200):
@@ -192,10 +205,16 @@ def _rejected(request, service, kind):
     Only the body differs from ``denied(kind)``; the status, ``no-store`` and
     the caller's failure accounting stay the same, so rate limiting and audit
     behave exactly as for any other rejected credential.
+
+    Both show the parish's name and logo, as the sign-in page does, so a
+    Family that is stuck can see it is in the right place (#2597). They come
+    from the site's configuration alone, never the credential, and every
+    rejected credential reads them the same way, after its refusal is decided
+    and counted; the campaign is not named.
     """
     page = _ended_page(service)
     if page is None:
-        return denied(kind)
+        return denied(kind, branding=_branding(request))
     response = _availability(request, page, status=403)
     response.stewardship_safe_error = True
     response["Cache-Control"] = "no-store"

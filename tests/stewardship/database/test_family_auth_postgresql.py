@@ -1,5 +1,6 @@
 """Real Family HTTP exchange, disjoint cookies, current epochs and idle controls."""
 
+import re
 from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -10,7 +11,11 @@ from django.db.models import F
 from django.test import Client
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.accounts.configuration_installation import (
+    coherent_configuration,
+)
 from parishkit.stewardship.accounts.family_authentication import FamilyRuntime
+from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyCampaign,
@@ -529,6 +534,94 @@ def test_every_rejected_link_reason_renders_one_identical_link_page(family_servi
     assert unknown.content == revoked.content
 
 
+def brand(response):
+    """The page header's brand: the parish's logo and name, or the neutral text."""
+    return re.search(rb'<p class="brand">.*?</p>', response.content, re.DOTALL)[0]
+
+
+NEUTRAL_BRAND = b'<p class="brand">Parish campaign</p>'
+
+
+def test_rejected_codes_and_links_keep_the_parish_header(family_service):
+    """#2597: a stuck Family sees the sign-in page's parish name and logo.
+
+    The header is the sign-in page's own, for every reason a code or link is
+    refused, so it says nothing about the credential and names no campaign.
+    """
+    signin = Client().get("/")
+    rejected = [
+        Client().post("/", {"code": "ZZZZZZZZ"}, REMOTE_ADDR="192.0.2.60"),
+        Client().post("/", {"code": "bad"}, REMOTE_ADDR="192.0.2.61"),
+        Client().get("/access/unknown-token", REMOTE_ADDR="192.0.2.62"),
+    ]
+    assert signin.status_code == 200 and brand(signin) != NEUTRAL_BRAND
+    assert {response.status_code for response in rejected} == {403}
+    assert {brand(response) for response in rejected} == {brand(signin)}
+    root = coherent_configuration(family_service.service.store)
+    assert root.active_configuration.parish.name.encode() in brand(signin)
+    campaign = family_service.campaign.active_configuration.name
+    assert not [r for r in rejected if campaign.encode() in brand(r)]
+
+
+def test_rejected_code_with_no_current_campaign_keeps_the_parish_header(
+    family_service,
+):
+    """With no campaign the header is still the one ``/`` shows (#2597)."""
+    with unguarded():
+        SystemConfiguration.objects.update(current_campaign=None)
+    front = Client().get("/")
+    response = Client().post("/", {"code": "ZZZZZZZZ"}, REMOTE_ADDR="192.0.2.65")
+    assert response.status_code == 403
+    assert denial_kind(response) == CODE_DENIAL
+    root = coherent_configuration(family_service.service.store)
+    assert root.current_campaign is None
+    assert root.active_configuration.parish.name.encode() in brand(response)
+    assert brand(response) == brand(front)
+
+
+def test_rejected_code_reads_branding_only_after_it_is_counted(
+    family_service, monkeypatch
+):
+    """The header lookup follows the refusal's accounting, once per attempt."""
+    from parishkit.stewardship.accounts import branding_context
+
+    limiter, order = family_service.service.limiter, []
+    real_failed, real_branding = limiter.failed, branding_context.parish_branding
+    monkeypatch.setattr(
+        limiter,
+        "failed",
+        lambda *a, **k: order.append("counted") or real_failed(*a, **k),
+    )
+    monkeypatch.setattr(
+        branding_context,
+        "parish_branding",
+        lambda request: order.append("branding") or real_branding(request),
+    )
+    response = Client().post("/", {"code": "ZZZZZZZZ"}, REMOTE_ADDR="192.0.2.63")
+    assert denial_kind(response) == CODE_DENIAL
+    assert order == ["counted", "branding"]
+
+
+def test_failed_branding_lookup_keeps_the_denial_with_a_neutral_header(
+    family_service, monkeypatch
+):
+    """An optional header read that fails never turns a denial into an error."""
+    from django.db import DatabaseError
+
+    from parishkit.stewardship.accounts import branding_context
+
+    def broken(parish):
+        """Simulate the logo lookup failing."""
+        raise DatabaseError("synthetic-private-diagnostic")
+
+    monkeypatch.setattr(branding_context, "branding_for", broken)
+    response = Client().post("/", {"code": "ZZZZZZZZ"}, REMOTE_ADDR="192.0.2.64")
+    assert response.status_code == 403
+    assert denial_kind(response) == CODE_DENIAL
+    assert brand(response) == NEUTRAL_BRAND
+    assert b"synthetic-private-diagnostic" not in response.content
+
+
 ENDED = b"This parish&#x27;s census / stewardship campaign has ended."
 ENDED_HEADING = b"<h1>Sorry, the campaign is over</h1>"
 
@@ -697,6 +790,9 @@ def test_rate_limit_and_limiter_outage_render_temporary_unavailability(
     for response in (limited, still_limited, outage):
         assert denial_kind(response) == UNAVAILABLE
         assert b"Try signing in again" in response.content
+        # No header lookup while throttled or down (#2597); the page's
+        # optional help is the only configuration read.
+        assert brand(response) == NEUTRAL_BRAND
     assert limited.content == still_limited.content == outage.content
 
 

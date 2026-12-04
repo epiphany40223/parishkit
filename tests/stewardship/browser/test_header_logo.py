@@ -12,6 +12,7 @@ it) stay where they were.
 import pytest
 
 from .menu_components import (
+    DENIED_LOGO_PATH,
     FAMILY_LOGO_PATH,
     FAMILY_WIDE_PATH,
     LOGO,
@@ -19,6 +20,8 @@ from .menu_components import (
     WIDE_LOGO,
     WIDE_PATH,
 )
+from .test_family_maintenance import AXE
+from .test_family_response import expect
 from .waits import eventually
 
 pytestmark = pytest.mark.parametrize(
@@ -45,6 +48,7 @@ POSITIONS = """() => {
 PAGES = {
     "admin": (LOGO_PATH, LOGO),
     "family": (FAMILY_LOGO_PATH, LOGO),
+    "family-denied": (DENIED_LOGO_PATH, LOGO),
     "admin-wide": (WIDE_PATH, WIDE_LOGO),
     "family-wide": (FAMILY_WIDE_PATH, WIDE_LOGO),
 }
@@ -81,3 +85,27 @@ def test_a_late_logo_does_not_shift_the_page(page, component_origin, page_name, 
         # On a phone it takes at most half the width, keeping its shape.
         assert drawn_width <= width / 2
         assert drawn_width == pytest.approx(4 * drawn_height, abs=1)
+
+
+@pytest.mark.parametrize("width", [320, 1280])
+def test_a_wrong_code_page_keeps_the_parish_name_and_logo(
+    page, component_origin, axe_source, width
+):
+    """#2597: the header is the sign-in page's, and the words are unchanged."""
+    page.set_viewport_size({"width": width, "height": 800})
+    headers = []
+    for path in (FAMILY_LOGO_PATH, DENIED_LOGO_PATH):
+        page.goto(component_origin + path)
+        eventually(page, "() => document.querySelector('.brand img').naturalWidth > 0")
+        headers.append(page.locator("header.site-header").inner_html())
+    assert headers[0] == headers[1]
+    expect(page.locator(".brand")).to_have_text("Saint Example Parish")
+    expect(page.get_by_role("heading", level=1)).to_have_text(
+        "Family code not accepted"
+    )
+    expect(
+        page.get_by_text("This Family code cannot be found or used.")
+    ).to_be_visible()
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
