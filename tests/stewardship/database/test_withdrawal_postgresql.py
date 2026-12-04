@@ -18,7 +18,15 @@ from parishkit.stewardship.accounts.confirmation_commands import confirm
 from parishkit.stewardship.accounts.models import PortalUser
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now
-from parishkit.stewardship.campaigns.models import CampaignTransition
+from parishkit.stewardship.campaigns.credential_models import (
+    FamilyAccessToken,
+    FamilyAccessTokenGeneration,
+    FamilyCampaign,
+)
+from parishkit.stewardship.campaigns.models import (
+    ActivationCatchUpDemand,
+    CampaignTransition,
+)
 from parishkit.stewardship.campaigns.runtime import campaign_transaction
 from parishkit.stewardship.campaigns.withdrawal_models import ProductionWithdrawal
 from parishkit.stewardship.storage import StaleRecordError
@@ -26,7 +34,7 @@ from parishkit.stewardship.storage import StaleRecordError
 from . import test_setup_preparation_postgresql as setup_inputs
 from .campaign_builders import campaign_clock
 from .preview_builders import previews_aged
-from .test_activation_views_postgresql import Links
+from .refresh_harness import refresh_configured
 from .test_confirmation_readiness_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
@@ -71,11 +79,11 @@ def scheduled(request, monkeypatch):
     monkeypatch.setattr(setup_inputs, "first_campaign", dated_campaign)
     monkeypatch.setattr(setup_inputs, "schedule", dated_schedule)
     links = request.getfixturevalue("ready_links")
-    preparation, arguments = prepare(links)
+    transition, arguments = prepare(links)
     with web_login():
         _, _, token = fresh(arguments)
         receipt = confirm(*arguments, token=token, typed="Production")
-    campaign = preparation.transition.campaign
+    campaign = transition.campaign
     campaign.refresh_from_db()
     links[0].cookies["pk_admin"] = arguments[0].session.session_key
     return SimpleNamespace(
@@ -87,6 +95,22 @@ def scheduled(request, monkeypatch):
         activation_arguments=arguments,
         activation_token=token,
         ring=links[2],
+    )
+
+
+def live_credentials(campaign):
+    """Every Family's stored code and live link, to prove none changed."""
+    return (
+        set(
+            FamilyCampaign.objects.filter(campaign=campaign).values_list(
+                "pk", "code_ciphertext"
+            )
+        ),
+        set(
+            FamilyAccessToken.objects.filter(
+                family__campaign=campaign, destroyed_at__isnull=True
+            ).values_list("pk", "generation_id", "family_id", "digest", "ciphertext")
+        ),
     )
 
 
@@ -108,6 +132,8 @@ def test_cancel_go_live_dialog_is_exact_atomic_and_preserves_cleanup(
     item = scheduled
     campaign = item.campaign
     revision = campaign.readiness_revision
+    kept = live_credentials(campaign)
+    assert kept[0] and kept[1]
     check = reverse("admin:go_live")
     with web_login():
         page = item.browser.get(item.path)
@@ -196,7 +222,9 @@ def test_cancel_go_live_dialog_is_exact_atomic_and_preserves_cleanup(
     campaign.refresh_from_db()
     assert campaign.state == "draft" and not campaign.ever_active
     assert not campaign.structural_locked
-    assert campaign.active_token_generation_id is None
+    # Every Family code and link stays with the draft, unchanged (#205).
+    assert campaign.active_token_generation_id == item.confirmation.generation_id
+    assert live_credentials(campaign) == kept
     assert campaign.readiness_revision == revision + 1
     assert SystemConfiguration.objects.get().mode == "testing"
     assert item.confirmation.request.events.filter(action="complete").exists()
@@ -381,66 +409,18 @@ def report_sends(*, production_cycle):
     )
 
 
-@pytest.mark.parametrize("failed", [False, True])
-def test_next_go_live_requires_new_test_cleanup_links_and_confirmation(
-    scheduled, tmp_path, failed
-):
-    """Complete a second real cycle, never revive the old test or prepared links."""
+def cleaned_again(item, tmp_path):
+    """Send a new Family test and run a second go-live's Testing cleanup."""
     from parishkit.stewardship.accounts import campaign_mail, go_live_commands
     from parishkit.stewardship.accounts.content_models import ContentVersion
-    from parishkit.stewardship.accounts.go_live_inputs import collect_inputs
-    from parishkit.stewardship.campaigns.activation_models import (
-        ProductionTokenPreparation,
-    )
-    from parishkit.stewardship.campaigns.activation_tasks import token_handler
-    from parishkit.stewardship.campaigns.activation_tokens import TASK_TYPE
-    from parishkit.stewardship.campaigns.confirmation_models import (
-        ProductionConfirmation,
-    )
-    from parishkit.stewardship.campaigns.family_schedule_planning import plan_family
-    from parishkit.stewardship.campaigns.production_models import (
-        ProductionTransitionRequest,
-    )
-    from parishkit.stewardship.campaigns.schedule_models import (
-        ScheduleDefinition,
-        ScheduleOccurrence,
-    )
-    from parishkit.stewardship.campaigns.schedules import occurrence_key
     from parishkit.stewardship.deployment import ServiceRole
-    from parishkit.stewardship.jobs.dispatch import execute_hint
-    from parishkit.stewardship.jobs.queues import WorkQueue
-    from parishkit.stewardship.jobs.scheduler import scheduler_session
-    from parishkit.stewardship.reports.report_email_manual import request_send_now
 
-    from .production_cycle_checks import reject_retired_cycle
-    from .report_builders import add_digest, execute, prepare_due
     from .test_background_grants_postgresql import task_login
     from .test_campaign_mail_postgresql import deliver
     from .test_cleanup_tasks_postgresql import run
-    from .test_withdrawal_work_postgresql import fail_retained, future_message
 
-    item = scheduled
     login, service, campaign_id = item.arguments
-    for weekly in (False, True):
-        add_digest(service.store, item.campaign, weekly=weekly)
-    previous, old_message = future_message(item)
-    if failed:
-        old_message = fail_retained(previous, old_message)
-    cutoff = item.campaign.active_configuration.starts_at + timedelta(days=9)
-    with campaign_clock(cutoff):
-        # Each report's due sends, by the real producer and worker.
-        assert prepare_due()
-    first_sends = report_sends(production_cycle=0)
-    assert first_sends
     with web_login():
-        _, token = commands.preview(
-            *item.arguments, reason="Revise before opening", acknowledged=True
-        )
-        commands.withdraw(*item.arguments, token=token)
-        state = collect_inputs(*item.arguments)
-        assert "family_test_mail_required" in state.problems
-        _, _, old_evidence = go_live_commands.verify_preview(*item.arguments)
-        assert old_evidence is None
         template = ContentVersion.objects.get(
             slot="initial", configuration_id=service.store.active().version_id
         )
@@ -467,24 +447,112 @@ def test_next_go_live_requires_new_test_cleanup_links_and_confirmation(
         assert status.request_id != item.confirmation.request_id
     with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
         assert run(status)
-    links = Links(*item.arguments, status.request_id)
+    return status
+
+
+def test_a_canceled_go_live_goes_live_active_after_a_later_refresh(
+    scheduled, monkeypatch, tmp_path
+):
+    """Cancel go-live, a later refresh, the start passes: the same links go live.
+
+    The generation still names the snapshot its links were first made on;
+    catch-up is bound to the population's current one (#205).
+    """
+    item = scheduled
+    login, service, campaign_id = item.arguments
+    kept = live_credentials(item.campaign)
     with web_login():
-        links.act(links.page()["prepare"])
-    preparation = ProductionTokenPreparation.objects.get(
-        transition_id=status.request_id
-    )
-    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
-        assert execute_hint(
-            preparation.task_id,
-            queue=WorkQueue.GENERAL,
-            worker_id=uuid4(),
-            handlers={TASK_TYPE: token_handler(public=item.ring.public)},
+        _, token = commands.preview(
+            *item.arguments, reason="Wait a little", acknowledged=True
         )
+        commands.withdraw(*item.arguments, token=token)
+    snapshot = refresh_configured(service, item.ring, monkeypatch, tmp_path)
+    generation = FamilyAccessTokenGeneration.objects.get(
+        pk=item.confirmation.generation_id
+    )
+    assert snapshot.pk != generation.source_snapshot_id
+    status = cleaned_again(item, tmp_path)
+    # The clock jumps to the start, days ahead: the refresh still counts as
+    # current then, so only the passed start decides the target.
+    monkeypatch.setattr(
+        "parishkit.stewardship.source.readiness.configured_policy",
+        lambda: SimpleNamespace(source_stale_seconds=4 * 86_400),
+    )
+    start = item.campaign.active_configuration.starts_at
+    with campaign_clock(start + timedelta(minutes=1)), web_login():
+        arguments = login, service, campaign_id, status.request_id, generation.pk
+        _, _, token = fresh(arguments)
+        receipt = confirm(*arguments, token=token, typed="Production")
+    assert receipt.target_state == "active"
+    assert receipt.generation_id == generation.pk
+    demand = ActivationCatchUpDemand.objects.get(activation_id=receipt.activation_id)
+    assert demand.source_snapshot_id == snapshot.pk
+    assert live_credentials(item.campaign) == kept
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_next_go_live_requires_new_test_cleanup_and_confirmation_not_links(
+    scheduled, tmp_path, failed
+):
+    """Complete a second real cycle: a new test and cleanup, the same links.
+
+    Going live again never revives the old test email, and confirms the very
+    links of the first go-live (#205), so every emailed link still works.
+    """
+    from parishkit.stewardship.accounts import go_live_commands
+    from parishkit.stewardship.accounts.go_live_inputs import collect_inputs
+    from parishkit.stewardship.campaigns.confirmation_models import (
+        ProductionConfirmation,
+    )
+    from parishkit.stewardship.campaigns.family_schedule_planning import plan_family
+    from parishkit.stewardship.campaigns.production_models import (
+        ProductionTransitionRequest,
+    )
+    from parishkit.stewardship.campaigns.schedule_models import (
+        ScheduleDefinition,
+        ScheduleOccurrence,
+    )
+    from parishkit.stewardship.campaigns.schedules import occurrence_key
+    from parishkit.stewardship.deployment import ServiceRole
+    from parishkit.stewardship.jobs.scheduler import scheduler_session
+    from parishkit.stewardship.reports.report_email_manual import request_send_now
+
+    from .production_cycle_checks import reject_retired_cycle
+    from .report_builders import add_digest, execute, prepare_due
+    from .test_background_grants_postgresql import task_login
+    from .test_withdrawal_work_postgresql import fail_retained, future_message
+
+    item = scheduled
+    login, service, campaign_id = item.arguments
+    kept = live_credentials(item.campaign)
+    for weekly in (False, True):
+        add_digest(service.store, item.campaign, weekly=weekly)
+    previous, old_message = future_message(item)
+    if failed:
+        old_message = fail_retained(previous, old_message)
+    cutoff = item.campaign.active_configuration.starts_at + timedelta(days=9)
+    with campaign_clock(cutoff):
+        # Each report's due sends, by the real producer and worker.
+        assert prepare_due()
+    first_sends = report_sends(production_cycle=0)
+    assert first_sends
     with web_login():
-        arguments = login, service, campaign_id, status.request_id, preparation.pk
+        _, token = commands.preview(
+            *item.arguments, reason="Revise before opening", acknowledged=True
+        )
+        commands.withdraw(*item.arguments, token=token)
+        state = collect_inputs(*item.arguments)
+        assert "family_test_mail_required" in state.problems
+        _, _, old_evidence = go_live_commands.verify_preview(*item.arguments)
+        assert old_evidence is None
+    status = cleaned_again(item, tmp_path)
+    generation = item.confirmation.generation_id
+    with web_login():
+        arguments = login, service, campaign_id, status.request_id, generation
         _, _, token = fresh(arguments)
         second = confirm(*arguments, token=token, typed="Production")
-        assert second.generation_id != item.confirmation.generation_id
+        assert second.generation_id == generation
+    assert live_credentials(item.campaign) == kept
     assert (
         ProductionConfirmation.objects.count()
         == ProductionTransitionRequest.objects.count()

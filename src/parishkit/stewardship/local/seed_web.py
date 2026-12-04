@@ -292,27 +292,15 @@ def start_go_live(request, service, campaign_id):
     )
 
 
-def prepare_links(request, service, campaign_id, transition_id):
-    """Start link preparation with the page's own signed control."""
-    from parishkit.stewardship.accounts.activation_progress import control, progress
-    from parishkit.stewardship.web.contracts import PageWindow
+def confirm_production(request, service, campaign_id, transition_id, generation_id):
+    """Verify the confirmation preview and confirm, as the confirmation page does.
 
-    context = progress(
-        request, service, campaign_id, transition_id, window=PageWindow(1, 25)
-    )
-    if context["prepare"] is None:
-        raise SeedWebRefused("Link preparation is not available for this cleanup.")
-    return control(
-        request, service, campaign_id, transition_id, token=context["prepare"]
-    )
-
-
-def confirm_production(request, service, campaign_id, transition_id, preparation_id):
-    """Verify the confirmation preview and confirm, as the confirmation page does."""
+    ``generation_id`` is the draft's active link generation (#205).
+    """
     from parishkit.stewardship.accounts import confirmation_commands
 
     preview, verified, token = confirmation_commands.verify_preview(
-        request, service, campaign_id, transition_id, preparation_id
+        request, service, campaign_id, transition_id, generation_id
     )
     if preview.problems or not verified or token is None:
         raise SeedWebRefused(
@@ -324,7 +312,7 @@ def confirm_production(request, service, campaign_id, transition_id, preparation
         service,
         campaign_id,
         transition_id,
-        preparation_id,
+        generation_id,
         token=token,
         typed="Production",
     )

@@ -7,9 +7,11 @@ CREATE TABLE public.stewardship_production_confirmation (
     actor_id uuid,
     correlation_id uuid NOT NULL,
     request_id uuid NOT NULL UNIQUE,
-    preparation_id uuid NOT NULL UNIQUE,
+    -- Only confirmations made before #205 name a go-live preparation.
+    preparation_id uuid UNIQUE,
     activation_id uuid NOT NULL UNIQUE,
-    generation_id uuid NOT NULL UNIQUE,
+    -- Going live again after Cancel go-live confirms the same generation.
+    generation_id uuid NOT NULL,
     request_key uuid NOT NULL UNIQUE,
     session_id uuid NOT NULL,
     authenticated_at timestamptz NOT NULL,
@@ -37,11 +39,11 @@ CREATE INDEX "stewardship_production_confirmation_correlation_id_2fdd4d7c" ON "s
 CREATE FUNCTION public.stewardship_production_confirmation_guard_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,public,pg_temp AS $$
 DECLARE request public.stewardship_production_request%ROWTYPE;
-    preparation public.stewardship_production_tokens%ROWTYPE;
     campaign public.stewardship_campaign%ROWTYPE;
     runtime public.stewardship_system_configuration%ROWTYPE;
     generation public.stewardship_family_token_generation%ROWTYPE;
-    impact bigint; instant timestamptz;
+    population public.stewardship_campaign_credentials%ROWTYPE;
+    epoch uuid; impact bigint; instant timestamptz;
 BEGIN
     IF TG_OP<>'INSERT' THEN
         RAISE EXCEPTION 'Production confirmation is immutable' USING ERRCODE='23514';
@@ -59,9 +61,9 @@ BEGIN
     SELECT * INTO request FROM public.stewardship_production_request WHERE id=NEW.request_id;
     SELECT * INTO campaign FROM public.stewardship_campaign WHERE id=request.campaign_id FOR UPDATE;
     SELECT * INTO request FROM public.stewardship_production_request WHERE id=NEW.request_id FOR UPDATE;
-    SELECT * INTO preparation FROM public.stewardship_production_tokens
-        WHERE id=NEW.preparation_id AND transition_id=request.id;
     SELECT * INTO generation FROM public.stewardship_family_token_generation WHERE id=NEW.generation_id FOR UPDATE;
+    SELECT * INTO population FROM public.stewardship_campaign_credentials WHERE campaign_id=campaign.id FOR SHARE;
+    SELECT family_link_epoch INTO epoch FROM public.stewardship_credential_deployment;
     SELECT version INTO impact FROM public.stewardship_activation_impact WHERE singleton FOR UPDATE;
     instant:=public.stewardship_campaign_now_v1();
     PERFORM public.stewardship_cleanup_counts_v1(NEW.preview_counts);
@@ -88,29 +90,55 @@ BEGIN
             WHERE event.request_id=request.id AND event.action='complete') THEN
         RAISE EXCEPTION 'Production confirmation requires completed cleanup and a live Admin session' USING ERRCODE='42501';
     END IF;
-    IF request.id IS NULL OR preparation.id IS NULL OR generation.id IS NULL OR campaign.id IS NULL
+    -- The draft's links (#205): the confirmation carries the campaign's
+    -- active generation, current and holding a link for every
+    -- Portal-eligible Family of its current, clean population. A new
+    -- confirmation names no go-live preparation.
+    IF request.id IS NULL OR generation.id IS NULL OR campaign.id IS NULL OR population.id IS NULL
+       OR NEW.preparation_id IS NOT NULL
        OR runtime.current_campaign_id IS DISTINCT FROM campaign.id
        OR runtime.version IS DISTINCT FROM NEW.expected_runtime_version
        OR campaign.version IS DISTINCT FROM NEW.expected_campaign_version
        OR request.version IS DISTINCT FROM NEW.expected_request_version
        OR impact IS DISTINCT FROM NEW.impact_revision
        OR NEW.expires_at<=instant OR NEW.expires_at>instant+interval '5 minutes'
-       OR public.stewardship_production_tokens_current_v1(preparation) IS NOT TRUE
-       OR generation.state<>'ready' OR generation.operation_id<>preparation.id
-       OR generation.task_id<>preparation.task_id OR generation.campaign_id<>campaign.id
-       OR generation.completed_at IS NULL
-       OR generation.configuration_id IS DISTINCT FROM preparation.configuration_id
-       OR generation.source_snapshot_id IS DISTINCT FROM preparation.source_snapshot_id
-       OR generation.source_generation IS DISTINCT FROM preparation.source_generation
-       OR generation.credential_epoch IS DISTINCT FROM preparation.credential_epoch
-       OR generation.key_inventory_digest IS DISTINCT FROM preparation.key_inventory_digest
-       OR generation.coverage_digest IS DISTINCT FROM preparation.eligibility_digest
-       OR generation.coverage_count IS DISTINCT FROM preparation.eligible_count
-       OR (SELECT state FROM public.stewardship_task_run WHERE root_id=preparation.task_id
-            ORDER BY retry_sequence DESC LIMIT 1) IS DISTINCT FROM 'succeeded'
+       OR generation.id IS DISTINCT FROM campaign.active_token_generation_id
+       OR generation.campaign_id<>campaign.id OR generation.state<>'active'
+       OR generation.credential_epoch IS DISTINCT FROM epoch
+       OR population.population_dirty
+       OR EXISTS(SELECT 1 FROM public.stewardship_source_current source
+                 WHERE source.generation>population.source_generation)
+       OR EXISTS(SELECT 1 FROM public.stewardship_family_campaign family
+                 WHERE family.campaign_id=campaign.id AND family.portal_eligible
+                   AND NOT EXISTS(SELECT 1 FROM public.stewardship_family_token token
+                       WHERE token.generation_id=generation.id AND token.family_id=family.id
+                         AND token.destroyed_at IS NULL))
        OR NEW.target_state IS DISTINCT FROM (SELECT CASE WHEN instant<starts_at THEN 'scheduled' ELSE 'active' END
             FROM public.stewardship_campaign_configuration WHERE id=campaign.active_configuration_id) THEN
         RAISE EXCEPTION 'Production confirmation inputs changed' USING ERRCODE='23514';
+    END IF;
+    -- The Testing-cleanup checks token activation made until #205: no
+    -- current rehearsal, rehearsal credential, Testing submission, Testing
+    -- form baseline or Testing digest or report-email snapshot remains.
+    IF population.rehearsal_epoch_id IS NOT NULL
+       OR EXISTS(SELECT 1 FROM public.stewardship_rehearsal_credential c
+                 JOIN public.stewardship_rehearsal_epoch e ON e.id=c.epoch_id WHERE e.campaign_id=campaign.id)
+       OR EXISTS(SELECT 1 FROM public.stewardship_submission WHERE campaign_id=campaign.id AND mode='test')
+       -- A scalar PK lookup keeps this a baseline-driven existence probe. A
+       -- join may instead scan every Family when cleanup left stale statistics.
+       OR EXISTS(SELECT 1 FROM public.stewardship_family_form_baseline baseline
+                 WHERE baseline.mode='test' AND (SELECT family.campaign_id
+                     FROM public.stewardship_family_campaign family WHERE family.id=baseline.family_id)=campaign.id)
+       OR EXISTS(SELECT 1 FROM public.stewardship_daily_digest_snapshot snapshot
+                 JOIN public.stewardship_daily_digest_preparation p ON p.id=snapshot.preparation_id
+                 WHERE snapshot.campaign_id=campaign.id AND p.mode='testing')
+       OR EXISTS(SELECT 1 FROM public.stewardship_weekly_digest_snapshot snapshot
+                 JOIN public.stewardship_weekly_digest_preparation p ON p.id=snapshot.preparation_id
+                 WHERE snapshot.campaign_id=campaign.id AND p.mode='testing')
+       OR EXISTS(SELECT 1 FROM public.stewardship_report_email_snapshot snapshot
+                 JOIN public.stewardship_report_email_preparation p ON p.id=snapshot.preparation_id
+                 WHERE snapshot.campaign_id=campaign.id AND p.mode='testing') THEN
+        RAISE EXCEPTION 'Production confirmation requires rehearsal cleanup' USING ERRCODE='23514';
     END IF;
     RETURN NEW;
 END $$;
@@ -141,7 +169,9 @@ BEGIN
         VALUES(task_uuid,task_uuid,1,0,'activation_catchup',demand.id::text,demand.id,
             NEW.actor_id,NEW.actor_id,NEW.correlation_id);
         UPDATE public.stewardship_activation_catchup SET task_root_id=task_uuid,
-            source_snapshot_id=(SELECT source_snapshot_id FROM public.stewardship_production_tokens WHERE id=NEW.preparation_id),
+            -- The population the draft's links cover (#205).
+            source_snapshot_id=(SELECT source_snapshot_id FROM public.stewardship_campaign_credentials
+                WHERE campaign_id=request.campaign_id),
             version=version+1 WHERE id=demand.id;
     END IF;
     UPDATE public.stewardship_production_request SET state='activated',action='activate',

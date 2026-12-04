@@ -34,7 +34,7 @@ class ProductionConfirmation(ImmutableRecord):
 
     The compiled web owner verifies the signed preview and all current readiness
     before insertion. Private SQL effects enforce current scope, exact versions,
-    fresh session, impact revision and completed prepared links again, then
+    fresh session, impact revision and the draft's complete links again, then
     commit the campaign/request/runtime change and catch-up allocation together.
     Session identity is opaque history, not a retention-blocking foreign key.
     """
@@ -42,12 +42,16 @@ class ProductionConfirmation(ImmutableRecord):
     request = models.OneToOneField(
         "ProductionTransitionRequest", on_delete=models.PROTECT
     )
+    # Only confirmations made before #205 name a go-live preparation: the
+    # draft's links are now made by source promotion, so a confirmation
+    # carries the campaign's active generation instead.
     preparation = models.OneToOneField(
-        "ProductionTokenPreparation", on_delete=models.PROTECT
+        "ProductionTokenPreparation", on_delete=models.PROTECT, null=True
     )
     activation = models.OneToOneField("CampaignTransition", on_delete=models.PROTECT)
-    generation = models.OneToOneField(
-        "FamilyAccessTokenGeneration", on_delete=models.PROTECT
+    # Going live again after Cancel go-live confirms the same generation.
+    generation = models.ForeignKey(
+        "FamilyAccessTokenGeneration", on_delete=models.PROTECT, db_index=False
     )
     request_key = models.UUIDField(unique=True)
     session_id = models.UUIDField()

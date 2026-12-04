@@ -44,6 +44,7 @@ def test_only_the_config_installer_may_read_the_catalog_function():
         ADDRESS_RETRY_TOKEN_FUNCTION,
         AUTOMATION_REQUEST_FUNCTION,
         DEBUG_OFF_FUNCTION,
+        DRAFT_LINKS_FUNCTION,
         EDITS_IN_FORCE_FUNCTION,
         EXPORT_DISCARD_FUNCTION,
         FACT_EDITS_FUNCTION,
@@ -155,6 +156,9 @@ def test_only_the_config_installer_may_read_the_catalog_function():
         # Queue the pending off-site backup check when setup completes
         # (0186, #2200).
         "stewardship_setup_backup_check_v1()",
+        # The Testing draft's Family links, made as a refresh promotes (0212,
+        # #205).
+        DRAFT_LINKS_FUNCTION,
     }
     assert runtime_functions("download") == {LEADER_SCOPE_FUNCTION}
     # Mail dispatch reads one claimed message's link token (0073, #389) and

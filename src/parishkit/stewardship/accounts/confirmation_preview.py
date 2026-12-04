@@ -40,7 +40,7 @@ class ConfirmationPreview:
     problems: tuple[str, ...]
 
 
-def collect_preview(request, service, campaign_id, transition_id, preparation_id):
+def collect_preview(request, service, campaign_id, transition_id, generation_id):
     """Bind enumerated inputs to their revision and earliest time-based boundary.
 
     The final owner calls collect_readiness, never this function. These read-only
@@ -50,7 +50,7 @@ def collect_preview(request, service, campaign_id, transition_id, preparation_id
     """
     with work_transaction():
         state = collect_readiness(
-            request, service, campaign_id, transition_id, preparation_id
+            request, service, campaign_id, transition_id, generation_id
         )
         families = family_impact(state.campaign, cutoff=state.observed_at)
         digests = digest_impact(

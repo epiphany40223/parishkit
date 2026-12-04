@@ -335,7 +335,7 @@ pk-admin go-live families > testing.csv   # the Testing responses list
 pk-admin go-live start --token TOKEN      # Start go-live (prompts)
 pk-admin go-live status --watch 30        # the Prepare step
 pk-admin go-live retry                    # a failed part's Retry
-pk-admin go-live refresh-again            # Refresh and prepare again (prompts)
+pk-admin go-live refresh-again            # Refresh and check again (prompts)
 pk-admin go-live stop                     # Stop go-live (prompts)
 pk-admin go-live confirm-preview          # Confirm Production's review
 pk-admin go-live confirm --token TOKEN    # Confirm Production (type Production)
@@ -351,7 +351,7 @@ records what it showed; its confirming command builds everything again
 and refuses with exit 1 (`stale_version`) when anything it showed changed,
 so a token never expires by age alone. Exit 1 `stale_version` also means
 the step is not where the action needs it (go-live already stopped, the
-links being prepared again, Production already confirmed, the public web
+Family links not checked yet, Production already confirmed, the public web
 address check failing): read `go-live status` or `go-live progress` and
 act again. An exact repeat of `start`, `confirm` or `cancel` with the same
 token does nothing new and says so (`created` false); a repeated `start`
@@ -371,8 +371,8 @@ Administrator's token is exit 1 (`denied`) before any prompt.
 - `go-live status` is the Prepare step: `state` (`running`, `failed`,
   `again`, `ready`, `closed`, `stopped`, `not_started` or `confirmed`),
   `reason`, `request_id`, the three `boxes` (`cleanup`, `refresh`,
-  `links`, each with its `state`), `done`, `total`, `preparation`,
-  `max_preparations`, `prepared_id`, `failed_at`, `stop_kind`,
+  `links`, each with its `state`), `done`, `total`,
+  `generation_id`, `failed_at`, `stop_kind`,
   `stopped_by_other`, which actions the page offers (`retry_available`,
   `again_available`, `stop_available`, `confirm_available`) and
   `stopping` (a stop still running or failed on Check, else `null`).
@@ -383,12 +383,12 @@ Administrator's token is exit 1 (`denied`) before any prompt.
   or a failed stop on Check. It changes no data and does not prompt.
   Nothing failed is exit 1 (`not_available`). It prints `step`, `retried`
   and `status`.
-- `go-live refresh-again` and `go-live stop` are Refresh and prepare again
+- `go-live refresh-again` and `go-live stop` are Refresh and check again
   and Stop go-live. Each prompts with the page's words and prints
   `status`; `refresh-again` also prints `attempt`.
 - `go-live confirm-preview` is Confirm Production's review: `request_id`,
-  `preparation_id`, `target_state` (`active`: go live now; `scheduled`:
-  schedule the campaign), `starts_at`, `start_passed`, `reprepared`, the
+  `generation_id`, `target_state` (`active`: go live now; `scheduled`:
+  schedule the campaign), `starts_at`, `start_passed`, the
   `counts` the
   confirmation binds and `preview.token`.
 - `go-live confirm --token TOKEN` asks you to type `Production` (or take
@@ -4642,3 +4642,9 @@ Each change is recorded in System logs as on the page
 - `pk-admin/1` (#2523): additive. `ministries leaders [--by-ministry]`, the
   Ministries page's Leaders and Leaders by Ministry tabs (any session,
   Administrators only; records `ministry_leaders_listed`, as the tabs do).
+- `pk-admin/1` (#205): a change with removals, kept on version 1. Go-live
+  prepares no Family links. `go-live status` loses `preparation`,
+  `max_preparations` and `prepared_id`, and `go-live confirm-preview` loses
+  `preparation_id` and `reprepared`; both gain `generation_id` (the
+  campaign's active link generation). `go-live retry` no longer answers
+  `links` or `links_discard`, only `cleanup`, `stop` or `mail_preparation`.

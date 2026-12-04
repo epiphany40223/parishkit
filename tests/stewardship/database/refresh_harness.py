@@ -145,6 +145,35 @@ def compiled_handler(tmp_path, credential, suppressed):
     )
 
 
+def refresh_configured(service, ring, monkeypatch, tmp_path):
+    """Promote one more full refresh of a finished setup's tenant, as the worker.
+
+    ``service`` is the setup's service and ``ring`` its keys; its installed
+    ParishSoft credential is the worker's. Only ParishSoft is faked, with the
+    same corpus. Returns the promoted snapshot.
+    """
+    from .test_setup_final_loading_postgresql import wait_for_source
+    from .test_setup_loading_postgresql import pages as setup_pages
+
+    wait_for_source()
+    compiled = refresh_handler(
+        credential_path=tmp_path / "parishsoft" / "credential",
+        reconcile=refresh_reconciler(
+            general=ring.general,
+            mac=ring.mac,
+            public=ring.public,
+            suppressions=lambda scope: frozenset(),
+        ),
+    )
+    fake_provider(monkeypatch, setup_pages())
+    receipt = command()
+    with task_login(ServiceRole.WORKER, reconnect=True):
+        bound = bind_authority({TASK_TYPE: compiled}, service.store)[TASK_TYPE]
+        assert run(receipt, bound)
+    assert TaskRun.objects.get(pk=receipt.task_root_id).state == "succeeded"
+    return SourceSnapshot.objects.filter(state="promoted").latest("promoted_at")
+
+
 def short_drain(monkeypatch):
     """Shorten each request's drain window, so a second refresh can start.
 

@@ -1,6 +1,6 @@
 """The Production confirmation accepts an automation session (ADM-11 PR 5).
 
-A genuine go-live through cleanup and link preparation (the confirmation
+A genuine go-live through cleanup with the draft's links (the confirmation
 suites' fixtures), then a confirmation row built from a real signed preview,
 so every other clause of ``stewardship_production_confirmation_guard_v1``
 passes and only the session clause decides. Since 0114 (#1547) it checks no
@@ -99,7 +99,7 @@ def refused(values, campaign_id):
 
 def test_the_confirmation_guard_and_command_accept_a_full_session(ready_links):
     """A day-old sign-in on a live command session passes; narrower ones fail."""
-    preparation, arguments = prepare(ready_links)
+    transition, arguments = prepare(ready_links)
     login, service, campaign_id = arguments[:3]
     with web_login():
         fresh(arguments)
@@ -120,8 +120,7 @@ def test_the_confirmation_guard_and_command_accept_a_full_session(ready_links):
     def values(command):
         """The confirmation the page would insert, for ``command``'s session."""
         return dict(
-            request_id=preparation.transition_id,
-            preparation_id=preparation.pk,
+            request_id=transition.pk,
             activation_id=uuid4(),
             generation_id=state.generation_id,
             request_key=uuid4(),
@@ -142,7 +141,7 @@ def test_the_confirmation_guard_and_command_accept_a_full_session(ready_links):
 
     # Cleanup must still be complete: with its completion hidden, the same
     # live command session is refused.
-    with completion_hidden(preparation.transition_id), web_login():
+    with completion_hidden(transition.pk), web_login():
         assert refused(values(full), campaign_id) == "42501"
     with web_login():
         assert refused(values(full), campaign_id) is None

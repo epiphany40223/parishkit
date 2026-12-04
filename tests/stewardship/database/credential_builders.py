@@ -12,10 +12,15 @@ from parishkit.stewardship.accounts.cryptography import (
     TokenPrivateKeyring,
 )
 from parishkit.stewardship.campaigns.credential_keys import initialize_key_inventories
+from parishkit.stewardship.campaigns.credential_models import (
+    FamilyAccessToken,
+    FamilyAccessTokenGeneration,
+)
 from parishkit.stewardship.campaigns.family_identity import (
     FamilyStatus,
     reconcile_families,
 )
+from parishkit.stewardship.campaigns.models import Campaign
 
 from .campaign_builders import draft_campaign
 
@@ -68,6 +73,23 @@ def populate(campaign, ring, statuses=None, *, generation=1, actor_id=None):
             admit=admitted_population,
             actor_id=actor_id,
         )
+
+
+def without_draft_links(campaign):
+    """Put a Testing draft back as it was before #205: no link, no generation.
+
+    Only a superuser could. The draft's Families, codes, rehearsal and
+    Testing data stay, as a campaign rehearsed before the upgrade has them.
+    """
+    from .auth_builders import unguarded
+
+    with unguarded():
+        Campaign.objects.filter(pk=campaign.pk).update(active_token_generation_id=None)
+        FamilyAccessToken.objects.filter(campaign=campaign)._raw_delete("default")
+        FamilyAccessTokenGeneration.objects.filter(campaign=campaign)._raw_delete(
+            "default"
+        )
+    campaign.refresh_from_db()
 
 
 def family_campaign(tmp_path, *, count=1):

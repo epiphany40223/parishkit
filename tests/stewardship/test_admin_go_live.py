@@ -90,7 +90,7 @@ def test_a_status_watch_stops_once_nothing_moves_by_itself(state, stopping, term
     ("kind", "words"),
     [
         ("cleanup", "Testing data deletion stops at the next safe point."),
-        ("links", "The prepared Family links are discarded."),
+        # Stop go-live discards no Family link (#205).
         (None, "Stop go-live. Testing data already deleted"),
     ],
 )
@@ -118,7 +118,7 @@ def test_the_confirm_prompt_reads_the_review_binding(monkeypatch):
     binding = {
         "actor": str(uuid4()),
         "request": str(uuid4()),
-        "preparation": str(uuid4()),
+        "generation": str(uuid4()),
         "digest": "a" * 64,
         "target": "active",
         "counts": counts,

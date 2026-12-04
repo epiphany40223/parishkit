@@ -1016,7 +1016,7 @@ def go_live_retry(args, preamble, runtime, context):
 
 
 def _go_live_prepare_control(action, context, runtime, lines):
-    """Refresh and prepare again or Stop go-live: read, prompt, then act.
+    """Refresh and check again or Stop go-live: read, prompt, then act.
 
     The role first, then the step's control is read and the page's words
     asked at the prompt, before any transaction.
@@ -1032,14 +1032,14 @@ def _go_live_prepare_control(action, context, runtime, lines):
 
 
 def go_live_refresh_again(args, preamble, runtime, context):
-    """Refresh and prepare again: begin the next go-live attempt."""
+    """Refresh and check again: begin the next go-live attempt."""
     from .admin_go_live import again_prompt_lines
 
     return _go_live_prepare_control("again", context, runtime, again_prompt_lines)
 
 
 def go_live_stop(args, preamble, runtime, context):
-    """Stop go-live: discard the Family links and stop Testing cleanup."""
+    """Stop go-live: stop Testing cleanup; every Family link stays (#205)."""
     from .admin_go_live import stop_prompt_lines
 
     return _go_live_prepare_control("stop", context, runtime, stop_prompt_lines)
@@ -5719,7 +5719,7 @@ def _go_live_specs():
         ),
         CommandSpec(
             "go-live start",
-            "Start go-live: delete Testing data and prepare Family links.",
+            "Start go-live: delete Testing data and check the Family links.",
             go_live_start,
             "full",
             True,
@@ -5752,7 +5752,7 @@ def _go_live_specs():
         ),
         CommandSpec(
             "go-live refresh-again",
-            "Refresh ParishSoft data and prepare the Family links again.",
+            "Refresh ParishSoft data and check the Family links again.",
             go_live_refresh_again,
             "full",
             True,

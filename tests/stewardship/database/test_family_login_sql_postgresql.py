@@ -207,6 +207,10 @@ def test_web_admission_requires_exactly_the_login_function(family_service):  # n
         # Queue the pending off-site backup check when setup completes
         # (0186, #2200).
         "stewardship_setup_backup_check_v1()",
+        # The Testing draft's Family links, made as a refresh promotes (0212,
+        # #205).
+        "stewardship_draft_links_v1"
+        "(uuid, text, text, uuid[], uuid[], text[], text[], uuid)",
     }
     tables, columns = runtime_grants(ServiceRole.WEB)
     allowed = {table: set(grants) for table, grants in tables.items()}

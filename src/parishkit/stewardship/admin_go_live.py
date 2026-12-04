@@ -5,7 +5,7 @@ public web address and the Start go-live dialog's Apply; ``go-live status``
 is the Prepare step's read; ``go-live retry`` the Retry the current step
 offers (Production activation's mail preparation, a failed Prepare box, or
 Check's Retry stopping go-live); ``go-live refresh-again`` and ``go-live
-stop`` are Refresh and prepare again and Stop go-live; ``go-live
+stop`` are Refresh and check again and Stop go-live; ``go-live
 confirm-preview`` and ``go-live confirm`` the Confirm Production dialog's
 Review and Apply; ``go-live cancel-preview`` and ``go-live cancel`` the
 Cancel go-live dialog's Review and Apply; ``go-live families`` the Testing
@@ -61,11 +61,9 @@ CANCEL_COUNTS = (
 FAMILY_PAGE = 100
 FAMILY_HEADINGS = ("duid", "name")
 # What each Prepare control's action retries, as ``go-live retry`` names it.
-RETRIED = {
-    "retry_task": "cleanup",
-    "retry": "links",
-    "retry_cleanup": "links_discard",
-}
+# Testing cleanup is the only Prepare stage with a task to retry since
+# go-live stopped preparing links (#205).
+RETRIED = {"retry_task": "cleanup"}
 
 
 def _stale(key):
@@ -166,9 +164,9 @@ class GoLiveStatus(ReadModel):
     """The Prepare step as ``go-live status`` prints it.
 
     ``state`` and ``reason`` are ``go_live_prepare.Prepare``'s; ``boxes``
-    each stage box's ``key`` and ``state``; ``done``, ``total``,
-    ``preparation`` and ``max_preparations`` the detail line's counts;
-    ``prepared_id`` the ready preparation Confirm Production confirms. The
+    each stage box's ``key`` and ``state``; ``done`` and ``total`` the
+    cleanup detail line's counts; ``generation_id`` the campaign's active
+    link generation Confirm Production confirms, once checked (#205). The
     ``*_available`` members say which controls the page offers, never the
     signed controls themselves. ``stopping`` is Check's stop still running
     or failed (``go_live_check.Progress``), else None. A watch stops once
@@ -182,9 +180,7 @@ class GoLiveStatus(ReadModel):
     boxes: list
     done: int
     total: int
-    preparation: int
-    max_preparations: int
-    prepared_id: UUID | None
+    generation_id: UUID | None
     failed_at: datetime | None
     stop_kind: str | None
     stopped_by_other: bool
@@ -204,8 +200,6 @@ class GoLiveStatus(ReadModel):
     @classmethod
     def build(cls, campaign_id, shown, stage):
         """Project the Prepare read ``shown`` and Check's stage ``stage``."""
-        from .accounts.go_live_prepare import MAX_PREPARATIONS
-
         stopping = None
         if stage.state in {"stopping", "stop_failed"}:
             stopping = {
@@ -223,9 +217,7 @@ class GoLiveStatus(ReadModel):
             boxes=[{"key": box["key"], "state": box["state"]} for box in shown.boxes],
             done=shown.done,
             total=shown.total,
-            preparation=shown.preparation,
-            max_preparations=MAX_PREPARATIONS,
-            prepared_id=shown.prepared.pk if shown.prepared else None,
+            generation_id=shown.prepared.pk if shown.prepared else None,
             failed_at=shown.failed_at,
             stop_kind=shown.stop_kind,
             stopped_by_other=shown.stopped_by_other,
@@ -384,8 +376,8 @@ def start_prompt_lines(caller, service, token):
     cleanup = inputs.cleanup
     return (
         "Start go-live for the current Testing draft. Testing data is deleted; "
-        "the system refreshes ParishSoft data and prepares new Family links by "
-        "itself. Nothing reaches Families until you confirm.",
+        "the system refreshes ParishSoft data and checks that every Family has "
+        "its link. Nothing reaches Families until you confirm.",
         f"Form submissions in Testing: {cleanup.submissions}. Families with "
         f"Testing responses: {cleanup.families}. Testing messages: {cleanup.messages}. "
         f"Testing records to delete: {cleanup.inventory.total}.",
@@ -469,7 +461,7 @@ def start(caller, service, *, token, context, asked=True):
 def prepare_control(caller, service, action):
     """The Prepare control ``action`` the step offers now: ``(token, shown)``.
 
-    ``action`` is ``again`` (Refresh and prepare again) or ``stop`` (Stop
+    ``action`` is ``again`` (Refresh and check again) or ``stop`` (Stop
     go-live). Read passively before the prompt; a control the step does not
     offer now is ``stale_version``.
     """
@@ -489,12 +481,12 @@ def prepare_control(caller, service, action):
 
 
 def again_prompt_lines(shown):
-    """Refresh and prepare again's prompt: the page's own sentence
+    """Refresh and check again's prompt: the page's own sentence
     (go-live-prepare.html's note for ``again``)."""
     return (
-        "Refresh and prepare again: request a new ParishSoft refresh, then "
-        "prepare new Family links from it. It does not delete Testing data "
-        "again.",
+        "Refresh and check again: request a new ParishSoft refresh, which adds "
+        "any missing Family link, then check the links again. It does not "
+        "delete Testing data again.",
     )
 
 
@@ -503,7 +495,6 @@ def stop_prompt_lines(shown):
     (go-live-stop-review.html)."""
     first = {
         "cleanup": "Testing data deletion stops at the next safe point. ",
-        "links": "The prepared Family links are discarded. ",
     }.get(shown.stop_kind, "")
     return (
         "Stop go-live. "
@@ -517,7 +508,7 @@ def stop_prompt_lines(shown):
 class PrepareResult(ReadModel):
     """``go-live refresh-again`` or ``go-live stop``: the step after it.
 
-    ``attempt`` is the attempt Refresh and prepare again began (None for a
+    ``attempt`` is the attempt Refresh and check again began (None for a
     stop).
     """
 
@@ -526,7 +517,7 @@ class PrepareResult(ReadModel):
 
 
 def apply_prepare(caller, service, action, *, token, context):
-    """Refresh and prepare again or Stop go-live, as the page's ``_act``.
+    """Refresh and check again or Stop go-live, as the page's ``_act``.
 
     In one work transaction, as the page: admit with activity, read the
     step, and act only while it still offers the same control (controls are
@@ -582,9 +573,9 @@ class RetryResult(ReadModel):
     """``go-live retry``: what was retried, and the step after it.
 
     ``step`` is ``activation``, ``prepare`` or ``check``; ``retried`` is
-    ``mail_preparation``, ``cleanup``, ``links``, ``links_discard`` or
-    ``stop``; ``status`` is ``go-live progress``'s document for
-    ``activation``, else ``go-live status``'s.
+    ``mail_preparation``, ``cleanup`` or ``stop``; ``status`` is
+    ``go-live progress``'s document for ``activation``, else
+    ``go-live status``'s.
     """
 
     step: str
@@ -681,11 +672,10 @@ class ConfirmPreview(ReadModel):
 
     campaign_id: UUID
     request_id: UUID
-    preparation_id: UUID
+    generation_id: UUID
     target_state: str
     starts_at: datetime
     start_passed: bool
-    reprepared: bool
     counts: dict
     preview: dict
 
@@ -716,11 +706,10 @@ def preview_confirm(caller, service):
     return ConfirmPreview(
         campaign_id=campaign_id,
         request_id=shown.request.pk,
-        preparation_id=shown.prepare.prepared.pk,
+        generation_id=shown.prepare.prepared.pk,
         target_state=shown.target,
         starts_at=shown.preview.readiness.campaign.active_configuration.starts_at,
         start_passed=shown.start_passed,
-        reprepared=shown.reprepared,
         counts=confirmation_commands.preview_counts(shown.preview),
         preview={"token": review},
     )

@@ -141,11 +141,11 @@ def confirmed(request, monkeypatch, *, days):
         ),
     )
     links = request.getfixturevalue("ready_links")
-    preparation, arguments = prepare(links)
+    transition, arguments = prepare(links)
     with web_login():
         _, _, token = fresh(arguments)
         receipt = confirm(*arguments, token=token, typed="Production")
-    campaign = preparation.transition.campaign
+    campaign = transition.campaign
     campaign.refresh_from_db()
     return SimpleNamespace(
         login=arguments[0],

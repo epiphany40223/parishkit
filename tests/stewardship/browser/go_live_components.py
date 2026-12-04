@@ -424,7 +424,7 @@ def actions():
     the retry redirect back there (so the in-place answer is the check
     passed), Review answers the dialog's review, and Apply redirects to the
     step in progress, Prepare, which the dialog then opens. Every Prepare
-    form posts to PREPARE: Retry and Refresh and prepare again redirect back
+    form posts to PREPARE: Retry and Refresh and check again redirect back
     there, Stop go-live's Review answers its dialog, and its Apply redirects
     to Check.
     """
@@ -519,12 +519,15 @@ def prepare_pages(context, admin):
         (PREPARE, prepare_stage("running", "cleanup", done=4210, total=9800)),
         ("/go-live-prepare-refresh", prepare_stage("running", "refresh", 1)),
         (
+            # The refresh promoted, but the links are still missing (#205).
             "/go-live-prepare-links",
-            prepare_stage("running", "preparing", 2, done=812, total=1031),
-        ),
-        (
-            "/go-live-prepare-again-links",
-            prepare_stage("running", "repreparing", 2, preparation=2),
+            prepare_stage(
+                "again",
+                "links_missing",
+                2,
+                "failed",
+                controls={"again": "synthetic-again"},
+            ),
         ),
         (
             "/go-live-prepare-failed",
@@ -539,13 +542,11 @@ def prepare_pages(context, admin):
         ),
         (
             "/go-live-prepare-again",
-            # Nothing runs while the step waits, so the links box is Not
-            # started, never In progress.
+            # The links are there; only the refresh hold ended.
             prepare_stage(
                 "again",
                 "hold_ended",
-                2,
-                "waiting",
+                3,
                 controls={"again": "synthetic-again"},
             ),
         ),
@@ -570,7 +571,6 @@ def prepare_pages(context, admin):
             # Quick, so a test sees an in-place update without waiting long.
             "live_interval": 2000,
             "live_limit": 3 * 60 * 60 * 1000,
-            "max_preparations": 4,
         }
         pages[path] = (
             "text/html",
@@ -579,7 +579,7 @@ def prepare_pages(context, admin):
                 context | {"admin_chrome": admin} | values,
             ),
         )
-    review = prepare_stage("ready", None, 3, stop_kind="links")
+    review = prepare_stage("ready", None, 3)
     pages["/go-live-prepare-review"] = (
         "text/html",
         render_to_string(
@@ -699,7 +699,7 @@ def confirm_pages(context, admin):
         ),
         (
             "/go-live-confirm-moved",
-            confirm_shown(context, "moved", "running", "repreparing", preparation=2),
+            confirm_shown(context, "moved", "again", "links_missing"),
         ),
         # Go-live is not in progress: stopped by another Administrator,
         # never started, or Production already confirmed.

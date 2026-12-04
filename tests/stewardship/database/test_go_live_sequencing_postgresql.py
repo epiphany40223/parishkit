@@ -1,10 +1,12 @@
-"""Go-live sequencing: attempts, the refresh hold and automatic link work (#462).
+"""Go-live sequencing: attempts, the refresh hold and the draft's links (#462, #205).
 
 A go-live request whose cleanup completed, started by a real Administrator.
 Start's refresh is queued with ``begin_attempt``; promotions are real source
-promotions. The scheduler's producer runs as the restricted scheduler login
-under a real scheduler session, and the link tasks it creates run as the
-worker, so every step goes through the owners and their SQL checks.
+promotions, which make the Testing draft's Family links when it has none
+(#205), so go-live itself prepares, replaces and discards no link. Link
+tasks of a preparation made before #205 run as the worker
+(``run_link_task``), so every step goes through the owners and their SQL
+checks.
 """
 
 import logging
@@ -17,7 +19,6 @@ from parishkit.stewardship.accounts.policy_models import PortalUser
 from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns import go_live_sequencing as sequencing
 from parishkit.stewardship.campaigns.activation_models import (
-    ProductionTokenCancellation,
     ProductionTokenPreparation,
 )
 from parishkit.stewardship.campaigns.activation_tasks import token_handler
@@ -25,21 +26,24 @@ from parishkit.stewardship.campaigns.activation_tokens import (
     CLEANUP_TASK_TYPE,
     TASK_TYPE,
 )
+from parishkit.stewardship.campaigns.credential_models import (
+    FamilyAccessToken,
+    FamilyAccessTokenGeneration,
+)
 from parishkit.stewardship.campaigns.go_live_sequencing import (
     ATTEMPT_CAP,
     REFRESH_HOLD,
-    GoLiveProducer,
     attempts,
     begin_attempt,
     held_until,
-    preparation_key,
     refresh_command_id,
     refreshes_held,
 )
+from parishkit.stewardship.campaigns.link_tokens import covers_population
+from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
-from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs.dispatch import execute_hint
 from parishkit.stewardship.jobs.queues import WorkQueue
@@ -49,6 +53,7 @@ from parishkit.stewardship.source.refresh_models import SourceRefreshCommand
 from parishkit.stewardship.storage import StaleRecordError
 
 from .auth_builders import signed_in, unguarded
+from .credential_builders import without_draft_links
 from .response_builders import response_source
 from .test_background_grants_postgresql import task_login
 from .test_scheduler_link_preparation_postgresql import cleaned_up
@@ -70,7 +75,7 @@ def go_live(response_service, google):
 
 
 def start(request, admin, number=None):
-    """Begin the next attempt as Start (or Refresh and prepare again) will."""
+    """Begin the next attempt as Start (or Refresh and check again) will."""
     return begin_attempt(
         request,
         number=len(attempts(request)) + 1 if number is None else number,
@@ -86,17 +91,12 @@ def refreshed(harness):
     return promote(snapshot, claim, harness.campaign, harness.rings)
 
 
-def step():
-    """One scheduler pass of the go-live producer, as the scheduler login."""
-    with (
-        task_login(ServiceRole.SCHEDULER, exact=True, reconnect=True),
-        scheduler_session() as guard,
-    ):
-        return GoLiveProducer()(guard)
-
-
 def run_link_task(harness, task_id, *, cleanup=False):
-    """Run one link task as the worker, through the maintained dispatcher."""
+    """Run one link task as the worker, through the maintained dispatcher.
+
+    For a link preparation or discard recorded through the links owner, as
+    one made before #205 was; go-live itself records none.
+    """
     handlers = {
         TASK_TYPE: token_handler(public=harness.rings.public),
         CLEANUP_TASK_TYPE: token_handler(cleanup=True),
@@ -163,98 +163,43 @@ def test_cancelling_the_request_ends_the_hold_at_once(go_live):
     assert attempt.hold_end == ended
 
 
-def test_the_producer_prepares_discards_and_prepares_again(go_live, caplog):
-    """Prepare after the refresh; a later promotion discards and prepares again."""
+def test_the_attempts_refresh_makes_the_drafts_links_once(go_live):
+    """A go-live started before the draft has links gets them from its refresh.
+
+    The attempt's refresh promotes and its population run makes the draft's
+    one active generation, covering every Portal-eligible Family; a later
+    promotion keeps that generation (no link goes stale or is replaced).
+    Go-live records no link preparation (#205).
+    """
     harness, admin, request = go_live
-    # No attempt yet: the producer does nothing at all.
-    assert step() == ()
+    campaign = Campaign.objects.get(pk=harness.campaign.pk)
+    without_draft_links(campaign)
     start(request, admin)
-    # Waiting for the attempt's refresh.
-    assert step() == ()
-    assert not ProductionTokenPreparation.objects.exists()
     refreshed(harness)
-    (prepared,) = step()
-    assert (prepared.action, prepared.attempt, prepared.preparation) == (
-        "prepare",
-        1,
-        1,
+    campaign.refresh_from_db()
+    generation = FamilyAccessTokenGeneration.objects.get(
+        pk=campaign.active_token_generation_id
     )
-    first = ProductionTokenPreparation.objects.get(
-        request_key=preparation_key(request.pk, 1, 1)
+    assert (generation.state, generation.configuration_request_id) == (
+        "active",
+        None,
     )
-    assert first.actor_id == admin
-    assert run_link_task(harness, first.task_id)
-    # Current links: nothing to do.
-    assert step() == ()
-    # Another promotion makes them stale: discard, dispose, prepare again.
-    refreshed(harness)
-    (discarded,) = step()
-    assert discarded.action == "discard"
-    cancellation = ProductionTokenCancellation.objects.get(preparation=first)
-    assert cancellation.actor_id == admin
-    assert run_link_task(harness, cancellation.task_id, cleanup=True)
-    (again,) = step()
-    assert (again.action, again.preparation) == ("prepare", 2)
-    assert ProductionTokenPreparation.objects.filter(
-        request_key=preparation_key(request.pk, 1, 2)
-    ).exists()
-
-
-def test_the_producer_stops_at_the_preparation_cap(go_live, monkeypatch):
-    """After the last allowed preparation goes stale, nothing more is requested."""
-    harness, admin, request = go_live
-    monkeypatch.setattr(sequencing, "MAX_PREPARATIONS", 1)
-    start(request, admin)
-    refreshed(harness)
-    (prepared,) = step()
-    preparation = ProductionTokenPreparation.objects.get()
-    assert run_link_task(harness, preparation.task_id)
-    refreshed(harness)
-    (discarded,) = step()
-    assert discarded.action == "discard"
-    cancellation = ProductionTokenCancellation.objects.get()
-    assert run_link_task(harness, cancellation.task_id, cleanup=True)
-    assert step() == ()
-    with work_transaction():
-        assert sequencing.advance(database_now()).action == "exhausted"
-    assert ProductionTokenPreparation.objects.count() == 1
-
-
-def test_the_producer_stops_at_the_hold_end(go_live, monkeypatch):
-    """Once the hold has ended, no preparation is requested for that attempt."""
-    harness, admin, request = go_live
-    monkeypatch.setattr(sequencing, "REFRESH_HOLD", timedelta(0))
-    start(request, admin)
-    refreshed(harness)
-    assert not refreshes_held(database_now())
-    assert step() == ()
-    assert not ProductionTokenPreparation.objects.exists()
-
-
-def test_a_refused_step_records_nothing(go_live, caplog):
-    """A requester who is no longer an Administrator: refused, nothing written."""
-    from django.db.models import F
-
-    harness, admin, request = go_live
-    start(request, admin)
-    refreshed(harness)
-    with unguarded():
-        PortalUser.objects.filter(pk=admin).update(
-            disabled=True, version=F("version") + 1
+    assert covers_population(campaign)
+    tokens = set(
+        FamilyAccessToken.objects.filter(generation=generation).values_list(
+            "pk", "digest"
         )
-    caplog.set_level(logging.INFO, logger="parishkit.stewardship")
-    producer = GoLiveProducer()
-    with (
-        task_login(ServiceRole.SCHEDULER, exact=True, reconnect=True),
-        scheduler_session() as guard,
-    ):
-        assert producer(guard) == ()
-        assert producer(guard) == ()
+    )
+    assert tokens
+    refreshed(harness)
+    campaign.refresh_from_db()
+    assert campaign.active_token_generation_id == generation.pk
+    assert tokens <= set(
+        FamilyAccessToken.objects.filter(generation=generation).values_list(
+            "pk", "digest"
+        )
+    )
     assert not ProductionTokenPreparation.objects.exists()
-    # Logged once, and the refused step was not asked again.
-    refusals = [r for r in caplog.records if r.msg is Event.GO_LIVE_STEP_REFUSED]
-    assert len(refusals) == 1
-    assert producer.refused == {(request.pk, ("prepare", 1, 1))}
 
 
 def test_scheduled_refreshes_wait_for_the_attempt(go_live, caplog):
@@ -286,54 +231,6 @@ def test_scheduled_refreshes_wait_for_the_attempt(go_live, caplog):
     assert SourceRefreshTick.objects.exists()
 
 
-def test_a_second_attempt_discards_the_first_attempts_links(go_live):
-    """Attempt 2 first discards attempt 1's live links, then prepares (H1)."""
-    harness, admin, request = go_live
-    start(request, admin)
-    refreshed(harness)
-    (prepared,) = step()
-    first = ProductionTokenPreparation.objects.get()
-    assert run_link_task(harness, first.task_id)
-    # Refresh and prepare again begins attempt 2 with its own refresh.
-    start(request, admin)
-    refreshed(harness)
-    (discarded,) = step()
-    assert (discarded.action, discarded.attempt) == ("discard_prior", 2)
-    cancellation = ProductionTokenCancellation.objects.get(preparation=first)
-    # Waiting for disposal: nothing else is asked.
-    assert step() == ()
-    assert run_link_task(harness, cancellation.task_id, cleanup=True)
-    (again,) = step()
-    assert (again.action, again.attempt, again.preparation) == ("prepare", 2, 1)
-    assert ProductionTokenPreparation.objects.filter(
-        request_key=preparation_key(request.pk, 2, 1)
-    ).exists()
-
-
-def test_a_preparation_from_the_links_page_is_discarded_first(go_live):
-    """A preparation made by hand on today's links page does not block (H1)."""
-    from parishkit.stewardship.campaigns.activation_tokens import request_preparation
-
-    harness, admin, request = go_live
-    start(request, admin)
-    refreshed(harness)
-    manual = request_preparation(
-        transition_id=request.pk,
-        request_key=uuid4(),
-        actor_id=admin,
-        correlation_id=uuid4(),
-        admit=lambda *args: True,
-    )
-    (discarded,) = step()
-    assert discarded.action == "discard_prior"
-    cancellation = ProductionTokenCancellation.objects.get(preparation=manual)
-    assert run_link_task(harness, cancellation.task_id, cleanup=True)
-    # The hand-made preparation's own task, still queued, now ends cancelled.
-    run_link_task(harness, manual.task_id)
-    (prepared,) = step()
-    assert (prepared.action, prepared.preparation) == ("prepare", 1)
-
-
 def test_held_until_reads_as_the_scheduler_and_the_worker(go_live):
     """The health check (worker) and refresh producer (scheduler) can read it."""
     harness, admin, request = go_live
@@ -345,57 +242,6 @@ def test_held_until_reads_as_the_scheduler_and_the_worker(go_live):
         with task_login(role, exact=True, reconnect=True):
             assert held_until(inside) == attempt.hold_end
             assert refreshes_held(database_now()) is True
-
-
-def links_page_preparation(request, admin):
-    """A preparation an Administrator made by hand on today's links page."""
-    from parishkit.stewardship.campaigns.activation_tokens import request_preparation
-
-    return request_preparation(
-        transition_id=request.pk,
-        request_key=uuid4(),
-        actor_id=admin,
-        correlation_id=uuid4(),
-        admit=lambda *args: True,
-    )
-
-
-def test_an_exhausted_attempt_leaves_a_hand_made_preparation_alone(
-    go_live, monkeypatch
-):
-    """With no preparation left to make, nobody else's links are discarded."""
-    harness, admin, request = go_live
-    monkeypatch.setattr(sequencing, "MAX_PREPARATIONS", 1)
-    start(request, admin)
-    refreshed(harness)
-    step()
-    own = ProductionTokenPreparation.objects.get()
-    assert run_link_task(harness, own.task_id)
-    refreshed(harness)
-    step()
-    assert run_link_task(
-        harness, ProductionTokenCancellation.objects.get().task_id, cleanup=True
-    )
-    manual = links_page_preparation(request, admin)
-    assert step() == ()
-    assert not ProductionTokenCancellation.objects.filter(preparation=manual).exists()
-
-
-def test_a_refused_next_preparation_leaves_a_hand_made_one_alone(go_live):
-    """Once the attempt's next preparation was refused, nothing is discarded."""
-    harness, admin, request = go_live
-    start(request, admin)
-    refreshed(harness)
-    manual = links_page_preparation(request, admin)
-    with (
-        task_login(ServiceRole.SCHEDULER, exact=True, reconnect=True),
-        work_transaction(),
-    ):
-        taken = sequencing.advance(
-            database_now(), refused=frozenset({("prepare", 1, 1)})
-        )
-    assert (taken.action, taken.of) == ("refused", "prepare")
-    assert not ProductionTokenCancellation.objects.filter(preparation=manual).exists()
 
 
 def test_the_latest_hold_end_is_the_last_one_already_passed(go_live, monkeypatch):

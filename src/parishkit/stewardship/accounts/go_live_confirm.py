@@ -1,6 +1,6 @@
 """The Go live page's Confirm Production step: its state (#1585 slice 4).
 
-Once the Family links are prepared on current ParishSoft data (the Prepare
+Once every Family has its link on current ParishSoft data (the Prepare
 step's ``ready``), Confirm Production (admin-portal spec, "Go live page")
 shows one impact preview and confirms in the shared review dialog, with the
 typed ``Production`` word. The step is drawn from durable state on every
@@ -13,15 +13,14 @@ is one of:
   campaign went live, live mail is uncertain, an integration check is out
   of date); no primary.
 - ``hold_ended``: the attempt's refresh hold ended before confirming;
-  the primary is Prepare's Refresh and prepare again.
+  the primary is Prepare's Refresh and check again.
 - ``closed``: the campaign ended while waiting; only Stop go-live is left.
-- ``moved``: Prepare is no longer done (ParishSoft data changed, so new
-  links are being prepared; or the links were never ready); the step leads
-  to Prepare.
+- ``moved``: Prepare is not done (the Family links are not checked yet, or
+  are missing); the step leads to Prepare.
 - ``stopped``, ``not_started`` and ``confirmed``: go-live is not in
   progress; the step leads to Check or Production activation.
 
-Presentation only: it grants nothing. Stop go-live and Refresh and prepare
+Presentation only: it grants nothing. Stop go-live and Refresh and check
 again are Prepare's own controls (``go_live_prepare``), posted to Prepare.
 The Confirm Production dialog's Apply mints the SQL confirmation token
 then, from a re-checked preview (``go_live_confirm_views``).
@@ -44,8 +43,9 @@ class Confirm:
     """The Confirm Production step as drawn now (see the module docstring).
 
     ``prepare`` is the Prepare step read it comes from: its request, its
-    controls (Stop go-live, Refresh and prepare again) and the prepared
-    links. ``preview`` is the impact preview (``ready`` and ``problems``).
+    controls (Stop go-live, Refresh and check again) and the campaign's
+    active link generation. ``preview`` is the impact preview (``ready``
+    and ``problems``).
     ``confirmed_by_other`` is set when another Administrator confirmed.
     """
 
@@ -82,11 +82,6 @@ class Confirm:
         starts = self.preview.readiness.campaign.active_configuration.starts_at
         return self.request.created_at < starts <= self.preview.readiness.observed_at
 
-    @property
-    def reprepared(self):
-        """Whether ParishSoft data changed and the links were prepared again."""
-        return self.prepare.preparation > 1
-
     def counts(self):
         """The preview's headline counts for the page and the dialog."""
         families = self.preview.families.counts
@@ -104,7 +99,7 @@ def read(request, service, campaign_id, *, preview=True):
     """The Confirm Production step of the current Testing draft, read now.
 
     Prepare's read decides where the go-live stands. Only once its links
-    are ready is the impact preview built (``preview`` False skips it: the
+    are checked is the impact preview built (``preview`` False skips it: the
     dialog's Apply builds its own, after the public web address check).
     The preview's readiness re-check runs under the attempt's freshness
     rule (``confirmation_readiness.go_live_source``).
@@ -129,7 +124,7 @@ def read(request, service, campaign_id, *, preview=True):
             request, service, campaign_id, shown.request.pk, shown.prepared.pk
         )
     except StaleRecordError:
-        # The links stopped being current, or the mail impact moved, between
+        # The links stopped covering every Family, or the mail impact moved, between
         # Prepare's read and the preview's: the next read settles which.
         return Confirm("moved", shown)
     problems = set(built.problems)

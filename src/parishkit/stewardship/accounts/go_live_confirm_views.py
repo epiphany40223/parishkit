@@ -5,7 +5,7 @@ and answers the Confirm Production dialog. Its Review answers a fragment
 of the shared review dialog; its Apply answers a redirect to Production
 activation (the Activation step) or a refusal drawn inside the dialog,
 never a page, so a browser reload never sends a form again. Stop go-live
-and Refresh and prepare again post to the Prepare step, which owns them.
+and Refresh and check again post to the Prepare step, which owns them.
 
 Every rule of the final confirmation stays with its owners
 (``confirmation_commands``, the SQL confirmation guard): the readiness
@@ -154,7 +154,7 @@ def _review(request, service, campaign_id):
     """The dialog's Review: the preview to confirm, or a refusal.
 
     It asks for no recent sign-in (#1547). The binding names the
-    request, the prepared links, the preview's inputs digest, target and
+    request, the draft's link generation, the preview's inputs digest, target and
     shown counts and a fresh request key, signed without a time: Apply
     compares it with the preview it builds again.
     """
@@ -185,7 +185,7 @@ def review_confirm(caller, service, campaign_id):
         {
             "actor": str(actor.identity),
             "request": str(shown.request.pk),
-            "preparation": str(shown.prepare.prepared.pk),
+            "generation": str(shown.prepare.prepared.pk),
             "digest": readiness.digest,
             "target": readiness.target_state,
             "counts": confirmation_commands.preview_counts(shown.preview),
@@ -203,7 +203,7 @@ def _binding(token):
     if type(value) is not dict or set(value) != {
         "actor",
         "request",
-        "preparation",
+        "generation",
         "digest",
         "target",
         "counts",
@@ -267,7 +267,7 @@ def apply_review(caller, service, campaign_id, *, review, typed, record=None):
     if shown.state != "ready":
         return _not_ready(shown)
     row, prepared = shown.request, shown.prepare.prepared
-    if (str(row.pk), str(prepared.pk)) != (binding["request"], binding["preparation"]):
+    if (str(row.pk), str(prepared.pk)) != (binding["request"], binding["generation"]):
         return "changed", None
     try:
         preview, verified, token = confirmation_commands.verify_preview(

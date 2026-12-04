@@ -531,4 +531,32 @@ def reconcile_families(
             from .link_tokens import extend_active_generation
 
             extend_active_generation(campaign, public=public)
+        else:
+            _draft_links(campaign, public, correlation_id)
         return len(changed)
+
+
+def _draft_links(campaign, public, correlation_id):
+    """Make the Testing draft's first links, if it has none (#205).
+
+    The link step of the population run (architecture spec, "Real
+    credential lifecycle"): for the current campaign while it is a draft in
+    Testing, with no restore review and no active link generation, in the
+    transaction that just recorded its population. It runs in a savepoint:
+    if it fails (for example, the public token keyring no longer matches the
+    recorded inventory, or no public token key is mounted), only the links
+    roll back, the failure is logged and the promotion commits; the next
+    promotion tries again. A caller without the work order (source promotion
+    and final setup always hold it) makes none either, and that is logged.
+    """
+    from .link_tokens import draft_links_due, make_draft_links
+    from .work_locks import require_work_order
+
+    if not draft_links_due(campaign):
+        return
+    try:
+        with transaction.atomic():
+            require_work_order()
+            make_draft_links(campaign, public=public, correlation_id=correlation_id)
+    except (DatabaseError, CryptographicError, StorageInvariantError) as error:
+        emit_failure(error, level=logging.WARNING, name_class=True)

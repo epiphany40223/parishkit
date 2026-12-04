@@ -75,6 +75,8 @@ def test_activation_and_subsequent_policy_edit_have_independent_versions(tmp_pat
 def test_transition_replay_is_exact_and_rechecks_admission(tmp_path):
     """A saved command is not authority; retry does not add history or catch-up rows."""
     _, campaign, actor = draft_campaign(tmp_path)
+    # Making the draft's links raises the campaign's version (#205), so first.
+    generation = prepared_tokens(campaign, actor)
     runtime = SystemConfiguration.objects.get()
     arguments = dict(
         campaign_id=campaign.pk,
@@ -85,7 +87,7 @@ def test_transition_replay_is_exact_and_rechecks_admission(tmp_path):
         actor_id=actor,
         correlation_id=uuid4(),
         admit=admit_test_work,
-        token_generation_id=prepared_tokens(campaign, actor),
+        token_generation_id=generation,
     )
     with campaign_clock(campaign.active_configuration.starts_at):
         first = transition_campaign(**arguments)

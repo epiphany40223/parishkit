@@ -1434,7 +1434,21 @@ BEGIN
               AND t.before_state=OLD.state AND t.after_state=NEW.state
               AND t.actor_id IS NOT DISTINCT FROM NEW.actor_id AND t.correlation_id=NEW.correlation_id)
             AND NOT EXISTS (SELECT 1 FROM stewardship_campaign_control k WHERE k.campaign_id=NEW.id AND k.expected_version=OLD.version
-                AND k.actor_id IS NOT DISTINCT FROM NEW.actor_id AND k.correlation_id=NEW.correlation_id AND NEW.state=OLD.state) THEN
+                AND k.actor_id IS NOT DISTINCT FROM NEW.actor_id AND k.correlation_id=NEW.correlation_id AND NEW.state=OLD.state)
+            -- The Testing draft's own links (#205): stewardship_draft_links_v1
+            -- sets the first active generation of the current draft, and
+            -- only that pointer and the version, under its transaction-local
+            -- marker naming that generation. Any login can set the marker:
+            -- it says which write is meant. The pointer's column grants, and
+            -- stewardship_token_activation_v1's ready, current and complete
+            -- generation, are what protect it.
+            AND NOT (OLD.state='draft' AND OLD.active_token_generation_id IS NULL
+                AND NEW.active_token_generation_id IS NOT NULL
+                AND current_setting('stewardship.draft_links',true)=NEW.active_token_generation_id::text
+                AND (to_jsonb(NEW)-ARRAY['active_token_generation_id','version','updated_at'])
+                    =(to_jsonb(OLD)-ARRAY['active_token_generation_id','version','updated_at'])
+                AND EXISTS (SELECT 1 FROM stewardship_system_configuration r WHERE r.current_campaign_id=NEW.id
+                    AND r.mode='testing' AND NOT r.restore_review_required)) THEN
             RAISE EXCEPTION 'Campaign writes require lifecycle evidence' USING ERRCODE='23514';
         END IF;
     ELSIF NOT EXISTS (
@@ -1461,8 +1475,10 @@ BEGIN
     UPDATE stewardship_campaign SET state=NEW.after_state, version=version+1,
         structural_locked=CASE WHEN NEW.action='withdraw' THEN false WHEN NEW.action='activate' THEN true ELSE structural_locked END,
         ever_active=ever_active OR NEW.after_state='active',
+        -- Cancel go-live (withdraw) keeps the draft's links (#205); activate
+        -- carries the generation that is already active.
         active_token_generation_id=CASE WHEN NEW.action IN ('activate','reopen') THEN NEW.token_generation_id
-            WHEN NEW.action IN ('close','withdraw') THEN NULL ELSE active_token_generation_id END,
+            WHEN NEW.action='close' THEN NULL ELSE active_token_generation_id END,
         readiness_revision=readiness_revision+CASE WHEN NEW.action IN ('activate','withdraw','reopen') THEN 1 ELSE 0 END,
         production_cycle=production_cycle+CASE WHEN NEW.action='withdraw' THEN 1 ELSE 0 END,
         actor_id=NEW.actor_id, correlation_id=NEW.correlation_id WHERE id=NEW.campaign_id;
@@ -1521,7 +1537,17 @@ BEGIN
     expected_mode := r.mode;
     CASE NEW.action
         WHEN 'activate' THEN
-            IF c.state<>'draft' OR r.mode<>'testing' OR instant>=p.ends_at OR NEW.token_generation_id IS NULL THEN
+            -- Activation carries the draft's active generation (#205), and
+            -- only Confirm Production activates: its effect inserts this
+            -- row for the confirmation its guard admitted after the
+            -- coverage and Testing-cleanup checks. Only the schema owner
+            -- may activate without one.
+            IF c.state<>'draft' OR r.mode<>'testing' OR instant>=p.ends_at OR NEW.token_generation_id IS NULL
+               OR NEW.token_generation_id IS DISTINCT FROM c.active_token_generation_id
+               OR (NOT pg_has_role(session_user,(SELECT nspowner FROM pg_namespace WHERE nspname='public'),'USAGE')
+                   AND NOT EXISTS (SELECT 1 FROM stewardship_production_confirmation confirmation
+                       WHERE confirmation.activation_id=NEW.id
+                         AND confirmation.generation_id=NEW.token_generation_id)) THEN
                 RAISE EXCEPTION 'Activation is not admitted' USING ERRCODE='23514'; END IF;
             expected_state := CASE WHEN instant<p.starts_at THEN 'scheduled' ELSE 'active' END;
             expected_mode := 'production';
@@ -1705,12 +1731,15 @@ BEGIN
         SELECT 1 FROM public.stewardship_activation_catchup d
         JOIN public.stewardship_campaign_transition a ON a.id=d.activation_id
         JOIN public.stewardship_family_token_generation g ON g.id=a.token_generation_id
+        -- The population the links cover now (#205), not the older snapshot
+        -- the generation was made on: later promotions extend it.
+        JOIN public.stewardship_campaign_credentials p ON p.campaign_id=d.campaign_id
         JOIN public.stewardship_task_run t ON t.id=d.task_root_id
         WHERE d.id=NEW.id AND t.root_id=t.id
           AND t.task_type='activation_catchup' AND t.domain_request_id=d.id
           AND t.idempotency_key=d.id::text
           AND t.initiated_by_id IS NOT DISTINCT FROM a.actor_id
-          AND d.source_snapshot_id=g.source_snapshot_id
+          AND d.source_snapshot_id=p.source_snapshot_id
           AND g.campaign_id=d.campaign_id
     ) THEN RAISE EXCEPTION 'Activation requires its atomic catch-up task binding'
         USING ERRCODE='23514'; END IF;
@@ -10990,6 +11019,16 @@ DECLARE generation stewardship_family_token_generation%ROWTYPE;
     current_key_digest text;
 BEGIN
     IF NEW.active_token_generation_id IS NULL OR NEW.active_token_generation_id IS NOT DISTINCT FROM OLD.active_token_generation_id THEN RETURN NEW; END IF;
+    -- Only two writes select a generation (#205): reopen, and the first
+    -- pointer stewardship_draft_links_v1 sets for the current Testing draft
+    -- under its marker. Activation carries the generation already active,
+    -- so its Testing-cleanup checks are the confirmation guard's.
+    IF NOT ((OLD.state='closed' AND NEW.state='active')
+        OR (OLD.state='draft' AND NEW.state='draft' AND OLD.active_token_generation_id IS NULL
+            AND current_setting('stewardship.draft_links',true)=NEW.active_token_generation_id::text
+            AND EXISTS (SELECT 1 FROM stewardship_system_configuration r WHERE r.current_campaign_id=NEW.id
+                AND r.mode='testing' AND NOT r.restore_review_required))) THEN
+        RAISE EXCEPTION 'Only reopen or the draft''s own links select a token generation' USING ERRCODE='23514'; END IF;
     IF NOT pg_try_advisory_xact_lock_shared(736226,1) THEN
         RAISE EXCEPTION 'Token key rotation is busy; retry' USING ERRCODE='23514'; END IF;
     SELECT * INTO deployment FROM stewardship_credential_deployment FOR SHARE;
@@ -11000,29 +11039,12 @@ BEGIN
        OR generation.campaign_id<>NEW.id OR generation.state<>'ready'
        OR generation.credential_epoch IS DISTINCT FROM deployment.family_link_epoch
        OR generation.key_inventory_digest IS DISTINCT FROM current_key_digest
-       OR population.population_dirty OR population.rehearsal_epoch_id IS NOT NULL
+       OR population.population_dirty
        OR generation.coverage_digest IS DISTINCT FROM population.eligibility_digest
        OR generation.coverage_count IS DISTINCT FROM population.eligible_count
        OR generation.source_snapshot_id IS DISTINCT FROM population.source_snapshot_id
-       OR generation.source_generation IS DISTINCT FROM population.source_generation
-       OR EXISTS(SELECT 1 FROM stewardship_rehearsal_credential c
-                 JOIN stewardship_rehearsal_epoch e ON e.id=c.epoch_id WHERE e.campaign_id=NEW.id)
-       OR EXISTS(SELECT 1 FROM stewardship_submission WHERE campaign_id=NEW.id AND mode='test')
-       -- A scalar PK lookup keeps this a baseline-driven existence probe. A
-       -- join may instead scan every Family when cleanup left stale statistics.
-       OR EXISTS(SELECT 1 FROM stewardship_family_form_baseline baseline
-                 WHERE baseline.mode='test' AND (SELECT family.campaign_id
-                     FROM stewardship_family_campaign family WHERE family.id=baseline.family_id)=NEW.id)
-       OR EXISTS(SELECT 1 FROM stewardship_daily_digest_snapshot snapshot
-                 JOIN stewardship_daily_digest_preparation p ON p.id=snapshot.preparation_id
-                 WHERE snapshot.campaign_id=NEW.id AND p.mode='testing')
-       OR EXISTS(SELECT 1 FROM stewardship_weekly_digest_snapshot snapshot
-                 JOIN stewardship_weekly_digest_preparation p ON p.id=snapshot.preparation_id
-                 WHERE snapshot.campaign_id=NEW.id AND p.mode='testing')
-       OR EXISTS(SELECT 1 FROM stewardship_report_email_snapshot snapshot
-                 JOIN stewardship_report_email_preparation p ON p.id=snapshot.preparation_id
-                 WHERE snapshot.campaign_id=NEW.id AND p.mode='testing') THEN
-        RAISE EXCEPTION 'Campaign requires a complete current token generation and rehearsal cleanup' USING ERRCODE='23514'; END IF;
+       OR generation.source_generation IS DISTINCT FROM population.source_generation THEN
+        RAISE EXCEPTION 'Campaign requires a complete current token generation' USING ERRCODE='23514'; END IF;
     IF generation.configuration_request_id IS NULL THEN
         IF generation.configuration_id IS DISTINCT FROM NEW.active_configuration_id THEN
             RAISE EXCEPTION 'Prepared token configuration changed' USING ERRCODE='23514'; END IF;
@@ -11048,11 +11070,15 @@ CREATE FUNCTION public.stewardship_token_campaign_effects_v1() RETURNS trigger
         UPDATE stewardship_family_token_generation SET state='active',version=version+1
         WHERE id=NEW.active_token_generation_id AND state='ready';
     END IF;
-    IF (NEW.state='closed' AND OLD.state<>'closed') OR (NEW.state='draft' AND OLD.state='scheduled') THEN
+    -- Close destroys the links. Cancel go-live (a scheduled campaign's
+    -- return to draft) keeps every code and link (#205) and ends sessions.
+    IF NEW.state='closed' AND OLD.state<>'closed' THEN
         UPDATE stewardship_family_token SET ciphertext=NULL,digest=NULL,destroyed_at=stewardship_campaign_now_v1(),version=version+1
         WHERE campaign_id=NEW.id AND destroyed_at IS NULL;
         UPDATE stewardship_family_token_generation SET state='superseded',version=version+1
         WHERE campaign_id=NEW.id AND state NOT IN ('superseded','cancelled');
+    END IF;
+    IF (NEW.state='closed' AND OLD.state<>'closed') OR (NEW.state='draft' AND OLD.state='scheduled') THEN
         -- At the close, a session Open form's hand-off started (#2294:
         -- assisted_by_id, set only by stewardship_family_assisted_login_v1)
         -- stays live, so Staff mid-entry keep their unsaved work; every
@@ -11070,7 +11096,9 @@ CREATE FUNCTION public.stewardship_token_gate_release_v1() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$ BEGIN
-    IF NEW.active_token_generation_id IS NOT NULL AND NEW.active_token_generation_id IS DISTINCT FROM OLD.active_token_generation_id THEN
+    -- Confirm Production releases the go-live gate: the campaign leaves
+    -- draft through activate (#205), whose generation is already active.
+    IF OLD.state='draft' AND NEW.state IN ('scheduled','active') THEN
         UPDATE stewardship_campaign_credentials SET go_live_gate=false,version=version+1
         WHERE campaign_id=NEW.id AND go_live_gate;
     END IF;
@@ -11135,7 +11163,10 @@ BEGIN
         SELECT 1 FROM stewardship_campaign c
         JOIN stewardship_system_configuration s ON s.current_campaign_id=c.id
         WHERE c.id=generation.campaign_id AND c.active_token_generation_id=generation.id
-          AND c.state IN('scheduled','active') AND s.mode='production'
+          -- A live campaign in Production, or the current Testing draft,
+          -- whose links are made before go-live (#205).
+          AND ((c.state IN('scheduled','active') AND s.mode='production')
+               OR (c.state='draft' AND s.mode='testing'))
           AND NOT s.restore_review_required
         FOR SHARE OF c,s
     ) THEN

@@ -1,12 +1,11 @@
-"""Go-live sequencing: attempts, the refresh hold and automatic link work (#462).
+"""Go-live sequencing: attempts and the refresh hold (#462, #205).
 
 Between Start go-live and Confirm Production the system runs the steps the
 Administrator used to time by hand against the quarter-hour ParishSoft
 refreshes (see docs/specs/stewardship/background-processing/spec.md, "Go-live
-sequencing" and "Refreshes wait for go-live", which arrive with the spec in
-#790).
+sequencing" and "Refreshes wait for go-live").
 
-**Attempts.** Start go-live, and each later Refresh and prepare again, begin
+**Attempts.** Start go-live, and each later Refresh and check again, begin
 an *attempt*, numbered from 1 within the transition request. An attempt is
 nothing but its full refresh: an ordinary manual refresh command whose id is
 ``uuid5(request id, "refresh:<n>")``. So attempts need no table of their own:
@@ -20,41 +19,27 @@ hold end (``hold_end``): ``REFRESH_HOLD`` after the later of the attempt's
 refresh promoting and cleanup completing, but never later than
 ``ATTEMPT_CAP`` after the attempt began. The attempt's refresh is the first
 full refresh that started at or after the attempt began; a later full
-refresh (a manual one, say) does not restart the clock, because the data
-only has to stay put for the links prepared on it. Activation or
+refresh (a manual one, say) does not restart the clock. Activation or
 cancellation of the request ends the hold at once.
 
-**Link work.** The scheduler's producer (``GoLiveProducer``) asks the existing
-owners, as the Administrator who started go-live, for the inactive Family
-link preparation once cleanup is complete and the attempt's refresh has
-promoted. It first discards any live preparation the request already has
-(an earlier attempt's, or one made on the manual links page), discards a
-preparation the data has moved past, and asks for the next one, up to
-``MAX_PREPARATIONS`` per attempt. Preparation ``k`` of attempt ``n`` has
-request key ``uuid5(request id, "prepare:<n>:<k>")``, which does not depend
-on any input, so a preparation refused for an input that changed for good
-never blocks the next number. The producer never confirms Production, never
-starts cleanup, never retries a task and never changes mode or campaign
-lifecycle. Migration 0025 lets the scheduler record those two kinds of rows,
-for that Administrator only. A refusal of authority (the requester is no
-longer a current Administrator) is not retried by this process; the Go live
-page reads the same state and says why.
+**Family links.** Go-live prepares, replaces and discards no link (#205):
+the Testing draft's links are made by the population run itself
+(``family_identity.reconcile_families``), so a go-live started before the
+draft has links gets them from its own attempt's refresh. The Go live
+page's Check Family links stage only checks that every Family has one, and
+the scheduler runs no go-live producer.
 
 Nothing here does anything without an open go-live request with at least one
 attempt in Testing mode; a deployment whose campaign is live in Production
-has no open request, so the producer and the refresh hold are idle there.
+has no open request, so the refresh hold is idle there.
 """
 
-import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import uuid5
 
-from django.db import DatabaseError, connection, transaction
-
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
-from parishkit.stewardship.observability import Event, correlation, emit
-from parishkit.stewardship.storage import StaleRecordError, StorageInvariantError
+from parishkit.stewardship.storage import StaleRecordError
 
 from .production_models import ProductionTransitionEvent, ProductionTransitionRequest
 from .production_states import GATE_OWNING_PRODUCTION_STATES
@@ -64,28 +49,13 @@ from .production_states import GATE_OWNING_PRODUCTION_STATES
 REFRESH_HOLD = timedelta(minutes=60)
 # ... and never longer than this after the attempt began.
 ATTEMPT_CAP = timedelta(hours=3)
-# The first preparation of an attempt and at most three re-preparations.
-MAX_PREPARATIONS = 4
 # The request states that own the go-live gate.
 OPEN_STATES = frozenset(state.value for state in GATE_OWNING_PRODUCTION_STATES)
-# SQL's refusal of authority (insufficient privilege): the intake trigger's
-# requester check. Any other database error is a fault, not a refusal.
-REFUSED_SQLSTATE = "42501"
 
 
 def refresh_command_id(request_id, number):
     """The refresh command id of attempt ``number`` of ``request_id``."""
     return uuid5(request_id, f"refresh:{number}")
-
-
-def preparation_key(request_id, attempt, number):
-    """The request key of preparation ``number`` of ``attempt``."""
-    return uuid5(request_id, f"prepare:{attempt}:{number}")
-
-
-def discard_key(request_id, preparation_id):
-    """The request key of the producer's discard of one preparation."""
-    return uuid5(request_id, f"discard:{preparation_id}")
 
 
 def hold_end(started_at, *, promoted_at=None, cleanup_at=None, ended_at=None):
@@ -276,7 +246,7 @@ def last_hold_end(instant):
 def begin_attempt(request, *, number, actor_id, correlation_id, authorize):
     """Queue attempt ``number``'s full refresh as ``actor_id``; return the number.
 
-    For the web's Start go-live and Refresh and prepare again, which hold
+    For the web's Start go-live and Refresh and check again, which hold
     their own admission (``authorize``, as ``request_refresh`` takes it) and
     pass the number the page offered. A replay of the attempt already begun
     returns it; any other number than the next is refused, so a second
@@ -303,301 +273,3 @@ def begin_attempt(request, *, number, actor_id, correlation_id, authorize):
         authorize=authorize,
     )
     return number
-
-
-def preparations(request, attempt):
-    """The preparations the producer made for ``attempt``, in order.
-
-    They are found by their request keys, counted from 1 until a key has no
-    row; a refused request created no row and so used no number.
-    """
-    from .activation_models import ProductionTokenPreparation
-
-    found, number = [], 1
-    while True:
-        row = ProductionTokenPreparation.objects.filter(
-            transition_id=request.pk,
-            request_key=preparation_key(request.pk, attempt.number, number),
-        ).first()
-        if row is None:
-            return tuple(found)
-        found.append(row)
-        number += 1
-
-
-def live_preparations(request):
-    """The request's preparations that still block a new one, oldest first.
-
-    The same test as ``activation_tokens.preparation_available``, per row: a
-    preparation task not yet finished, or staging or tokens not yet disposed.
-    """
-    from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TaskRun
-
-    from .activation_models import ProductionTokenPreparation
-    from .credential_models import FamilyAccessToken, FamilyAccessTokenGeneration
-
-    rows = ProductionTokenPreparation.objects.filter(transition=request).order_by(
-        "created_at", "id"
-    )
-    live = []
-    for row in rows:
-        if (
-            TaskRun.objects.filter(
-                task_type="production_tokens",
-                domain_request_id=row.pk,
-                state__in=NONTERMINAL_STATES,
-            ).exists()
-            or FamilyAccessTokenGeneration.objects.filter(
-                operation_id=row.pk, state__in=("building", "ready", "active")
-            ).exists()
-            or FamilyAccessToken.objects.filter(
-                generation__operation_id=row.pk, destroyed_at__isnull=True
-            ).exists()
-        ):
-            live.append(row)
-    return tuple(live)
-
-
-@dataclass(frozen=True)
-class Step:
-    """What one producer pass did: ``action`` and the attempt and preparation.
-
-    ``action`` is "prepare", "discard" (the attempt's own stale preparation)
-    or "discard_prior" (a live one from an earlier attempt or the links page)
-    when it requested something, else a
-    reason it waited: "none" (no open request or attempt), "cleanup",
-    "hold_ended", "refresh", "inputs", "current", "disposal", "exhausted" or
-    "refused".
-    """
-
-    action: str
-    attempt: int | None = None
-    preparation: int | None = None
-    # For "refused": the action that was refused.
-    of: str | None = None
-
-    @property
-    def key(self):
-        """The step's identity: the action asked for, or the one refused."""
-        return (self.of or self.action, self.attempt, self.preparation)
-
-
-def _admit(request):
-    """The owners' admission callback: only this open, cleaned-up request."""
-
-    def admit(transition, previous):
-        """Admit link work for the go-live request this pass read."""
-        return transition.pk == request.pk and transition.state == "cleanup_complete"
-
-    return admit
-
-
-def precheck(instant):
-    """Decide, with no lock, whether this pass has anything to do.
-
-    Returns the waiting Step, or None when ``advance`` must look under the
-    work order. ``advance`` decides the same things again under the lock.
-    """
-    request = open_request()
-    attempt = current_attempt(request)
-    if request is None or attempt is None:
-        return Step("none")
-    if request.state != "cleanup_complete":
-        return Step("cleanup", attempt.number)
-    if instant >= attempt.hold_end:
-        return Step("hold_ended", attempt.number)
-    if attempt.promoted_at is None:
-        return Step("refresh", attempt.number)
-    return None
-
-
-def _refused(error):
-    """Whether ``error`` is an owner's or SQL's refusal of authority."""
-    if isinstance(error, PermissionError):
-        return True
-    return (
-        isinstance(error, DatabaseError)
-        and getattr(error.__cause__, "sqlstate", None) == REFUSED_SQLSTATE
-    )
-
-
-def advance(instant, *, refused=frozenset()):
-    """Take at most one step of go-live link work at ``instant``.
-
-    Runs inside the caller's work-order transaction. Each request goes
-    through the existing owners, which recheck everything under their own
-    locks. A refusal of authority is reported as "refused" and changes
-    nothing; a step already refused in this process (``refused``, by step
-    key) is not asked again. Inputs that are momentarily unavailable (a
-    population rebuild after a promotion) wait as "inputs". Any other error
-    is a fault and propagates.
-    """
-    from .activation_cleanup import disposed, request_cancellation
-    from .activation_inputs import TokenPreparationInputs
-    from .activation_models import ProductionTokenCancellation
-    from .activation_tokens import current_inputs, request_preparation
-
-    waiting = precheck(instant)
-    if waiting is not None:
-        return waiting
-    request = open_request()
-    attempt = current_attempt(request)
-    try:
-        current = current_inputs(request)
-    except StaleRecordError:
-        return Step("inputs", attempt.number)
-    made = preparations(request, attempt)
-    latest = made[-1] if made else None
-    number = len(made)
-
-    def discarded(row):
-        """Whether ``row`` already has a discard."""
-        return ProductionTokenCancellation.objects.filter(preparation=row).exists()
-
-    def discard(row):
-        """Discard ``row`` as the go-live requester."""
-        key = discard_key(request.pk, row.pk)
-        request_cancellation(
-            preparation_id=row.pk,
-            request_key=key,
-            actor_id=request.initiated_by_id,
-            correlation_id=key,
-            admit=lambda preparation, previous: _admit(request)(
-                preparation.transition, previous
-            ),
-        )
-        return Step("discard", attempt.number, number)
-
-    # Decide the step first, then take it, so a refused step is recognized
-    # by its key before anything is asked of an owner.
-    if latest is not None and not discarded(latest):
-        if TokenPreparationInputs.retained(latest) == current:
-            return Step("current", attempt.number, number)
-        step, act = Step("discard", attempt.number, number), lambda: discard(latest)
-    else:
-        # Before preparing, any live preparation the request has (an earlier
-        # attempt's, or one made on the manual links page) is discarded and
-        # its disposal awaited: the owner admits only one at a time.
-        #
-        # Someone else's live preparation is discarded only when the attempt
-        # can replace it: not once the attempt's preparations have run out,
-        # and not once its next preparation has been refused here.
-        if number >= MAX_PREPARATIONS:
-            return Step("exhausted", attempt.number, number)
-        following = Step("prepare", attempt.number, number + 1)
-        if following.key in refused:
-            return Step(
-                "refused", following.attempt, following.preparation, of="prepare"
-            )
-        live = live_preparations(request)
-        pending = [row for row in live if not discarded(row)]
-        if pending:
-            row = pending[0]
-
-            def act():
-                """Discard the live preparation that blocks this attempt."""
-                discard(row)
-                return Step("discard_prior", attempt.number, number)
-
-            # Its own refusal key, apart from discarding the attempt's own.
-            step = Step("discard_prior", attempt.number, number)
-        elif live or (latest is not None and not disposed(latest)):
-            return Step("disposal", attempt.number, number)
-        else:
-            step = Step("prepare", attempt.number, number + 1)
-
-            def act():
-                """Request the attempt's next preparation."""
-                return _prepare(request, attempt, number + 1, request_preparation)
-
-    if step.key in refused:
-        return Step("refused", step.attempt, step.preparation, of=step.action)
-    try:
-        with transaction.atomic():
-            return act()
-    except (DatabaseError, PermissionError, StaleRecordError) as error:
-        if isinstance(error, StaleRecordError):
-            # The owner found the inputs moved under its own lock: next pass.
-            return Step("inputs", attempt.number, number)
-        if not _refused(error):
-            raise
-        return Step("refused", step.attempt, step.preparation, of=step.action)
-
-
-def _prepare(request, attempt, number, request_preparation):
-    """Request preparation ``number`` of ``attempt`` as the go-live requester."""
-    key = preparation_key(request.pk, attempt.number, number)
-    request_preparation(
-        transition_id=request.pk,
-        request_key=key,
-        actor_id=request.initiated_by_id,
-        correlation_id=key,
-        admit=_admit(request),
-    )
-    return Step("prepare", attempt.number, number)
-
-
-class GoLiveProducer:
-    """The scheduler's go-live producer: one step of link work per loop.
-
-    It remembers, for this process only, the steps refused for lack of
-    authority (so they are not asked again every loop) and the stops it has
-    logged (so each is logged once). A restarted scheduler may ask a refused
-    step once more, which is harmless.
-    """
-
-    def __init__(self):
-        self.refused = set()
-        self.logged = set()
-
-    def __call__(self, guard):
-        """Take at most one step under the work order; return what it did."""
-        from parishkit.stewardship.jobs.ownership import database_now
-        from parishkit.stewardship.jobs.scheduler import SchedulerGuard
-
-        from .work_locks import work_transaction
-
-        if not isinstance(guard, SchedulerGuard):
-            raise TypeError("Go-live sequencing requires actual scheduler ownership.")
-        if connection.in_atomic_block:
-            raise StorageInvariantError("Go-live sequencing must own its transaction.")
-        guard.check()
-        # Most loops have no go-live at all, or only wait: decide that
-        # without the lock.
-        with transaction.atomic():
-            waiting = precheck(database_now())
-        if waiting is not None:
-            self._log(waiting)
-            return ()
-        with work_transaction():
-            request = open_request()
-            step = advance(database_now(), refused=self._scoped(request))
-        guard.check()
-        if step.action == "refused" and request is not None:
-            self.refused.add((request.pk, step.key))
-        self._log(step, request)
-        return (step,) if step.action in {"prepare", "discard", "discard_prior"} else ()
-
-    def _scoped(self, request):
-        """This request's refused step keys."""
-        if request is None:
-            return frozenset()
-        return frozenset(key for owner, key in self.refused if owner == request.pk)
-
-    def _log(self, step, request=None):
-        """Log a stop or refusal once per request and step, in the process log."""
-        event = {
-            "refused": Event.GO_LIVE_STEP_REFUSED,
-            "exhausted": Event.GO_LIVE_SEQUENCING_STOPPED,
-            "hold_ended": Event.GO_LIVE_SEQUENCING_STOPPED,
-        }.get(step.action)
-        if event is None:
-            return
-        if request is None:
-            with transaction.atomic():
-                request = open_request()
-        if request is None or (request.pk, step.action, step.key) in self.logged:
-            return
-        self.logged.add((request.pk, step.action, step.key))
-        with correlation(request.pk):
-            emit(event, level=logging.INFO)

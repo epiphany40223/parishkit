@@ -41,7 +41,7 @@ STATES = (
     (
         "/go-live-confirm-hold",
         "ParishSoft refreshes resumed while this waited.",
-        "Refresh and prepare again",
+        "Refresh and check again",
         True,
     ),
     (
@@ -52,7 +52,7 @@ STATES = (
     ),
     (
         "/go-live-confirm-moved",
-        "ParishSoft data changed, so new links are being prepared.",
+        "Not available yet: the Family links are not checked yet.",
         "Open Prepare",
         False,
     ),
@@ -319,11 +319,11 @@ def test_a_scheduled_campaign_asks_to_schedule(page, component_origin):
     visible(page.get_by_role("dialog", name="Schedule the campaign?"))
 
 
-def test_links_prepared_again_move_the_watching_page_to_prepare(page, component_origin):
-    """Once ParishSoft data changes, the step settles and opens Prepare."""
+def test_a_missing_link_moves_the_watching_page_to_prepare(page, component_origin):
+    """Once a Family has no link, the step settles and opens Prepare."""
 
     def later(route):
-        """The first read is the page; later ones find the links re-preparing."""
+        """The first read is the page; later ones find a link missing."""
         if route.request.method != "GET" or not later.seen:
             later.seen = True
             route.continue_()

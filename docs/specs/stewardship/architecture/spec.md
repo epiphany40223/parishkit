@@ -550,9 +550,10 @@ cancelled transition, pre-start withdrawal, or later Testing return creates a
 fresh epoch lazily when rehearsal next begins, never reviving old credentials.
 Final Production activation requires the prior epoch to remain invalidated and
 its sensitive credential records to be removed. Stable Production codes and
-Production token generations are not replaced by this cleanup, and under
-the [#205 design](#real-credential-lifecycle) no go-live step replaces,
-rotates or discards a code or link. Storage and
+Production token generations are not replaced by this cleanup, and since #205
+no go-live step replaces, rotates or discards a code or link: the
+Testing draft's links are made before go-live
+([real credential lifecycle](#real-credential-lifecycle)). Storage and
 retired-code reservations follow the
 [data model](../data/spec.md#family-campaign-identity).
 
@@ -709,10 +710,13 @@ episode observation per minute; notification repetition follows the independent
 > [#205](https://github.com/epiphany40223/parishkit/issues/205)
 > (Administrator decisions of 2026-12-02 and 2026-12-03, recorded on the
 > issue: real Family codes work in Testing, there are no separate Testing
-> codes, and the design stays simple). Not built yet. Until its
-> [code changes](#code-changes-for-real-testing-credentials) land, Testing
-> still issues the rehearsal credentials that
-> [Retired rehearsal credentials](#retired-rehearsal-credentials) lists.
+> codes, and the design stays simple). Partly built: the first of its
+> [code changes](#code-changes-for-real-testing-credentials) (links in the
+> Testing draft, and go-live without link preparation) is built; Testing
+> use of the real credentials is not built yet. Until the second lands,
+> Testing still issues the rehearsal credentials that
+> [Retired rehearsal credentials](#retired-rehearsal-credentials) lists,
+> and the draft's links are not used in Testing.
 
 Each Family has one code and one link per campaign, and they are the same in
 Testing and in Production. The mode changes where Family mail goes and what
@@ -798,7 +802,9 @@ and no page, command or task replaces a code or link on request.
   describes.
 - **The upgrades that ship this.** The first refuses to run while a go-live
   is in progress (stop it first), so no go-live started under the old
-  Prepare step is left waiting for its preparation. A draft campaign that
+  Prepare step is left waiting for its preparation. The scripted upgrade
+  checks this in its step 1, before anything stops
+  ([deployment runbook](../../../guides/stewardship-deployment-runbook.md#family-links-in-the-testing-draft-205)). A draft campaign that
   exists then gets its links at the next refresh that promotes; the upgrade
   notes say to run a full ParishSoft refresh right after it (an unchanged
   quick update does not promote). The second stops accepting rehearsal
@@ -925,7 +931,8 @@ function and ends in a `DO` block that raises unless the new definitions are
 installed, tested against the old ones. Both ship before the next go-live
 that needs them.
 
-**1. Links in the draft and go-live without link preparation.**
+**1. Links in the draft and go-live without link preparation.** Built
+(#205 code PR 1; frozen migration 0212).
 
 - `reconcile_families` (`campaigns/family_identity.py`) and
   `campaigns/link_tokens.py` (`extend_active_generation`,
@@ -991,7 +998,10 @@ that needs them.
   campaign leaves `draft` through `activate`, instead of when the active
   generation changes.
 - `stewardship_campaign_transition_v1`: `activate` requires its
-  `token_generation_id` to equal the campaign's active generation.
+  `token_generation_id` to equal the campaign's active generation and,
+  except for the schema owner, the `stewardship_production_confirmation`
+  row of this activation and generation, so no login activates without
+  Confirm Production's coverage and Testing-cleanup checks.
   `stewardship_campaign_transition_effect_v1`: `withdraw` (Cancel go-live)
   keeps the active generation instead of clearing it.
 - `stewardship_token_campaign_effects_v1`: a `scheduled` campaign's return
@@ -1011,14 +1021,20 @@ that needs them.
   `stewardship_production_confirmation_effect_v1`: the activation carries
   the active generation, and catch-up takes its source snapshot from the
   population instead of the preparation.
-- The go-live producer (`campaigns/go_live_sequencing.py`) requests no link
-  preparation, and the Go live page shows the link stage as a check that
-  can fail visibly ([Go live page](../admin-portal/spec.md#go-live-page)):
-  a go-live started before the draft has links gets them from its own
-  refresh, and if that refresh's link step fails, **Refresh and check
-  again** starts an attempt whose refresh tries again. Migration 0025's
-  scheduler admission and the preparation tables stay, unused by new
-  go-lives.
+- `stewardship_catchup_allocation_v1` (and
+  `campaigns/catchup_allocation.py`): the catch-up demand's source snapshot
+  must equal the population's instead of the generation's, which stays the
+  one its links were first made on.
+- The scheduler's go-live producer (`campaigns/go_live_sequencing.py`)
+  retires, since it has nothing left to request, and the Go live page
+  shows the link stage as a check that can fail visibly
+  ([Go live page](../admin-portal/spec.md#go-live-page)): a go-live
+  started before the draft has links gets them from its own refresh, and
+  if that refresh's link step fails, **Refresh and check again** starts an
+  attempt whose refresh tries again. Migration 0025's scheduler admission
+  and the preparation tables stay, unused by new go-lives, and so do
+  Check's link-discard Stopping and Stop failed states, reached only by a
+  go-live stopped before the upgrade.
 - `local/seed_web.py`'s go-live seeding uses the draft's links.
 - The frozen file's `DO` block also refuses to run while a go-live request
   is open (neither cancelled nor activated).

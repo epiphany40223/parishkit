@@ -565,6 +565,12 @@ SEND_STOP_IMPACT_FUNCTION = (
 )
 # The table a stop of one Family send is recorded in (0208, #531).
 SEND_STOP_TABLE = "stewardship_family_send_stop"
+# The Testing draft's links (0212, #205): source promotion seals them and
+# this definer writes the generation, the links and the campaign's first
+# pointer as the schema owner. The worker's own table grants are unchanged.
+DRAFT_LINKS_FUNCTION = (
+    "stewardship_draft_links_v1(uuid, text, text, uuid[], uuid[], text[], text[], uuid)"
+)
 # Publication plans and outcomes (#528, DAT-09.01, migration 0087): the
 # worker writes a preflight's plan and each write attempt's outcome; web
 # reads them all and writes only an Administrator's confirmation.
@@ -717,6 +723,8 @@ CLOSURE_FUNCTIONS = {
     LEADER_LIST_FUNCTION: ("stewardship_accounts", "0046_ministry_leader_list"),
     # Stop this send's preview (0208, #531).
     SEND_STOP_IMPACT_FUNCTION: ("stewardship_campaigns", "0022_family_send_stop"),
+    # The Testing draft's links (0212, #205).
+    DRAFT_LINKS_FUNCTION: ("stewardship_campaigns", "0023_draft_links"),
 }
 
 
@@ -1056,7 +1064,8 @@ def runtime_functions(role, *, target=None):
     sessions, counts an export's read-guard stops, prunes old task events
     and refreshes a staged source snapshot's planner statistics (#895) and,
     after a new campaign's first load, the Family campaign tables'
-    statistics (#1932).
+    statistics (#1932), and source promotion makes the Testing draft's
+    Family links (#205).
     Web and the parishsoft, google_workspace and slack credential installers
     check that the automation session a secret request names is live
     (``stewardship_automation_request_live_v1``, #1763); the google_workspace
@@ -1190,6 +1199,7 @@ def runtime_functions(role, *, target=None):
                 REVIEW_WATERMARK_FUNCTION,
                 FACT_EDITS_FUNCTION,
                 SETUP_BACKUP_CHECK_FUNCTION,
+                DRAFT_LINKS_FUNCTION,
             },
             "download": {LEADER_SCOPE_FUNCTION},
             ServiceRole.ADMIN_RECOVERY: {

@@ -7,10 +7,13 @@ current status. Its state is one of:
 - ``started``: the campaign's latest go-live request still owns the gate
   and nobody asked to stop it; the step says when and by whom it started
   and its one primary opens the step in progress, Prepare (which opens
-  Confirm Production itself once the Family links are ready).
+  Confirm Production itself once the Family links are checked).
 - ``stopping``: a stop was asked and is still running, either Testing data
   deletion stopping at its next safe point (``stop_kind`` "cleanup") or
   the stopped request's prepared Family links being discarded ("links").
+  Since #205 go-live prepares no links and migration 0212 refuses to run
+  while any preparation is left, so "links" (and ``stop_failed``) is only
+  reached by a request stopped before that upgrade.
 - ``stop_failed``: discarding those links failed after its automatic
   retries; the step says when its last attempt failed, and the primary
   retries the same disposal and changes nothing else.
@@ -294,7 +297,7 @@ def bar(state, *, current="check", prepared=False):
     reasons = {"prepare": first, "confirm": first, "activate": first}
     if started:
         reasons = {
-            "confirm": _("Not available yet: the Family links are not prepared yet."),
+            "confirm": _("Not available yet: the Family links are not checked yet."),
             "activate": _("Not available yet: Confirm Production first."),
         }
     done = {"check": started, "prepare": started and prepared, "confirm": confirmed}

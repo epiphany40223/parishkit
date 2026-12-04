@@ -829,7 +829,7 @@ def test_go_live_pages_have_no_refresh_link():
     ):
         text = (TEMPLATES / name).read_text()
         assert 'data-in-place="refresh"' not in text, name
-        # Prepare's one "Refresh" control is Refresh and prepare again, a
+        # Prepare's one "Refresh" control is Refresh and check again, a
         # command; the others have none.
         assert not re.search(r'<a [^>]*>{% translate "Refresh', text), name
         assert f'data-live-status="{region}"' in text, name
@@ -885,7 +885,7 @@ NOT_PAGE_REFRESH = {
     # The Family portal's closed-campaign page (not an Admin page).
     "Check again",
     # The Go live page's Prepare step begins a new go-live attempt (#1585).
-    "Refresh and prepare again",
+    "Refresh and check again",
     # The name of the Prepare step's middle stage box, a label, not a control.
     "Refresh ParishSoft data",
 }

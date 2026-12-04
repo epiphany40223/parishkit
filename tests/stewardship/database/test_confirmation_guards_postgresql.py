@@ -13,6 +13,7 @@ from django.db import connection
 from django.db.models import F
 from django.test import override_settings
 
+from parishkit.stewardship.accounts import go_live_progress
 from parishkit.stewardship.accounts.confirmation_commands import (
     SALT,
     confirm,
@@ -20,7 +21,6 @@ from parishkit.stewardship.accounts.confirmation_commands import (
 )
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.accounts.sessions import database_now, issue_admin
-from parishkit.stewardship.campaigns.activation_cleanup import request_cancellation
 from parishkit.stewardship.campaigns.confirmation_models import ProductionConfirmation
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
@@ -46,8 +46,8 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def test_stale_preview_scope_expiry_and_cancellation_never_activate(
     ready_links, settings, monkeypatch
 ):
-    """Share one genuine setup/preparation across independent rejected commands."""
-    preparation, arguments = prepare(ready_links)
+    """Share one genuine setup and cleanup across independent rejected commands."""
+    transition, arguments = prepare(ready_links)
     login, service = arguments[:2]
     with web_login():
         issue_admin(
@@ -58,7 +58,7 @@ def test_stale_preview_scope_expiry_and_cancellation_never_activate(
         )
         preview, _, token = verify_preview(*arguments)
         bound = signing.loads(token, salt=SALT)
-        for field in ("actor", "campaign", "request", "preparation"):
+        for field in ("actor", "campaign", "request", "generation"):
             changed = signing.dumps(bound | {field: str(uuid4())}, salt=SALT)
             with pytest.raises(PermissionError, match="another scope"):
                 confirm(*arguments, token=changed, typed="Production")
@@ -73,7 +73,7 @@ def test_stale_preview_scope_expiry_and_cancellation_never_activate(
             pytest.raises(StaleRecordError, match="origin changed"),
         ):
             confirm(*arguments, token=token, typed="Production")
-    campaign = preparation.transition.campaign
+    campaign = transition.campaign
     for instant in (
         preview.expires_at,
         campaign.active_configuration.starts_at,
@@ -89,27 +89,24 @@ def test_stale_preview_scope_expiry_and_cancellation_never_activate(
         confirm(*arguments, token=token, typed="Production")
     with work_transaction():
         FamilyCampaign.objects.update(email_deliverable=True, version=F("version") + 1)
+    # Stop go-live, through its owner, after the Verify: nothing is confirmed,
+    # and the draft keeps its links (#205).
     with web_login():
         _, _, token = verify_preview(*arguments)
-    with work_transaction():
-        request_cancellation(
-            preparation_id=preparation.pk,
-            request_key=uuid4(),
-            actor_id=login.portal_session.principal_id,
-            correlation_id=uuid4(),
-            admit=lambda *args: True,
-        )
+        page = go_live_progress.progress(*arguments[:4])
+        go_live_progress.control(*arguments[:4], token=page["controls"]["cancel"])
     with web_login(), pytest.raises(StaleRecordError):
         confirm(*arguments, token=token, typed="Production")
     assert not ProductionConfirmation.objects.exists()
     assert SystemConfiguration.objects.get().mode == "testing"
     campaign.refresh_from_db()
-    assert campaign.state == "draft" and campaign.active_token_generation_id is None
+    assert campaign.state == "draft"
+    assert campaign.active_token_generation_id == arguments[-1]
 
 
 def test_late_failure_rolls_back_activation_gate_and_generation(ready_links):
     """A failure after SQL effects cannot leave any partially live state."""
-    preparation, arguments = prepare(ready_links)
+    transition, arguments = prepare(ready_links)
     login, service = arguments[:2]
     reached = []
 
@@ -140,8 +137,9 @@ def test_late_failure_rolls_back_activation_gate_and_generation(ready_links):
     assert not ProductionConfirmation.objects.exists()
     assert SystemConfiguration.objects.get().mode == "testing"
     assert CampaignCredentialState.objects.get().go_live_gate
-    preparation.transition.campaign.refresh_from_db()
-    assert preparation.transition.campaign.state == "draft"
-    assert preparation.transition.campaign.active_token_generation_id is None
+    campaign = transition.campaign
+    campaign.refresh_from_db()
+    assert campaign.state == "draft"
+    assert campaign.active_token_generation_id == arguments[-1]
     with web_login():
         assert confirm(*arguments, token=token, typed="Production")

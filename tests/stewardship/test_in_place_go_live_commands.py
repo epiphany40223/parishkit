@@ -57,7 +57,7 @@ def in_place_form(text, key):
             "A new ParishSoft refresh was requested.",
             None,
         ),
-        # Confirm Production's Refresh and prepare again posts Prepare's own
+        # Confirm Production's Refresh and check again posts Prepare's own
         # control; Prepare's answer has no region of this page, so the page
         # opens it (#1585 slice 4).
         (
