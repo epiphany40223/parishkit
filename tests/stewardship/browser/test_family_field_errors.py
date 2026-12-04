@@ -8,17 +8,17 @@ import pytest
 from .test_family_financial import OTHER, financial_form
 from .test_family_maintenance import AXE
 from .test_family_pages import begin, capture, next_page, paged_form
-from .test_family_response import expect, form_payload, prepare, review, show
+from .test_family_response import answer, expect, form_payload, prepare, review, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
 WIDTHS = pytest.mark.parametrize("width", [320, 390, 1366])
-ERROR_INK = "rgb(143, 29, 18)"
-ERROR_BORDER = "rgb(180, 35, 24)"
+# The family's danger colour (#2648), for the words and the border alike.
+ERROR_INK = ERROR_BORDER = "rgb(180, 32, 32)"
 # Every control and label of the page shown, by its place on the page, less
-# the height of the status lines above it: "Changed from parish records." came
+# the height of the status lines above it: the Updated mark came
 # while typing before #2598 too, pushing what follows down by its own line.
 # Counting only that line out means it may still push by that and no more.
 PLACES = """() => {
@@ -33,6 +33,9 @@ PLACES = """() => {
     const room = lines.filter(above).reduce((sum, [, height]) => sum + height, 0);
     return [node.id || node.textContent, box.top + scrollY - room, box.height]; });
 }"""
+# A control's top on the page, read in one step: the window may scroll the
+# typed-in field clear of the sticky bar between two separate reads.
+PAGE_TOP = "e => e.getBoundingClientRect().top + scrollY"
 # How an error line looks: its color, weight and the mark drawn before it.
 LOOK = """(line) => { const style = getComputedStyle(line);
   const mark = getComputedStyle(line, "::before");
@@ -80,7 +83,13 @@ def assert_error(page, control, text):
 
 
 def assert_axe(page, axe_source):
-    """No WCAG violation, and the page never scrolls sideways."""
+    """No WCAG violation, and the page never scrolls sideways.
+
+    Checked with the page scrolled to its end, where the sticky button row
+    covers nothing: elsewhere it may lie over whichever control the window
+    happens to end on, which axe counts as an obscured target.
+    """
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -96,7 +105,7 @@ def test_a_member_field_error_names_its_field_and_moves_nothing(
     first = field(page, "first_name")
     first.fill("")
     status = page.locator(f"#{first.get_attribute('id')}-status")
-    expect(status).to_have_text("Changed from parish records.")
+    expect(status).to_have_text("Updated from parish records")
     before = page.evaluate(PLACES)
     page.get_by_label("Middle name (optional)").first.focus()
     assert_error(page, first, "Enter a first name.")
@@ -111,7 +120,7 @@ def test_a_member_field_error_names_its_field_and_moves_nothing(
     expect(first).to_be_focused()
     expect(first).to_have_css("border-top-color", ERROR_BORDER)
     expect(first).to_have_css("outline-style", "solid")
-    expect(first).to_have_css("outline-offset", "3px")
+    expect(first).to_have_css("outline-offset", "2px")
     capture(page, "field-error")
     # Correcting it clears the line without moving anything either (the page's
     # title follows the name as it is typed, before the line clears).
@@ -165,7 +174,7 @@ def test_every_member_check_names_its_own_field(page, component_origin, width):
     next_page(page)
     for name, (_value, text) in expected.items():
         assert_error(page, field(page, name), text)
-    # Only the status lines ("Changed from parish records.") have appeared.
+    # Only the status lines (the Updated mark) have appeared.
     assert_unmoved(page, before)
     assert page.get_by_text("valid value").count() == 0
 
@@ -393,15 +402,15 @@ def test_a_status_line_while_typing_moves_only_its_own_line(
         expect(status).to_have_text("")
         assert status.bounding_box() is None or status.bounding_box()["height"] == 0
         before = page.evaluate(PLACES)
-        top = control.bounding_box()["y"] + page.evaluate("scrollY")
+        top = control.evaluate(PAGE_TOP)
         if name == "birth_date":
             control.fill("1961-02-03")
         else:
             control.press("End")
             control.press_sequentially("1")
-        expect(status).to_have_text("Changed from parish records.")
+        expect(status).to_have_text("Updated from parish records")
         assert_unmoved(page, before)
-        now = control.bounding_box()["y"] + page.evaluate("scrollY")
+        now = control.evaluate(PAGE_TOP)
         assert now == pytest.approx(top, abs=0.75)
         line = status.evaluate("e => parseFloat(getComputedStyle(e).lineHeight)")
         assert status.bounding_box()["height"] == pytest.approx(line, abs=0.75)
@@ -412,10 +421,10 @@ def test_a_death_date_error_moves_nothing(page, component_origin, axe_source, wi
     """The death date's line has the same look and reserved room."""
     page.set_viewport_size({"width": width, "height": 900})
     prepare(page, component_origin, form=form_payload())
-    page.on("dialog", lambda dialog: dialog.accept())
     show(page, page.get_by_label("Household status")).first.select_option(
         "deceased_status"
     )
+    answer(page)
     death = field(page, "death_date")
     before = page.evaluate(PLACES)
     death.fill("2999-01-01")

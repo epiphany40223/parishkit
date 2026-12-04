@@ -68,6 +68,7 @@ NO_RANGE_QUERIES = (
         "delete Element.prototype.replaceChildren",
         "delete window.fetch",
         "delete window.URL",
+        "delete HTMLDialogElement.prototype.showModal",
     ],
     ids=[
         "range-media-query",
@@ -83,6 +84,7 @@ NO_RANGE_QUERIES = (
         "replaceChildren",
         "fetch",
         "URL",
+        "showModal",
     ],
 )
 def test_missing_api_reveals_the_notice(page, component_origin, removal):

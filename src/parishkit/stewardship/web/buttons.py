@@ -35,8 +35,6 @@ LINK_VARIANTS = {"primary", "secondary", "large"}
 # their page converts:
 # - ui-v1.js, offerAgain: a review step's offer to run again, such as
 #   "Email them now" (link-button)
-# - ui-v1.js, StewardshipToggletip.create (toggletip-button, a look of its
-#   own, like the server-drawn toggletip)
 # - calendar-v1.js, moveButton (calendar-move)
 # - report-email-editor-v1.js, a recipient chip's Remove (button-secondary)
 FAMILY_VARIANTS = {

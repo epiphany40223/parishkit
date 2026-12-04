@@ -31,9 +31,9 @@ SHARED_BASE = (
     "{% extends admin|yesno:'stewardship/admin-base.html,stewardship/base.html' %}"
 )
 # Family and public pages: never gated, parishioners may have no JavaScript.
-# Each with its base: the Family form is still classic (F2).
+# Each with its base: the Family form converted in #2648 (F2).
 FAMILY_PAGES = {
-    "family.html": FAMILY_BASE,
+    "family.html": CONVERTED_BASE,
     # Open form's Family-side refusal (#529), shown in the Family namespace.
     "family-assist-refused.html": CONVERTED_BASE,
     # A Family sign-in refusal; denied.html is the Admin one (#2633).

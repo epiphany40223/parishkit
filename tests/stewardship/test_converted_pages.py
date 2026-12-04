@@ -42,8 +42,10 @@ CONVERTED = (
     "public-about.html",
     "public-privacy.html",
     "public-terms.html",
+    # The Family form (#2648, F2).
+    "family.html",
 )
-COUNT = 9
+COUNT = 10
 
 COMMENT = re.compile(r"{%\s*comment\s*%}.*?{%\s*endcomment\s*%}|{#.*?#}", re.S)
 EXTENDS = re.compile(r"{%\s*extends\s+(.+?)\s*%}")
@@ -103,11 +105,13 @@ def test_the_scan_follows_a_chain_of_bases():
 @pytest.mark.parametrize("name", ALL_TEMPLATES)
 def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
     """No classic page gains a stylesheet or the shell; no page the bridge.
-    A converted page may name the family's icon sprite (#2633)."""
+    A converted page may name the family's icon sprite (#2633) and the
+    shared toggletip (#2648)."""
     text = source(name)
     assert "classic-bridge" not in text
     if name in CONVERTED:
-        text = text.replace("{% static 'parishkit/icons.svg' %}", "")
+        for shared in ("icons.svg", "toggletip.css", "toggletip.js"):
+            text = text.replace("{% static 'parishkit/" + shared + "' %}", "")
     # The shared shell (#2627) is loaded by the Admin base alone, and
     # Stewardship's own copy of its drawer is gone.
     assert "admin-shell.js" not in text

@@ -231,13 +231,19 @@ def test_a_tip_in_the_wrong_place_is_named():
     assert any("describes its own" in p for p in contract_problems(inside))
 
 
-def test_stewardship_does_not_load_it_yet():
+# The Stewardship files that use it: the Family form (#2648).
+ADOPTED = {"family.html", "family-v1.js", "stewardship-family-form.css"}
+
+
+def test_stewardship_loads_it_only_where_adopted():
     """Its pages keep their own toggletip until they adopt this one."""
     root = Path(stewardship.__file__).parent
     files = [
         path
         for path in sorted(root.rglob("*"))
-        if path.suffix in (".html", ".css", ".js", ".py") and path.is_file()
+        if path.suffix in (".html", ".css", ".js", ".py")
+        and path.is_file()
+        and path.name not in ADOPTED
     ]
     assert len(files) > 500
     for name in ("parishkit/toggletip", "toggletip.css", "data-tip-toggle", "tip-note"):

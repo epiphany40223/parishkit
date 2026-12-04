@@ -62,7 +62,12 @@
       !!element && typeof element.replaceChildren === "function",
       !!window.crypto && typeof window.crypto.randomUUID === "function",
       typeof window.fetch === "function",
-      typeof window.URL === "function"
+      typeof window.URL === "function",
+      // The form asks its questions in a native <dialog> (#2648). Every
+      // browser with the APIs above has it; named here so a later change
+      // to that list cannot drop it unnoticed.
+      typeof window.HTMLDialogElement === "function" &&
+        "showModal" in window.HTMLDialogElement.prototype
     ];
     for (var i = 0; i < required.length; i++) {
       if (!required[i]) {

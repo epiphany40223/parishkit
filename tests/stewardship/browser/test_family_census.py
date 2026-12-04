@@ -6,7 +6,7 @@ from parishkit.stewardship.responses.census import blank_address, us_regions
 
 from ..census_factory import address
 from .keyboard import tab_to_next
-from .test_family_response import expect, form_payload, prepare, review, show
+from .test_family_response import answer, expect, form_payload, prepare, review, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -102,14 +102,14 @@ def test_same_as_home_confirmation_and_separate_draft_restore(page, component_or
     fill_address(page, "home_address", address())
     fill_address(page, "mailing_address", address(line1="456 Separate Street"))
     same = page.get_by_label("Mailing address is the same as home address")
-    page.once("dialog", lambda dialog: dialog.dismiss())
     same.click()
+    answer(page, yes=False)
     expect(same).not_to_be_checked()
     expect(page.locator("#family-mailing_address-line1")).to_have_value(
         "456 Separate Street"
     )
-    page.once("dialog", lambda dialog: dialog.accept())
     same.check()
+    answer(page)
     expect(page.locator("#family-mailing_address-line1")).to_be_disabled()
     show(page, page.locator("#family-home_address-line1")).fill("789 Updated Home")
     expect(page.locator("#family-mailing_address-line1")).to_have_value(
@@ -222,8 +222,8 @@ def test_stale_address_choices_do_not_destroy_separate_mailing_draft(
     )
     fill_address(page, "home_address", address())
     fill_address(page, "mailing_address", address(line1="Separate draft"))
-    page.once("dialog", lambda dialog: dialog.accept())
     show(page, page.get_by_label("Mailing address is the same as home address")).check()
+    answer(page)
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     show(
@@ -239,8 +239,8 @@ def test_stale_address_choices_do_not_destroy_separate_mailing_draft(
     review(page)
     page.get_by_role("button", name="Back to edit").click()
     same = show(page, page.get_by_label("Mailing address is the same as home address"))
-    page.once("dialog", lambda dialog: dialog.accept())
     same.check()
+    answer(page)
     same.uncheck()
     expect(page.locator("#family-mailing_address-line1")).to_have_value(
         "Separate draft"
@@ -295,26 +295,26 @@ def test_copy_then_change_home_resolution_restores_separate_value(
     )
     fill_address(page, "home_address", address())
     fill_address(page, "mailing_address", address(line1="Retained separate draft"))
-    page.once("dialog", lambda dialog: dialog.accept())
     show(page, page.get_by_label("Mailing address is the same as home address")).check()
+    answer(page)
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     if copy_first:
         show(
             page, page.get_by_role("radio", name="Use my edit:", include_hidden=True)
         ).check()
-        page.once("dialog", lambda dialog: dialog.accept())
         show(
             page,
             page.get_by_role("radio", name="Copy home to mailing", include_hidden=True),
         ).check()
+        answer(page)
     show(
         page,
         page.get_by_role("radio", name="Use updated records:", include_hidden=True),
     ).check()
-    if last_choice == "Copy home to mailing":
-        page.once("dialog", lambda dialog: dialog.accept())
     show(page, page.get_by_role("radio", name=last_choice, include_hidden=True)).check()
+    if last_choice == "Copy home to mailing":
+        answer(page)
     if last_choice == "Copy home to mailing":
         expect(page.locator("#family-mailing_address-line1")).to_have_value(
             "Other home"

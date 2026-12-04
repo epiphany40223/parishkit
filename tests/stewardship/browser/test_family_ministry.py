@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from .test_family_response import expect, form_payload, prepare, review, show
+from .test_family_response import answer, expect, form_payload, prepare, review, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -268,8 +268,8 @@ def test_terminal_choice_omits_all_in_step_ministry_edits(page, component_origin
             "checkbox", name="Food pantry", exact=True, include_hidden=True
         ),
     ).check()
-    page.once("dialog", lambda dialog: dialog.accept())
     show(page, page.get_by_label("Household status")).select_option("moved_household")
+    answer(page)
     assert page.get_by_text("Ministry participation", exact=True).count() == 0
     review(page)
     assert "Food pantry" not in page.locator("main").inner_text()
@@ -318,9 +318,10 @@ def test_stopping_is_amber_and_joins_are_a_bulleted_list(page, component_origin)
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
     show(page, choir.get_by_label("Stop participating in this ministry")).check()
     expect(choir).to_have_class("ministry-row stopping")
+    # The family's warning tint (#2648).
     amber = page.evaluate(
         "getComputedStyle(document.documentElement)"
-        ".getPropertyValue('--warning-bg').trim()"
+        ".getPropertyValue('--warning-soft').trim()"
     )
     background = choir.evaluate("e => getComputedStyle(e).backgroundColor")
     probe = page.evaluate(
