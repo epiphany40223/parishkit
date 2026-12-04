@@ -21,11 +21,13 @@ activation records a security event that every Administrator is told about.
 
 import base64
 import json
+import re
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 
+from django.conf import settings
 from django.core import signing
 from django.shortcuts import render
 from django.urls import reverse
@@ -36,6 +38,7 @@ from django.views.decorators.debug import sensitive_variables
 from nacl.exceptions import CryptoError
 from nacl.secret import SecretBox
 
+from parishkit import __version__
 from parishkit.stewardship.backup_sealing import (
     DATE_PLACEHOLDER,
     KEY_ALGORITHM_REFUSAL,
@@ -57,6 +60,7 @@ from parishkit.stewardship.backup_sealing import (
     # from this module beside MAX_FIELD and MAX_KEY_TEXT.
     MAX_PUBLIC_KEY as MAX_PUBLIC_KEY,
 )
+from parishkit.stewardship.deployment import DeploymentProfile
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.refusals import (
     unexpected_fields,
@@ -72,16 +76,16 @@ LABEL = _("Backup encryption key")
 SALT = "stewardship-backup-key-preview-v1"
 PROOF_SALT = "stewardship-backup-key-proof-v1"
 # The backup runbook's key change steps, whose commands are the page's,
-# character for character, so an Administrator can compare them.
-# TODO (#2612): name the runbook at the running release's tag
-# (blob/stewardship-vVERSION/...), falling back to main for an untagged
-# build. The threat model compares the page with the runbook at the
-# deployed release; main serves while only one release has these commands
-# (admin portal specification, the Backup encryption key page).
+# character for character, so an Administrator can compare them. {ref} is
+# a git ref: the running release's tag, or main (runbook_url).
 RUNBOOK_URL = (
-    "https://github.com/epiphany40223/parishkit/blob/main/docs/guides/"
+    "https://github.com/epiphany40223/parishkit/blob/{ref}/docs/guides/"
     "stewardship-backup-runbook.md#replacing-the-key"
 )
+# Release tags are stewardship-vX.Y.Z (tools/release_tags.py's TAG_PREFIX;
+# this page first shipped after the old vX.Y.Z tags ended at v1.23.0).
+RELEASE_TAG_PREFIX = "stewardship-v"
+RELEASE_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 # Long enough to reach the key machine, short enough that a stolen page or
 # session is not a standing authority to change the key.
 PROOF_SECONDS = 900
@@ -320,6 +324,30 @@ def challenge_command(challenge, box="backup-key-challenge"):
     return Command(box, (challenge,), challenge=True)
 
 
+def runbook_url(version=__version__):
+    """The runbook link at the running release's tag, or at main (#2612).
+
+    The threat model compares the page's commands with the runbook at the
+    deployed release (operations specification, "The page supplies shell
+    commands to the key machine"), so a production deployment, which runs
+    a release image, links the tag of its version: ``parishkit.__version__``,
+    the version System health shows. The release workflow requires
+    pyproject.toml's version to equal the tag, and a test keeps
+    ``__version__`` equal to it. A pre-launch checkout build deployed by
+    tools/stewardship-dev-deploy.sh runs the production profile too, so it
+    links the tag of its last version bump, which may not exist yet. Any
+    other profile (development, test, the LOCAL laptop environment) runs a
+    build of whatever checkout it was given, which has no tag of its own,
+    so it links main; so does a version that is not a plain release
+    number, or a process with no recorded profile.
+    """
+    profile = getattr(settings, "STEWARDSHIP_DEPLOYMENT_PROFILE", None)
+    release = profile == DeploymentProfile.PRODUCTION and RELEASE_VERSION.fullmatch(
+        version
+    )
+    return RUNBOOK_URL.format(ref=RELEASE_TAG_PREFIX + version if release else "main")
+
+
 def page_context(challenge=None):
     """What the page's steps draw besides the key in use and the change.
 
@@ -345,7 +373,7 @@ def page_context(challenge=None):
         # The code's reserved error line keeps the room of its longer
         # refusal, so neither moves the buttons under it (#2548).
         "code_error_sizes": tuple(CODE_REFUSALS.values()),
-        "runbook_url": RUNBOOK_URL,
+        "runbook_url": runbook_url(),
     }
 
 

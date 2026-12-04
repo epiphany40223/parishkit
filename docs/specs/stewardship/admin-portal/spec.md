@@ -3468,12 +3468,14 @@ X25519 key. This page's part:
   own computer with the commands on this page, never on this server. The
   page links to the runbook's
   [key rotation](../../../guides/stewardship-backup-runbook.md#replacing-the-key)
-  steps. For now the link names the runbook on `main`, which holds the same
-  commands while only one release has them; it should later name the
-  runbook at the running release's tag (`blob/stewardship-vVERSION/…`),
-  falling back to `main` for an untagged build, since the operations
-  specification's threat model compares the page with the runbook at the
-  deployed release.
+  steps at the running release's tag (`blob/stewardship-vVERSION/…`, the
+  version System health shows), since the operations specification's
+  [threat model](../operations/spec.md#backup-key-threat-model)
+  compares the page with the runbook at the deployed release. A build
+  that is not a release (any profile but production: development, tests,
+  the local environment) links the runbook on `main`. A pre-launch
+  checkout build deployed under the production profile links the tag of
+  its last version bump, which may not exist yet.
 
 The setup wizard does not gain a step: the first key is installed with the
 deployment, before the wizard runs, and adding a step would reopen the
