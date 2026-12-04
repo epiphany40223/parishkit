@@ -36,6 +36,10 @@ ParishKit contains reusable Python automation for Catholic parishes.
     spec; other specs link to the rule instead of restating it.
 - Keep command behavior in `src/parishkit` modules exposed through console
   entry points; wrapper scripts should only delegate to package code.
+- Sync's host tools (installer, host command, updater) are a deliberate
+  exception to this file's console-entry-point, shared-helper and
+  PARISHKIT_ROOT rules: see
+  [host tooling](docs/specs/sync/host-tooling/spec.md#departures-from-the-repositorys-conventions).
 - Do not commit credentials, secrets, local logs, caches, generated reports, or
   local runtime configuration.
 - Put parish-specific mappings and operational settings in YAML configuration.
