@@ -329,7 +329,15 @@ PAGES = {
     "background": Page("system", _("Background work")),
     "background_task_page": Page("system", _("Background task"), "background"),
     "logs": Page("system", _("System logs")),
+    # The help centre and its topics (#2614), in the menu's foot (FOOT).
+    "help": Page(None, _("Help")),
+    # Named for its topic.
+    "help_topic": Page(None, _("Help topic"), "help"),
 }
+
+# The pages below the menu's groups, before Sign out, with no group of their
+# own. Each is offered by its own rule, which ``admin_context.foot`` applies.
+FOOT = ("help",)
 
 # The pages a Ministry leader who is neither Staff nor an Administrator
 # knows by another name (the Administrator, #2393). A leader has one
@@ -1061,6 +1069,13 @@ def _chain(name, parent=None):
         chain.append(name)
         name = parent if parent and len(chain) == 1 else PAGES[name].parent
     return list(reversed(chain))
+
+
+def entry_current(entry, name):
+    """How entry ``entry`` is marked on page ``name``: as ``build`` marks one."""
+    if name == entry:
+        return "page"
+    return "true" if entry in _chain(name) else None
 
 
 def _section(chain):

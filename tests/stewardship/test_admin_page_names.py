@@ -32,7 +32,7 @@ SPEC = ROOT / "docs/specs/stewardship/admin-portal/spec.md"
 # The menu groups whose page names are settled so far.
 GROUPS = {"campaign", "mail", "review", "reports", "parish", "users", "system"}
 # Pages outside every menu group whose names are settled too.
-UNGROUPED = {"index", "configuration_request", "campaign_create"}
+UNGROUPED = {"index", "configuration_request", "campaign_create", "help", "help_topic"}
 
 # Each page's template. Object-named pages (an email or page being edited)
 # take their heading from the object and are left out; so are pages whose
@@ -75,6 +75,7 @@ TEMPLATES = {
     "hosted_file_rename": "hosted-file-rename.html",
     "past_campaigns": "past-campaigns.html",
     "source_refresh": "source-refresh.html",
+    "help": "help-centre.html",
     "users": "users.html",
     "user_new": "user-entry.html",
     "user_edit": "user-entry.html",
@@ -116,6 +117,8 @@ TEMPLATES = {
 # after its report.
 OBJECT_NAMED = {
     "content_edit",
+    # One help topic is named after itself (#2614).
+    "help_topic",
     # One review wizard page is named after its Family or Member (#2123).
     "review_wizard_page",
     # One email is named after its type and Family (#1015).

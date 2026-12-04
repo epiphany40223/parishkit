@@ -27,6 +27,8 @@ from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 CHECKS = {
     "index": None,
     "daily_digest_snapshot": Capability.CAMPAIGN_REPORT,
+    "help": None,
+    "help_topic": None,
     "information_item": "information_queue",
     "ministry_followup_item": Capability.MINISTRY_FOLLOWUP,
     "report_email_send": Capability.CAMPAIGN_REPORT,

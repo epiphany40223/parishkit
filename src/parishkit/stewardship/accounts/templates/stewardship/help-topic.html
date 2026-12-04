@@ -1,0 +1,9 @@
+{% extends 'stewardship/admin-base.html' %}{% load i18n static %}
+{% block title %}{{ topic.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/help-v1.css' %}">{% endblock %}
+{% block content %}
+{% comment %}One help topic in full (#2614), named for itself: its audience, its summary and its text as help/rendering.py drew it for this reader, already sanitized.{% endcomment %}<h1>{{ topic.title }}</h1>
+<p class="help-audience"><span class="status-badge">{{ audience }}</span></p>
+<p class="help-summary">{{ topic.summary }}</p>
+<div class="panel help-body">{{ body }}</div>
+{% endblock %}

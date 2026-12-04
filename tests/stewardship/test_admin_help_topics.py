@@ -88,6 +88,38 @@ def test_a_topic_is_read_with_its_fields_and_sections():
         "add": {"administrator"},
         "more": {"administrator"},
     }
+    assert [section.anchor for section in topic.sections] == [None, "add"]
+    assert topic.steps == {}
+
+
+def test_a_guides_steps_are_read_by_their_anchors():
+    """A step's line names a ## heading, and is text as every field is."""
+    body = "Start.\n\n## Add {#add}\n\nText.\n\n### More {#more}\n\nText.\n"
+
+    def read_steps(written):
+        """The topic with ``written`` as its steps, and its problems."""
+        front = FRONT.replace("phase: any", f"phase: any\nsteps:{written}")
+        return topics.parse_topic("users", front + body)
+
+    topic, problems = read_steps("\n  add: Who may sign in.")
+    assert problems == [] and dict(topic.steps) == {"add": "Who may sign in."}
+    for anchor in ("more", "gone"):
+        _topic, problems = read_steps(f"\n  {anchor}: Words.")
+        assert list(problems) == [
+            f"users.md:8: no ## heading has the anchor {anchor!r}"
+        ]
+    for written in (
+        " add",
+        " [add]",
+        "\n  add: 3",
+        "\n  add:",
+        "\n  add: [a]",
+        "\n  add: A.\n  add: B.",
+        "\n  3: Words.",
+    ):
+        topic, (problem,) = read_steps(written)
+        assert problem.startswith("users.md:8: 'steps' must give anchors"), written
+        assert topic.steps == {}
 
 
 @pytest.mark.parametrize(
@@ -673,6 +705,14 @@ def blocks(topic):
         assert block == [], topic.slug
 
 
+def lines(topic):
+    """``(front matter field, its text)`` of what the topic's lists show."""
+    yield "title", topic.title
+    yield "summary", topic.summary
+    for text in topic.steps.values():
+        yield "steps", text
+
+
 def test_every_topic_is_read_without_a_problem():
     _topics, problems = topics.read_topics(topics.DIRECTORY)
     assert problems == []
@@ -931,11 +971,13 @@ def test_the_parishsoft_host_is_the_one_refreshes_use(every):
 
 
 def test_a_topics_summary_is_one_short_sentence(every):
+    """And so is each of its steps'."""
     wrong = [
-        f"{where(topic, 'summary')}: {topic.summary}"
+        f"{where(topic, field)}: {text}"
         for topic in every.values()
-        if len(topic.summary.split()) > SUMMARY_WORDS
-        or not re.fullmatch(r"[^.?!]+\.", topic.summary)
+        for field, text in lines(topic)
+        if field != "title"
+        and (len(text.split()) > SUMMARY_WORDS or not re.fullmatch(r"[^.?!]+\.", text))
     ]
     assert wrong == []
 
@@ -955,8 +997,8 @@ def test_a_staff_topic_uses_no_it_words_outside_ask_it(every):
     for topic in every.values():
         if topic.audience != "staff":
             continue
-        for field in ("title", "summary"):
-            for word in IT_TERMS.findall(getattr(topic, field)):
+        for field, text in lines(topic):
+            for word in IT_TERMS.findall(text):
                 wrong.append(f"{where(topic, field)}: {word!r}")
         for _section, line, token, callout in texts(topic):
             if not callout:
@@ -979,7 +1021,7 @@ def test_topics_use_no_retired_word(every):
     """The retired words of the UX conventions, with their replacements there."""
     wrong = []
     for topic in every.values():
-        found = [("title", topic.title), ("summary", topic.summary)] + [
+        found = [*lines(topic)] + [
             (line, topics.plain(token))
             for _section, line, token, _callout in texts(topic)
         ]

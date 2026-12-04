@@ -126,10 +126,11 @@ PUBLIC_KEPT_TERMS = {"ministry", "staff", "publish"}
 FAMILY_FUNCTIONS = {"family_login_title", "_login_title"}
 # Removed before matching: wording kept on purpose, CLI option names
 # (``--ministry``) and placeholders. Google's roles and a shared drive's
-# members are Google's words; {{ members }} is a variable.
+# members are Google's words; {{ members }} is a variable. IT staff, a help
+# topic's audience, are not the Staff role.
 KEPT = re.compile(
     r"Google Workspace administrators?"
-    r"|super administrators?|members? of that shared drive"
+    r"|IT staff|super administrators?|members? of that shared drive"
     r"|--[\w-]+|{{.*?}}|{%.*?%}|%\(\w+\)s|{\w+}"
 )
 # The sign-in help and access-denied pages' reader may hold no role, so

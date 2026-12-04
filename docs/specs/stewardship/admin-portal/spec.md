@@ -1703,7 +1703,11 @@ Notes on the groups:
   which has its own stepper: nothing else works yet, so this is the one
   exception to a stable menu shape.
 
-The menu always ends with **Sign out**, set apart from the groups, on every
+The menu's foot, set apart from the groups, holds **Help**
+([the help centre](../ui/spec.md#the-help-centre)), for everyone who reads
+any help topic, and then **Sign out**. Help is absent during initial setup.
+
+The menu always ends with Sign out, on every
 signed-in Admin page (including during initial setup). It is a POST form with
 the Admin CSRF token to the logout route, styled like a menu entry, because
 logout is CSRF-protected. While the Administrator owns a
@@ -2127,6 +2131,8 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `index` | Home | Menu: Home | Administrator, Staff, Ministry leader | Campaign administration | `/admin/` | (same) | Heading becomes Home; parish and campaign shown as the data line. For Staff and Ministry leaders who are not Administrators the page is [My review work](../review-pipeline/spec.md#role-views) (#1690): its heading, its menu entry (first in Review work, ahead of Review one at a time, #2391), the trail's root and a "Return to" it all say My review work. |
 | `configuration_request` | Change status | Settings page the change came from (else Home) | Administrator | Configuration change status; Configuration change | `/admin/changes/<request>/` | (same) |  |
+| `help` | Help | Menu foot: Help | Administrator, Staff, Ministry leader | (new, [#2614](https://github.com/epiphany40223/parishkit/issues/2614)) | (none) | `/admin/help/` | [The help centre](../ui/spec.md#the-help-centre); no group. |
+| `help_topic` | _topic title_ | Help | As the topic's `roles` | (new, [#2614](https://github.com/epiphany40223/parishkit/issues/2614)) | (none) | `/admin/help/<topic>/` | Object-named (exception); `<topic>` is the topic's file name. |
 | `campaign_settings` | Campaign settings | Menu: Campaign settings | Administrator | (same) | `/admin/campaign/settings/` | (same) |  |
 | `campaign_create` | Create the campaign | Home | Administrator | (new, #142) | `/admin/campaign/first/` | (same) | Offered on Home only while the deployment has never had a campaign; refused once one exists. Not linked from a change's status page. |
 | `campaign_clone` | Copy campaign | Campaign settings | Administrator | Clone archived campaign | `/admin/campaign/copy/` | (same) | Decision 18: until #145 removes it, Campaign settings shows Copy campaign greyed out, not an action, with the tip "Disabled; will be removed with the single-campaign change (#145)". The server refuses the clone action. |
@@ -2269,9 +2275,9 @@ Admin URLs follow the menu, so the address says where the reader is
   and Reports and queries, which share it: Review work was split from
   Reports and queries without moving its pages), `parish` (Parish data),
   `users` (Users and access) and `system` (System). Home is `/admin/`, a
-  change's status page is `/admin/changes/<request>/`, and the sign-in,
-  maintenance and setup wizard pages keep their own prefixes outside the
-  menu.
+  change's status page is `/admin/changes/<request>/`, Help is
+  `/admin/help/`, and the sign-in, maintenance and setup wizard pages keep
+  their own prefixes outside the menu.
 - **No campaign identifier:** every page is `/admin/<group>/<page>/`, for
   example `/admin/campaign/settings/`, `/admin/mail/family-history/` and
   `/admin/reports/responses/`, and campaign pages show the current

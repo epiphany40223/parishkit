@@ -113,6 +113,8 @@ SLASHLESS = (
     ("users/sessions", "signed_in_sessions"),
     ("users/automation", "automation_access"),
     ("users/automation/approval", "automation_approval"),
+    ("help", "help"),
+    ("help/<slug:topic>", "help_topic"),
 )
 
 SUFFIX = "_slashless"

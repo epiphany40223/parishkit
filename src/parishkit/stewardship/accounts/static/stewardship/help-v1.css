@@ -1,0 +1,49 @@
+/* The help centre and its topic pages (#2614). Loaded after ui-v1.css only by
+   those pages, so it reads the shared design tokens directly. */
+.help-search { max-width: 34rem; }
+.help-search label { display: block; font-weight: 600; margin-bottom: .25rem; }
+.help-search input { width: 100%; min-height: 44px; }
+/* Always one line high, so a count that appears moves nothing; its words fit
+   one line at 320px. */
+.help-search-status { min-height: 1.6em; margin: .25rem 0 0; color: var(--muted); }
+/* Its own formatting context: no heading's margin reaches out of it, so
+   hiding the first part cannot move the top of the results. */
+.help-centre { display: flow-root; }
+.help-centre > section > h2 { margin-top: 1.25rem; }
+.help-summary { color: var(--muted); }
+/* Links in lists of links are at least 24px high (WCAG 2.5.8). Inline, so a
+   step's number stays beside the first line of a link that wraps. */
+.help-centre :is(li, p, h2, h3) > a { padding-block: .2rem; }
+.help-centre li > .help-summary { display: block; }
+.help-centre ul, .help-centre .help-phase > ol { margin: .5rem 0 0; padding-inline-start: 1.4rem; }
+.help-centre ol.panel { padding-inline-start: 2.6rem; }
+.help-centre li + li { margin-top: .35rem; }
+.help-phases, .help-audiences { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; align-items: start; }
+/* Both audiences' panels keep the width they have together, at most two in a
+   row, when the filter or the search hides one. */
+.help-audiences-both { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(16rem, (100% - 1rem) / 2)), 1fr)); }
+.help-topics-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin: 1.25rem 0 .75rem; }
+.help-topics-head > h2, .help-topics-head > fieldset.choice-pair { margin: 0; }
+/* At its words' own width beside the heading; a phone's three segments share
+   the row, and their words wrap. */
+.help-topics-head .choice-pair-options > label:has(> input[type=radio]) { flex: 1 1 auto; padding-inline: 1rem; }
+@media (max-width: 40rem) { .help-topics-head .choice-pair-options > label:has(> input[type=radio]) { padding-inline: .5rem; } }
+.help-phases { margin: 0; padding: 0; list-style: none; }
+.help-phases > li + li { margin-top: 0; }
+.help-phases > .panel, .help-audiences > .panel { margin-block: 0; padding: 1rem 1.25rem; }
+/* The marked card's heading stays level with its neighbours': its padding
+   gives the 3px its thicker border takes. */
+.help-phases > .panel[aria-current] { border-color: var(--accent); border-top-width: 4px; padding-top: calc(1rem - 3px); }
+.help-phase > h3, .help-audiences h3 { margin: 0; }
+.help-here, .help-audience { margin: .35rem 0; }
+.help-audiences h4 { margin: 1rem 0 0; }
+.help-phase > .help-summary { margin: .35rem 0; }
+.help-glossary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .75rem 2rem; }
+.help-glossary dd, .help-glossary dd p { margin: 0; }
+.help-glossary .help-summary { font-size: .9rem; }
+.help-body { max-width: 48rem; }
+.help-body h2, .help-body h3, .help-glossary > div { scroll-margin-top: 1rem; }
+.help-body li + li, .help-body li > ul, .help-body li > ol { margin-top: .35rem; }
+.help-body blockquote { margin: 1rem 0; padding: .75rem 1rem; border-inline-start: 4px solid var(--accent); border-radius: var(--radius-small); background: var(--accent-soft); }
+.help-body blockquote > :first-child { margin-top: 0; }
+.help-body blockquote > :last-child { margin-bottom: 0; }

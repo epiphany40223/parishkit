@@ -111,9 +111,48 @@ pages need neither help form.
 | IT staff | Setup, integrations, users and access, backups, System health, logs | Precise and technical; may assume DNS, OAuth and admin consoles. Marked "For IT staff" |
 
 - **The help centre opens with a getting-started guide** by the campaign's
-  life: before, during and after it. Each step links its page and topic.
+  life: before, during and after it. Each step opens its section of the guide,
+  which links the pages and topics.
 - **Role-filtered:** a person sees only the topics whose pages they may
   open.
+
+### The help centre
+
+`/admin/help/` (**Help** in the menu's foot) and a page for each topic,
+`/admin/help/<topic>/`
+([#2614](https://github.com/epiphany40223/parishkit/issues/2614)):
+
+- **In order:** search, Getting started, Topics, For Ministry leaders and
+  Glossary. A Ministry leader's own guide comes before Topics. A part with
+  nothing for the reader's role is left out.
+- **Getting started** links the overview, then shows Before, During and After
+  the campaign, each listing the sections of its guide. A step may have a line
+  about it, and one with an Ask IT callout is marked **IT staff** when the
+  callout links an IT topic, or **Ask IT**. The campaign's phase
+  is marked **You are here** from its state: draft or scheduled is before,
+  active is during, closed or archived is after. Any other state (a purge,
+  even one Home still counts as closed), or no current campaign, marks none.
+- **Topics** are under their audience, with its label, then under the menu
+  group of the first of their pages the reader may open. A topic's own page
+  has its audience's label, or **For Administrators** when it is a staff topic
+  that only Administrators read.
+- **The audience filter** (Everyone, Staff and Ministry leaders, IT staff) is
+  beside the Topics heading for a reader with topics for both audiences. It
+  chooses among the topics the page already shows this reader, works with the
+  search, and is kept only for the page. The topics' panels keep their height
+  and width, so nothing moves.
+- **Glossary** terms say which of the reader's topics use them.
+- **Search** runs in the browser on what the page already shows this reader.
+  Every word typed, or its singular or plural, must start a word of an item's
+  title, summary or text, of a heading over it, or of its guide's summary or
+  introduction. The page keeps its height while a search is on, so nothing
+  moves under the pointer, and a status line whose place is kept says how many
+  match. A glossary term's link to a term the search hides ends the search.
+- **A topic's address is its file name,** and stays. One the reader's role may
+  not read is refused as
+  [a page the role may not open](../ui-conventions/spec.md#pages-the-role-may-not-open);
+  an address with no topic is a missing page.
+- It holds no parish data but the campaign's name, so views are not audited.
 
 When the help centre has its own spec, this section links it instead of
 listing the guide and the audiences.

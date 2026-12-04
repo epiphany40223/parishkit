@@ -1,0 +1,9 @@
+{% load i18n %}{% comment %}
+  The help centre's guide for Ministry leaders: the steps of that topic. A
+  Ministry leader sees it right after Getting started, before the topics;
+  anyone else sees it after them.
+{% endcomment %}{% if guide %}<section aria-labelledby="help-leaders" data-help-group>
+  <h2 id="help-leaders"><a href="{{ guide.url }}">{{ guide.title }}</a></h2>
+  <p class="help-summary">{{ guide.summary }}</p>
+  <ol class="panel">{% for step in guide.steps %}<li value="{{ forloop.counter }}" data-help-item data-help-words="{{ step.words }}"><a href="{{ step.url }}">{{ step.title }}</a>{% if step.badge %} <span class="status-badge">{{ step.badge }}</span>{% endif %}{% if step.summary %} <span class="help-summary">{{ step.summary }}</span>{% endif %}</li>{% endfor %}</ol>
+</section>{% endif %}

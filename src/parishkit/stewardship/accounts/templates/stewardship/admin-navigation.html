@@ -37,6 +37,9 @@
   /admin/ is My review work: admin_context lists it first in Review work
   instead (home_in_review), so it is not drawn twice.
 
+  The foot (admin_navigation.FOOT, admin_context.foot) holds Help, below the
+  groups and above Sign out.
+
   Sign out is a POST form (logout is CSRF-protected) styled as the last menu
   entry. While the viewer owns a setup attempt it first asks in
   setup-signout-dialog.html (#2272); that dialog is drawn once, here, and the
@@ -62,7 +65,8 @@
       </li>
       {% endfor %}
       {% endif %}
-      <li class="admin-signout"><form method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% button type="submit" %}{% translate "Sign out" %}{% endbutton %}</form></li>
+      {% for item in admin_chrome.foot %}<li class="admin-foot"><a href="{{ item.url }}"{% if item.current %} aria-current="{{ item.current }}"{% endif %}>{{ item.label }}</a></li>
+      {% endfor %}<li class="admin-signout"><form method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}{% button type="submit" %}{% translate "Sign out" %}{% endbutton %}</form></li>
     </ul>
   </details>
 </nav>

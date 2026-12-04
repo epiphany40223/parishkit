@@ -1,10 +1,13 @@
 ---
 title: During the campaign
 audience: staff
-summary: Watch the mail go out, follow responses and do the review work.
+summary: Follow responses, do the review work and help Ministry leaders.
 pages: []
 roles: [administrator, staff]
 phase: during
+steps:
+  mail: Queue, sent mail, refused addresses and pausing.
+  review: Daily or weekly, for census changes, Ministries, pledges and more.
 ---
 
 Once the campaign is live, look in a few times a week.

@@ -1,0 +1,363 @@
+"""The help centre and its topics in three engines (#2614).
+
+The search and the audience filter work on what the page holds, send nothing
+and move nothing; the pages fit 320 px and are free of WCAG 2.2 AA violations
+in both schemes; every link leads to a page or a heading.
+"""
+
+import pytest
+
+from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS, hex6
+
+from .find_family_components import PATH as FIND_FAMILY
+from .help_components import LEADER, PAGE, STAFF, TOPIC
+from .waits import eventually, has_text, hidden, visible
+
+pytestmark = pytest.mark.parametrize(
+    "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
+)
+
+AXE = """async () => (await axe.run(document, {
+    runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
+})).violations.map(({id,impact}) => ({id,impact}))"""
+PLACES = """() => ['h1', '#help-search', 'label[for=help-search]', '#help-results',
+    '.admin-foot a', '.breadcrumbs'].map((selector) => {
+    const box = document.querySelector(selector).getBoundingClientRect();
+    return [selector, Math.round(box.left), Math.round(box.top), Math.round(box.width)];
+}).concat([['scroll', Math.round(scrollY)]])"""
+
+
+def shown(page):
+    """The titles of the items the search leaves, in order."""
+    return page.locator("[data-help-item]:not([hidden])").evaluate_all(
+        "items => items.filter(i => i.checkVisibility())"
+        ".map(i => i.querySelector('a, dt').textContent)"
+    )
+
+
+@pytest.mark.parametrize("path", [PAGE, LEADER, STAFF, TOPIC])
+@pytest.mark.parametrize("width", [320, 700, 1366])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_pages_fit_and_are_accessible(
+    page, component_origin, axe_source, path, width, scheme
+):
+    page.emulate_media(color_scheme=scheme)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + path)
+    assert page.locator("html").get_attribute("data-theme") == scheme
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_search_filters_in_place_and_moves_nothing(page, component_origin, width):
+    """Typing hides what does not match; the field and the page stay put."""
+    page.set_viewport_size({"width": width, "height": 700})
+    page.goto(component_origin + PAGE)
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    everything = shown(page)
+    height = page.locator("#help-results").evaluate("e => e.offsetHeight")
+    field = page.get_by_role("searchbox", name="Search help")
+    # A little way down, so a page that got shorter would have to scroll back.
+    page.evaluate("scrollTo(0, 60)")
+    eventually(page, "Math.abs(scrollY - 60) < 1")
+    field.focus()
+    before = page.evaluate(PLACES)
+    status = page.locator("[data-help-status]")
+    for typed in ("r", "reminder", "reminder email", "nothing like this at all"):
+        field.fill(typed)
+        eventually(
+            page, "document.querySelector('[data-help-status]').textContent !== ''"
+        )
+        assert page.evaluate(PLACES) == before, typed
+    assert shown(page) == []
+    has_text(status, "No matches")
+    hidden(page.get_by_role("heading", name="Topics", exact=True))
+    field.fill("")
+    assert page.evaluate(PLACES) == before
+    has_text(status, "")
+    assert shown(page) == everything
+    assert page.locator("#help-results").evaluate("e => e.offsetHeight") == height
+    assert page.locator("#help-results").evaluate("e => e.style.minHeight") == ""
+    # Only the layout's own polled reads were made, if any.
+    assert [url for url in requests if "/presence?" not in url] == []
+    assert page.url == component_origin + PAGE
+
+
+def test_the_search_finds_words_of_titles_summaries_and_text(page, component_origin):
+    """Every word typed starts a word of the item, whatever its case or accents."""
+    page.goto(component_origin + PAGE)
+    field = page.get_by_role("searchbox", name="Search help")
+    status = page.locator("[data-help-status]")
+    field.fill("CONNECT párish")
+    eventually(page, "document.querySelector('[data-help-status]').textContent !== ''")
+    assert "Connect ParishSoft" in shown(page)
+    assert "Stage" not in shown(page)
+    # A word of its text alone, and a glossary entry.
+    field.fill("organizations")
+    has_text(status, "1 match")
+    assert shown(page) == ["Connect ParishSoft"]
+    visible(page.get_by_role("heading", name="Setting up and keeping it running"))
+    hidden(page.get_by_role("heading", name="Running the campaign"))
+    field.fill("workgroup")
+    assert "WorkGroup" in shown(page)
+    # The middle of a word is not a match.
+    field.fill("rganization")
+    assert shown(page) == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize(
+    "path,field", [(PAGE, "help-search"), (FIND_FAMILY, "find-family-search")]
+)
+def test_placeholders_are_readable(page, component_origin, path, field, scheme):
+    """The search's and Find a Family's are the muted grey, at 4.5:1 or more.
+
+    axe does not read a placeholder's colour, and a browser's own is too faint
+    on the dark scheme's field.
+    """
+    page.emulate_media(color_scheme=scheme)
+    page.goto(component_origin + path)
+    drawn = page.locator("input[placeholder]").evaluate_all(
+        """fields => fields.map((field) => {
+            const {color, opacity} = getComputedStyle(field, '::placeholder');
+            return [field.id, color, opacity, getComputedStyle(field).backgroundColor];
+        })"""
+    )
+    colours = COLORS if scheme == "light" else DARK_COLORS
+    assert field in [name for name, *_rest in drawn]
+    for name, colour, opacity, background in drawn:
+        assert (hex6(colours["muted"]), "1") == (as_hex(colour), opacity), name
+        assert hex6(colours["paper"]) == as_hex(background), name
+
+
+def as_hex(colour):
+    """A computed ``rgb(r, g, b)`` as #rrggbb."""
+    channels = colour.partition("(")[2].rstrip(")").split(",")
+    return "#" + "".join(f"{int(channel):02x}" for channel in channels)
+
+
+def test_headings_summaries_and_near_words_are_found(page, component_origin):
+    """Words over the items find them, and a plural finds its singular."""
+    page.goto(component_origin + PAGE)
+    field = page.get_by_role("searchbox", name="Search help")
+    terms = page.locator(".help-glossary > div")
+    field.fill("glossary")
+    has_text(page.locator("[data-help-status]"), f"{terms.count()} matches")
+    visible(page.get_by_role("heading", name="Glossary"))
+    field.fill("getting started")
+    assert "How Stewardship works" in shown(page) and "Go live" in shown(page)
+    field.fill("try it in testing mode and go live")
+    assert "Set up the system" in shown(page)
+    field.fill("this is all you need")
+    assert shown(page)[-4:] == page.locator(
+        "#help-leaders ~ ol [data-help-item] a"
+    ).evaluate_all("links => links.map(link => link.textContent)")
+
+    def found(typed):
+        """What typing ``typed`` leaves."""
+        field.fill(typed)
+        return shown(page)
+
+    reminders = found("reminder")
+    assert len(reminders) > 1
+    for one, many in (
+        ("reminder", "reminders"),
+        ("family", "families"),
+        ("address", "addresses"),
+        ("workgroup", "workgroups"),
+        ("invitation", "invitations"),
+    ):
+        assert found(one) and found(one) == found(many), one
+
+
+FILTERED = """() => ['h1', '#help-search', '#help-topics', '#help-show-all',
+    '#help-show-it', '.help-audiences', '#help-leaders', '#help-glossary'].map((id) => {
+    const box = document.querySelector(id).getBoundingClientRect();
+    return [id, Math.round(box.left), Math.round(box.top), Math.round(box.width)];
+}).concat([['scroll', Math.round(scrollY)]])"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_audience_filter_moves_nothing_and_works_with_the_search(
+    page, component_origin, width
+):
+    """One audience's topics, the other's, or both; only for this page."""
+    page.set_viewport_size({"width": width, "height": 700})
+    page.goto(component_origin + PAGE)
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    everything = shown(page)
+    group = page.get_by_role("group", name="Show topics for")
+    staff = page.locator("[data-help-audience=staff]")
+    it = page.locator("[data-help-audience=it]")
+    group.scroll_into_view_if_needed()
+    # A choice by the keyboard, as a radio group's is.
+    group.get_by_role("radio", name="Everyone").focus()
+    before = page.evaluate(FILTERED)
+    narrow = it.bounding_box()["width"]
+    page.keyboard.press("ArrowRight")
+    visible(staff)
+    hidden(it)
+    assert page.evaluate(FILTERED) == before
+    page.keyboard.press("ArrowRight")
+    hidden(staff)
+    visible(it)
+    assert page.evaluate(FILTERED) == before
+    assert it.bounding_box()["width"] == narrow
+    # Only the topics are filtered, and nothing is counted without a search.
+    assert "Go live" in shown(page) and "Stage" in shown(page)
+    status = page.locator("[data-help-status]")
+    has_text(status, "")
+    field = page.get_by_role("searchbox", name="Search help")
+    # Staff's topic alone: the search finds it, the filter leaves it out, and
+    # the filter stays there to choose again.
+    field.fill("decide the requests families made")
+    has_text(status, "No matches")
+    hidden(staff)
+    visible(page.get_by_role("heading", name="Topics", exact=True))
+    # Clicked at its words, as a person would; the radio covers its segment.
+    group.get_by_text("Staff and Ministry leaders").click()
+    has_text(status, "1 match")
+    assert shown(page) == ["Ministry requests"]
+    field.fill("")
+    visible(staff)
+    hidden(it)
+    group.get_by_text("Everyone").click()
+    assert shown(page) == everything
+    assert page.locator(".help-audiences").evaluate("e => e.style.minHeight") == ""
+    # Kept only for the page: nothing is sent or stored, and a reload forgets.
+    group.get_by_text("IT staff").click()
+    hidden(staff)
+    assert [url for url in requests if "/presence?" not in url] == []
+    assert page.url == component_origin + PAGE
+    page.reload()
+    assert shown(page) == everything
+    assert group.get_by_role("radio", name="Everyone").is_checked()
+
+
+def test_the_filter_is_for_readers_of_both_audiences(page, component_origin):
+    for path in (LEADER, STAFF):
+        page.goto(component_origin + path)
+        assert page.get_by_role("group", name="Show topics for").count() == 0
+
+
+def test_a_search_keeps_the_height_of_a_new_width(page, component_origin):
+    """A turned device has no stale gap: the held height is of its own width."""
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.goto(component_origin + PAGE)
+    field = page.get_by_role("searchbox", name="Search help")
+    field.fill("reminder")
+    tall = page.locator("#help-results").evaluate("e => e.offsetHeight")
+    page.set_viewport_size({"width": 1366, "height": 700})
+    eventually(page, f"document.querySelector('#help-results').offsetHeight < {tall}")
+    searched = page.locator("#help-results").evaluate("e => e.offsetHeight")
+    field.fill("")
+    whole = page.locator("#help-results").evaluate("e => e.offsetHeight")
+    assert abs(whole - searched) <= 1
+
+
+def test_a_glossary_link_opens_a_term_the_search_hides(page, component_origin):
+    """A term's link to another stays on the page and ends the search."""
+    page.goto(component_origin + PAGE)
+    field = page.get_by_role("searchbox", name="Search help")
+    field.fill("one address gets every campaign email")
+    assert "Testing recipient" in shown(page)
+    hidden(page.locator("#help-glossary-testing-mode"))
+    page.locator("#help-glossary-testing-recipient dd a").click()
+    page.wait_for_url("**/admin/help/#help-glossary-testing-mode")
+    visible(page.locator("#help-glossary-testing-mode"))
+    assert field.input_value() == ""
+    # A link to a term that is shown leaves the search alone.
+    field.fill("testing")
+    page.locator("#help-glossary-testing-recipient dd a").click()
+    assert field.input_value() == "testing"
+
+
+def test_the_search_is_run_again_for_text_the_browser_kept(page, component_origin):
+    """Back to the page: the field and what is shown agree, kept text or none."""
+    page.goto(component_origin + PAGE)
+    page.get_by_role("searchbox", name="Search help").fill("organizations")
+    page.get_by_role("link", name="Connect ParishSoft").click()
+    page.wait_for_url("**/connect-parishsoft/")
+    page.go_back()
+    page.wait_for_url("**/help/")
+    field = page.get_by_role("searchbox", name="Search help")
+    kept = field.input_value()
+    assert kept in {"", "organizations"}
+    eventually(
+        page,
+        "!document.querySelectorAll('[data-help-item][hidden]').length",
+        expected=not kept,
+    )
+
+
+def test_the_phase_is_marked_once_in_words(page, component_origin):
+    page.goto(component_origin + PAGE)
+    current = page.locator(".help-phases > [aria-current=step]")
+    assert current.count() == 1
+    has_text(current.get_by_role("heading"), "During the campaign")
+    visible(current.get_by_text("You are here"))
+    # Marking a card does not move its heading off its neighbours' line.
+    tops = page.locator(".help-phases h3").evaluate_all(
+        "all => all.map(h => Math.round(h.getBoundingClientRect().top * 2) / 2)"
+    )
+    assert len(tops) == 3 and len(set(tops)) == 1
+    has_text(page.locator("[data-help-phase]"), "Stewardship 2055 is under way.")
+    page.goto(component_origin + STAFF)
+    assert page.get_by_text("You are here").count() == 0
+    has_text(page.locator("[data-help-phase]"), "Stewardship 2055 has not started.")
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_help_is_in_the_menus_foot(page, component_origin, width):
+    """Between the groups and Sign out, marked on the help pages."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + TOPIC)
+    menu = page.get_by_role("navigation", name="Administration")
+    if width < 900:
+        menu.locator("details[data-admin-menu] > summary").click()
+    link = menu.get_by_role("link", name="Help", exact=True)
+    visible(link)
+    assert link.get_attribute("aria-current") == "true"
+    # A page below Help marks it: the foot has no group to highlight.
+    plain = menu.get_by_role("link", name="Home", exact=True)
+    background = "e => getComputedStyle(e).backgroundColor"
+    page.mouse.move(0, 0)
+    assert link.evaluate(background) != plain.evaluate(background)
+    assert link.bounding_box()["height"] >= 40
+    out = menu.get_by_role("button", name="Sign out")
+    assert link.bounding_box()["y"] < out.bounding_box()["y"]
+    link.click()
+    page.wait_for_url("**/admin/help/")
+    if width < 900:
+        menu.locator("details[data-admin-menu] > summary").click()
+    current = menu.locator("[aria-current=page]")
+    assert current.all_inner_texts() == ["Help"]
+
+
+def test_every_step_opens_its_section(page, component_origin):
+    """Each guide step leads to a heading that its topic's page has."""
+    page.goto(component_origin + PAGE)
+    steps = page.locator(".help-phases [data-help-item] a").evaluate_all(
+        "links => links.map(link => link.getAttribute('href'))"
+    )
+    assert len(steps) > 10
+    for address in steps:
+        page.goto(component_origin + address)
+        anchor = address.partition("#")[2]
+        assert page.locator(f"h2#{anchor}").count() == 1, address
+
+
+@pytest.mark.parametrize("path", [PAGE, LEADER, TOPIC])
+def test_links_meet_the_target_size(page, component_origin, path):
+    """Links in lists are at least 24 px high at 320 px (WCAG 2.5.8)."""
+    page.set_viewport_size({"width": 320, "height": 900})
+    page.goto(component_origin + path)
+    small = page.locator("#help-results :is(li, p, h2, h3) > a").evaluate_all(
+        "links => links.filter(a => a.getBoundingClientRect().height < 23.5)"
+        ".map(a => a.textContent)"
+    )
+    assert small == []
