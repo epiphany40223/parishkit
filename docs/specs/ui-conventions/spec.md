@@ -591,9 +591,10 @@ children are the top bar, the drawer and the page; `data-nav-toggle` marks
 the menu button, whose `aria-controls` names the drawer; and
 `data-skip-link` marks the skip link, which stands before the shell. The
 script sets `data-nav-open` on the shell while the drawer is open. Two class
-names differ from Sync's, because Stewardship's classic stylesheet
-(`ui-v1.css`) styles Sync's and classic pages will stand in the shell: the
-brand link is `.sidebar-brand` and the skip link `.pk-skip-link`.
+names differ from Sync's old ones (`.brand`, `.skip-link`), because
+Stewardship's classic stylesheet (`ui-v1.css`) styles those and classic
+pages will stand in the shell: the brand link is `.sidebar-brand` and the
+skip link `.pk-skip-link`.
 
 ```html
 <a class="pk-skip-link" data-skip-link href="#main">Skip to content</a>
