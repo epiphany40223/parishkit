@@ -1,0 +1,42 @@
+/*
+ * ParishKit comfortable size (#2607, UI-V-004).
+ *
+ * Optional: larger text, controls and targets for a public-facing page.
+ * A page opts in by loading this sheet after parishkit.css and putting
+ * data-density="comfortable" on its <html> element (the token values below
+ * are set there, and body's own size follows them). Without the switch
+ * nothing here applies. Sizes and spacing only: never a colour, and no
+ * token that parishkit.css does not declare. The values are the mockup's,
+ * approved 2026-12-03 (#2420). Specification:
+ * docs/specs/ui-conventions/spec.md, Density.
+ */
+
+/* Body text 17 px, controls 44 px (the small ones too). Field text is
+   --text-md, so it never drops below 16 px, where iOS zooms the page. */
+:root[data-density="comfortable"] {
+  --text-xs: .8125rem;
+  --text-sm: .9375rem;
+  --text-md: 1rem;
+  --text-base: 1.0625rem;
+  --text-lg: 1.1875rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.625rem;
+  --control-h: 2.75rem;
+  --control-h-sm: 2.75rem;
+}
+
+/* A field with a reserved error line gets its space from that line. */
+[data-density="comfortable"] .field { margin-bottom: var(--s4); }
+[data-density="comfortable"] .field:has(> .field-error) { margin-bottom: var(--s1); }
+[data-density="comfortable"] .field-error { min-height: 1.5rem; }
+
+/* The whole 44 px row is the target; the box itself is 24 px. The row's
+   height replaces the gap between rows. */
+[data-density="comfortable"] .check { min-height: var(--control-h); align-items: center; gap: var(--s3); font-size: var(--text-base); }
+[data-density="comfortable"] .check input { width: 1.5rem; height: 1.5rem; margin: 0; }
+[data-density="comfortable"] .check + .check { margin-top: 0; }
+
+[data-density="comfortable"] .segmented label,
+[data-density="comfortable"] .segmented button { min-height: var(--control-h); padding: 0 var(--s4); font-size: var(--text-md); }
+
+[data-density="comfortable"] .btn { font-size: var(--text-base); }

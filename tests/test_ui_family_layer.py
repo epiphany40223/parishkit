@@ -1,0 +1,294 @@
+"""The family layer's two optional sheets (#2607), checked as CSS text.
+
+``comfortable.css`` changes sizes and spacing only, and only under its switch
+(UI-V-004); ``fallback-light.css`` repeats the light half of every
+``light-dark()`` token in ``parishkit.css`` and sets the light scheme, nothing
+else. Neither may carry a
+product's hue. That Sync loads neither is pinned in tests/sync/test_static.py.
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+
+import parishkit.ui as ui
+
+STATIC = Path(ui.__file__).parent / "static" / "parishkit"
+FAMILY = (STATIC / "parishkit.css").read_text(encoding="utf-8")
+COMFORTABLE = (STATIC / "comfortable.css").read_text(encoding="utf-8")
+FALLBACK = (STATIC / "fallback-light.css").read_text(encoding="utf-8")
+
+SWITCH = '[data-density="comfortable"]'
+# The tokens only a product layer may set (the product layer contract).
+PRODUCT_TOKEN = re.compile(r"--(accent[\w-]*|focus|selection)\b")
+
+# The approved mockup's comfortable section (#2420), as rules() lists it. Two
+# recorded differences: ``.segmented button``, which the family styles beside
+# the label, is added; a ``.badge`` rule equal to the family's is left out.
+APPROVED = [
+    (
+        [f":root{SWITCH}"],
+        [
+            ("--text-xs", ".8125rem"),
+            ("--text-sm", ".9375rem"),
+            ("--text-md", "1rem"),
+            ("--text-base", "1.0625rem"),
+            ("--text-lg", "1.1875rem"),
+            ("--text-xl", "1.375rem"),
+            ("--text-2xl", "1.625rem"),
+            ("--control-h", "2.75rem"),
+            ("--control-h-sm", "2.75rem"),
+        ],
+    ),
+    ([f"{SWITCH} .field"], [("margin-bottom", "var(--s4)")]),
+    ([f"{SWITCH} .field:has(> .field-error)"], [("margin-bottom", "var(--s1)")]),
+    ([f"{SWITCH} .field-error"], [("min-height", "1.5rem")]),
+    (
+        [f"{SWITCH} .check"],
+        [
+            ("min-height", "var(--control-h)"),
+            ("align-items", "center"),
+            ("gap", "var(--s3)"),
+            ("font-size", "var(--text-base)"),
+        ],
+    ),
+    (
+        [f"{SWITCH} .check input"],
+        [("width", "1.5rem"), ("height", "1.5rem"), ("margin", "0")],
+    ),
+    ([f"{SWITCH} .check + .check"], [("margin-top", "0")]),
+    (
+        [f"{SWITCH} .segmented label", f"{SWITCH} .segmented button"],
+        [
+            ("min-height", "var(--control-h)"),
+            ("padding", "0 var(--s4)"),
+            ("font-size", "var(--text-md)"),
+        ],
+    ),
+    ([f"{SWITCH} .btn"], [("font-size", "var(--text-base)")]),
+]
+
+
+def strip_comments(css):
+    """Return the CSS without its comments."""
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+
+
+def declarations(body):
+    """List a rule body's ``(property, value)`` pairs, spaces normalised."""
+    pairs = (part.partition(":") for part in body.split(";") if part.strip())
+    return [(name.strip(), " ".join(value.split())) for name, _, value in pairs]
+
+
+def rules(css):
+    """List the innermost rules as ``(selector list, declarations)``."""
+    return [
+        ([part.strip() for part in selector.split(",")], declarations(body))
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", strip_comments(css))
+    ]
+
+
+def light_half(value):
+    """Replace each ``light-dark(light, dark)`` in a value with its light half.
+
+    The halves may hold functions of their own, such as ``rgb()``, so the
+    comma and the closing parenthesis are found by nesting depth.
+    """
+    before, found, rest = value.partition("light-dark(")
+    if not found:
+        return value
+    depth, comma = 0, None
+    for index, char in enumerate(rest):
+        if char == "," and depth == 0:
+            comma = index
+        elif char == "(":
+            depth += 1
+        elif char == ")" and depth == 0:
+            return before + rest[:comma].strip() + light_half(rest[index + 1 :])
+        elif char == ")":
+            depth -= 1
+    raise AssertionError(f"unbalanced light-dark() in {value!r}")
+
+
+def light_dark_tokens(css):
+    """List ``(token, value)`` for each declaration that uses ``light-dark()``.
+
+    Each must be a token on ``:root`` and none may be missed, since the
+    fallback can only stand in for those.
+    """
+    found = [
+        (selectors, name, value)
+        for selectors, pairs in rules(css)
+        for name, value in pairs
+        if "light-dark(" in value
+    ]
+    for selectors, name, _ in found:
+        assert selectors == [":root"], name
+        assert name.startswith("--"), name
+    uses = sum(value.count("light-dark(") for _, _, value in found)
+    assert uses == strip_comments(css).count("light-dark(")
+    return [(name, value) for _, name, value in found]
+
+
+def fallback_tokens(css):
+    """The fallback's tokens; the sheet holds one block of exactly two rules.
+
+    The second makes ``color-scheme`` light, pinned choices included, so
+    native parts match the light tokens.
+    """
+    block = re.fullmatch(
+        r"\s*@supports not \(color: light-dark\(#000, #fff\)\) \{"
+        r"\s*:root \{([^{}]*)\}"
+        r"\s*:root, :root\[data-theme\] \{ color-scheme: light; \}\s*\}\s*",
+        strip_comments(css),
+    )
+    assert block, "fallback-light.css is not its one @supports block of two rules"
+    return declarations(block[1])
+
+
+def mismatches(family, fallback):
+    """Name each token the fallback lacks, repeats, adds or gives another value."""
+    tokens = dict(light_dark_tokens(family))
+    entries = fallback_tokens(fallback)
+    problems = []
+    for name, value in tokens.items():
+        want = light_half(value)
+        got = [entry for token, entry in entries if token == name]
+        if got != [want]:
+            problems.append(f"{name}: fallback has {got}, light half is {want!r}")
+    for name, _ in entries:
+        if name not in tokens:
+            problems.append(f"{name}: not a light-dark() token in parishkit.css")
+    return problems
+
+
+def test_the_fallback_gives_every_light_dark_token_its_light_value():
+    """One fallback entry per token, equal to the light half in parishkit.css."""
+    assert mismatches(FAMILY, FALLBACK) == []
+    # The count keeps a parser that stops finding tokens from passing.
+    assert len(light_dark_tokens(FAMILY)) >= 22
+
+
+def test_a_drifted_fallback_is_named_token_by_token():
+    """Mutation check: each kind of drift fails and names its token."""
+    assert light_half(
+        "0 1px light-dark(rgb(1 2 3 / 6%), #000), 0 2px light-dark(#fff, rgb(0 0 0))"
+    ) == ("0 1px rgb(1 2 3 / 6%), 0 2px #fff")
+    changed = FALLBACK.replace("--text: #111827;", "--text: #222222;")
+    (problem,) = mismatches(FAMILY, changed)
+    assert problem.startswith("--text: fallback has ['#222222']")
+    # A var() is refused where parishkit.css has a literal.
+    changed = FALLBACK.replace("--text: #111827;", "--text: var(--accent-text);")
+    (problem,) = mismatches(FAMILY, changed)
+    assert problem.startswith("--text: fallback has ['var(--accent-text)']")
+    (problem,) = mismatches(FAMILY, FALLBACK.replace("--text: #111827;", ""))
+    assert problem.startswith("--text: fallback has []")
+    line = "--text: #111827;"
+    (problem,) = mismatches(FAMILY, FALLBACK.replace(line, line + line))
+    assert problem.startswith("--text: fallback has ['#111827', '#111827']")
+    (problem,) = mismatches(FAMILY, FALLBACK.replace(line, line + "--x: #fff;"))
+    assert problem.startswith("--x: not a light-dark() token")
+
+
+@pytest.mark.parametrize(
+    "scheme",
+    [
+        "",
+        ":root { color-scheme: light; }",
+        ":root, :root[data-theme] { color-scheme: dark; }",
+        ":root, :root[data-theme] { color-scheme: light; color: #000; }",
+        ":root, :root[data-theme] { color-scheme: light; } a { color: #000; }",
+    ],
+)
+def test_the_fallback_sets_the_light_scheme_and_nothing_else(scheme):
+    """Mutation check: the scheme rule is required exactly as it stands."""
+    rule = ":root, :root[data-theme] { color-scheme: light; }"
+    assert FALLBACK.count(rule) == 1
+    with pytest.raises(AssertionError, match="two rules"):
+        fallback_tokens(FALLBACK.replace(rule, scheme))
+
+
+def test_neither_sheet_sets_a_product_token():
+    """Hue neutrality: the accent, focus and selection stay the product's."""
+    for css in (COMFORTABLE, FALLBACK):
+        assert PRODUCT_TOKEN.search(strip_comments(css)) is None
+
+
+def stray_comfortable(css):
+    """List what in a comfortable sheet is not a size or spacing under its switch.
+
+    Every value must be a length, a size token or ``center``, so no colour
+    fits. The type steps are named because ``--text-muted`` and
+    ``--text-subtle`` are colours. Tokens are only overridden, never added.
+    """
+    sizes = r"text-(xs|sm|md|base|lg|xl|2xl)|control-h(-sm)?"
+    properties = re.compile(
+        r"font-size|(min-)?height|width|gap|align-items|(margin|padding)(-[a-z-]+)?"
+        rf"|--({sizes})"
+    )
+    values = re.compile(rf"0|\d*\.?\d+rem|center|var\(--({sizes}|s\d+)\)")
+    known = {name for _, pairs in rules(FAMILY) for name, _ in pairs}
+    stray = ["@"] if "@" in strip_comments(css) else []
+    for selectors, pairs in rules(css):
+        stray += [
+            s for s in selectors if not s.removeprefix(":root").startswith(SWITCH)
+        ]
+        for name, value in pairs:
+            token = name.startswith("--")
+            if (
+                not properties.fullmatch(name)
+                or not all(values.fullmatch(part) for part in value.split())
+                or (token and (name not in known or selectors != [f":root{SWITCH}"]))
+            ):
+                stray.append(f"{name}: {value}")
+    return stray
+
+
+def test_comfortable_changes_only_sizes_and_spacing_under_its_switch():
+    """UI-V-004: sizes and spacing, never a colour, and only when switched on."""
+    assert rules(COMFORTABLE)
+    assert stray_comfortable(COMFORTABLE) == []
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "--text-muted: var(--text-subtle);",
+        "--text-xs: var(--text-muted);",
+        "--text-sm: #111827;",
+        "--new: 1rem;",
+        "color: var(--text);",
+    ],
+)
+def test_a_colour_or_new_token_in_comfortable_is_caught(added):
+    """Mutation check: the declaration is named when the switch rule gains it."""
+    first = "--text-xs: .8125rem;"
+    assert COMFORTABLE.count(first) == 1
+    changed = COMFORTABLE.replace(first, first + added)
+    assert stray_comfortable(changed) == [added.removesuffix(";")]
+
+
+def test_comfortable_holds_exactly_the_approved_values():
+    """The approved mockup's numbers (#2420): 17 px body, 16 px fields, 44 px
+    controls, rows and segments, 24 px boxes. Any change needs approval."""
+    assert rules(COMFORTABLE) == APPROVED
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("--text-xs: .8125rem", "--text-xs: .5rem"),
+        ("--text-lg: 1.1875rem", "--text-lg: 9rem"),
+        (".check { min-height: var(--control-h)", ".check { min-height: 0"),
+        (
+            "{ min-height: var(--control-h); padding: 0 var(--s4);",
+            "{ min-height: 1rem; padding: 0;",
+        ),
+        (f",\n{SWITCH} .segmented button", ""),
+    ],
+)
+def test_a_changed_comfortable_value_is_caught(old, new):
+    """Mutation check: each approved value is pinned, not only the headline ones."""
+    assert COMFORTABLE.count(old) == 1
+    assert rules(COMFORTABLE.replace(old, new)) != APPROVED

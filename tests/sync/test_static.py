@@ -74,6 +74,23 @@ def test_sync_layer_imports_the_shared_family_layer():
         assert list(SYNC.rglob(name)) == [], name
 
 
+def test_sync_loads_neither_optional_family_sheet():
+    """The shared app also holds two sheets for products that choose them
+    (#2607); none of Sync's files, nor the family files they load, name them."""
+    loaded = [
+        path
+        for path in sorted(SYNC.rglob("*"))
+        if path.suffix in (".html", ".css", ".js", ".py")
+    ]
+    loaded += [FAMILY / "parishkit.css", FAMILY / "theme.js"]
+    assert SYNC / "core" / "templates" / "sync" / "base.html" in loaded
+    for name in ("comfortable.css", "fallback-light.css"):
+        # Found, so a renamed sheet fails here instead of passing unseen.
+        assert finders.find(f"parishkit/{name}"), name
+        assert [path for path in loaded if name in path.read_text()] == [], name
+    assert [path for path in loaded if "data-density" in path.read_text()] == []
+
+
 def test_the_shared_app_holds_only_the_family_layer():
     """The family layer's app is neither product's: static files only, with
     no models, templates or migrations, under a label of its own (#2600)."""

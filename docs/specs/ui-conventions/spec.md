@@ -406,7 +406,14 @@ disagree on a number.
 | Motion | `--ease` | The one easing curve for state changes |
 
 - Every colour token has a light and a dark value, declared once with
-  `light-dark()`, so the schemes cannot drift.
+  `light-dark()`, so the schemes cannot drift. A product may also load the
+  family's `fallback-light.css`, after `parishkit.css`: it gives browsers
+  without `light-dark()` the family tokens' light values, whatever their
+  scheme, and a test keeps them equal to `parishkit.css`. A product that
+  loads it must supply light values the same way, in its own layer and with
+  a test, for each of its own `light-dark()` values (its accent set, `--focus`
+  and `--selection` included); without them the focus ring vanishes there
+  ([UI-A-005](#accessibility)).
 - Colours, type sizes, spacing, corner radii and control heights come
   from tokens only. Layout widths and small one-off offsets (a column's
   minimum width, a hairline nudge) may be literal values in `rem`.
