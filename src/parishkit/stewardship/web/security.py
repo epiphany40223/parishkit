@@ -134,6 +134,7 @@ def login_denial(
     kind="",
     account="",
     csrf_token=None,
+    branding=None,
 ):
     """Accessible error with a fixed retry route, never an input redirect.
 
@@ -143,6 +144,10 @@ def login_denial(
     callback, and a CSRF-protected "Sign in with a different account" form,
     so it needs the request's ``csrf_token``; the address is rendered into
     this response only, never into a URL, query string or cookie (#2116).
+
+    ``branding`` is the parish name and logo for the header (#2597), the same
+    public values the Family sign-in page shows. The caller looks them up;
+    without them the header is neutral and nothing is read here.
     """
     if kind not in DENIAL_KINDS:
         raise ValueError("Unsupported denial kind.")
@@ -161,8 +166,10 @@ def login_denial(
                 "account": account if kind == "no_access" else "",
                 # Rendering without the request keeps the context
                 # processors (and their queries) off this page; the
-                # {% csrf_token %} tag reads this value directly.
+                # {% csrf_token %} tag reads this value directly, and the
+                # header reads the branding a caller looked up.
                 "csrf_token": csrf_token,
+                "parish_branding": branding or {},
             },
         ),
         status=status,

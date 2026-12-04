@@ -12,7 +12,8 @@ them: Pages and emails (near the menu's top) as the same page as ``PATH``,
 and System logs (near its end) as the menu on System logs. The other links
 are never followed. ``LOGO_PATH`` is the same page with a parish logo in the
 header, served at ``LOGO``, and ``FAMILY_LOGO_PATH`` the Family sign-in page
-with that logo, for the header-height test (#638). ``WIDE_PATH`` and
+with that logo, for the header-height test (#638); ``DENIED_LOGO_PATH`` is the
+page a wrong Family code gets, with that logo too (#2597). ``WIDE_PATH`` and
 ``FAMILY_WIDE_PATH`` are the same two pages with a 4:1 wordmark, the widest
 menu logo (#1062), served at ``WIDE_LOGO``. Each logo carries its drawn size
 as ``branding_for`` gives it. Additional information and Ministry follow-up
@@ -33,6 +34,7 @@ from PIL import Image
 from parishkit.stewardship.accounts import admin_context, admin_navigation
 from parishkit.stewardship.accounts.branding_context import header_logo_size
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.web.security import login_denial
 
 PATH = "/admin-menu"
 ARCHIVED_PATH = "/admin-menu-archived"
@@ -40,6 +42,7 @@ LINKS_PATH = "/admin-menu-links"
 LOGO_PATH = "/admin-menu-logo"
 LOGO = "/branding/admin-menu-logo.png"
 FAMILY_LOGO_PATH = "/family-login-logo"
+DENIED_LOGO_PATH = "/family-denied-code-logo"
 WIDE_PATH = "/admin-menu-wordmark"
 WIDE_LOGO = "/branding/admin-menu-wordmark.png"
 FAMILY_WIDE_PATH = "/family-login-wordmark"
@@ -200,6 +203,12 @@ def components(context, admin):
         FAMILY_LOGO_PATH: (
             "text/html",
             render_to_string("stewardship/family-login.html", context | BRANDING),
+        ),
+        DENIED_LOGO_PATH: (
+            "text/html",
+            login_denial(
+                kind="code", branding=BRANDING["parish_branding"]
+            ).content.decode(),
         ),
         WIDE_PATH: ("text/html", wide),
         WIDE_LOGO: ("image/png", _png(WIDE_SIZE)),

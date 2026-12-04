@@ -58,7 +58,13 @@ including keepalive and Submit.
 Unknown, inactive, non-Parishioner, earlier-campaign,
 and revoked codes use the same "This Family code cannot be found or used"
 result and retry link, except after the campaign ends (see
-[after the campaign ends](#after-the-campaign-ends)).
+[after the campaign ends](#after-the-campaign-ends)). That page, and the
+rejected-link page below, show the parish's name and logo in the header as
+the sign-in page does, so a Family that is stuck sees it is in the right
+place ([#2597](https://github.com/epiphany40223/parishkit/issues/2597)); they
+come from the site's configuration, never the code or link, and the campaign
+is not named in the header. A throttled or unavailable attempt's page keeps
+the neutral header.
 
 Family email uses `/access/<opaque-token>`, not a code query parameter. A valid
 token creates the same Family session and redirects immediately to a clean

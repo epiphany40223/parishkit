@@ -72,6 +72,12 @@ codes, `Retry-After`, `Cache-Control: no-store` and limiter accounting are
 unchanged, and so is the optional access-denied help, except that after
 close the ended page's "After the campaign" content takes its place.
 
+Since #2597 the `code` and `link` pages show the parish's name and logo in
+the header, as the sign-in page does. The neutral header was a side effect of
+rendering the page without the request. The outage and rate-limit pages keep
+that header: they make no header lookup, though their optional access-denied
+help still reads the configuration.
+
 ## Focused validation
 
 - PostgreSQL, after close (#1793): in Testing and after a Production close,

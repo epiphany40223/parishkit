@@ -26,6 +26,28 @@ def test_each_kind_renders_only_its_fixed_text(kind):
     ]
 
 
+def test_a_denial_shows_only_the_branding_its_caller_passes():
+    """The header is neutral unless the caller looked up the parish (#2597)."""
+    plain = login_denial(kind="code")
+    branded = login_denial(
+        kind="code",
+        branding={
+            "name": "Sample <Parish>",
+            "menu": "/branding/logo",
+            "menu_width": 64,
+            "menu_height": 32,
+            "favicon": None,
+        },
+    )
+    assert b'<p class="brand">Parish campaign</p>' in plain.content
+    assert b"Parish campaign" not in branded.content
+    assert b"Sample &lt;Parish&gt;</p>" in branded.content
+    assert (
+        b'<img src="/branding/logo" alt="" width="64" height="32">' in branded.content
+    )
+    assert TEXTS["code"] in branded.content
+
+
 def test_admin_default_text_and_retry_route_are_unchanged():
     """An Admin refusal that is not a rate limit or outage keeps the old text."""
     response = login_denial(admin=True, status=403)
