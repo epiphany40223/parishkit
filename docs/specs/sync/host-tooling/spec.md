@@ -1,0 +1,719 @@
+# ParishKit Sync — Host tooling
+
+How Sync's host-side programs are built: the installer, the host command
+`parishkit-sync`, the installer's end-to-end test and, later, the updater.
+What they do is in the [deployment spec](../deployment/spec.md)
+([Installer](../deployment/spec.md#installer),
+[Updater](../deployment/spec.md#updater)); this spec says how they are
+written, delivered and tested, and holds the safety requirements (`R-…`)
+every one of them meets, in one place. Tracking:
+[#2225](https://github.com/epiphany40223/parishkit/issues/2225) (installer,
+host command, end-to-end test) and
+[#2226](https://github.com/epiphany40223/parishkit/issues/2226) (updater).
+The process-safety and timeout rules here are written for Sync's host
+tools. Sync's job runner keeps its own cancel rules (TERM to the run's
+group, a grace, then KILL; see
+[jobs](../jobs/spec.md#job-control) and its
+[child processes](../jobs/spec.md#child-processes)); whether it adopts
+R-PROC-4 to R-PROC-6, and making these rules general for every ParishKit
+product, is
+[#2638](https://github.com/epiphany40223/parishkit/issues/2638). Every
+timeout here is logged with what timed out, the limit and the elapsed time,
+the rule each product's specs already apply to their own timeouts.
+
+## Why Python
+
+The first installer, host command and end-to-end test were written in bash
+(about 8,400 lines) and reviewed in fourteen rounds that did not converge.
+Most findings were about process and signal safety (a PID taken from
+command output, a group KILL after the leader was reaped, a signal in the
+window between starting a child and recording it), power-cut durability
+(a rename whose directory was never flushed) and the static checkers that
+had to guard the bash against itself. One such defect, in a test run on a
+developer's Mac, sent `kill -KILL -- -1`. Those requirements stay; the
+bash does not. The tools are written in Python, using only its standard
+library, so that:
+
+- one small layer starts and signals processes, and its decisions are
+  pure code tested without sending a signal;
+- one layer writes durably, and the tests model a power cut exactly;
+- most tests call the flows directly against a fake host, with no program
+  run and no process signalled.
+
+The bash branch (`pr/sync-install-script`, never merged) is the reference
+for behaviour, not a template: the code is designed for Python, not ported
+line by line.
+
+## Departures from the repository's conventions
+
+These are deliberate, for a root installer that must work before anything
+else of ParishKit is on the host; a later change should not "fix" them:
+
+- no console entry points: each tool is a zipapp (see [Delivery](#delivery));
+- no `parishkit.cli`, `parishkit.config`, `parishkit.logging` or
+  `parishkit.retry`: the package imports only the standard library;
+- fixed host paths, and no `PARISHKIT_ROOT` or path option: the paths are
+  the host's layout, kept in one table (`paths`), and no environment
+  variable or option moves them (R-REF-7).
+
+## Runtime
+
+- **Interpreter:** the host's own `/usr/bin/python3`, Python 3.12 or newer.
+  Ubuntu 24.04 ships 3.12.3 as its default `python3`. Only the standard
+  library is used: nothing is installed with pip on the host.
+- **Isolated mode:** every tool runs as `python3 -I -S` (its zipapp's
+  first line is `#!/usr/bin/python3 -IS`): no `PYTHON*` variables, no user
+  or system site-packages, no current directory on the import path.
+- **Checks before anything else**, in this order, in the zipapp's
+  `__main__.py`, which uses only syntax old Pythons parse and imports no
+  module of the package until they pass: the platform is Linux
+  (`sys.platform` and the kernel's `/proc/sys/kernel/ostype` both say so;
+  an inherited environment can lie about neither), the Python version,
+  the standard modules the tool needs (some distributions split `ssl` or
+  `sqlite3` into separate packages), and root. Each refusal names what it
+  found and how to fix it. Then every module the tool uses is imported at
+  once: a zipapp is re-read by path, so a file replaced mid-run must not
+  be read again.
+- **Signals at start:** `SIGCHLD` is set to its default (an inherited
+  "ignore" would make the kernel reap children on its own, R-PROC-18),
+  and HUP, INT and TERM get the tool's handlers and are unblocked, also
+  when they were ignored or blocked by the parent (R-PROC-14).
+- **No shell:** no command line is ever built as a string; programs are
+  run from argument lists.
+
+## Delivery
+
+- **Code:** one package, `src/parishkit/sync/host/`, holds everything the
+  tools (and later the updater) share, and the build tool. It imports only
+  the standard library and itself; nothing outside it imports it but its
+  tests. A test under `tests/sync/` enforces both directions, including
+  that `parishkit/__init__.py` and `parishkit/sync/__init__.py`, which the
+  zipapps carry, stay standard-library only.
+- **Zipapps:** the build tool composes one zipapp per tool from a named
+  list of modules, with its entry point and the release stamped in (the
+  installer refuses to install any release but its own). The package stays
+  nested (`parishkit/sync/host/…`), so no module of it can shadow a
+  standard one. The build is reproducible: stored entries (no
+  compression), sorted, with fixed timestamps (`SOURCE_DATE_EPOCH`) and
+  fixed modes, so the same commit gives the same bytes on any machine and
+  CI checks a release asset against a rebuild.
+- **The installer** `parishkit-sync-install-X.Y.Z.pyz` is a release asset,
+  listed with its sha256 in the release's `SHA256SUMS`. Both are built in
+  the release workflow's read-only build job and carry a build-provenance
+  attestation made in its publish job, as the image does. Sync's release
+  workflow creates the release as a draft, uploads every asset to it (none
+  with `--clobber`, `release.json` included), and only then publishes it;
+  the attestation and the checksum are what an administrator checks.
+  GitHub's immutable releases are a repository-wide setting that would
+  change Stewardship's release flow too, so turning them on needs a joint
+  decision and is out of scope here.
+  The install guide's procedure: download both into a private directory
+  (not `/tmp`), verify the attestation
+  (`gh attestation verify … --signer-workflow
+  epiphany40223/parishkit/.github/workflows/sync-release.yml --source-ref
+  refs/tags/sync-vX.Y.Z`, on any machine with `gh`), check the checksum on
+  the VM (`sha256sum -c --ignore-missing SHA256SUMS`), then run
+  `sudo python3 -IS parishkit-sync-install-X.Y.Z.pyz`. There is no
+  `curl | sudo bash` form (R-OTH-20).
+- **Test and rehearsal modes are not in the published installer.** Key
+  verification (the end-to-end test's local registry) and `--rehearsal`
+  (`main`'s identity) live in modules the published zipapp does not
+  contain: they are built only into a test-stamped zipapp, which CI and
+  the rehearsal use and which is never published (R-REF-8, R-OTH-21).
+- **The host command** `/usr/local/sbin/parishkit-sync` is a zipapp built
+  into the Sync image with the other host files
+  (`/usr/local/share/parishkit-sync/host/`). The installer copies it out
+  only after verifying the image, like the units, so it is signed with the
+  release; each release's installer (and later its updater) installs that
+  release's own.
+- **The end-to-end test** is a test-stamped zipapp, built in CI only and
+  never published, run as root on a disposable Ubuntu 24.04 machine (see
+  [End-to-end](#end-to-end)).
+- `deploy/sync/smoke.sh` (the image smoke test, run in CI only) stays bash
+  for now, with its existing guards; moving it to Python is a later,
+  separate change.
+
+## Layout
+
+The package is split by concern; each concern has one home, which the
+structural tests enforce.
+
+| Module | Owns |
+|---|---|
+| `runtime` | the checks of [Runtime](#runtime) |
+| `paths` | every host path, in one table |
+| `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing |
+| `supervise` | what to start, signal, wait for and reap, and when: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
+| `syscalls` | the real `Syscalls`: the only code that spawns, signals, waits or reaps |
+| `durable` | atomic writes, barriers, publishing: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
+| `locks` | the deployment, intent and host-command locks, and the lock holder |
+| `host` | the boundary between the flows and the machine (see [Testing](#testing)); the real host is built only by each tool's entry point |
+| `state` | `state.json`, the `changing` record, the start hold, the pending list |
+| `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
+| `release` | `release.json`, cosign and its pin, verification, pulls |
+| `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
+| `oneoff` | one-off containers, for the host command and the installer alike |
+| `installer`, `command` | each tool's flow, built only from the modules above |
+| `testmode`, `e2e` | the test-stamped build only |
+| `build` | the zipapp build tool |
+
+## Processes and signals
+
+Two layers. `supervise` decides; `syscalls` acts. Every process the tools
+start goes through them, and nothing else in the package may import
+`subprocess`, `signal` (beyond its constants), `pty`, `multiprocessing`,
+`asyncio` or `ctypes`, or name `os`'s process functions (the
+[structural tests](#structural-tests) list what each module may name).
+
+- **Starting:** `os.posix_spawn` with an argument list, an absolute program
+  path, a constructed environment (a fixed `PATH`, `LC_ALL=C.UTF-8`, and
+  only what the call needs; nothing inherited, R-PROC-21), standard input
+  `/dev/null` unless the call needs the terminal, standard output and error
+  to an unlinked temporary file (a killed tool leaves no child writing to
+  a pipe nobody reads), a process group of its own (`setpgroup=0`), an
+  empty signal mask (`setsigmask=()`) and every catchable signal at its
+  default (`setsigdef`), so no child inherits a blocked or ignored signal.
+  Every descriptor the tool opens is non-inheritable, so a child gets only
+  the ones the spawn names. `subprocess.Popen` is never used: it reaps a
+  child whenever it is signalled or waited for.
+- **The pidfd:** opened at once after the spawn (`os.pidfd_open`). The
+  child cannot have been reaped meanwhile, because nothing reaps but
+  `syscalls`, and `SIGCHLD` is at its default.
+- **Signalling a child:** only through its pidfd
+  (`signal.pidfd_send_signal`), and only while it is unreaped.
+- **Signalling a group (R-PROC-4):** `os.killpg(pgid, …)` is called only
+  when every one of these holds, checked in `supervise` and again in
+  `syscalls` before the call, or it raises without signalling: `pgid` is
+  the PID of a child this process spawned with `setpgroup=0` and has not
+  reaped; `pgid > 1` (`killpg(1)` is `kill(-1)`, every process the caller
+  may signal); `pgid` is neither `os.getpid()` nor `os.getpgrp()`; and
+  `os.getpgid(child) == pgid` still holds.
+- **Waiting without reaping:** a call's end is seen as its pidfd becoming
+  readable; its status is read with `os.waitid` on the pidfd with
+  `WNOWAIT`. The child is reaped only once no running process is left in
+  its group (read from `/proc`; a zombie is not running), so the group's
+  number cannot be reused while anything in it might be signalled. If
+  KILL and a grace do not empty the group (a member stuck in the kernel),
+  the tool reports what, the limit and the elapsed time, leaves the child
+  unreaped and stops; it never falls back to a signal by number
+  (R-PROC-19).
+- **Limits:** every call has a limit and a grace: TERM to the group at the
+  limit, KILL to the group a grace later, then reap as above. A timeout is
+  reported with what, the limit and the elapsed time, in the install log
+  too.
+- **Handlers only count:** HUP, INT and TERM handlers record the signal
+  and write a byte to a wakeup descriptor (`signal.set_wakeup_fd`); they
+  never raise and never set a disposition to "ignore" (which `exec` would
+  pass on to cleanup's children). Every wait is a selector over the
+  children's pidfds, the wakeup descriptor and a deadline, so a signal is
+  acted on at once, also mid-call. Because the handler only counts, there
+  is no window between starting a child and recording it: the start
+  returns, the child is recorded, and the loop then sees the signal and
+  stops it (R-PROC-8). The first signal starts the stop; later ones are
+  counted, and cleanup runs to its end (R-PROC-9). The exit is
+  128+signal.
+- **Terminal calls** (a key command reading its prompt) run in a group of
+  their own made the terminal's foreground group for the call
+  (`os.tcsetpgrp`) and given back after, so the prompt can be read and a
+  Ctrl-C reaches the call; the tool sees the call end and stops too
+  (R-PROC-7, R-PROC-2). Taking the terminal back from the background would
+  stop the tool with `SIGTTOU`, so `SIGTTOU` is blocked (masked, never
+  ignored) around both hand-overs. If the tool dies while the call holds
+  the terminal, the shell takes the terminal back when the tool ends, and
+  the call, left in the background, is stopped at its next read and, as an
+  orphaned group, ended by the kernel's hang-up. A tool not in its
+  terminal's foreground group (started in the background) refuses a
+  terminal call, saying to run it in the foreground.
+- **systemd's jobs:** killing a `systemctl` client does not cancel the job
+  it queued in systemd. Units are started and stopped with `--no-block`
+  and their state is then polled against the call's deadline; before it
+  changes anything, a run waits, bounded, while systemd has a job queued
+  or running for Sync's units, then refuses naming it (R-PROC-20).
+- **The lock holder:** a call that may still act after its tool is killed
+  outright (a `systemctl` call, a `podman rm`, a one-off's Podman client)
+  runs under a holder: the same zipapp in holder mode. The tool spawns the
+  holder like any call, in a group of its own that the holder leads, with
+  the deployment lock's descriptor as its only inherited descriptor. The
+  holder spawns the program into that same group (no `setpgroup`), without
+  the descriptor, so the program is a member of the holder's group and
+  never of a group of its own. Podman's own helpers (conmon,
+  aardvark-dns), which leave the client's group and outlive it, never
+  inherit a lock (R-LCK-11).
+  - The tool signals only the holder's group, as for any call: TERM at the
+    call's limit reaches the holder and the program together; the tool
+    enforces the grace, and its KILL to the same group then reaches both in
+    one call. The lock goes only when the holder dies, and by then the
+    program has KILL pending too and runs no further code (a system call it
+    is already in may still finish), so no path leaves the program running
+    without the lock (R-LCK-8). A decision test checks that on every path,
+    timeouts included, `supervise` sends KILL to the holder's group and
+    never to the holder alone.
+  - The holder only counts signals, as the tool does; it waits for the
+    program on the program's pidfd and exits with the program's status once
+    the program is reaped and no other member of its group runs.
+  - Killed outright, the tool leaves the holder to enforce the call's limit
+    and grace itself (TERM to the program's pidfd, then KILL), so the lock
+    is held until the program has ended and no later run acts while it may
+    still act (R-LCK-9).
+- **A reader that has gone:** a closed standard output or error is not
+  fatal; messages still reach the install log, and cleanup still runs
+  (R-PROC-13).
+
+Facts the design rests on that were not confirmed while writing this;
+each is proved by a test that lands in or before 5.3, which does not merge
+until all are: `posix_spawn`'s mask and default dispositions as seen by
+the child on Python 3.12.3 (including a tool started with `SIGCHLD`
+ignored); that conmon and aardvark-dns leave the Podman client's process
+group (Podman 4.9.3); and the audit-event names the tier-1 guard relies
+on.
+
+## Durability
+
+`durable` is pure logic over a small set of filesystem primitives of the
+host (open for writing, write, `fsync`, `rename`, `link`, `unlink`,
+`mkdir`, `chmod`, `chown`); only the real host's adapter calls the
+operating system, and nothing else in the package names those calls. It
+provides:
+
+- **Atomic write:** a temporary file in the same directory (created
+  exclusively, no link followed, the final mode and owner set before any
+  content), the content written and flushed, renamed over the name, and
+  the directory flushed. A new directory is made the same way and its
+  parent flushed. An inherited setgid bit is cleared.
+- **Barriers:** a named set of files and directories flushed together at a
+  point the flow names (the hold, the change, the release; R-DUR-4 to 6).
+  Only named paths are flushed, never `syncfs` or a global `sync`. A flush
+  that fails stops the run there, saying what was not flushed, except a
+  rollback copy's, which is kept instead (R-DUR-13). A flush of a local
+  file is not given a time limit, as one cannot be enforced inside the
+  process; copies and comparisons of database files are done in chunks
+  against a deadline (R-DUR-20).
+- **The install log:** opened for appending only through `durable` (root's
+  0600, no link followed); `output` writes through it.
+- **Publishing without replacing:** `link` to a name that must not exist
+  (a backup's), refusing whatever is there.
+- **Transactions:** the snapshot swap and the rollback copy's staging are
+  written as explicit sequences of the steps above (R-DUR-7, R-DUR-8), so
+  the order is in one place and its tests read like the requirement.
+
+### The power-cut model
+
+The fake host's filesystem keeps what is on the disk apart from what is
+only in memory, by these rules, which the tests of the model itself check:
+
+- Each directory has its own ordered list of namespace operations
+  (create, rename, link, unlink) not yet flushed. At a power cut, each
+  directory independently keeps some in-order prefix of its list (none,
+  some or all), whatever the other directories keep.
+- Flushing a directory makes every namespace operation in it so far
+  durable.
+- A file's content is durable once the file is flushed. A file whose
+  content was not flushed comes back as its old content, empty, or cut
+  short.
+
+A test can cut the power at any operation and see what a reboot would
+find, in every combination the rules allow. This is how the
+directory-flush requirements (R-DUR-7, R-DUR-8) are tested, which the bash
+tests could not do.
+
+## Locks
+
+`locks` takes the deployment lock (`/run/parishkit-sync-install.lock`),
+the intent lock (`/run/parishkit-sync-install.intent`) and the
+host-command lock with `fcntl.flock`. A lock file is opened without
+following links, created root's 0600, checked after opening and never
+deleted. A take's only answers are "taken" and "held by another";
+anything else means the lock's state is unknown, which is never taken for
+either (R-LCK-7). Waits are polled, bounded and interruptible. One host
+command runs at a time (R-LCK-16), so any one-off container found while
+none runs is a leftover of a killed one.
+
+## Testing
+
+### The host boundary
+
+The flows never touch the machine directly. Every effect goes through one
+`Host` object: running a program (to `supervise`), the filesystem
+primitives (for `durable`) and plain reads, `/proc` reads, the clock,
+randomness, the process's IDs, user ID and environment, the terminal and
+HTTPS. The real `Host` is built only by each tool's entry point, rooted at
+`/`, and has no test hook: no environment variable redirects a path or
+skips a check. Tests build a `FakeHost`:
+
+- **Fake programs** for Podman, systemctl, apt-get, getent, cosign and the
+  rest, as Python objects with state (containers, images, units, jobs,
+  packages), answering exactly as the real programs do, including their
+  "absent" statuses and their failures. Each fake arrives in the pull
+  request whose flow first uses it.
+- **The power-cut model** above.
+- **Determinism:** the fake clock, randomness and IDs make every run of a
+  scenario the same, so the sweep's failures reproduce.
+- **A fault sweep:** each scenario (first install, upgrade, rollback with
+  a backup, rollback with the snapshot, another backup named while one is
+  unfinished) runs once cleanly to list every host operation; then, for
+  each operation, it is run again with a failure there, an interrupt there
+  and a power cut there (in each combination the model allows), followed
+  by the retries, checking after each: the hold, the record, the snapshot
+  and `snapshot.for`, the rollback copy, the one-offs, a message that names
+  the way out, and the reboot invariant (R-DUR-25). It runs on every change
+  in the `sync-tests` job, which has a 15-minute limit, within a budget of
+  5 minutes for the whole sweep; a pull request that would exceed it runs a
+  sample there and the whole sweep in a job of its own.
+
+### Tiers
+
+1. **Logic tests** (most of the suite): the flows against `FakeHost`, the
+   power-cut sweep, `supervise` against a recording `Syscalls`, parsers,
+   messages. They start no program and send no signal. A guard armed for
+   every such test proves it: an audit hook (`sys.addaudithook`, which
+   aliasing cannot dodge) records any process start or signal, and the
+   few calls without an audit event (`signal.pidfd_send_signal` among
+   them) are replaced to record too; the test fails at its teardown if
+   anything was recorded, even if the code caught the error. The guard has
+   failing examples of its own (a test that starts a process, one that
+   sends a signal, one that catches the error), which must fail.
+2. **Process tests:** `syscalls`, `locks` and the holder against real child
+   processes, real signals and real lock files. They are collected only on
+   Linux with `PARISHKIT_RUN_SYNC_PROCESS_TESTS=1`, which only their CI job
+   and the container recipe set, and they run in a PID namespace of their
+   own (a container), so even a mistaken broadcast reaches only the
+   sandbox. Their harness also refuses, before the call, any signal to a
+   target it did not start (R-PROC-16). Their CI job lands with the first
+   of them.
+3. **Structural tests:** the rules below, over the source, with `ast`.
+4. **End-to-end:** the real installer on a disposable machine (see below).
+
+Elsewhere, files of tiers 2 and 4 are skipped at collection, never an
+error, with one line in pytest's summary saying so, so
+`python -m pytest tests --ds parishkit.sync.settings.test` keeps working on
+any developer's machine; their CI jobs check that the files were collected.
+Whether tiers 1 and 3 may run on a developer's Mac is the maintainer's
+decision. They are built so they could: which test files are eligible is
+an explicit list that fails closed (a file not on it is not eligible), and
+every eligible file is a tier-1 or tier-3 file. Until that decision, tests
+that start a tool run only in a container or Linux CI (R-PROC-17).
+
+### Structural tests
+
+Each is a short `ast` test over `src/parishkit/sync/host/` and the fake
+host's harness, with a failing example of its own. They check names only:
+each module declares the sensitive names it may use (an allowlist), and a
+name a module did not declare fails, so a call nobody thought of fails
+closed.
+
+- `syscalls` alone names spawning, signalling, waiting and reaping
+  (`os.posix_spawn*`, `os.fork*`, `os.exec*`, `os.kill`, `os.killpg`,
+  `os.waitid`, `os.waitpid`, `os.pidfd_open`, `signal.pidfd_send_signal`,
+  `signal.pthread_kill`, `signal.raise_signal`, …) and nothing else
+  imports `subprocess`, `pty`, `multiprocessing`, `asyncio` or `ctypes`;
+- the real host's filesystem adapter alone names writing, renaming,
+  linking, removing, changing modes or owners, and making directories
+  (`open` for writing, `os.open`, `os.rename`, `os.replace`, `os.link`,
+  `os.unlink`, `os.rmdir`, `os.mkdir`, `os.chmod`, `os.chown`,
+  `os.truncate`, `os.symlink`, `shutil`, `tempfile`, the `pathlib`
+  writers, `sqlite3.connect`, …);
+- `paths` alone holds host paths; the host alone reads `/proc`;
+- `output` alone writes messages;
+- imports: the standard library and the package only.
+
+What a call must contain is checked at run time where it is made: the host
+refuses a `podman run` or `podman create` without `--log-driver none`
+(and `--rm` and `--pull=never` for `run`), and a `sqlite3` database is
+opened read-only (`mode=ro`) unless the flow writes it.
+
+### End-to-end
+
+The end-to-end test runs only on a disposable Ubuntu 24.04 machine (a CI
+runner or a throwaway VM) that a provisioning step marked as disposable
+with a sentinel file naming the run; without the sentinel for its run, it
+refuses before looking at anything else. It never cleans up: the machine
+is thrown away. So it needs no claim, takeover or removal of earlier runs
+(R-LCK-15, R-OTH-15). It scrubs every setup code it saw from what it
+prints, since CI logs are public (R-OTH-3). It runs in its own CI job,
+only when host-tooling paths change and on full runs.
+
+### What happens to the bash checkers
+
+The bash branch carried about 4,700 lines of checkers (`helper_rule.py`
+and its pins, most of `test_signal_guard.py`, the end-to-end test's text
+scanners) that existed because bash could not be trusted with processes,
+quoting or writes. They are not carried over: the two layers, the guards
+and the structural tests above replace them. The collection gate for
+tiers 2 and 4 is added in the first pull request, modelled on the bash
+branch's. `smoke.sh`'s own guards in `test_image.py` stay while `smoke.sh`
+stays bash.
+
+## Requirements
+
+These carry the durability and safety findings of the bash installer's
+fourteen review rounds, revised for this design. Each is proved by tests
+in the pull request
+[tasks](../deployment/tasks.md#installer-and-host-runtime-2225) names.
+*(New)* marks one the bash never met; *Retired* marks one this design
+makes unnecessary, kept so its number is not reused.
+
+### Durability and power cuts
+
+- **R-DUR-1** Every file that says which release the database is, or is
+  the one copy of a database (`state.json`, `changing`, `verified_by`, the
+  swap marker, `snapshot.for`, the new snapshot, a rollback copy and its
+  `.for`), is written by atomic write.
+- **R-DUR-2** Every write under the host's state goes through `durable`
+  (the structural tests), so none can bypass R-DUR-1.
+- **R-DUR-3** An empty or cut-short file is damaged, never "none": an
+  empty pending list means everything is pending, an empty `snapshot.for`
+  names no release, an empty or damaged `state.json` or record is refused.
+- **R-DUR-4** The hold barrier: once Sync is stopped and before the
+  snapshot or any unit is written, the hold and its directory are flushed,
+  also when the hold is an earlier run's.
+- **R-DUR-5** The change barrier: before a restore or `migrate` first
+  touches the database, `changing`, the snapshot, `snapshot.for` and their
+  directory are flushed, also by a retry that finds the record already
+  written.
+- **R-DUR-6** The release barrier: before the hold is removed,
+  `state.json`, every unit, the Caddyfile, `sync.yaml`, the host command
+  and their directories are flushed.
+- **R-DUR-7** *(New)* A rollback copy and its `.for` are flushed before
+  their renames, and `rollback/` (and its parent when just made) after
+  them, before anything touches the database or replaces the snapshot.
+- **R-DUR-8** *(New)* The snapshot swap is one transaction: the new copy is
+  flushed, renamed to `.new`, and the directory flushed; then the marker,
+  naming the change and the new copy's size and sha256, is written and the
+  directory flushed; then the copy is renamed over the snapshot,
+  `snapshot.for` written and the directory flushed; only then is the
+  marker removed and the directory flushed.
+- **R-DUR-9** Every run that reads the snapshot first settles a swap: with
+  a whole marker, a `.new` or snapshot matching the marker's size and
+  sha256 is finished; a missing marker means any `.new` is removed; a
+  damaged marker with `.new` is undone; anything else is refused before
+  any change.
+- **R-DUR-10** `snapshot.for` always names the release whose database the
+  snapshot holds; a `--rollback` given the snapshot restores it only if
+  `snapshot.for` names the image being installed.
+- **R-DUR-11** One snapshot is kept, free space checked first, replaced
+  only once the new one is complete; an unfinished change's snapshot is
+  never replaced.
+- **R-DUR-12** A `--rollback`'s backup is copied (in chunks, against a
+  deadline, space checked) into `/var/lib/parishkit-sync/rollback/`,
+  root's 0600, before Sync is stopped; only that copy is restored; it
+  outlives failed runs; a replacement copy counts only once complete, and
+  the earlier copy and its record stay until the record names the new
+  one; cleanup removes only `.partial` files.
+- **R-DUR-13** A change records and flushes before retiring other copies;
+  a copy goes only if its backup still holds the same and can be flushed,
+  else it is kept as `kept-TIME-RELEASE-NAME` and the run says where and
+  with which release to restore it.
+- **R-DUR-14** Every change of release, rollback and first install is
+  recorded in `changing` before the database is first touched, and the
+  record is removed only once `state.json` names the release the change
+  ends on and the hold is gone.
+- **R-DUR-15** `state.json` naming the new release is written right after
+  a successful `migrate`; `https_verified` becomes true only after the
+  HTTPS check.
+- **R-DUR-16** The start hold is placed before Sync is stopped for a change
+  (on a first install, before any unit is installed), removed only after
+  R-DUR-6 right before Sync starts, or when a stop or snapshot fails while
+  nothing of the new release is installed (the old release then starts
+  again). A failed run leaves it.
+- **R-DUR-17** After starting Sync, the tool checks that the hold is gone
+  and Sync is active and healthy, never the start's status alone.
+- **R-DUR-18** Host files are installed only when content, mode or owner
+  differs; a failure leaves the installed file intact; a retry after a
+  power cut writes emptied files whole again.
+- **R-DUR-19** The restarts and reload a change needs are recorded in
+  `pending` before the change is installed and cleared one by one as they
+  succeed; a list that cannot be read is everything pending.
+- **R-DUR-20** A flush is named, and one that fails stops the run (except
+  R-DUR-13's kept copy). Copies and comparisons of database files are
+  bounded by a deadline.
+- **R-DUR-21** A backup is flushed, and its directory, before it gets its
+  name and before "Backed up" is said.
+- **R-DUR-22** A backup is published by `link` to a new name, never over
+  anything; an interrupted backup leaves no file of a backup's name; any
+  failure, all names taken included, keeps the copy and names it.
+- **R-DUR-23** The keyring and cosign are made atomically beside their
+  final names; no temporary outlives a failure or an interrupt.
+- **R-DUR-24** *Retired:* the end-to-end test keeps no record of what it
+  made; its machine is thrown away (see [End-to-end](#end-to-end)).
+- **R-DUR-25** *(New)* The reboot invariant: at every point of every flow,
+  whatever a power cut leaves, if no hold survives, the units that survive
+  run the release whose database the data volume holds, and `state.json`
+  names it.
+
+### Locking
+
+- **R-LCK-1** The installer (and the updater) hold the deployment lock
+  exclusively for their whole run; a host command holds it shared.
+- **R-LCK-2** A second installer is refused, saying how to find the holder.
+- **R-LCK-3** While a host command holds the lock, the installer waits a
+  bounded time, interruptibly, then refuses with nothing changed.
+- **R-LCK-4** The installer holds the intent lock for its whole run; a
+  host command probes it and refuses while it is held; the installer
+  tolerates a probe's momentary hold.
+- **R-LCK-5** A host command never queues behind the installer.
+- **R-LCK-6** Lock files are root's 0600, never links, never deleted.
+- **R-LCK-7** A lock's only answers are taken and held; anything else is
+  unknown, and refused.
+- **R-LCK-8** A call that may still act after its tool is killed keeps the
+  lock until it ends, through its holder; the program never holds it.
+- **R-LCK-9** A one-off's Podman client keeps the lock, through its holder,
+  until it exits.
+- **R-LCK-10** *Retired:* the installer runs its own one-offs; it never
+  calls the host command.
+- **R-LCK-11** No child gets a descriptor it does not need; no Podman call
+  gets a lock.
+- **R-LCK-12** The installer refuses while any one-off exists, on every
+  run, and looks again just before the database is first changed.
+- **R-LCK-13** *Retired:* with one host command at a time (R-LCK-16), any
+  one-off found while none runs is a leftover, so no note of them is kept.
+- **R-LCK-14** *Retired:* no host-command child of the installer to wait
+  for (R-LCK-10).
+- **R-LCK-15** The end-to-end test refuses to run without its run's
+  disposable-machine sentinel.
+- **R-LCK-16** *(New)* One host command runs at a time: a second refuses at
+  once, naming the first; a host command refuses while any one-off
+  exists, saying it is a leftover and how to remove it.
+
+### Process and signal safety
+
+- **R-PROC-1** Every program runs under a limit and a grace; a timeout is
+  reported with what, the limit and the elapsed time.
+- **R-PROC-2** HUP, INT and TERM are acted on at once, also mid-call: the
+  call is stopped, cleanup runs, the exit is 128+signal; a Ctrl-C at a
+  terminal call reaches the call.
+- **R-PROC-3** Stopping is TERM, the grace, KILL to the group, then reap
+  (R-PROC-6).
+- **R-PROC-4** Only children this process spawned are signalled, through
+  their pidfds; a group only as [Processes](#processes-and-signals)
+  states (its own spawned child's group, greater than 1, not ours, still
+  that child's); no PID or group ever comes from output, a file or the
+  environment.
+- **R-PROC-5** Nothing is signalled once it may have been reaped.
+- **R-PROC-6** A group is signalled only while its leader is unreaped, and
+  the leader is reaped only once the group has no running member.
+- **R-PROC-7** A terminal call reads the terminal as the foreground group
+  and keeps its limit.
+- **R-PROC-8** A signal that arrives while a child is being started stops
+  that child once it is recorded, and only it.
+- **R-PROC-9** Once a signal arrives, later ones are counted, never set to
+  "ignore", and cleanup runs to its end, every step tried.
+- **R-PROC-10** A one-off whose client ended any way but cleanly is removed
+  by its exact name; until then it counts as running; a removal that fails
+  is said, naming it.
+- **R-PROC-11** What a run killed outright left (extraction containers,
+  working directories, `.partial` files) is found by exact name and
+  removed by the next run.
+- **R-PROC-12** *Retired:* no host-command child of the installer
+  (R-LCK-10).
+- **R-PROC-13** A reader that has gone neither kills a run nor stops its
+  cleanup.
+- **R-PROC-14** A signal ignored or blocked at start is still handled;
+  children start with an empty mask and default dispositions.
+- **R-PROC-15** *Retired:* no host-command child of the installer
+  (R-LCK-10).
+- **R-PROC-16** The process tests run in a PID namespace of their own, and
+  their harness refuses any signal to a target it did not start.
+- **R-PROC-17** No test that can start a tool or reach a signal runs
+  anywhere but in its CI job or a container; elsewhere it is skipped at
+  collection, saying so, never an error.
+- **R-PROC-18** *(New)* `SIGCHLD` is at its default before any child
+  starts, whatever the tool inherited.
+- **R-PROC-19** *(New)* A group that KILL and a grace do not empty is
+  reported (what, limit, elapsed) and its leader left unreaped; nothing is
+  then signalled by number. The tool exits with status 1, saying the run
+  did not finish and naming the call. The group's number cannot be reused
+  while any member is left. The next run is refused while a holder still
+  holds the lock, while systemd has a job for Sync's units (R-PROC-20) or
+  while a one-off exists (R-LCK-12); a stuck process that does none of
+  these is not detected.
+- **R-PROC-20** *(New)* systemd's units are started and stopped without
+  blocking and polled against a deadline; a run waits, bounded, while
+  systemd has a job queued or running for Sync's units, then refuses.
+- **R-PROC-21** *(New)* Children get a constructed environment and write
+  their output to files, never to a pipe.
+
+### Refusals and state checks
+
+- **R-REF-1** A `state.json` that is not a plain, root-owned, whole file
+  with its fields exactly once and valid is refused, in the same words by
+  the installer and the host command.
+- **R-REF-2** A missing `state.json` on a host that holds an installation
+  is refused, never taken for a first install; a held host with
+  `state.json` lost says to stop and ask for help
+  ([#2579](https://github.com/epiphany40223/parishkit/issues/2579)).
+- **R-REF-3** A damaged `changing` record is refused, naming the way out.
+- **R-REF-4** While a change is unfinished, only the run that finishes it
+  or an allowed `--rollback` may go on.
+- **R-REF-5** No downgrade but by `--rollback BACKUP`.
+- **R-REF-6** `--rollback`'s backup must be Sync's database; a retry
+  restores the saved copy; a path that now holds something else is refused
+  before any change, naming the two ways on.
+- **R-REF-7** Test hooks exist only in test code and the test-stamped
+  build: the published tools honour no environment variable or option that
+  moves a path or skips a check.
+- **R-REF-8** Key-based verification exists only in the test-stamped
+  build, needs an environment variable and a flag there, prints a banner,
+  refuses the real registry and refuses to touch an installation it did
+  not make.
+- **R-REF-9** Each tool refuses to run anywhere but Linux before doing
+  anything else (see [Runtime](#runtime)).
+- **R-REF-10** A lookup answers "absent" only by the program's documented
+  absent status; anything else refuses.
+- **R-REF-11** A host command refuses while a restart is pending or Sync
+  is held, telling the administrator to run the installer again.
+- **R-REF-12** Every refusal comes before any change of the run's own and
+  says "nothing was changed" only when true.
+- **R-REF-13** While Sync is held, every failure names the ways out.
+- **R-REF-14** Limits are bounded; only root runs the tools; an account or
+  group that clashes with uid/gid 10001 is refused.
+- **R-REF-15** The installer changes nothing until the administrator
+  confirms at a terminal (a bounded wait) or passes `--yes`; with neither
+  it refuses.
+
+### Other safety requirements
+
+- **R-OTH-1** Each one-off is named `parishkit-sync-run-PID-RANDOM`; an
+  existing name is refused, never removed; removal is by exact name.
+- **R-OTH-2** Every one-off and extraction container runs with
+  `--log-driver none`, enforced where the host runs it.
+- **R-OTH-3** A setup code reaches the terminal only; the end-to-end test
+  scrubs every code it saw from what it prints.
+- **R-OTH-4** Units and one-offs are hardened as the smoke test runs them;
+  only the key commands mount the keyring read-write.
+- **R-OTH-5** cosign is pinned by version and per-architecture sha256 and
+  checked before use; the verify commands equal the release workflow's.
+- **R-OTH-6** `release.json` is untrusted: its shape checked first, the
+  Sync digest trusted only after verification, the Caddy digest only from
+  the verified label, values shown bounded and plain.
+- **R-OTH-7** Images run by digest only; a reference cannot be read as an
+  option.
+- **R-OTH-8** Downloads are HTTPS only, redirects included, under one total
+  deadline, with no proxy and the system's certificate authorities only
+  (no `SSL_CERT_*` or proxy variable is honoured).
+- **R-OTH-9** apt runs in the C locale with bounded lock waits, and its
+  failures are reported with its own words.
+- **R-OTH-10** What the tools make is root's and not writable by others;
+  the keyring is 10001:10001 0700 and its keys are never read.
+- **R-OTH-11** Where the image's user can write, root re-checks before it
+  acts and never follows a planted link.
+- **R-OTH-12** Only the installer restores; a non-Sync file is refused
+  before copying; a database in WAL mode with another page size restores.
+- **R-OTH-13** *(New)* A unit name the image ships must match the units'
+  pattern; a unit no longer shipped is stopped and removed.
+- **R-OTH-14** The swap line is added on a line of its own; a partial
+  swapfile is made again.
+- **R-OTH-15** The end-to-end test runs only where its sentinel says the
+  machine is disposable, and never cleans up.
+- **R-OTH-16** What the installer's one-offs print reaches the install
+  log, except a setup code or a key.
+- **R-OTH-17** An inherited environment cannot change what the published
+  tools do; the published installer installs only its own release.
+- **R-OTH-18** Every run rewrites `sync.yaml`'s trusted proxies from the
+  Podman network's current subnet.
+- **R-OTH-19** `collectstatic` runs once `state.json` names the new
+  release and before the hold is lifted.
+- **R-OTH-20** *(New)* The published installer has a build-provenance
+  attestation and a checksum, uploaded to a draft release before it is
+  published, and is never replaced.
+- **R-OTH-21** *(New)* The published installer contains no test or
+  rehearsal mode.
