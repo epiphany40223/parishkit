@@ -3452,6 +3452,9 @@ X25519 key. This page's part:
   (15 minutes by default) and is observed again; the episode stays open
   for the two-day key-change window, so a portal rotation is also paged,
   about 15 minutes later. Any other change opens it as CRITICAL at once.
+  Either way the change is announced once (#2637): the episode never
+  repeats its notice and its end sends none
+  ([critical errors and notification](../background-processing/spec.md#critical-errors-and-notification)).
   The web reads only the backup record's ID, completion time and key
   fingerprint.
 - **What the page says.** It shows the fingerprint of the key in use (the

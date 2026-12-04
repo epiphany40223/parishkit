@@ -246,7 +246,9 @@ each backup's printed `recipient_fingerprint` (or its row in
 stays open for two days after the backup that changed the key, even if
 later backups use the new key, and then resolves by itself: resolving means
 only that no backup in the last two days changed the key, not that anyone
-confirmed the kept key opens them, and nothing clears it earlier. Unless
+confirmed the kept key opens them, and nothing clears it earlier. The change
+is announced once: the incident's alert is sent when it opens (or escalates)
+and never repeats, and its end sends no "resolved" alert (#2637). Unless
 you installed a new key on purpose, find out why; either way, open the new
 set with each kept copy of the private key, as the restore drill does. The
 fingerprint names the installed public key, so on its own it proves nothing
@@ -358,7 +360,9 @@ after; it stays on the Admin home page until an Administrator other than
 the one who made it acknowledges it. The next backup opens the
 `backup_key_changed` incident as a WARNING, which escalates to CRITICAL
 and is routed about 15 minutes later like any other; a different key
-appearing any other way is CRITICAL at once. If nobody at the
+appearing any other way is CRITICAL at once. Either way the change is
+announced once: no repeats while the incident stays open, and no
+"resolved" alert when it ends. If nobody at the
 parish planned the change, replace the key again with the parish's own key
 and find out who made it. Open that backup with the
 new private key, as in [Checking the kept keys](#checking-the-kept-keys).
@@ -446,8 +450,9 @@ each step and its check in the parish's operations notes:
    run stops" there says.
 6. **Expect the key-change incident.** The closing backup changes the key,
    so the `backup_key_changed` incident opens as CRITICAL at once and stays
-   open for two days. No security event is recorded: the configuration did
-   not change.
+   open for two days. The change is announced once: one alert when it
+   opens, no repeats and no "resolved" alert. No security event is
+   recorded: the configuration did not change.
 7. **Prove the closing set.** When off-site copies are set up, wait until
    the Backups page shows the closing set as copied; otherwise copy it off
    the host yourself. Then, with each kept copy of the new private key, a

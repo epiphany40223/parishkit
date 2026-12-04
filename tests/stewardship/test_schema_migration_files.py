@@ -674,6 +674,9 @@ FROZEN = {
     "0213_backup_key_openssl.sql": (
         "94175561ff06ead2eecc16ba8f80a83ed7cf93d3d0a2dad93aac0b2486476d8e"
     ),
+    "0214_backup_key_change_once.sql": (
+        "03833245cc895ed1baad2e3e7c44f687d80c139d2d72972646d1f4e35bcc7475"
+    ),
 }
 
 
