@@ -34,7 +34,10 @@ stay read-only only because each of their queries runs in a
 that is rolled back and read-only after its temporary view. Every query
 also runs under a `statement_timeout`. The shared settings, such as the
 Compose project and database names, are listed in
-[`lib.sh`](../../tools/stewardship-ops/lib.sh).
+[`lib.sh`](../../tools/stewardship-ops/lib.sh). Their ssh, like every
+Stewardship operator tool's, requires a post-quantum key exchange and fails
+rather than fall back
+([operator ssh key exchange](../specs/stewardship/operations/spec.md#operator-ssh-key-exchange)).
 
 Every wait, and every ssh, gh and networked git call, has a limit. When
 one passes, the script says what it was waiting for, the limit and the

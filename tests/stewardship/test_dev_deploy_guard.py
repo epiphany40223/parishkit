@@ -8,6 +8,15 @@ service stop, and exiting on anything but a clear "not activated".
 import json
 from pathlib import Path
 
+from .test_ops_ssh_kex import (
+    NO_PQ,
+    SSH_OPTIONS,
+    SSH_OPTIONS_OLD,
+    SSH_Q,
+    SSH_Q_NONE,
+    SSH_Q_OLD,
+)
+
 SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "stewardship-dev-deploy.sh"
 
 
@@ -354,7 +363,11 @@ def test_the_local_side_refuses_a_bad_image_before_ssh(tmp_path):
     bin_dir.mkdir()
     log = tmp_path / "calls.log"
     for name in ("ssh", "docker", "git"):
-        (bin_dir / name).write_text(f'#!/bin/sh\necho "{name} $*" >>"{log}"\n')
+        (bin_dir / name).write_text(
+            "#!/bin/sh\n"
+            + (SSH_Q if name == "ssh" else "")
+            + f'echo "{name} $*" >>"{log}"\n'
+        )
         (bin_dir / name).chmod(0o755)
     for bad in (
         "ghcr.io/other/stewardship@sha256:" + "b" * 64,
@@ -378,7 +391,7 @@ def test_the_local_side_refuses_a_bad_image_before_ssh(tmp_path):
         assert not log.exists(), log.read_text()
 
 
-def run_local(tmp_path, status=0, **env):
+def run_local(tmp_path, status=0, ssh_q=SSH_Q, **env):
     """Run the local half with stand-ins for ssh, git and docker.
 
     Returns the recorded calls and the script's output. The stand-in ssh
@@ -392,7 +405,7 @@ def run_local(tmp_path, status=0, **env):
     log = tmp_path / "calls.log"
     log.touch()
     stubs = {
-        "ssh": 'echo "ssh $*" >>"$FAKE_LOG"; cat >/dev/null',
+        "ssh": ssh_q + 'echo "ssh $*" >>"$FAKE_LOG"; cat >/dev/null',
         "docker": 'echo "docker $*" >>"$FAKE_LOG"',
         "git": 'echo "git $*" >>"$FAKE_LOG"\n'
         '[ "$*" = "rev-parse --show-toplevel" ] && echo "$FAKE_TOP"; exit 0',
@@ -435,10 +448,24 @@ def test_the_local_side_sends_a_valid_image_without_git(tmp_path):
     """A valid STEWARDSHIP_IMAGE skips the checkout and is the ninth argument."""
     calls, _ = run_local(tmp_path, STEWARDSHIP_IMAGE=OFFICIAL)
     assert not any(call.startswith(("git ", "docker ")) for call in calls)
-    assert len(calls) == 1 and calls[0].startswith("ssh host.invalid ")
+    # Every ssh requires a post-quantum key exchange (#2594).
+    assert len(calls) == 1
+    assert calls[0].startswith(f"ssh {SSH_OPTIONS} host.invalid ")
     # build repo tag(empty) root project yaml uuid debug image, %q-quoted.
     assert " 00000000-0000-4000-8000-000000000000 0 " + OFFICIAL + " ; rc=" in calls[0]
     assert " '' /opt/parishkit " in calls[0]
+
+
+def test_the_post_quantum_exchange_this_ssh_knows_is_required(tmp_path):
+    """An older ssh offers the name it knows; one that knows none is refused
+    before any connection, git or Docker call (#2594)."""
+    calls, _ = run_local(tmp_path / "old", ssh_q=SSH_Q_OLD, STEWARDSHIP_IMAGE=OFFICIAL)
+    assert len(calls) == 1
+    assert calls[0].startswith(f"ssh {SSH_OPTIONS_OLD} host.invalid ")
+    for n, env in enumerate(({"STEWARDSHIP_IMAGE": OFFICIAL}, {})):
+        calls, output = run_local(tmp_path / str(n), status=1, ssh_q=SSH_Q_NONE, **env)
+        assert NO_PQ in output
+        assert calls == []
 
 
 def test_debug_logging_defaults_off_only_for_a_released_image(tmp_path):

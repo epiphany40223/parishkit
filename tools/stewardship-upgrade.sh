@@ -90,6 +90,11 @@
 
 set -euo pipefail
 
+# STEWARDSHIP_SSH_OPTIONS, stewardship_ssh_setup and stewardship_ssh_failed:
+# both ssh calls require a post-quantum key exchange (#2594).
+# shellcheck source=stewardship-ops/ssh-kex.sh disable=SC1091
+. "$(CDPATH='' cd "$(dirname "$0")" && pwd)/stewardship-ops/ssh-kex.sh"
+
 mode=upgrade
 case "$#:${1-}" in
     0:) ;;
@@ -185,6 +190,8 @@ case "${STEWARDSHIP_HOST_SUDO:-0}" in
     *) echo "STEWARDSHIP_HOST_SUDO must be 0 or 1; refusing." >&2; exit 1 ;;
 esac
 
+stewardship_ssh_setup
+
 # As in the dev deploy tool: upload the host half
 # (tools/stewardship-upgrade-host.sh) to a file and run it from there,
 # because `docker compose run` would otherwise read the rest of the script
@@ -200,11 +207,11 @@ transcript=$(mktemp)
 trap 'rm -f "$transcript"' EXIT
 set +e
 # shellcheck disable=SC2029 # $args is meant to expand here, %q-quoted for the host
-ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}${host_env}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$host_script" |
+ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}${host_env}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$host_script" |
     tee "$transcript"
 rc=${PIPESTATUS[0]}
 set -e
-[ "$rc" -eq 0 ] || exit "$rc"
+[ "$rc" -eq 0 ] || stewardship_ssh_failed "$rc" || exit "$rc"
 [ "$prune" != off ] || exit 0
 
 # Prune old release images only after a run that succeeded (#1661). The
@@ -250,11 +257,12 @@ done
 started=$(date -u +%s)
 prune_rc=0
 # shellcheck disable=SC2029 # as above
-"${limiter[@]}" ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$prune_script" || prune_rc=$?
+"${limiter[@]}" ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$prune_script" || prune_rc=$?
 if [ "$prune_rc" -eq 124 ] || [ "$prune_rc" -eq 137 ]; then
     echo "TIMEOUT: the pruning ssh to $host killed after $(( $(date -u +%s) - started ))s (limit ${prune_timeout}s)" >&2
     echo "WARNING: pruning old release images timed out; the $mode itself succeeded." >&2
     echo "         Check the host's /var/log/stewardship-prune-*.log and re-run the pruning if needed." >&2
 elif [ "$prune_rc" -ne 0 ]; then
+    stewardship_ssh_failed "$prune_rc" || true
     echo "WARNING: pruning old release images failed (see above); the $mode itself succeeded." >&2
 fi

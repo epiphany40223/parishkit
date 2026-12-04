@@ -1277,6 +1277,41 @@ Production dry-run log.
 The local laptop environment's deploy does not prune: its images are built
 in its VM and its build cache speeds the next build.
 
+### Operator ssh key exchange
+
+Every ssh connection the Stewardship operator tools open (the scripted
+upgrade and rollback, the development deploy, the local environment's
+laptop half, and the
+[operator scripts](../../../guides/stewardship-operator-scripts.md)) offers
+only hybrid post-quantum key exchanges (#2594): `mlkem768x25519-sha256`,
+then `sntrup761x25519-sha512` under its OpenSSH 9.9 name and its older
+`sntrup761x25519-sha512@openssh.com` name. A connection whose two ends share
+none of them fails; it never falls back to a classical key exchange, whose
+recorded traffic a future quantum computer could decrypt. Both ends need
+OpenSSH 8.9 or newer, the first release that offers
+`sntrup761x25519-sha512@openssh.com` by default (9.0 prefers it).
+
+ssh refuses a whole list over one name it does not know, so each tool first
+asks the operator's ssh which key exchanges it knows (`ssh -Q kex`, which
+connects nowhere) and offers only those of the list. When it knows none, or
+the question fails, the tool says so and stops before any connection. Every
+call also sets `ControlPath=none`, so it never reuses a shared connection
+(`ControlMaster`) that the operator's own ssh configuration opened, whose key
+exchange was settled without the list; an operator who signs in with a
+password is therefore asked at each call.
+
+The list is defined once, in `tools/stewardship-ops/ssh-kex.sh`, and every
+call passes it; a unit test fails on any line of those tools that names a
+program, variable or option of the ssh family and is neither such a call nor
+on its list of known mentions. When ssh fails with its own status 255, the
+tool also prints what the key exchange error means; the deployment runbook's
+[Before you start](../../../guides/stewardship-deployment-runbook.md#before-you-start)
+gives the errors and the fixes. Host and user keys stay classical, because
+OpenSSH has no post-quantum signature keys yet. Three connections are not the
+operator tools' own and are not covered: git's to GitHub, Lima's own
+(`limactl`) to the local environment's VM, and the connection to a jump host
+(`ProxyJump`) in an operator's ssh configuration.
+
 ### Users upgrade from sign-in rules
 
 The [Users revamp](../admin-portal/spec.md#portal-user-management)
