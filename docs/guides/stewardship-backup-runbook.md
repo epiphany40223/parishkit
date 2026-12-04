@@ -198,7 +198,8 @@ is, check it with the release image, and install it at
 UID/GID `10001:10001` in a `0700` directory with mode `0600`, as every
 credential file is (the
 [deployment runbook](stewardship-deployment-runbook.md#first-installation)
-gives the whole step). The check admits only a backup public key (the
+gives the whole step). The same steps apply to a running deployment whose
+file is missing or damaged. The check admits only a backup public key (the
 operations specification's
 [admitted public keys](../specs/stewardship/operations/spec.md#admitted-public-keys))
 and prints its fingerprint, which must be the one the key maker

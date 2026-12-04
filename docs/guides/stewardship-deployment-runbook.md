@@ -853,7 +853,9 @@ when it passes variables, such as the
 `sudo -n bash`. `-n` refuses rather than asks for a password, since ssh's
 standard input carries the script, so the operator's `sudo` must not
 prompt for it; `env` after `sudo` keeps the variables that `sudo` would
-otherwise drop. Check it before the window:
+otherwise drop. A private wrapper script that runs the host half under
+its own `sudo` drops the `env` prefix, which the users upgrade needs: use
+this setting instead. Check it before the window:
 
 ```sh
 ssh HOST 'sudo -n env true && echo ok'   # must print ok
@@ -1276,7 +1278,10 @@ holds no admitted key (the old X25519 line, say), the new image's upgrade
 check refuses before anything stops. Install a key as the backup
 runbook's
 [Installing the public key](stewardship-backup-runbook.md#installing-the-public-key)
-says, or replace it on the Admin portal's **Backup encryption key** page.
+says. The Admin portal's **Backup encryption key** page does not help
+here: it keeps the configured key for backups, but never writes the
+`backup_data` file that the upgrade check reads, so the upgrade still
+needs the file installed.
 
 ### Report email conversion (#1786)
 
