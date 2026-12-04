@@ -741,7 +741,9 @@ disposable host that a deployment needs. Where pk-local differs:
 
    Then the same for `files.tar.sealed`. The decrypted files are already
    in the VM, so nothing is copied.
-3. **Run `pk-restore` in the VM** with `--project parishkit-local`. The VM
+3. **Run `pk-restore` in the VM.** Here its project defaults to
+   `parishkit-local`, and `plan` refuses at once when that project does not
+   exist (so does `--project` naming a wrong one). The VM
    has no shared folders, so copy the script in first, from the
    checkout's root on the Mac:
 
@@ -755,7 +757,7 @@ disposable host that a deployment needs. Where pk-local differs:
    `/etc/parishkit/stewardship-local.env`):
 
    ```sh
-   bash /root/pk-restore/pk-restore plan --project parishkit-local \
+   bash /root/pk-restore/pk-restore plan \
      --confirm-deployment UUID --set /opt/parishkit/backups/SET_NAME \
      --database-dump /root/drill/out/database.pgdump \
      --files-tar /root/drill/out/files.tar
@@ -769,8 +771,9 @@ disposable host that a deployment needs. Where pk-local differs:
    decide on each held email (pk-local's mail goes to Mailpit), then
    **Release the site** and **Confirm: release the site**.
 5. **Start everything.** `pk-restore` also stopped `mailpit` and
-   `fake-parishsoft`, which its closing list does not name.
-   `tools/stewardship-local.sh start` starts every service; in the VM,
+   `fake-parishsoft`, which its closing list does not name; in local mode
+   it points at `tools/stewardship-local.sh start` instead, which starts
+   every service; in the VM,
    `docker compose -p parishkit-local -f /opt/parishkit/config/services/compose.json up -d`
    does the same. Neither recreates a container, and neither needs to for
    the stopped ones: Docker mounts a container's folders afresh each time

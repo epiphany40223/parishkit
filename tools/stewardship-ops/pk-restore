@@ -10,7 +10,8 @@
 #
 #   pk-restore plan OPTIONS
 #       Check the options and the manifest and print every step `run` would
-#       take. Runs no Docker command and changes nothing.
+#       take. Runs one read-only Docker query (`docker compose ls`, that
+#       the project exists) and changes nothing.
 #   pk-restore run OPTIONS
 #       Run the steps. Asks for the deployment UUID to be typed (one line
 #       on standard input) after confirming it against the database (or,
@@ -36,7 +37,8 @@
 #   --project NAME             the Compose project (default stewardship,
 #                              the name the deploy tool and pk-admin use;
 #                              the renderer's own `name:` is
-#                              parishkit-stewardship, which -p overrides)
+#                              parishkit-stewardship, which -p overrides;
+#                              parishkit-local in the local environment)
 #   --compose FILE             the rendered Compose file (default: the one
 #                              the project runs under; with --replacement,
 #                              ROOT/config/services/compose.json); it must
@@ -215,6 +217,14 @@ refuse() {
     exit 1
 }
 
+compose_of_project() {
+    # compose_of_project RUNNER...: the Compose file the project runs under,
+    # from the read-only `docker compose ls` (empty when there is no such
+    # project). RUNNER is the time limit wrapper the caller uses.
+    "$@" docker compose ls --all --format json |
+        jq -r --arg p "$project" '.[] | select(.Name == $p) | .ConfigFiles | split(",")[0]'
+}
+
 # Time limits, in seconds, far above any expected run.
 LIMIT_QUERY=120
 LIMIT_PULL=900
@@ -246,7 +256,7 @@ uuid="" set_dir="" dump="" tar="" image="" compose="" log_dir="" from=1
 replace=0 drill=0 recorded_digest="" made="" created_web=""
 yaml=/etc/parishkit/stewardship-deployment.yaml
 root=${PARISHKIT_ROOT:-/opt/parishkit}
-project=stewardship
+project=
 while [ "$#" -gt 0 ]; do
     # The two switches take no value.
     case $1 in
@@ -295,7 +305,7 @@ for file in "$manifest" "$dump" "$tar" "$yaml"; do
     { [ -n "$file" ] && [ -f "$file" ] && [ ! -L "$file" ]; } ||
         bad "${file:-a required file (--database-dump, --files-tar)} is not a regular file"
 done
-[[ $project =~ ^[a-z0-9][a-z0-9_-]*$ ]] || bad "--project must be a Compose project name"
+[ -z "$project" ] || [[ $project =~ ^[a-z0-9][a-z0-9_-]*$ ]] || bad "--project must be a Compose project name"
 # Docker's --mount takes comma-separated fields, so no mounted path may hold
 # a comma (or the quote that escapes one).
 for path in "$root" "$yaml"; do
@@ -328,6 +338,8 @@ dump_sha=$(jq -r '.database.plaintext_sha256 // empty' "$manifest")
 tar_sha=$(jq -r '.files.plaintext_sha256 // empty' "$manifest")
 [[ $dump_sha =~ ^[0-9a-f]{64}$ && $tar_sha =~ ^[0-9a-f]{64}$ ]] ||
     refuse "$manifest lacks the files' plaintext digests"
+# The project's default: the local environment's own, else the deploy tool's.
+if [ "$local_mode" -eq 1 ]; then project=${project:-parishkit-local}; else project=${project:-stewardship}; fi
 [ "$local_mode" -eq 0 ] || [ "$replace" -eq 0 ] ||
     bad "the local environment has no replacement host; restore it in place, without --replacement or --drill"
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -366,7 +378,22 @@ EOF
     exit 0
 fi
 if [ "$mode" = plan ]; then
-    # Only the order and the inputs; the checks themselves run in `run`.
+    # Only the order and the inputs; the checks themselves run in `run`,
+    # but the project must exist: the same read-only lookup `run` makes, so
+    # a wrong project is found here and not after the plan looked right.
+    command -v docker >/dev/null || refuse "docker is not installed"
+    command -v timeout >/dev/null || refuse "timeout is not installed"
+    if [ -z "$compose" ]; then
+        # `limited` is not usable yet (it needs the one-off state set up
+        # later), so log a kill here: what, the limit and the elapsed time.
+        started=$(date -u +%s) rc=0
+        compose=$(compose_of_project timeout --kill-after=30 "$LIMIT_QUERY") || rc=$?
+        if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+            echo "TIMEOUT: docker compose ls killed after $(($(date -u +%s) - started))s (limit ${LIMIT_QUERY}s)" >&2
+        fi
+        [ "$rc" -eq 0 ] || refuse "docker compose ls failed (status $rc); is Docker running, and is this run as root?"
+    fi
+    { [ -n "$compose" ] && [ -f "$compose" ]; } || refuse "project $project has no Compose file; pass --project (or --compose)"
     if [ "$from" -le 6 ]; then
         state="the set's own backup row is in the database with this manifest's digest, and the set was not loaded yet"
         # #2625: only a run that loads (step 6) needs the lock table.
@@ -678,8 +705,7 @@ if [ -z "$compose" ] && [ "$replace" -eq 1 ]; then
     # A new host runs no project yet: the set's own rendering (step 4).
     compose=$services/compose.json
 elif [ -z "$compose" ]; then
-    compose=$(limited "$LIMIT_QUERY" "docker compose ls" docker compose ls --all --format json |
-        jq -r --arg p "$project" '.[] | select(.Name == $p) | .ConfigFiles | split(",")[0]')
+    compose=$(compose_of_project limited "$LIMIT_QUERY" "docker compose ls")
 fi
 if [ "$replace" -eq 0 ]; then
     { [ -n "$compose" ] && [ -f "$compose" ]; } || refuse "project $project has no Compose file; pass --compose"
@@ -2127,3 +2153,9 @@ Next, by hand (runbook, Restore for real, steps 8-10):
   - Delete the decrypted copies; keep the *.pre-restore-* trees until the
     restored deployment is accepted.
 EOF
+# The restore stopped every service of the local project, not only the
+# online ones the list above names. This runs inside the VM, so name both
+# the Mac-side helper and the in-VM equivalent, and tie them to the
+# release: starting every service starts the scheduler and mail-dispatch.
+[ "$local_mode" -eq 0 ] ||
+    echo "  - Locally, only after the review is released: on the Mac, tools/stewardship-local.sh start starts every service (in the VM: docker compose -p $project -f $compose up -d)."

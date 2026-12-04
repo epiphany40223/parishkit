@@ -5,7 +5,8 @@ script. These tests run it with stand-ins on PATH: a `docker` that answers
 as a set-up deployment would and records every call, `crontab`,
 `systemctl` and `df`, and a `timeout` that skips its options (and answers
 124, as an expired limit does, for a call containing FAKE_TIMEOUT). What is
-pinned: usage errors and `plan` run no Docker command; every guard (the
+pinned: usage errors run no Docker command and `plan` makes only its one
+read-only project lookup; every guard (the
 database marker, the typed UUID, cron jobs and timers, the files' and the
 manifest's digests, the database state each --from implies, the archive's
 members, the image's digest and commands, the deployment YAML in the
@@ -204,7 +205,9 @@ case "$*" in
     "network disconnect "*)
         [ -n "${FAKE_STUCK:-}" ] || echo "$3" >>"$FAKE_STATE/disconnected" ;;
     *"PortBindings"*) echo "${FAKE_PORTS:-0} ${FAKE_PUBLISH_ALL:-false}" ;;
-    "compose ls"*) echo '[{"Name":"stewardship","ConfigFiles":"'"$FAKE_COMPOSE"'"}]' ;;
+    "compose ls"*)
+        echo '[{"Name":"'"${FAKE_PROJECT:-stewardship}"'",' \
+            '"ConfigFiles":"'"$FAKE_COMPOSE"'"}]' ;;
     *" ps --services --status running") printf '%s\n' postgres valkey web caddy ;;
     *" config --services") printf '%s\n' postgres valkey web worker scheduler caddy ;;
     "ps --quiet "*)
@@ -530,12 +533,17 @@ def test_usage_errors_run_nothing(host, change):
     assert calls == []
 
 
+# A plan's one Docker call: the read-only project lookup (#2632).
+PROJECT_LOOKUP = "compose ls --all --format json"
+
+
 def test_plan_runs_nothing_and_writes_nothing(host):
-    """`plan` prints every step and touches neither Docker nor the root."""
+    """`plan` prints every step, makes only the read-only project lookup and
+    writes nothing."""
     before = sorted(p.relative_to(host["root"]) for p in host["root"].rglob("*"))
     result, calls = restore(host, mode="plan")
     assert result.returncode == 0, result.stderr
-    assert calls == []
+    assert calls == [PROJECT_LOOKUP]
     for text in (SET, IMAGE, "\n1. ", "\n4. ", "\n6. ", "\n7. ", "\n8. "):
         assert text in result.stdout
     after = sorted(p.relative_to(host["root"]) for p in host["root"].rglob("*"))
@@ -786,6 +794,8 @@ def local_environment(
     manifest = json.loads(host["manifest"].read_text())
     host["manifest"].write_text(json.dumps({**manifest, "image": image}))
     host["env"]["FAKE_RECORDED"] = sha256(host["manifest"])
+    # The local environment's Compose project (#2632).
+    host["env"]["FAKE_PROJECT"] = "parishkit-local"
 
 
 def test_the_local_environment_restores_with_its_local_tag(host):
@@ -845,7 +855,7 @@ def test_the_local_plan_says_nothing_is_pulled(host):
     assert result.returncode == 0, output(result)
     assert "nothing is pulled" in result.stdout
     assert "is pulled and carries" not in result.stdout
-    assert calls == []
+    assert calls == [PROJECT_LOOKUP]
 
 
 def test_the_local_environment_takes_only_a_local_tag(host):
@@ -1726,7 +1736,7 @@ def test_the_plan_names_the_valkey_recreate(host, replacement):
     else:
         result, calls = restore(host, mode="plan")
     assert result.returncode == 0, output(result)
-    assert calls == []
+    assert calls == ([] if replacement else [PROJECT_LOOKUP])
     assert "8. Recreate valkey" in result.stdout
 
 
@@ -1897,7 +1907,7 @@ def test_the_plan_lists_the_lock_check_when_it_loads(host, start, listed):
     extra = () if start is None else ("--from", start)
     result, calls = restore(host, *extra, mode="plan")
     assert result.returncode == 0, output(result)
-    assert calls == []
+    assert calls == [PROJECT_LOOKUP]
     assert ("max_locks_per_transaction" in result.stdout) is listed
 
 
@@ -2478,3 +2488,61 @@ def test_a_replacement_takes_the_copy_lock_once_step_3_made_the_directory(new_ho
     assert text.index("3. Preparing this host") < text.index(
         "holding the off-site copy lock"
     )
+
+
+def test_plan_refuses_a_project_that_does_not_exist(host):
+    """#2632: `plan` makes `run`'s read-only project lookup and refuses."""
+    result, calls = restore(host, "--project", "nonesuch", mode="plan")
+    assert result.returncode == 1, output(result)
+    assert "project nonesuch has no Compose file" in output(result)
+    assert "project nonesuch" not in result.stdout
+    assert calls == [PROJECT_LOOKUP]
+
+
+@pytest.mark.parametrize("fake", ["FAKE_FAIL", "FAKE_TIMEOUT"])
+def test_a_failed_plan_lookup_is_not_a_missing_project(host, fake):
+    """#2632: a lookup that fails or runs past its limit refuses as such
+    (a timeout logs what, limit and elapsed), never as "no Compose file"."""
+    result, _ = restore(host, mode="plan", **{fake: "compose ls"})
+    text = output(result)
+    assert result.returncode == 1, text
+    assert "docker compose ls failed (status " in text
+    assert "has no Compose file" not in text
+    assert ("TIMEOUT: docker compose ls killed after " in text) is (
+        fake == "FAKE_TIMEOUT"
+    )
+    if fake == "FAKE_TIMEOUT":
+        assert "(limit 120s)" in text
+
+
+def test_the_local_project_defaults_to_parishkit_local(host):
+    """#2632: local mode needs no --project; the plan names the local one."""
+    local_environment(host)
+    result, _ = restore(host, mode="plan")
+    assert result.returncode == 0, output(result)
+    assert "onto project parishkit-local at" in result.stdout
+    # The default stewardship project is no longer assumed on pk-local.
+    result, _ = restore(host, mode="plan", FAKE_PROJECT="stewardship")
+    assert result.returncode == 1, output(result)
+    assert "project parishkit-local has no Compose file" in output(result)
+    # An explicit --project still wins.
+    result, _ = restore(
+        host, "--project", "stewardship", mode="plan", FAKE_PROJECT="stewardship"
+    )
+    assert result.returncode == 0, output(result)
+    assert "onto project stewardship at" in result.stdout
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_the_local_closing_list_points_at_the_start_helper(host, local):
+    """#2632: only local mode names `stewardship-local.sh start`."""
+    if local:
+        local_environment(host)
+    result, _ = restore(host)
+    assert result.returncode == 0, output(result)
+    line = "on the Mac, tools/stewardship-local.sh start starts every service"
+    assert (line in result.stdout) is local
+    if local:
+        # Tied to the release, with the in-VM equivalent.
+        assert "only after the review is released" in result.stdout
+        assert "docker compose -p parishkit-local -f " in result.stdout

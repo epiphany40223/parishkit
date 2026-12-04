@@ -1928,10 +1928,10 @@ sudo tools/stewardship-ops/pk-restore plan --confirm-deployment UUID \
 ```
 
 `--project` defaults to `stewardship`, the name the deploy tool and
-`pk-admin` use; pass the deployment's own when it differs (pk-local's is
-`parishkit-local`). `plan` does not check that the project runs: it prints
-whatever name it was given, so read its first line. `run` refuses a
-project that has no Compose file.
+`pk-admin` use; pass the deployment's own when it differs (in the local
+environment it defaults to `parishkit-local`). `plan` makes the same
+read-only `docker compose ls` lookup as `run` and refuses a project that
+has no Compose file.
 
 The UUID is the database's provisioning marker. On the host, read it with
 the deployment's `docker compose` prefix (`DATABASE_NAME` as in step 2):
@@ -1945,7 +1945,8 @@ docker compose ... exec -T postgres psql --username pk_stewardship_operator \
 It prints `parishkit-stewardship:UUID`; the UUID is the part after the
 colon. It must equal the UUID kept off the host with the deployment YAML.
 
-`plan` prints the steps and runs nothing; `run` with the same options
+`plan` prints the steps and changes nothing (its one Docker call is that
+read-only lookup); `run` with the same options
 does them, after asking for the UUID to be typed again. It reads that
 answer from its standard input, a terminal or a pipe alike, and nothing
 else from there. Before anything stops, it refuses unless:
