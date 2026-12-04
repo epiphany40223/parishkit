@@ -204,6 +204,7 @@ from .setup_order_components import POSTS as SETUP_ORDER_POSTS
 from .setup_order_components import REDIRECTS as SETUP_ORDER_REDIRECTS
 from .setup_order_components import components as setup_order_components
 from .setup_signout_components import components as setup_signout_components
+from .shell_components import components as shell_components
 from .signed_in_components import POSTS as SIGNED_IN_POSTS
 from .signed_in_components import components as signed_in_components
 from .source_form_components import components as source_form_components
@@ -2339,6 +2340,7 @@ def component_responses():
     responses.update(campaign_create_components(context, admin))
     responses.update(campaign_families_page(context, admin))
     responses.update(menu_components(context, admin))
+    responses.update(shell_components(context, admin))
     responses.update(review_work_components(context, admin))
     responses.update(review_wizard_components(context, admin))
     responses.update(home_steps_components(context, admin))
@@ -2401,6 +2403,10 @@ def component_responses():
         ("admin-gate-v1.js", "application/javascript"),
         ("admin-menu-v1.js", "application/javascript"),
         ("admin-menu-state-v1.js", "application/javascript"),
+        ("admin-shell.js", "application/javascript"),
+        ("stewardship-accent.css", "text/css"),
+        ("stewardship-admin.css", "text/css"),
+        ("classic-bridge.css", "text/css"),
         ("remember-open-v1.js", "application/javascript"),
         ("find-family-v1.js", "application/javascript"),
         ("date-format-v1.js", "application/javascript"),
@@ -2433,6 +2439,15 @@ def component_responses():
         located = finders.find(asset)
         assert located is not None, f"Required component asset is missing: {asset}"
         responses[f"/static/{asset}"] = (kind, Path(located).read_text())
+    # The shared family layer (#2615).
+    for filename, kind in (
+        ("parishkit.css", "text/css"),
+        ("fallback-light.css", "text/css"),
+        ("theme.js", "application/javascript"),
+        ("icons.svg", "image/svg+xml"),
+    ):
+        asset = f"parishkit/{filename}"
+        responses[f"/static/{asset}"] = (kind, Path(finders.find(asset)).read_text())
     # The chart engine's vendored bundles (#477), served as the page loads them.
     for asset in VENDORED:
         responses[f"/static/{asset.static_name}"] = (

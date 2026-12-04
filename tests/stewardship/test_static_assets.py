@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import parishkit.ui
 from parishkit.stewardship.cli import main
 
 
@@ -38,10 +39,27 @@ def test_static_collection_without_database_or_provider_credentials(tmp_path):
     result = collect_in_fresh_process(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout) == {"static_assets_collected": True}
-    for name in ("ui-v1.css", "ui-v1.js", "admin-gate-v1.js"):
+    for name in (
+        "ui-v1.css",
+        "ui-v1.js",
+        "admin-gate-v1.js",
+        "admin-shell.js",
+        "classic-bridge.css",
+        "stewardship-accent.css",
+        "stewardship-admin.css",
+    ):
         path = tmp_path / "stewardship" / name
         assert path.is_file()
         assert path.stat().st_mode & 0o777 == 0o600
+    # The shared family layer (#2615), each file byte for byte.
+    family = Path(parishkit.ui.__file__).parent / "static/parishkit"
+    shared = {path.name: path.read_bytes() for path in family.iterdir()}
+    assert {"parishkit.css", "fallback-light.css", "icons.svg", "theme.js"} <= set(
+        shared
+    )
+    collected = tmp_path / "parishkit"
+    assert {p.name: p.read_bytes() for p in collected.iterdir()} == shared
+    assert all(p.stat().st_mode & 0o777 == 0o600 for p in collected.iterdir())
     sentinel = tmp_path / "preserve.txt"
     sentinel.write_bytes(b"existing-user-content")
     assert collect_in_fresh_process(tmp_path).returncode == 2

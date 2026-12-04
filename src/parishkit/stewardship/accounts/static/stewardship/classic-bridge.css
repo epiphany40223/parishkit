@@ -1,0 +1,153 @@
+/*
+ * Temporary: a classic Admin page inside the new shell (#2615, #2420).
+ *
+ * Loaded nowhere yet. The change that brings the shell over every page will
+ * load it on classic pages, after stewardship-accent.css and before
+ * ui-v1.css, and mark each page's own content with the classic-body class.
+ * It goes when the last page converts. It does three things, each checked by
+ * test_classic_bridge.py:
+ *
+ * 1. It loads the family layer inside a cascade layer. A layered rule loses
+ *    to every rule of ui-v1.css, whatever its selector, so the classic
+ *    rules keep drawing the classic body.
+ * 2. It takes back, inside the classic body, the family properties that
+ *    ui-v1.css does not set: those of plain elements, of the 13 class names
+ *    both sheets use, and of the .btn classes the {% button %} tag adds.
+ * 3. It gives ui-v1.css's colour, radius and font tokens the family's
+ *    values in both schemes, the three names both sheets use included
+ *    (--border, --radius, --warning-border).
+ */
+
+@layer classic-first, parishkit, classic-body;
+
+@import url("../parishkit/parishkit.css") layer(parishkit);
+
+/* ---- 2. The family's rules stop at the classic body --------------------- */
+
+@layer classic-body {
+  /* The classic gate hides the page itself (ui-v1.css, admin-gate-v1.js). */
+  html.js-required { display: block; }
+
+  .classic-body {
+    font-size: 1rem;
+  }
+
+  /* ui-v1.css sizes elements by their border box, but not what they generate. */
+  .classic-body :where(*)::before, .classic-body :where(*)::after { box-sizing: revert; }
+
+  .classic-body :where(h1, h2, h3, h4) {
+    margin: revert; line-height: inherit; text-wrap: revert;
+    font-size: revert; font-weight: revert; letter-spacing: revert;
+  }
+  .classic-body :where(p) { margin: revert; max-width: revert; }
+  .classic-body :where(a) { color: revert; text-underline-offset: revert; text-decoration-thickness: revert; }
+  .classic-body :where(code, kbd, samp) { font-family: revert; font-size: revert; }
+  .classic-body :where(fieldset) { margin: revert; padding: revert; border: revert; min-width: revert; }
+  .classic-body :where(legend) { padding: revert; margin: revert; font-size: revert; font-weight: revert; }
+
+  .classic-body :where(.num, td.num, th.num) { font-variant-numeric: revert; text-align: revert; white-space: revert; }
+  .classic-body :where(.nowrap) { white-space: revert; }
+  .classic-body :where(.visually-hidden) {
+    width: revert; height: revert; padding: revert; margin: revert;
+    overflow: revert; clip: revert; white-space: revert; border: revert;
+  }
+  .classic-body :where(.js-required) { display: revert; }
+  .classic-body :where(.actions) { display: revert; flex-wrap: revert; align-items: revert; gap: revert; }
+  .classic-body :where(.field) { display: revert; gap: revert; margin: revert; max-width: revert; }
+  .classic-body :where(.help) { margin: revert; font-size: revert; color: revert; max-width: revert; }
+  .classic-body :where(.tabs) { display: revert; gap: revert; border: revert; margin: revert; overflow-x: revert; }
+  .classic-body :where(.tabs a, .tabs [role="tab"]) {
+    padding: revert; border: revert; margin: revert; background: revert; color: revert;
+    font: revert; text-decoration: revert; white-space: revert; cursor: revert; outline-offset: revert;
+  }
+  .classic-body :where(.notice, .notice-info) {
+    display: revert; align-items: revert; gap: revert; padding: revert; border: revert;
+    border-radius: revert; background: revert; font-size: revert; flex-wrap: revert; margin: revert;
+  }
+  .classic-body :where(.panel) { border: revert; border-radius: revert; background: revert; }
+  .classic-body :where(.dialog-body) { padding: revert; font-size: revert; overflow-y: revert; }
+  .classic-body :where(.spinner) {
+    display: revert; width: revert; height: revert; flex: revert; border: revert;
+    border-radius: revert; animation: revert; vertical-align: revert;
+  }
+  .classic-body :where(.btn) {
+    display: revert; align-items: revert; justify-content: revert; gap: revert;
+    width: revert; min-height: revert; padding: revert; border: revert; border-radius: revert;
+    background: revert; color: revert; font: revert; white-space: revert;
+    text-decoration: revert; cursor: revert; transition: revert;
+  }
+}
+
+/* The family hides .visually-hidden and [hidden] with !important, which no
+   later layer takes back; an earlier one does. chart-v1.css shows one such
+   text, and setup-v1.css keeps the room of two hidden labels. */
+@layer classic-first {
+  .classic-body .chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; }
+  .classic-body :is(.setup-saved-state, .setup-label-switch) > [hidden] { display: block !important; }
+}
+
+/* ---- 3. The classic tokens take the family's values --------------------- */
+
+/* Plain colours, not var(): chart-v1.js reads these tokens' values. The
+   doubled class outranks ui-v1.css's own dark block, which loads later. */
+html.admin-document.admin-document {
+  --ink: #111827;
+  --muted: #4b5563;
+  --page: #ffffff;
+  --paper: #ffffff;
+  --paper-soft: #f6f7f9;
+  --border: #e2e5ea;
+  --control-border: #878e99;
+  --accent: #115e56;
+  --accent-strong: #0c4a44;
+  --accent-soft: #e4f0ee;
+  --link: #115e56;
+  --focus: #115e56;
+  --warning-bg: #fff7e8;
+  --warning-border: #eccb85;
+  --warning-ink: #8f4a0b;
+  --error-bg: #fdf1f1;
+  --error-border: #b42020;
+  --error-ink: #931a1a;
+  --selection: #cfe6e2;
+  --unavailable: #5f6672;
+  --rule-strong: #e2e5ea;
+  --row-hover: #f2f4f7;
+  --progress-track: #f1f3f6;
+  --radius: 6px;
+  --radius-small: 6px;
+  --serif: var(--font);
+  --mono: var(--font-mono);
+}
+/* A classic warning draws its line and its icons in --warning-border, which
+   needs 3:1; the family's is a softer border, for the shell's notices. */
+html.admin-document.admin-document .classic-body { --warning-border: #8f4a0b; }
+
+@media screen {
+  html.admin-document.admin-document[data-theme="dark"] {
+    --ink: #e8eaee;
+    --muted: #a6adb9;
+    --page: #15171c;
+    --paper: #15171c;
+    --paper-soft: #1b1e24;
+    --border: #2c313a;
+    --control-border: #6c7481;
+    --accent: #5cc0b2;
+    --accent-strong: #86d5ca;
+    --accent-soft: #173c38;
+    --link: #86d5ca;
+    --focus: #86d5ca;
+    --warning-bg: #2d2413;
+    --warning-border: #6d5322;
+    --warning-ink: #f0b453;
+    --error-bg: #331a1b;
+    --error-border: #f87b7b;
+    --error-ink: #fa9a9a;
+    --selection: #245a53;
+    --unavailable: #8f97a3;
+    --rule-strong: #2c313a;
+    --row-hover: #23272f;
+    --progress-track: #20242b;
+  }
+  html.admin-document.admin-document[data-theme="dark"] .classic-body { --warning-border: #f0b453; }
+}

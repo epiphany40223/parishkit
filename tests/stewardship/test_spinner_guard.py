@@ -44,14 +44,15 @@ def test_one_keyframes_and_one_spinning_rule():
 
     Deliberately strict: the portal has no other animation, and a new one
     (a fade, a pulse) must be reviewed against reduced motion and this
-    rule rather than slip in; extend this test when one is agreed.
+    rule rather than slip in; extend this test when one is agreed. Taking an
+    animation back (none, or revert in the classic bridge, #2615) is not one.
     """
     css = "".join(COMMENTS.sub("", path.read_text()) for path in own("*.css"))
     assert re.findall(r"@keyframes\s+([\w-]+)", css) == ["busy-spin"]
     animated = [
         (name, selector)
         for name, selector, body in stylesheet_rules()
-        if re.search(r"\banimation(?:-name)?\s*:(?!\s*none\b)", body)
+        if re.search(r"\banimation(?:-name)?\s*:(?!\s*(?:none|revert)\b)", body)
     ]
     assert animated == [("ui-v1.css", SHARED)]
 
