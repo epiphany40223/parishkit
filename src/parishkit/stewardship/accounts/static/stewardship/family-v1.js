@@ -90,6 +90,36 @@
     row.append(window.StewardshipToggletip.create(tip, id + "-label"));
     return row;
   }
+  function errorLine(parent, id, messages = []) {
+    // A field's error line (#2598): the shared look (error colour, weight and
+    // a mark, so never colour alone) in a line that always keeps room for the
+    // longest of ``messages`` the field can show, however they wrap, so an
+    // error coming or going moves nothing. Returns the message element.
+    const line = node("div", null, parent, {class: "field-error-line family-error-line"});
+    reserveError(line, messages);
+    return node("p", "", line, {id, class: "error family-error", hidden: ""});
+  }
+  function reserveError(line, messages) {
+    // An invisible copy of each message sizes the line (ui-v1.css
+    // .field-error-size); hidden from assistive technology.
+    messages.forEach((text) => {
+      line.prepend(node("span", text, null, {class: "field-error-size family-error", "aria-hidden": "true"}));
+    });
+  }
+  function showError(error, text) {
+    // Fill or clear one error line's message. A refusal from the server in
+    // the same line stands in for the browser's words: the browser's are
+    // emptied, not just covered, since a described-by element is read aloud
+    // even while hidden (#2598).
+    const shown = error.parentElement.querySelector(".family-server-error") ? "" : text;
+    error.textContent = shown;
+    error.hidden = !shown;
+  }
+  function errorLineOf(input) {
+    // The reserved line the control's description names, or null.
+    return (input.getAttribute("aria-describedby") || "").split(" ").filter(Boolean)
+      .map((id) => document.getElementById(id)?.closest(".family-error-line")).find(Boolean) || null;
+  }
   function phoneKey(value) {
     const match = /^(\+?[0-9][0-9 ().-]*|\([0-9][0-9 ().-]*)(?:\s*(?:ext\.?|x|#|;ext=)\s*([0-9]{1,12}))?$/i.exec(value);
     if (!match) return null;
@@ -411,14 +441,24 @@
           const target = document.getElementById(id || input.id) || input;
           event.preventDefault(); showPage(pageOf(target), {focus: false}); target.focus();
         });
-        const error = node("p", text, null, {id: errorId});
-        input.after(error);
+        // The server's words take the field's own error line, in place of
+        // the browser's, or a new line under a field that has none. The line
+        // keeps their room once they go, so typing moves nothing (#2598).
+        let line = errorLineOf(input);
+        if (!line) input.after(line = node("div", null, null, {class: "field-error-line family-error-line"}));
+        reserveError(line, [text]);
+        const error = node("p", text, null, {id: errorId, class: "error family-error family-server-error"});
+        line.append(error);
+        const own = line.querySelector(".family-error[id]:not(.family-server-error)");
+        if (own) showError(own, "");
         input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), errorId].filter(Boolean).join(" "));
+        // Before the field's own checks of the same keystroke (capture), so
+        // a message of theirs is not emptied for a refusal already gone.
         input.addEventListener("input", () => {
           input.setCustomValidity(""); error.remove();
           input.setAttribute("aria-describedby", input.getAttribute("aria-describedby").split(" ").filter(
             (reference) => reference !== errorId).join(" "));
-        }, {once: true});
+        }, {once: true, capture: true});
       } else if (section) {
         // A Member's whole-record, Ministry or "cannot participate" error has no single
         // field (#384 L2): name the Member and link to their section. No
@@ -426,11 +466,20 @@
         // invalid until some field in it was typed in.
         first ||= section;
         // The message also sits at the top of the section, which names it,
-        // so focus on the section reads the error too.
+        // so focus on the section reads the error too. Its line keeps the
+        // words' room once they go, so the correction moves nothing (#2598).
+        // A section has one such line, sized by all its words.
         const errorId = section.id + "-error";
-        const error = document.getElementById(errorId) ||
-          section.insertBefore(node("p", null, null, {id: errorId, class: "error"}), section.firstChild.nextSibling);
-        error.textContent = [error.textContent, text].filter(Boolean).join(" ");
+        let error = document.getElementById(errorId);
+        let line = document.getElementById(errorId + "-line");
+        if (!line) {
+          line = node("div", null, null, {id: errorId + "-line", class: "field-error-line family-error-line"});
+          section.insertBefore(line, section.firstChild.nextSibling);
+        }
+        error ||= node("p", "", line, {id: errorId, class: "error family-error"});
+        showError(error, [error.textContent, text].filter(Boolean).join(" "));
+        line.querySelectorAll(".field-error-size").forEach((size) => size.remove());
+        reserveError(line, [error.textContent]);
         section.setAttribute("aria-describedby", [...new Set([...(section.getAttribute("aria-describedby") || "")
           .split(" ").filter(Boolean), errorId])].join(" "));
         // Any change in the section is the Family's correction: drop the line.
@@ -546,11 +595,42 @@
       {id: "family-track-locked", hidden: ""});
     return step;
   }
+  // For a pasted tab or other control character, which retyping removes. One
+  // short line on a phone, without the field's name: nearly every text field
+  // keeps room for it, and it almost never shows (#2598).
+  const PLAIN_TEXT = "Retype as plain text.";
+  function fieldMessages(definition) {
+    // What each check of this field says, naming the field (#2598). They only
+    // word a refusal: validateField alone decides what is refused. A blank
+    // birth date can also be marked unknown, below its field.
+    const name = definition.label.toLowerCase(), date = definition.kind === "date";
+    const choose = (definition.choices || []).length > 0;
+    const one = (/^[aeiou]/.test(name) ? "an " : "a ") + name;
+    const messages = {};
+    if (definition.required) messages.missing = date ? "Enter " + one + ", or mark it unknown." :
+      (choose ? "Choose " : "Enter ") + one + ".";
+    if (date) {
+      messages.invalid = "Enter a valid " + name + ".";
+      messages.future = definition.label + " cannot be in the future.";
+    } else messages.plain = choose ? "Choose " + one + "." : PLAIN_TEXT;
+    if (definition.name === "email") {
+      messages.addresses = "Enter valid email addresses separated by commas.";
+      messages.fewer = "Enter fewer email addresses within the displayed length limit.";
+    }
+    if (definition.kind === "phone") {
+      messages.phone = "Enter a complete " + name + " number; include + and country code outside the US.";
+    }
+    return messages;
+  }
   function validateField(input, definition) {
     input.setCustomValidity("");
-    const value = input.value.normalize("NFC").trim();
-    if ((definition.required && !value) || /[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(value)) {
-      input.setCustomValidity("Enter a valid value for this field.");
+    const value = input.value.normalize("NFC").trim(), messages = fieldMessages(definition);
+    // A half-typed or impossible date (February 31) reads as blank; the
+    // browser refuses it, in our words.
+    if (messages.invalid && input.validity.badInput) input.setCustomValidity(messages.invalid);
+    else if (definition.required && !value) input.setCustomValidity(messages.missing);
+    else if (/[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(value)) {
+      input.setCustomValidity(messages.plain || messages.invalid);
     }
     if (definition.name === "email" && value) {
       const probe = document.createElement("input");
@@ -558,24 +638,24 @@
       if (value.split(/[,;]/).some((address) => {
         probe.value = address.trim();
         return !probe.value || !probe.checkValidity();
-      })) input.setCustomValidity("Enter valid email addresses separated by commas.");
+      })) input.setCustomValidity(messages.addresses);
       const normalized = [...new Set(value.split(/[,;]/).map((address) => address.trim().toLowerCase()))].sort().join(", ");
-      if ([...normalized].length > definition.max_length) input.setCustomValidity("Enter fewer email addresses within the displayed length limit.");
+      if ([...normalized].length > definition.max_length) input.setCustomValidity(messages.fewer);
     }
     if (definition.kind === "date" && !input.readOnly && value && value > form.today) {
-      input.setCustomValidity(definition.name === "death_date" ? "Death date cannot be in the future." : "Birth date cannot be in the future.");
+      input.setCustomValidity(messages.future);
     }
     if (definition.kind === "phone" && value && !Phone.same(value, definition.value)) {
       // Formatting alone never needs re-validation; a new number must be
       // complete (+ country code outside the US). The server stays authoritative.
       const key = phoneKey(value);
       if (!key || key[0] !== "international" || !/^[1-9][0-9]{1,14}$/.test(key[1])) {
-        input.setCustomValidity("Enter a complete phone number; include + and country code outside the US.");
+        input.setCustomValidity(messages.phone);
       }
     }
     input.setAttribute("aria-invalid", String(!input.checkValidity()));
     const error = document.getElementById(input.id + "-inline-error");
-    if (error) { error.textContent = input.validationMessage; error.hidden = input.checkValidity(); }
+    if (error) showError(error, input.checkValidity() ? "" : input.validationMessage);
     return input.checkValidity();
   }
   function sectionName(section) {
@@ -627,9 +707,10 @@
       const input = node("input", null, group, {id: deathId, type: "date", max: form.today,
         "aria-describedby": deathId + "-inline-error"});
       input.value = request.death_date;
-      node("p", "", group, {id: deathId + "-inline-error", hidden: ""});
+      const definition = {name: "death_date", label: "Death date", kind: "date", required: false};
+      errorLine(group, deathId + "-inline-error", Object.values(fieldMessages(definition)));
       input.addEventListener("input", () => { request.death_date = input.value; input.setCustomValidity(""); });
-      const validate = () => validateField(input, {name: "death_date", kind: "date", required: false});
+      const validate = () => validateField(input, definition);
       input.addEventListener("change", validate);
       fields.push(validate);
     }
@@ -689,7 +770,7 @@
           "number. You can add an extension.", group);
       } else node("label", labelText, group, {for: id});
       const input = node(choices.length ? "select" : "input", null, group, {id,
-        autocomplete: "off", "aria-describedby": id + "-status " + id + "-inline-error" +
+        autocomplete: "off", "aria-describedby": id + "-inline-error " + id + "-status" +
           (definition.added ? " " + id + "-added" : "")});
       if (choices.length) {
         if (!choices.includes("")) node("option", "Choose an option", input, {value: ""});
@@ -705,6 +786,9 @@
       input.required = definition.required;
       if (definition.name === "email") input.inputMode = "email";
       if (definition.kind === "phone") input.inputMode = "tel";
+      // Directly under the field, above its status line.
+      errorLine(group, id + "-inline-error", Object.values(fieldMessages({...definition,
+        required: definition.required || definition.kind === "date"})));
       let unknown = null, language = null;
       if (definition.kind === "date") {
         const label = node("label", null, group);
@@ -760,7 +844,6 @@
       setValue(memberValues(member)[definition.name]);
       const status = node("p", "", group, {id: id + "-status", class: "muted"});
       addedBadge(definition, id, group);
-      node("p", "", group, {id: id + "-inline-error", hidden: ""});
       function update() {
         // A reformatted but unchanged phone keeps the parish record's exact
         // value; a real change is sent as typed and normalized by the server.
@@ -1291,10 +1374,9 @@
   }
   function requiredCheck(box, parent, text, validators) {
     // A required confirmation checkbox with its own inline error line.
-    const error = node("p", null, parent, {id: box.id + "-error", class: "error", hidden: ""});
+    const error = errorLine(parent, box.id + "-error", [text]);
     validators.push(() => {
-      error.textContent = box.checked ? "" : text;
-      error.hidden = box.checked;
+      showError(error, box.checked ? "" : text);
       box.setAttribute("aria-invalid", String(!box.checked));
     });
   }
@@ -1402,7 +1484,10 @@
     const annual = node("input", null, money, {id: "financial-annual_pledge", type: "text", inputmode: "decimal",
       required: "", maxlength: "24", autocomplete: "off", "aria-describedby": "financial-annual-hint"});
     annual.value = answers.financial.annual_pledge;
-    const annualError = node("p", null, pledge, {id: "financial-annual-hint", class: "error"});
+    const annualMessages = {missing: "Enter an annual pledge.",
+      tooLarge: "Enter an annual pledge under $1,000,000,000.",
+      format: "Enter a dollar amount, like 1200 or 1200.50."};
+    const annualError = errorLine(pledge, "financial-annual-hint", Object.values(annualMessages));
     // A disabled fieldset removes its controls from validation, so hidden
     // frequency and share fields can never block a zero pledge.
     const conditional = node("fieldset", null, pledge, {class: "financial-conditional", "data-financial-conditional": "",
@@ -1454,7 +1539,8 @@
       node("option", label, frequency, {value: key});
     }
     frequency.value = answers.financial.frequency;
-    const frequencyError = node("p", null, conditional, {id: "financial-frequency-hint", class: "error"});
+    const frequencyMessage = "Select how often you will give.";
+    const frequencyError = errorLine(conditional, "financial-frequency-hint", [frequencyMessage]);
     const approximation = node("p", null, conditional, {"aria-live": "polite", id: "financial-installment"});
     // The controls whose errors are revealed. Leaving the pledge reveals only
     // its own: flagging the untouched frequency then would insert an error
@@ -1470,13 +1556,12 @@
       // negative) shows the format. The server uses the same wording.
       const typed = annual.value.trim();
       const tooLarge = /^[1-9][0-9,]*(\.[0-9]{1,2})?$/.test(typed) && Number(typed.replaceAll(",", "")) >= 1e9;
-      annual.setCustomValidity(cents !== null ? "" : !typed ? "Enter an annual pledge." :
-        tooLarge ? "Enter an annual pledge under $1,000,000,000." : "Enter a dollar amount, like 1200 or 1200.50.");
+      annual.setCustomValidity(cents !== null ? "" : !typed ? annualMessages.missing :
+        tooLarge ? annualMessages.tooLarge : annualMessages.format);
       frequency.required = cents !== null && cents > 0;
-      frequency.setCustomValidity(frequency.required && !periods ? "Select how often you will give." : "");
+      frequency.setCustomValidity(frequency.required && !periods ? frequencyMessage : "");
       for (const [input, error] of [[annual, annualError], [frequency, frequencyError]]) {
-        error.textContent = revealed.has(input) ? input.validationMessage : "";
-        error.hidden = !error.textContent;
+        showError(error, revealed.has(input) ? input.validationMessage : "");
         input.setAttribute("aria-invalid", String(revealed.has(input) && !input.checkValidity()));
       }
       const each = installment(cents, frequency.value);
@@ -1501,7 +1586,8 @@
     validate();
     const shares = node("fieldset", null, conditional, {class: "choice-group"});
     node("legend", "How would you like to share? (choose at least one)", shares);
-    const sharesError = node("p", null, shares, {id: "financial-shares-error", class: "error", hidden: ""});
+    const sharesMessage = "Choose at least one way to share your pledge.";
+    const sharesError = errorLine(shares, "financial-shares-error", [sharesMessage]);
     form.financial.options.forEach((option) => {
       const path = "financial.shares." + option.id, conflict = conflicts.get(path);
       if (conflict && conflict.choice === undefined) {
@@ -1544,10 +1630,11 @@
         const details = node("div", null, shares);
         node("label", "Details for " + financialLabel(option), details, {for: id});
         const extra = node("textarea", null, details, {id, required: "", maxlength: String(form.financial.share_text_limit), rows: "3", "aria-describedby": id + "-hint"});
-        const error = node("p", null, details, {id: id + "-hint", class: "error"});
+        const missing = "Provide details for this share method.";
+        const error = errorLine(details, id + "-hint", [missing]);
         const validateText = () => {
-          extra.setCustomValidity(extra.value.trim() ? "" : "Provide details for this share method.");
-          error.textContent = extra.validationMessage; error.hidden = !error.textContent;
+          extra.setCustomValidity(extra.value.trim() ? "" : missing);
+          showError(error, extra.validationMessage);
           extra.setAttribute("aria-invalid", String(!extra.checkValidity()));
         };
         sync = () => {
@@ -1556,7 +1643,7 @@
           extra.disabled = checkbox.disabled || !checkbox.checked;
           extra.value = answers.financial.shares[option.id] ?? "";
           // A newly ticked (or hidden) box starts without an error.
-          error.textContent = ""; error.hidden = true; extra.setAttribute("aria-invalid", "false");
+          showError(error, ""); extra.setAttribute("aria-invalid", "false");
         };
         extra.addEventListener("input", () => { answers.financial.shares[option.id] = extra.value; validateText(); });
         extra.addEventListener("blur", validateText);
@@ -1592,15 +1679,16 @@
     });
     const firstShare = shares.querySelector('input[type="checkbox"][id^="financial-option-"]');
     // Its error is about the whole group, so a blocked Next names the legend.
-    if (firstShare) firstShare.dataset.groupCheck = "";
+    if (firstShare) {
+      firstShare.dataset.groupCheck = "";
+      firstShare.setAttribute("aria-describedby", sharesError.id);
+    }
     const validateShares = () => {
       if (!firstShare) return;
       const offered = form.financial.options.some((option) => option.id in answers.financial.shares);
-      firstShare.setCustomValidity(pledgePositive() && !offered ? "Choose at least one way to share your pledge." : "");
-      sharesError.textContent = firstShare.validationMessage;
-      sharesError.hidden = !sharesError.textContent;
+      firstShare.setCustomValidity(pledgePositive() && !offered ? sharesMessage : "");
+      showError(sharesError, firstShare.validationMessage);
       firstShare.setAttribute("aria-invalid", String(!firstShare.checkValidity()));
-      firstShare.setAttribute("aria-describedby", sharesError.id);
     };
     validators.push(validateShares);
     setConditional();
@@ -1662,6 +1750,15 @@
     const labels = {country: "Country", line1: "Address line 1", line2: "Address line 2",
       city: "City or locality", region: "State, province or region", postal_code: "Postal code"};
     const usLabels = {region: "State", postal_code: "ZIP code"};
+    // What each part's checks say, naming the part (#2598); validate() alone
+    // decides what is refused.
+    const partMessages = Object.fromEntries(Object.keys(labels).map((key) => [key, {
+      plain: key === "country" ? "" : PLAIN_TEXT}]));
+    partMessages.line1.missing = "Enter address line 1.";
+    partMessages.city.missing = "Enter a city or locality.";
+    partMessages.country.missing = "Choose a country.";
+    partMessages.region.state = "Choose a state from the list.";
+    partMessages.postal_code.zip = "Enter a five-digit ZIP code or ZIP+4.";
     const usCodes = new Set(form.household.us_regions);
     const plainRegion = (text) => text.trim().toUpperCase().replace(/\./g, "").replace(/\s+/g, " ");
     const usNames = new Map(form.household.us_region_choices.map(([code, title]) =>
@@ -1777,7 +1874,7 @@
           else if (!["country", "region"].includes(component)) input.value = value[component];
           input.setCustomValidity("");
           const explanation = document.getElementById(input.id + "-constraint");
-          if (explanation) { explanation.textContent = ""; explanation.hidden = true; }
+          if (explanation) showError(explanation, "");
           input.setAttribute("aria-invalid", "false");
         });
         status(definition, output);
@@ -1799,7 +1896,7 @@
         Object.entries(labels).forEach(([component, text]) => {
           const id = "family-" + name + "-" + component;
           const label = node("label", text, group, {for: id});
-          const attributes = {id, autocomplete: "off", "aria-describedby": output.id + " " + id + "-constraint" +
+          const attributes = {id, autocomplete: "off", "aria-describedby": id + "-constraint " + output.id +
             (definition.added ? " family-" + name + "-added" : "")};
           const pair = [];
           if (component === "country") {
@@ -1824,8 +1921,7 @@
             if (component === "region") regionText = input;
             pair.push(input);
           }
-          const error = node("p", "", group, {id: id + "-constraint"});
-          error.hidden = true;
+          errorLine(group, id + "-constraint", Object.values(partMessages[component]).filter(Boolean));
           inputs[component] = pair[0];
           pair.forEach((input) => {
             input.addEventListener("input", () => {
@@ -1855,20 +1951,20 @@
           ([key, text]) => [key, text.normalize("NFC").trim()]));
         const nonblank = Object.values(value).some(Boolean), usa = value.country.toUpperCase() === "US";
         Object.entries(inputs).forEach(([key, input]) => {
-          let error = /[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(value[key]) ? "Use a single line of text." : "";
-          if (nonblank && ["line1", "city", "country"].includes(key) && !value[key]) error = "Complete this address field.";
+          const messages = partMessages[key];
+          let error = /[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(value[key]) ?
+            messages.plain || messages.missing : "";
+          if (nonblank && ["line1", "city", "country"].includes(key) && !value[key]) error = messages.missing;
           if (nonblank && usa && key === "region" && !form.household.us_regions.includes(value.region.toUpperCase())) {
-            error = "Choose a state from the list.";
+            error = messages.state;
           }
           if (nonblank && usa && key === "postal_code" && !/^\d{5}(-\d{4})?$/.test(value.postal_code)) {
-            error = "Enter a five-digit ZIP code or ZIP+4.";
+            error = messages.zip;
           }
           input.setCustomValidity(error);
           const show = touched.has(key) || reviewRequested;
           input.setAttribute("aria-invalid", String(show && !input.checkValidity()));
-          const explanation = document.getElementById(input.id + "-constraint");
-          explanation.textContent = show ? error : "";
-          explanation.hidden = !show || !error;
+          showError(document.getElementById(input.id + "-constraint"), show ? error : "");
         });
       }
       validators.push(validate);
@@ -1907,8 +2003,9 @@
     const wrapper = node("label", null, section);
     section.insertBefore(wrapper, controls.get("mailing_address").group);
     const same = node("input", null, wrapper, {type: "checkbox", id: "family-mailing_same_as_home"});
-    const sameError = node("p", "", null, {id: "family-mailing_same_as_home-constraint", hidden: ""});
-    wrapper.after(sameError);
+    const sameMessage = "Provide a home address before selecting same as home.";
+    const sameError = errorLine(null, "family-mailing_same_as_home-constraint", [sameMessage]);
+    wrapper.after(sameError.parentElement);
     same.setAttribute("aria-describedby", sameError.id);
     wrapper.append(document.createTextNode(" Mailing address is the same as home address"));
     same.checked = answers.family.mailing_same_as_home;
@@ -1917,7 +2014,7 @@
     controls.get("mailing_address").group.disabled ||= same.checked;
     same.addEventListener("change", () => {
       same.setCustomValidity("");
-      sameError.hidden = true;
+      showError(sameError, "");
       same.setAttribute("aria-invalid", "false");
       if (same.checked) {
         const distinct = canonical(answers.family.home_address, "address") !== canonical(answers.family.mailing_address, "address");
@@ -1982,9 +2079,8 @@
       reviewRequested = true;
       validators.forEach((validate) => validate());
       same.setCustomValidity(same.checked && !Object.values(answers.family.home_address).some((text) => text.trim()) ?
-        "Provide a home address before selecting same as home." : "");
-      sameError.textContent = same.validationMessage;
-      sameError.hidden = same.checkValidity();
+        sameMessage : "");
+      showError(sameError, same.validationMessage);
       same.setAttribute("aria-invalid", String(!same.checkValidity()));
     };
   }

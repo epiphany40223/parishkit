@@ -2108,6 +2108,34 @@ label.limitation { display: block; margin-block: 1rem; font-weight: 600; }
    field, so the "$" stays the field's height. */
 .financial-pledge .money-input { margin-block-end: .75rem; }
 .financial-pledge .money-input > input { margin-block-end: 0; }
+/* Family form field errors (#2598). Every field's error has the same look
+   and place: its reserved line (.field-error-line, above), directly under
+   the field and above any status line, as tall as the longest message the
+   field can show, so an error coming or going moves nothing. A circled mark
+   goes with the colour and weight, so colour never tells alone; it is drawn
+   with the text's colour (so forced colours keep it) and not read aloud. */
+#family-editor .family-error-line { margin-block: .5rem 0; display: grid; }
+.family-error-line > * { grid-area: 1 / 1; }
+#family-editor .financial-pledge :is(.money-input, select):has(+ .family-error-line) { margin-block-end: 0; }
+/* The reserved line is also the room before the next field. */
+#family-editor .family-error-line ~ :is(label:not(:has(> input)), .label-row) { margin-block-start: .35rem; }
+/* A status line keeps one end margin, empty or not, so its words arriving
+   while the Family types move what follows by their own line and no more. */
+#family-editor .family-error-line ~ p[id$="-status"] { margin-block: 0 .35rem; }
+#family-editor .family-error-line ~ p[id$="-unknown-help"] { margin-block-end: 0; }
+.family-error:not([hidden]) { display: flex; align-items: flex-start; gap: .45rem; margin: 0; line-height: 1.4; }
+.family-error::before { content: "\00d7"; content: "\00d7" / ""; flex: none; display: grid; place-items: center; box-sizing: border-box; width: 1.2rem; height: 1.2rem; margin-top: .1rem; border: 2px solid currentColor; border-radius: 50%; font-weight: 700; line-height: 1; }
+/* An invalid field (or choice group) keeps its size (the error border's
+   second pixel is drawn inside it) and its error border while focused; the
+   focus ring stands clear of that border, so both show. */
+#family-editor :is(input:not([type=checkbox], [type=radio]), textarea, select)[aria-invalid=true] { border: 1px solid var(--error-border); box-shadow: inset 0 0 0 1px var(--error-border); }
+#family-editor :is(input:not([type=checkbox], [type=radio]), textarea, select)[aria-invalid=true]:focus-visible { outline-offset: 3px; }
+#family-editor fieldset.choice-group:has(> label > input[aria-invalid=true]) { border-width: 1px; box-shadow: inset 0 0 0 1px var(--error-border); }
+@media (forced-colors: active) {
+  /* Two rules: a browser without :has() drops only the first. */
+  #family-editor fieldset.choice-group:has(> label > input[aria-invalid=true]) { outline: 1px solid CanvasText; outline-offset: -2px; }
+  #family-editor :is(input:not([type=checkbox], [type=radio]), textarea, select)[aria-invalid=true]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
+}
 #financial-installment { margin-block: .75rem 1rem; }
 /* Locked choices read as unavailable through color that still meets
    contrast (never opacity), a dashed outline and a not-allowed cursor. */
