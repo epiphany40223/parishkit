@@ -1,0 +1,9 @@
+{% load i18n %}{% comment %}
+  Your computer (#2548; Admin portal specification, Backup encryption key):
+  the kind of computer whose commands the page shows. The page script
+  preselects it from the browser's platform, keeps the choice while the
+  page is open, across the in-place steps, and shows only the elements
+  whose data-computer-only names it. It is in no form, so it is never
+  posted. ``computers`` is backup_key.COMPUTERS; Linux is checked until
+  the script runs.
+{% endcomment %}<fieldset class="key-computer" data-key-computer><legend>{% translate "Your computer" %}</legend>{% for value, label in computers %}<label><input type="radio" name="backup-key-computer" value="{{ value }}" autocomplete="off"{% if value == "linux" %} checked{% endif %}> {{ label }}</label>{% endfor %}</fieldset>

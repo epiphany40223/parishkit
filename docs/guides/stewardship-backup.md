@@ -32,9 +32,22 @@ with a target image before a restore), records one row in
 [retention](stewardship-backup-runbook.md#retention) rules name on the
 host (a failed run's directory, without a manifest, neither counts nor is
 removed). Two
-console commands run wherever the operator keeps the private key:
-`backup-keygen` makes the key pair, `backup-open` decrypts one sealed file
-and `backup-prove` answers the portal's key-replacement challenge.
+console commands handle the key: `backup-key-check` admits a public key
+and prints its fingerprint before it is installed, and `backup-open`
+decrypts one sealed file wherever the parish keeps the private key. A
+trusted person the parish chooses (its IT administrator, or a technical
+volunteer who helps run the system) makes the ML-KEM-1024 key pair
+(post-quantum), and answers the portal's key-replacement challenge, with the
+standard `openssl` command, version 3.5 or newer, on their own computer,
+never with the image, and shares
+the private key with at least one other trusted holder, so it is never
+held by one person only
+([operations specification](../specs/stewardship/operations/spec.md#backup-encryption-key);
+the [runbook](stewardship-backup-runbook.md#the-key) has the commands).
+A deployment that still has the X25519 key of earlier releases moves to
+this key once, in an attended upgrade, after which its older sets are
+deleted and the old private key is destroyed
+([Switching to the openssl key](stewardship-backup-runbook.md#switching-to-the-openssl-key)).
 The scheduler's operational collection opens the existing
 `backup_rpo_breach` incident when no backup completed in the last 24 hours
 and resolves it when one has, and the `backup_key_changed` incident
@@ -71,14 +84,19 @@ checks, because the web application has neither the key nor egress.
 
 ### Sealed to a key the host never holds
 
-Each output is a fresh 32-byte key's XSalsa20-Poly1305 stream in 8 MiB
-chunks whose nonces are their positions, so a chunk cannot be dropped, moved
-or repeated undetected and a truncated or appended file is refused; the data
-key travels in a sealed box only the X25519 private key opens. The header
+Each output is an AES-256-GCM stream in 8 MiB chunks whose nonces are their
+positions, so a chunk cannot be dropped, moved or repeated undetected and a
+truncated or appended file is refused. Its key is never written: each file
+carries a fresh ML-KEM-1024 encapsulation to the parish's public key, and
+the file key is derived (HKDF-SHA-384) from the shared secret, which only
+the parish's private key recovers, and the file's header (the
+[sealed file format](../specs/stewardship/operations/spec.md#sealed-backup-files)).
+There is no backward compatibility: a set an earlier release sealed is
+refused. The header
 names the recipient key's fingerprint, so a wrong key is a clear refusal
 before any chunk is read, and its digest is the first authenticated chunk,
-so a header rewritten around the same chunks is refused. The sealed box is
-anonymous encryption: anyone holding the public key, which is a plain
+so a header rewritten around the same chunks is refused. The encryption is
+anonymous: anyone holding the public key, which is a plain
 credential file, can produce a file that opens. A set's origin is therefore
 proved by its manifest digest, which the backup records in its row and
 prints for the operator to keep off the host, and which the restore drill
@@ -86,15 +104,16 @@ compares; this is a known v1 limitation in place of a host-held signing key.
 The first public key is installed as the `backup_data`
 credential file by hand, since it is not secret and no installer flow exists
 for it. An Administrator may replace it from the portal's **Backup
-encryption key** page after proving they hold the new private key with
-`backup-prove`; the key is then stored in the applied configuration, and
-each backup run reads it there before it starts, falling back to the file
+encryption key** page after proving they hold the new private key: the page
+shows a fresh encapsulation to the new key, and `openssl`, on the key's own
+computer, prints a short code of its shared secret to paste back. The key is
+then stored in the applied configuration, and each backup run reads it there before it starts, falling back to the file
 only while none is set (the
 [Admin portal specification](../specs/stewardship/admin-portal/spec.md#parish-and-integration-configuration)
 has the design and the
 [runbook](stewardship-backup-runbook.md#replacing-the-key) the steps). The
-private key is written owner-only by `backup-keygen` to a place the operator
-chooses off the host and is never read by the application.
+private key is made owner-only by `openssl` on the parish's own computer,
+kept off the host, and never read by the application.
 
 ### The whole trees, read-only, by one identity
 

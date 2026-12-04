@@ -2075,9 +2075,15 @@ host-stub tests. The switch's
 [deletion of every pre-switch set](../operations/spec.md#switching-to-the-openssl-key)
 is a hand-run runbook step, which `deploy` does not do: the VM keeps its
 older sets, and has no Drive copies, so the step can be practised on it
-by hand. A VM that ran the unreleased RSA build is `reset` to a snapshot
-from before it first, since the ML-KEM build admits no RSA key or
-RSA-format set. A `deploy` refuses unless a snapshot exists
+by hand. Its "anywhere else" step covers pk-local's own copies: every
+snapshot saved before the old private key is deleted holds that key, and
+many hold older sets, as does any copy of the VM. A same-host restore of
+the closing set on pk-local rehearses the drill only; it is not the
+disposable-host drill. The developer guide's
+[backups and restores](../../../guides/stewardship-local-environment.md#backups-and-restores)
+gives the pk-local forms. A VM that ran the unreleased RSA build is
+`reset` to a snapshot from before it first, since the ML-KEM build
+admits no RSA key or RSA-format set. A `deploy` refuses unless a snapshot exists
 to return to (it names the `reset` that restores each one, oldest first,
 before anything starts), records the new image and the one it replaced in the deployment
 record, and ends by naming both ways back: `deploy --rollback`, the

@@ -20,6 +20,7 @@ activation records a security event that every Administrator is told about.
 """
 
 import base64
+import json
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,6 +29,7 @@ from uuid import uuid4
 from django.core import signing
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_variables
@@ -35,10 +37,15 @@ from nacl.exceptions import CryptoError
 from nacl.secret import SecretBox
 
 from parishkit.stewardship.backup_sealing import (
+    DATE_PLACEHOLDER,
+    KEY_ALGORITHM_REFUSAL,
+    KEY_COMMANDS,
     KEY_REFUSALS,
+    PROOF_COMMANDS,
     CodeRefused,
     KeyRefused,
     SealError,
+    mac_form,
     parse_public_key,
     parse_stored_key,
     public_text,
@@ -64,6 +71,17 @@ TARGET = "backup_key"
 LABEL = _("Backup encryption key")
 SALT = "stewardship-backup-key-preview-v1"
 PROOF_SALT = "stewardship-backup-key-proof-v1"
+# The backup runbook's key change steps, whose commands are the page's,
+# character for character, so an Administrator can compare them.
+# TODO (#2612): name the runbook at the running release's tag
+# (blob/stewardship-vVERSION/...), falling back to main for an untagged
+# build. The threat model compares the page with the runbook at the
+# deployed release; main serves while only one release has these commands
+# (admin portal specification, the Backup encryption key page).
+RUNBOOK_URL = (
+    "https://github.com/epiphany40223/parishkit/blob/main/docs/guides/"
+    "stewardship-backup-runbook.md#replacing-the-key"
+)
 # Long enough to reach the key machine, short enough that a stolen page or
 # session is not a standing authority to change the key.
 PROOF_SECONDS = 900
@@ -105,6 +123,230 @@ EXPIRED = _(
 MAX_FIELD = 200
 MAX_KEY_TEXT = 16384
 MAX_INTENT = 8192
+
+# The New public key text area has no pattern of its own: the page's gate
+# refuses, in the browser and before anything is sent, what the parser
+# refuses as a private key before the length (operations specification,
+# "Admitted public keys", rules 1 and 2), each with its own words, in the
+# parser's order:
+#   1. ``PRIVATE KEY`` anywhere, in any case;
+#   2. base64 alone (no PEM lines), with more base64 characters than the
+#      old one-line key, whose words the server has. The browser cannot
+#      decode it to tell a private key, so it refuses every such text: the
+#      server admits none (a public key has its PEM lines), and every
+#      ML-KEM private key is longer (116 characters in the seed form).
+# Each is a whole-text pattern, compiled with the "v" flag in the browser,
+# where "/" and "-" are escaped inside a class; a test reads them in Python.
+BARE_KEY_LIMIT = 44
+KEY_FIELD_PRIVATE = _(
+    "This is a PRIVATE key. Never paste a private key into any web page. It "
+    "was not sent. Clear this field and paste the public key "
+    "(stewardship-backup.pub) instead."
+)
+KEY_FIELD_BARE = _(
+    "This has no -----BEGIN and -----END lines, and it may be a PRIVATE key. "
+    "Never paste a private key into any web page. It was not sent. Clear this "
+    "field and paste all the lines of the public key (stewardship-backup.pub)."
+)
+KEY_FIELD_REFUSALS = (
+    (
+        r"[\s\S]*[Pp][Rr][Ii][Vv][Aa][Tt][Ee] [Kk][Ee][Yy][\s\S]*",
+        KEY_FIELD_PRIVATE,
+    ),
+    (
+        rf"\s*(?:[A-Za-z0-9+\/=]\s*){{{BARE_KEY_LIMIT + 1},}}",
+        KEY_FIELD_BARE,
+    ),
+)
+
+# Every refusal New public key's reserved error line can show: the gate's
+# two, and each of the server's. The page stacks an invisible copy of each
+# in the line, so it keeps the height of the longest at any width, and a
+# long refusal going never moves Continue.
+KEY_ERROR_SIZES = (
+    KEY_FIELD_PRIVATE,
+    KEY_FIELD_BARE,
+    *KEY_REFUSALS.values(),
+    # The longest name of the closed list is ML-KEM-1024's own length.
+    KEY_ALGORITHM_REFUSAL.format(name="ML-KEM-1024"),
+)
+
+# The key computers the page offers, which differ only in how a command
+# names ``openssl`` and how the proof reads the challenge. Linux is the
+# default and the fallback when the browser's platform is neither.
+COMPUTERS = (
+    ("mac", _("Mac")),
+    ("windows", _("Windows (Git Bash)")),
+    ("linux", _("Linux")),
+)
+
+
+def every_form(command):
+    """A command's two forms: its Mac form, and its Windows and Linux one.
+
+    The Windows and Linux forms are the same text, except the proof's. An
+    equal pair (a command without ``openssl``) is one form for all.
+    """
+    mac = mac_form(command)
+    if mac == command:
+        return ((("mac", "windows", "linux"), command),)
+    return ((("mac",), mac), (("windows", "linux"), command))
+
+
+@dataclass(frozen=True)
+class Command:
+    """One fixed command (or the challenge) as the page shows it, with Copy.
+
+    ``pieces`` are its text around each ``DATE_PLACEHOLDER``, so the page
+    can put today's date between them (the browser's own date, filled in
+    by its script). ``computers`` names the kinds of computer it is for:
+    the page shows a command only for the chosen one (all of them when it
+    is empty), and its script swaps them in place. ``challenge`` marks the
+    challenge line, which is data to copy, never to paste: it gets its own
+    caption, a dashed box and a "Copy challenge" button, where a command's
+    button says "Copy command" (Impeccable critique of #2560, finding 2).
+    ``label`` says which command the button copies, in visually hidden text
+    after the visible words, so the button's name ("Copy command for step
+    3") always starts with what it shows (WCAG 2.5.3), also once it shows
+    "Copied command": no aria-label hides that change from a screen reader,
+    which hears it from a polite live region too.
+    """
+
+    id: str
+    pieces: tuple
+    label: str = ""
+    challenge: bool = False
+    computers: str = ""
+
+
+def _commands(name, command, label):
+    """The page's ``Command`` of each of a fixed command's forms."""
+    forms = every_form(command)
+    return tuple(
+        Command(
+            name if len(forms) == 1 else f"{name}-{computers[0]}",
+            tuple(text.split(DATE_PLACEHOLDER)),
+            label,
+            computers=" ".join(computers) if len(forms) > 1 else "",
+        )
+        for computers, text in forms
+    )
+
+
+# The making commands are one step's two choices, so their names say which
+# choice (the passphrase one is not shown on Windows).
+_MAKE_LABELS = {
+    "make": _("without a passphrase"),
+    "make_passphrase": _("with a passphrase"),
+}
+# The rest of each Copy button's name after its visible "Copy command".
+_STEP_LABELS = {
+    "version": _("for step 2"),
+    "form": _("for step 4"),
+    "fingerprint": _("for step 5"),
+    "show": _("for step 6"),
+    "folder": _("that goes back to the key folder"),
+}
+
+
+def page_commands():
+    """The page's fixed commands by name (operations "Fixed commands").
+
+    Each value is the tuple of a command's forms (one for each kind of
+    computer it differs on), each exactly the runbook's text; only the
+    date in the key folder's name varies, and the challenge is shown as
+    data, never in a command.
+    """
+    commands = {
+        name: _commands(
+            f"backup-key-{name.replace('_', '-')}", text, _MAKE_LABELS[name]
+        )
+        for name, text in KEY_COMMANDS.items()
+        if name in _MAKE_LABELS
+    }
+    commands |= {
+        name: _commands(f"backup-key-{name}", KEY_COMMANDS[name], label)
+        for name, label in _STEP_LABELS.items()
+    }
+    # The proof: each computer's own command, from the clipboard, and from
+    # challenge.txt.
+    for name, computers, label in (
+        ("macos", ("mac",), _("for a Mac")),
+        ("git_bash", ("windows",), _("for Windows")),
+    ):
+        commands[name] = (
+            Command(
+                f"backup-key-{name.replace('_', '-')}",
+                (PROOF_COMMANDS[name],),
+                label,
+                computers=" ".join(computers),
+            ),
+        )
+    commands["file"] = (
+        Command(
+            "backup-key-file-mac",
+            (PROOF_COMMANDS["macos_file"],),
+            _("that reads challenge.txt"),
+            computers="mac",
+        ),
+        Command(
+            "backup-key-file",
+            (PROOF_COMMANDS["file"],),
+            _("that reads challenge.txt"),
+            computers="windows linux",
+        ),
+    )
+    # On Linux the file command is the route itself, so it is shown in the
+    # steps rather than in the disclosure the other computers have: the
+    # same text, in a box of its own.
+    commands["file_linux"] = Command(
+        "backup-key-file-linux",
+        (PROOF_COMMANDS["file"],),
+        _("that reads challenge.txt"),
+    )
+    return commands
+
+
+def challenge_command(challenge, box="backup-key-challenge"):
+    """The challenge line in a box of its own, with Copy; None without one.
+
+    The challenge is data the Administrator copies after pasting a command,
+    never part of one (operations specification, "Proving the private key").
+    ``box`` names the element: the challenge is shown in more than one
+    place, once for each route.
+    """
+    if not challenge:
+        return None
+    return Command(box, (challenge,), challenge=True)
+
+
+def page_context(challenge=None):
+    """What the page's steps draw besides the key in use and the change.
+
+    The fixed commands, the challenge's boxes, the date in the key folder's
+    name (the server's until the page's script puts the browser's own in
+    its place), the kinds of computer, the key field's limit, browser gate
+    and error-line sizes, the code's error-line sizes, and the runbook link.
+    """
+    return {
+        "commands": page_commands(),
+        "challenge_command": challenge_command(challenge),
+        "challenge_linux": challenge_command(challenge, "backup-key-challenge-linux"),
+        "challenge_file": challenge_command(challenge, "backup-key-challenge-file"),
+        "computers": COMPUTERS,
+        "today": timezone.localdate().isoformat(),
+        # MAX_KEY_TEXT, not the key limit: a pasted private key, even as
+        # bare base64, reaches the parser whole and is named as one.
+        "max_key_text": MAX_KEY_TEXT,
+        "key_refusals": json.dumps(
+            [[pattern, str(message)] for pattern, message in KEY_FIELD_REFUSALS]
+        ),
+        "key_error_sizes": KEY_ERROR_SIZES,
+        # The code's reserved error line keeps the room of its longer
+        # refusal, so neither moves the buttons under it (#2548).
+        "code_error_sizes": tuple(CODE_REFUSALS.values()),
+        "runbook_url": RUNBOOK_URL,
+    }
 
 
 @dataclass(frozen=True)
@@ -313,6 +555,7 @@ def _render(request, configuration, *, status=200, codes=(), **context):
             "breadcrumb_label": LABEL,
             "current": key_status(configuration),
             "errors": errors,
+            **page_context(context.get("challenge")),
             # Every step posts to, and the review dialog's Apply redraws
             # from, the page's own address (#750).
             "page_url": reverse("admin:integration_settings", args=[TARGET]),
@@ -469,8 +712,8 @@ def _refuse_code(request, configuration, actor, intent, code, *, expiring=True):
     """The challenge drawn again with refusal ``code`` at the code field.
 
     Status 400, so the review dialog takes it as a field refusal: the dialog
-    stays shut and the change region's status line says why (#750). The
-    refusal log records ``code`` after the status's own.
+    stays shut and the code's own error line, under the field, says why
+    (#750, #2548). The refusal log records ``code`` after the status's own.
     """
     value = load_intent(actor, configuration, intent, expiring=expiring)
     return _render(

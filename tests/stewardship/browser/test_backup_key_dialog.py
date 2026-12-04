@@ -5,7 +5,8 @@ challenge, whose heading then takes focus, and Start over swaps it back; a
 refused paste is swapped in with its error summary focused. The code's
 Review opens the shared review dialog with a compact review of the old and
 new fingerprints; a wrong or expired code stays on the form, said in the
-change region's status line with no jump to the top. Apply closes the dialog,
+code's reserved error line under the field, with no jump to the top and
+nothing moved (#2548). Apply closes the dialog,
 redraws the key in use and the change region from the page's address and
 says what was applied in the status line under the step, with no reload.
 Pages and answers are ``integration_dialog_components``'.
@@ -15,6 +16,7 @@ import re
 
 import pytest
 
+from ..backup_keys import private_key, public_pem
 from .integration_dialog_components import (
     BACKUP_KEY,
     BACKUP_KEY_EXPIRED,
@@ -34,9 +36,9 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
 )
 FOCUSED = "document.activeElement && document.activeElement.id"
-# A canonical X25519 public key's shape: 43 base64 characters and "=".
-PUBLIC_KEY = "A" * 43 + "="
-CODE = "ABCD-2345-EFGH"
+# A public key as cat stewardship-backup.pub prints it.
+PUBLIC_KEY = public_pem(private_key())
+CODE = "3f9a-0c27-b1d4-5e88"
 
 
 def opened(page, origin):
@@ -45,9 +47,15 @@ def opened(page, origin):
     shows)."""
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
-    page.set_viewport_size({"width": 1280, "height": 1600})
+    # 3400: the challenge step, with its 2,092-character challenge, puts Check
+    # code and continue below 2,600 px, and a click there would scroll.
+    page.set_viewport_size({"width": 1280, "height": 3400})
     page.goto(origin + BACKUP_KEY)
     page.evaluate(MARK)
+    # Room below the page, so the paste step drawn again after the much
+    # longer challenge step (#2548) cannot pull the window up by itself:
+    # any scroll left is the page's own doing.
+    page.evaluate("document.body.style.paddingBottom = '3000px'")
     return failures
 
 
@@ -84,15 +92,15 @@ def test_the_proof_steps_act_in_place(page, component_origin):
     failures = opened(page, component_origin)
     scrolled = page.evaluate("window.scrollY")
     continue_to_proof(page)
-    visible(page.get_by_label("Code from backup-prove"))
+    visible(page.get_by_label("Code from openssl"))
     eventually(page, f"({FOCUSED}) === 'prove-key'")
-    assert page.locator("#backup-key-change code", has_text="PKBKP1:").count() == 1
+    assert page.locator("#backup-key-challenge").text_content() == "A" * 2092
     assert page.evaluate("window.scrollY") == scrolled
     assert page.url == component_origin + BACKUP_KEY
     assert page.evaluate(MARKED) == "kept"
     page.get_by_role("link", name="Start over").click()
     visible(page.get_by_label("New public key"))
-    assert page.get_by_label("Code from backup-prove").count() == 0
+    assert page.get_by_label("Code from openssl").count() == 0
     # The paste step's heading takes focus (the link that was selected is
     # gone), so the reader hears where they are.
     eventually(page, "document.activeElement?.textContent.trim() === 'Replace the key'")
@@ -114,8 +122,8 @@ def test_a_refused_paste_is_shown_in_place(page, component_origin):
         "document.getElementById('backup-key-public')"
         ".getAttribute('aria-invalid') === 'true'",
     )
-    error = page.locator("#backup-key-public-error")
-    assert "not a backup public key" in error.inner_text()
+    error = page.locator("#backup-key-public_error")
+    assert "not one whole public key" in error.inner_text()
     summary = page.locator("[data-error-summary]")
     visible(summary)
     assert page.evaluate(
@@ -134,7 +142,7 @@ def refuse_code(page, origin, fixture):
     answer(page, origin, BACKUP_KEY, "preview", fixture, status=400)
     failures = opened(page, origin)
     continue_to_proof(page)
-    code = page.get_by_label("Code from backup-prove")
+    code = page.get_by_label("Code from openssl")
     code.fill(CODE)
     # A short window, scrolled down to the code: a summary placed above the
     # page heading and focused would scroll the page back to the top.
@@ -142,47 +150,70 @@ def refuse_code(page, origin, fixture):
     code.evaluate("node => node.scrollIntoView({block: 'center'})")
     scrolled = page.evaluate("window.scrollY")
     assert scrolled > 0
+    before = controls_at(page)
     page.get_by_role("button", name="Check code and continue").click()
     eventually(
         page,
         "document.getElementById('backup-key-code')"
         ".getAttribute('aria-invalid') === 'true'",
     )
+    # Nothing under the pointer moved: the line kept the refusal's room.
+    assert controls_at(page) == before
     return failures, scrolled
 
 
-def assert_refused_in_place(page, scrolled, words):
-    """The dialog stays shut and the refusal is said in the change region's
-    status line, which has focus and describes the field, with no error
-    summary anywhere and no jump (UX conventions, "Review dialog")."""
-    assert not page.locator("#backup-key-review").evaluate("node => node.open")
-    line = page.locator("#backup-key-outcome")
-    eventually(page, f"({FOCUSED}) === 'backup-key-outcome'")
-    assert words in line.inner_text()
-    assert page.locator("[data-error-summary]").count() == 0
-    # No line is added at the field to move the button under the pointer.
-    assert page.locator("#backup-key-proof .errorlist").count() == 0
-    described = page.get_by_label("Code from backup-prove").get_attribute(
-        "aria-describedby"
+def controls_at(page):
+    """Where Check code and continue and Start over are drawn, in page
+    coordinates (the page's own scroll added back)."""
+    return page.evaluate(
+        """() => ["#backup-key-proof button[type=submit]",
+                  "a[data-in-place=backup-key-start-over]"].map((selector) => {
+          const box = document.querySelector(selector).getBoundingClientRect();
+          return [box.left, box.top + window.scrollY, box.width, box.height];
+        })"""
     )
-    assert "backup-key-outcome" in described.split()
+
+
+def assert_refused_in_place(page, scrolled, words):
+    """The dialog stays shut and the refusal is said in the code's reserved
+    error line under the field, which has focus and describes the field
+    (once), with no error summary anywhere, nothing in the change region's
+    status line and no jump (UX conventions, "Review dialog"; #2548)."""
+    assert not page.locator("#backup-key-review").evaluate("node => node.open")
+    line = page.locator("#backup-key-code-error")
+    eventually(page, f"({FOCUSED}) === 'backup-key-code-error'")
+    assert words in line.inner_text()
+    assert page.locator("#backup-key-outcome").inner_text() == ""
+    assert page.locator("[data-error-summary]").count() == 0
+    # No list is added at the field to move the button under the pointer.
+    assert page.locator("#backup-key-proof [data-review-placed]").count() == 0
+    described = page.get_by_label("Code from openssl").get_attribute("aria-describedby")
+    assert described.split() == ["backup-key-code-error"]
+    # The line sits under the field and above Check code and continue.
+    field_box = page.get_by_label("Code from openssl").bounding_box()
+    line_box = line.bounding_box()
+    button = page.get_by_role("button", name="Check code and continue")
+    button_box = button.bounding_box()
+    assert field_box["y"] + field_box["height"] <= line_box["y"]
+    assert line_box["y"] + line_box["height"] <= button_box["y"]
     assert page.evaluate("window.scrollY") >= scrolled
     assert page.evaluate(MARKED) == "kept"
 
 
 def test_a_wrong_code_is_refused_in_place(page, component_origin):
     """A wrong code (status 400, the challenge again) keeps the dialog shut
-    and is said in the region's status line, where the reader is; the next
+    and is said in the code's error line, where the reader is; the next
     edit of the code clears it, and so does Start over."""
     failures, scrolled = refuse_code(page, component_origin, BACKUP_KEY_WRONG)
     assert_refused_in_place(page, scrolled, "That code does not match.")
     line = page.locator("#backup-key-outcome")
-    page.get_by_label("Code from backup-prove").press("End")
+    page.get_by_label("Code from openssl").press("End")
     page.keyboard.type("X")
-    eventually(page, "document.getElementById('backup-key-outcome').textContent === ''")
+    eventually(
+        page, "document.getElementById('backup-key-code-error').textContent === ''"
+    )
     assert (
-        page.get_by_label("Code from backup-prove").get_attribute("aria-invalid")
-        == "false"
+        page.get_by_label("Code from openssl").get_attribute("aria-invalid") == "false"
     )
     # Start over swaps in the paste step, with its own empty status line.
     page.get_by_role("link", name="Start over").click()
@@ -197,11 +228,11 @@ def test_an_expired_code_says_so_in_place(page, component_origin):
     in its own words: the code expired, and Start over gets a new one."""
     failures, scrolled = refuse_code(page, component_origin, BACKUP_KEY_EXPIRED)
     assert_refused_in_place(page, scrolled, "This code has expired")
-    text = page.locator("#backup-key-outcome").inner_text()
+    text = page.locator("#backup-key-code-error").inner_text()
     assert "Choose Start over and paste the public key again" in text
     assert "did not expect" not in text
     # The whole sentence is shown, wrapped, never cut short.
-    assert page.locator("#backup-key-outcome").evaluate(
+    assert page.locator("#backup-key-code-error").evaluate(
         "node => node.scrollWidth <= node.clientWidth"
     )
     assert not failures
@@ -217,7 +248,7 @@ def test_a_proved_key_is_reviewed_and_applied_in_place(page, component_origin):
     failures = opened(page, component_origin)
     posts = count_requests(page, "POST", BACKUP_KEY)
     continue_to_proof(page)
-    page.get_by_label("Code from backup-prove").fill(CODE)
+    page.get_by_label("Code from openssl").fill(CODE)
     scrolled = page.evaluate("window.scrollY")
     page.get_by_role("button", name="Check code and continue").click()
     dialog = dialog_of(page, "Replace the backup encryption key?")

@@ -1846,7 +1846,7 @@ def integration_key_replace(args, preamble, runtime, context):
 
 
 def integration_backup_key_challenge(args, preamble, runtime, context):
-    """Check a new backup public key and seal a proof code to it (PR 10).
+    """Check a new backup public key and make a proof challenge to it.
 
     The role first (#1339), so Staff is denied before the key line is read.
     The host wrapper's ``--public-key-file`` sends the key after the
@@ -1869,7 +1869,7 @@ def integration_backup_key_challenge(args, preamble, runtime, context):
 
 
 def integration_backup_key_preview(args, preamble, runtime, context):
-    """Check the code backup-prove printed and review the key change (PR 10).
+    """Check the code the openssl command printed and review the key change.
 
     The role first (#1339); the code comes from the host wrapper's
     ``--code-file`` or ``--code-stdin`` after the preamble.
@@ -6885,7 +6885,7 @@ def _integration_specs():
         ),
         CommandSpec(
             "integration backup-key challenge",
-            "Check a new backup public key and seal a proof code to it.",
+            "Check a new backup public key and make a proof challenge to it.",
             integration_backup_key_challenge,
             "full",
             False,

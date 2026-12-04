@@ -2079,35 +2079,56 @@ The `integration backup-key` commands are the **Backup encryption key**
 page's three steps, in the same order and with the same checks as the
 page and the backup runbook's "Replacing the key". They need a full-scope
 session and an Administrator.
-Make the new key pair on the key machine first (`pk-stewardship
-backup-keygen`) and save only its `public_key` value in a file you own
-with mode 600; never give this server the private key.
+The parish's trusted key maker makes the new key pair with `openssl`
+(version 3.5 or newer) on their own computer first (the backup runbook's
+[Making the pair](stewardship-backup-runbook.md#making-the-pair)). Copy
+its public key file, `stewardship-backup.pub`, as it is, to a file you own
+with mode 600 where you run `pk-admin`; never give this server the private
+key.
 
 ```sh
-pk-admin integration backup-key challenge --public-key-file ~/new-backup.pub
-# on the key machine: run backup-prove with the new private key and paste
-# the challenge line; it prints a 12-character code
+chmod 600 ~/stewardship-backup.pub   # openssl writes it as 644
+pk-admin integration backup-key challenge --public-key-file ~/stewardship-backup.pub
+# on the computer that holds the key, in the key folder: paste the printed
+# command for that computer without pressing Enter, copy the challenge
+# (never paste it anywhere: the command reads it from the clipboard), then
+# press Enter; the command prints a code of 16 hexadecimal digits
 pk-admin integration backup-key preview --intent INTENT --code-stdin
                                     # type the code, then Ctrl-D (not shown)
 pk-admin integration backup-key confirm --token TOKEN   # prompts
 ```
 
 - `challenge` reads the public key from the file, as `--secret-file`
-  reads a key (a private regular file, here at most 200 bytes), and sends
-  it to the command on its own line, never as an argument. It refuses a
-  private key, a text that is not one public key, and the key already in
-  use, in the page's words. It prints `version`, `current` (the key in use
+  reads a key (a private regular file; it sends at most 16,384 bytes of
+  it, so the command sees a mistaken private key whole), and sends it to
+  the command on its own line, never as an argument. It refuses a private
+  key first, on this computer before anything is sent (any file that
+  contains `PRIVATE KEY`); the command then refuses a private key's bare
+  base64, a text that is not one admitted public key, and the key already
+  in use, in the page's words. It prints `version`, `current` (the key in use
   as the page's "Key in use" shows it: `source`, `fingerprint` and, for
   the installed key, `backup_at`), `fingerprint` (the new key's: compare it
-  with the one `backup-keygen` printed), `challenge` (the line to paste
-  into `backup-prove`) and `intent`, which `preview` takes within fifteen
-  minutes. It records nothing.
-- `preview` takes the intent and the code `backup-prove` printed, from
+  with the one recorded when the pair was made), `challenge` (an ML-KEM-1024
+  encapsulation to the new key, one line of 2,092 characters), `commands`
+  (the four fixed openssl commands, `macos`, `macos_file`, `git_bash` and
+  `file`, the same characters as the page and the backup runbook's
+  [proof commands](stewardship-backup-runbook.md#the-proof-commands):
+  `macos` and `git_bash` read the clipboard, `macos_file` and `file` read the
+  challenge saved as `challenge.txt` in the key folder, and the two Mac
+  commands name Homebrew's `openssl`) and `intent`, which `preview` takes
+  within fifteen minutes. It records nothing. For the file commands,
+  `jq -r .challenge` prints the line to save.
+- `preview` takes the intent and the code `openssl` printed, from
   `--code-file PATH` or `--code-stdin` (echo off at a terminal; piped, it
   needs no `--yes`, as nothing prompts). The code is read as the page
-  reads it: any case, spaces or dashes. A code that does not match is
-  `invalid` at `code`; check that you used the new private key, and try
-  again with the same intent. An expired intent, or one made before the
+  reads it: 16 hexadecimal digits, in any case, with spaces or dashes
+  ignored. A refused code is `invalid` at `code`, and the same intent may be
+  tried again: `code_format` is not 16 hexadecimal digits;
+  `code_openssl_failed` is `b8d98e8c7a91e8a1`, which the commands print when
+  `openssl` failed (its error is above the code); and `code_mismatch` means
+  the private key is not the pair of the public key (`openssl` prints no
+  error for a wrong key) or the challenge changed while it was copied. An
+  expired intent, or one made before the
   settings changed, is `stale_version`: start again with `challenge`. It
   prints `version`, `changes` (the fingerprint `before`, null when the
   key in use is not known yet, and `after`) and `preview.token`. It
@@ -4003,6 +4024,11 @@ Each change is recorded in System logs as on the page
 
 ## Output changelog
 
+- `pk-admin/1` (#2548): a deliberate change of meaning, kept on version 1.
+  `integration backup-key challenge` takes an ML-KEM-1024 public key (the
+  PEM `openssl` wrote), its `challenge` is an encapsulation to that key,
+  and it gains `commands`, the four fixed `openssl` commands; `preview`
+  takes the code one of them prints, 16 hexadecimal digits.
 - `pk-admin/1` (#2563): a deliberate change of meaning, kept on version 1.
   `send rest-preview` and `send rest-confirm` of an invitation give it a
   send time one minute before its own, not now, and no longer refuse it

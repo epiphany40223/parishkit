@@ -22,7 +22,7 @@ from parishkit.stewardship.accounts import setup_mail_views as mail_views
 from parishkit.stewardship.accounts import (
     setup_notification_views as notification_views,
 )
-from parishkit.stewardship.accounts.backup_key import KeyStatus
+from parishkit.stewardship.accounts.backup_key import KeyStatus, page_context
 from parishkit.stewardship.accounts.branding_views import LogoUploadForm, logo_frames
 from parishkit.stewardship.accounts.campaign_create_views import any_zone
 from parishkit.stewardship.accounts.campaign_family_test_views import FamilyTestForm
@@ -838,7 +838,8 @@ def component_responses():
                 "label": "Backup encryption key",
                 "page_url": "/admin/system/integrations/backup_key/",
                 "current": KeyStatus("installed", "0123456789abcdef", backup_at=NOW),
-                "key_error": "This is not a backup public key.",
+                "key_error": "This is not one whole public key.",
+                **page_context(),
             },
         ),
         (
@@ -849,10 +850,11 @@ def component_responses():
                 "page_url": "/admin/system/integrations/backup_key/",
                 "current": KeyStatus("configured", "0123456789abcdef"),
                 "new_fingerprint": "fedcba9876543210",
-                # A real challenge line is one unbroken 87-character word.
-                "challenge": "PKBKP1:" + "A" * 80,
+                # A real challenge line is one unbroken 2,092-character word.
+                "challenge": "A" * 2092,
                 "intent": "synthetic-intent",
                 "code_error": "That code does not match.",
+                **page_context("A" * 2092),
             },
         ),
         (

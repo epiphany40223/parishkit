@@ -29,6 +29,13 @@ validation instructions exposed gaps the runbooks left to the operator:
 - The backup runbook also corrects how the public key is installed:
   `backup-keygen` prints a JSON line, and only its `public_key` value belongs
   in the credential file.
+- Later, the openssl key change
+  ([#2548](https://github.com/epiphany40223/parishkit/issues/2548)) removed
+  `backup-keygen` and `backup-prove`: the backup runbook's
+  [The key](stewardship-backup-runbook.md#the-key) now has the parish's
+  trusted key maker make an ML-KEM-1024 pair with `openssl` and the operator
+  install the PEM public key file as it is. This ledger records the review of the
+  earlier runbook.
 - The [v1 launch scope](../plans/stewardship/v1-launch.md#schedule) names the
   Slack bot token and channel.
 - The [pre-launch gate record](stewardship-prelaunch-gate.md#exit) lists staff

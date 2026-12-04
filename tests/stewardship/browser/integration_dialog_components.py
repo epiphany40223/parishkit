@@ -49,12 +49,18 @@ from uuid import UUID, uuid4
 
 from django.template.loader import render_to_string
 
-from parishkit.stewardship.accounts.backup_key import EXPIRED, WRONG_CODE, KeyStatus
+from parishkit.stewardship.accounts.backup_key import (
+    EXPIRED,
+    WRONG_CODE,
+    KeyStatus,
+    page_context,
+)
 from parishkit.stewardship.accounts.integration_credentials import CredentialSummary
 from parishkit.stewardship.accounts.integration_forms import (
     InlineCredentialForm,
     IntegrationForm,
 )
+from parishkit.stewardship.backup_sealing import KEY_REFUSALS
 from parishkit.stewardship.source.refresh_rules import stored_settings
 
 from .refresh_schedule_components import BASIC, _schedule
@@ -242,6 +248,7 @@ def components(context, admin, now):
             render_to_string(
                 "stewardship/backup-key.html",
                 context
+                | page_context(values.get("challenge"))
                 | {
                     "admin_chrome": admin,
                     "label": "Backup encryption key",
@@ -256,12 +263,12 @@ def components(context, admin, now):
     # The challenge step, as the server draws it after Continue.
     proof = {
         "new_fingerprint": NEW_FINGERPRINT,
-        "challenge": "PKBKP1:" + "A" * 80,
+        "challenge": "A" * 2092,
         "intent": "synthetic-intent",
     }
     wrong = str(WRONG_CODE)
     expired = str(EXPIRED)
-    refused = "This is not a backup public key."
+    refused = KEY_REFUSALS["key_incomplete"]
     applied = SimpleNamespace(state="applied", request_id=REQUEST, failure_code="")
     return {
         BACKUP_KEY: backup_key(OLD_FINGERPRINT),

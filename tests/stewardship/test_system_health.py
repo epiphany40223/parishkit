@@ -368,6 +368,7 @@ def test_every_problem_kind_has_one_home_tile_and_a_severity():
         "workgroup_missing",
         "backup_key_mismatch",
         "backup_key_unchecked",
+        "backup_key_unusable",
         "backup_request_failed",
         "offsite_missing",
         *INCIDENTS,
@@ -3381,3 +3382,56 @@ def test_the_source_panel_counts_the_organizations_a_key_reaches():
     assert "this key reached 2 organizations" in quiet
     assert "left out by that load" not in quiet
     assert "data-parishsoft-organizations" not in whole({"health": health()})
+
+
+def test_a_backup_refused_for_its_key_is_a_backups_error():
+    """#2548: a ``backup_key_unusable`` entry newer than the newest backup is
+    the Backups tile's error, right after an overdue backup, with the
+    banner's words; a backup that finished since ends it."""
+    from parishkit.stewardship.system_health import (
+        BANNER_PROBLEMS,
+        HealthFacts,
+        _key_unusable,
+    )
+
+    refused = NOW - timedelta(hours=2)
+    found = problems(
+        incidents={"backup_rpo_breach": NOW - timedelta(days=1)},
+        key_unusable_at=refused,
+    )
+    assert found == ["backup_rpo_breach", "backup_key_unusable"]
+    assert REGISTRY["backup_key_unusable"] == ("backups", "error")
+    assert BANNER_PROBLEMS["backup_key_unusable"] == "backup_key_unusable"
+    problem = Problem("backup_key_unusable", at=refused)
+    assert problem.summary == "Backup refused: no usable backup encryption key"
+    sentence = render_to_string(
+        "stewardship/system-health-problem.html", {"problem": problem}
+    )
+    assert "no usable backup encryption key is installed" in sentence
+    assert "switch steps in the backup runbook" in sentence
+    # The time is the newest refusal's, so it is never called a start; every
+    # cause the backup worker refuses for is named.
+    assert "(most recently at <time" in sentence and "since" not in sentence
+    assert "missing, damaged or holds a key in the old format" in sentence
+
+    def facts(backup_at, refused_at):
+        """Only the two times the problem reads."""
+        return HealthFacts(
+            [],
+            {},
+            True,
+            backup_at,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            False,
+            refused_at,
+        )
+
+    assert _key_unusable(facts(None, refused)) == refused
+    assert _key_unusable(facts(refused - timedelta(hours=1), refused)) == refused
+    assert _key_unusable(facts(refused + timedelta(minutes=1), refused)) is None
+    assert _key_unusable(facts(NOW, None)) is None
