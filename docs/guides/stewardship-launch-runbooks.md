@@ -403,7 +403,9 @@ public key. Nothing checks that the kept private key opens those backups,
 so a replaced key file, or a public key that is not the kept private key's
 pair, leaves every backup green but impossible to restore. The incident
 stays open for two days after the change and then resolves by itself; that
-does not mean anyone confirmed the key.
+does not mean anyone confirmed the key. The change is announced once: its
+alert is not repeated while the incident stays open, and its end sends no
+"resolved" alert.
 
 A key an Administrator replaced on the **Backup encryption key** page
 also sends a "Backup encryption key replaced" security alert, and this
