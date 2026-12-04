@@ -8,18 +8,22 @@ has no ``-T``.
 import subprocess
 import sys
 
-# GNU ``stat [-L] -c %d:%i [--] PATH`` for the copy lock's identity check
-# (#235): an open descriptor's path (/dev/fd/N) is answered by fstat on the
-# descriptor this process inherited, as Linux's /proc does; macOS's own
-# /dev/fd reports another device for it.
+# GNU ``stat [-L] -c FORMAT [--] PATH`` for the copy lock's identity check
+# (#235, ``%d:%i``) and the backup key hand-off's checks (#2548, ``%u``
+# owner, ``%a`` octal mode, ``%s`` size): an open descriptor's path
+# (/dev/fd/N) is answered by fstat on the descriptor this process
+# inherited, as Linux's /proc does; macOS's own /dev/fd reports another
+# device for it.
 GNU_STAT = """\
 import os
+import re
+import stat
 import sys
 
 args = sys.argv[1:]
 follow = "-L" in args
 args = [arg for arg in args if arg not in ("-L", "--")]
-if len(args) != 3 or args[:2] != ["-c", "%d:%i"]:
+if len(args) != 3 or args[0] != "-c" or re.search(r"%[^diusa]", args[1]):
     sys.exit(2)
 path = args[2]
 try:
@@ -29,7 +33,14 @@ try:
         status = os.stat(path) if follow else os.lstat(path)
 except (OSError, ValueError):
     sys.exit(1)
-print(f"{status.st_dev}:{status.st_ino}")
+fields = {
+    "d": status.st_dev,
+    "i": status.st_ino,
+    "u": status.st_uid,
+    "a": format(stat.S_IMODE(status.st_mode), "o"),
+    "s": status.st_size,
+}
+print(re.sub(r"%([diusa])", lambda match: str(fields[match[1]]), args[1]))
 """
 
 # GNU ``ln -T -- SOURCE NAME`` for the copy lock's creation (#2318): a hard
