@@ -210,13 +210,16 @@ def test_positive_pledge_requires_frequency_and_a_share_method(page, component_o
         box.uncheck()
     capture(page, "financial-positive")
     review(page)
-    expect(page.get_by_text("Select how often you will give.")).to_be_visible()
+    # By id: the words are also in the line's invisible size copy.
+    frequency_error = page.locator("#financial-frequency-hint")
+    expect(frequency_error).to_be_visible()
+    expect(frequency_error).to_have_text("Select how often you will give.")
     frequency = page.get_by_label("Pledge frequency (required)")
     frequency.select_option("monthly")
     review(page)
-    expect(
-        page.get_by_text("Choose at least one way to share your pledge.")
-    ).to_be_visible()
+    shares_error = page.locator("#financial-shares-error")
+    expect(shares_error).to_be_visible()
+    expect(shares_error).to_have_text("Choose at least one way to share your pledge.")
     assert not submissions
     page.locator(f"#financial-option-{CHECK}").check()
     # A zero pledge clears the hidden answers; they do not come back.
@@ -732,7 +735,10 @@ def test_blocked_next_says_which_question_needs_an_answer(
         )
         assert width in ("0px", "1px"), (selector, width)
     group = page.locator("fieldset.choice-group")
-    assert group.evaluate("e => getComputedStyle(e).borderTopWidth") == "2px"
+    # The outline's second pixel is drawn inside, so it moves nothing (#2598).
+    expect(group).to_have_css("border-top-color", "rgb(180, 35, 24)")
+    expect(group).to_have_css("border-top-width", "1px")
+    expect(group).to_have_css("box-shadow", "rgb(180, 35, 24) 0px 0px 0px 1px inset")
     # Fixing the answer moves on.
     page.locator('#financial-section input[id^="financial-option-"]').first.check()
     next_page(page)

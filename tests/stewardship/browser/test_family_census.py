@@ -260,7 +260,7 @@ def test_household_blur_has_visible_linked_error_and_country_change_clears_it(
     expect(error).to_be_visible()
     expect(page.locator("#family-home_address-postal_code")).to_have_attribute(
         "aria-describedby",
-        "family-home_address-status family-home_address-postal_code-constraint",
+        "family-home_address-postal_code-constraint family-home_address-status",
     )
     show(page, page.locator("#family-home_address-country")).select_option("GB")
     expect(error).to_be_hidden()
@@ -516,7 +516,7 @@ def test_switching_country_swaps_controls_in_place_and_keeps_values(
     expect(state).to_have_attribute("aria-invalid", "true")
     expect(state).to_have_attribute(
         "aria-describedby",
-        "family-home_address-status family-home_address-region-constraint",
+        "family-home_address-region-constraint family-home_address-status",
     )
     state.select_option("KY")
 
@@ -606,7 +606,7 @@ def test_address_without_a_country_shows_none_until_one_is_chosen(
     expect(country).to_have_value("")
     assert not review(page)
     expect(group.locator("#family-home_address-country-constraint")).to_have_text(
-        "Complete this address field."
+        "Choose a country."
     )
     country.select_option("US")
     expect(group.locator("#family-home_address-country-constraint")).to_be_hidden()
