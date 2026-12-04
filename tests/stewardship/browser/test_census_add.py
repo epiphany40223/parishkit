@@ -144,7 +144,9 @@ def test_an_add_posts_its_fields_and_answers_in_place(page, component_origin):
     assert actions == ["accept", "withdraw", "entered_by_hand"]
     accept = added.locator('[data-row-action="accept"]')
     assert accept.get_attribute("aria-pressed") == "true"
-    assert accept.get_attribute("title") == "Added by the parish"
+    # Pressed but unavailable: its words are its tip, never a title (#2613).
+    assert accept.get_attribute("aria-disabled") == "true"
+    assert accept.get_attribute("data-unavailable-tip") == "Added by the parish"
     withdraw = added.locator('[data-row-action="withdraw"]')
     assert withdraw.get_attribute("aria-label") == (
         "Withdraw the added Nickname for Member 03"

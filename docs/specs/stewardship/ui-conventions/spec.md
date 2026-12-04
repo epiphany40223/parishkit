@@ -5472,6 +5472,34 @@ inventory on #879 lists.
   nothing there. On a table whose actions record decisions, a row keeps
   the same icons at every stage, an action its stage does not allow drawn
   unavailable ([decision toggles](#decision-toggles)).
+- **Unavailable icons say why to everyone.** An icon drawn unavailable
+  (`aria-disabled`, still in the tab order) gives its reason in words a
+  screen reader hears with it (its accessible name, as a decision toggle's
+  is, or its description) and shows the same words in a tip on hover, on
+  keyboard focus and on a tap, never only in a native `title` tooltip,
+  which keyboard and touch users cannot reach
+  ([UI-R-005](../../ui-conventions/spec.md#pages-and-navigation),
+  [UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). Choosing
+  it (a click, Enter or Space) only shows the tip; Escape or a tap
+  elsewhere hides it. The tip floats over the page, so showing it moves
+  nothing ([no layout shift](#no-layout-shift)), and rows redrawn in place
+  show their tips the same way. **Stewardship variance from UI-R-013.**
+  UI-R-013 asks for the reason as the control's description, shown next
+  to it in words. Here the reason may be the accessible name instead (a
+  decision toggle's name is its reason), and it shows in a floating tip,
+  not a line beside the icon, since a table row has no room for one; the
+  Stewardship revamp ([#2420](https://github.com/epiphany40223/parishkit/issues/2420))
+  decides whether this stays. **Shared code.** `data-unavailable-tip` on
+  the icon, shown by the shared tip in `admin-menu-v1.js` (the clipped
+  names' tip); drawn by `components/review-worklist-actions.html` and
+  `components/report-actions.html` (Report emails). It is not
+  `data-menu-tip`, the tip of the menu's unavailable entries and of
+  unavailable controls such as [navigation rule 10](#navigation-rules)'s
+  (`components/disabled-control.html`), which binds each control once at
+  page load and so cannot serve rows redrawn in place; merging the two
+  into one delegated tip is
+  [#2656](https://github.com/epiphany40223/parishkit/issues/2656).
+  **Precedent.** [#2613](https://github.com/epiphany40223/parishkit/issues/2613).
 - **Selected state.** On a table whose row actions record a state (a
   review decision, a mark), the icon of the state in force is drawn
   **selected**: filled with that state's status colour, with the glyph in
@@ -5616,12 +5644,14 @@ draws an undo button beside a decision.
 - **Latest step first.** When a decision and a mark are both in force
   (Accepted, then Entered by hand), the mark is the undo, since undo goes
   back one step at a time; the decision's pressed button is unavailable,
-  its tooltip saying "Accepted; undo Entered by hand first".
+  with a tip saying "Accepted; undo Entered by hand first"
+  ([unavailable icons](#row-actions-and-confirmation)).
 - **Switching decisions.** Choosing a different decision while one is
   pressed switches directly through that decision's own confirmation
   when the stage machine ([role-specific actions](../review-pipeline/spec.md#role-specific-actions))
   allows the move. Where it does not, the button is unavailable
-  (`aria-disabled`, focusable) with a tooltip saying why in one phrase
+  (`aria-disabled`, focusable) with a tip saying why in one phrase
+  ([unavailable icons](#row-actions-and-confirmation))
   ("Ignore Pat; send it back to review first", "Mark Pat entered by hand;
   accept it first"), per the [prerequisite gates](#prerequisite-gates)
   rule.

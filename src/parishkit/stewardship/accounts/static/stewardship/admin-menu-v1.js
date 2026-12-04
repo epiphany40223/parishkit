@@ -174,17 +174,45 @@
 // Escape, or a tap or click elsewhere, hides it. The tip is fixed under the
 // name, or above it with no room below, and follows it as the page, the
 // table or the window changes; it moves nothing on the page.
+//
+// Unavailable icon buttons (#2613; UX conventions, "Row actions and
+// confirmation"): an icon button that is unavailable (aria-disabled) and
+// marked [data-unavailable-tip] shows those words in the same tip, in the
+// same ways (hover, keyboard focus, tap), and a click or Enter or Space on
+// it shows the tip too, since it does nothing else. Its accessible name or
+// description already carries the reason, so screen readers hear it; the
+// tip repeats it on screen for sighted keyboard and touch users, who never
+// see a native title tooltip (UI-R-005, UI-R-013). The icon is a button,
+// always in the tab order, so it needs no tabindex. Rows redrawn in place
+// (a review worklist's decision, Report emails' periodic re-read) are
+// served by the same document-level listeners.
+//
+// Why not data-menu-tip (above), which already does all of this for
+// unavailable menu entries and in-page controls: it binds listeners to each
+// element once, at page load, so it cannot serve icons in rows redrawn in
+// place. Only this delegated tip can. Merging the two into one delegated
+// mechanism is #2656.
 (() => {
   const SHOW_DELAY = 350;
   const HIDE_GRACE = 150;
   const GAP = 6;
-  const SELECTOR = "[data-clip-tip]";
+  const CLIPS = "[data-clip-tip]";
+  const SELECTOR = `${CLIPS}, [data-unavailable-tip]`;
   let tip = null;
   let shown = null;
   let showTimer = null;
   let hideTimer = null;
+  let lastPointer = "mouse";
   const clipped = (name) =>
     name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1;
+  // An unavailable icon's tip, rather than a clipped name's.
+  const reasoned = (name) => name.hasAttribute("data-unavailable-tip");
+  // Whether ``name`` has a tip to show now: an unavailable icon while it is
+  // unavailable, a clipped name while it is cut short.
+  const wanted = (name) => (reasoned(name)
+    ? name.getAttribute("aria-disabled") === "true" : clipped(name));
+  const wordsOf = (name) => (reasoned(name)
+    ? name.getAttribute("data-unavailable-tip") : name.textContent.trim());
   // A clipped name inside a link (a review worklist's shared name link,
   // #1709, wraps its cell) is reached through that link: focus on the link
   // shows the name's tip, and the name never joins the tab order itself.
@@ -192,7 +220,7 @@
     if (!target || !target.closest) return null;
     const name = target.closest(SELECTOR);
     if (name) return name;
-    return target.matches("a") ? target.querySelector(SELECTOR) : null;
+    return target.matches("a") ? target.querySelector(CLIPS) : null;
   };
   // The element that holds focus for a name: its link, or the name.
   const holderOf = (name) => name.closest("a") || name;
@@ -226,7 +254,7 @@
   };
   const show = (name, byTap) => {
     clearTimers();
-    if (!name.isConnected || !clipped(name)) return;
+    if (!name.isConnected || !wanted(name)) return;
     if (!tip) {
       tip = document.createElement("span");
       tip.className = "admin-tip";
@@ -239,7 +267,7 @@
         if (shown && !shown.contains(event.relatedTarget)) hideSoon();
       });
     }
-    tip.textContent = name.textContent.trim();
+    tip.textContent = wordsOf(name);
     tip.classList.add("is-shown");
     tip.classList.toggle("is-tapped", Boolean(byTap));
     shown = name;
@@ -250,7 +278,7 @@
   // clamped review value (data-clip-tip="hover") never does: its Show all
   // is the keyboard's way to it, so it adds no tab stop (#2124).
   const mark = (root) => {
-    root.querySelectorAll(`${SELECTOR}:not(a):not([data-clip-tip=hover])`).forEach((name) => {
+    root.querySelectorAll(`${CLIPS}:not(a):not([data-clip-tip=hover])`).forEach((name) => {
       if (name.closest("a")) return;
       if (clipped(name)) name.setAttribute("tabindex", "0");
       else if (name !== document.activeElement) name.removeAttribute("tabindex");
@@ -259,13 +287,20 @@
   mark(document);
   document.addEventListener("parishkit:swap", (event) => { hide(); mark(event.target); });
   window.addEventListener("resize", () => {
-    if (shown && clipped(shown)) place();
+    if (shown && wanted(shown)) place();
     else hide();
     mark(document);
   });
   document.addEventListener("mouseover", (event) => {
     if (onTip(event.target)) return;
     const name = nameOf(event.target);
+    // As with an unavailable menu entry, the pointer reaching another link
+    // or control hides an unavailable icon's tip at once, even while the
+    // icon keeps focus.
+    if (!name && shown && reasoned(shown) && !tip.classList.contains("is-tapped")
+      && event.target.closest && event.target.closest("a, button, summary, input, select, textarea")) {
+      hide();
+    }
     if (!name) return;
     if (name === shown) { clearTimeout(hideTimer); return; }
     hide();
@@ -287,17 +322,32 @@
     const name = nameOf(event.target);
     if (!name) return;
     if (name === shown) hide();
-    if (holderOf(name) === name && !name.matches("a") && !clipped(name)) {
+    if (!reasoned(name) && holderOf(name) === name && !name.matches("a") && !clipped(name)) {
       name.removeAttribute("tabindex");
     }
   });
   document.addEventListener("pointerdown", (event) => {
+    lastPointer = event.pointerType;
     if (onTip(event.target)) return;
     const name = nameOf(event.target);
     if (event.pointerType === "touch" && name) show(name, true);
     else if (shown && name !== shown) hide();
   });
+  // Activating an unavailable icon (a click, which WebKit does not follow
+  // with focus, or Enter or Space) only shows its reason; a tip a tap
+  // already opened keeps its tapped mode.
+  document.addEventListener("click", (event) => {
+    const name = nameOf(event.target);
+    if (!name || !reasoned(name) || !wanted(name)) return;
+    event.preventDefault();
+    if (name !== shown) show(name, lastPointer === "touch");
+  });
+  // A key press means the keyboard is in use, so Enter or Space on an
+  // unavailable icon after an earlier tap opens its tip in focus mode, not
+  // tapped mode (which would ignore the pointer). This runs before the
+  // click that Enter or Space sends.
   document.addEventListener("keydown", (event) => {
+    lastPointer = "keyboard";
     if (event.key === "Escape") hide();
   });
   window.addEventListener("scroll", () => { if (shown) place(); }, {capture: true, passive: true});
