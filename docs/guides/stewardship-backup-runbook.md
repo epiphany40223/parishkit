@@ -504,10 +504,10 @@ for each check; record who did it, when, and what the check showed.
    Delete each folder whose second column is another fingerprint or
    `null`, and each `incomplete` one (no readable manifest) named before the
    closing set; never an `incomplete` one named after it, which is a later
-   backup's. A
-   re-run of the switch upgrade may also have left a set sealed to the new
-   key just before the closing set; delete that one too. Delete each by its
-   exact name, never by a pattern, in the same folder:
+   backup's. Also delete every set sealed to the new key but named before
+   the closing set, such as one an earlier attempt, a re-run of the switch
+   upgrade or a nightly backup left. Delete each by its exact name, never
+   by a pattern, in the same folder:
 
    ```text
    rm -r -- ./SET_NAME
