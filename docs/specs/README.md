@@ -14,16 +14,21 @@ one place and is linked rather than duplicated. Each specification file is named
   parish census, Ministry stewardship, and financial stewardship campaigns.
   Its cross-linked subsystem specs cover architecture, data/reconciliation,
   both portals, background work, reports, deployment, and operations.
-  Its [UX conventions](stewardship/ui-conventions/spec.md) are the home of
-  Stewardship's general, portal-wide UX rules and take precedence over the
-  other Stewardship specs for them, until the revamp in
-  [#2420](https://github.com/epiphany40223/parishkit/issues/2420).
+  Its [UI spec](stewardship/ui/spec.md) covers the look, shells and
+  exceptions of pages on the new base templates. Its
+  [UX conventions](stewardship/ui-conventions/spec.md) govern classic pages
+  until each is converted
+  ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)), then
+  only the rules that stay Stewardship's own, and take precedence over
+  Stewardship's feature specs.
 
 - **[ui-conventions/spec.md](ui-conventions/spec.md)** — ParishKit UI
   conventions: the general UI rules (each with an ID such as `UI-R-010`),
-  the shared visual foundation and the product layer contract for Sync and
-  every new ParishKit web product. Not for Stewardship until
-  [#2420](https://github.com/epiphany40223/parishkit/issues/2420).
+  the shared visual foundation and the product layer contract for Sync,
+  every new ParishKit web product and every Stewardship page on a new base
+  template. Its
+  [precedence section](ui-conventions/spec.md#scope-and-precedence) says
+  which spec governs which Stewardship page.
 
 - **[sync/spec.md](sync/spec.md)** — ParishKit Sync, the small web portal
   that runs the periodic integrations (ParishSoft to Google Groups and

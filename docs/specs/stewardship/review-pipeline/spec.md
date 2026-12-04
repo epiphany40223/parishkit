@@ -62,7 +62,9 @@ What ParishSoft's API can and cannot write is defined by the
 registry in [Proposed changes](../data/spec.md#proposed-changes). General UX
 rules (tables, row actions, selection, exports) are in the
 [UX conventions](../ui-conventions/spec.md), which take precedence for those
-rules; [proposed convention changes](#proposed-convention-changes) lists the
+rules, within the
+[precedence rule](../../ui-conventions/spec.md#scope-and-precedence);
+[proposed convention changes](#proposed-convention-changes) lists the
 rules this pipeline added there.
 
 ## Administrator's direction

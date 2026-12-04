@@ -17,8 +17,9 @@ reader sees except the converted Weekly's
 scope, a send every week, and the rewording of its default introduction.
 
 General UX rules come from the [UX conventions](../ui-conventions/spec.md),
-which take precedence over this specification for portal-wide rules (in-place
-controls, no layout shift, browser-local times, conditional fields,
+which take precedence over this specification for portal-wide rules, within
+the [precedence rule](../../ui-conventions/spec.md#scope-and-precedence)
+(in-place controls, no layout shift, browser-local times, conditional fields,
 prerequisite gates, the review dialog, schedules and schedule previews,
 tables and row actions). This document names the rule it follows and does
 not restate it. Durable scheduling, occurrences, fulfillment, holds, mode

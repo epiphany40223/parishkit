@@ -11,22 +11,29 @@ ParishKit contains reusable Python automation for Catholic parishes.
   them cross-linked and avoid duplicating prose across specs; link to another
   spec rather than copying text so the copies cannot drift.
 - Read the governing UI conventions spec before any UI work:
-  - ParishKit-wide, for Sync and every new product:
+  - ParishKit-wide, for Sync, every new product and every Stewardship page
+    on a new base template:
     [docs/specs/ui-conventions/spec.md](docs/specs/ui-conventions/spec.md).
     Its rules carry IDs (such as `UI-R-010`); cite them in code comments,
-    tests and reviews. It outranks Sync's and new products' UI specs on
-    general rules; Stewardship follows its own spec until #2420.
+    tests and reviews. It outranks product UI specs on general rules.
   - Sync's own UI:
     [docs/specs/sync/ui/spec.md](docs/specs/sync/ui/spec.md), which holds
     only Sync-specific UI and its recorded exceptions.
-  - Stewardship, until its revamp (#2420):
+  - Stewardship's own UI, on its new base templates:
+    [docs/specs/stewardship/ui/spec.md](docs/specs/stewardship/ui/spec.md),
+    which names those templates and holds the recorded exceptions.
+  - Stewardship's classic pages, until each is converted (#2420), and the
+    rules that stay Stewardship's own:
     [docs/specs/stewardship/ui-conventions/spec.md](docs/specs/stewardship/ui-conventions/spec.md).
-    For Stewardship's general, portal-wide UX it has precedence over
-    Stewardship feature specs; feature-specific UX stays in its feature
-    spec.
+    It has precedence over Stewardship feature specs; feature-specific UX
+    stays in its feature spec.
+  - A Stewardship page's base template says which spec governs its look and
+    layout, except the Admin shell, which Stewardship's own UI spec governs
+    on every Admin page; behaviour rules that did not change stay in force
+    on both.
   - New general rules go in the top-level spec (Stewardship-only general
-    rules in Stewardship's spec), never in a product or feature spec;
-    other specs link to the rule instead of restating it.
+    rules in Stewardship's conventions spec), never in a product or feature
+    spec; other specs link to the rule instead of restating it.
 - Keep command behavior in `src/parishkit` modules exposed through console
   entry points; wrapper scripts should only delegate to package code.
 - Do not commit credentials, secrets, local logs, caches, generated reports, or

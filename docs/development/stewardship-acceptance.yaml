@@ -483,6 +483,17 @@ sections:
     "Delivery plan": [ADM-11]
     "Decisions": [ADM-11]
     "Non-goals and rejected alternatives": [ADM-11]
+  ui/spec.md:
+    "Which pages this governs": [DOM-04]
+    "Users and main jobs": [DOM-04]
+    "Accent and identity": [ADM-03, FAM-08]
+    "Shells": [ADM-03, FAM-08]
+    "Help": [ADM-03]
+    "Size of Family pages": [FAM-08]
+    "Where each rule lives now": [DOM-04]
+    "Stewardship's own rules": [DOM-04]
+    "Dropped on converted pages": [DOM-04]
+    "Exceptions": [DOM-04]
   ui-conventions/spec.md:
     "Precedence and scope": [DOM-04]
     "Convention index": [DOM-04]
