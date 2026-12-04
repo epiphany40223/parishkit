@@ -1,6 +1,6 @@
 {% extends 'stewardship/base.html' %}{% load static i18n stewardship %}
 {% block title %}{{ portal_title|default:_("Stewardship") }}{% endblock %}
-{% block head %}<script src="{% static 'stewardship/family-support-v1.js' %}" defer></script><script src="{% static 'stewardship/phone-v1.js' %}" defer></script><script src="{% static 'stewardship/family-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<script src="{% static 'stewardship/family-support-v1.js' %}" defer></script><script src="{% static 'stewardship/phone-v1.js' %}" defer></script><script src="{% static 'stewardship/family-session-v1.js' %}" defer></script><script src="{% static 'stewardship/family-v1.js' %}" defer></script>{% endblock %}
 {% block content %}<section class="flow" data-family-session data-presence-section="welcome" data-server-now="{{ server_now|instant }}" data-idle-deadline="{{ deadline|instant }}" data-absolute-deadline="{{ absolute_deadline|instant }}">
   {% comment %}The Testing banner is always the top-most bar, above the page title and
   every notice, as in the rest of the Family and Admin portals.{% endcomment %}
