@@ -198,6 +198,8 @@ def test_mapped_events_share_the_tiles_words():
         (Event.SOURCE_DESTRUCTIVE_CHANGE.value, None, "source"),
         (Event.SOURCE_CREDENTIAL_FAILED.value, None, "source"),
         (Event.RETRY_REFUSAL_UNRECORDED.value, None, "mail"),
+        # A backup refused for its key links the Backups tile (#2548).
+        (Event.BACKUP_KEY_UNUSABLE.value, None, "backups"),
         # Ended: the group reads "ended" and links no tile.
         (Event.SOURCE_INVALID.value, datetime(2026, 10, 6, tzinfo=UTC), None),
         # No halt identity yet (ADM-13 PR 4), and an unmapped event.

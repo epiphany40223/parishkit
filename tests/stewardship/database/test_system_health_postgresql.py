@@ -690,3 +690,35 @@ def test_home_in_production_counts_off_site_copies_not_set_up(auth_service, goog
     assert home_count(body)[0] == before + 1
     assert "Encrypted copies of every backup" not in body
     assert "Set up off-site backups" not in body
+
+
+def test_a_backup_refused_for_its_key_is_listed_until_a_backup_finishes(
+    auth_service, google
+):
+    """#2548: the backup worker's CRITICAL ``backup_key_unusable`` entry,
+    newer than the newest backup, is the Backups tile's error on the page
+    and on Home, with the banner's words; a backup that finishes after it
+    ends the problem."""
+    from parishkit.stewardship.backup_commands import record_key_unusable
+
+    running_services()
+    backup_run(fingerprint="d" * 16, age=timedelta(hours=3))
+    with task_login(ServiceRole.BACKUP_WORKER, exact=True):
+        assert record_key_unusable() is True
+    browser, _ = signed_in()
+
+    def bodies():
+        """Home's and the page's bodies, under the web login."""
+        with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+            home = browser.get("/admin/")
+            page = browser.get(PAGE)
+        assert (home.status_code, page.status_code) == (200, 200)
+        return home.content.decode(), page.content.decode()
+
+    home, page = bodies()
+    assert "backup_key_unusable" in listed(page)
+    assert "no usable backup encryption key is installed" in page
+    assert home_count(home)[1] == "Error"
+    backup_run(fingerprint="e" * 16)
+    home, page = bodies()
+    assert "backup_key_unusable" not in listed(page)

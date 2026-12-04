@@ -124,6 +124,9 @@ REGISTRY = {
     # which ``tile_parts`` decides from the problem's ``detail``.
     "workgroup_missing": ("source", "warning"),
     "backup_rpo_breach": ("backups", "error"),
+    # A backup refused for want of an admitted key (#2548): its CRITICAL
+    # entry is newer than the newest completed backup.
+    "backup_key_unusable": ("backups", "error"),
     "backup_offsite_failed": ("backups", "warning"),
     "backup_key_changed": ("backups", "warning"),
     "backup_key_mismatch": ("backups", "warning"),
@@ -153,6 +156,7 @@ BANNER_PROBLEMS = {
     "source_credential_failed": "source_failing",
     "mail_provider_failed": "sender_halted",
     "retry_refusal_unrecorded": "refusal_unrecorded",
+    "backup_key_unusable": "backup_key_unusable",
 }
 # Mapped events whose banner group links no tile. "Email sending failed"
 # is also recorded for failures that halt nothing, so it should link the
@@ -420,6 +424,8 @@ class Problem:
             "source_tenant_mismatch": _("ParishSoft organization does not match"),
             "source_retention_failing": _("old ParishSoft copies kept"),
             "backup_rpo_breach": _("backup overdue"),
+            # The critical-problems banner's words too (#2548).
+            "backup_key_unusable": _("Backup refused: no usable backup encryption key"),
             "backup_offsite_failed": _("off-site copy failed"),
             "backup_key_changed": _("backup key changed"),
             "backup_key_mismatch": _("last backup sealed to a different key"),
@@ -795,6 +801,7 @@ def find_problems(
     backup_request=None,
     offsite_set_up=True,
     organization=None,
+    key_unusable_at=None,
 ):
     """Every current problem, in the order the page lists them.
 
@@ -818,6 +825,9 @@ def find_problems(
     off-site copies are set up, which only Production needs.
     ``organization`` names the loaded ParishSoft organization (#1554) for
     a refused organization's problem, None when none is open.
+    ``key_unusable_at`` is when a backup was last refused for want of a
+    usable key (#2548), while that is newer than the newest backup, else
+    None.
     """
     running = [line for line in processes if line.running]
     senders = [line for line in running if line.sender]
@@ -908,6 +918,9 @@ def find_problems(
             # The overdue backup's sentence states when the newest one finished.
             at = backup_at if kind == "backup_rpo_breach" else incidents[kind]
             problems.append(Problem(kind, at=at))
+        if kind == "backup_rpo_breach" and key_unusable_at is not None:
+            # Right after the overdue backup, in the registry's order.
+            problems.append(Problem("backup_key_unusable", at=key_unusable_at))
     if backup_key != "matches":
         problems.append(Problem(f"backup_key_{backup_key}"))
     if _request_failed(backup_request, backup_at):
@@ -1719,9 +1732,13 @@ HEALTH_SQL = (
     "JOIN public.stewardship_system_configuration g "
     "ON r.configuration_id=g.active_configuration_id "
     "AND r.campaign_id=g.current_campaign_id "
-    "WHERE r.kind='reminder' AND r.due_at>public.stewardship_campaign_now_v1())"
+    "WHERE r.kind='reminder' AND r.due_at>public.stewardship_campaign_now_v1()),"
+    # When a backup was last refused for want of a usable key (#2548):
+    # the backup worker's CRITICAL ``backup_key_unusable`` entry.
+    "(SELECT max(created_at) FROM public.stewardship_operational_log "
+    "WHERE level='CRITICAL' AND event='backup_key_unusable')"
 )
-HEALTH_COLUMNS = 11
+HEALTH_COLUMNS = 12
 _TIMES = ("started_at", "reported_at", "sender_since", "sender_until")
 
 
@@ -1766,7 +1783,8 @@ class HealthFacts:
     ``request`` is the newest backup request's row (times parsed), or None;
     ``workgroup`` is the current snapshot's No-reminders WorkGroup evidence
     as recorded (not yet checked), or None; ``reminders_scheduled`` whether
-    the current campaign has a Reminder still to come.
+    the current campaign has a Reminder still to come; ``key_unusable_at``
+    when a backup was last refused for want of a usable key (#2548).
     """
 
     rows: list
@@ -1780,6 +1798,7 @@ class HealthFacts:
     request: dict | None
     workgroup: object
     reminders_scheduled: bool
+    key_unusable_at: datetime | None = None
 
 
 def _instant(value):
@@ -1793,7 +1812,7 @@ def health_facts(columns):
     psycopg decodes the JSON columns already.
     """
     (rows, incidents, applied, backup_at, unrecorded, *rest) = columns
-    fingerprint, started_at, key_set_at, request, workgroup, scheduled = rest
+    fingerprint, started_at, key_set_at, request, workgroup, scheduled, refused = rest
     for row in rows:
         for name in _TIMES:
             row[name] = _instant(row[name])
@@ -1813,6 +1832,7 @@ def health_facts(columns):
         request,
         workgroup,
         scheduled,
+        refused,
     )
 
 
@@ -2199,7 +2219,17 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "backup_request": request_from_row(facts.request, now),
         "offsite_set_up": _offsite_set_up(configuration),
         "organization": _tenant_organization(facts.incidents),
+        "key_unusable_at": _key_unusable(facts),
     }
+
+
+def _key_unusable(facts):
+    """When a backup was refused for its key, while no backup has finished
+    since (admin-portal spec, Backups tile, #2548); else None."""
+    refused = facts.key_unusable_at
+    if refused is None or (facts.backup_at is not None and facts.backup_at >= refused):
+        return None
+    return refused
 
 
 def _tenant_organization(incidents):
