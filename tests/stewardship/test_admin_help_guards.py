@@ -30,6 +30,7 @@ TEMPLATES = (
 # sees; neither is an Admin page (the same list as test_admin_javascript_gate).
 FAMILY_PAGES = {
     "family.html",
+    "family-denied.html",
     "family-login.html",
     "family-maintenance.html",
     "family-unavailable.html",
@@ -89,10 +90,11 @@ LINK = re.compile(r"<a\b.*?</a>", re.S)
 # About one line of visible introductory help.
 INTRO_WORDS = 15
 # Pages whose introduction keeps visible words, with the count each may
-# keep: two pages both portals render (denied.html and availability.html),
-# whose visible text is the error itself. Each uses the Admin layout when
-# ``admin`` is set and the Family layout otherwise, and one template serves
-# both, so their wording is kept as a reviewed exception. Lower or remove an
+# keep: two pages whose visible text is the error itself. denied.html is the
+# Admin sign-in refusal (the Family refusal is family-denied.html, on the
+# Family base, #2633); availability.html is rendered by both portals and uses
+# the Admin layout when ``admin`` is set and the Family layout otherwise. Their
+# wording is kept as a reviewed exception. Lower or remove an
 # entry when its page is converted; never raise one or add a page.
 # denied.html renders one refusal kind per page ({% if kind == ... %}), so
 # it is counted per kind (``intro_words_by_kind``) and each kind keeps its
@@ -103,8 +105,6 @@ INTRO_WORDS = 15
 # ``{% else %}`` (generic) kind.
 INTRO_ALLOWED = {
     "denied.html": {
-        "code": 8,
-        "link": 9,
         "unavailable": 8,
         "no_access": 58,
         "unfinished": 22,

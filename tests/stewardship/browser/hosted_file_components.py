@@ -213,7 +213,7 @@ def components(context, admin):
         "/hosted-image-page": (
             "text/html",
             render_to_string(
-                "stewardship/denied.html",
+                "stewardship/family-denied.html",
                 context
                 | {
                     "retry_path": "/",

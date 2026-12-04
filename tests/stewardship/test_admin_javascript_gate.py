@@ -24,26 +24,31 @@ STATIC = STEWARDSHIP / "accounts/static/stewardship"
 
 ADMIN_BASE = "{% extends 'stewardship/admin-base.html' %}"
 FAMILY_BASE = "{% extends 'stewardship/base.html' %}"
+# The converted Family and public pages' base (#2633): no gate, no script.
+CONVERTED_BASE = "{% extends 'stewardship/family-base.html' %}"
 # Pages rendered by both portals pick their base from the server's admin flag.
 SHARED_BASE = (
     "{% extends admin|yesno:'stewardship/admin-base.html,stewardship/base.html' %}"
 )
 # Family and public pages: never gated, parishioners may have no JavaScript.
+# Each with its base: the Family form is still classic (F2).
 FAMILY_PAGES = {
-    "family.html",
+    "family.html": FAMILY_BASE,
     # Open form's Family-side refusal (#529), shown in the Family namespace.
-    "family-assist-refused.html",
-    "family-login.html",
-    "family-maintenance.html",
-    "family-unavailable.html",
-    "hosted-file-unavailable.html",
+    "family-assist-refused.html": CONVERTED_BASE,
+    # A Family sign-in refusal; denied.html is the Admin one (#2633).
+    "family-denied.html": CONVERTED_BASE,
+    "family-login.html": CONVERTED_BASE,
+    "family-maintenance.html": CONVERTED_BASE,
+    "family-unavailable.html": CONVERTED_BASE,
+    "hosted-file-unavailable.html": CONVERTED_BASE,
     # The public information pages (#2354): for anyone, no sign-in.
-    "public-about.html",
-    "public-privacy.html",
-    "public-terms.html",
+    "public-about.html": CONVERTED_BASE,
+    "public-privacy.html": CONVERTED_BASE,
+    "public-terms.html": CONVERTED_BASE,
 }
-# Pages both portals render: error pages, denials and the availability gate.
-SHARED_PAGES = {"availability.html", "denied.html", "error.html"}
+# Pages both portals render: error pages and the availability gate.
+SHARED_PAGES = {"availability.html", "error.html"}
 # The spec's wording: a strong first sentence (not a heading, so the hidden
 # panel never adds a second h1 to a page) and the instruction.
 PANEL = (
@@ -71,37 +76,38 @@ def _pages():
 def test_every_admin_template_extends_the_gated_base():
     """A new Admin page cannot skip the gate by extending base.html."""
     pages = _pages()
-    assert pages.keys() >= FAMILY_PAGES | SHARED_PAGES
+    assert pages.keys() >= FAMILY_PAGES.keys() | SHARED_PAGES
     wrong = {
         name: tag
         for name, tag in pages.items()
-        if name not in FAMILY_PAGES | SHARED_PAGES and tag != ADMIN_BASE
+        if name not in FAMILY_PAGES.keys() | SHARED_PAGES and tag != ADMIN_BASE
     }
     assert not wrong, f"Admin pages must extend admin-base.html: {wrong}"
-    # The sign-in, local sign-in and setup pages are gated too.
-    for name in ("login.html", "local-sign-in.html", "setup.html"):
+    # The sign-in, local sign-in and setup pages are gated too, and so is an
+    # Admin sign-in refusal.
+    for name in ("login.html", "local-sign-in.html", "setup.html", "denied.html"):
         assert pages[name] == ADMIN_BASE
 
 
 def test_family_templates_are_not_gated():
-    """Family pages keep the ungated base; shared pages choose by portal."""
+    """Family pages keep an ungated base; shared pages choose by portal."""
     pages = _pages()
-    assert {name: pages[name] for name in FAMILY_PAGES} == dict.fromkeys(
-        FAMILY_PAGES, FAMILY_BASE
-    )
+    assert {name: pages[name] for name in FAMILY_PAGES} == FAMILY_PAGES
     assert {name: pages[name] for name in SHARED_PAGES} == dict.fromkeys(
         SHARED_PAGES, SHARED_BASE
     )
     # Only the gated base and the full pages wrap the root <html> element, and
-    # the converted pages' base (#2615), which gates on the family's own
-    # JavaScript panel (test_converted_pages.py).
+    # the converted pages' bases: the Admin one (#2615), which gates on the
+    # family's own JavaScript panel (test_converted_pages.py), and the
+    # Family one (#2633), which needs no script.
     roots = {
         path.name
         for path in TEMPLATES.rglob("*.html")
         if "<html" in path.read_text(encoding="utf-8")
     }
-    assert roots == {"base.html", "admin-page.html"}
+    assert roots == {"base.html", "admin-page.html", "family-base.html"}
     assert "js-required" not in (TEMPLATES / "base.html").read_text()
+    assert "js-required" not in (TEMPLATES / "family-base.html").read_text()
 
 
 def _gated(html):

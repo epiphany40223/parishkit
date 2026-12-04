@@ -106,6 +106,7 @@ UI_SCRIPT = PACKAGE / "accounts/static/stewardship/ui-v1.js"
 FAMILY_TEMPLATES = {
     "family.html",
     "family-assist-refused.html",
+    "family-denied.html",
     "family-login.html",
     "family-maintenance.html",
     "family-unavailable.html",

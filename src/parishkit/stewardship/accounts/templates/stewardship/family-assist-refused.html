@@ -1,4 +1,4 @@
-{% extends 'stewardship/base.html' %}{% load i18n %}
+{% extends 'stewardship/family-base.html' %}{% load i18n %}
 {% comment %}
   Open form refused on the Family side (#529): one page for every reason (a
   used, expired or unknown hand-off, another browser or site, an Admin session
@@ -8,7 +8,7 @@
   (#2294). The Family's Timeline says when Open form is unavailable for it.
 {% endcomment %}
 {% block title %}{% translate "Open form not available" %}{% endblock %}
-{% block content %}<section class="flow panel">
+{% block content %}
   <h1>{% translate "Open form not available" %}</h1>
   <p>{% translate "This Open form request did not work. Choose Open form again in the Admin portal." %}</p>
-</section>{% endblock %}
+{% endblock %}

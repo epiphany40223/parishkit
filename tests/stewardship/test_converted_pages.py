@@ -27,8 +27,19 @@ from parishkit.stewardship.settings import base as settings
 from .test_button_guard import ALL_TEMPLATES, TEMPLATES
 
 NEW_BASES = {"admin-page.html", "family-base.html"}
-CONVERTED = ()
-COUNT = 0
+# The Family and public pages that work without JavaScript (#2633, F1).
+CONVERTED = (
+    "family-login.html",
+    "family-denied.html",
+    "family-unavailable.html",
+    "family-maintenance.html",
+    "family-assist-refused.html",
+    "hosted-file-unavailable.html",
+    "public-about.html",
+    "public-privacy.html",
+    "public-terms.html",
+)
+COUNT = 9
 
 COMMENT = re.compile(r"{%\s*comment\s*%}.*?{%\s*endcomment\s*%}|{#.*?#}", re.S)
 EXTENDS = re.compile(r"{%\s*extends\s+(.+?)\s*%}")
@@ -87,9 +98,12 @@ def test_the_scan_follows_a_chain_of_bases():
 
 @pytest.mark.parametrize("name", ALL_TEMPLATES)
 def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
-    """No classic page gains a stylesheet or the shell; no page the bridge."""
+    """No classic page gains a stylesheet or the shell; no page the bridge.
+    A converted page may name the family's icon sprite (#2633)."""
     text = source(name)
     assert "classic-bridge" not in text
+    if name in CONVERTED:
+        text = text.replace("{% static 'parishkit/icons.svg' %}", "")
     if name not in NEW_BASES:
         for asset in ("parishkit/", "stewardship-accent", "stewardship-admin"):
             if name != "admin-shell.html" or not asset.startswith("parishkit"):
