@@ -24,10 +24,7 @@
 #                                    needs (#1399; all carry over when not given)
 #   deploy --rollback                image-only rollback to the image the last deploy replaced
 #                                    (deploy also passes the STEWARDSHIP_USERS_* variables
-#                                    of the users upgrade, #952, to the host half, and
-#                                    rehearses the switch to the openssl backup key, #2548,
-#                                    when the build brings it and the deployment still
-#                                    has the old key)
+#                                    of the users upgrade, #952, to the host half)
 #   snapshot [--seeded]              save the root as the post-setup or seeded snapshot
 #   snapshot save NAME [--replace]   save the root as the named snapshot (refused when
 #                                    the disks or the snapshot cap would not allow it)
