@@ -1,4 +1,4 @@
-{% extends 'stewardship/base.html' %}{% load i18n %}
+{% extends 'stewardship/family-base.html' %}{% load i18n %}
 {% comment %}
   The Privacy policy (#2354). Public, no sign-in. Every statement here must be
   true of the code: each one traces to the specification that owns the
@@ -14,7 +14,8 @@
   Change public_pages.UPDATED with the wording.
 {% endcomment %}
 {% block title %}{% translate "Privacy policy" %}{% endblock %}
-{% block content %}<article class="flow panel public-page">
+{% block layout %}page{% endblock %}
+{% block content %}<article class="panel public-page">
   <h1>{% translate "Privacy policy" %}</h1>
   <p>{% blocktranslate trimmed with name=contact.name %}This site is the stewardship renewal site of {{ name }}.{% endblocktranslate %}
     {% if facts.census and facts.ministry and facts.financial %}{% translate "Families use it to look over their household's information, to choose ministries and to make a pledge." %}

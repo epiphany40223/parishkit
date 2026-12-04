@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 import pytest
 from django import forms
 from django.contrib.staticfiles import finders
+from django.template import engines
 from django.template.loader import render_to_string
 from django.urls import reverse
 from PIL import Image
@@ -719,16 +720,23 @@ def component_responses():
             "text/html",
             render_to_string("stewardship/family.html", context | {"testing": True}),
         ),
+        # The error summary (ui-v1.js) on a classic page; the Family sign-in
+        # page, which once carried it, needs no script (#2633).
         "/errors": (
             "text/html",
-            render_to_string(
-                "stewardship/family-login.html",
+            engines["django"]
+            .from_string(
+                "{% extends 'stewardship/base.html' %}{% block content %}<form>"
+                '<label for="family-code">Family code</label>'
+                '<input id="family-code" name="code"></form>{% endblock %}'
+            )
+            .render(
                 {
                     **context,
                     "errors": [
                         {"field_id": "family-code", "message": "Check the Family code."}
                     ],
-                },
+                }
             ),
         ),
     }
@@ -1765,6 +1773,17 @@ def component_responses():
                 "availability_ended": True,
             },
         ),
+        # Before the campaign opens (#2633): the same page, with Check again.
+        (
+            "/family-not-yet",
+            "family-unavailable",
+            {
+                "availability_message": "The campaign opens on January 5.",
+                "availability_ended": False,
+            },
+        ),
+        # Open form refused on the Family side (#529).
+        ("/family-assist-refused", "family-assist-refused", {}),
         ("/denied", "denied", {"retry_path": "/admin/login"}),
         # A Google-verified account with no Admin access (#2116).
         (
@@ -1796,11 +1815,11 @@ def component_responses():
             "denied",
             {"retry_path": "/admin/login", "admin": True},
         ),
-        ("/denied-code", "denied", {"retry_path": "/", "kind": "code"}),
-        ("/denied-link", "denied", {"retry_path": "/", "kind": "link"}),
+        ("/denied-code", "family-denied", {"retry_path": "/", "kind": "code"}),
+        ("/denied-link", "family-denied", {"retry_path": "/", "kind": "link"}),
         (
             "/denied-unavailable",
-            "denied",
+            "family-denied",
             {"retry_path": "/", "kind": "unavailable"},
         ),
     ):
@@ -2406,6 +2425,7 @@ def component_responses():
         ("admin-shell.js", "application/javascript"),
         ("stewardship-accent.css", "text/css"),
         ("stewardship-admin.css", "text/css"),
+        ("stewardship-family.css", "text/css"),
         ("classic-bridge.css", "text/css"),
         ("remember-open-v1.js", "application/javascript"),
         ("find-family-v1.js", "application/javascript"),
@@ -2443,6 +2463,7 @@ def component_responses():
     for filename, kind in (
         ("parishkit.css", "text/css"),
         ("fallback-light.css", "text/css"),
+        ("comfortable.css", "text/css"),
         ("theme.js", "application/javascript"),
         ("icons.svg", "image/svg+xml"),
     ):

@@ -1,0 +1,123 @@
+/*
+ * Stewardship's Family shell (#2633, F1 of #2582).
+ *
+ * The frame of the Family and public pages on family-base.html: the
+ * parish's name and logo, one column, the site footer. Built from family
+ * tokens only: load it after parishkit.css, fallback-light.css,
+ * comfortable.css and stewardship-accent.css. It names no class ui-v1.css
+ * styles for another purpose, so it never needs a classic sheet beside it.
+ * Specification: docs/specs/stewardship/ui/spec.md, "Shells".
+ *
+ * Two looks share one markup (the approved mockups, #2582): body.fam-card
+ * is one centred card with the parish's logo and name at its top, for the
+ * short sign-in, refusal and status pages; body.fam-page is a header row
+ * and a reading column, for the long public pages.
+ *
+ * Old phones: no light-dark(), color-mix() or range media query here
+ * (Safari before 16.4 ignores them); every colour is a family token, which
+ * fallback-light.css and stewardship-accent.css give a light value there.
+ * test_family_shell.py checks it.
+ */
+
+/* ---- Page -------------------------------------------------------------- */
+
+html { background: var(--surface-subtle); }
+.fam { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; background: var(--surface-subtle); overflow-wrap: anywhere; }
+.fam-frame { flex: 1 0 auto; width: 100%; }
+.fam-main:focus { outline: none; }
+/* A parish's own content may hold an image (a hosted file): it fits the
+   column, keeping its shape. */
+.fam-main img { max-width: 100%; height: auto; }
+/* No paragraph ends on one lonely word where the browser can help. */
+.fam-main :is(p, li) { text-wrap: pretty; }
+
+/* The skip link: off screen until focused. It resembles the Admin shell's
+   (stewardship-admin.css) but has already drifted from it; Sync has its own
+   too. Move to the shared .pk-skip-link (#2627, #2635); #2643 tracks it. */
+.skip { position: absolute; inset-inline-start: var(--s2); top: -4rem; z-index: 60; display: inline-flex; align-items: center; min-height: var(--control-h); padding: var(--s2) var(--s3); border-radius: var(--radius); background: var(--surface); color: var(--accent-text); font-weight: 600; }
+.skip:focus { top: var(--s2); }
+
+/* The laptop environment's banner (local runs only): one full-width line. */
+.fam-local { justify-content: center; border-width: 0 0 1px; border-radius: 0; text-align: center; }
+.fam-local strong { margin-inline-end: var(--s2); letter-spacing: .08em; }
+
+/* ---- The parish's name and logo ---------------------------------------- */
+
+/* The logo's width and height attributes are its drawn size, within
+   16rem x 4rem (branding_context.header_logo_size), so the browser reserves
+   its box before the file arrives and nothing moves when it does (#638,
+   UI-R-011). On a narrow screen it takes at most half the width, keeping
+   its shape. */
+.brand { display: flex; align-items: center; gap: var(--s3); max-width: none; margin: 0; font-weight: 650; font-size: var(--text-lg); line-height: 1.3; color: var(--text); }
+.brand img { flex: none; max-width: min(16rem, 50vw); height: auto; }
+.brand img:not([width]) { max-height: 4rem; }
+.brand:has(img) { min-height: 4rem; }
+
+/* ---- Card pages: sign-in, refusals and status pages -------------------- */
+
+.fam-card .fam-frame {
+  width: calc(100% - 2 * var(--s4)); max-width: 28rem;
+  margin: var(--s8) auto var(--s10);
+  padding: var(--s8) var(--s6) var(--s6);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--surface);
+  flex: none;
+}
+.fam-card .brand { flex-direction: column; gap: var(--s2); text-align: center; }
+.fam-card h1 { margin: var(--s5) 0 var(--s4); text-align: center; }
+.fam-card .fam-main > * + * { margin-top: var(--s4); }
+.fam-card .fam-main p { margin-bottom: 0; }
+.fam-card .content-block > * + * { margin-top: var(--s3); }
+
+/* A page's one action: the full width of the card, an easy target. */
+.fam-block { width: 100%; min-height: 3rem; }
+.fam-card .fam-main .field { max-width: none; }
+
+/* The Family code: large, spaced letters, as the invitation prints it. */
+.code-input { font-size: var(--text-xl); letter-spacing: .12em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+
+/* The family's notice keeps its icon beside its text at 320 px, approved
+   2026-12-03 (#2420 decision 2). It belongs in parishkit.css's notice
+   component, tested on Sync's pages: #2643 tracks the move; remove
+   this then. The nowrap is limited to a notice with no action, so a notice
+   that gains a .notice-action (F2) can still wrap it onto its own row. */
+.fam .notice:not(:has(.notice-action)) { flex-wrap: nowrap; }
+.fam .notice-body { flex-basis: 0; }
+
+/* ---- Long pages: About this site, Privacy policy, Terms of use --------- */
+
+/* The header's name lines up with the column's text: the same width and
+   inline padding as .fam-main. */
+.fam-page .fam-header { padding-block: var(--s3); border-bottom: 1px solid var(--border); background: var(--surface); }
+.fam-page .brand { width: 100%; max-width: 42rem; margin-inline: auto; padding-inline: var(--s4); font-size: var(--text-md); }
+/* A header row, not a card: the logo is drawn 2.5rem tall at most. */
+.fam-page .brand img { width: auto; max-height: 2.5rem; }
+.fam-page .brand:has(img) { min-height: 2.5rem; }
+.fam-page .fam-main { width: 100%; max-width: 42rem; margin-inline: auto; padding: var(--s6) var(--s4) var(--s10); }
+
+.public-page { padding: var(--s6) var(--s5); }
+.public-page h1 { margin-bottom: var(--s4); }
+.public-page h2 { margin: var(--s8) 0 var(--s2); font-size: var(--text-lg); }
+.public-page p, .public-page ul { margin: 0 0 var(--s3); }
+.public-page ul { padding-inline-start: var(--s5); }
+.public-page li + li { margin-top: var(--s2); }
+.public-page nav { display: flex; flex-wrap: wrap; gap: 0 var(--s5); }
+.public-page nav a { display: inline-flex; align-items: center; min-height: var(--control-h); }
+.public-page .help { margin-top: var(--s6); }
+
+/* ---- The site footer ---------------------------------------------------- */
+
+/* One quiet line of three links below the content (Stewardship's site
+   footer rule), on a 320 px phone too; each link a 44 px tall target. */
+/* On a tall screen it sits at the window's foot, not under a short card. */
+.site-footer { margin-top: auto; padding: 0 var(--s1) var(--s2); font-size: var(--text-xs); }
+.site-footer ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s2); margin: 0; padding: 0; list-style: none; }
+.site-footer a { display: inline-flex; align-items: center; min-height: var(--control-h); color: var(--text-muted); }
+
+/* ---- Print ------------------------------------------------------------- */
+
+@media print {
+  html, .fam { background: none; }
+  .skip, .site-footer { display: none; }
+  .fam-card .fam-frame { border: 0; margin-block: 0; }
+}

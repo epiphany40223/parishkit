@@ -602,7 +602,9 @@ no footer, which would lift the row there; the Family code page before the
 form has it. **Why.** Google requires the privacy policy and terms to be
 reachable from the app, and a person anywhere on the site should find out
 what it does with their data in one click. **Shared code.**
-`site-footer.html`, included by `base.html`; `.site-footer` in `ui-v1.css`.
+`site-footer.html`, included by `base.html` and `family-base.html`;
+`.site-footer` in `ui-v1.css` and, on the Family base, in
+`stewardship-family.css`, where each link is a 44 px target.
 **Precedent.** [#2354](https://github.com/epiphany40223/parishkit/issues/2354).
 
 ## Admin portal interaction
