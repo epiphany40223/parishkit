@@ -125,6 +125,24 @@ LAUNCH_OPTIONS = {
     },
 }
 
+# Firefox build 1572 (Playwright 1.65.x) crashes the page ("Page crashed")
+# when ARIA element reflection, such as ariaLabelledByElements, is read both
+# by the page and by Playwright: an axe scan followed by get_by_label() or a
+# named get_by_role() is enough (microsoft/playwright#43967 and #44135,
+# Mozilla bug 2090055). Sync's scripts never read these properties, and axe
+# falls back to the aria-* attributes without them, so every Firefox context
+# hides them from the page; Playwright's own isolated world still sees them.
+# This changes only the test browser, nothing Sync sends or users get. A
+# copy of Stewardship's (tests/stewardship/browser/process_pool.py), since
+# Sync never imports Stewardship code; remove both once the Playwright pin
+# ships Firefox build 1575 or later, expected in 1.66 (#2473).
+HIDE_ARIA_ELEMENT_REFLECTION = """
+for (const name of Object.getOwnPropertyNames(Element.prototype)) {
+  if (/^aria[A-Za-z]*Elements?$/.test(name)) delete Element.prototype[name];
+}
+"""
+INIT_SCRIPTS = {"firefox": [HIDE_ARIA_ELEMENT_REFLECTION]}
+
 
 # The runtime trip-wire (tripwire.js): every context runs it before any
 # page script, and it says on the console when a script other than
@@ -185,6 +203,8 @@ def browser_engine(request, browser_processes):
     def watched_context(*args, **kwargs):
         """A new context, watched."""
         context = new_context(*args, **kwargs)
+        for script in INIT_SCRIPTS.get(request.param, []):
+            context.add_init_script(script)
         watch(context, problems)
         return context
 
