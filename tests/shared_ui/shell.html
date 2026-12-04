@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shell checks</title>
+  <script src="/parishkit/theme.js"></script>
+  <link rel="stylesheet" href="/parishkit/parishkit.css">
+  <link rel="stylesheet" href="/parishkit/shell.css">
+  <link rel="stylesheet" href="/shell_page.css">
+  <script src="/parishkit/shell.js" defer></script>
+</head>
+<body>
+<div class="panel no-js-panel">
+  <h1>This page needs JavaScript</h1>
+  <p>Turn it on in your browser settings, then reload this page.</p>
+</div>
+<div class="js-required">
+<a class="pk-skip-link" data-skip-link href="#main">Skip to content</a>
+<div class="shell" data-shell>
+  <header class="topbar">
+    <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar"><svg class="icon icon-lg" aria-hidden="true"><use href="/parishkit/icons.svg#i-menu"/></svg><span class="visually-hidden">Menu</span></button>
+    <span class="brand-name">Saint Example of the Very Long Parish Name</span>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    <a class="sidebar-brand" href="#main" id="brand">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span><span class="brand-name">Saint Example of the Very Long Parish Name</span><span class="brand-product">ParishKit Example</span></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <div class="nav-group">
+        <ul>
+          <li><a href="#main" aria-current="page" id="home"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-dashboard"/></svg>Home</a></li>
+          <li><a href="#main"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-runs"/></svg>Runs</a></li>
+        </ul>
+      </div>
+      <div class="nav-group">
+        <h2 class="nav-heading">Settings</h2>
+        <ul>
+          <li><a href="#main" id="settings"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-settings"/></svg>Settings</a></li>
+          <li><a role="link" aria-disabled="true" tabindex="0" aria-describedby="reports-reason" id="reports"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-sheet"/></svg><span><span class="nav-label">Reports</span><span class="nav-reason" id="reports-reason">Available once the first run ends.</span></span></a></li>
+        </ul>
+      </div>
+    </nav>
+    <nav class="nav-foot" aria-label="Help">
+      <ul><li><a href="#main" id="help"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg>Help</a></li></ul>
+    </nav>
+    <form class="appearance">
+      <fieldset>
+        <legend>Appearance</legend>
+        <div class="segmented">
+          <label title="Light"><input type="radio" name="appearance" value="light"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+          <label title="Dark"><input type="radio" name="appearance" value="dark"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+          <label title="Match this device"><input type="radio" name="appearance" value="device" checked><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+        </div>
+      </fieldset>
+      <p class="status-line" id="appearance-status"><span role="status"></span></p>
+    </form>
+    <div class="account">
+      <span class="avatar" aria-hidden="true">A</span>
+      <span><span class="account-name">Alex Example</span><span class="account-email">alex.example.with.a.long.address@example.org</span></span>
+      <form class="account-signout"><button class="btn btn-quiet btn-sm" type="button" id="sign-out"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-signout"/></svg>Sign out</button></form>
+    </div>
+  </aside>
+
+  <main class="main" id="main" tabindex="-1">
+    <div class="page">
+      <div class="page-header"><div><h1>Shell checks</h1></div></div>
+      <p>The page behind the drawer. <a href="#main" id="content-link">A link in the content</a>.</p>
+      <div class="field">
+        <label class="label" for="name">Name</label>
+        <input class="input" id="name" autocomplete="off">
+      </div>
+      <p><button class="btn btn-primary" type="button" id="save">Save</button></p>
+      <div class="tall"></div>
+    </div>
+  </main>
+</div>
+</div>
+</body>
+</html>

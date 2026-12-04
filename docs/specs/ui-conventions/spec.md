@@ -120,6 +120,15 @@ that changed in the move says so. The rules not carried over are listed in
     where the person who fixes problems needs them. Changed 2026-11-29: the
     Stewardship rule bans technical-details panes.
 - **UI-R-006 Help topics.** Optional; see [help topics](#help-topics).
+- **UI-R-007 One shell.** A product's admin pages stand in the family's one
+  sidebar shell ([the shell](#the-shell)), from the family's shared code. A
+  product adds only its own entries, counts and notices to it, and never
+  keeps a copy of the shell's layout or drawer. The rule applies to a
+  product from its adoption of the shell (Sync in step 2, Stewardship in
+  step 3 of [#2627](https://github.com/epiphany40223/parishkit/issues/2627));
+  until then its own shell stands. Added 2026-12-04
+  ([#2627](https://github.com/epiphany40223/parishkit/issues/2627)), under
+  the Administrator's shared-by-default decision of 2026-12-03.
 
 ### Help topics
 
@@ -469,8 +478,10 @@ A product stylesheet imports the family layer and adds its own layer.
   shade worked out by formula does not reliably pass contrast in both
   schemes.
 - **Its name and mark**, and how a customer's own logo is shown.
-- **Its shell and layout:** navigation, page frame, and where global
-  controls such as the appearance switch sit.
+- **What its shell holds:** its navigation entries and their counts, its
+  page-wide notices, and where global controls such as the appearance
+  switch sit. The shell itself is the family's
+  ([UI-R-007](#pages-and-navigation)).
 - **Its own components**, built from family tokens.
 
 **A product does not set:** the success, warning and danger colours,
@@ -511,6 +522,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | Working | `.spinner`, `.skeleton`, `.progress` | One spinner with words; still skeleton rows; a progress bar whose value is set by script, never by a `style` attribute |
 | Error summary | `.error-summary` | Focused when shown; links each error to its field |
 | JavaScript panel | `.js-required`, `.no-js-panel` | [UI-R-001](#pages-and-navigation) |
+| Shell | `.shell`, `.sidebar`, `.topbar`, `.pk-skip-link` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`; see [the shell](#the-shell) and [UI-R-007](#pages-and-navigation) |
 
 Two richer components are built for Sync first. They are family patterns,
 and their rules apply to any product that needs one:
@@ -521,6 +533,98 @@ and their rules apply to any product that needs one:
 - **The entity picker**: a searchable multi-select that expands under its
   field, with removable chips, and with missing references kept and marked
   ([prototype](../sync/ui/prototypes/picker.html)).
+
+### The shell
+
+The family's sidebar shell
+([UI-R-007](#pages-and-navigation)) is `shell.css` and `shell.js` in the
+shared `parishkit.ui` app. A page loads `shell.css` after `parishkit.css`
+and before its product layer, and `shell.js` with `defer`. Where the
+product's sheet imports `parishkit.css` (as Sync's does), that sheet imports
+`parishkit.css` and then `shell.css` itself, before its own rules, so the
+page links only the product sheet and keeps the order; linking `shell.css`
+beside it would put it before the imported family layer or after the
+product's own rules. Sync's shell is
+its reference: the shared files keep Sync's values and behaviour, with a
+few fixes that Sync takes when it adopts them (a long name with no break
+wraps, the current entry includes `aria-current="true"`, and the narrow
+query is `(max-width: 59.99rem)`). Sync and
+then Stewardship adopt it in steps 2 and 3 of
+[#2627](https://github.com/epiphany40223/parishkit/issues/2627); until a
+product adopts it, that product's own shell stands and its UI spec
+describes it.
+
+**What it holds.** A 15rem sidebar with, in order: the brand (the parish
+logo or initials, the parish name and the product beneath), the
+navigation in groups with headings, an optional foot navigation (such as
+Help), Appearance ([UI-V-001](#appearance)) with its reserved status line,
+and the account with Sign out on its own row. The page column beside it
+holds the page. A page with no one signed in has the bare shell, the page
+column alone.
+
+- The current entry is `aria-current="page"`. An entry whose sub-page is
+  shown is `aria-current="true"` and looks current too; an unavailable
+  entry stays grey even when current.
+- An unavailable entry keeps its place, greyed and focusable, with its
+  reason in view on a second line, which is also its description
+  ([UI-R-013](#controls-and-saving)).
+- A long name wraps in the sidebar, never scrolling sideways.
+
+**Below 60rem** a top bar replaces the sidebar. It holds the menu button
+and the parish name, cut short with "…" when long, and the sidebar becomes
+a drawer. The sheet and the script use the one query
+`(max-width: 59.99rem)`, not range syntax, which iOS before 16.4 ignores.
+
+- The drawer opens below the top bar, over a scrim, so the menu button
+  stays in view; focus moves to the drawer's first control.
+- While it is open, everything behind it is `inert`, the skip link
+  included, so Tab moves only through the menu button and the drawer, as
+  in an open dialog ([UI-A-005](#accessibility)).
+- The menu button, Escape or a press on the scrim closes it and puts focus
+  back on the menu button. An Escape that a control in the drawer has
+  already used (it closed a popup of its own and called `preventDefault`)
+  leaves the drawer open; the Escape that does close it is marked used
+  (`preventDefault`), so it closes nothing else.
+- Widening the window past 60rem closes it without moving focus.
+- The closed drawer is out of view and out of the tab order. Under the
+  reduced-motion preference it does not slide ([UI-A-007](#accessibility)).
+
+**The skip link** is the first Tab stop, shown only while focused
+([UI-A-005](#accessibility)), and leads to the page's `main`. **Printing**
+shows the page column alone, with no scrim even if the drawer was left
+open.
+
+**Markup is the script's whole interface**, through data attributes, so it
+names no product's classes: `data-shell` marks the shell, whose direct
+children are the top bar, the drawer and the page; `data-nav-toggle` marks
+the menu button, whose `aria-controls` names the drawer; and
+`data-skip-link` marks the skip link, which stands before the shell. The
+script sets `data-nav-open` on the shell while the drawer is open. Two class
+names differ from Sync's, because Stewardship's classic stylesheet
+(`ui-v1.css`) styles Sync's and classic pages will stand in the shell: the
+brand link is `.sidebar-brand` and the skip link `.pk-skip-link`.
+
+```html
+<a class="pk-skip-link" data-skip-link href="#main">Skip to content</a>
+<div class="shell" data-shell>
+  <header class="topbar">
+    <button class="btn btn-icon" type="button" data-nav-toggle
+      aria-expanded="false" aria-controls="sidebar"><svg class="icon icon-lg"
+      aria-hidden="true"><use href="icons.svg#i-menu"/></svg><span
+      class="visually-hidden">Menu</span></button>
+    <span class="brand-name">St. Example</span>
+  </header>
+  <aside class="sidebar" id="sidebar">
+    <a class="sidebar-brand" href="/"><span class="brand-mark"
+      aria-hidden="true">S</span><span><span class="brand-name">St.
+      Example</span><span class="brand-product">ParishKit Sync</span></span></a>
+    <nav class="nav" aria-label="Main">…</nav>
+    <form class="appearance">…</form>
+    <div class="account">…</div>
+  </aside>
+  <main class="main" id="main" tabindex="-1"><div class="page">…</div></main>
+</div>
+```
 
 ## Not carried over
 
