@@ -15,7 +15,8 @@
     {% csrf_token %}
     <div class="field">
       <label class="label" for="family-code">{% translate "Family code" %}</label>
-      <input class="input code-input" id="family-code" name="code" type="text" maxlength="128" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+      <input class="input code-input" id="family-code" name="code" type="text" maxlength="128" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="family-code-help" required>
+      <p class="help" id="family-code-help">{% translate "8 letters, from your email" %}</p>
     </div>
     {% button type="submit" class="fam-block" %}{% translate "Continue" %}{% endbutton %}
   </form>
