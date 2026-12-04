@@ -44,15 +44,20 @@ This replaces the earlier "mid-level IT admin" audience for everyday pages
 
 ## Sync's layer
 
-[`sync.css`](prototypes/static/sync.css) imports the family layer
-[`parishkit.css`](prototypes/static/parishkit.css) and adds only what the
+[`sync.css`](../../../../src/parishkit/sync/core/static/sync/sync.css)
+imports the family layer
+[`parishkit.css`](../../../../src/parishkit/ui/static/parishkit/parishkit.css)
+and adds only what the
 [product layer contract](../../ui-conventions/spec.md#the-product-layer-contract)
-allows. Both files move to the portal's static assets with the core
-([#2212](https://github.com/epiphany40223/parishkit/issues/2212)); moving
-the family layer into shared code waits for
-[#2420](https://github.com/epiphany40223/parishkit/issues/2420). The
-Stewardship Family portal (yearly, phones, no JavaScript) would share the
-family layer then, but not Sync's sidebar shell.
+allows; the [prototypes](prototypes/index.html) keep the approved reference
+copies. The portal ships its own layer from its static assets
+([#2212](https://github.com/epiphany40223/parishkit/issues/2212)) and the
+family layer from the
+[shared app](../../ui-conventions/spec.md#visual-foundation-the-family-layer),
+which its `sync.css` imports. Stewardship, the Family portal (yearly,
+phones, no JavaScript) included, will use the same family layer with
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420), but not
+Sync's sidebar shell.
 
 - **Accent: blue.** The values are in `sync.css`. The
   [accent proof](prototypes/proto-accent-demo.html) shows the family layer
