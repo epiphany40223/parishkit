@@ -120,6 +120,11 @@ RAW_WRITERS = {
     "jobs/address_retry.py": [
         ({"mail_dispatch"}, "failure", {"retry_refusal_unrecorded"}, {"CRITICAL"})
     ],
+    # record_key_unusable: a backup refused for its key (#2548), best-effort,
+    # on the backup login, which holds no read on the log.
+    "backup_commands.py": [
+        ({"backup_worker"}, "failure", {"backup_key_unusable"}, {"CRITICAL"})
+    ],
     # The due-work health trigger (an invoker, fired by the scheduler).
     "schema:stewardship_due_work_health_v1": [
         ({"scheduler"}, "due_work", {"due_work_lag"}, {"CRITICAL"})

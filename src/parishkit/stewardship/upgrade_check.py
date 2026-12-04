@@ -409,7 +409,7 @@ def require_backup_key(configuration, new_key=None):
 
     A given key equal to the installed one is accepted, so a repeated run is
     harmless. Returns the installed key's recipient, or None when only the
-    new key (installed after migration 0216 commits) is admitted.
+    new key (installed after migration 0213 commits) is admitted.
     """
     from .backup_sealing import KeyRefused, Recipient, SealError
     from .runtime_paths import RuntimeLayout

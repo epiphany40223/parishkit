@@ -671,6 +671,9 @@ FROZEN = {
     "0212_draft_links.sql": (
         "498a6da028043a5e79d01b0abb82bf385c3685aefa36d48bee999e0398888cea"
     ),
+    "0213_backup_key_openssl.sql": (
+        "94175561ff06ead2eecc16ba8f80a83ed7cf93d3d0a2dad93aac0b2486476d8e"
+    ),
 }
 
 

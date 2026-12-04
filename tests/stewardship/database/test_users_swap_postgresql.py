@@ -668,6 +668,13 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # statements that can run again, and replaces in place guards and effects of
 # which only 0161's token activation guard comes back older (0161's whole
 # rerun), so ``CLOSURE_REPLACED_ONLY`` puts 0212's body of that one back.
+# 0213 (#2548) creates nothing: it widens the operational event check again
+# (after 0187), which 0106's rerun (``CLOSURE_REPLACED_LAST``) brings back
+# older, so its ``CLOSURE_CONSTRAINTS`` entry takes the place of 0187's and
+# its file, whole, runs again after it. It also replaces in place the
+# operational log writer, which 0106's rerun brings back without the backup
+# worker's clause, so its ``CLOSURE_REPLACED_ONLY`` entry restores 0213's
+# body last, in the place of 0193's entry.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1596,13 +1603,15 @@ CLOSURE_REPLACED_LAST = {
 
 # Run after ``CLOSURE_REPLACED_LAST``: closure migrations whose frozen
 # files replace a check constraint in place, by (table, constraint), with
-# the text that marks the later definition. 0187 (#2228) widens the
-# operational event check that 0106's rerun above puts back older; its
-# file only re-creates that check, so it runs again whole.
+# the text that marks the later definition. 0187 (#2228) widened the
+# operational event check that 0106's rerun above puts back older; 0213
+# (#2548) widens it again, keeping 0187's names, so its entry takes 0187's
+# place. 0213's file re-creates that check and replaces the log writer in
+# place (with its latest body), so it runs again whole.
 CLOSURE_CONSTRAINTS = {
     ("stewardship_operational_log", "operational_event_safe"): (
-        ("stewardship_audit", "0008_consumer_readmission_log"),
-        "'consumer_readmission'",
+        ("stewardship_audit", "0009_backup_key_openssl"),
+        "'backup_key_unusable'",
     ),
 }
 
@@ -2000,15 +2009,16 @@ CLOSURE_REPLACED_ONLY = {
     # rerun (CLOSURE_CREATED) and 0106's (CLOSURE_REPLACED_LAST) bring back
     # without the uploader's login, so only its replacements run again (the
     # definer's with its SECURITY DEFINER alter).
-    **dict.fromkeys(
-        (
-            "stewardship_backup_destination_v1",
-            "stewardship_operational_log_writer_v1",
-        ),
-        (
-            ("stewardship_jobs", "0041_backup_uploader_preparation"),
-            "pk_stewardship_backup_uploader",
-        ),
+    "stewardship_backup_destination_v1": (
+        ("stewardship_jobs", "0041_backup_uploader_preparation"),
+        "pk_stewardship_backup_uploader",
+    ),
+    # 0213 (#2548) replaces the writer last, on 0193's body, adding the
+    # backup worker's backup_key_unusable entry; this key's value takes the
+    # place of 0193's entry, so the restore installs 0213's body.
+    "stewardship_operational_log_writer_v1": (
+        ("stewardship_audit", "0009_backup_key_openssl"),
+        "('failure','backup_key_unusable','CRITICAL')",
     ),
     # 0194 (#2320) replaces both directory selections last, on 0094's
     # bodies, so they build the shown Family name with the shared function;

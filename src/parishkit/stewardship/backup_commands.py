@@ -158,7 +158,7 @@ def record_key_unusable():
 
     Like every CRITICAL entry, it opens an incident and alerts at once,
     rather than leaving a refused backup to the overdue rule a day later.
-    The write is best-effort: on a database without migration 0216 the
+    The write is best-effort: on a database without migration 0213 the
     writer trigger refuses it (as the connection does when the database
     cannot be reached), the process log says so, and the backup's refusal
     and non-zero exit happen all the same. It is a plain INSERT, as
