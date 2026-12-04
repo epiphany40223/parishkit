@@ -39,7 +39,8 @@ MAX_PASSPHRASE_FILE = 4096
 # (operations specification, "Which key a backup uses").
 KEY_UNUSABLE = (
     "ERROR: backup refused: the backup encryption key is missing or in the old "
-    "format; install a new key as the backup runbook's switch steps say"
+    'format; install a new key as the backup runbook describes under "Installing '
+    'the public key"'
 )
 
 
@@ -143,10 +144,8 @@ def _open(key, source, destination, passphrase_file=None):
 def _key_check(public_key):
     """Admit a public key file with the one parser; return its fingerprint.
 
-    Runs with no database and no network. The first installation and the
-    switch check a key with it before installing it, and its presence in
-    an image's command list tells the switch's host steps that the image
-    has this design.
+    Runs with no database and no network. The first installation checks a
+    key with it before installing it.
     """
     if public_key is None:
         raise ConfigError("An explicit public key file is required.")
@@ -748,8 +747,8 @@ def execute_backup_command(args):
     ``backup-open`` and ``backup-key-check`` print the sealed-file or
     admitted-key sentence that applies (which quotes no data but a
     validated fingerprint); anything else gets its command's generic line.
-    A backup refused for its key prints the switch's own line, and tries to
-    record its CRITICAL entry, before exiting 2.
+    A backup refused for its key prints its own line (``KEY_UNUSABLE``), and
+    tries to record its CRITICAL entry, before exiting 2.
     """
     configure_logging()
     try:

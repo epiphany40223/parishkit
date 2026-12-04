@@ -253,8 +253,8 @@ def test_limits_the_server_cannot_honour_answer_the_grants_refusal(tmp_path):
     assert " AS operator) t) c)" in cause and ",8 AS operator" in cause
 
 
-def run_check(tmp_path, capsys, *, installed=None, given=None):
-    """Run upgrade-check with the installed and given keys; (code, out, err)."""
+def run_check(tmp_path, capsys, *, installed=None):
+    """Run upgrade-check with ``installed`` as the key file; (code, out, err)."""
     configuration = configuration_at(tmp_path)
     if installed is not None:
         install_key(configuration, installed)
@@ -262,108 +262,43 @@ def run_check(tmp_path, capsys, *, installed=None, given=None):
     path.write_text(json.dumps(deployment_document(configuration)))
     argv = ["upgrade-check", "--config", str(path), "--confirm-deployment"]
     argv.append(str(uuid4()))
-    if given is not None:
-        staged = tmp_path / "staged.pub"
-        staged.write_text(given)
-        argv += ["--backup-public-key", str(staged)]
     code = main(argv)
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
 
-def test_the_switch_requires_an_admitted_key_installed_or_given(tmp_path, capsys):
-    """No admitted key installed and none given: refused before rendering.
+def test_an_upgrade_requires_an_admitted_key_installed(tmp_path, capsys):
+    """No admitted key installed: refused before rendering.
 
-    An X25519 file (the format before the switch), a missing file and a
-    private key are all "no admitted key" (#2548, the upgrade check's key
-    guard).
+    An X25519 file (the format before #2548), a missing file, a private key
+    and an RSA public key are all "no admitted key" (the upgrade check's key
+    guard); an admitted one renders the query.
     """
-    for installed in (OLD_STORED_KEY + "\n", None, private_pem(private_key())):
+    refused = (
+        OLD_STORED_KEY + "\n",
+        None,
+        private_pem(private_key()),
+        rsa_public_pem(),
+    )
+    for installed in refused:
         code, out, err = run_check(tmp_path, capsys, installed=installed)
         assert code == 2 and out == ""
         assert err.startswith("ERROR: upgrade refused: the installed backup_data")
-        assert "switch steps" in err
-
-
-def test_the_switch_admits_a_given_key_over_an_old_file(tmp_path, capsys):
-    """The staged new key over the X25519 file renders the query."""
-    code, out, _ = run_check(
-        tmp_path,
-        capsys,
-        installed=OLD_STORED_KEY + "\n",
-        given=public_pem(private_key()),
-    )
+        assert 'under "Installing the public key"' in err
+    code, out, _ = run_check(tmp_path, capsys, installed=public_pem(private_key()))
     assert code == 0 and out.startswith("SELECT coalesce(")
 
 
-def test_a_refused_new_key_prints_the_parsers_message(tmp_path, capsys):
-    """A given key that is not admitted is refused with that list's words."""
-    cases = {
-        private_pem(private_key()): "This is a PRIVATE key.",
-        OLD_STORED_KEY: "This is a key in the old format",
-        rsa_public_pem(): "This is an RSA key.",
-    }
-    for given, words in cases.items():
-        code, out, err = run_check(
-            tmp_path, capsys, installed=OLD_STORED_KEY, given=given
-        )
-        assert code == 2 and out == ""
-        assert "the new backup public key is refused: " + words in err
-
-
-def test_an_upgrade_never_replaces_a_working_key(tmp_path, capsys):
-    """Another admitted key over an admitted one is refused; the same passes."""
-    installed = public_pem(private_key())
-    code, out, err = run_check(
-        tmp_path, capsys, installed=installed, given=public_pem(private_key(1))
-    )
-    assert code == 2 and out == "" and "never replaces a working key" in err
-    # The same key again (a repeated run), in another admitted layout.
-    code, out, _ = run_check(
-        tmp_path, capsys, installed=installed, given=installed.replace("\n", "\r\n")
-    )
-    assert code == 0 and out.startswith("SELECT coalesce(")
-    # No key given, an admitted one installed: as every later upgrade.
-    code, out, _ = run_check(tmp_path, capsys, installed=installed)
-    assert code == 0 and out.startswith("SELECT coalesce(")
-
-
-def test_an_installed_file_that_cannot_be_read_is_never_replaced(tmp_path):
-    """Not readable is not "no admitted key": it may hold a working one."""
+def test_an_installed_file_that_cannot_be_read_is_refused(tmp_path):
+    """A key file that cannot be read is no usable key either."""
     configuration = configuration_at(tmp_path)
-    given = tmp_path / "staged.pub"
-    given.write_text(public_pem(private_key()))
-    path = install_key(configuration, OLD_STORED_KEY)
+    path = install_key(configuration, public_pem(private_key()))
     path.unlink()
-    # A missing file holds nothing, so the new key may go in.
-    assert upgrade_check.require_backup_key(configuration, given) is None
     # A folder cannot be read as a file by any user (a mode would not stop
     # a test that runs as root).
     path.mkdir()
-    with pytest.raises(upgrade_check.BackupKeyRefused, match="may hold a working key"):
-        upgrade_check.require_backup_key(configuration, given)
     with pytest.raises(upgrade_check.BackupKeyRefused, match="no usable backup"):
         upgrade_check.require_backup_key(configuration)
-
-
-def test_a_file_that_cannot_be_shown_missing_counts_as_there(tmp_path):
-    """Any failure to look but "not found" may hide a working key: refused.
-
-    A path through a plain file raises NotADirectoryError for every user;
-    a folder the image's user cannot enter (which a test that runs as root
-    cannot make) takes the same branch with PermissionError.
-    """
-    configuration = configuration_at(tmp_path)
-    given = tmp_path / "staged.pub"
-    given.write_text(public_pem(private_key()))
-    path = install_key(configuration, OLD_STORED_KEY)
-    path.unlink()
-    path.parent.rmdir()
-    path.parent.write_text("not a folder")
-    with pytest.raises(NotADirectoryError):
-        path.lstat()
-    with pytest.raises(upgrade_check.BackupKeyRefused, match="may hold a working key"):
-        upgrade_check.require_backup_key(configuration, given)
 
 
 def test_require_backup_key_reads_the_deployments_own_path(tmp_path):
@@ -376,6 +311,3 @@ def test_require_backup_key_reads_the_deployments_own_path(tmp_path):
     assert (
         recipient.fingerprint == parse_public_key(public_pem(private_key())).fingerprint
     )
-    missing = tmp_path / "missing.pub"
-    with pytest.raises(upgrade_check.BackupKeyRefused, match="cannot be read"):
-        upgrade_check.require_backup_key(configuration, missing)

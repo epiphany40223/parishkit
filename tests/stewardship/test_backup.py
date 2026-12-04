@@ -1125,7 +1125,8 @@ def test_the_backup_command_prints_the_switch_line_for_an_unusable_key(
     assert capsys.readouterr().err == backup_commands.KEY_UNUSABLE + "\n"
     assert backup_commands.KEY_UNUSABLE == (
         "ERROR: backup refused: the backup encryption key is missing or in the "
-        "old format; install a new key as the backup runbook's switch steps say"
+        "old format; install a new key as the backup runbook describes under "
+        '"Installing the public key"'
     )
     assert tried == [True]
     assert any(
