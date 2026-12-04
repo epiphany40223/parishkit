@@ -28,6 +28,9 @@ the shell still lists it as running (an exact, whole-line match), TERM before
 KILL (PS-R-009, PS-R-013, PS-R-015, proposed, #2670; #2671). The stub ``jobs``
 answers from a file of running jobs, and the stub ``kill`` ends a job there
 unless it is listed as ignoring TERM.
+The host tools, ``tools/stewardship-*.sh``, are only scanned: each of their
+kills is on a list of its own, and an unchecked PID is set only from ``$!``
+(#2564).
 """
 
 import ast
@@ -253,6 +256,28 @@ JOBS = {
     "pk-admin": ["download", "running", "writer", "stopper", "latest"],
     "pk-restore": ["job"],
 }
+# The host tools beside the directory, tools/stewardship-*.sh, held to the
+# same list (#2564). Only the upgrade's host half signals: stop_job's TERM
+# then KILL of a background job of its own shell (checked by job_running
+# against `jobs -rp`), finish's signal-free `kill -0` of the run log's tee,
+# and that one-off's container by name.
+HOST_TOOLS = ROOT / "tools"
+HOST_KILLS = {
+    "stewardship-upgrade-host.sh": [
+        'if [ "${output_gone-0}" = 0 ] && kill -0 "$tee_pid" 2>/dev/null; then',
+        'while kill -0 "$tee_pid" 2>/dev/null; do',
+        'kill -s TERM "$pid" 2>/dev/null || true',
+        'kill -s KILL -- "-$pid" 2>/dev/null'
+        ' || kill -s KILL "$pid" 2>/dev/null || true',
+        'docker kill "$name" >/dev/null 2>&1 || true',
+    ],
+}
+# $! variables: tee_pid only gets `kill -0`; job is what stop_job signals.
+HOST_DIRECT = {"stewardship-upgrade-host.sh": ["tee_pid", "job"]}
+# The one `jobs -…` line: job_running's list, only compared with a $!.
+HOST_JOB_LISTS = {
+    "stewardship-upgrade-host.sh": ["case $NEWLINE$(jobs -rp)$NEWLINE in"]
+}
 OTHER_WAYS = re.compile(
     r"\b(pkill|killall|pidof|fuser|xargs|eval)\b|(?<![\w,])jobs\s+-"
 )
@@ -277,15 +302,17 @@ def shell_files(directory=OPS):
     return found
 
 
-def check_kills(name, text):
+def check_kills(name, text, known=KILLS, pgrep=PGREPS, job_lists=None):
     """Each kill is on the list, and so is each way of finding processes."""
     lines = code(text)
     kills = [x for x in lines if re.search(r"(?<![\w-])kill(?![\w-])", x)]
-    assert kills == KILLS.get(name, []), name
+    assert kills == known.get(name, []), name
     pgreps = [x for x in lines if re.search(r"\bpgrep\b", x)]
-    assert pgreps == PGREPS.get(name, []), name
+    assert pgreps == pgrep.get(name, []), name
     others = [x for x in lines if OTHER_WAYS.search(x)]
-    assert others == (JOB_LISTS if name in JOBS else []), name
+    if job_lists is None:
+        job_lists = {n: JOB_LISTS for n in JOBS}
+    assert others == job_lists.get(name, []), name
 
 
 def check_direct(name, text, variable):
@@ -311,6 +338,16 @@ def known_kills():
     for name, variables in (*DIRECT.items(), *JOBS.items()):
         for variable in variables:
             check_direct(name, files[name], variable)
+    hosts = {
+        path.name: path.read_text()
+        for path in sorted(HOST_TOOLS.glob("stewardship-*.sh"))
+    }
+    assert set(HOST_KILLS) <= set(hosts) and len(hosts) > len(HOST_KILLS)
+    for name, text in hosts.items():
+        check_kills(name, text, HOST_KILLS, {}, HOST_JOB_LISTS)
+    for name, variables in HOST_DIRECT.items():
+        for variable in variables:
+            check_direct(name, hosts[name], variable)
 
 
 # The known ways to reach a program or a builtin around the stub functions (a
