@@ -2266,7 +2266,7 @@ switch's upgrade check print the message (they never see `key_in_use`):
    public key." The request's own size limit bounds the search (in
    `pk-admin`, the 16,384 bytes the command reads,
    [`backup_key.MAX_KEY_TEXT`](../admin-automation/spec.md#secret-replacement));
-2. base64 without PEM lines, or inside PUBLIC KEY ones, that decodes to
+2. base64 without PEM lines, or inside PEM lines of any label, that decodes to
    a private key, plain or encrypted, of any algorithm (`key_private`),
    with message 1, also whatever its length: an ML-KEM-1024 private key in
    the seed form is 116 base64 characters, but in OpenSSL's other forms
@@ -2834,9 +2834,16 @@ deployment and backup runbooks; the key maker's computer needs OpenSSL
 3.5 ([supported builds](#backup-encryption-key)), and the host needs no
 ML-KEM support of its own, since `backup-key-check` runs in the release
 image. The machinery is the one built for the RSA design
-([#2557](https://github.com/epiphany40223/parishkit/pull/2557)), unchanged
-but for the key it admits. The code only the switch uses is removed after
-it ([#2564](https://github.com/epiphany40223/parishkit/issues/2564)).
+([#2557](https://github.com/epiphany40223/parishkit/pull/2557)). Besides
+the key it admits, two refusals are new: it never replaces an installed
+key file that the release image cannot read, since that file may hold a
+working key, and it refuses a re-run while the documents name the switch
+release but its migration is not applied (an earlier run stopped between
+its retarget and the migration's commit), since no backup can be taken in
+that state. That refusal, and the refused `upgrade --rollback` of the same
+state, name the runbook's by-hand steps. The code only the switch uses is
+removed after it
+([#2564](https://github.com/epiphany40223/parishkit/issues/2564)).
 The retiring first deployment does not take this change: it keeps its own
 release image, and its X25519 key, for opening its final backup
 (#2548's decisions).

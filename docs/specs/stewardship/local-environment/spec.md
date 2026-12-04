@@ -2068,7 +2068,7 @@ path). It keeps nothing for opening the VM's older sets, since there is
 no backward compatibility: the old private key at `run/local/backup-key`
 goes when the deletion step below is practised. The rehearsal covers
 the switch's success path only: `deploy --rollback` is image-only and is
-refused once migration 0216 has
+refused once the backup key migration (`…_backup_key_openssl`) has
 committed, so it cannot reach a release from before the switch, and the
 switch's failure and restore paths are covered by the code change's
 host-stub tests. The switch's
