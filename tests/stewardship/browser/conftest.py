@@ -2403,7 +2403,6 @@ def component_responses():
         ("admin-gate-v1.js", "application/javascript"),
         ("admin-menu-v1.js", "application/javascript"),
         ("admin-menu-state-v1.js", "application/javascript"),
-        ("admin-shell.js", "application/javascript"),
         ("stewardship-accent.css", "text/css"),
         ("stewardship-admin.css", "text/css"),
         ("classic-bridge.css", "text/css"),
@@ -2439,10 +2438,12 @@ def component_responses():
         located = finders.find(asset)
         assert located is not None, f"Required component asset is missing: {asset}"
         responses[f"/static/{asset}"] = (kind, Path(located).read_text())
-    # The shared family layer (#2615).
+    # The shared family layer (#2615) and its shell (#2627).
     for filename, kind in (
         ("parishkit.css", "text/css"),
         ("fallback-light.css", "text/css"),
+        ("shell.css", "text/css"),
+        ("shell.js", "application/javascript"),
         ("theme.js", "application/javascript"),
         ("icons.svg", "image/svg+xml"),
     ):
