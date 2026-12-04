@@ -380,17 +380,21 @@ layout_limited() {
     return "$rc"
 }
 layout_changes() {
-    # Print one line per difference between the database networks the
-    # Compose file renders and what Docker runs; nothing when they agree.
+    # Print one line per difference between the database layout (the
+    # networks and PostgreSQL's command) the Compose file renders and what
+    # Docker runs; nothing when they agree.
     # Compared: every rendered network that exists (its internal flag and,
     # when its address block is rendered, its subnet and ip_range, and its
     # gateway when one is rendered: Docker reports the subnet and gateway it
     # chose for a network that renders none), and the set of networks the
-    # running postgres container is on. A missing or stopped postgres
-    # differs too, so a run that stopped partway repeats the full stop, and
-    # so do several postgres containers. A file without a postgres service
-    # compares nothing. The inspections go to files, not jq's arguments,
-    # where any local user could read them.
+    # running postgres container is on, and its command (#2625: a rendered
+    # setting such as max_locks_per_transaction reaches PostgreSQL only when
+    # its container is recreated, which nothing else in an upgrade or a
+    # restore does). A missing or stopped postgres differs too, so a run
+    # that stopped partway repeats the full stop, and so do several postgres
+    # containers. A file without a postgres service compares nothing. The
+    # inspections go to files, not jq's arguments, where any local user
+    # could read them.
     local ids id
     jq -e '.services.postgres' "$compose" >/dev/null 2>&1 || return 0
     echo '[]' >"$work/layout-networks.json"
@@ -429,21 +433,27 @@ layout_changes() {
               elif ($postgres | length) == 0 or ($postgres[0].State.Running | not) then
                 "postgres is not running"
               else
-                (($postgres[0].NetworkSettings.Networks // {}) | keys | map($key_of[.] // .) | sort) as $on
-                | if $on != $wanted then
-                    "postgres is on \($on | join(" ")) but rendered on \($wanted | join(" "))"
-                  else empty end
+                ((($postgres[0].NetworkSettings.Networks // {}) | keys | map($key_of[.] // .) | sort) as $on
+                  | if $on != $wanted then
+                      "postgres is on \($on | join(" ")) but rendered on \($wanted | join(" "))"
+                    else empty end),
+                ((.services.postgres.command // null) as $command
+                  | if $command != null and ($postgres[0].Config.Cmd // null) != $command then
+                      "postgres runs a command other than the rendered one"
+                    else empty end)
               end)
     ' "$compose"
 }
 layout_full_stop() {
-    # The full stop for a database network change (operations
-    # specification, "Rollout" and "Rollback"). Compose can neither recreate
-    # a network a running container is on ("active endpoints") nor attach a
-    # stopped container to the recreated one, so every container of the
-    # project but caddy is removed (never a volume: every data path is a
-    # bind mount), and every network caddy is not on with them. postgres and
-    # valkey then start on the rendered networks, which must then match.
+    # The full stop for a database layout change (operations
+    # specification, "Rollout" and "Rollback"): a network, or PostgreSQL's
+    # command, which only a recreated container picks up. Compose can
+    # neither recreate a network a running container is on ("active
+    # endpoints") nor attach a stopped container to the recreated one, so
+    # every container of the project but caddy is removed (never a volume:
+    # every data path is a bind mount), and every network caddy is not on
+    # with them. postgres and valkey then start with the rendered networks
+    # and command, which must then match.
     # caddy, only on ingress and proxy, keeps serving the maintenance page.
     # A one-off container still running (a cron backup) is never killed
     # mid-copy: the full stop refuses before stopping anything, and again
@@ -504,7 +514,7 @@ layout_full_stop() {
         return 1
     changes=$(layout_changes) || return 1
     if [ -n "$changes" ]; then
-        echo "After the full stop the database networks still differ from the rendered ones:" >&2
+        echo "After the full stop the database layout still differs from the rendered one:" >&2
         printf '%s\n' "$changes" | sed 's/^/    /' >&2
         return 1
     fi
@@ -814,9 +824,9 @@ if [ "$resumed" = 1 ]; then
     # nothing is started).
     phase=stopped
     changes=$(layout_changes) ||
-        { echo "Could not compare the database networks with what Docker runs; refusing." >&2; exit 1; }
+        { echo "Could not compare the database layout with what Docker runs; refusing." >&2; exit 1; }
     if [ -n "$changes" ]; then
-        step "Finishing the full stop an earlier run began (the database networks change)"
+        step "Finishing the full stop an earlier run began (the database layout changes)"
         printf '%s\n' "$changes" | sed 's/^/    /'
         layout_full_stop ||
             { echo "The full stop did not finish; caddy serves the maintenance page. Fix the cause and repeat." >&2; exit 1; }
@@ -2154,23 +2164,24 @@ fi
 
 # The one-time full stop for PostgreSQL's connection sources (#2111;
 # operations specification, "Rollout" and "Rollback"): when the retargeted
-# Compose file's database networks differ from what Docker runs (the
-# release that adds the source rules, or a rollback to a release before
-# it), every container but caddy is removed and postgres and valkey start
-# again on the rendered networks, before anything else needs them. Later
-# upgrades find nothing to change. A failure leaves caddy's maintenance
+# Compose file's database networks or PostgreSQL's command differ from
+# what Docker runs (the release that adds the source rules or, #2625, the
+# one that renders max_locks_per_transaction, or a rollback past either),
+# every container but caddy is removed and postgres and valkey start again
+# with the rendered networks and command, before anything else needs them.
+# Later upgrades find nothing to change. A failure leaves caddy's maintenance
 # page up (phase offline), and the run is safe to repeat.
 changes=$(layout_changes) ||
-    { echo "Could not compare the database networks with what Docker runs; the maintenance page stays up." >&2; exit 1; }
+    { echo "Could not compare the database layout with what Docker runs; the maintenance page stays up." >&2; exit 1; }
 if [ -n "$changes" ]; then
-    step "3. Full stop: the database networks change"
+    step "3. Full stop: the database layout changes (networks or PostgreSQL's command)"
     printf '%s\n' "$changes" | sed 's/^/    /'
     if ! layout_full_stop; then
         echo "The full stop did not finish; caddy serves the maintenance page. Fix the cause" >&2
         echo "and repeat the $mode with the same digest ($runbook, Database connection sources)." >&2
         exit 1
     fi
-    echo "    postgres and valkey run on the rendered networks"
+    echo "    postgres and valkey run with the rendered networks and command"
 fi
 
 # PostgreSQL's per-login source rules (#2111): with the full stop above

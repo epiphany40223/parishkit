@@ -985,14 +985,15 @@ fails with `role "pk_stewardship_inspect" does not exist`), and step 4
 runs the migration, which finds nothing to apply, and `database-grants`,
 which creates the login. Without the variable the script refuses in step 1
 with `The upgrade check expects migration or grants to change something.`
-before anything stops; repeat it with the variable. It is the one upgrade
-that stops everything but `caddy`: right after step 3 the log shows
+before anything stops; repeat it with the variable. Like the upgrade to
+the [restore lock table](#restore-lock-table-2625) release, it stops
+everything but `caddy`: right after step 3 the log shows
 
 ```text
-==> HH:MM:SS (+Ns) 3. Full stop: the database networks change
+==> HH:MM:SS (+Ns) 3. Full stop: the database layout changes (networks or PostgreSQL's command)
     network backend differs from the rendered one (ip_range)
     postgres is on backend but rendered on backend offline-admin-recovery ...
-    postgres and valkey run on the rendered networks
+    postgres and valkey run with the rendered networks and command
 ```
 
 followed by the source rules' reload and check, steps 4 to 6, and the
@@ -1091,8 +1092,8 @@ finishes it, so its checks and backup see a running database:
   network on the host overlaps a subnet the deployment YAML's
   `runtime_network` names; `docker network ls` and `docker network
   inspect` show which. Fix that, then repeat, or roll back (below).
-- `After the full stop the database networks still differ from the
-  rendered ones`: something recreated a network or PostgreSQL differently
+- `After the full stop the database layout still differs from the
+  rendered one`: something recreated a network or PostgreSQL differently
   from the file (the lines below it say what). Look at `docker network
   inspect` and `docker inspect` for the named one, fix it, and repeat.
 - The hba check fails (`The hba check failed: ...`): fix forward with a
@@ -1117,7 +1118,8 @@ rules, and needs the same full stop in the other direction. Run the
 (or a later one), never of the previous release: the host half is uploaded
 from the checkout you run it from, and only this release's has the full
 stop. The previous image's `retarget-image` renders the old networks, so
-the log again shows `3. Full stop: the database networks change`, now with
+the log again shows `3. Full stop: the database layout changes (networks or
+PostgreSQL's command)`, now with
 `network backend differs from the rendered one (ip_range)` and `postgres is on backend
 offline-... but rendered on backend`; the source rules' step says none are
 rendered; and the run ends `Rolled back to IMAGE in Ns; all N online
@@ -1819,6 +1821,35 @@ then start the services.
 
 Under [fail forward](#rollback) this is needed only for a catastrophic
 rollback.
+
+### Restore lock table (#2625)
+
+The first release after v1.37.0 (v1.38.0 or later; v1.37.0 does not have
+it) renders `-c max_locks_per_transaction=512` in
+the `postgres` command (the default is 64): a same-host restore's
+one-transaction load holds a lock on every object it drops and recreates,
+about 18,000, and overflows the default lock table with `out of shared
+memory` (operations specification,
+[database connection limits](../specs/stewardship/operations/spec.md#database-connection-limits)).
+Nothing is run by hand. A flag on the command line takes effect only in a
+recreated container, so the [scripted upgrade](#scripted-upgrade) to that
+release, and a rollback past it, takes the full stop right after step 3,
+as in [Database connection sources](#database-connection-sources-2111),
+with the line `postgres runs a command other than the rendered one`; later
+upgrades skip it. As there, it stops every container but `caddy` (which
+serves the maintenance page), adds a minute or two, and refuses while a
+cron backup still runs; the failure cases and their fixes are the same.
+Afterwards, check it read-only as the operator:
+
+```sql
+SHOW max_locks_per_transaction;
+```
+
+Expect 512. A host whose `postgres` never went through that full stop
+answers 64; `docker compose ... up --detach --wait postgres` recreates it
+with the rendered command (the database restarts for a few seconds, and
+the services reconnect). `pk-restore` refuses before anything stops while
+it answers less than the rendered value.
 
 ### Text search extension (#765)
 

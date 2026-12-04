@@ -1545,6 +1545,29 @@ at every service's start. Run the block in the deployment runbook's
 [Connection limits (#2333)](stewardship-deployment-runbook.md#connection-limits-2333)
 before step 1, by hand or before `pk-restore`.
 
+On the deployment's own host, also check PostgreSQL's lock table before
+step 1, while the Compose file is still the one the deployment runs (step
+4 replaces it with the set's). Step 6's one-transaction load locks every
+object it drops and recreates, about 18,000, which the default
+`max_locks_per_transaction` of 64 cannot hold (#2625):
+
+```sh
+docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+  --dbname DATABASE_NAME -At -c "SHOW max_locks_per_transaction" </dev/null
+```
+
+It must answer at least 512. A smaller answer means `postgres` started
+before its Compose file rendered the setting, or runs a release that
+renders none. When the Compose file's `postgres` command names
+`max_locks_per_transaction=512`, recreate it with `docker compose ... up
+--detach --wait postgres`. Otherwise (a release before #2625) raise it as
+the operator with `ALTER SYSTEM SET max_locks_per_transaction = 512`, then
+`docker compose ... restart postgres`; the setting stays in the data
+directory's `postgresql.auto.conf`, and a later release's rendered command
+overrides it. Either way the database restarts for a few seconds and the
+services reconnect; check again. `pk-restore` refuses on its own while the
+answer is below the rendered value.
+
 A real restore follows the launch scope's
 [manual restore procedure](../plans/stewardship/v1-launch.md#manual-restore-for-v1-replaces-item-2)
 and the deployment runbook's [rollback](stewardship-deployment-runbook.md#rollback).
@@ -1736,8 +1759,19 @@ for where its commands differ.
    password files on the new, empty database.
 6. **Restore the database.** Replace the application schema's whole
    contents in one transaction, as the cluster's operator login, inside the
-   database container. First copy the dump in and convert it to SQL, so a
-   damaged or truncated dump fails before anything changes:
+   database container. That transaction needs `max_locks_per_transaction`
+   512 (#2625): run the `SHOW` from before step 1 again. On the same host
+   that check already made it 512. Below 512 here, raise it with `ALTER
+   SYSTEM SET max_locks_per_transaction = 512` and `docker compose ...
+   restart postgres`, never with `up --detach --wait postgres`: that
+   recreates `postgres` from the set's Compose file, which step 4 put in
+   place and which, for a set from before #2625, renders no setting. On a
+   replacement or drill host, a set from before #2625 runs at the default
+   64, since step 5 started `postgres` from that file. The load into its
+   empty database needs about 7,000 of the 8,704 entries 64 gives, so it
+   fits for now, but raise it before the load all the same. Then copy the
+   dump in and convert it to SQL, so a damaged or truncated dump fails
+   before anything changes:
 
    ```sh
    docker compose ... exec -T postgres sh -c 'cat > /tmp/restore.pgdump' < database.pgdump
@@ -1911,6 +1945,13 @@ answer from its standard input, a terminal or a pipe alike, and nothing
 else from there. Before anything stops, it refuses unless:
 
 - the UUID is the database's provisioning marker;
+- the running PostgreSQL's `max_locks_per_transaction` is at least the
+  value the deployment's current Compose file renders (#2625; step 6
+  checks again with the set's), so the one-transaction load cannot run out
+  of lock memory; a refusal names the `up --detach --wait postgres`
+  command that recreates it (a file that renders none, from a release
+  before #2625, is not checked: check it by hand, as before step 1 of
+  [Restore for real](#restore-for-real));
 - no crontab (root's, the `sudo` user's, `/etc/crontab`, `/etc/cron.d`) and
   no systemd timer names a backup, `rsync` or `rclone` job (the
   operating system's own `dpkg-db-backup` timer is ignored); the off-site
@@ -1969,13 +2010,15 @@ release, then steps 9 and 10.
 
 PostgreSQL's connection sources (#2111) add two things. In step 7, right
 after `retarget-image` and the pull, it compares the database networks the
-retargeted Compose file renders with what Docker runs; when they differ (a
-set rendered before the source rules, or a restore with an image from
+retargeted Compose file renders, and PostgreSQL's command (#2625), with
+what Docker runs; when they differ (a set rendered before the source rules
+or before `max_locks_per_transaction`, or a restore with an image from
 before them) it removes every container of the project but `caddy` and
 the networks `caddy` is not on, never a volume, and starts `postgres` and
-`valkey` on the rendered networks before any one-off runs, as the
+`valkey` with the rendered networks and command before any one-off runs,
+as the
 [deployment runbook](stewardship-deployment-runbook.md#database-connection-sources-2111)
-describes for the upgrade; the log says `the database networks change`.
+describes for the upgrade; the log says `the database layout changes`.
 It refuses while a one-off container of the project still runs. Then,
 when the retargeted file renders the source rules, it reloads them and
 runs the image's hba check, which must answer `t` before any one-off
@@ -2085,7 +2128,14 @@ It then:
   static files. It never runs `provision-runtime`.
 - **Step 4:** restores the files.
 - **Step 5:** starts `postgres` and `valkey` and runs `database-roles`; the
-  database's provisioning marker must then be the UUID.
+  database's provisioning marker must then be the UUID. A set from before
+  #2625 renders no `max_locks_per_transaction`, so its `postgres` runs at
+  the default 64 and step 6 checks nothing; the load into the empty
+  database needs about 7,000 of the 8,704 entries, which fits. Should
+  step 6 fail with `out of shared memory` (the load rolls back), raise it
+  with `ALTER SYSTEM SET max_locks_per_transaction = 512` as the operator
+  and `docker compose ... restart postgres`, then run again with
+  `--from 6`.
 - **Steps 6 to 8:** as on the same host.
 
 The runtime root and its `logs` directory are created first when missing,

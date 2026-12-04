@@ -120,6 +120,7 @@ if [[ " $* " == *" exec -T "* ]]; then
                 *"manifest_digest"*)
                     [ -e "$FAKE_STATE/comment" ] || echo "${FAKE_RECORDED-}" ;;
                 *"pg_database_size"*) echo "${FAKE_DBSIZE:-1024}" ;;
+                *"SHOW max_locks_per_transaction"*) echo "${FAKE_LOCKS:-512}" ;;
                 *"pg_stat_activity"*) echo 0 ;;
                 *"--single-transaction"*)
                     cp "$FAKE_STORE"/pk-restore-*/restore.sql "$FAKE_STATE/copied"
@@ -166,7 +167,12 @@ case "$*" in
         # Without a layout, postgres runs on the networks the file renders.
         on=${!postgres_var:-$(jq -c '.services.postgres.networks // {}
             | with_entries(.key |= "stewardship_" + .)' "$FAKE_COMPOSE")}
-        echo '[{"State": {"Running": true},' \
+        # FAKE_POSTGRES_CMD: the command postgres runs until starting
+        # postgres and valkey recreates it; then the rendered one (#2625).
+        cmd=$(jq -c '.services.postgres.command // null' "$FAKE_COMPOSE")
+        [ -z "${FAKE_POSTGRES_CMD:-}" ] || [ -e "$FAKE_STATE/postgres_recreated" ] ||
+            cmd=$FAKE_POSTGRES_CMD
+        echo '[{"State": {"Running": true}, "Config": {"Cmd": '"$cmd"'},' \
             '"NetworkSettings": {"Networks": '"$on"'}}]' ;;
     "ps --all --filter "*"{{.ID}} {{.State}}"*)
         printf '%s\n' "id-postgres running postgres False" \
@@ -174,6 +180,7 @@ case "$*" in
         # FAKE_LAYOUT_CADDY: a same-host restore's caddy, stopped in step 1.
         [ -z "${FAKE_LAYOUT_CADDY:-}" ] || echo "id-caddy exited caddy False" ;;
     *" up --detach --wait postgres valkey")
+        touch "$FAKE_STATE/postgres_recreated"
         # Before the retarget (step 5) the set's own rendering starts.
         [ ! -e "$FAKE_STATE/rendered" ] ||
             cp "$FAKE_STATE/rendered" "$FAKE_STATE/layout" ;;
@@ -1686,10 +1693,96 @@ def test_a_set_from_before_the_source_rules_recreates_the_stores_first(request, 
     )
     recovery = next(i for i, c in enumerate(calls) if " restore-begin " in c)
     assert retarget < stop < remove < start < recovery
-    assert "the database networks change; recreating postgres and valkey" in output(
+    assert "the database layout changes; recreating postgres and valkey" in output(
         result
     )
     assert "network backend differs from the rendered one (ip_range)" in output(result)
+
+
+def rendered_postgres_command(*settings):
+    """A rendered postgres command with these ``-c`` settings (#2625)."""
+    command = ["postgres"]
+    for setting in settings:
+        command += ["-c", setting]
+    return command
+
+
+LOCKS = "max_locks_per_transaction=512"
+
+
+def test_a_postgres_with_another_command_is_recreated_after_the_retarget(host):
+    """#2625: postgres started before a rendered setting changed runs the old
+    command; once retarget-image renders the new one, the full stop
+    recreates postgres and valkey with it, before any one-off."""
+    rendered = json.loads(layout("NEW", "NEW")["FAKE_COMPOSE_NEW"])
+    rendered["services"]["postgres"]["command"] = rendered_postgres_command(LOCKS)
+    result, calls = restore(
+        host,
+        **{
+            **layout("NEW", "NEW"),
+            "FAKE_COMPOSE_NEW": json.dumps(rendered),
+            "FAKE_POSTGRES_CMD": json.dumps(rendered_postgres_command()),
+        },
+    )
+    assert result.returncode == 0, output(result)
+    retarget = next(i for i, c in enumerate(calls) if " retarget-image " in c)
+    stop = next(i for i, c in enumerate(calls) if c.endswith(" stop postgres valkey"))
+    recovery = next(i for i, c in enumerate(calls) if " restore-begin " in c)
+    assert retarget < stop < recovery
+    assert "postgres runs a command other than the rendered one" in output(result)
+
+
+def render_locks(host):
+    """Make the fixture's Compose file render max_locks_per_transaction."""
+    compose = host["root"] / "config" / "services" / "compose.json"
+    compose.write_text(
+        json.dumps(
+            {"services": {"postgres": {"command": rendered_postgres_command(LOCKS)}}}
+        )
+    )
+
+
+@pytest.mark.parametrize(("locks", "refused"), [("64", True), ("512", False)])
+def test_the_lock_table_is_checked_before_anything_stops(host, locks, refused):
+    """#2625: a postgres below the rendered max_locks_per_transaction is
+    refused before step 1, with the command that recreates it; the rendered
+    value or more passes."""
+    render_locks(host)
+    result, calls = restore(host, FAKE_LOCKS=locks)
+    assert any("SHOW max_locks_per_transaction" in c for c in calls)
+    if refused:
+        assert result.returncode == 1, output(result)
+        assert "max_locks_per_transaction 64, not the rendered 512" in output(result)
+        assert "up --detach --wait postgres" in output(result)
+        assert "nothing changed" in output(result)
+        assert not stopped(calls)
+    else:
+        assert result.returncode == 0, output(result)
+
+
+def test_a_fake_clock_is_refused_before_the_lock_check(host):
+    """#2625: the lock check's refusal names a `docker compose ... up` with
+    no faketime override, so a fake-clock deployment is refused first and
+    never reaches it."""
+    local_environment(host, clock="fake")
+    render_locks(host)
+    result, calls = restore(host, FAKE_LOCKS="64")
+    assert result.returncode == 1, output(result)
+    assert "clock mode is fake" in output(result)
+    assert "max_locks_per_transaction" not in output(result)
+    assert not any("SHOW max_locks_per_transaction" in c for c in calls)
+    assert not stopped(calls)
+
+
+@pytest.mark.parametrize(("start", "listed"), [(None, True), ("7", False)])
+def test_the_plan_lists_the_lock_check_when_it_loads(host, start, listed):
+    """#2625: the plan names the lock check before anything stops, for a
+    run that reaches step 6's load."""
+    extra = () if start is None else ("--from", start)
+    result, calls = restore(host, *extra, mode="plan")
+    assert result.returncode == 0, output(result)
+    assert calls == []
+    assert ("max_locks_per_transaction" in result.stdout) is listed
 
 
 def test_an_unchanged_layout_restores_without_recreating_the_stores(host):
@@ -1697,7 +1790,7 @@ def test_an_unchanged_layout_restores_without_recreating_the_stores(host):
     result, calls = restore(host, **layout("NEW", "NEW"))
     assert result.returncode == 0, output(result)
     assert not any(c.endswith(" stop postgres valkey") for c in calls)
-    assert "the database networks change" not in output(result)
+    assert "the database layout changes" not in output(result)
 
 
 def test_the_database_sources_are_checked_from_web_and_admin_recovery(host):

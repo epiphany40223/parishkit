@@ -2775,6 +2775,8 @@
     "-c",
     "max_connections=100",
     "-c",
+    "max_locks_per_transaction=512",
+    "-c",
     "log_statement=none",
     "-c",
     "log_min_error_statement=panic",

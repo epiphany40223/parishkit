@@ -23,7 +23,11 @@ from parishkit.stewardship.runtime_ingress import (
 )
 from parishkit.stewardship.runtime_network import OFFLINE_PROFILES
 from parishkit.stewardship.runtime_paths import RuntimeLayout
-from parishkit.stewardship.runtime_topology import CADDY_IMAGE, render_runtime
+from parishkit.stewardship.runtime_topology import (
+    CADDY_IMAGE,
+    POSTGRES_LOCKS_PER_TRANSACTION,
+    render_runtime,
+)
 from parishkit.stewardship.web import design_tokens as tokens
 
 IMAGE = "ghcr.io/example/parishkit/stewardship@sha256:" + "a" * 64
@@ -605,6 +609,25 @@ def test_every_service_caps_its_container_log(tmp_path, production):
         }, name
     # Each service owns its copy, so a later edit to one cannot move another.
     assert services["web"]["logging"] is not services["worker"]["logging"]
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_postgres_has_room_for_a_restores_one_transaction_load(tmp_path, production):
+    """#2625: max_locks_per_transaction 512, not the default 64.
+
+    A same-host restore drops and recreates the whole schema in one
+    transaction; the default lock table overflows ("out of shared memory").
+    The PostgreSQL test of the real schema checks the margin.
+    """
+    compose, _ = render_runtime(
+        configuration_at(tmp_path, production=production),
+        image=IMAGE if production else "parishkit-stewardship:development",
+    )
+    command = compose["services"]["postgres"]["command"]
+    setting = "max_locks_per_transaction=512"
+    assert POSTGRES_LOCKS_PER_TRANSACTION == 512
+    assert command.count(setting) == 1
+    assert command[command.index(setting) - 1] == "-c"
 
 
 @pytest.mark.parametrize("production", [False, True])

@@ -57,22 +57,22 @@
 #                              the drill rules below
 #
 # Before anything stops, `run` refuses unless: the UUID matches the database
-# marker and is typed again; no cron job (root's and SUDO_USER's crontabs,
-# /etc/crontab, /etc/cron.d) and no systemd timer names a backup, rsync or
-# rclone job (scripts in /etc/cron.{hourly,daily,weekly,monthly}, anacron,
-# `at` jobs, other users' crontabs and jobs on other machines are not
+# marker and is typed again; the running postgres has at least the rendered
+# max_locks_per_transaction (#2625); no cron job (root's and SUDO_USER's
+# crontabs, /etc/crontab, /etc/cron.d) and no systemd timer names a backup,
+# rsync or rclone job (scripts in /etc/cron.{hourly,daily,weekly,monthly},
+# anacron, `at` jobs, other users' crontabs and jobs on other machines are not
 # checked: disable those by hand); the decrypted files match the manifest's
-# plaintext digests; the database is in the state --from implies (below);
-# the archive holds only the restored trees and the provisioning record,
-# and every tree's destination is on the runtime root's filesystem; the
-# pulled image carries its digest and has retarget-image, collect-static
-# and restore-begin; the deployment YAML loads in that image
-# (validate-deployment, which retarget-image would otherwise refuse only
-# after the services stopped); restore-check in it answers `match`; its
-# static files are collected into cache/static.next; and the filesystems
-# have room for the extracted files, the converted dump and the load. The
-# checks also delete plaintext dump copies an earlier run left in the
-# PostgreSQL store.
+# plaintext digests; the database is in the state --from implies (below); the
+# archive holds only the restored trees and the provisioning record, and every
+# tree's destination is on the runtime root's filesystem; the pulled image
+# carries its digest and has retarget-image, collect-static and restore-begin;
+# the deployment YAML loads in that image (validate-deployment, which
+# retarget-image would otherwise refuse only after the services stopped);
+# restore-check in it answers `match`; its static files are collected into
+# cache/static.next; and the filesystems have room for the extracted files,
+# the converted dump and the load. The checks also delete plaintext dump
+# copies an earlier run left in the PostgreSQL store.
 #
 # Database state: step 6's transaction ends by setting the public schema's
 # comment to `pk-restore:SET:MANIFEST_SHA256`. The set counts as loaded
@@ -182,8 +182,8 @@
 # the image is a LOCAL tag built in the VM (parishkit-stewardship-local:
 # <commit>[-dirty]-<epoch>), as the scripted upgrade's local mode admits:
 # nothing is pulled and no registry digest is checked, only that the image
-# is there. A fake-clock deployment is refused (its override is not
-# handled here).
+# is there. A fake-clock deployment is refused, before any other check
+# (its override is not handled here).
 #
 # Environment: PK_RESTORE_BACKUP_WAIT, how long to wait for a running
 # backup-worker before refusing (default 900 seconds; a Drive copy can run
@@ -368,8 +368,13 @@ if [ "$mode" = plan ]; then
     # Only the order and the inputs; the checks themselves run in `run`.
     if [ "$from" -le 6 ]; then
         state="the set's own backup row is in the database with this manifest's digest, and the set was not loaded yet"
+        # #2625: only a run that loads (step 6) needs the lock table.
+        locks="
+  postgres runs with at least the max_locks_per_transaction its Compose
+  file renders (step 6 checks again);"
     else
         state="the public schema's comment says step 6 loaded this set"
+        locks=""
     fi
     if [ "$local_mode" -eq 1 ]; then
         image_check="the local image is in the VM (nothing is pulled)"
@@ -379,7 +384,7 @@ if [ "$mode" = plan ]; then
     cat <<EOF
 pk-restore plan: restore set $set_name onto project $project at $root
   with image $image
-Checks, before anything stops: the database marker is $uuid (typed again);
+Checks, before anything stops: the database marker is $uuid (typed again);$locks
   no backup, rsync or rclone cron job or timer; database.pgdump and
   files.tar match the manifest; $state;
   the archive holds only config, credentials, media and the provisioning
@@ -694,6 +699,28 @@ query() {
         timeout "$LIMIT_QUERY" psql --username pk_stewardship_operator --dbname "$database" \
         -At -v ON_ERROR_STOP=1 -c "$1" </dev/null
 }
+check_lock_table() {
+    # Step 6's one-transaction load holds a lock on every object it drops
+    # and creates (about 18,000 on the current schema), more than
+    # PostgreSQL's default lock table holds (#2625). Refuse unless the
+    # running postgres has at least the max_locks_per_transaction the
+    # Compose file renders: a postgres started before the release that
+    # renders it keeps the default until its container is recreated. A file
+    # that renders none (a set from before #2625) checks nothing: on a
+    # replacement or drill host that set's postgres runs the default, which
+    # an empty database's load fits (backup runbook, step 6). The refusal's
+    # command needs no faketime override: a fake-clock deployment is
+    # refused before this runs.
+    local wanted have
+    wanted=$(jq -r '.services.postgres.command // [] | map(select(startswith("max_locks_per_transaction=")))
+        | .[0] // empty | ltrimstr("max_locks_per_transaction=")' "$compose") ||
+        refuse "cannot read $compose"
+    [ -n "$wanted" ] || return 0
+    have=$(query "SHOW max_locks_per_transaction") || refuse "cannot read max_locks_per_transaction"
+    [[ $have =~ ^[0-9]+$ ]] || refuse "cannot read max_locks_per_transaction"
+    [ "$have" -ge "$wanted" ] ||
+        refuse "postgres runs with max_locks_per_transaction $have, not the rendered $wanted the one-transaction load needs; recreate it first with: docker compose -f $compose -p $project up --detach --wait postgres (the database restarts for a few seconds), then run again"
+}
 set_loaded() {
     # Prints yes when step 6 loaded this set and nothing has run on it since:
     # the public schema's comment is this set's marker (written last in the
@@ -880,17 +907,21 @@ layout_limited() {
     return "$rc"
 }
 layout_changes() {
-    # Print one line per difference between the database networks the
-    # Compose file renders and what Docker runs; nothing when they agree.
+    # Print one line per difference between the database layout (the
+    # networks and PostgreSQL's command) the Compose file renders and what
+    # Docker runs; nothing when they agree.
     # Compared: every rendered network that exists (its internal flag and,
     # when its address block is rendered, its subnet and ip_range, and its
     # gateway when one is rendered: Docker reports the subnet and gateway it
     # chose for a network that renders none), and the set of networks the
-    # running postgres container is on. A missing or stopped postgres
-    # differs too, so a run that stopped partway repeats the full stop, and
-    # so do several postgres containers. A file without a postgres service
-    # compares nothing. The inspections go to files, not jq's arguments,
-    # where any local user could read them.
+    # running postgres container is on, and its command (#2625: a rendered
+    # setting such as max_locks_per_transaction reaches PostgreSQL only when
+    # its container is recreated, which nothing else in an upgrade or a
+    # restore does). A missing or stopped postgres differs too, so a run
+    # that stopped partway repeats the full stop, and so do several postgres
+    # containers. A file without a postgres service compares nothing. The
+    # inspections go to files, not jq's arguments, where any local user
+    # could read them.
     local ids id
     jq -e '.services.postgres' "$compose" >/dev/null 2>&1 || return 0
     echo '[]' >"$work/layout-networks.json"
@@ -929,21 +960,27 @@ layout_changes() {
               elif ($postgres | length) == 0 or ($postgres[0].State.Running | not) then
                 "postgres is not running"
               else
-                (($postgres[0].NetworkSettings.Networks // {}) | keys | map($key_of[.] // .) | sort) as $on
-                | if $on != $wanted then
-                    "postgres is on \($on | join(" ")) but rendered on \($wanted | join(" "))"
-                  else empty end
+                ((($postgres[0].NetworkSettings.Networks // {}) | keys | map($key_of[.] // .) | sort) as $on
+                  | if $on != $wanted then
+                      "postgres is on \($on | join(" ")) but rendered on \($wanted | join(" "))"
+                    else empty end),
+                ((.services.postgres.command // null) as $command
+                  | if $command != null and ($postgres[0].Config.Cmd // null) != $command then
+                      "postgres runs a command other than the rendered one"
+                    else empty end)
               end)
     ' "$compose"
 }
 layout_full_stop() {
-    # The full stop for a database network change (operations
-    # specification, "Rollout" and "Rollback"). Compose can neither recreate
-    # a network a running container is on ("active endpoints") nor attach a
-    # stopped container to the recreated one, so every container of the
-    # project but caddy is removed (never a volume: every data path is a
-    # bind mount), and every network caddy is not on with them. postgres and
-    # valkey then start on the rendered networks, which must then match.
+    # The full stop for a database layout change (operations
+    # specification, "Rollout" and "Rollback"): a network, or PostgreSQL's
+    # command, which only a recreated container picks up. Compose can
+    # neither recreate a network a running container is on ("active
+    # endpoints") nor attach a stopped container to the recreated one, so
+    # every container of the project but caddy is removed (never a volume:
+    # every data path is a bind mount), and every network caddy is not on
+    # with them. postgres and valkey then start with the rendered networks
+    # and command, which must then match.
     # caddy, only on ingress and proxy, keeps serving the maintenance page.
     # A one-off container still running (a cron backup) is never killed
     # mid-copy: the full stop refuses before stopping anything, and again
@@ -1004,7 +1041,7 @@ layout_full_stop() {
         return 1
     changes=$(layout_changes) || return 1
     if [ -n "$changes" ]; then
-        echo "After the full stop the database networks still differ from the rendered ones:" >&2
+        echo "After the full stop the database layout still differs from the rendered one:" >&2
         printf '%s\n' "$changes" | sed 's/^/    /' >&2
         return 1
     fi
@@ -1399,6 +1436,15 @@ replacement_state() {
     fi
 }
 
+if [ "$local_mode" -eq 1 ]; then
+    # First of all: a fake-clock deployment's postgres runs under the
+    # faketime override, which this script does not handle (header
+    # comment), so a refusal's `docker compose ... up` command (the lock
+    # check's) would recreate it on real time.
+    clock=$(cat "$root/run/local/clock/mode" 2>/dev/null || echo missing)
+    [ "$clock" = normal ] ||
+        refuse "the local deployment's clock mode is $clock; restore only in normal clock mode"
+fi
 if [ "$replace" -eq 1 ]; then
     [ "$drill" -eq 0 ] || drill_marker
     check_jobs
@@ -1441,6 +1487,9 @@ else
     marker=$(query "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")
     [ "$marker" = "parishkit-stewardship:$uuid" ] ||
         refuse "the database is not deployment $uuid's (its provisioning marker differs)"
+    # Before anything stops, with this release's rendering (step 4 puts the
+    # set's own back, and step 6 checks again with that one).
+    [ "$from" -gt 6 ] || check_lock_table
     confirm_typed
     check_jobs
     check_files
@@ -1474,9 +1523,6 @@ if [ "$local_mode" -eq 1 ]; then
     # The local environment builds its images in the VM; there is no
     # registry to pull from and no digest to verify (header comment).
     echo "    local environment: using the local image $image (nothing to pull)"
-    clock=$(cat "$root/run/local/clock/mode" 2>/dev/null || echo missing)
-    [ "$clock" = normal ] ||
-        refuse "the local deployment's clock mode is $clock; restore only in normal clock mode"
     limited "$LIMIT_QUERY" "inspecting $image" docker image inspect "$image" >/dev/null ||
         refuse "the image $image is not in the VM; build it first"
 else
@@ -1846,6 +1892,7 @@ if [ "$from" -le 6 ]; then
     read -r free_store mount_store <<<"$(available "$store_dir")"
     [ "$free_store" -ge "$need" ] ||
         refuse "$mount_store has ${free_store} KiB free beside the converted SQL; the load needs ${need} KiB"
+    check_lock_table
     # Named, so a failure or a signal can end its session (finish). The
     # dump's setval queries print result tables; --output drops those
     # (errors still reach standard error).
@@ -1872,15 +1919,16 @@ elif [ "$local_mode" -eq 0 ]; then
     limited "$LIMIT_PULL" "docker compose pull" "${dc[@]}" pull --quiet
 fi
 # PostgreSQL's connection sources (#2111): when the retargeted file's
-# database networks differ from what Docker runs (postgres and valkey
-# started from a set rendered before the source rules, or a restore with
-# an image from before them), they are recreated on the rendered networks
-# before any one-off needs them (operations specification, "Rollout").
-changes=$(layout_changes) || refuse "cannot compare the database networks with what Docker runs"
+# database networks or PostgreSQL's command differ from what Docker runs
+# (postgres and valkey started from a set rendered before the source rules
+# or before #2625's max_locks_per_transaction, or a restore with an image
+# from before them), they are recreated with the rendered ones before any
+# one-off needs them (operations specification, "Rollout").
+changes=$(layout_changes) || refuse "cannot compare the database layout with what Docker runs"
 if [ -n "$changes" ]; then
-    echo "    the database networks change; recreating postgres and valkey on the rendered ones:"
+    echo "    the database layout changes; recreating postgres and valkey with the rendered networks and command:"
     printf '%s\n' "$changes" | sed 's/^/      /'
-    layout_full_stop || refuse "recreating postgres and valkey on the rendered networks failed"
+    layout_full_stop || refuse "recreating postgres and valkey with the rendered networks and command failed"
 fi
 # Whether or not postgres was recreated, retarget-image may have rewritten
 # its source rules, which PostgreSQL reads only at start or on a reload:
