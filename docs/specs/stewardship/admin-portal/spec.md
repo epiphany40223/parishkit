@@ -1233,10 +1233,12 @@ in the same panel ([page help](../ui-conventions/spec.md#page-help))
 whether or not copies are turned on, since it is true of every backup:
 backups are encrypted to
 the backup encryption key the server operator installed; only its private
-key, which the parish keeps away from this server, can open them, and
-without it no backup can be restored; this system never holds the private
-key and cannot show or send it; after setup an Administrator can replace
-the key from Backup encryption key. Then:
+key, which the parish keeps on its own computer, away from this server,
+can open them, and without it no backup can be restored; this system
+never holds the private key and cannot show or send it; after setup an
+Administrator can replace the key from Backup encryption key, which
+shows the `openssl` commands that make a new pair on their own computer
+([#2548](https://github.com/epiphany40223/parishkit/issues/2548)). Then:
 
 1. **Copy each backup to Google Drive**, a checkbox, unticked on a first
    visit. One help line stays under its words; the rest of its help opens
@@ -1263,7 +1265,7 @@ delegation steps are drawn from the same template), naming the saved
 delegated mailbox user.
 
 Nothing else about the backup encryption key is part of the step: setting
-or replacing the key, with its `backup-prove` proof, stays on the
+or replacing the key, with its `openssl` proof, stays on the
 post-setup Backup encryption key page, and the nightly schedule and
 retention stay host settings
 ([backup runbook](../../../guides/stewardship-backup-runbook.md)). In the
@@ -3079,38 +3081,310 @@ their alert are defined by the
 [backup runbook](../../../guides/stewardship-backup-runbook.md#off-site-copies-to-google-drive).
 
 **Backup encryption key** lets an Administrator set or replace the public key
-every backup is sealed to (#198). Backups are sealed to an X25519 public
-(recipient) key whose private half the parish keeps off the server; the
-operator installs the first public key by hand as the `backup_data`
-credential file, and only the one-shot `backup-worker` profile reads it
-(see the [backup guide](../../../guides/stewardship-backup.md)). The design:
+every backup is sealed to (#198). Backups are sealed to an ML-KEM-1024
+public key (post-quantum) whose private key the parish keeps on its own
+computer, away from the server; the pair is made and proved with the
+standard `openssl` command, version 3.5 or newer
+([#2548](https://github.com/epiphany40223/parishkit/issues/2548)). The
+operator installs the first public key as the `backup_data` credential
+file, and only the one-shot `backup-worker` profile reads it. The
+operations specification's
+[Backup encryption key](../operations/spec.md#backup-encryption-key) is the
+key's design: the commands, the admitted keys, the stored forms, the
+[fingerprint](../operations/spec.md#backup-key-fingerprint), the
+[proof](../operations/spec.md#proving-the-private-key) and the
+[switch](../operations/spec.md#switching-to-the-openssl-key) from the
+X25519 key. This page's part:
 
 - **Storage.** The page stores the public key, never a private key, as the
   one setting of a key-less `backup_key` integration record in the applied
   configuration (the same configuration-request path as every other
-  integration setting). The record cannot be removed, only replaced. The
+  integration setting), in the stored form (base64 of its DER
+  SubjectPublicKeyInfo). The record cannot be removed, only replaced. The
   `backup_data` file stays the install-time key: a backup seals to the
   configured key when one is applied, and to the file otherwise.
 - **Pick-up.** Each `backup-worker` run reads the active configuration when
   it starts (as each off-site uploader run reads the applied off-site
   folder), so the next backup after the change is applied uses the new key.
   No service restarts and no file changes.
-- **Validation.** The key must be exactly one standard base64 line of 32
-  bytes that is a canonical, usable X25519 public key: below 2^255 - 19
-  (so never with the top bit set, which about half of all private keys
-  have) and not the all-zero or another low-order point. The web and the
+- **Validation and proof.** The pasted text must be one
+  [admitted public key](../operations/spec.md#admitted-public-keys), whose
+  rules, limit and refusals live there alone; the web and the
   configuration schema both check it. The Administrator must then prove
-  they hold the matching private key: the page seals a short random code to
-  the pasted key and shows the sealed text, the Administrator runs
-  `pk-stewardship backup-prove` with the private key on their key machine
-  (off the server, as `backup-keygen` and `backup-open` do) and types the
-  code it prints. The code's keyed hash and the pasted key, encrypted under
-  a server-derived key, travel only in the page's signed intent, which
-  expires after 15 minutes. Nothing unproved is stored, and the pasted text
-  is never shown back, so a private key pasted by mistake (which cannot pass
-  the proof) never reaches the page source. Only then is the change offered
+  they hold the matching private key: the page encapsulates a fresh secret
+  to the pasted key and shows the encapsulation as a challenge line, with
+  the fixed `openssl` commands that read it; the Administrator runs one on
+  their own computer, in the folder that holds the private key, and pastes
+  the short code it prints, which is derived from the secret
+  ([proof](../operations/spec.md#proving-the-private-key)). The code's
+  keyed hash and the key, encrypted under a server-derived key, travel
+  only in the page's signed intent (at most 8,192 characters), which
+  expires after 15 minutes. Nothing unproved is
+  stored, and the pasted text is never shown back, so a private key pasted
+  by mistake never reaches the page source. Only then is the change offered
   for review and confirmation; the review shows the old and new
   fingerprints.
+- **The steps on the page (#2548).** The page is written for a mid-level IT
+  admin who has not used `openssl` before. Its About this page says, in
+  plain words, that every backup is encrypted with the parish's public key,
+  that only the matching private key can open one, and that the key pair is
+  made on the key maker's own computer (the trusted person the parish
+  chose, [operations](../operations/spec.md#backup-encryption-key)), never
+  on this server, with the
+  standard `openssl` command, version 3.5 or newer: on a Mac, Homebrew's
+  (the one built into macOS cannot make this kind of key); on Windows, the
+  one Git for Windows adds (run in Git Bash); on Linux, the system's, if
+  it is new enough. Every command is the
+  operations specification's
+  [fixed text](../operations/spec.md#backup-encryption-key), character for
+  character the backup runbook's, so it can be checked against the runbook;
+  only the date in the folder name varies, and the challenge is data,
+  never part of a command.
+
+  **Your computer.** Since the commands differ by kind of computer (the
+  Mac form names Homebrew's `openssl` through `brew --prefix`, and the
+  proof reads the challenge differently on each), the steps start with a
+  radio group, **Your computer**: "Mac", "Windows (Git Bash)" and "Linux".
+  It is preselected from the platform the browser reports (macOS, Windows,
+  or otherwise Linux), since the proof runs on the computer showing this
+  page, and can be changed. An Intel Mac reports the same platform as one
+  with Apple silicon, and the Mac form serves both. Every command on the
+  page, at this step and at the challenge step after **Continue**, is
+  shown in the chosen form only, swapped in place when the choice
+  changes; `pk-admin` prints every form. The radio group is the disclosure's first control, above step 1,
+  and the challenge step starts with the same group, holding the same
+  choice, since the disclosure is not on screen there.
+
+  Each command is in a code box of its own, which
+  wraps a long line on screen while copying it whole, with a **Copy
+  command** button (the portal's copy buttons), and a sentence says what
+  it prints. **Copy command** copies a command without a line ending, so
+  pasting it never runs it: the Administrator presses Enter. Each button's
+  accessible name starts with its visible words and then says which
+  command it copies ("Copy command without a passphrase"), as
+  [WCAG 2.5.3](https://www.w3.org/WAI/WCAG22/Understanding/label-in-name.html)
+  asks. The challenge, which is copied but never pasted anywhere, does not
+  look like a command: it has its own caption, **Challenge (copy only)**, a
+  box with a dashed border, and a **Copy challenge** button.
+
+  The paste step, under the heading **Replace the key**, keeps one visible
+  line, which names the disclosure the steps are in: "Make the new key
+  pair on your own computer, never on this server: open Make a new key
+  pair on your own computer, below, for the steps. Then paste its public
+  key here." The steps themselves are in a native disclosure, **Make a new
+  key pair on your own computer**, that starts closed, so the form stays
+  near the top of the page as [page help](../ui-conventions/spec.md#page-help)
+  asks. It starts closed even before a key has been set on this page:
+  opened, its commands would push **New public key** well down the page,
+  and the visible line names the disclosure, so the steps are one click
+  away. Each step does one thing, and a choice between two commands is one
+  step, never two numbered steps, so a reader who follows the list in
+  order never runs both:
+  1. "On your own computer (not this server), open a terminal: Terminal on
+     a Mac; on Windows, Git Bash, which comes with Git for Windows (install
+     it first from git-scm.com if this computer does not have it)." "The
+     next command makes the key folder in your home folder, which a cloud
+     service such as iCloud, OneDrive, Dropbox or Google Drive must never
+     copy." "Run every command below in this same window: paste it, then
+     press Enter. In Git Bash, paste with Shift+Insert; Ctrl+V does not
+     paste there."
+  2. "Check that openssl is new enough. It must print OpenSSL 3.5 or
+     newer (OpenSSL 4 is fine)." The version command
+     ([checking the version](../operations/spec.md#backup-encryption-key)).
+     Then, for the chosen computer, what to do otherwise: Mac: "If it says
+     command not found for brew, install Homebrew from brew.sh (and run
+     the Next steps its installer prints), open a new Terminal window, run
+     brew install openssl, then run this command again. If it says only
+     no such file or directory, run brew install openssl, then this
+     command again. If it prints an older version, run brew update, then
+     brew install openssl, then this command again. (The openssl built
+     into macOS cannot make this kind of key.)"; Windows: "If it
+     prints an older version, install the current Git for Windows from
+     git-scm.com, open a new Git Bash window and run this command again.";
+     Linux: "If it prints an older version (Ubuntu 24.04 has 3.0), use a
+     newer Linux release, such as Debian 13 or Ubuntu 26.04, or another
+     computer."
+  3. "Make a new folder, the key pair in it, and its public key file. Run
+     one of these two commands, not both." (On Windows, where only the
+     first is shown, "Run this command.") "It prints nothing when it
+     works. If it says the folder exists (File exists), or openssl prints
+     an error, no key was made: add -2 to the folder name in both places
+     and run it again (after step 2, if openssl failed)." Then the two
+     making commands, each complete,
+     with today's date (as the browser shows it, `YYYY-MM-DD`) in the
+     folder name; each starts with `cd`, so running it twice never makes a
+     second pair inside the first folder
+     ([operations](../operations/spec.md#backup-encryption-key)):
+     - "Without a passphrase (the usual choice):" the making command, whose
+       **Copy command** is named "Copy command without a passphrase";
+     - "With a passphrase: openssl asks for the passphrase twice when it
+       makes the key, once more when it writes the public key file, and
+       again each time the key is used. Use a long passphrase: at least five
+       random words or 20 random characters." "If it is
+       forgotten, no backup made with this key can ever be opened. Keep it
+       with the parish's recovery records, never in the key folder." The
+       passphrase making command, whose **Copy command** is named "Copy
+       command with a passphrase". With "Windows (Git Bash)" chosen, this
+       choice is replaced by "Make the key without a passphrase on
+       Windows: whether openssl can ask for one in Git Bash is not tested
+       yet." and its command is not shown
+       ([operations](../operations/spec.md#backup-encryption-key)).
+  4. "Check that the private key is in the right form." The
+     [key form check](../operations/spec.md#backup-encryption-key)
+     command ("It must print 172, or 347 if you chose a passphrase, before
+     the file name. If it prints another number, this key cannot be used:
+     run step 3's command again with -2 added to the folder name in both
+     places.").
+  5. "Show the fingerprint, and write it down with the private key." The
+     fingerprint command ("It prints 16 letters and digits.").
+  6. "Show the public key, and copy all of it, from -----BEGIN PUBLIC
+     KEY----- to -----END PUBLIC KEY-----, and nothing before or after
+     (36 lines)." The `cat` command.
+  7. "Keep stewardship-backup.key, the private key, in two safe places away
+     from this server and out of any cloud-synced folder, with its
+     fingerprint. Never paste it into any web page. Run step 4's check on
+     each copy." Then, as its own
+     paragraph, the [key-holder rule](../operations/spec.md#backup-encryption-key):
+     "Give a copy of the private key, with its fingerprint, to at least one
+     other trusted person (for example whoever runs the server), so it is
+     never held by one person only." (Not "IT administrator": an Admin page
+     calls no one an administrator who is not the portal role,
+     [capitalization](../ui-conventions/spec.md#capitalization).)
+
+  Then **New public key**, a text area of 14 lines in a fixed-width font,
+  required, with `backup_key.MAX_KEY_TEXT` (16,384) as its `maxlength`,
+  not the 4,096-character key limit, so a pasted private key, even as bare
+  base64, reaches the server whole and is named as one
+  ([admitted public keys](../operations/spec.md#admitted-public-keys),
+  rules 1 and 2), and the help
+  line "Paste all of the lines cat stewardship-backup.pub printed, from
+  -----BEGIN PUBLIC KEY----- to -----END PUBLIC KEY-----. Never paste the
+  private key (stewardship-backup.key)." Its gate (a text area has no
+  `pattern`) also refuses, in the browser and before anything is sent, in
+  the admitted-key list's order, a text containing `PRIVATE KEY`, in any
+  case (rule 1), with: "This is a PRIVATE key. Never paste a private key
+  into any web page. It was not sent. Clear this field and paste the
+  public key (stewardship-backup.pub) instead."; then a text of base64 and
+  white space alone, without PEM lines, holding more than 44 base64
+  characters (`backup_key.BARE_KEY_LIMIT`, the old one-line key, which the
+  server names; rule 2's bare-base64 private key, which the browser cannot
+  decode, so it refuses every such text: the server admits none, and every
+  ML-KEM private key is longer), with: "This has no -----BEGIN and -----END
+  lines, and it may be a PRIVATE key. Never paste a private key into any
+  web page. It was not sent. Clear this field and paste all the lines of
+  the public key (stewardship-backup.pub)." Both show at the field. Then
+  **Continue**.
+
+  **New public key** keeps a reserved error line directly under the text
+  area, as a [ruled field](../ui-conventions/spec.md#field-errors-and-live-checks)
+  does: in the error style, a polite live region, with its height kept
+  while it is empty at that of the longest refusal it can show (the
+  gate's and each of the server's, as invisible copies), so a message
+  coming or going moves nothing. The
+  gate's refusal shows there as soon as the text matches, not only when
+  the field is left, and the field is marked `aria-invalid="true"` and
+  described by it; the server's refusals show in the same line. While the
+  gate refuses a pasted text, the line also offers **Clear the field**,
+  which empties the text area and puts focus back in it, so a private key
+  pasted by mistake leaves the screen at once without selecting its lines
+  by hand; the line keeps room for the button, so it appears and goes
+  without moving anything. The refusal is also Continue's reason, after
+  the button; only Continue is described by that reason, never the field,
+  so a screen reader reads the refusal at the field once.
+
+  The challenge step, under **Prove you have the new private key**:
+  "New key fingerprint: FINGERPRINT. It must match the fingerprint you
+  wrote down. If it does not, choose Start over and paste the right public
+  key." "Do these steps on the computer where you are reading this page,
+  which holds the new key folder: the command reads the challenge that
+  you copy from this page. The challenge works for 15 minutes." Then, in this
+  order, because a command's **Copy command** replaces what the clipboard
+  holds, one action to each step:
+  1. "Only if you closed the terminal since you made the key: open a new
+     one, then run this command (paste it, then press Enter). If you made
+     the key on another day, or added -2 to the folder name, change the
+     folder name in the command to match it." The fixed
+     `cd ~/stewardship-backup-key-YYYY-MM-DD` (today's date filled in), with
+     its own **Copy command**.
+  2. "Paste this command into the terminal, but do not press Enter yet."
+     The chosen computer's clipboard command of the operations
+     specification's
+     [proof](../operations/spec.md#proving-the-private-key) (Mac or Windows
+     in Git Bash; on Windows the step adds "Paste with Shift+Insert;
+     Ctrl+V does not paste there."), with its own **Copy command**.
+  3. "Copy the challenge with its Copy challenge button. Do not paste it
+     anywhere: the command waiting in the terminal reads it from the
+     clipboard when you press Enter." "It is a secret locked with the new
+     public key, which only the new private key can unlock." The challenge
+     line alone, captioned "Challenge (copy only)", in a box with a dashed
+     border, unlike a command's, with its **Copy challenge** button.
+  4. "Press Enter in the terminal. If the private key has a passphrase,
+     openssl asks for it. It prints a 16-character code such as
+     3f9a0c27b1d45e88: copy it and paste it below. The private key never
+     leaves your computer." "If it prints an error, or "command not found",
+     before the code, the usual causes are: Enter was pressed before the
+     challenge was copied; the challenge was pasted into the terminal; the
+     terminal is not in the new key folder; or the passphrase was wrong."
+     "To try again, press Ctrl+C in the terminal, then do these steps again
+     from step 2 (from step 1 if the terminal was not in the key folder)."
+     (Not the Up arrow, which would bring back a challenge pasted onto the
+     command line.)
+
+  On Linux, which has no standard clipboard command, steps 2 to 4 are the
+  file route instead, in its own order; on a Mac or Windows the same steps
+  are in a native disclosure that starts closed, **If the command above
+  does not work**, after the list:
+  1. "Copy the challenge (copy only) with its Copy challenge button." The
+     challenge box, as above.
+  2. "In a text editor, paste it as one line and save it as plain text,
+     named challenge.txt, in the key folder." On a Mac the step adds "In
+     TextEdit, choose Format > Make Plain Text before saving." (TextEdit
+     saves rich text by default, which the command cannot read.)
+  3. "In the terminal, in the key folder, run this command (paste it, then
+     press Enter):" the chosen computer's form of the proof's file
+     command, which reads `challenge.txt`, with its own **Copy command**.
+  4. "If the private key has a passphrase, openssl asks for it. Copy the
+     16-character code it prints and paste it below." "If it prints an
+     error before the code, the usual causes are: challenge.txt is not in
+     the key folder, or holds more than the challenge; the terminal is not
+     in the new key folder; or the passphrase was wrong. To try again, go
+     to the key folder in the terminal, copy the challenge and save it
+     again, then run the command again."
+
+  The code field is **Code from openssl** (missing hint: "Paste the
+  16-character code the command printed."), with its reserved error line
+  directly under it, then **Check code and continue** and **Start over**.
+
+  `pk-admin integration backup-key challenge` prints the same challenge
+  line and every form of the proof's commands
+  ([Admin automation](../admin-automation/spec.md#secret-replacement)).
+  The code field's refusals below, and its reserved line's room, cover
+  each code refusal.
+- **Refusals at the field.** A pasted text is refused at **New public key**
+  with the message and stable error code the operations specification's
+  [admitted public keys](../operations/spec.md#admitted-public-keys) list
+  gives, in that order (a text with a `PRIVATE KEY` label first, whatever
+  its length), never quoted back. A pasted code is refused at **Code from
+  openssl**: a code that is not 16 hexadecimal digits, once spaces and
+  hyphens are dropped (`code_format`): "Paste the 16-character code the
+  command printed: digits 0 to 9 and letters a to f."; the code the
+  commands print when `openssl` failed, `b8d98e8c7a91e8a1`
+  (`code_openssl_failed`): "openssl did not open the challenge: this is
+  the code the command prints after an error. Look at the error above the
+  code in the terminal (a wrong passphrase, a challenge that was not
+  copied, or a terminal outside the key folder), then try again from step
+  2."; a code that does not match (`code_mismatch`): "That code does not
+  match. Either the private key you used is not the pair of the public key
+  you pasted (openssl prints no error for a wrong key), or the challenge
+  changed while it was copied. Check that you ran the command in the new
+  key folder, with its stewardship-backup.key, and copy the challenge
+  again with Copy challenge; or choose Start over and paste that folder's
+  public key." (A changed challenge of the right length gives no error
+  either: [operations](../operations/spec.md#proving-the-private-key).); a
+  code checked after the challenge's 15 minutes (`code_expired`): "This
+  code has expired: a code works for 15 minutes
+  after Continue. Choose Start over and paste the public key again, then
+  copy the new challenge."
 - **On the page (#750).** The paste step's **Continue** and the challenge's
   **Start over** act [in place](../ui-conventions/spec.md#in-place-controls),
   and the challenge's heading ("Prove you have the new private key") takes
@@ -3122,8 +3396,12 @@ credential file, and only the one-shot `backup-worker` profile reads it
   code field's refusal, with the same challenge; so is a code checked after
   the challenge's 15 minutes, which says the code expired and to choose
   **Start over** and paste the public key again. Either is said in the
-  change's status line under the step, where the reader is, never in a
-  summary above the page heading. Once applied, the key in use
+  code field's reserved error line, directly under the field, where the
+  reader is: the line describes the field and takes focus without
+  scrolling, never a summary above the page heading, and it keeps the room
+  of the longer refusal, so **Check code and continue** and **Start over**
+  never move
+  ([field errors stay on the form](../ui-conventions/spec.md#review-dialog)). Once applied, the key in use
   and the change, back at its paste step, are redrawn in place.
 - **Authority and audit.** Only Administrators with the Configure capability
   may use the page; neither starting a change nor confirming it checks the
@@ -3133,9 +3411,8 @@ credential file, and only the one-shot `backup-worker` profile reads it
   same transaction as the request, and each later checkpoint
   (`config_request_applied`, `configuration_activated`) is audited as for
   any settings change. The request's patch names the public key, from which
-  the fingerprint follows. A pasted text with the top bit set, or that is
-  the private half of the key in use, is refused with a warning to treat it
-  as exposed.
+  the fingerprint follows. A pasted private key is refused with a warning
+  to treat it as exposed (above).
 - **Announcement.** Applying a changed key records a `backup_key_replaced`
   security event in the same activation transaction, like an Administrator
   grant: it names the Administrator, the time and the key IDs before
@@ -3184,9 +3461,16 @@ credential file, and only the one-shot `backup-worker` profile reads it
   it has expired (30 daily and 12 monthly sets, about a year); losing a
   private key makes its backups unrecoverable; the private key is never
   pasted into the server; and the new key takes effect at the next backup.
-  The page links to the runbook's
+  The "Before you replace the key" points say to make the new pair on your
+  own computer with the commands on this page, never on this server. The
+  page links to the runbook's
   [key rotation](../../../guides/stewardship-backup-runbook.md#replacing-the-key)
-  steps.
+  steps. For now the link names the runbook on `main`, which holds the same
+  commands while only one release has them; it should later name the
+  runbook at the running release's tag (`blob/stewardship-vVERSION/…`),
+  falling back to `main` for an untagged build, since the operations
+  specification's threat model compares the page with the runbook at the
+  deployed release.
 
 The setup wizard does not gain a step: the first key is installed with the
 deployment, before the wizard runs, and adding a step would reopen the
@@ -11551,7 +11835,7 @@ Working with a summary that says so ("No current campaign").
 | --- | --- | --- | --- | --- | --- |
 | **Mail** | a mail consumer is halted (`sender_halted`); a mail consumer is not running, or mail dispatch has not reported (the `mail-dispatch` part of `not_running` and `not_reported`); the email provider is unavailable (`mail_provider_unavailable`); an address follow-up's permanent refusal could not be set aside (`refusal_unrecorded`, #1201) | a mail consumer is paused after an outage (`sender_outage`) | the first that holds, in the order [why sends are waiting](#why-sends-are-waiting) lists | the [why sends are waiting](#why-sends-are-waiting) panel (every reason, the 24-hour count, the resume time, the Mail queue link) and the [mail sender panel](#mail-sender-panel) (each consumer's line and any open incident) | **Clear the halt** ([ADM-13 PR 4](#clear-a-halted-mail-sender), not built). The panel content keeps its links: the deployment runbook under a not-running line, the mail-provider outage runbook beside an outage pause, Pause and resume mail beside the pause line, and Sent mail: waiting to retry beside the retry line. |
 | **ParishSoft refresh** | a refused large change (`source_destructive_change`, whose problem block holds the refused counts table); a different organization (`source_tenant_mismatch`); while the campaign has Reminders still scheduled, an unknown No-reminders WorkGroup (`workgroup_missing`, new in the shared list, the #861 concern) | the last full refresh failed (`source_failed`); ParishSoft could not be reached (`source_failing`); the data is out of date (`source_late`); old copies are not being removed (`source_retention_failing`); an unknown No-reminders WorkGroup while no Reminder is scheduled | the first that holds, in the order the [ParishSoft refresh panel](#parishsoft-refresh-panel) lists | the [ParishSoft refresh panel](#parishsoft-refresh-panel): refresh times, and held and skipped refreshes | **Accept this change once** (its tick box, preview and the example Families of #1213), directly after the refusal's counts table, as the Administrator asked on #1210. The problem sentences keep their links (the ParishSoft outage runbook, Check the No-reminders WorkGroup setting), and Refresh from ParishSoft ends the panel content. |
-| **Backups** | a backup is overdue (`backup_rpo_breach`) | an off-site copy failed (`backup_offsite_failed`); the backup key changed (`backup_key_changed`); the newest backup, started after the configured key was activated, was sealed to another key (`backup_key_mismatch`, new); a requested backup failed, did not finish or was not picked up (`backup_request_failed`, new, until a newer request replaces it; a newer finished backup also clears one that failed or did not finish, but not one never picked up, since a good nightly backup does not prove the server checks for requests); in Production, off-site copies are not set up (`offsite_missing`, new) | "Last backup 3 hours ago; off-site copy 3 hours ago"; "Backup requested at 10:42 AM is running" | the [backups panel](#backups-panel) | **Take a backup now**. Off-site backups (Google Drive) stays in the panel content beside the off-site line. |
+| **Backups** | a backup is overdue (`backup_rpo_breach`); a backup was refused because no usable backup encryption key is installed (`backup_key_unusable`, new with [#2548](https://github.com/epiphany40223/parishkit/issues/2548): its CRITICAL operational entry, which the operations specification's [sealed backup files](../operations/spec.md#sealed-backup-files) defines, is newer than the newest completed backup, "Backup refused: no usable backup encryption key") | an off-site copy failed (`backup_offsite_failed`); the backup key changed (`backup_key_changed`); the newest backup, started after the configured key was activated, was sealed to another key (`backup_key_mismatch`, new); a requested backup failed, did not finish or was not picked up (`backup_request_failed`, new, until a newer request replaces it; a newer finished backup also clears one that failed or did not finish, but not one never picked up, since a good nightly backup does not prove the server checks for requests); in Production, off-site copies are not set up (`offsite_missing`, new) | "Last backup 3 hours ago; off-site copy 3 hours ago"; "Backup requested at 10:42 AM is running" | the [backups panel](#backups-panel) | **Take a backup now**. Off-site backups (Google Drive) stays in the panel content beside the off-site line. |
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
@@ -11595,7 +11879,9 @@ cannot disagree.
   scheduled, otherwise a warning), and the warnings
   `backup_key_mismatch`, `backup_request_failed` and `offsite_missing`
   (Production only), join the shared list, so Home and the page agree on
-  them.
+  them. With #2548 the error `backup_key_unusable` joins it too; its fact
+  (the newest `backup_key_unusable` operational entry's time beside the
+  newest completed backup's) is one more column of `HEALTH_SQL`.
   - Their facts are columns of `HEALTH_SQL`, the statement Home already
     runs: the newest backup request, the key the newest backup was sealed
     to and when it started, when the configured key was activated (the
@@ -11858,6 +12144,7 @@ The same problem never appears twice in ways that disagree.
   | `source_credential_failed` | `source_failing` | the banner keeps "ParishSoft API key was refused", which names the cause; the tile's sentence names it too when the connection record does |
   | `mail_provider_failed` | `sender_halted` | the banner keeps "Email sending failed", because the event is also recorded for failures that halt nothing; it links the Mail tile only while a halt is current |
   | `retry_refusal_unrecorded` | `refusal_unrecorded` | the banner keeps "A refused email address could not be set aside"; the problem lasts exactly as long as the unacknowledged entry ([#1201](#system-health)), so its group links the Mail tile while it shows |
+  | `backup_key_unusable` | `backup_key_unusable` | shared: "Backup refused: no usable backup encryption key" (#2548); its group links the Backups tile, and a requested backup it refused also shows as failed there (`backup_request_failed`) |
 
   The other CRITICAL events (`source_held`, `task_failed`, `fact_drift`,
   `due_work_lag` and `boundary_lag`) have no registry problem kind, so
@@ -13263,9 +13550,13 @@ or cannot do them at all:
 - **Restore and the restore drill.** They need the backup private key,
   which is never on the server, and they stop the services the portal runs
   on. The [Restore review page](#restore-release) follows a restore.
-- **Backup keys:** making the key pair, opening backups, answering the key
-  challenge (`backup-keygen`, `backup-open`, `backup-prove`) and installing
-  the first public key. Replacing the public key is already a portal action.
+- **Backup keys:** opening backups (`backup-open`, in the release image)
+  and installing the first public key (and the new one at the
+  [switch](../operations/spec.md#switching-to-the-openssl-key)). Making
+  a key pair and answering the key challenge are neither server nor
+  portal work: the parish's trusted key maker runs `openssl` on their own
+  computer (#2548,
+  [operations](../operations/spec.md#backup-encryption-key)). Replacing the public key is already a portal action.
 - **The backup schedule and off-host copies made outside the application**
   (the cron entries, including request mode, and any `rsync` or `rclone`
   copy). The application cannot read or change the host's cron.

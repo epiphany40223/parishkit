@@ -1388,7 +1388,12 @@ wrapper's secret input
   standard input option, the line's tag and the page's limit:
   `integration key replace` (`--secret-file`, `--secret-stdin`,
   `pk-admin-secret/1`, 128 KiB), `integration backup-key challenge`
-  (`--public-key-file` only, `pk-admin-public-key/1`, 200 bytes) and
+  (`--public-key-file` only, `pk-admin-public-key/1`,
+  `backup_key.MAX_KEY_TEXT`, 16,384 bytes, #2548: not the 4,096-character
+  key limit itself, so a private key, even as bare base64, arrives whole
+  and the command's parser names it first, in the order of the operations
+  specification's
+  [admitted public keys](../operations/spec.md#admitted-public-keys)) and
   `integration backup-key preview` (`--code-file`, `--code-stdin`,
   `pk-admin-proof/1`, 200 bytes; the page's field limit,
   `backup_key.MAX_FIELD`). It accepts each option only for its command,
@@ -1480,8 +1485,9 @@ wrapper's secret input
   status and Finish switching commands are described in
   [Integrations and credentials](#integrations-and-credentials).
 - **Backup key.** Three steps, as on the page: `integration backup-key
-  challenge --public-key-file <path>` returns the proof-of-possession
-  challenge; `integration backup-key preview --intent <token>
+  challenge --public-key-file <path>` takes the PEM public key `openssl`
+  wrote and returns the proof-of-possession challenge with the page's fixed
+  `openssl` commands; `integration backup-key preview --intent <token>
   --code-file <path>|--code-stdin` submits the proof; and
   `integration backup-key confirm --token …` prompts and makes the same
   configuration request and `backup_key_replaced` security event as the page.
@@ -1489,8 +1495,14 @@ wrapper's secret input
   public key file and the proof code (file or terminal) exactly as it reads a
   secret, and sends each after the preamble on its own tagged base64 line,
   `pk-admin-public-key/1 <base64>` and `pk-admin-proof/1 <base64>`. A
-  value over the page's 200-byte field limit, or not UTF-8, is `invalid` at
-  `public_key` or `code`, never quoting it.
+  public key file that contains `PRIVATE KEY`, in any case, is refused
+  first, whatever its length and before anything is sent, with the
+  admitted-key list's `key_private` message and code. Otherwise the
+  wrapper sends at most `backup_key.MAX_KEY_TEXT` bytes of it plus one,
+  and the command's parser refuses as the page does, in the list's order
+  (a bare-base64 private key is `key_private`, then anything over 4,096
+  characters is `key_too_long`). A code over 200 bytes, or a value that
+  is not UTF-8, is `invalid` at `public_key` or `code`, never quoting it.
   Its configuration request records the session's sign-in instant through
   `sign_in_instant`, as the page does, and needs no SQL change. See
   [Integrations and credentials](#integrations-and-credentials) for each
@@ -4706,20 +4718,33 @@ read, so Staff is `denied` before anything else; a read-only session is
 refused; the page has no step-up any more, #1547):
 
 - `integration backup-key challenge --public-key-file PATH` runs the page's
-  `check_new_key` and `start_proof` in one read snapshot: a private key
-  (the top bit set, or the private half of the key in use), a text that is
-  not one public key or the key already in use is `invalid` at
-  `public_key` in the page's words, never quoting the paste. It prints
-  `version`, `current` (the page's "Key in use": `source`, `fingerprint`,
-  `backup_at`), `fingerprint` (the new key's), `challenge` (the sealed code
-  line `pk-stewardship backup-prove` opens on the key machine) and
+  `check_new_key` and `start_proof` in one read snapshot. `PATH` is the
+  PEM public key `openssl` wrote (`stewardship-backup.pub`), read as
+  the page reads a paste. Every refusal in the operations
+  specification's
+  [admitted public keys](../operations/spec.md#admitted-public-keys) list,
+  in its order, is `invalid` at `public_key` in that list's words, with
+  its error code, never quoting the file. It prints `version`, `current` (the
+  page's "Key in use": `source`, `fingerprint`, `backup_at`),
+  `fingerprint` (the new key's), `challenge` (the page's one base64 line,
+  an ML-KEM-1024 encapsulation to the new key), `commands` (the page's
+  four fixed proof commands, exactly as the operations specification's
+  [proof](../operations/spec.md#proving-the-private-key) gives them:
+  `macos` and `macos_file`, the Mac forms with Homebrew's `openssl` named
+  as `"$(brew --prefix openssl)/bin/openssl"`, from the clipboard and from
+  the file;
+  `git_bash`, from Git Bash's clipboard; and `file`, from the file with
+  `openssl`, for Linux and Git Bash. The challenge is never inside a
+  command, and the file forms read it saved as `challenge.txt` in the key
+  folder, for example with `jq -r .challenge`) and
   `intent`, the page's own signed intent, in which the pasted key is
   encrypted under a server key exactly as in the page's hidden field
   (valid fifteen minutes). It records nothing.
 - `integration backup-key preview --intent TOKEN (--code-file PATH |
-  --code-stdin)` runs the page's `finish_proof`: a code that does not
-  match is `invalid` at `code` in the page's words (the same intent may be
-  tried again); an expired intent, or one made before the settings
+  --code-stdin)` runs the page's `finish_proof`: a code the page refuses
+  (`code_format`, `code_openssl_failed`, `code_mismatch`) is `invalid` at
+  `code` in the page's words, with its code (the same intent may be tried
+  again); an expired intent, or one made before the settings
   changed, is `stale_version`; an altered one is `invalid` at `intent`;
   another Administrator's is `denied`. A match is reviewed by the page's
   `review_change` (which the page's review also calls): it prints
@@ -4800,7 +4825,10 @@ as the host operator (`actor_kind` `operator`), not as a portal user:
   run in every restore and available to end every session at once;
 - backup: `backup` (including the request mode that
   [System health](../admin-portal/spec.md#take-a-backup-now) adds),
-  `backup-keygen`, `backup-open`, `backup-prove`;
+  `backup-open` and `backup-key-check` (the key pair is made and proved
+  with `openssl`, not the image; `backup-keygen` and `backup-prove` are
+  removed, see the operations specification's
+  [Backup encryption key](../operations/spec.md#backup-encryption-key));
 - debug logging: `debug-off-clear`, which clears the System health
   [debug-off switch](../admin-portal/spec.md#turn-off-debug-logging)
   (ADM-13), run offline from the admin-recovery profile; it records
