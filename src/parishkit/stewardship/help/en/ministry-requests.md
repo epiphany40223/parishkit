@@ -33,13 +33,31 @@ A Ministry leader can edit a request only into another Ministry they lead.
 Ticks cover the page you are on. A button waits until every ticked request
 offers it.
 
+## Reach a Member {#leader-contact roles=ministry_leader}
+
+Each Member's email and phone numbers are under the Member's name. “Not
+published” means the Member has not agreed to share it.
+
+While a request is still to review, you can note a call or an email you made.
+Choose the Ministry in the row to open the request's own page.
+
+## Download the requests {#leader-download roles=ministry_leader}
+
+Choose an export button below the table. The file holds the requests your
+filters show. It has Members' contact details, so keep it private.
+
 ## Enter accepted changes in ParishSoft {#enter roles=administrator,staff}
 
-1. Set **Stage** to **To enter by hand**.
+1. Set **Stage** to **To enter by hand**, and choose **Apply filters**.
 2. Make each change in ParishSoft. Date a join on the first day of the
    [commitment period](help:glossary#commitment-period), and a leave on the
    day before it.
 3. Choose **Entered by hand** on its row.
+
+## Add a request {#add roles=administrator,staff}
+
+Choose **Add**, above the table, for a request no Family sent, such as one made
+by phone. It starts accepted, and the Family must have responded.
 
 ## Stages, in short {#stages roles=administrator,staff}
 
@@ -47,7 +65,8 @@ offers it.
 - **To enter by hand**: accepted; waiting for Staff to change ParishSoft.
 - **Entered by hand**: Staff marked it entered in ParishSoft.
 - **Ignored**: declined; no change will be made.
-- **Confirmed**: a ParishSoft refresh shows the change.
+- **Confirmed**: a [ParishSoft refresh](help:glossary#parishsoft-refresh) shows
+  the change.
 - **History**: replaced or withdrawn; nothing to do.
 
 ## Stages for Ministry leaders {#leader-stages roles=ministry_leader}
@@ -55,7 +74,8 @@ offers it.
 - **To review**: nobody has decided it yet.
 - **Accepted**: you or Staff accepted it. Staff change ParishSoft.
 - **Ignored**: declined; no change will be made.
-- **Confirmed**: a ParishSoft refresh shows the change.
+- **Confirmed**: a [ParishSoft refresh](help:glossary#parishsoft-refresh) shows
+  the change.
 - **History**: replaced or withdrawn; nothing to do.
 
 ## If something looks out of date {#out-of-date roles=administrator,staff}
