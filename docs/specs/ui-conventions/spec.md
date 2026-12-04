@@ -583,6 +583,7 @@ rest on [common states](../sync/ui/prototypes/states.html).
 | JavaScript panel | `.js-required`, `.no-js-panel` | [UI-R-001](#pages-and-navigation) |
 | Shell | `.shell`, `.sidebar`, `.topbar`, `.pk-skip-link` and the classes below | `shell.css` and `shell.js`, separate files that are not part of `parishkit.css`, and the opt-in `nav-groups.css` and `nav-groups.js`; see [the shell](#the-shell), [UI-R-007](#pages-and-navigation) and [UI-R-008](#pages-and-navigation) |
 | Toggletip | `.tip-line`, `.tip-toggle`, `.tip-note` | Optional `toggletip.css` and `toggletip.js`; see below and [UI-R-005](#pages-and-navigation) |
+| Help panel | `.help-panel`, `-top`, `-body`, `-state`, `-topic`, `-foot` | Optional `help.css` and `help.js`; see below and [UI-R-006](#help-topics) |
 
 A product's page that uses the toggletip loads `toggletip.css` after
 `parishkit.css`, and `toggletip.js` with `defer`. Markup is its whole
@@ -645,6 +646,91 @@ anything around it. (The `href` is the product's address of the sprite.)
     class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg></button>
   <span class="tip-note" id="sender-tip" hidden>Shown as the From name.</span>
 </div>
+```
+
+A product that chooses help topics loads `help.css` after `parishkit.css`, and
+`help.js` with `defer`, on every page with the Help control. How the panel
+opens, closes, moves focus and is remembered is [UI-R-006](#help-topics);
+markup is its whole interface, and links drawn later work with no call.
+
+- `data-help-toggle` (the address of the page's topic) marks the one Help
+  control; `data-help-open` marks any other link to a topic. The panel's
+  `data-help-base` is the path every topic's address lies under. A topic's
+  link to another topic opens it in the panel.
+- The panel stands outside live regions and redrawn regions, as does the Help
+  control. Its words are the product's, in `data-help-state` elements
+  (`loading`, `failed`, `signed-out`); the script says them once, politely.
+- A control counts as covered if any of it is under the panel, a heading if
+  any of its words are, and `<main>` or a `role="region"` box only if all of
+  it is.
+- Opened at a section, focus goes on from the panel's heading to the section's
+  once the topic is there, if it is still on the panel's heading.
+- Opened from a modal `<dialog>` (only that makes the page inert), the panel
+  is moved into it; it comes home when the dialog closes.
+- Escape goes first to a toggletip's note, then to any handler that prevents
+  its default (a page's own Escape handler must, when it acts), a modal dialog
+  or popover over the panel, and a search field it empties; then it closes the
+  panel, before a dialog the panel is in.
+- Focus given back to a control out of view brings it just into view
+  ([UI-A-005](#accessibility)). Focus that returns with the window is the
+  pointer's if the pointer put it there.
+- Pending: two points are as UI-R-006 says today, and the Administrator has
+  not decided whether to change them
+  ([#2616](https://github.com/epiphany40223/parishkit/issues/2616)). Escape in
+  a page field also gives focus to the opener (proposed: only focus that was
+  in the panel goes back). A control wholly under the panel that the pointer
+  gave focus, by its label, leaves the panel open (proposed: it closes).
+
+A topic's address is its full page, an absolute path with no query. That page
+holds no panel, since the topic's ids would be doubled, and is `no-store` or
+sends `Vary: X-ParishKit-Region`. The panel reads the address with a GET
+carrying `X-ParishKit-Read: passive` ([UI-S-003](#security-relevant-ui)) and
+`X-ParishKit-Region: help`, and the product answers, with
+`Cache-Control: no-store` and no cookie (the family's check of an answer is
+`answer_problems` in `tests/shared_ui/help_panel.py`):
+
+- **200**, `text/html`, `X-ParishKit-Region: help`: the topic alone. It begins
+  with its title (`<h3>`); every `id` is unique and begins with `help-`, not
+  `help-panel`; links and images are absolute paths; no script, style, form,
+  frame, live region or `data-help-*` attribute. The script parses it apart,
+  takes out what it may not hold and moves its nodes in; it writes no markup.
+- **401** with `{"error": "signed_out"}` (and any message beside it): the
+  panel says the session ended.
+- Anything else (a redirect, another status or type, no region header, no
+  answer in 20 seconds): the panel says it could not be loaded. A read is
+  repeated only when the person asks again.
+
+The page's policy needs `connect-src 'self'`.
+
+```html
+<button class="btn btn-sm" type="button" data-help-toggle="/help/requests/"
+  aria-expanded="false" aria-controls="help-panel">Help</button>
+<a href="/help/requests/#help-requests-stages" data-help-open>Learn how</a>
+
+<aside class="help-panel" id="help-panel" aria-labelledby="help-panel-heading"
+  data-help-panel data-help-base="/help/" hidden>
+  <div class="help-panel-top">
+    <h2 id="help-panel-heading" tabindex="-1" data-help-heading>Help</h2>
+    <button class="btn btn-icon" type="button" data-help-close
+      aria-label="Close help"><svg class="icon" aria-hidden="true"><use
+      href="icons.svg#i-close"/></svg></button>
+  </div>
+  <div class="help-panel-body" tabindex="0" role="group"
+    aria-label="Help topic" data-help-body>
+    <p class="help-panel-state" data-help-state="loading" hidden><span
+      class="spinner" aria-hidden="true"></span>Loading this topic…</p>
+    <p class="help-panel-state" data-help-state="failed" hidden>This topic
+      could not be loaded. <a href="/help/" data-help-full target="_blank"
+      rel="noopener">Open it in full page<span class="visually-hidden"> (new
+      tab)</span></a></p>
+    <p class="help-panel-state" data-help-state="signed-out" hidden>Your
+      session ended. Sign in again in a new tab, then open Help again.</p>
+    <div class="help-panel-topic" data-help-topic></div>
+  </div>
+  <div class="help-panel-foot"><a href="/help/">All help topics</a>
+    <a href="/help/" data-help-full target="_blank" rel="noopener">Open in
+      full page<span class="visually-hidden"> (new tab)</span></a></div>
+</aside>
 ```
 
 Two richer components are built for Sync first. They are family patterns,

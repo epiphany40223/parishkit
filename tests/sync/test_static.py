@@ -18,7 +18,14 @@ FAMILY = Path(ui.__file__).parent / "static" / "parishkit"
 SYNC = Path(sync.__file__).parent
 
 # The shared app's files that Sync does not load.
-OPTIONAL = ("comfortable.css", "fallback-light.css", "toggletip.css", "toggletip.js")
+OPTIONAL = (
+    "comfortable.css",
+    "fallback-light.css",
+    "toggletip.css",
+    "toggletip.js",
+    "help.css",
+    "help.js",
+)
 
 ASSETS = (
     "parishkit/parishkit.css",
@@ -109,13 +116,14 @@ def test_sync_layer_imports_the_shared_family_layer():
 
 def test_sync_loads_the_light_fallback_and_no_other_optional_family_file():
     """The shared app also holds files for products that choose them: two
-    sheets (#2607) and the toggletip (#2610, until #2601). Sync takes
+    sheets (#2607), the toggletip (#2610, until #2601) and the Help panel
+    (#2616). Sync takes
     ``fallback-light.css`` for the browser floor (#2691), by ``@import``
     straight after the family layer, so it comes after ``parishkit.css`` and
     before the shared shell and Sync's accent as on Stewardship's pages; no
     other file of Sync's names it. Sync keeps the default density and has no
-    toggletip: none of its files, nor the family files they load (shell.css
-    and shell.js included), name the other optional files."""
+    toggletip or Help panel: none of its files, nor the family files they
+    load (shell.css and shell.js included), name the other optional files."""
     text = Path(finders.find("sync/sync.css")).read_text()
     assert re.findall(r"@import[^;]*;", strip_comments(text)) == [
         '@import url("../parishkit/parishkit.css");',
@@ -140,7 +148,7 @@ def test_sync_loads_the_light_fallback_and_no_other_optional_family_file():
     assert naming == {
         name: [sync_css] if name == "fallback-light.css" else [] for name in OPTIONAL
     }
-    for name in ("data-density", "data-tip-toggle", "tip-note"):
+    for name in ("data-density", "data-tip-toggle", "tip-note", "data-help-"):
         assert [path for path in loaded if name in path.read_text()] == [], name
 
 

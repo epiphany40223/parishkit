@@ -150,6 +150,13 @@ ALLOWED = [
         " it was, as Safari's does), so focus goes to the group's button"
         " rather than falling out of the menu or the open drawer",
     ),
+    (
+        "help.js",
+        "if (target && target.isConnected) target.focus({ preventScroll: true });",
+        "the shared Help panel (Sync's pages don't load it): the person opened"
+        " it (its heading, or the section they asked for) or closed it (its"
+        " opener, else the Help control)",
+    ),
 ]
 
 

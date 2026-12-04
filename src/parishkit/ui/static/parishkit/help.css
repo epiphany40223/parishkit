@@ -1,0 +1,91 @@
+/*
+ * ParishKit Help panel (#2616, UI-R-006).
+ *
+ * Optional: a page loads it after parishkit.css, with help.js. The panel
+ * floats over the page, so opening it moves nothing (UI-R-011), with no scrim
+ * and nothing inert. Only family tokens, no colour or token of its own; the
+ * family's reduced-motion rule stops its one slide (UI-A-007). Markup:
+ * docs/specs/ui-conventions/spec.md, Family components.
+ */
+
+/* Above a product's own layers (its drawer and top bar); below a toggletip's
+   note and a modal dialog, which are drawn over everything. */
+.help-panel {
+  position: fixed; inset-block: 0; inset-inline: auto 0; z-index: 50;
+  display: flex; flex-direction: column;
+  width: min(27rem, 100vw);
+  border-inline-start: 1px solid var(--border-control);
+  background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--text-base); font-weight: 400; line-height: 1.6; text-align: start;
+}
+.help-panel[hidden], .help-panel [hidden] { display: none; }
+
+/* A panel a person opened slides in; one that was remembered is just there. */
+.help-panel[data-help-arriving] { animation: help-panel-arrive .2s var(--ease); }
+[dir="rtl"] .help-panel[data-help-arriving] { animation-name: help-panel-arrive-rtl; }
+@keyframes help-panel-arrive { from { transform: translateX(100%); } }
+@keyframes help-panel-arrive-rtl { from { transform: translateX(-100%); } }
+
+.help-panel-top {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s2);
+  flex: none;
+  min-height: 3.25rem;
+  padding-block: var(--s2); padding-inline: var(--s5) var(--s2);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+.help-panel-top h2 { font-size: var(--text-base); }
+
+/* position: what is placed in a topic scrolls with it, and stays within. */
+.help-panel-body {
+  position: relative;
+  flex: 1; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--s5) var(--s5) var(--s8);
+  overflow-wrap: anywhere;
+}
+.help-panel-body:focus-visible { outline-offset: -2px; }
+
+/* One state shows at a time: loading, could not be loaded, signed out. */
+.help-panel-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; color: var(--text-muted); }
+
+.help-panel-topic :is(h2, h3, h4) { margin: var(--s6) 0 var(--s2); }
+.help-panel-topic > :is(h2, h3, h4):first-child { margin-top: 0; }
+.help-panel-topic :is(ol, ul) { margin: 0 0 var(--s3); padding-inline-start: var(--s6); }
+.help-panel-topic li + li, .help-panel-topic li > :is(ol, ul) { margin-top: var(--s2); }
+.help-panel-topic pre { white-space: pre-wrap; }
+.help-panel-topic img { max-width: 100%; height: auto; }
+/* A table keeps its words whole; a wide one scrolls in the body, which takes
+   focus. */
+.help-panel-topic :is(th, td) { overflow-wrap: normal; }
+
+.help-panel-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s1) var(--s4);
+  flex: none;
+  padding: var(--s3) var(--s5);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+/* A target at least 24 px high (UI-A-004). */
+.help-panel-foot a { display: inline-flex; align-items: center; gap: var(--s1); min-height: 1.5rem; }
+
+/* Below 60rem (help.js has the same width): a sheet over the whole page,
+   which does not scroll behind it. Its place is kept: the family reserves the
+   scrollbar's gutter. */
+@media screen and (width < 60rem) {
+  .help-panel { width: auto; inset-inline: 0; border-inline-start: 0; }
+  html:has(.help-panel:not([hidden])) { overflow: hidden; }
+}
+
+/* A very short window (a laptop at 400% zoom): all of it scrolls, so its top
+   and foot do not leave the topic a slit. */
+@media (height < 20rem) {
+  .help-panel { overflow-y: auto; overscroll-behavior: contain; }
+  .help-panel-body { flex: none; overflow: visible; }
+}
+
+/* On paper it would cover the page. */
+@media print {
+  .help-panel { display: none; }
+}
