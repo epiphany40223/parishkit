@@ -19,7 +19,7 @@ pytestmark = pytest.mark.parametrize(
 
 # Both pages' Sign out forms, by where they are drawn.
 WHERE = {
-    "menu": ".admin-signout",
+    "menu": "#sidebar .account",
     "page": "main form[action='/admin/logout']",
 }
 
@@ -38,10 +38,10 @@ def logouts(page):
 
 
 def sign_out_button(page, where):
-    """The Sign out button, opening the narrow-screen menu when it is shut."""
+    """The Sign out button, opening the narrow-screen drawer when it is shut."""
     button = page.locator(WHERE[where]).get_by_role("button", name="Sign out")
     if where == "menu" and not button.is_visible():
-        page.get_by_text("Menu", exact=True).first.click()
+        page.get_by_role("button", name="Menu").click()
     return button
 
 

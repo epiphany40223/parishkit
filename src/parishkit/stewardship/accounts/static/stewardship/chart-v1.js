@@ -59,25 +59,35 @@
   // Each light value's token name, and each token's light value, read once
   // from the light rules. Two tokens with one light value share their dark
   // value too (tested), so the first is as good as any.
+  // A classic Admin page in the shell (#2662) takes its light values from
+  // classic-bridge.css's root rule (BRIDGED) instead, the family's, which
+  // the printed page draws in too: a chart printed light matches the page.
+  // The specification's own (classic) values still name the tokens.
+  const BRIDGED = "html.admin-document.admin-document";
   let names = null;
   const lights = new Map();
   const tokenNames = () => {
     if (names && names.size) return names;
     names = new Map();
+    const bridged = new Map();
     for (const sheet of document.styleSheets) {
       let rules;
       try { rules = sheet.cssRules; } catch (_) { continue; }
       for (const rule of rules) {
         if (!(rule instanceof CSSStyleRule)) continue;
-        if (!rule.selectorText.split(",").some((part) => part.trim() === ".light-card")) continue;
+        const parts = rule.selectorText.split(",").map((part) => part.trim());
+        const bridge = parts.includes(BRIDGED);
+        if (!bridge && !parts.includes(".light-card")) continue;
         for (const name of rule.style) {
           const value = rule.style.getPropertyValue(name).trim();
           if (!name.startsWith("--") || !HEX.test(value)) continue;
+          if (bridge) { bridged.set(name, hex6(value)); continue; }
           lights.set(name, hex6(value));
           if (!names.has(hex6(value))) names.set(hex6(value), name);
         }
       }
     }
+    for (const [name, value] of bridged) if (lights.has(name)) lights.set(name, value);
     return names;
   };
   // ``spec`` with each token colour in its value at ``root``, and the

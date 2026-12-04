@@ -501,7 +501,9 @@ def test_django_choice_group_error_clears_together(page, component_origin):
     assert radios.evaluate_all(
         "nodes => nodes.map((node) => node.getAttribute('aria-invalid'))"
     ) == ["false", "false"]
-    assert page.locator("fieldset").get_attribute("aria-describedby") is None
+    # The group's own fieldset: the sidebar's Appearance radios are one too.
+    group = page.locator("fieldset", has=radios.first)
+    assert group.get_attribute("aria-describedby") is None
 
 
 def test_server_only_error_clears_when_its_field_is_edited(page, component_origin):

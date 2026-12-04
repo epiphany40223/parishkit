@@ -1,7 +1,7 @@
 {% comment %}
   An unavailable in-page control: shown greyed out, not a link or action,
   with a one-line reason in a tip (UX conventions spec, navigation rule 10). It
-  uses the same pattern as an unavailable menu entry (admin-navigation.html):
+  uses the pattern an unavailable menu entry used before the shell (#2662):
   a link without href, so activating it does nothing, that stays in the tab
   order with role="link" and aria-disabled="true", and whose reason is a
   role="tooltip" element named by aria-describedby, so screen readers

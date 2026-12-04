@@ -59,7 +59,7 @@ def test_the_search_route_is_a_non_page_action():
 
 
 def _page(find_family):
-    """An Admin page's header with (or without) the box."""
+    """An Admin page's sidebar with (or without) the box."""
     now = datetime(2026, 10, 6, tzinfo=UTC)
     chrome = {
         "sections": [],
@@ -76,18 +76,18 @@ def _page(find_family):
     )
 
 
-def test_the_header_box_is_a_labelled_post_search():
-    """A CSRF POST form with a labelled field, a live status and its results."""
+def test_the_sidebar_box_is_a_labelled_post_search():
+    """A CSRF POST form with a visibly labelled field, a live status and its
+    results, at the top of the sidebar (#2662)."""
     url = reverse("admin:find_family")
     html = _page({"url": url})
     box = html[html.index("data-find-family>") : html.index("data-find-family-results")]
     assert f'<form method="post" action="{url}"' in box
     assert 'role="search"' in box and 'name="csrfmiddlewaretoken"' in box
-    assert '<label for="find-family-search"' in box
+    assert '<label class="label" for="find-family-search">Find a Family</label>' in box
     assert 'id="find-family-search" name="search"' in box
     assert 'aria-controls="find-family-results"' in box and "aria-expanded" not in box
     assert 'role="status" aria-live="polite"' in box
-    assert 'placeholder="Find a Family"' in box
     help_text = box[box.index('id="find-family-help"') :]
     help_text = help_text[: help_text.index("</span>")]
     for words in ("Family name", "Member's name", "DUID", "envelope number", "address"):

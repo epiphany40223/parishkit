@@ -1,4 +1,4 @@
-"""The header's Find a Family box on an Admin page (#561, NAV-19).
+"""The sidebar's Find a Family box on an Admin page (#561, NAV-19).
 
 ``PATH`` is an Admin page whose chrome offers the box. Its search posts to
 ``FIND``, which the fixture server does not serve: each test answers it
@@ -55,8 +55,8 @@ ANSWERS = {"examp": _answer(8, 12), "example 3": _answer(1, 1)}
 NONE = _answer(0, 0)
 
 
-# A long parish name beside the box and both header pills (#561 review):
-# the header must still fit a tablet-width window.
+# A long parish name with the box and both status pills (#561 review): the
+# page must still fit a tablet-width window.
 LONG = "/find-family-long"
 LONG_NAME = "The Catholic Community of the Most Holy Epiphany of Our Lord"
 # The "See all" button's POST lands here: the fixture server answers it
@@ -72,7 +72,7 @@ POSTS = {
 
 
 def components(context, admin):
-    """The Admin page with the box in its header, and one with a long name."""
+    """The Admin page with the box in its sidebar, and one with a long name."""
     chrome = admin | {"find_family": {"url": FIND}}
     page = engines["django"].from_string(PAGE)
     return {

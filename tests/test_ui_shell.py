@@ -339,9 +339,11 @@ def test_stewardship_loads_it_and_sync_not_yet():
     """Stewardship's Admin base loads the shell as "The shell" says (step 3
     of #2627): shell.css linked after the family layer and before
     Stewardship's sheets, shell.js with defer, and the markup contract's
-    hooks; no other Stewardship file links it, and its own drawer script is
-    gone (tests/stewardship/test_converted_pages.py checks the rendered
-    page). Sync does not load it until step 2, which changes this."""
+    hooks; only its classic Admin base also loads it (#2662: shell.js
+    linked, shell.css imported by classic-bridge.css), and its own drawer
+    script is gone (tests/stewardship/test_converted_pages.py checks the
+    rendered pages). Sync does not load it until step 2, which changes
+    this."""
     templates = PRODUCTS["stewardship"] / "accounts/templates/stewardship"
     base = (templates / "admin-page.html").read_text(encoding="utf-8")
     links = re.findall(r"rel=\"stylesheet\" href=\"{% static '([^']+)' %}\"", base)
@@ -364,7 +366,11 @@ def test_stewardship_loads_it_and_sync_not_yet():
         and path.is_file()
         and "{% static 'parishkit/shell." in path.read_text(encoding="utf-8")
     ]
-    assert linking == ["admin-page.html"]
+    assert linking == ["admin-base.html", "admin-page.html"]
+    bridge = PRODUCTS["stewardship"] / "accounts/static/stewardship/classic-bridge.css"
+    assert '@import url("../parishkit/shell.css") layer(shell);' in bridge.read_text(
+        encoding="utf-8"
+    )
     assert not list(PRODUCTS["stewardship"].rglob("admin-shell.js"))
 
     files = [
