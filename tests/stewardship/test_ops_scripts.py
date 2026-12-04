@@ -215,6 +215,9 @@ def test_sql_state_literals_are_real_states():
 # FAKE_ATTEST_FAIL is set, and its --help names the flags release.sh uses
 # except FAKE_GH_LACKS (one flag, then named only in prose), as an older
 # gh does; with FAKE_HELP_FAIL it fails as a gh without attestation does.
+# With FAKE_MOVE_MAIN, that --help call (in release.sh's step 1, after it
+# read main) also lands an empty commit on FAKE_REMOTE's main, or with
+# FAKE_BREAK_REMOTE makes FAKE_REMOTE unreadable (its path moved aside).
 # Every product's required jobs (release_evidence.REQUIRED_JOBS, which
 # test_release_evidence.py pins this to), which a fake run's jobs list.
 REQUIRED_JOBS = (
@@ -299,6 +302,14 @@ case "$*" in
         echo "publish Application image: \`{IMAGE}\`"
         if [ -n "${{FAKE_LOG_EXTRA-}}" ]; then echo "$FAKE_LOG_EXTRA"; fi ;;
     "attestation verify --help")
+        if [ -n "${{FAKE_BREAK_REMOTE-}}" ]; then
+            mv "$FAKE_REMOTE" "$FAKE_REMOTE.gone"
+        fi
+        if [ -n "${{FAKE_MOVE_MAIN-}}" ]; then
+            bare=(git --git-dir="$FAKE_REMOTE")
+            moved=$("${{bare[@]}}" commit-tree -p main -m moved "main^{{tree}}")
+            "${{bare[@]}}" update-ref refs/heads/main "$moved"
+        fi
         if [ -n "${{FAKE_HELP_FAIL-}}" ]; then
             echo "unknown command \"attestation\" for \"gh\"" >&2; exit 1
         fi
@@ -702,6 +713,13 @@ def test_release_refuses_bad_arguments_before_anything(tmp_path):
             ((), 2, "usage:"),
             (("--force", "1.2.3"), 2, "usage:"),
             (("1.2.3", "1", "2"), 2, "usage:"),
+            (("--commit",), 2, "usage:"),
+            (("--commit", "1.2.3"), 2, "usage:"),
+            (("--commit", "main", "1.2.3"), 1, "--commit must be a commit SHA"),
+            # Given but empty (a variable that failed to expand) is refused,
+            # never taken as main's head.
+            (("--commit", "", "1.2.3"), 1, "--commit must be a commit SHA"),
+            (("--commit", "ABCDEF0", "1.2.3"), 1, "--commit must be a commit SHA"),
         )
     ):
         result, calls = run_release(tmp_path / str(n), work, *args)
@@ -915,6 +933,275 @@ def test_release_with_a_named_run_tags_and_prints_the_digest(tmp_path):
         "--source-ref refs/tags/stewardship-v1.2.3 --deny-self-hosted-runners"
     )
     assert f"verified the build provenance of {IMAGE}" in result.stderr
+
+
+def test_release_with_a_chosen_commit_tags_it_after_main_moved(tmp_path):
+    """--commit SHA: every check runs on that commit and the tag names it (#2659).
+
+    main has since moved on, past a version bump and a Stewardship change:
+    the version is read from the chosen commit, not main or the worktree,
+    and its own run is the evidence.
+    """
+    work, remote, sha = release_repo(tmp_path)
+    (work / "pyproject.toml").write_text('[project]\nversion = "1.2.4"\n')
+    (work / "src" / "parishkit" / "stewardship").mkdir(parents=True)
+    (work / "src" / "parishkit" / "stewardship" / "x.py").write_text("X = 1\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "later", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    moved = git("rev-parse", "HEAD", cwd=work)
+    common = {"ci_runs": f"60|{sha}\n", "FAKE_HEAD": sha, "FAKE_RELEASE_RUN": "99"}
+    result, calls = run_release(
+        tmp_path / "named", work, "--yes", "--commit", sha[:10], "1.2.3", "60", **common
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == IMAGE + "\n"
+    assert f"release commit {sha} (version 1.2.3; main is {moved})" in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
+    assert not any("workflow run" in c for c in calls)
+    git("push", "-q", "origin", ":refs/tags/stewardship-v1.2.3", cwd=work)
+    git("tag", "-d", "stewardship-v1.2.3", cwd=work)
+    # Found rather than named, and with the options in either order.
+    result, calls = run_release(
+        tmp_path / "found", work, "--commit", sha, "--yes", "1.2.3", **common
+    )
+    assert result.returncode == 0, result.stderr
+    assert "reusing full CI run 60" in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
+    git("push", "-q", "origin", ":refs/tags/stewardship-v1.2.3", cwd=work)
+    git("tag", "-d", "stewardship-v1.2.3", cwd=work)
+    # Without --commit, main's head is the release commit, as before: it
+    # carries 1.2.4, so 1.2.3 is refused there.
+    result, calls = run_release(tmp_path / "head", work, "--yes", "1.2.3", **common)
+    assert result.returncode == 1
+    assert f"The release commit {moved} is version '1.2.4', not 1.2.3" in result.stderr
+    assert calls == []
+
+
+def test_release_with_a_chosen_commit_never_dispatches_on_a_moved_main(tmp_path):
+    """No run covers the chosen commit and main moved on: refuse, dispatch nothing.
+
+    A dispatch would test main's head, never the chosen commit.
+    """
+    work, remote, sha = release_repo(tmp_path)
+    land_on_main(work, "src/parishkit/stewardship/x.py")
+    land_head = git("rev-parse", "main", cwd=remote)
+    result, calls = run_release(
+        tmp_path,
+        work,
+        "--yes",
+        "--commit",
+        sha,
+        "1.2.3",
+        ci_runs=f"50|{UNKNOWN}\n",
+        FAKE_NEW_RUN="51",
+    )
+    assert result.returncode == 1
+    assert f"No passing or pending full CI run covers the release commit {sha}" in (
+        result.stderr
+    )
+    # It names the exact commands for both routes to a covering run.
+    for command in (
+        f"git push origin {sha}:refs/heads/release-evidence/1.2.3",
+        "gh workflow run ci.yml --repo epiphany40223/parishkit "
+        "--ref release-evidence/1.2.3 -f jobs=all",
+        f"tools/stewardship-ops/release.sh --commit {sha} 1.2.3 RUN_ID",
+        f"release_evidence.py covers --evidence MAIN_HEAD --commit {sha}",
+        "gh workflow run ci.yml --repo epiphany40223/parishkit --ref main -f jobs=all",
+    ):
+        assert command in result.stderr, command
+    assert not any("workflow run" in c for c in calls)
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+    # The first guard (the chosen commit is not step 1's main head) is what
+    # refuses here, before the re-read of main: the refusal names main as
+    # step 1 read it, not "moved". Pinned so removing that guard is caught.
+    assert f"main ({land_head}) is not that commit" in result.stderr
+    assert "has moved since step 1" not in result.stderr
+
+
+def test_release_refuses_when_the_pre_dispatch_read_of_main_fails(tmp_path):
+    """A failed (not timed out) ls-remote before dispatch is a refusal, exit 1."""
+    work, remote, sha = release_repo(tmp_path)
+    result, calls = run_release(
+        tmp_path,
+        work,
+        "--yes",
+        "1.2.3",
+        ci_runs=f"50|{UNKNOWN}\n",
+        FAKE_HEAD=sha,
+        FAKE_NEW_RUN="51",
+        FAKE_BREAK_REMOTE="1",
+    )
+    assert result.returncode == 1
+    assert "Cannot read main's head from" in result.stderr
+    assert not any("workflow run" in c for c in calls)
+
+
+def test_release_re_reads_main_just_before_dispatching(tmp_path):
+    """main moved after step 1 read it: refuse rather than test another head."""
+    work, remote, sha = release_repo(tmp_path)
+    result, calls = run_release(
+        tmp_path,
+        work,
+        "--yes",
+        "1.2.3",
+        ci_runs=f"50|{UNKNOWN}\n",
+        FAKE_HEAD=sha,
+        FAKE_NEW_RUN="51",
+        FAKE_MOVE_MAIN="1",
+    )
+    assert result.returncode == 1
+    moved = git("rev-parse", "main", cwd=remote)
+    assert f"main has moved since step 1 (it is now {moved})" in result.stderr
+    assert f"git push origin {sha}:refs/heads/release-evidence/1.2.3" in (result.stderr)
+    assert not any("workflow run" in c for c in calls)
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+
+
+def test_release_refuses_a_chosen_commit_before_the_previous_release(tmp_path):
+    """A chosen commit must descend from main's previous release (#2659).
+
+    main's history holds older commits too; releasing one would go back
+    behind a release already made.
+    """
+    work, remote, old = release_repo(tmp_path)
+    git("commit", "-q", "--allow-empty", "-m", "released", cwd=work)
+    released = git("rev-parse", "HEAD", cwd=work)
+    git("tag", "-a", "stewardship-v1.2.2", "-m", "release", cwd=work)
+    git("commit", "-q", "--allow-empty", "-m", "after", cwd=work)
+    after = git("rev-parse", "HEAD", cwd=work)
+    git("commit", "-q", "--allow-empty", "-m", "head", cwd=work)
+    git("push", "-q", "--tags", "origin", "main", cwd=work)
+    result, calls = run_release(
+        tmp_path / "old", work, "--yes", "--commit", old, "1.2.3", "60"
+    )
+    assert result.returncode == 1
+    assert (
+        f"The release commit {old} does not descend from the previous release "
+        f"stewardship-v1.2.2 ({released})"
+    ) in result.stderr
+    assert calls == []
+    # A commit after it gets past that check (on to the version and tag
+    # checks, then the named run, which does not exist here).
+    result, _ = run_release(
+        tmp_path / "after", work, "--yes", "--commit", after, "1.2.3", "60"
+    )
+    assert result.returncode == 1
+    assert "does not descend from the previous release" not in result.stderr
+    assert f"release commit {after} (version 1.2.3; main is " in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+
+
+def test_release_order_judges_the_chosen_commit(tmp_path):
+    """release-order runs on the release commit, not main's head (#1834, #2659).
+
+    release.sh is the only place release-order runs before a tag, so a
+    chosen commit holding the retirement is refused although main's head
+    no longer holds it, and a clean chosen commit is released although
+    main's head holds it again.
+    """
+    work, remote, clean = release_repo(tmp_path)
+    migrations = work / "src" / "parishkit" / "stewardship" / "schema" / "migrations"
+    migrations.mkdir(parents=True)
+    retirement = migrations / "0171_retire_digests.sql"
+    (migrations / "0161_report_conversion.sql").write_text("-- frozen\n")
+    retirement.write_text("-- frozen\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "both", cwd=work)
+    gated = git("rev-parse", "HEAD", cwd=work)
+    retirement.unlink()
+    git("commit", "-q", "-am", "retirement withdrawn", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    result, calls = run_release(
+        tmp_path / "gated", work, "--yes", "--commit", gated, "1.2.3", "60"
+    )
+    assert result.returncode == 1
+    assert f"The release commit {gated} cannot be released yet" in result.stderr
+    assert calls == []
+    # main's head holds the retirement again; the clean commit is released.
+    retirement.write_text("-- frozen\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "retirement again", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    result, _ = run_release(
+        tmp_path / "clean",
+        work,
+        "--yes",
+        "--commit",
+        clean,
+        "1.2.3",
+        "60",
+        ci_runs=f"60|{clean}\n",
+        FAKE_HEAD=clean,
+        FAKE_RELEASE_RUN="99",
+    )
+    assert result.returncode == 0, result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {clean}"
+
+
+def test_release_checks_the_chosen_commits_documentation(tmp_path):
+    """The documentation checks and the re-check run on the chosen commit.
+
+    The evidence run tested an earlier tree that differs from the chosen
+    commit only in a guide; main has since moved on with another guide and
+    a Stewardship change, which must not be what is checked.
+    """
+    work, remote, tested = release_repo(tmp_path)
+    (work / "docs" / "guides").mkdir(parents=True)
+    (work / "docs" / "guides" / "note.md").write_text("A note.\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "docs", cwd=work)
+    sha = git("rev-parse", "HEAD", cwd=work)
+    (work / "docs" / "guides" / "later.md").write_text("Later.\n")
+    (work / "src" / "parishkit" / "stewardship").mkdir(parents=True)
+    (work / "src" / "parishkit" / "stewardship" / "x.py").write_text("X = 1\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "later", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    result, _ = run_release(
+        tmp_path / "run",
+        work,
+        "--yes",
+        "--commit",
+        sha,
+        "1.2.3",
+        "60",
+        ci_runs=f"60|{tested}\n",
+        FAKE_HEAD=sha,
+        FAKE_RELEASE_RUN="99",
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"documentation checks on {sha}:" in result.stderr
+    assert f"CI run 60 on {tested} (1 paths differ from {sha}" in result.stderr
+    checks = lines(tmp_path / "run" / "python.calls")
+    assert checks[0].startswith("python -m pymarkdown")
+    assert "docs/guides/note.md" in checks[0]
+    assert "docs/guides/later.md" not in checks[0]
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
+    assert git("worktree", "list", "--porcelain", cwd=work).count("worktree ") == 1
+
+
+def test_release_refuses_a_chosen_commit_main_does_not_hold(tmp_path):
+    """--commit must name a commit in main's history, as release.yml requires."""
+    work, remote, sha = release_repo(tmp_path)
+    git("checkout", "-q", "-b", "side", cwd=work)
+    git("commit", "-q", "--allow-empty", "-m", "unmerged", cwd=work)
+    side = git("rev-parse", "HEAD", cwd=work)
+    git("push", "-q", "origin", "side", cwd=work)
+    git("checkout", "-q", "main", cwd=work)
+    result, calls = run_release(
+        tmp_path / "side", work, "--yes", "--commit", side, "1.2.3", "60"
+    )
+    assert result.returncode == 1
+    assert f"The release commit {side} is not in main's history" in result.stderr
+    assert calls == []
+    result, calls = run_release(
+        tmp_path / "unknown", work, "--yes", "--commit", "1" * 40, "1.2.3", "60"
+    )
+    assert result.returncode == 1
+    assert "is not a commit in this checkout" in result.stderr
+    assert calls == []
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
 
 
 def test_release_refuses_an_image_whose_provenance_does_not_verify(tmp_path):
