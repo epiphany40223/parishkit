@@ -51,12 +51,17 @@ def pytest_child(cwd, *arguments, path=(), shard=None, engines="chromium"):
     env["PARISHKIT_SYNC_BROWSER_ENGINES"] = engines
     if shard is not None:
         env[shards.VARIABLE] = shard
+    # The shard a test is in is a hash of its node ID, which is relative to
+    # the rootdir; without a config file in cwd, pytest would take the
+    # directory of one found further up (a pyproject.toml in /tmp, say) and
+    # the IDs, so the expected shards, would change with it.
     return subprocess.run(
         [
             sys.executable,
             "-m",
             "pytest",
             "tests/sync/browser",
+            f"--rootdir={cwd}",
             "--ds=parishkit.sync.settings.test",
             "-p",
             "no:cacheprovider",
@@ -193,9 +198,13 @@ def test_a_bad_shard_is_refused(value):
 
 @pytest.fixture
 def tree(tmp_path):
-    """The real conftests over a browser directory of ordinary tests."""
+    """The real conftests over a browser directory of ordinary tests, with
+    a pytest.ini of its own, so no configuration above the tree applies
+    (pytest_child pins the rootdir to it too)."""
     browser = tmp_path / "tests" / "sync" / "browser"
     browser.mkdir(parents=True)
+    # An empty config of its own: --rootdir alone would still load one above.
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
     for name in ("conftest.py", "sync/__init__.py", "sync/conftest.py", "sync/oidc.py"):
         shutil.copy(ROOT / "tests" / name, tmp_path / "tests" / name)
     for name in ("__init__.py", "conftest.py", "shards.py", "tripwire.js"):
