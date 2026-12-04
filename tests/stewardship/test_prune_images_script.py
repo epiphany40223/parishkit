@@ -459,6 +459,18 @@ def test_the_pruning_settings_reach_the_host(tmp_path):
     assert result.returncode == 0 and len(calls) == 1
 
 
+def test_the_host_sudo_option_runs_the_pruning_under_sudo(tmp_path):
+    """STEWARDSHIP_HOST_SUDO=1 (#2548) runs both host scripts as `sudo -n bash`."""
+    result, calls = run_upgrade(tmp_path, env={"STEWARDSHIP_HOST_SUDO": "1"})
+    assert result.returncode == 0, result.stderr
+    assert len(calls) == 2
+    assert 'cat > "$f" && sudo -n bash "$f" ' in calls[0]
+    assert f'cat > "$f" && sudo -n bash "$f" --repo {OFFICIAL_REPO} ' in calls[1]
+    result, calls = run_upgrade(tmp_path / "unset")
+    assert result.returncode == 0, result.stderr
+    assert not any("sudo" in call for call in calls)
+
+
 def test_a_failed_pruning_never_fails_the_upgrade(tmp_path):
     """The upgrade succeeded, so a pruning failure is only a warning.
 

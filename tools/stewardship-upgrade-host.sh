@@ -82,6 +82,27 @@
 # up, and the run is repeated with them. A repeat after a base migration
 # that stopped partway reuses the first run's backup (step 1). No address
 # is ever written here.
+#
+# The one-time switch to the openssl backup key (#2548; the deployment
+# runbook's "The backup key switch" gives the operator's steps, and #2564
+# removes this code after the switch) takes two
+# variables, both or none, on an upgrade only:
+# STEWARDSHIP_BACKUP_PUBLIC_KEY (the host path of the operator's copy of the
+# new public key) and STEWARDSHIP_BACKUP_KEY_FINGERPRINT (its fingerprint).
+# Without them nothing below reads, prints or does anything new. With them,
+# before anything stops, the file is checked and staged into this run's
+# work folder, the deployment must keep `backup_data` at its default path,
+# and the target image must have `backup-key-check`: it admits the staged
+# copy (whose fingerprint must be the given one) and tells whether the
+# installed file already holds that key (nothing to install), another
+# admitted key (refused: only the Admin portal replaces a working key) or
+# none; an installed file it cannot read is refused. The image's `upgrade-check` gets the staged copy too. The key is
+# installed right after step 4's backup key migration commits, or, on a re-run
+# that finds that migration applied under documents naming such an image,
+# before step 1's backup (one that finds it not applied is refused: no
+# backup can be taken in that state); a run that installed it, or that finds it already
+# installed, takes one more backup at the end, which must be sealed to the
+# new key (as must step 1's backup when it ran after the install).
 
 set -euo pipefail
 # shellcheck disable=SC2034 # REPO is validated by the laptop half; kept for the fixed argument order
@@ -117,15 +138,27 @@ finish() {
     rm -rf "$work"
     if [ "$rc" -ne 0 ]; then
         case "$phase" in
-            prepare) echo "==> Failed before anything stopped; nothing changed." ;;
+            # A re-run that installed the backup key in step 1 (#2548;
+            # `key_installed`, set further down) did change one file.
+            prepare) if [ "${key_installed-}" = step1 ]; then
+                echo "==> Failed before anything stopped; only the new backup key was installed in step 1, and it stays."
+            else
+                echo "==> Failed before anything stopped; nothing changed."
+            fi ;;
             background | stopped) if [ "$resumed" = 1 ]; then
                 # Web was already down when this run began (below): the
                 # database may be in a state the services refuse, so nothing
                 # is started and the maintenance page stays up.
                 echo "==> Failed before the retarget, with web already stopped when this run began:"
-                echo "    nothing is started; caddy serves the maintenance page. Re-run with the same"
-                echo "    digest (with the STEWARDSHIP_USERS_* variables if the release notes announce"
-                echo "    the users upgrade), or roll back (runbook, Rollback)."
+                echo "    nothing is started; caddy serves the maintenance page."
+                if [ "${key_stuck-0}" = 1 ]; then
+                    # The backup key switch (#2548) stopped in a state its
+                    # own section answers; the refusal above said which.
+                    echo "    The way on is in $runbook#the-backup-key-switch-2548, \"If a run stops\"."
+                else
+                    echo "    Re-run with the same digest (with the STEWARDSHIP_USERS_* variables if the"
+                    echo "    release notes announce the users upgrade), or roll back (runbook, Rollback)."
+                fi
             elif [ "$phase" = background ]; then
                 echo "==> Failed before web stopped; restarting the background services."
                 restart_background
@@ -150,8 +183,18 @@ finish() {
                     echo "    refused, see the runbook's Rollback section (a field the newer release added)."
                 else
                     echo "    Re-run with the same digest, or roll back (runbook, Rollback)."
+                    if [ "${key_pending-0}" = 1 ]; then
+                        # The switch (#2548) stopped before its key was
+                        # installed. Which way on depends on the database.
+                        echo "    Backup key switch: re-run with the same two STEWARDSHIP_BACKUP_* settings too. It"
+                        echo "    finishes the switch if the backup key migration committed; if not, it refuses and"
+                        echo "    the way back is by hand ($runbook#the-backup-key-switch-2548, \"If a run stops\")."
+                    fi
                 fi ;;
         esac
+        if [ "${key_installed-}" = step1 ] && [ "$phase" != prepare ]; then
+            echo "    The new backup key was installed in step 1 (the backup key migration is applied) and stays."
+        fi
     fi
     # Let tee flush the last lines before ssh exits (fd 3 is its copy of
     # stderr, which `oneoff` writes to).
@@ -960,6 +1003,180 @@ if [ -n "${STEWARDSHIP_USERS_OPERATION-}${STEWARDSHIP_USERS_OPERATOR-}${STEWARDS
     echo "    users upgrade: operation $STEWARDSHIP_USERS_OPERATION, keeping $(tr ',' '\n' <<<"$STEWARDSHIP_USERS_ADMINISTRATORS" | wc -l | tr -d ' ') confirmed Administrators"
 fi
 
+# The backup key switch's inputs (#2548; header above), checked before
+# anything stops. Production passes them through the laptop half's
+# environment prefix, which already admitted only these patterns.
+key_source=${STEWARDSHIP_BACKUP_PUBLIC_KEY-}
+key_fingerprint=${STEWARDSHIP_BACKUP_KEY_FINGERPRINT-}
+# The admitted-key limit (backup_key.MAX_PUBLIC_KEY, operations
+# specification, "Admitted public keys"); an ML-KEM-1024 PEM public key is
+# 2,206 bytes, 2,242 with CR LF line ends.
+key_limit=4096
+key_staged=""
+# 1 while the installed backup_data file is not the given key. Once it is:
+# step1 or step4 when this run installed it, earlier when step 1 found it
+# already installed (by an earlier run, which may have died before its
+# closing backup). step1 and earlier have step 1's backup, which then
+# runs after the install, checked for the new key; all three take the
+# closing backup. key_stuck is 1 once a refusal has pointed at the runbook's
+# section on a switch that stopped, so the EXIT trap does not advise the
+# re-run or rollback that was just refused.
+key_pending=0
+key_installed=""
+key_stuck=0
+key_refuse() {
+    # key_refuse LINE...: refuse the key switch before the key file
+    # changed and before this run stopped anything. A run that found web
+    # already stopped (`resumed`) did not stop it, but it is not running.
+    printf '%s\n' "$@" >&2
+    if [ "$resumed" = 1 ]; then
+        echo "The key file was not changed; refusing." >&2
+    else
+        echo "Nothing was stopped or changed; refusing." >&2
+    fi
+    exit 1
+}
+key_destination() {
+    # key_destination FILE: print why FILE cannot take the new key and
+    # return 1, or return 0. Its folder must be a real directory, not a
+    # symbolic link, and FILE, if it exists, a regular file, not a symbolic
+    # link. Checked before anything stops (so a bad destination is not
+    # found only after that migration commits) and again by the install.
+    local folder=${1%/*}
+    if [ -L "$folder" ]; then
+        echo "The key file's folder $folder is a symbolic link"
+    elif [ ! -d "$folder" ]; then
+        echo "The key file's folder $folder does not exist or is not a directory"
+    elif [ -L "$1" ]; then
+        echo "$1 is a symbolic link"
+    elif [ -e "$1" ] && [ ! -f "$1" ]; then
+        echo "$1 is not a regular file"
+    else
+        return 0
+    fi
+    return 1
+}
+if [ -n "$key_source$key_fingerprint" ]; then
+    [ "$mode" = upgrade ] ||
+        key_refuse "A rollback never installs a backup key; unset STEWARDSHIP_BACKUP_PUBLIC_KEY and STEWARDSHIP_BACKUP_KEY_FINGERPRINT."
+    if [ -z "$key_source" ] || [ -z "$key_fingerprint" ]; then
+        key_refuse "The backup key switch needs both STEWARDSHIP_BACKUP_PUBLIC_KEY and STEWARDSHIP_BACKUP_KEY_FINGERPRINT."
+    fi
+    [[ $key_source =~ ^/[A-Za-z0-9._/-]+$ ]] ||
+        key_refuse "STEWARDSHIP_BACKUP_PUBLIC_KEY must be an absolute path of letters, digits and . _ / - only."
+    [[ $key_fingerprint =~ ^[0-9a-f]{16}$ ]] ||
+        key_refuse "STEWARDSHIP_BACKUP_KEY_FINGERPRINT must be 16 lowercase hexadecimal digits."
+    # The hand-off checks. They only turn an unsafe hand-off away:
+    # every check that decides runs on the staged copy below, never on the
+    # source again, so a file changed after these cannot slip through.
+    key_folder=$(dirname -- "$key_source")
+    [ ! -L "$key_source" ] || key_refuse "The new public key $key_source is a symbolic link."
+    [ -f "$key_source" ] || key_refuse "The new public key $key_source is not a regular file."
+    [ ! -L "$key_folder" ] || key_refuse "The new public key's folder $key_folder is a symbolic link."
+    key_stat=$(stat -c '%u %a %s' -- "$key_source") || key_refuse "Could not read the owner and mode of $key_source."
+    read -r key_owner key_mode key_size <<<"$key_stat"
+    folder_stat=$(stat -c '%u %a' -- "$key_folder") || key_refuse "Could not read the owner and mode of $key_folder."
+    read -r folder_owner folder_mode <<<"$folder_stat"
+    # Root, or the operator who ran sudo; never another user. The folder
+    # too: its owner could swap the file between these checks and the read.
+    if [ "$key_owner" != 0 ] && [ "$key_owner" != "${SUDO_UID:-0}" ]; then
+        key_refuse "The new public key $key_source is owned by user $key_owner, not root or the operator who ran sudo."
+    fi
+    if [ "$folder_owner" != 0 ] && [ "$folder_owner" != "${SUDO_UID:-0}" ]; then
+        key_refuse "The new public key's folder $key_folder is owned by user $folder_owner, not root or the operator who ran sudo."
+    fi
+    [ "$key_size" -le "$key_limit" ] ||
+        key_refuse "The new public key $key_source has $key_size bytes, more than a public key's $key_limit."
+    [ $((8#$key_mode & 8#022)) -eq 0 ] ||
+        key_refuse "The new public key $key_source can be written by a group or other users (mode $key_mode)."
+    [ $((8#$folder_mode & 8#022)) -eq 0 ] ||
+        key_refuse "The new public key's folder $key_folder can be written by a group or other users (mode $folder_mode); copy the file into a private folder of your own, never /tmp."
+    # One bounded read (the limit and one byte more) into this run's
+    # owner-only work folder. A FIFO swapped in would block the read, so it
+    # is time-limited, and a kill is logged with what, the limit and the
+    # elapsed time.
+    key_staged=$work/backup-public-key.pem
+    started=$(date -u +%s)
+    rc=0
+    timeout --kill-after=5 30 head -c $((key_limit + 1)) -- "$key_source" >"$key_staged" || rc=$?
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        echo "TIMEOUT: reading $key_source killed after $(( $(date -u +%s) - started ))s (limit 30s)" >&2
+    fi
+    [ "$rc" -eq 0 ] || key_refuse "Could not read the new public key $key_source."
+    # Readable by the image's user through a read-only mount: a public key
+    # needs integrity, not secrecy, and the work folder stays owner-only.
+    chmod 0644 "$key_staged"
+    staged_size=$(wc -c <"$key_staged" | tr -d ' ')
+    if [ "$staged_size" -eq 0 ] || [ "$staged_size" -gt "$key_limit" ]; then
+        key_refuse "The copy of $key_source has $staged_size bytes, not 1 to $key_limit: it changed after its checks or is not a public key."
+    fi
+    # The key file's path: only the default path is sure to be in
+    # step 1's set (the database-restore rollback brings it back) and inside
+    # the runtime root, where every retarget-image sees its folder.
+    key_document=$services/backup-worker.yaml
+    key_file=$(jq -er '.deployment.secrets.backup_data' "$key_document" 2>/dev/null) ||
+        key_refuse "Could not read the backup_data key file's path from $key_document."
+    key_credentials=$(jq -er '.deployment.paths.credentials' "$key_document" 2>/dev/null) ||
+        key_refuse "Could not read the credentials folder from $key_document."
+    key_default=$key_credentials/backup_data/credential
+    if [ "$key_file" != "$key_default" ]; then
+        key_refuse "The backup key switch needs the backup_data key file at its default path" \
+            "$key_default, but the deployment YAML's secrets name $key_file." \
+            "Move it there with the current release first, as the backup runbook says" \
+            "(docs/guides/stewardship-backup-runbook.md#moving-the-key-file-to-the-default-path):" \
+            "stop the online services, copy the file to the default path, remove backup_data" \
+            "from the YAML's secrets, put a provisioning record without it in place, run" \
+            "retarget-image with the current digest, start, and check that a backup prints the" \
+            "same recipient_fingerprint; then repeat this upgrade."
+    fi
+    # The default path is only sure to be inside the runtime root when
+    # `paths` keeps the credentials folder there: step 1's checks of the
+    # installed file see the root alone. And the destination's shape, which
+    # the install needs, is checked now rather than found only after the backup key
+    # migration commits, with the maintenance page up.
+    case "$key_file" in
+        "$root"/*) ;;
+        *) key_refuse "The backup key switch needs the credentials folder inside the runtime root $root," \
+            "but the deployment YAML's paths put it at $key_credentials." ;;
+    esac
+    key_problem=$(key_destination "$key_file") ||
+        key_refuse "$key_problem: the new key cannot be installed there; fix that, then repeat this upgrade."
+    echo "    backup key switch: staged $staged_size bytes of $key_source (expected fingerprint $key_fingerprint) for $key_file"
+fi
+
+# The command-list probe (#235; described where step 1 runs it). The key
+# switch (#2548) runs it before the upgrade check is rendered; every other
+# run, at its usual place after the rendering.
+command_list() {
+    # Prints $1's command list; fails when it does not answer with one.
+    local out rc=0 started
+    started=$(date -u +%s)
+    out=$(timeout --kill-after=10 60 "${isolated[@]}" "$1" --help 2>/dev/null) || rc=$?
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        echo "TIMEOUT: listing the commands of $1 killed after $(( $(date -u +%s) - started ))s (limit 60s)" >&3
+    fi
+    [ "$rc" -eq 0 ] || return 1
+    # Every release lists retarget-image; anything else is not a command list.
+    grep -qE '[{,]retarget-image[,}]' <<<"$out" || return 1
+    printf '%s\n' "$out"
+}
+has_command() { grep -qE "[{,]$2[,}]" <<<"$1"; }
+new_commands=""
+running_commands=""
+probe_commands() {
+    # Set new_commands and running_commands once (the target image's list
+    # and the running one's), refusing when either image does not answer.
+    [ -z "$new_commands" ] || return 0
+    new_commands=$(command_list "$image") ||
+        { echo "Could not list the commands of $image; refusing." >&2; exit 1; }
+    if [ -n "$previous" ] && [ "$previous" != "$image" ]; then
+        running_commands=$(command_list "$previous") ||
+            { echo "Could not list the commands of the running image $previous; refusing." >&2; exit 1; }
+    else
+        running_commands=$new_commands
+    fi
+}
+
 # Step 1: everything that needs only the target image, while the site is up.
 if [ "$profile" = local ]; then
     # The LOCAL image was built inside the VM a moment ago (checked above);
@@ -991,16 +1208,219 @@ else
     static_src="$root/cache/static.next"
 fi
 
+key_check() {
+    # key_check MOUNT PATH: run the target image's backup-key-check on PATH,
+    # which MOUNT shows the container, offline and read-only. Sets
+    # key_answer (its JSON line), key_said (its last error lines) and
+    # key_rc (0 admitted, 2 refused, anything else a failure to answer).
+    # The container is named like a one-off, so a kill (or a signal's
+    # trap, through stop_oneoff) removes it; a kill is logged with what,
+    # the limit and the elapsed time.
+    local started
+    oneoff_name=$oneoff_prefix-backup-key-check
+    started=$(date -u +%s)
+    key_rc=0
+    key_answer=$(timeout --kill-after=10 120 "${isolated[@]}" --name "$oneoff_name" --mount "$1" \
+        "$image" backup-key-check --public-key "$2" </dev/null 2>"$work/key-check.err") || key_rc=$?
+    if [ "$key_rc" -eq 124 ] || [ "$key_rc" -eq 137 ]; then
+        echo "TIMEOUT: checking the backup public key $2 killed after $(( $(date -u +%s) - started ))s (limit 120s)" >&2
+        stop_oneoff "time limit" >&2
+    fi
+    oneoff_name=""
+    # The image's JSON log lines are left out: the sentence is below them.
+    key_said=$(grep -v '^{' "$work/key-check.err" | tail -3 || true)
+}
+# backup-key-check's fixed sentence for a file it could not read at all; its
+# other refusals (exit 2 too) are about what the file holds.
+key_unreadable="The backup public key file cannot be read."
+key_install() {
+    # Install the staged key as the backup_data file, in steps
+    # each safe to repeat: remove a stale credential.next, write and flush
+    # credential.next, rename it over the file and flush the folder. A
+    # credential file exists at every moment. When writing or renaming
+    # fails, its own credential.next is removed. Prints what failed and
+    # returns 1 on any failure.
+    local file credentials folder next problem
+    # The path again, from the documents as they are now (after a
+    # retarget, the re-rendered ones): still the default, still the file
+    # the checks before step 1 were about, and still of the same shape.
+    file=$(jq -er '.deployment.secrets.backup_data' "$key_document" 2>/dev/null) || file=""
+    credentials=$(jq -er '.deployment.paths.credentials' "$key_document" 2>/dev/null) || credentials=""
+    if [ "$file" != "$key_file" ] || [ "$file" != "$credentials/backup_data/credential" ]; then
+        echo "$key_document now names ${file:-no} backup_data file, not the default path $key_file;" >&2
+        echo "the new key was not installed." >&2
+        return 1
+    fi
+    if ! problem=$(key_destination "$file"); then
+        echo "$problem; the new key was not installed." >&2
+        return 1
+    fi
+    folder=${file%/*}
+    next=$file.next
+    # 1. A credential.next a killed earlier install left behind (it holds
+    # only a public key); retarget-image would refuse the folder with it.
+    if [ -e "$next" ] || [ -L "$next" ]; then
+        rm -f -- "$next" || { echo "Could not remove the stale $next; the new key was not installed." >&2; return 1; }
+        echo "    removed $next, left by an earlier install"
+    fi
+    # 2. Owned and protected as every credential file, and on disk before
+    # the rename (sync FILE calls fsync).
+    if ! install -o 10001 -g 10001 -m 0600 "$key_staged" "$next" || ! sync -- "$next"; then
+        rm -f -- "$next"
+        echo "Writing $next failed; it was removed and $file is unchanged." >&2
+        return 1
+    fi
+    # 3. The rename replaces the file in one step; the folder's flush makes
+    # the rename itself durable.
+    if ! mv -f -- "$next" "$file"; then
+        rm -f -- "$next"
+        echo "Renaming $next over $file failed; it was removed and $file is unchanged." >&2
+        return 1
+    fi
+    if ! sync -- "$folder"; then
+        echo "The new key is $file now, but flushing $folder failed. Repeat the run: it" >&2
+        echo "finds the key installed and installs nothing." >&2
+        return 1
+    fi
+    echo "    installed the new backup public key ($key_fingerprint) as $file"
+    key_pending=0
+}
+if [ -n "$key_source" ]; then
+    # The guard travels with the image: only a release with
+    # backup-key-check reads the new key, and its upgrade check below takes
+    # the staged copy. So the command lists are probed now, before that
+    # rendering, rather than after it as on every other run.
+    step "1. Checking the new backup public key with $image"
+    probe_commands
+    if ! has_command "$new_commands" backup-key-check; then
+        key_refuse "$image has no backup-key-check, so it cannot take a new backup key: switch only" \
+            "to the release that brings the openssl key, or unset STEWARDSHIP_BACKUP_PUBLIC_KEY and" \
+            "STEWARDSHIP_BACKUP_KEY_FINGERPRINT."
+    fi
+    key_check "type=bind,source=$key_staged,target=/run/backup-public-key.pem,readonly" \
+        /run/backup-public-key.pem
+    case "$key_rc" in
+        0) ;;
+        2) key_refuse "$image does not admit the new public key:" "$key_said" ;;
+        *) key_refuse "Could not check the new public key with $image (exit $key_rc):" "$key_said" ;;
+    esac
+    staged_fingerprint=$(jq -r '.recipient_fingerprint // empty' <<<"$key_answer" 2>/dev/null || true)
+    [[ $staged_fingerprint =~ ^[0-9a-f]{16}$ ]] ||
+        key_refuse "backup-key-check printed no fingerprint for the new public key."
+    echo "    new public key's fingerprint: $staged_fingerprint (expected: $key_fingerprint)"
+    [ "$staged_fingerprint" = "$key_fingerprint" ] ||
+        key_refuse "The new public key's fingerprint is not STEWARDSHIP_BACKUP_KEY_FINGERPRINT: this is" \
+            "not the key whose fingerprint was given."
+    # What the installed file holds: the same key (nothing to install),
+    # another admitted key (an upgrade never replaces a working key; that
+    # is the Admin portal page's job, with its proof) or none, such as an
+    # X25519 key (installed after step 4's migration).
+    key_pending=1
+    if [ -e "$key_file" ] || [ -L "$key_file" ]; then
+        key_check "type=bind,source=$root,target=$root,readonly" "$key_file"
+        case "$key_rc" in
+            0)
+                installed_fingerprint=$(jq -r '.recipient_fingerprint // empty' <<<"$key_answer" 2>/dev/null || true)
+                if [ "$installed_fingerprint" = "$key_fingerprint" ]; then
+                    # Installed by an earlier run, which may have died
+                    # after its rename: step 1's backup is checked and the
+                    # closing backup taken all the same.
+                    echo "    $key_file already holds this key; nothing to install"
+                    key_pending=0
+                    key_installed=earlier
+                else
+                    key_refuse "$key_file already holds another admitted backup key (${installed_fingerprint:-unknown})." \
+                        "An upgrade never replaces a working key: replace it on the Admin portal's" \
+                        "Backup encryption key page instead, or check that the right public key was copied."
+                fi ;;
+            2)
+                # Exit 2 is any refusal. A file that could not be read (its
+                # owner or mode, for example) may hold a working key, which
+                # an upgrade never replaces; any other refusal is about
+                # what the file holds, so the image's own words are shown.
+                if grep -qF -e "$key_unreadable" "$work/key-check.err"; then
+                    key_refuse "$image cannot read the installed key file $key_file, so it may hold a working" \
+                        "key, and an upgrade never replaces a working key. The file and its folder must be" \
+                        "owned by 10001:10001, the file with mode 0600 and the folder with 0700; correct" \
+                        "them, then repeat this upgrade."
+                fi
+                echo "    $key_file holds no admitted key; backup-key-check said:"
+                while IFS= read -r said; do echo "    | $said"; done <<<"$key_said" ;;
+            *) key_refuse "Could not check the installed key file $key_file with $image (exit $key_rc):" "$key_said" ;;
+        esac
+    else
+        echo "    $key_file does not exist"
+    fi
+    # A re-run after the backup key migration committed but before the install
+    # finished (a kill between them): the documents already name a release with
+    # backup-key-check and that migration is applied, so the key is installed now,
+    # before step 1's backup, which then seals to it. It is found by its
+    # frozen file's name, which its Django migration's name ends with.
+    # A re-run after the retarget but before that migration committed can go
+    # nowhere: step 1's backup runs the release the documents name, which
+    # refuses a pending migration and the old key alike (as --rollback's
+    # does), so it is refused here rather than after the services stop.
+    if [ "$key_pending" = 1 ] && has_command "$running_commands" backup-key-check; then
+        applied=$("${dc[@]}" exec -T -e PGOPTIONS='-c default_transaction_read_only=on' postgres \
+            psql -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 -c \
+            "SELECT EXISTS (SELECT 1 FROM public.django_migrations WHERE name ~ '^[0-9]{4}_backup_key_openssl\$')" \
+            </dev/null 2>&1 || true)
+        case "$applied" in
+            t)
+                step "1. Installing the new backup public key (the backup key migration is already applied)"
+                # A failure has said what state the file is in; the EXIT
+                # trap says what runs (phase and `resumed`).
+                key_install || exit 1
+                key_installed=step1 ;;
+            f)
+                key_stuck=1
+                key_refuse "The documents already name a release of the backup key switch, but its backup key" \
+                    "migration is not applied: an earlier run stopped between its retarget and that" \
+                    "migration's commit. No backup can be taken in that state (that release refuses a" \
+                    "pending migration and the old key), so neither this upgrade nor --rollback can go on." \
+                    "Roll back by hand, or restore the first run's backup: $runbook#the-backup-key-switch-2548," \
+                    "\"If a run stops\"." ;;
+            *) key_refuse "Could not ask the database whether the backup key migration is applied: $(head -3 <<<"$applied")" ;;
+        esac
+    elif [ "$key_pending" = 1 ]; then
+        echo "    the key is installed right after the backup key migration commits, in step 4"
+    fi
+fi
+
 step "1. Rendering the upgrade check"
+render_check=("$image" upgrade-check --config /run/operator.yaml --confirm-deployment "$uuid")
+if [ -n "$key_source" ]; then
+    # The switch release's upgrade check reads the installed file itself
+    # and refuses to render unless the given key can go in (the operations
+    # specification's "The upgrade check's key guard").
+    render_check=(--mount "type=bind,source=$key_staged,target=/run/backup-public-key.pem,readonly"
+        "${render_check[@]}" --backup-public-key /run/backup-public-key.pem)
+fi
 "${isolated[@]}" \
     --mount "type=bind,source=$root,target=$root,readonly" \
     --mount "type=bind,source=$yaml,target=/run/operator.yaml,readonly" \
-    "$image" upgrade-check --config /run/operator.yaml --confirm-deployment "$uuid" >"$work/upgrade-check.sql" ||
+    "${render_check[@]}" >"$work/upgrade-check.sql" ||
     { echo "Could not render the upgrade check in $image; refusing." >&2; exit 1; }
 check() {
     # Run the rendered upgrade check in a read-only session; prints t or f.
     "${dc[@]}" exec -T -e PGOPTIONS='-c default_transaction_read_only=on' postgres \
         psql -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 <"$work/upgrade-check.sql" 2>&1 || true
+}
+key_rollback_pointer() {
+    # A rollback from a release of the backup key switch (#2548) to one from
+    # before it, when it is refused: say where the by-hand steps are, since
+    # the switch may have stopped before its key was installed, and then no
+    # scripted rollback can work. Once that migration has committed, the
+    # previous image's check never answers t, and until then the release the
+    # documents name takes no backup (a pending migration, the old key).
+    [ "$mode" = rollback ] || return 0
+    probe_commands
+    if has_command "$running_commands" backup-key-check &&
+        ! has_command "$new_commands" backup-key-check; then
+        key_stuck=1
+        echo "This rolls back the backup key switch (#2548), so --rollback cannot finish it: see" >&2
+        echo "$runbook#the-backup-key-switch-2548, \"If a run stops\"." >&2
+    fi
 }
 refuse_rollback() {
     # An image-only rollback is possible only when the schema and every
@@ -1015,6 +1435,7 @@ refuse_rollback() {
     echo "committed), put the old limits back first and repeat this rollback:" >&2
     echo "see $runbook#connection-limits-2333. Otherwise follow the" >&2
     echo "database-restore rollback in $runbook#rollback." >&2
+    key_rollback_pointer
     exit 1
 }
 advisory=$(check)
@@ -1163,29 +1584,9 @@ fi
 # command probe*) requires the refusal, since a later release's step 1
 # runs that image's uploader. A pruned or unpullable running image
 # therefore refuses the upgrade; pull it again, or restore it, and repeat.
-command_list() {
-    # Prints $1's command list; fails when it does not answer with one.
-    local out rc=0 started
-    started=$(date -u +%s)
-    out=$(timeout --kill-after=10 60 "${isolated[@]}" "$1" --help 2>/dev/null) || rc=$?
-    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
-        echo "TIMEOUT: listing the commands of $1 killed after $(( $(date -u +%s) - started ))s (limit 60s)" >&3
-    fi
-    [ "$rc" -eq 0 ] || return 1
-    # Every release lists retarget-image; anything else is not a command list.
-    grep -qE '[{,]retarget-image[,}]' <<<"$out" || return 1
-    printf '%s\n' "$out"
-}
-has_command() { grep -qE "[{,]$2[,}]" <<<"$1"; }
-new_commands=$(command_list "$image") ||
-    { echo "Could not list the commands of $image; refusing." >&2; exit 1; }
-running_commands=""
-if [ -n "$previous" ] && [ "$previous" != "$image" ]; then
-    running_commands=$(command_list "$previous") ||
-        { echo "Could not list the commands of the running image $previous; refusing." >&2; exit 1; }
-else
-    running_commands=$new_commands
-fi
+# (The functions are defined before step 1: the backup key switch probes
+# earlier, before the upgrade check is rendered.)
+probe_commands
 if has_command "$running_commands" uploader-password-check; then
     echo "    the running image has the off-site uploader"
 fi
@@ -1655,11 +2056,23 @@ fi
 if [ "$recorded" != true ] || [ "$offsite_ok" -ne 1 ]; then
     # The EXIT trap restarts the background services (phase background).
     echo "The backup did not complete with its off-host copy; abandoning the $mode." >&2
-    if [ "$resumed" = 1 ] && [ "$users_upgrade" = 0 ]; then
+    [ "$recorded" = true ] || key_rollback_pointer
+    if [ "$resumed" = 1 ] && [ "$users_upgrade" = 0 ] && [ "$key_stuck" = 0 ]; then
         echo "If an earlier run of the users release stopped in its step 4, repeat it with the" >&2
         echo "STEWARDSHIP_USERS_* variables (runbook, Users upgrade)." >&2
     fi
     exit 1
+fi
+if [ "$key_installed" = step1 ] || [ "$key_installed" = earlier ]; then
+    # The key was installed before this backup, by this re-run (#2548)
+    # or by an earlier run, so the backup must be sealed to it.
+    sealed=$(jq -r '.recipient_fingerprint // empty' <<<"$backup" 2>/dev/null || true)
+    if [ "$sealed" != "$key_fingerprint" ]; then
+        echo "The backup was sealed to ${sealed:-an unknown key}, not the new key $key_fingerprint;" >&2
+        echo "abandoning the $mode." >&2
+        exit 1
+    fi
+    echo "    the backup is sealed to the new key $key_fingerprint"
 fi
 
 # The off-site copy lock (#235, "Offline work"), held from here to the end
@@ -1778,11 +2191,27 @@ else
     fi
 fi
 
+key_after_migration() {
+    # The backup key switch's install (#2548), right after the
+    # migration committed the backup key one and before database-grants, the report email
+    # conversion and step 6 start anything: until then the old file stays,
+    # for every way back to the previous image. Nothing to do without a key
+    # or once it is installed. A failure leaves the maintenance page up.
+    [ "$key_pending" = 1 ] || return 0
+    step "4. Installing the new backup public key (the backup key migration has committed)"
+    if ! key_install; then
+        echo "Repeat the run with the same digest and both STEWARDSHIP_BACKUP_* variables: it" >&2
+        echo "installs the key before its step-1 backup." >&2
+        exit 1
+    fi
+    key_installed=step4
+}
 if [ "$mode" = upgrade ]; then
     step "4. Migration"
     answer=$(check)
     if [ "$answer" = t ]; then
         echo "    skipped: the upgrade check answered t (schema and grants already match)"
+        key_after_migration
     else
         echo "    running migration and grants: the check answered: $(head -3 <<<"$answer")"
         # The System logs search's indexes (#765, migration file 0117) need
@@ -1881,6 +2310,7 @@ if [ "$mode" = upgrade ]; then
             echo "($runbook#rollback), stop the go-live there, then upgrade again." >&2
             exit 1
         fi
+        key_after_migration
         grants grants
     fi
     # Report emails (#1786): the offline conversion of the Daily and Weekly
@@ -2084,6 +2514,28 @@ if [ "${#problems[@]}" -gt 0 ]; then
     echo "==> $done_word to $image, but NOT healthy:" >&2
     printf '    %s\n' "${problems[@]}" >&2
     exit 1
+fi
+if [ -n "$key_installed" ]; then
+    # The first backup in the new format (#2548): after the
+    # checks, with the new release, sealed to the new key. Its key change
+    # opens the backup_key_changed incident at once, as the runbook says.
+    # A re-run whose key was already in place (`earlier`) takes it too,
+    # since the run that installed it may have died before this step.
+    # Through `oneoff`, so a hung backup, which would hold this run and its
+    # copy lock, is killed at a limit and the kill logged; its result line
+    # is the last one that is not a debug log line.
+    step "6. Closing backup with the new key"
+    oneoff 3600 "the closing backup with the new key" closing-backup backup-worker >/dev/null || true
+    backup=$(grep -v '"DEBUG"' "$work/oneoff.out" | tail -1 || true)
+    echo "    $backup"
+    echo "$(date -u +%FT%TZ) $backup" >>"$logdir/stewardship-backup.log"
+    sealed=$(jq -r 'select(.backup_recorded == true) | .recipient_fingerprint // empty' <<<"$backup" 2>/dev/null || true)
+    if [ "$sealed" != "$key_fingerprint" ]; then
+        echo "==> $done_word to $image, but the closing backup was not sealed to the new key" >&2
+        echo "    $key_fingerprint (it printed ${sealed:-no fingerprint}); take one by hand and check it." >&2
+        exit 1
+    fi
+    echo "    sealed to the new key $key_fingerprint; expect the backup_key_changed incident (CRITICAL)"
 fi
 step "$done_word to $image in $(( $(date -u +%s) - began ))s; all ${#online[@]} online services healthy"
 echo "    Record in the operators' notes. Replaced release: $previous"
