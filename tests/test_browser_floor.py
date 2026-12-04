@@ -171,10 +171,14 @@ FAMILY_FALLBACK = "ui/static/parishkit/fallback-light.css"
 # Each product that uses the family layer, with the base template all its
 # pages extend. The family sheet is checked once per product, labelled
 # "sheet@product", with FAMILY_FALLBACK's light values only if that template
-# loads it after the family sheet (UI-B-001). Stewardship joins at its
-# revamp (#2420); test_every_product_on_the_family_layer_is_checked keeps
-# this list complete.
-FAMILY_PRODUCTS = {"sync": "sync/core/templates/sync/base.html"}
+# loads it after the family sheet (UI-B-001). Stewardship's entry is the
+# base of its converted Admin pages (#2615, #2420); its classic pages do not
+# load the family sheet. test_every_product_on_the_family_layer_is_checked
+# keeps this list complete.
+FAMILY_PRODUCTS = {
+    "stewardship": "stewardship/accounts/templates/stewardship/admin-page.html",
+    "sync": "sync/core/templates/sync/base.html",
+}
 # Known departures, each with the issue that settles it: (label, feature).
 KNOWN_GAPS = {}
 

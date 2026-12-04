@@ -92,13 +92,15 @@ def test_family_templates_are_not_gated():
     assert {name: pages[name] for name in SHARED_PAGES} == dict.fromkeys(
         SHARED_PAGES, SHARED_BASE
     )
-    # Only the gated base and the full pages wrap the root <html> element.
+    # Only the gated base and the full pages wrap the root <html> element, and
+    # the converted pages' base (#2615), which gates on the family's own
+    # JavaScript panel (test_converted_pages.py).
     roots = {
         path.name
         for path in TEMPLATES.rglob("*.html")
         if "<html" in path.read_text(encoding="utf-8")
     }
-    assert roots == {"base.html"}
+    assert roots == {"base.html", "admin-page.html"}
     assert "js-required" not in (TEMPLATES / "base.html").read_text()
 
 
