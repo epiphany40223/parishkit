@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import smtplib
+import ssl
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,7 +50,9 @@ class GoogleWorkspaceSMTPProvider(EmailProvider):
 
     Authenticates with a service account that has domain-wide delegation to act
     as ``user`` (the delegated mailbox), avoiding stored passwords.
-    ``smtp_factory`` is injectable so tests can substitute a fake SMTP class.
+    ``smtp_factory`` is injectable so tests can substitute a fake SMTP class;
+    it is called with the host, the port and a ``context`` keyword (an
+    explicit TLS context).
     """
 
     smtp_host: str
@@ -128,7 +131,14 @@ class GoogleWorkspaceSMTPProvider(EmailProvider):
         # they stay hidden from other recipients.
         recipients = list(message.to) + list(message.cc) + list(message.bcc)
         try:
-            with self.smtp_factory(self.smtp_host, self.smtp_port) as smtp:
+            # Pass an explicit TLS context, as Stewardship's relay does
+            # (stewardship/smtp_relay.py), rather than rely on smtplib's own
+            # default for SMTP_SSL.
+            with self.smtp_factory(
+                self.smtp_host,
+                self.smtp_port,
+                context=ssl.create_default_context(),
+            ) as smtp:
                 # Gmail requires the client greeting before AUTH. smtplib normally
                 # sends EHLO lazily for high-level login helpers, but XOAUTH2 uses a
                 # manual AUTH command here, so the greeting must be explicit.
