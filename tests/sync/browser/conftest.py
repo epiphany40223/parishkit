@@ -103,10 +103,25 @@ def browser_processes():
 # page the server answered in milliseconds (page.url stays about:blank)
 # and the context's color_scheme is lost with it. This changes only the
 # test browser's process isolation, nothing Sync sends or users get.
-# Remove it when the Playwright pin reaches 1.64 or later (#2473).
+# Remove that pref (only it) when the Playwright pin reaches 1.64 or later
+# (#2473); the form-history pref below stays.
+#
+# Firefox's form history is off (#2540). It remembers what was submitted in
+# a text field and, once a later fill() types into a field of that name,
+# opens its suggestion list under the field. The history belongs to the
+# browser's profile, which every test's fresh context shares (the browser
+# is launched once per session), so an earlier test's values come back.
+# The list is the browser's, not the page's: a click on a button under the
+# field lands its press on the list, which closes, and only the release
+# reaches the page, so no click and no submission happens. Seen as a
+# clicked Save that never saved, in about 1 run in 40. This changes only
+# the test browser, nothing Sync sends or users get.
 LAUNCH_OPTIONS = {
     "firefox": {
-        "firefox_user_prefs": {"browser.tabs.remote.useCrossOriginOpenerPolicy": False}
+        "firefox_user_prefs": {
+            "browser.tabs.remote.useCrossOriginOpenerPolicy": False,
+            "browser.formfill.enable": False,
+        }
     },
 }
 
