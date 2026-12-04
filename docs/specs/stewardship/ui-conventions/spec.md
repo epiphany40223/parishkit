@@ -603,9 +603,13 @@ no footer, which would lift the row there; the Family code page before the
 form has it. **Why.** Google requires the privacy policy and terms to be
 reachable from the app, and a person anywhere on the site should find out
 what it does with their data in one click. **Shared code.**
-`site-footer.html`, included by `base.html` and `family-base.html`;
+`site-footer.html`, included by `base.html`, `family-base.html` and, in the
+Admin shell's page foot, by `admin-base.html` and `admin-page.html`
+([#2662](https://github.com/epiphany40223/parishkit/issues/2662));
 `.site-footer` in `ui-v1.css` and, on the Family base, in
-`stewardship-family.css`, where each link is a 44 px target.
+`stewardship-family.css`, where each link is a 44 px target; `.page-foot`
+in `stewardship-admin.css`, which also hides it, and drops the page's
+bottom room, on a page with the review wizard's bottom row.
 **Precedent.** [#2354](https://github.com/epiphany40223/parishkit/issues/2354).
 
 ## Admin portal interaction
@@ -1321,11 +1325,13 @@ on a complete-gate hint keeps its one line's height while empty instead of
 hiding it (#959); a field that a choice makes inapplicable stays in
 place, greyed, rather than disappearing, through `data-enabled-when` (#959)
 or `data-locked-when` (open #957) ([conditional
-fields](#conditional-fields)); each Admin header status pill (Background
-work, Families on the form now) always reserves the size of its short failure
-text ("Background work: unavailable", "Families on the form:
-unavailable"), so a failed poll swaps the pill's text for it without moving
-the header or the page; the "Open the list to retry." hint is visually
+fields](#conditional-fields)); each Admin status pill at the top of the page
+(Background work, Families on the form now; in the header before
+[#2662](https://github.com/epiphany40223/parishkit/issues/2662)) always
+reserves the size of its short failure text ("Background work:
+unavailable", "Families on the form: unavailable"), so a failed poll swaps
+the pill's text for it without moving the page; the "Open the list to
+retry." hint is visually
 hidden at the end of the link, so its accessible name starts with the
 visible words, and is also in the tooltip (#1643).
 **Precedent.** #736 and its review (Administrator, 2026-10-08), #563,
@@ -3986,23 +3992,17 @@ or dark on screen. By default it follows the operating system's setting
 dark, every colour token takes its dark value, and the browser's own form
 controls and scrollbars turn dark too.
 
-The **Appearance** switch at the top right of every Admin page's header,
-sign-in and setup included, lets a person override that default in this
-browser. It is a small segmented control of three icons: a sun for "Light",
-a moon for "Dark" and a monitor for "Match this device".
+The **Appearance** switch at the foot of the Admin sidebar, on every
+signed-in page and setup included, lets a person override that default in
+this browser. Its place and look are the family's shared shell's
+([shells](../ui/spec.md#shells), #2662): three icons, a sun for "Light", a
+moon for "Dark" and a monitor for "Match this device". Sign-in has no
+sidebar and no switch.
 
-- It is a radio group named "Appearance": one Tab stop, the arrow keys move
-  the choice, and the chosen icon is drawn selected (and checked for screen
-  readers). Each icon has its name as its accessible name and as a matching
-  tooltip, like the [row action](#row-actions-and-confirmation) icons, and
-  is drawn inline in the current text colour.
-- Each segment is a 36-pixel square with the shared focus ring, in both
-  schemes. Choosing one changes only colours, so nothing moves.
-- Wider than a phone, it is pinned to the header's top right corner, and
-  the header's other items (Find a Family, the status pills) wrap before
-  reaching it. On a phone it shares the first row with the parish name, at
-  the right, and everything else in the header moves below it; the page
-  never scrolls sideways. The Menu button stays below the header.
+- It is a group of radios named "Appearance": one Tab stop, the arrow keys
+  move the choice, and the chosen icon is drawn selected (and checked for
+  screen readers). Each icon has its name as its accessible name and as a
+  matching tooltip. Choosing one changes only colours, so nothing moves.
 - "Match this device" is the default, and choosing it saves nothing.
 - "Light" or "Dark" is saved in the browser's `localStorage`, so every
   Admin page in that browser uses it, sign-in included.
@@ -4075,9 +4075,9 @@ for dark, so the Family portal is left as it is. **Shared code.**
 an `admin-document` root (set by `admin-base.html`) with
 `data-theme="dark"`. `admin-gate-v1.js` sets `data-theme` in the head from
 the saved choice or the operating system, keeps the choice as
-`data-theme-choice` (from which `ui-v1.css` draws the selected icon), and
-runs the switch in `admin-appearance.html`, which `admin-base.html` puts at
-the end of the header. `test_design_tokens.py` checks both token sets and
+`data-theme-choice` (from which `admin-menu-state-v1.js`, right after the
+sidebar, checks the selected icon before the first paint), and runs the
+switch in `admin-shell.html`, at the sidebar's foot. `test_design_tokens.py` checks both token sets and
 their contrast, and `CHART_COLORS` and `DARK_CHART_COLORS` (declared by
 `chart-v1.css`) with theirs; `chart-v1.js` draws each chart in its scheme.
 The browser test `test_dark_scheme.py` checks that key Admin

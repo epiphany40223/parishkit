@@ -652,9 +652,12 @@ current entry includes `aria-current="true"`, and the narrow query is
 its own copy. In step 3 only Stewardship's new Admin base,
 `admin-page.html`, adopted it, linking `shell.css` after the family layer
 and its fallback and before Stewardship's sheets, which keep only
-Stewardship's own parts. No page is on that base yet: every Admin page
-keeps the classic header until it converts
-([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
+Stewardship's own parts. Its classic
+base, `admin-base.html`, draws the same shell round every unconverted page
+([#2662](https://github.com/epiphany40223/parishkit/issues/2662)): its
+`classic-bridge.css` imports the family layer, `shell.css` and Stewardship's
+sheets in cascade layers, in the same order, ahead of the classic sheets,
+and keeps the classic sheet's rules off the shell's markup.
 
 **What it holds.** A 15rem sidebar with, in order: the brand (the parish
 logo or initials, the parish name and the product beneath), the
