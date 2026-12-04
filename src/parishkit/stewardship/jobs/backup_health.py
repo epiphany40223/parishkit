@@ -90,7 +90,7 @@ def configured_keys(before):
     from parishkit.stewardship.accounts.runtime_models import (
         ConfigurationActivation,
     )
-    from parishkit.stewardship.backup_sealing import SealError, parse_public_key
+    from parishkit.stewardship.backup_sealing import SealError, parse_stored_key
 
     activated = ConfigurationActivation.objects.filter(created_at__lte=before).values(
         "configuration_id"
@@ -104,7 +104,7 @@ def configured_keys(before):
         .distinct()
     ):
         try:
-            keys.add(parse_public_key(text).fingerprint)
+            keys.add(parse_stored_key(text).fingerprint)
         except SealError:
             continue
     return keys

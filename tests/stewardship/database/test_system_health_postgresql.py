@@ -479,7 +479,9 @@ def configure_backup_key(store):
     """
     from parishkit.stewardship import backup_sealing
 
-    _, public = backup_sealing.generate_keypair()
+    from ..backup_keys import private_key, stored
+
+    public = stored(private_key())
     change(
         store,
         store.active(),
@@ -491,13 +493,13 @@ def configure_backup_key(store):
                 "id": str(uuid4()),
                 "values": {
                     "kind": "backup_key",
-                    "settings": {"public_key": public.strip()},
+                    "settings": {"public_key": public},
                     "credential_fingerprint": None,
                 },
             }
         ],
     )
-    return backup_sealing.parse_public_key(public.strip()).fingerprint
+    return backup_sealing.parse_stored_key(public).fingerprint
 
 
 def backup_run(*, fingerprint, age=timedelta()):

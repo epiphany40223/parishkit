@@ -34,10 +34,17 @@ both commands". The query checks the same conditions the commands check,
 from the same registries, so a skip can never hide a change they would have
 made or a refusal they would have raised. Every online startup still verifies
 the schema, excess grants and its role's connection limit independently.
+
+Before it renders anything, the command also checks the backup encryption
+key (``require_backup_key``, #2548): the guard of the switch to the openssl
+key travels with the image, so an upgrade from any host half refuses before
+anything stops unless the deployment ends with a key this release reads.
 """
 
 import secrets
 from importlib import import_module
+
+from parishkit.config import ConfigError
 
 from . import inspect_login
 from .database_provisioning import (
@@ -366,6 +373,87 @@ def capacity_cause(configuration):
         f"current_setting('max_connections')::int AS maximum,"
         f"{reserved} AS reserved,{operator} AS operator) t) c)"
     )
+
+
+class BackupKeyRefused(ConfigError):
+    """The upgrade would leave no backup key this release reads (#2548)."""
+
+
+def _exists(path):
+    """Whether a file is there, or cannot be shown not to be."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def require_backup_key(configuration, new_key=None):
+    """Refuse an upgrade that would leave no admitted backup key installed.
+
+    The key guard in the image (operations specification, "The upgrade
+    check's key guard"). The installed ``backup_data`` file is read
+    from the deployment's own path; ``new_key`` is the host half's staged
+    copy of the new public key (``--backup-public-key``), given only to an
+    image that has ``backup-key-check``. It refuses when:
+
+    - the installed file holds no admitted key and no new key is given;
+    - a new key is given and the installed file exists but cannot be read,
+      so it may hold a working key;
+    - a new key is given that is not admitted (with the parser's message);
+    - a new key is given while the installed file holds another admitted
+      key: an upgrade never replaces a working key, which stays the Admin
+      page's job, with its proof.
+
+    A given key equal to the installed one is accepted, so a repeated run is
+    harmless. Returns the installed key's recipient, or None when only the
+    new key (installed after migration 0216 commits) is admitted.
+    """
+    from .backup_sealing import KeyRefused, Recipient, SealError
+    from .runtime_paths import RuntimeLayout
+
+    path = RuntimeLayout(configuration).credential("backup_data")
+    unreadable = False
+    try:
+        installed = Recipient.load(path)
+    except KeyRefused:
+        installed = None
+    except SealError:
+        installed = None
+        # A missing file holds nothing; any other failure to read it does
+        # not say what it holds.
+        unreadable = _exists(path)
+    if new_key is None:
+        if installed is None:
+            raise BackupKeyRefused(
+                "the installed backup_data file holds no usable backup "
+                "encryption key; give the new public key as the backup "
+                "runbook's switch steps say"
+            )
+        return installed
+    if unreadable:
+        raise BackupKeyRefused(
+            "the installed backup_data file cannot be read, so it may hold a "
+            "working key; an upgrade never replaces one: check the file's "
+            "owner and permissions"
+        )
+    try:
+        given = Recipient.load(new_key)
+    except KeyRefused as error:
+        raise BackupKeyRefused(
+            f"the new backup public key is refused: {error}"
+        ) from None
+    except SealError:
+        raise BackupKeyRefused("the new backup public key cannot be read") from None
+    if installed is not None and installed.der != given.der:
+        raise BackupKeyRefused(
+            "the installed backup_data file already holds another usable key; "
+            "an upgrade never replaces a working key: replace it on the Admin "
+            "portal's Backup encryption key page"
+        )
+    return installed
 
 
 def upgrade_noop_query(configuration, deployment_id):

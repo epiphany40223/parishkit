@@ -1852,11 +1852,20 @@ def integration_backup_key_challenge(args, preamble, runtime, context):
     The host wrapper's ``--public-key-file`` sends the key after the
     preamble; it is never an argument.
     """
-    from .admin_backup_key import FIELD_LIMIT, challenge, line_text
+    from .accounts.backup_key import MAX_KEY_TEXT
+    from .admin_backup_key import challenge, line_text
 
     _role_first(context, runtime)
-    raw = read_secret(context["stdin"], tag=PUBLIC_KEY_TAG, size=FIELD_LIMIT)
-    return challenge(context["caller"], runtime, line_text(raw, "public_key"))
+    # Not the key limit itself (#2548): the parser looks for a private key,
+    # PEM or bare base64, in the whole text before the length, so the
+    # command reads up to MAX_KEY_TEXT and the one byte over it the wrapper
+    # may send. An overlong public key is then key_too_long, as on the page.
+    raw = read_secret(context["stdin"], tag=PUBLIC_KEY_TAG, size=MAX_KEY_TEXT)
+    return challenge(
+        context["caller"],
+        runtime,
+        line_text(raw, "public_key", limit=MAX_KEY_TEXT + 1),
+    )
 
 
 def integration_backup_key_preview(args, preamble, runtime, context):

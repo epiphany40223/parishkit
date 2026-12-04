@@ -98,13 +98,17 @@ def _field_problem(field, message):
     return _problem(field, {"code": "invalid", "message": message}, field)
 
 
-def line_text(value, field):
+def line_text(value, field, limit=FIELD_LIMIT):
     """The text the page's ``field`` would hold, from the wrapper's bytes.
 
-    More than the page's limit, or bytes that are not UTF-8, is ``invalid``
-    at ``field`` in fixed words that never quote the value.
+    More than ``limit``, or bytes that are not UTF-8, is ``invalid`` at
+    ``field`` in fixed words that never quote the value. The public key's
+    caller passes one byte more than ``backup_key.MAX_KEY_TEXT``, well over
+    the key limit, so the parser still sees a private key (PEM or bare
+    base64) first and refuses an overlong key in the admitted-key list's
+    words.
     """
-    if len(value) > FIELD_LIMIT:
+    if len(value) > limit:
         raise InvalidChange([_field_problem(field, "This is too long.")])
     try:
         return value.decode("utf-8")
@@ -156,11 +160,10 @@ def _privileged_then(caller, service, step):
 def challenge(caller, service, text):
     """``integration backup-key challenge``: check a new key, seal a code to it.
 
-    The page's ``check_new_key``: a private key (the top bit set, or the
-    private half of the key in use), a text that is not one public key, or
-    the key already in use is ``invalid`` at ``public_key`` in the page's
-    words, which never quote it. Then the page's ``start_proof``. Changes
-    nothing.
+    The page's ``check_new_key``: every refusal of the admitted-key list
+    (a private key first), and the key already in use, is ``invalid`` at
+    ``public_key`` in the list's words, which never quote it. Then the
+    page's ``start_proof``. Changes nothing.
     """
     from .accounts.admin_editing import editable_configuration
     from .accounts.backup_key import check_new_key, key_status, start_proof
@@ -193,38 +196,32 @@ def _open_intent(actor, configuration, intent, code):
     An expired intent, or one made before the settings changed, is
     ``stale_version`` (start again with ``challenge``); an altered one is
     ``invalid`` at ``intent``; another Administrator's is ``denied``; a code
-    that does not match is ``invalid`` at ``code`` in the page's words (the
-    same intent may be tried again).
+    the page refuses (not a code, the code of a failed command, or not this
+    challenge's) is ``invalid`` at ``code`` in the page's words (the same
+    intent may be tried again).
     """
     from django.core import signing
 
-    from .accounts.backup_key import MAX_INTENT, finish_proof
+    from .accounts.backup_key import CODE_REFUSALS, MAX_INTENT, finish_proof
+    from .backup_sealing import CodeRefused
     from .storage import StaleRecordError
 
     if len(intent) > MAX_INTENT:
         raise InvalidChange([_field_problem("intent", "This is not a key check.")])
     try:
-        text = finish_proof(actor, configuration, intent, code)
+        return finish_proof(actor, configuration, intent, code)
     except signing.SignatureExpired:
         raise StaleRecordError(
             "The key check expired; start again with challenge."
+        ) from None
+    except CodeRefused as error:
+        raise InvalidChange(
+            [_field_problem("code", str(CODE_REFUSALS[error.code]))]
         ) from None
     except (signing.BadSignature, KeyError, TypeError, ValueError):
         raise InvalidChange(
             [_field_problem("intent", "This is not a key check.")]
         ) from None
-    if text is None:
-        raise InvalidChange(
-            [
-                _field_problem(
-                    "code",
-                    "That code does not match. Check that you used the private "
-                    "key that belongs to this public key, and type the code "
-                    "exactly as backup-prove printed it.",
-                )
-            ]
-        )
-    return text
 
 
 def preview(caller, service, *, intent, code):
@@ -274,14 +271,14 @@ def prompt_lines(caller, service, token):
     from .accounts.admin_editing import editable_configuration
     from .accounts.backup_key import SALT, key_status
     from .accounts.request_models import ConfigurationChangeRequest
-    from .backup_sealing import SealError, parse_public_key
+    from .backup_sealing import SealError, parse_stored_key
     from .campaigns.work_locks import read_transaction
     from .web.refusals import expired_preview, load_preview
 
     try:
         intent = load_preview(token, salt=SALT)
         [operation] = intent["patch"]
-        after = parse_public_key(
+        after = parse_stored_key(
             operation["values"]["settings"]["public_key"]
         ).fingerprint
     except (signing.BadSignature, KeyError, TypeError, ValueError, SealError):
