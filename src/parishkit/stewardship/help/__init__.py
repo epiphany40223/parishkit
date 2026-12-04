@@ -1,0 +1,30 @@
+"""Help topics: Markdown files beside the code, read and drawn for the Admin portal.
+
+Stewardship's UI spec, "Help", and UI-R-006 of the ParishKit UI conventions
+give the rules. A topic is one file, ``en/<topic>.md``:
+
+- YAML front matter between two ``---`` lines, with exactly these keys:
+  ``title``; ``audience`` (``staff`` or ``it``); ``summary``, one sentence;
+  ``pages``, the navigation-registry keys of the pages it is the help of;
+  ``roles``, who sees it; and ``phase`` (``before``, ``during``, ``after`` or
+  ``any``). A page that one address pattern serves several of is named with
+  its argument: ``integration_settings/parishsoft``.
+- A CommonMark body with ``##`` and ``###`` headings, each ending in its
+  anchor: ``## Decide a request {#decide}``. A ``##`` heading may keep its
+  section to some of the topic's roles: ``{#enter roles=administrator,staff}``.
+- Links: ``page:<key>`` to an Admin page, ``help:<topic>`` or
+  ``help:<topic>#<anchor>`` to a topic, and ``https:`` to another site. A
+  link its reader may not open is drawn as its text alone.
+- Bold names a control, word for word. Bold that ends in a colon is a lead-in,
+  which starts its paragraph or list item. A lead-in is the topic's own words,
+  which no test ties to a page: a reviewer checks it against what it describes.
+- A block quote that starts with ``**Ask IT:**`` is an Ask IT callout, the one
+  place a staff topic may link an IT topic or use an IT word. A Ministry leader
+  reads none: they ask the parish office or a Staff person.
+- Only paragraphs, lists (one inside another at most), Ask IT callouts, bold,
+  emphasis, links and code words. No code block: name a command in the text.
+
+``topics`` reads and checks the files, ``access`` decides who sees what and
+``rendering`` draws a topic as sanitized HTML. Nothing shows them yet (#2606).
+``tests/stewardship/test_admin_help_topics.py`` checks the topics themselves.
+"""
