@@ -1,0 +1,35 @@
+{% load i18n stewardship %}{% comment %}
+  One fixed command (or the backup key's challenge line) in a code box with
+  a Copy button (#2548; operations specification, "Fixed commands"). The box
+  wraps a long line on screen; Copy copies the code element's text whole and
+  with no line ending (ui-v1.js, wireCopyButtons), so a paste never runs on
+  its own. Nothing between the code tags may add a space or a line break.
+  ``command`` is a backup_key.Command: its ``pieces`` are the text around
+  each date, which goes in a [data-local-today] span holding ``today``
+  until the page's script writes the browser's own date there. A command
+  for some kinds of computer only names them in ``command.computers``: the
+  page's script shows it only when the chosen one is among them
+  (data-computer-only), and until it runs the Linux one shows.
+
+  A command's button says "Copy command"; the challenge, which is copied
+  but never pasted anywhere, does not look like a command: a caption above
+  its box ("Challenge (copy only)", which also lets a screen reader user
+  skip the 2,092 characters), a dashed box (.copy-challenge) and a "Copy
+  challenge" button (Impeccable critique of #2560, finding 2).
+
+  The visible words sit over an invisible copy of the copied words
+  (.sized-text, aria-hidden, so not part of the name), so the button keeps
+  the room of both and "Copied command" never moves what follows, even at
+  320 px.
+
+  The button stays hidden where the browser cannot copy (the text can still
+  be selected by hand), and sits on its own line, so "Copied" moves nothing.
+  Its name is its own text, no aria-label: the visible words
+  (data-copy-text, which the script turns into its data-copied-text) and
+  then ``command.label`` in visually hidden text, so the name always starts
+  with what the button shows ("Copy command for step 3", then "Copied
+  command for step 3"; WCAG 2.5.3). The same words are announced from the
+  polite live region beside it (data-copy-status), which takes no space.
+  The button is the shared {% button %} (web/buttons.py), so it keeps the
+  portal's secondary look.
+{% endcomment %}<div class="copy-command{% if command.challenge %} copy-challenge{% endif %}"{% if command.computers %} data-computer-only="{{ command.computers }}"{% if "linux" not in command.computers %} hidden{% endif %}{% endif %}>{% if command.challenge %}<p class="copy-caption">{% translate "Challenge (copy only)" %}</p>{% endif %}<pre><code id="{{ command.id }}">{% for piece in command.pieces %}{% if not forloop.first %}<span data-local-today>{{ today }}</span>{% endif %}{{ piece }}{% endfor %}</code></pre>{% button type="button" variant="secondary" data-copy=command.id hidden %}{% if command.challenge %}{% translate "Copy challenge" as copy %}{% translate "Copied challenge" as copied %}{% else %}{% translate "Copy command" as copy %}{% translate "Copied command" as copied %}{% endif %}<span class="sized-text"><span data-copy-text data-copied-text="{{ copied }}">{{ copy }}</span><span aria-hidden="true">{{ copied }}</span></span>{% if command.label %}<span class="visually-hidden"> {{ command.label }}</span>{% endif %}{% endbutton %}<span class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-copy-status></span></div>

@@ -34,6 +34,10 @@ from pathlib import Path
 
 import pytest
 
+from parishkit.stewardship import backup_sealing
+
+from .backup_keys import private_key, private_pem, public_pem
+
 ROOT = Path(__file__).resolve().parents[2]
 WRAPPER = ROOT / "tools" / "stewardship-ops" / "pk-admin"
 MACHINE_ID = "0123456789abcdef0123456789abcdef"
@@ -1937,7 +1941,8 @@ def test_a_run_with_a_key_dumps_no_core(host, tmp_path):
 
 # The Backup encryption key's steps (ADM-11 PR 10): the new public key and
 # the proof code reach the command the same way, on their own tagged lines.
-PUBLIC_KEY = b"q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeHg=\n"
+# A public key as cat stewardship-backup.pub prints it (#2548).
+PUBLIC_KEY = public_pem(private_key()).encode("ascii")
 CHALLENGE = ("integration", "backup-key", "challenge")
 PREVIEW = ("integration", "backup-key", "preview", "--intent", "i")
 
@@ -1970,11 +1975,11 @@ def test_a_piped_code_needs_no_yes(host):
     """The preview does not prompt, so its piped code is sent as given."""
     host.answer({"ok": True})
     host.session()
-    result = host.run(*PREVIEW, "--code-stdin", stdin=b"ABCD-EFGH-JKMN\n")
+    result = host.run(*PREVIEW, "--code-stdin", stdin=b"3f9a0c27b1d45e88\n")
     assert result.returncode == 0, result.stderr
     assert "--code-stdin" in host.calls()
     assert host.stdin() == preamble() + tagged_line(
-        b"pk-admin-proof/1", b"ABCD-EFGH-JKMN\n"
+        b"pk-admin-proof/1", b"3f9a0c27b1d45e88\n"
     )
 
 
@@ -1983,17 +1988,90 @@ def test_a_code_file_is_sent_and_an_oversized_one_refused(host, tmp_path):
     refused before anything runs."""
     host.answer({"ok": True})
     host.session()
-    path = key_file(tmp_path, b"ABCDEFGHJKMN\n")
+    path = key_file(tmp_path, b"3F9A 0C27 B1D4 5E88\n")
     result = host.run(*PREVIEW, "--code-file", str(path))
     assert result.returncode == 0, result.stderr
     calls = host.calls()
     assert "--code-stdin" in calls and str(path) not in calls
     assert host.stdin() == preamble() + tagged_line(
-        b"pk-admin-proof/1", b"ABCDEFGHJKMN\n"
+        b"pk-admin-proof/1", b"3F9A 0C27 B1D4 5E88\n"
     )
     path.write_bytes(b"A" * 201)
     result = host.run(*PREVIEW, "--code-file", str(path))
     assert result.returncode == 2 and b"limit" in result.stderr
+
+
+def test_the_wrappers_public_key_limit_is_the_pages():
+    """PUBLIC_KEY_LIMIT is the page's key text limit, MAX_KEY_TEXT (#2548):
+    far over the 4,096-character key limit, so a bare-base64 private key
+    reaches the command whole and is named as one."""
+    from parishkit.stewardship.accounts.backup_key import MAX_KEY_TEXT
+
+    [limit] = re.findall(r"^PUBLIC_KEY_LIMIT=(\d+)$", WRAPPER.read_text(), re.M)
+    assert int(limit) == MAX_KEY_TEXT == 16384
+    assert MAX_KEY_TEXT > backup_sealing.MAX_PUBLIC_KEY
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        private_pem(private_key()).encode("ascii"),
+        private_pem(private_key(), b"passphrase").encode("ascii"),
+        # Far past the limit, and in another case: still refused first.
+        b"A" * 5000 + b"\n-----begin rsa private key-----\n",
+    ],
+    # Fixed IDs: the keys are generated per process, so value-derived IDs
+    # would differ between collections (test_compose's parity check).
+    ids=["pem", "encrypted-pem", "long-lower-case-label"],
+)
+def test_a_private_key_file_is_refused_before_anything_is_sent(host, tmp_path, value):
+    """A public key file with a PRIVATE KEY label is refused first, in the
+    admitted-key list's words and code, and nothing runs."""
+    host.session()
+    path = key_file(tmp_path, value)
+    result = host.run(*CHALLENGE, "--public-key-file", str(path))
+    assert result.returncode == 2
+    assert host.calls() is None
+    errors = result.stderr.decode()
+    assert "key_private" in errors
+    assert backup_sealing.KEY_REFUSALS["key_private"] in errors
+    for line in value.decode().splitlines():
+        if "PRIVATE KEY" not in line.upper() and len(line) > 20:
+            assert line[:20] not in errors
+    assert no_work_left(host)
+
+
+def test_a_private_key_file_named_like_an_option_is_refused_too(
+    host, tmp_path, monkeypatch
+):
+    """A file name that starts with a hyphen is searched as a file, not read
+    as the search's options, so its private key is never sent."""
+    host.session()
+    path = key_file(tmp_path, private_pem(private_key()).encode("ascii"))
+    path = path.rename(tmp_path / "-private.key")
+    monkeypatch.chdir(tmp_path)
+    result = host.run(*CHALLENGE, "--public-key-file", path.name)
+    assert result.returncode == 2
+    assert host.calls() is None
+    assert "key_private" in result.stderr.decode()
+    assert no_work_left(host)
+
+
+def test_an_oversized_public_key_file_is_sent_cut_for_the_command_to_refuse(
+    host, tmp_path
+):
+    """Over the limit, one byte more than the limit is sent, so the command
+    says key_too_long at public_key, as the page does."""
+    host.answer({"ok": True})
+    host.session()
+    value = PUBLIC_KEY * 30
+    assert len(value) > 16385
+    path = key_file(tmp_path, value)
+    result = host.run(*CHALLENGE, "--public-key-file", str(path))
+    assert result.returncode == 0, result.stderr
+    assert host.stdin() == preamble() + tagged_line(
+        b"pk-admin-public-key/1", value[:16385]
+    )
 
 
 def test_the_wrappers_field_limit_is_the_pages():

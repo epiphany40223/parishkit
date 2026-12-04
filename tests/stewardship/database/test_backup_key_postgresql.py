@@ -51,7 +51,10 @@ def field(response, name):
 
 def challenge_of(response):
     """The challenge line the page shows: 2,092 base64 characters."""
-    found = re.search(r"<code>([A-Za-z0-9+/]{2091}=)</code>", response.content.decode())
+    found = re.search(
+        r'<code id="backup-key-challenge">([A-Za-z0-9+/]{2091}=)</code>',
+        response.content.decode(),
+    )
     return found.group(1)
 
 
@@ -103,8 +106,8 @@ def test_admin_replaces_the_key_after_proving_the_private_key(auth_service, goog
     # The refusal log records the list's stable code (#2548).
     assert bad.stewardship_default_codes == ("invalid", "key_incomplete")
     # Each refusal is shown at its field, not as a notice (#563).
-    assert b'id="backup-key-public-error"><li>This is not one whole' in bad.content
-    assert b'aria-describedby="backup-key-public-help backup-key-public-error"' in (
+    assert b'id="backup-key-public_error"><li>This is not one whole' in bad.content
+    assert b'aria-describedby="backup-key-public-help backup-key-public_error"' in (
         bad.content
     )
     # The focused error summary links to the field (#563).
@@ -357,7 +360,9 @@ def test_an_expired_code_is_refused_at_the_code(auth_service, google, monkeypatc
     assert expired.status_code == 400
     assert b"This code has expired" in expired.content
     assert b"Choose Start over and paste the public key again" in expired.content
-    assert b'id="backup-key-code-error"><li>This code has expired' in expired.content
+    assert re.search(
+        rb'id="backup-key-code-error"[^>]*>This code has expired', expired.content
+    )
     assert challenge_of(expired) == challenge_of(page)
     assert expired.stewardship_default_codes == ("invalid", "code_expired")
     assert not ConfigurationChangeRequest.objects.exists()

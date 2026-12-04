@@ -10,7 +10,7 @@ can't be stored, are #1330's.
 
 from django.template.loader import render_to_string
 
-from parishkit.stewardship.accounts.backup_key import KeyStatus
+from parishkit.stewardship.accounts.backup_key import KeyStatus, page_context
 from parishkit.stewardship.accounts.integration_forms import (
     InlineCredentialForm,
     IntegrationForm,
@@ -100,6 +100,7 @@ def components(context, admin):
                 "label": "Backup encryption key",
                 "page_url": "/admin/system/integrations/backup_key/",
                 "current": KeyStatus("configured", "0123456789abcdef"),
+                **page_context(),
             },
         ),
         # The second step, waiting for the code.
@@ -110,8 +111,9 @@ def components(context, admin):
                 "page_url": "/admin/system/integrations/backup_key/",
                 "current": KeyStatus("configured", "0123456789abcdef"),
                 "new_fingerprint": "fedcba9876543210",
-                "challenge": "PKBKP1:" + "A" * 80,
+                "challenge": "A" * 2092,
                 "intent": "synthetic-intent",
+                **page_context("A" * 2092),
             },
         ),
     }

@@ -12,6 +12,7 @@ test_conditional_integrations.py.
 
 import pytest
 
+from ..backup_keys import private_key, private_pem, public_pem
 from .waits import hidden, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -21,10 +22,18 @@ pytestmark = pytest.mark.parametrize(
 RESTORE = "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
 CHANNEL_HINT = "Enter a Slack channel ID, such as C0123456789."
 TOKEN_HINT = "Paste the Slack bot token to set up Slack."
-KEY_HINT = "Paste the public_key value: one line of 44 characters ending in =."
-CODE_HINT = "Type the 12-character code backup-prove printed."
-# A canonical X25519 public key's shape: 43 base64 characters and "=".
-PUBLIC_KEY = "q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeAA="
+KEY_HINT = "Paste the public key: all of the lines cat stewardship-backup.pub printed."
+PRIVATE_HINT = (
+    "This is a PRIVATE key. Never paste a private key into any web page. It "
+    "was not sent. Clear this field and paste the public key "
+    "(stewardship-backup.pub) instead."
+)
+BARE_HINT = (
+    "This has no -----BEGIN and -----END lines, and it may be a PRIVATE key. "
+    "Never paste a private key into any web page. It was not sent. Clear this "
+    "field and paste all the lines of the public key (stewardship-backup.pub)."
+)
+CODE_HINT = "Paste the 16-character code the command printed."
 
 
 def spot(locator):
@@ -106,35 +115,86 @@ def test_test_access_is_unavailable_with_why_before_workspace_mail(
     assert test.is_disabled()
 
 
-def test_a_new_backup_key_waits_for_a_well_formed_public_key(page, component_origin):
-    """Continue waits for one 44-character line ending in =."""
+def test_a_new_backup_key_refuses_a_private_key_before_sending(page, component_origin):
+    """Continue waits for a paste, and refuses a private key in the browser,
+    PEM or bare base64, at the field, with nothing sent (#2548); a public
+    key is let through, with nothing moved."""
+    sent = []
+    page.on(
+        "request",
+        lambda request: sent.append(request.url) if request.method == "POST" else None,
+    )
     page.goto(component_origin + "/backup-key-new")
     proceed = page.get_by_role("button", name="Continue")
     hint = page.locator("#backup-key-public-hint")
     key = page.get_by_label("New public key")
     waits_with(proceed, hint, KEY_HINT)
     where = spot(proceed)
-    key.fill('{"public_key": "' + PUBLIC_KEY + '"}')
+    private = private_key()
+    pems = (private_pem(private), private_pem(private, b"passphrase"))
+    # Its base64 alone, without the PEM lines, as the parser's rule 2 names
+    # it before the length: refused too, whole (maxlength is MAX_KEY_TEXT).
+    bare = tuple("\n".join(pem.strip().splitlines()[1:-1]) for pem in pems)
+    line = page.locator("#backup-key-public_error")
+    clear = page.get_by_role("button", name="Clear the field", exact=True)
+    assert not line.is_visible() and not clear.is_visible()
+    cases = [(pem, PRIVATE_HINT) for pem in pems] + [(text, BARE_HINT) for text in bare]
+    for text, words in cases:
+        key.fill(text)
+        assert key.input_value() == text
+        waits_with(proceed, hint, words)
+        # Said at the field at once, before the field is left, in its
+        # reserved error line, with Clear the field (critique of #2560,
+        # finding 5); nothing moves.
+        assert line.inner_text() == words
+        assert key.get_attribute("aria-invalid") == "true"
+        # The field is described by its error line, not by Continue's
+        # reason too, so the refusal is read once (#2548 delta review,
+        # finding 4); Continue keeps the reason.
+        described = key.get_attribute("aria-describedby").split()
+        assert hint.get_attribute("id") not in described
+        assert "backup-key-public_error" in described
+        assert (
+            hint.get_attribute("id")
+            in proceed.get_attribute("aria-describedby").split()
+        )
+        assert clear.is_visible()
+        assert spot(proceed) == where
+        key.blur()
+        assert key.get_attribute("aria-invalid") == "true"
+        # Pressing Enter cannot send it either: the button is held.
+        assert proceed.is_disabled()
+    # Clear the field empties it, puts focus back in it, and the refusal
+    # and the button go, with nothing moved.
+    clear.click()
+    assert key.input_value() == ""
+    assert page.evaluate("document.activeElement?.id") == "backup-key-public"
+    assert not line.is_visible() and not clear.is_visible()
+    described = key.get_attribute("aria-describedby").split()
+    assert "backup-key-public_error" not in described
     waits_with(proceed, hint, KEY_HINT)
-    key.fill(PUBLIC_KEY[:-1])
-    waits_with(proceed, hint, KEY_HINT)
-    key.fill(PUBLIC_KEY + " ")
-    ready(proceed, hint)
     assert spot(proceed) == where
+    key.fill(public_pem(private))
+    ready(proceed, hint)
+    assert key.get_attribute("aria-invalid") != "true"
+    assert spot(proceed) == where
+    assert not sent
 
 
-def test_the_backup_prove_code_waits_for_all_twelve_characters(page, component_origin):
-    """Check code waits for twelve characters, typed any way the server reads."""
+def test_the_openssl_code_waits_for_all_sixteen_digits(page, component_origin):
+    """Check code waits for 16 hexadecimal digits, typed any way the server
+    reads."""
     page.goto(component_origin + "/backup-key-code")
     check = page.get_by_role("button", name="Check code and continue")
     hint = page.locator("#backup-key-code-hint")
-    code = page.get_by_label("Code from backup-prove")
+    code = page.get_by_label("Code from openssl")
     waits_with(check, hint, CODE_HINT)
-    code.fill("abcd-2345")
-    waits_with(check, hint, CODE_HINT)
-    code.fill("abcd-2345-efgh")
+    for short in ("3f9a-0c27", "3f9a0c27b1d45e8", "3g9a0c27b1d45e88"):
+        code.fill(short)
+        waits_with(check, hint, CODE_HINT)
+    code.fill("3f9a0c27b1d45e88")
     ready(check, hint)
-    code.fill("ABCD 2345 EFGH")
+    code.fill("3F9A 0C27-B1D4 5E88")
     ready(check, hint)
 
 

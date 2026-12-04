@@ -7,11 +7,12 @@ pieces so the two cannot drift:
 
 - ``integration backup-key challenge`` is the page's first step: the new
   public key (sent by the host wrapper after the preamble, never as an
-  argument) is checked by the page's ``check_new_key`` and a code is sealed
-  to it by ``start_proof``. It prints the sealed ``challenge`` line, which
-  ``pk-stewardship backup-prove`` opens on the key machine, and the page's
-  signed ``intent``, in which the pasted key is encrypted under a server
-  key exactly as in the page's hidden field.
+  argument) is checked by the page's ``check_new_key`` and a fresh secret
+  is encapsulated to it by ``start_proof``. It prints the ``challenge``
+  line, the page's four fixed ``openssl`` ``commands`` that print its code
+  on the Administrator's own computer (#2548), and the page's signed
+  ``intent``, in which the pasted key is encrypted under a server key
+  exactly as in the page's hidden field.
 - ``integration backup-key preview`` is the page's code check
   (``finish_proof``) and review (``review_change``): the typed code, also
   sent after the preamble, proves the Administrator holds the private key.
@@ -54,15 +55,19 @@ class BackupKeyChallenge(ReadModel):
     ``current`` is the key in use as the page's "Key in use" shows it
     (``source`` configured, installed or unknown; its ``fingerprint``; for
     an installed key, ``backup_at``, the newest backup's time).
-    ``fingerprint`` is the new key's, ``challenge`` the code sealed to it
-    and ``intent`` the signed intent ``integration backup-key preview``
-    takes, valid for fifteen minutes.
+    ``fingerprint`` is the new key's, ``challenge`` the encapsulation to it
+    (one base64 line), ``commands`` the four fixed ``openssl`` commands
+    that print its code (``macos`` and ``git_bash`` read the clipboard,
+    ``macos_file`` and ``file`` the line saved as ``challenge.txt``; the
+    challenge is never inside a command) and ``intent`` the signed intent
+    ``integration backup-key preview`` takes, valid for fifteen minutes.
     """
 
     version: str
     current: dict
     fingerprint: str
     challenge: str
+    commands: dict
     intent: str
 
 
@@ -167,6 +172,7 @@ def challenge(caller, service, text):
     """
     from .accounts.admin_editing import editable_configuration
     from .accounts.backup_key import check_new_key, key_status, start_proof
+    from .backup_sealing import PROOF_COMMANDS
 
     def step(actor):
         """Check the key and seal the code against this configuration."""
@@ -178,12 +184,13 @@ def challenge(caller, service, text):
             raise InvalidChange(
                 [_field_problem("public_key", str(error.args[0]))]
             ) from None
-        sealed, intent = start_proof(actor, configuration, recipient)
+        line, intent = start_proof(actor, configuration, recipient)
         return BackupKeyChallenge(
             version=configuration.active_configuration.digest,
             current=_current(status),
             fingerprint=recipient.fingerprint,
-            challenge=sealed,
+            challenge=line,
+            commands=dict(PROOF_COMMANDS),
             intent=intent,
         )
 
