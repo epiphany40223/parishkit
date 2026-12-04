@@ -537,15 +537,13 @@ product's sheet imports `parishkit.css` (as Sync's does), that sheet imports
 `parishkit.css` and then `shell.css` itself, before its own rules, so the
 page links only the product sheet and keeps the order; linking `shell.css`
 beside it would put it before the imported family layer or after the
-product's own rules. Sync's shell is
-its reference: the shared files keep Sync's values and behaviour, with a
-few fixes that Sync takes when it adopts them (a long name with no break
-wraps, the current entry includes `aria-current="true"`, and the narrow
-query is `(max-width: 59.99rem)`). Sync and
-then Stewardship adopt it in steps 2 and 3 of
-[#2627](https://github.com/epiphany40223/parishkit/issues/2627); until a
-product adopts it, that product's own shell stands and its UI spec
-describes it.
+product's own rules. It was built from Sync's shell and keeps its values
+and behaviour, with a few fixes (a long name with no break wraps, the
+current entry includes `aria-current="true"`, and the narrow query is
+`(max-width: 59.99rem)`). Sync adopted it in step 2 of
+[#2627](https://github.com/epiphany40223/parishkit/issues/2627), dropping
+its own copy, and Stewardship adopts it in step 3; until then
+Stewardship's own shell stands and its UI spec describes it.
 
 **What it holds.** A 15rem sidebar with, in order: the brand (the parish
 logo or initials, the parish name and the product beneath), the

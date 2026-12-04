@@ -11,10 +11,10 @@
  * past 60rem while the drawer is open, the drawer closes too, so no inert
  * content is left behind on the wide layout.
  *
- * Built from Sync's drawer (sync.js), which is the reference; its
- * behaviour is kept. Markup is the whole interface, through data
- * attributes only, never a product's class names
- * (docs/specs/ui-conventions/spec.md, "The shell"):
+ * Built from Sync's drawer, whose behaviour is kept; Sync's pages load
+ * this file in place of their own copy since step 2 of #2627. Markup is
+ * the whole interface, through data attributes only, never a product's
+ * class names (docs/specs/ui-conventions/spec.md, "The shell"):
  *   data-shell        the shell; its direct children are the top bar, the
  *                     drawer and the page behind them;
  *   data-nav-toggle   the menu button in the top bar, whose aria-controls
