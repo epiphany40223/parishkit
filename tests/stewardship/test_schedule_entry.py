@@ -687,7 +687,9 @@ def test_table_actions_revoke_has_its_own_words_and_icon():
     assert "Delete" not in revoke and 'aria-label="Delete nightly"' in delete
     assert "<circle" in revoke and "<circle" not in delete
     # The same square danger button either way.
-    assert 'class="button-secondary icon-button icon-button-danger"' in revoke
+    assert (
+        'class="button-secondary icon-button icon-button-danger btn btn-icon"' in revoke
+    )
     with pytest.raises(template.TemplateSyntaxError):
         render_actions(
             '{% table_actions name="x" delete="abc" confirm="d" verb="erase" %}'

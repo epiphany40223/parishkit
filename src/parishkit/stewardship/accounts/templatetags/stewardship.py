@@ -1027,7 +1027,9 @@ def button(parser, token):
     Arguments render as attributes in the order written, so a migrated
     button's markup is unchanged. ``variant`` (primary, secondary, large or
     link; primary by default) and ``class`` (extra classes) render one class
-    attribute where the first of them appears. ``enabled=x`` renders
+    attribute where the first of them appears; with neither, a link's comes
+    first and a button's last. It names the classic and the family classes
+    (web/buttons.py). ``enabled=x`` renders
     ``disabled`` when ``x`` is false; ``disabled``, ``hidden`` and the other
     boolean attributes render by truthiness; a submit button's ``disabled``
     comes with ``data-server-disabled`` (see SERVER_DISABLED). A bare name
@@ -1087,9 +1089,10 @@ class ButtonNode(template.Node):
         classes = portal_classes(
             values.get("variant", "primary"), values.get("class"), link=self.link
         )
-        # A link always has a class; put it first when no argument places it.
+        # With no argument to place it, a link's class comes first and a
+        # button's last, so a button's written attributes still open its tag.
         placed = not classes or any(name in values for name in ("variant", "class"))
-        parts = [] if placed else [f' class="{classes}"']
+        parts = [f' class="{classes}"'] if self.link and not placed else []
         submit = values.get("type") == "submit"
         disabled = " disabled" + (SERVER_DISABLED if submit else "")
         for name, value in values.items():
@@ -1111,6 +1114,8 @@ class ButtonNode(template.Node):
                 parts.append(f" {name}")
             elif value is not None and value is not False:
                 parts.append(f' {name}="{conditional_escape(value)}"')
+        if not self.link and not placed:
+            parts.append(f' class="{classes}"')
         tag = "a" if self.link else "button"
         label = self.nodelist.render(context)
         return mark_safe(f"<{tag}{''.join(parts)}>{label}</{tag}>")

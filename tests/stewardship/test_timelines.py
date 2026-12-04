@@ -553,8 +553,8 @@ def test_open_form_is_unavailable_with_its_reason():
     """In Testing mode, or without a code, the button is disabled and says why."""
     page = render(TIMELINE, testing_codes=True, family_test_url="/admin/test")
     assert (
-        '<button type="button" disabled aria-describedby="open-form-reason">'
-        "Open form</button>"
+        '<button type="button" disabled aria-describedby="open-form-reason" '
+        'class="btn btn-primary">Open form</button>'
     ) in page
     assert "accepts only Testing codes" in page
     assert '<a href="/admin/test">Try the Family form as a chosen Family</a>' in page

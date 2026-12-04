@@ -86,7 +86,7 @@ def test_email_test_sends_until_accepted_then_continues(slack):
     )
     row = actions(waiting)
     send = '<button data-mail-send data-nav-slot="next" type="submit" '
-    send += 'form="setup-test">'
+    send += 'form="setup-test" class="btn btn-primary">'
     assert send in row
     assert "Send test email" in row
     # No hidden Continue: once a test settles, the live status region
@@ -175,7 +175,7 @@ def test_finish_checks_readiness_as_its_primary_action():
     )
     row = actions(html)
     assert (
-        '<button type="submit" data-nav-slot="next">'
+        '<button type="submit" data-nav-slot="next" class="btn btn-primary">'
         "Check readiness and finish setup</button>" in row
     )
     assert "setup-continue" not in row

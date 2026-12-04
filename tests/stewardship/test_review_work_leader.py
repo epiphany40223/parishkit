@@ -237,11 +237,13 @@ def test_a_leaders_page_is_two_steps_with_no_family_or_stream_words():
     ]
     wizard, bulk = reverse("admin:review_wizard"), reverse("admin:ministry_report")
     assert (
-        f'<a href="{wizard}" class="button button-large" id="leader-choice-one">'
+        f'<a href="{wizard}" class="button button-large btn btn-primary" '
+        'id="leader-choice-one">'
         "Review one at a time</a>" in choices[0]
     )
     assert (
-        f'<a href="{bulk}" class="button button-large" id="leader-choice-bulk">'
+        f'<a href="{bulk}" class="button button-large btn btn-primary" '
+        'id="leader-choice-bulk">'
         "Review in bulk</a>" in choices[1]
     )
     # The same structure: each card is a control group of one button, one
@@ -282,7 +284,7 @@ def test_nothing_to_review_is_said_and_both_choices_stay_open():
     )
     assert "Either one is enough" not in words
     assert words.count("0 to review") == 2
-    assert body.count('class="button button-large"') == 2
+    assert body.count('class="button button-large btn btn-primary"') == 2
     assert "disabled" not in re.search(r'<div class="leader-choices".*', body, re.S)[0]
 
 
@@ -295,7 +297,8 @@ def test_greyed_pages_make_the_buttons_unavailable_with_the_reason():
     found = steps(counts={"leader": None}, campaign=NO_MINISTRIES)
     for key, card in (("one", found.one), ("bulk", found.bulk)):
         assert (
-            f'<button type="button" class="button-large" id="leader-choice-{key}" '
+            '<button type="button" class="button-large btn btn-primary" '
+            f'id="leader-choice-{key}" '
             f'disabled aria-describedby="leader-choice-{key}-reason">'
         ) in body
         reason = html.escape(str(card.reason))

@@ -2,7 +2,9 @@
 
 Portal templates use the ``{% button %}`` tag (templatetags/stewardship.py),
 which renders a ``<button>`` (or, with ``href``, a link styled as one) with
-the stylesheet's classes; ``test_button_guard.py`` keeps templates on it.
+the stylesheet's classes; ``test_button_guard.py`` keeps templates on it. It
+names the classic classes (ui-v1.css) and the family's (parishkit.css) at
+once, so a partial works on a classic and a converted page alike (#2615).
 Emails cannot load the stylesheet, so :func:`email_button` builds the same
 button from the design tokens with inline styles (#732).
 """
@@ -24,17 +26,59 @@ VARIANTS = {
 # plain link (use a plain <a> for that).
 LINK_VARIANTS = {"primary", "secondary", "large"}
 
+# The family's classes for each variant. ui-v1.css has no rule for any of
+# them, so a classic page draws its buttons as before.
+#
+# Buttons a script builds do not come through here, so they get no family
+# class, and the button guard keeps every classic script from naming one.
+# The page conversions (#2420, A1 on) give these the family's classes as
+# their page converts:
+# - ui-v1.js, offerAgain: a review step's offer to run again, such as
+#   "Email them now" (link-button)
+# - ui-v1.js, StewardshipToggletip.create (toggletip-button, a look of its
+#   own, like the server-drawn toggletip)
+# - calendar-v1.js, moveButton (calendar-move)
+# - report-email-editor-v1.js, a recipient chip's Remove (button-secondary)
+FAMILY_VARIANTS = {
+    "primary": "btn btn-primary",
+    "secondary": "btn",
+    "large": "btn btn-primary",
+    "link": "btn btn-quiet",
+}
+# The extra classes that name another family button, whatever the variant.
+FAMILY_EXTRAS = {
+    "button-danger": "btn btn-danger",
+    "icon-button": "btn btn-icon",
+}
+# The extra classes that only change a button's size.
+FAMILY_SIZES = {"button-small": "btn-sm"}
+# Controls drawn in a look of their own, never as portal buttons.
+OWN_LOOKS = {"health-toggle", "recipient-link", "toggletip-button"}
+
+
+def family_classes(variant, extra=()):
+    """The family's class names for one button, from its variant and extras."""
+    if OWN_LOOKS.intersection(extra):
+        return []
+    named = [FAMILY_EXTRAS[name] for name in extra if name in FAMILY_EXTRAS]
+    look = named[0] if named else FAMILY_VARIANTS[variant]
+    sizes = [FAMILY_SIZES[name] for name in extra if name in FAMILY_SIZES]
+    return [*look.split(), *sizes]
+
 
 def portal_classes(variant, extra="", *, link=False):
-    """The class attribute value for one portal button, or "" for none.
+    """The class attribute value for one portal button.
 
-    ``extra`` holds a template's own classes (layout hooks such as
-    ``sort-link``), kept after the variant's class.
+    The classic classes come first: the variant's, then ``extra``, which
+    holds a template's own classes (layout hooks such as ``sort-link``).
+    The family's follow. A <button> never gains the ``button`` class, which
+    would raise the classic rules' specificity.
     """
     if variant not in (LINK_VARIANTS if link else VARIANTS):
         raise ValueError(f"unknown button variant: {variant!r}")
+    extras = str(extra or "").split()
     names = ["button"] if link else []
-    names += [VARIANTS[variant], *str(extra or "").split()]
+    names += [VARIANTS[variant], *extras, *family_classes(variant, extras)]
     return " ".join(name for name in names if name)
 
 
