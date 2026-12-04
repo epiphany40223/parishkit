@@ -40,6 +40,8 @@ stewardship = [
   "matplotlib>=3.11.2,<3.12",
   "vl-convert-python>=1.9.0,<2",
   "nh3>=0.3.7,<0.4",
+  # Renders the help topics (stewardship/help); pure Python, MIT.
+  "markdown-it-py>=4.3.0,<5",
   "pycountry>=26.2.16,<27",
   "phonenumbers>=9.0.39,<10",
   # Google Workspace mail (service-account XOAUTH2) and the Drive backup
