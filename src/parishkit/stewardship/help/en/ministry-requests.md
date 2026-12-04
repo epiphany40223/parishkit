@@ -1,0 +1,75 @@
+---
+title: Ministry requests
+audience: staff
+summary: Decide the requests Families made to join or leave a Ministry.
+pages: [ministry_report, ministry_followup_item]
+roles: [administrator, staff, ministry_leader]
+phase: during
+---
+
+When a Family asks to join or leave a Ministry, the request waits here until
+someone decides it. Deciding does not change ParishSoft. Staff enter accepted
+changes there afterwards. Ministry leaders know this page as Review in bulk.
+
+## Decide a request {#decide}
+
+1. Leave **Stage** on **To review** to see the requests nobody has decided.
+2. Choose an icon in the request's row: **Accept**, **Ignore** to decline it,
+   or **Edit** to accept it for a different Ministry.
+3. In the window that opens, add a note if you like, and confirm.
+
+Changed your mind? Choose the filled icon again to send the request back to
+review. If it is greyed out, its tip says why: point at it, or hear it with a
+screen reader. For example, Staff may already have marked the change entered
+in ParishSoft.
+
+A Ministry leader can edit a request only into another Ministry they lead.
+
+## Decide several at once {#several}
+
+1. Tick the requests at the start of their rows.
+2. Choose **Accept**, **Ignore** or **Back to review** above the table.
+
+Ticks cover the page you are on. A button waits until every ticked request
+offers it.
+
+## Enter accepted changes in ParishSoft {#enter roles=administrator,staff}
+
+1. Set **Stage** to **To enter by hand**.
+2. Make each change in ParishSoft. Date a join on the first day of the
+   [commitment period](help:glossary#commitment-period), and a leave on the
+   day before it.
+3. Choose **Entered by hand** on its row.
+
+## Stages, in short {#stages roles=administrator,staff}
+
+- **To review**: nobody has decided it yet.
+- **To enter by hand**: accepted; waiting for Staff to change ParishSoft.
+- **Entered by hand**: Staff marked it entered in ParishSoft.
+- **Ignored**: declined; no change will be made.
+- **Confirmed**: a ParishSoft refresh shows the change.
+- **History**: replaced or withdrawn; nothing to do.
+
+## Stages for Ministry leaders {#leader-stages roles=ministry_leader}
+
+- **To review**: nobody has decided it yet.
+- **Accepted**: you or Staff accepted it. Staff change ParishSoft.
+- **Ignored**: declined; no change will be made.
+- **Confirmed**: a ParishSoft refresh shows the change.
+- **History**: replaced or withdrawn; nothing to do.
+
+## If something looks out of date {#out-of-date roles=administrator,staff}
+
+> **Ask IT:** If the names or Ministries look out of date, ask your IT person
+> to check the ParishSoft connection. They can follow
+> [Connect ParishSoft](help:connect-parishsoft#check).
+
+## If something looks wrong {#leader-wrong roles=ministry_leader}
+
+If a name or a Ministry looks wrong or out of date, ask the parish office or a
+Staff person.
+
+## Related {#related}
+
+- [Review one at a time](page:review_wizard) does the same work, one at a time.
+- [For Ministry leaders](help:for-ministry-leaders)

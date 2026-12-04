@@ -351,7 +351,8 @@ def test_unknown_schema_never_selects_current_validator():
 
 
 def test_wheel_includes_frozen_schema_catalog(tmp_path):
-    """Normal credential-free package builds retain the exact application asset."""
+    """Normal credential-free package builds retain the exact application asset,
+    and every help topic (#2606)."""
     import hashlib
     import subprocess
     import sys
@@ -378,6 +379,10 @@ def test_wheel_includes_frozen_schema_catalog(tmp_path):
     )
     with ZipFile(next(tmp_path.glob("*.whl"))) as wheel:
         payload = wheel.read("parishkit/stewardship/accounts/timezone_names_v1.txt")
+        names = set(wheel.namelist())
+    topics = Path(__file__).resolve().parents[2] / "src/parishkit/stewardship/help/en"
+    shipped = {f"parishkit/stewardship/help/en/{p.name}" for p in topics.glob("*.md")}
+    assert shipped and shipped <= names
     assert hashlib.sha256(payload).hexdigest() == _TIMEZONE_NAMES_SHA256
 
 
