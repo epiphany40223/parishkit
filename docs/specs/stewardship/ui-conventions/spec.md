@@ -1549,9 +1549,18 @@ The server still checks each of these.
 The integration settings pages (other than ParishSoft, whose refresh
 schedule editor gates Save itself) and both steps of the backup encryption
 key change use the complete gate too. While Slack is not set up its token is
-required, as the server requires it. The new public key and the code from
-`backup-prove` carry a `pattern` the server's rule also admits (the code read
-as leniently as the server reads it), and a refusal of either, or of a
+required, as the server requires it. The code from the backup key's
+`openssl` command carries a `pattern` the server's rule also admits (read as
+leniently as the server reads it). The new public key is a text area, which
+has no `pattern`: its gate needs it filled in and refuses, in the browser,
+a text that contains `PRIVATE KEY`, in any case, or a text of bare base64
+longer than the old one-line key (the Admin portal's Backup encryption key page, under
+[Parish and integration configuration](../admin-portal/spec.md#parish-and-integration-configuration),
+says how long), so a pasted private key is never sent;
+the server checks the rest
+([admitted public keys](../operations/spec.md#admitted-public-keys),
+[#2548](https://github.com/epiphany40223/parishkit/issues/2548)). A
+refusal of either, or of a
 missing Slack token or a new ParishSoft key sent with a refresh schedule
 change, is shown at that field rather than as a notice or an error page
 (#563).
@@ -2001,8 +2010,7 @@ the campaign wizard in #1404 PR 4).
   [field errors](#field-errors-and-live-checks) convention says, and becomes
   editable again. Where panes share one dialog and each pane has its own
   status line (see After Apply below), or a form sits far below the page
-  heading and names its region's status line (Backup encryption key's code,
-  [#750](https://github.com/epiphany40223/parishkit/issues/750)), the
+  heading and names its region's status line, the
   refusal is said in that line instead, which takes focus without
   scrolling, and the field is marked
   and described by it: no summary is placed above the heading, since moving
@@ -2017,7 +2025,12 @@ the campaign wizard in #1404 PR 4).
   Campaign calendar's Move…, #1521) names its refusal line the same way
   with `data-review-refused` instead, which leaves Apply's status line the
   page's: a refusal is said where the reader is, in the dialog, and the
-  applied change on the page the dialog closes onto.
+  applied change on the page the dialog closes onto. A form whose refusal
+  can only concern one field names that field's own reserved error line,
+  directly under it, the same way (Backup encryption key's code,
+  [#2548](https://github.com/epiphany40223/parishkit/issues/2548)): the
+  refusal is said at the field, which it describes, and the line keeps the
+  room of the longest refusal, so nothing below it moves.
 - **Opening the dialog.** An accepted Review opens the dialog. Its title
   names the change ("Review campaign settings") and labels the dialog
   (`aria-labelledby`); focus moves to that title, never to Apply, so the

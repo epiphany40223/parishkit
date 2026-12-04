@@ -1705,11 +1705,18 @@ first-installation steps, with the `arm64` image built inside the VM under a
 deployment record beside it (UUID, Administrator, image, synthetic-parish
 inputs), the marker file (written as soon as provisioning, which requires an
 empty root, has completed), the sentinel OAuth client, the backup recipient
-key (a pair from the image's `backup-keygen`; only the public key is
-installed as the `backup_data` credential, as the backup runbook has the
-operator do, and the private key stays at `run/local/backup-key` in the
-runtime root, which a backup never archives, so the pair travels with
-snapshots and a local backup can be opened) and the
+key (an ML-KEM-1024 pair made by the operations specification's
+[commands](../operations/spec.md#backup-encryption-key) without a
+passphrase, #2548, run with the `openssl` of the image just built,
+OpenSSL 3.5, through `docker run --rm --network none --entrypoint openssl`
+with its output redirected in the VM: the VM's own Ubuntu 24.04 `openssl`
+is 3.0, which has no ML-KEM. This is the one place the release image
+makes a key pair, since the pair is synthetic and never a parish's; the
+fingerprint comes from the same image's `openssl`; only the PEM public key is installed as the
+`backup_data` credential, as the backup runbook has the operator do, and
+the private key stays at `run/local/backup-key.pem` in the runtime root,
+which a backup never archives, so the pair travels with snapshots and a
+local backup can be opened) and the
 [fake configuration](#fake-configuration). It ends with the services healthy
 and the application answering the public origin through Caddy, and prints the
 sign-in command and the values the setup wizard asks for: the fake ParishSoft
@@ -2046,7 +2053,31 @@ over, migration and grants when the check calls for them, the static
 tree refreshed in place with the replaced tree kept, web first and then
 everything else, and the checks. A deployment installed before `up` installed
 the backup recipient key gets one from `deploy` first, since the required
-backup needs it. A `deploy` refuses unless a snapshot exists
+backup needs it. A deployment whose key is still the X25519 one (the
+public line `backup-keygen` made, with its private key at
+`run/local/backup-key`) is switched by `deploy` exactly as the
+operations specification's
+[switch](../operations/spec.md#switching-to-the-openssl-key) switches
+Production, which this rehearses: `deploy` makes the new ML-KEM-1024
+pair first, as `up` does (with the new image's `openssl`), hands the upgrade the new public key file's path in the
+VM as `STEWARDSHIP_BACKUP_PUBLIC_KEY` and its fingerprint as
+`STEWARDSHIP_BACKUP_KEY_FINGERPRINT`, finds the installed key file the
+way the host half does (from the VM's rendered
+`config/services/backup-worker.yaml`, never by assuming the default
+path). It keeps nothing for opening the VM's older sets, since there is
+no backward compatibility: the old private key at `run/local/backup-key`
+goes when the deletion step below is practised. The rehearsal covers
+the switch's success path only: `deploy --rollback` is image-only and is
+refused once the backup key migration (`…_backup_key_openssl`) has
+committed, so it cannot reach a release from before the switch, and the
+switch's failure and restore paths are covered by the code change's
+host-stub tests. The switch's
+[deletion of every pre-switch set](../operations/spec.md#switching-to-the-openssl-key)
+is a hand-run runbook step, which `deploy` does not do: the VM keeps its
+older sets, and has no Drive copies, so the step can be practised on it
+by hand. A VM that ran the unreleased RSA build is `reset` to a snapshot
+from before it first, since the ML-KEM build admits no RSA key or
+RSA-format set. A `deploy` refuses unless a snapshot exists
 to return to (it names the `reset` that restores each one, oldest first,
 before anything starts), records the new image and the one it replaced in the deployment
 record, and ends by naming both ways back: `deploy --rollback`, the
