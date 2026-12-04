@@ -71,6 +71,7 @@ def family_tests_page(context, admin, **values):
         "subject": "Welcome",
         "testing_recipient": "testing@example.org",
         "epoch_ready": True,
+        "links_ready": True,
         "available": 3,
         "families": [{"name": "Sample Family", "duid": 1234, "label": "Ready"}],
         "confirm": True,

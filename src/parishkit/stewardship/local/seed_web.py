@@ -8,10 +8,9 @@ with ``RequestFactory``; the Admin session is created through
 test sign-in share, so sessions and audit behave as after a real sign-in.
 Family sessions are minted by ``issue_family`` from the Family's code, the
 form baseline by ``issue_baseline``, presence by the real heartbeat view and
-submissions by ``submit_family``. In Testing mode the Family signs in with the
-rehearsal code its chosen-Family Testing send carried
-(``RehearsalFamilyWebDriver``), and that send is made through the page's own
-review and confirmation (``family_tests``). No row is written by anything but
+submissions by ``submit_family``, in Testing mode as in Production: a Family's
+one code works in both (#205). A chosen-Family Testing send is made through the
+page's own review and confirmation (``family_tests``). No row is written by anything but
 production code.
 
 The module also drives the setup wizard through the same service layer the
@@ -447,46 +446,13 @@ class FamilyWebDriver:
         raise SeedWebRefused(f"Family {family_id}'s submission kept needing review.")
 
 
-class RehearsalFamilyWebDriver(FamilyWebDriver):
-    """The Family driver in Testing mode, signing in with rehearsal codes (#1413).
-
-    In Testing mode the Family sign-in accepts only the rehearsal code of the
-    campaign's active rehearsal epoch, which the worker creates when it
-    prepares a chosen-Family Testing send and puts in that message. The code
-    is read from the Family's rehearsal credential and decrypted with the
-    web's keyring under the rehearsal code context, as the live code is read
-    from the campaign row; every later step is the base driver's.
-    """
-
-    def __init__(self, service, campaign, epoch_id):
-        """Drive ``campaign``'s Families with ``epoch_id``'s rehearsal codes."""
-        super().__init__(service, campaign)
-        self.epoch_id = epoch_id
-
-    def _code(self, row):
-        """The Family's rehearsal code for this epoch; refused if it has none."""
-        from parishkit.stewardship.campaigns.credential_models import (
-            RehearsalCredential,
-        )
-        from parishkit.stewardship.campaigns.rehearsals import code_context
-
-        credential = RehearsalCredential.objects.filter(
-            family=row, epoch_id=self.epoch_id
-        ).first()
-        if credential is None:
-            raise SeedWebRefused(f"Family {row.pk} has no Testing code yet.")
-        return self.service.general.decrypt(
-            credential.code_ciphertext, context=code_context(credential.pk)
-        ).decode()
-
-
 def family_tests(request, service, campaign_id, revision_id, duids):
     """Send chosen-Family Testing sends of one email, as that page does (#1413).
 
     The page's review (``campaign_family_test.prepare``, signed with its own
     salt) followed by its confirmation (``request_tests``, acknowledged), so
-    each Family gets one ticket that the worker prepares with its Testing
-    code and mail-dispatch sends to the Testing recipient only. Returns
+    each Family gets one ticket that the worker prepares with its code and
+    link and mail-dispatch sends to the Testing recipient only. Returns
     the tickets.
     """
     from django.core import signing

@@ -136,7 +136,9 @@ refresh only adds a link for a Family that has none.
    ready.**, choose **Start go-live**. The dialog "Start going live?" says
    what happens next, shows the Testing data to be deleted (with a link to
    the Testing responses) and the caution that deleted Testing data cannot
-   be restored and that Testing links and codes stop working now. **Apply**
+   be restored, that Testing sign-ins end now and that Family codes and links
+   keep working (one in a Testing email now opens that Family's real form).
+   **Apply**
    is the acknowledgement; there is no separate tick box. Apply checks
    readiness and the public web address again and refuses inside the dialog
    if anything fails, naming why. An accepted Apply opens Prepare.

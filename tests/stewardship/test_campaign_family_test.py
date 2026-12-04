@@ -128,7 +128,7 @@ def test_form_reports_bad_duid_lists_as_field_errors():
 def test_scheduler_cannot_execute_and_worker_needs_every_dependency():
     """Only the general worker, with its keyrings and origin, may prepare a test."""
     with pytest.raises(TypeError):
-        tasks.family_test_handler(general=object(), mac=object(), public=object())
+        tasks.family_test_handler(general=object(), public=object())
     handler = tasks.family_test_handler(scheduler=True)
     with pytest.raises(PermissionError):
         handler.execute(object())

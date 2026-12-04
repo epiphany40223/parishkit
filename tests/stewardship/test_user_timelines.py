@@ -549,20 +549,6 @@ def test_family_form_activity_is_offered_only_with_family_form_lines():
     assert "Signed in</th>" in fallen
 
 
-def test_the_family_panel_carries_the_testing_test_link():
-    """In Testing, Open form's reason links the chosen-Family test page, as
-    on the Family's Timeline."""
-    held = replace(SHOWN, open_form=(False, "testing"), test_url="/admin/test-here/")
-    page = render(with_families(held))
-    assert "Not available in Testing mode" in page
-    assert '<a href="/admin/test-here/">Try the Family form as a chosen Family</a>' in (
-        page
-    )
-    assert "Try the Family form" not in render(
-        with_families(replace(held, test_url=None))
-    )
-
-
 def test_ministries_come_from_the_accounts_or_else_the_address(monkeypatch):
     """Signed-in users keep the per-account scope; one who never signed in
     (no Google account) is read by address, as the reading Administrator

@@ -2393,6 +2393,16 @@ PRE_CONVERSION = Path(__file__).with_name("pre_report_conversion_definitions.sql
 # copy (``before_retire_digests``); 0171's file runs again afterwards
 # (``CLOSURE_RERUN``).
 PRE_RETIREMENT = Path(__file__).with_name("pre_retire_digests_definitions.sql")
+# 0215 (#205) drops the three rehearsal credential tables and the trigger
+# functions only they used, and replaces thirteen functions and two checks
+# in place. While the swap is pending the base has them all as they were
+# (``before_testing_credentials``); 0073's file names one of the tables, so it
+# must exist when that file runs. Afterwards 0215's file runs whole again, or,
+# when the test's full migration ran it, its replacements alone: the reruns
+# above put some of those functions' older bodies back.
+PRE_TESTING_CREDENTIALS = Path(__file__).with_name(
+    "pre_testing_credentials_definitions.sql"
+)
 
 
 def schema_sources():
@@ -2552,6 +2562,26 @@ def before_retire_digests(cursor):
     cursor.execute("SET LOCAL check_function_bodies = true")
 
 
+def before_testing_credentials(cursor):
+    """Make again what 0215 drops, and put back each body and check it replaces."""
+    cursor.execute("SET LOCAL check_function_bodies = false")
+    cursor.execute(PRE_TESTING_CREDENTIALS.read_text(encoding="utf-8"))
+    cursor.execute("SET LOCAL check_function_bodies = true")
+
+
+def restore_testing_credentials(cursor, text):
+    """Install 0215 (``text``) again: whole, or only its replaced functions."""
+    cursor.execute("SELECT to_regclass('public.stewardship_rehearsal_credential')")
+    if cursor.fetchone()[0] is not None:
+        cursor.execute(text)
+        return
+    cursor.execute("SET LOCAL check_function_bodies = false")
+    for name in re.findall(r"^CREATE OR REPLACE FUNCTION public\.(\w+)\(", text, re.M):
+        cursor.execute(_replaced(text, name))
+    for alter in re.findall(r"^ALTER FUNCTION .* SECURITY DEFINER;$", text, re.M):
+        cursor.execute(alter)
+
+
 def restore_views(cursor, views_before, *, sources):
     """Make again each view of ``views_before`` now missing, from ``sources``."""
     missing = views_before - public_views(cursor)
@@ -2644,7 +2674,9 @@ def swap_pending():
     (``before_reviewed_form_shown_items``), and the functions and views 0161
     replaced as they were before 0156 (``before_report_conversion``), and
     the digest write functions and triggers 0171 drops
-    (``before_retire_digests``).
+    (``before_retire_digests``), and the retired rehearsal credential tables
+    and every definition 0215 replaces as they were before it
+    (``before_testing_credentials``).
     """
     from django.db.migrations.loader import MigrationLoader
 
@@ -2666,6 +2698,8 @@ def swap_pending():
     removed = []
     with transaction.atomic(), connection.cursor() as cursor:
         views_before = public_views(cursor)
+        # Latest first: the steps below then undo the files before 0215.
+        before_testing_credentials(cursor)
         for app, name in closure:
             cursor.execute(
                 "DELETE FROM django_migrations WHERE app=%s AND name=%s "
@@ -2787,6 +2821,14 @@ def swap_pending():
                         re.M,
                     ):
                         cursor.execute(alter)
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_campaigns", "0024_testing_credentials")
+                ].__module__
+            ]
+            restore_testing_credentials(
+                cursor, Path(module.FROZEN_SQL).read_text(encoding="utf-8")
+            )
             restore_views(cursor, views_before, sources=schema_sources())
             for app, name, applied in removed:
                 # A test that ran the full migration recorded the row again.
@@ -3096,8 +3138,10 @@ def test_database_grants_wait_for_the_swap_closures_functions(tmp_path, monkeypa
 EARLIER_MAIL_TOKEN_READS = (
     "GRANT SELECT (ciphertext) ON public.stewardship_family_token "
     "TO pk_stewardship_mail_dispatch; "
+    "DO $$ BEGIN "
+    "IF to_regclass('public.stewardship_rehearsal_credential') IS NOT NULL THEN "
     "GRANT SELECT (token_ciphertext) ON public.stewardship_rehearsal_credential "
-    "TO pk_stewardship_mail_dispatch"
+    "TO pk_stewardship_mail_dispatch; END IF; END $$"
 )
 
 
@@ -3124,12 +3168,16 @@ def backup_inserts():
 
 
 def mail_reads_ciphertext():
-    """Whether mail dispatch may read both token ciphertext columns."""
+    """Whether mail dispatch may read every token ciphertext column there is.
+
+    0215 (#205) drops the rehearsal credential's table.
+    """
     return scalar(
         "SELECT has_column_privilege('pk_stewardship_mail_dispatch', "
         "'public.stewardship_family_token', 'ciphertext', 'SELECT') "
-        "AND has_column_privilege('pk_stewardship_mail_dispatch', "
-        "'public.stewardship_rehearsal_credential', 'token_ciphertext', 'SELECT')"
+        "AND (to_regclass('public.stewardship_rehearsal_credential') IS NULL "
+        "OR has_column_privilege('pk_stewardship_mail_dispatch', "
+        "'public.stewardship_rehearsal_credential', 'token_ciphertext', 'SELECT'))"
     )
 
 

@@ -8,82 +8,30 @@ from django.db.models import F
 from parishkit.stewardship.accounts.cryptography import (
     CodeMacKeyring,
     CryptographicError,
-    GeneralKeyring,
     Key,
-    TokenPrivateKeyring,
 )
 from parishkit.stewardship.audit.models import AuditEvent
-from parishkit.stewardship.campaigns.cipher_rotation import (
-    reencrypt_batch,
-    verify_ciphertexts,
-)
 from parishkit.stewardship.campaigns.credential_keys import add_rotation_key
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
     CredentialKeyState,
     DeploymentCredentialState,
-    RehearsalCredential,
 )
 from parishkit.stewardship.campaigns.mac_rotation import (
     backfill_mac_batch,
     collision_only,
 )
 from parishkit.stewardship.campaigns.rehearsals import (
-    code_context,
     release_rehearsal_gate,
-    token_context,
 )
 from parishkit.stewardship.storage import StaleRecordError
 
-from .credential_builders import family_campaign
+from .credential_builders import family_campaign, rehearse
 from .test_link_tokens_postgresql import begin
-from .test_rehearsals_postgresql import invalidate, prepare
+from .test_rehearsals_postgresql import invalidate
 from .test_taskrun_postgresql import new
 
 pytestmark = pytest.mark.django_db(transaction=True)
-
-
-@pytest.mark.parametrize("kind", ["general", "token"])
-def test_rehearsal_ciphertexts_participate_in_rotation(tmp_path, kind):
-    """Rehearsal rows contribute to counts and preserve plaintext after rotation."""
-    _, campaign, _, keys = family_campaign(tmp_path, count=1)
-    prepare(campaign, keys)
-    row = RehearsalCredential.objects.get()
-    if kind == "general":
-        original, field, context, total = (
-            keys.general,
-            "code_ciphertext",
-            code_context,
-            2,
-        )
-        replacement = GeneralKeyring(
-            [Key("g1", "decrypt-only", b"g" * 32), Key("g2", "active", b"h" * 32)]
-        )
-        add_rotation_key(original, replacement)
-    else:
-        original, field, context, total = (
-            keys.private,
-            "token_ciphertext",
-            token_context,
-            1,
-        )
-        replacement = TokenPrivateKeyring(
-            [Key("t1", "decrypt-only", b"t" * 32), Key("t2", "active", b"u" * 32)]
-        )
-        add_rotation_key(keys.public, replacement.public())
-    plaintext = original.decrypt(getattr(row, field), context=context(row.pk))
-    assert (
-        verify_ciphertexts(replacement, admit=lambda: True)[original.active.id] == total
-    )
-    assert reencrypt_batch(replacement, admit=lambda: True) == total
-    assert verify_ciphertexts(replacement, admit=lambda: True) == {
-        original.active.id: 0,
-        replacement.active.id: total,
-    }
-    row.refresh_from_db()
-    assert (
-        replacement.decrypt(getattr(row, field), context=context(row.pk)) == plaintext
-    )
 
 
 def test_noop_mac_demotion_has_no_receipt_or_version_change(tmp_path):
@@ -102,7 +50,7 @@ def test_noop_mac_demotion_has_no_receipt_or_version_change(tmp_path):
 def test_mac_backfill_and_gate_release_have_single_transition_evidence(tmp_path):
     """Real changes are auditable; exact retries without work create no events."""
     _, campaign, _, keys = family_campaign(tmp_path, count=1)
-    prepare(campaign, keys)
+    rehearse(campaign)
     replacement = CodeMacKeyring(
         [Key("m1", "lookup-only", b"m" * 32), Key("m2", "active", b"n" * 32)]
     )
@@ -113,7 +61,7 @@ def test_mac_backfill_and_gate_release_have_single_transition_evidence(tmp_path)
         mac=replacement,
         admit=lambda: True,
     )
-    assert backfill_mac_batch(**args) == 2
+    assert backfill_mac_batch(**args) == 1
     assert backfill_mac_batch(**args) == 0
     assert (
         AuditEvent.objects.filter(

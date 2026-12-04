@@ -123,6 +123,12 @@ def _prepare(message, *, general, public, public_origin):
         raise ValueError(
             "Retry preparation requires current public/general keys and origin."
         )
+    if message.credential_namespace != "production":
+        # Testing mail from before #205: its credential no longer exists.
+        raise PermissionError(
+            "This Testing email was made before Testing used the Families' real "
+            "codes and links, so it can't be sent again."
+        )
     scope, epoch = _planning_scope(message.campaign_id)
     if scope.runtime.mode != message.mode or (
         message.mode == "testing" and epoch.pk != message.rehearsal_epoch_id

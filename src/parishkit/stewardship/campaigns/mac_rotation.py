@@ -19,15 +19,12 @@ from .credential_models import (
     CredentialKeyState,
     FamilyCampaign,
     FamilyCodeFingerprint,
-    RehearsalCodeFingerprint,
-    RehearsalCredential,
 )
 from .family_identity import code_context
-from .rehearsals import code_context as rehearsal_context
 
 
 def backfill_mac_batch(*, campaign_id, general, mac, admit, batch_size=500):
-    """Rekey retained plaintext-capable rows; anonymous reservations are untouched."""
+    """Rekey every retained Family code under the active MAC key."""
     if type(batch_size) is not int or not 1 <= batch_size <= 1000:
         raise ValueError("MAC backfill requires a bounded batch size.")
     with transaction.atomic(), key_set_lock(general, mac):
@@ -58,29 +55,7 @@ def backfill_mac_batch(*, campaign_id, general, mac, admit, batch_size=500):
                 )
             )
         FamilyCodeFingerprint.objects.bulk_create(fingerprints)
-        existing = RehearsalCodeFingerprint.objects.filter(
-            credential_id=OuterRef("pk"), key_id=mac.active.id
-        )
-        rehearsals = list(
-            RehearsalCredential.objects.filter(epoch__campaign_id=campaign_id)
-            .filter(~Exists(existing))
-            .order_by("pk")[:batch_size]
-        )
-        rows = []
-        for credential in rehearsals:
-            code = general.decrypt(
-                credential.code_ciphertext, context=rehearsal_context(credential.pk)
-            ).decode("ascii")
-            rows.append(
-                RehearsalCodeFingerprint(
-                    credential=credential,
-                    epoch_id=credential.epoch_id,
-                    key_id=mac.active.id,
-                    digest=mac.digest(mac.active.id, campaign_id, code),
-                )
-            )
-        RehearsalCodeFingerprint.objects.bulk_create(rows)
-        if families or rehearsals:
+        if families:
             from parishkit.stewardship.audit.schemas import Action, ActorKind
             from parishkit.stewardship.audit.services import record_action
 
@@ -89,17 +64,17 @@ def backfill_mac_batch(*, campaign_id, general, mac, admit, batch_size=500):
                 actor_kind=ActorKind.SYSTEM,
                 subject_id=campaign_id,
                 context={
-                    "count": len(families) + len(rehearsals),
+                    "count": len(families),
                     "source_fingerprint": mac.active.fingerprint,
                 },
             )
-        return len(families) + len(rehearsals)
+        return len(families)
 
 
 def collision_only(previous, replacement, *, admit):
     """Remove old-key login acceptance after every retained code is backfilled.
 
-    This does not retire any key: required reservation and backup keys remain
+    This does not retire any key: keys a retained backup needs remain
     operational. Actual retirement has separate, additional evidence.
     """
     if not isinstance(previous, CodeMacKeyring) or not isinstance(
@@ -132,14 +107,10 @@ def collision_only(previous, replacement, *, admit):
         family_mac = FamilyCodeFingerprint.objects.filter(
             family_id=OuterRef("pk"), key_id=previous.active.id
         )
-        testing_mac = RehearsalCodeFingerprint.objects.filter(
-            credential_id=OuterRef("pk"), key_id=previous.active.id
-        )
         if (
             FamilyCampaign.objects.filter(code_ciphertext__isnull=False)
             .filter(~Exists(family_mac))
             .exists()
-            or RehearsalCredential.objects.filter(~Exists(testing_mac)).exists()
         ):
             raise CryptographicError(
                 "Active-key authentication backfill is incomplete."

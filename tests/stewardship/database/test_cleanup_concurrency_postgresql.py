@@ -151,7 +151,7 @@ def test_lease_expiry_inside_delete_rolls_back_entire_batch(response_service):
         )
         cursor.execute(
             "CREATE TRIGGER cleanup_test_delay AFTER DELETE "
-            "ON stewardship_rehearsal_code_mac FOR EACH ROW "
+            "ON stewardship_family_session FOR EACH ROW "
             "EXECUTE FUNCTION pg_temp.cleanup_test_delay()"
         )
     try:
@@ -161,7 +161,7 @@ def test_lease_expiry_inside_delete_rolls_back_entire_batch(response_service):
     finally:
         with connection.cursor() as cursor:
             cursor.execute(
-                "DROP TRIGGER cleanup_test_delay ON stewardship_rehearsal_code_mac"
+                "DROP TRIGGER cleanup_test_delay ON stewardship_family_session"
             )
     assert not ProductionCleanupCheckpoint.objects.exists()
     assert ProductionCleanupTarget.objects.count() == status.inventory_total

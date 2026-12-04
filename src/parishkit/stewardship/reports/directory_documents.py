@@ -85,13 +85,14 @@ POSTAL_HEADINGS = (
 )
 UNADDRESSED_DETAIL = "Rows with no usable mailing address (address columns blank)"
 PRIVACY = "Sensitive: Family codes. Authorized recipients only."
-# In Testing mode the Family sign-in accepts only rehearsal credentials from a
-# chosen-Family test send, so a file of live codes says so in its details.
+# In Testing mode a code opens a Testing session, whose answers go-live deletes,
+# so a file of codes made then says so in its details.
 HEAD_EMAILS_DETAIL = "Head emails as of"
 TESTING_NOTE = (
-    "These are the live codes; they work only after go-live. To try the Family "
-    "form now, send yourself a test invitation (Campaign settings: Try the "
-    "Family form as a chosen Family)."
+    "These codes work now, in Testing, and keep working after go-live. Answers "
+    "entered in Testing are deleted at go-live, so don't give codes to Families "
+    "before go-live. To try the Family form now, send yourself a test invitation "
+    "(Campaign settings: Try the Family form as a chosen Family)."
 )
 FILTER_LABELS = {
     "phone": ("Phone available", {"yes": "Yes", "no": "No"}),
@@ -263,7 +264,7 @@ def directory_document(
 ):
     """Preserve the capture; add codes before detaching within the worker's guard.
 
-    ``testing`` adds the note that live codes work only after go-live; it is a
+    ``testing`` adds the note about using codes before go-live; it is a
     report detail (PDF footer, XLSX information sheet), never a CSV row.
     ``head_emails_as_of`` is the promotion time of the current ParishSoft data
     the head emails were read from when the capture's own source had been

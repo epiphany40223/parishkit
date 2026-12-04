@@ -442,14 +442,12 @@ def configure_background(configuration, *, stop, heartbeat, queues=None):
             REPORT_EMAIL_TEST: report_email_test_handler(),
             FAMILY_MAIL_PREPARE: preparation_handler(
                 general=rings["general_encryption"],
-                mac=rings["family_code_mac"],
                 public=rings["token_public"],
                 public_origin=configuration.public_origin,
                 bulk=_bulk_settings(configuration),
             ),
             FAMILY_MAIL_TEST: family_test_handler(
                 general=rings["general_encryption"],
-                mac=rings["family_code_mac"],
                 public=rings["token_public"],
                 public_origin=configuration.public_origin,
             ),

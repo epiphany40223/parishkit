@@ -365,7 +365,7 @@ def components(context, admin):
         LIVE: (REVIEWED, {"full": True}),
         UNAVAILABLE: (
             TIMELINE,
-            {"full": True, "testing_codes": True, "family_test_url": ADMIN},
+            {"full": True, "current": False},
         ),
         LOCKED: (
             TIMELINE,

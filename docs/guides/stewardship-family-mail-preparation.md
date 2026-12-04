@@ -17,7 +17,7 @@ helper-only PRs.
 Follow the controlling [mail contract](../specs/stewardship/background-processing/spec.md#family-invitations-and-reminders)
 and [credential boundary](../specs/stewardship/architecture/spec.md#family-credential-security).
 Preparation must not decrypt a retained link token in web/general workers,
-expose credentials in retained renderings, reuse stale rehearsal credentials,
+expose credentials in retained renderings,
 or grant provider submission merely because an outbox row exists.
 
 Provider submission/reconciliation, partial-recipient outcome handling, the
@@ -44,8 +44,8 @@ only operational UUIDs; they cannot retain credentials or prevent Testing-detail
 cleanup. An old ticket drains as cancelled when its epoch or occurrence is gone.
 
 The general worker re-evaluates the complete Family schedule group under its
-live TaskRun claim. It provisions a missing rehearsal credential through the
-existing collision-reservation service, reads only this Family's current source
+live TaskRun claim. It writes no credential in either mode, and a Testing draft
+without Family links waits for them. It reads only this Family's current source
 records, applies unresolved Family-scoped refusals, and selects the applied
 content and sender/Reply-To. It seals the manual code and an opaque primary-token
 record reference using the public key. It never reads primary-token ciphertext

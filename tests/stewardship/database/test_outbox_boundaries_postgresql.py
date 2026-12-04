@@ -34,7 +34,7 @@ from parishkit.stewardship.campaigns.credential_keys import (
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
     FamilyCampaign,
-    RehearsalCredential,
+    RehearsalEpoch,
 )
 from parishkit.stewardship.campaigns.key_retirement import retire_keys
 from parishkit.stewardship.campaigns.lifecycle import Action as CampaignAction
@@ -55,7 +55,6 @@ from parishkit.stewardship.jobs.outbox_storage import (
 )
 from parishkit.stewardship.jobs.outbox_validation import (
     DeliveryIdentity,
-    SealedSubstitutions,
     substitution_context,
 )
 from parishkit.stewardship.jobs.storage import change_run, retry_failed
@@ -63,6 +62,7 @@ from parishkit.stewardship.runtime_grants import runtime_grants
 
 from ..test_outbox_validation import rendering
 from .campaign_builders import command
+from .credential_builders import sealed_for
 from .test_family_auth_postgresql import family_service  # noqa: F401
 from .test_key_retirement_postgresql import proof_owner
 from .test_outbox_postgresql import (  # noqa: F401
@@ -92,14 +92,15 @@ def test_retained_delivery_prevents_key_retirement_and_rejects_old_writer(
         mode="testing",
         routing="testing_override",
         purpose="initial",
-        credential_namespace="rehearsal",
-        rehearsal_epoch_id=RehearsalCredential.objects.get().epoch_id,
+        credential_namespace="production",
+        rehearsal_epoch_id=RehearsalEpoch.objects.get().pk,
     )
     render = rendering(configuration_id=campaign.active_configuration.configuration_id)
-    sealed = SealedSubstitutions(
+    sealed = sealed_for(
+        campaign,
         family_service.rings.public.encrypt(
             b"synthetic-token", context=substitution_context(identity, render)
-        )
+        ),
     )
     options = dict(
         identity=identity,
@@ -156,9 +157,8 @@ def test_preparation_keeps_prior_content_and_admits_replays(inputs):  # noqa: F8
     "outcome", [Action.CANCEL_UNSENT, Action.ACCEPT, Action.FAIL_UNACCEPTED]
 )
 def test_terminal_outcomes_scrub_sealed_values_but_not_history(family_service, outcome):  # noqa: F811
-    """A real rehearsal scope supplies sealed substitutions, never live credentials."""
+    """A Testing message seals its Family's real code and link, in a rehearsal."""
     family = FamilyCampaign.objects.get()
-    credential = RehearsalCredential.objects.get()
     campaign = family_service.campaign
     identity = DeliveryIdentity(
         scope_id=campaign.pk,
@@ -168,13 +168,14 @@ def test_terminal_outcomes_scrub_sealed_values_but_not_history(family_service, o
         mode="testing",
         routing="testing_override",
         purpose="initial",
-        credential_namespace="rehearsal",
-        rehearsal_epoch_id=credential.epoch_id,
+        credential_namespace="production",
+        rehearsal_epoch_id=RehearsalEpoch.objects.get().pk,
     )
     render = rendering(configuration_id=campaign.active_configuration.configuration_id)
     context = substitution_context(identity, render)
-    sealed = SealedSubstitutions(
-        family_service.rings.public.encrypt(b"synthetic-token", context=context)
+    sealed = sealed_for(
+        campaign,
+        family_service.rings.public.encrypt(b"synthetic-token", context=context),
     )
     first = create_message(
         identity=identity,
@@ -537,7 +538,7 @@ def test_future_owners_have_no_runtime_grant_bundle():
 
 @pytest.fixture
 def sealed_inputs(family_service):  # noqa: F811
-    """An active synthetic rehearsal supplies a stable credential identity."""
+    """A Testing message names its Family's credentials and the rehearsal."""
     campaign = family_service.campaign
     identity = DeliveryIdentity(
         scope_id=campaign.pk,
@@ -547,17 +548,18 @@ def sealed_inputs(family_service):  # noqa: F811
         mode="testing",
         routing="testing_override",
         purpose="initial",
-        credential_namespace="rehearsal",
-        rehearsal_epoch_id=RehearsalCredential.objects.get().epoch_id,
+        credential_namespace="production",
+        rehearsal_epoch_id=RehearsalEpoch.objects.get().pk,
     )
     render = rendering(configuration_id=campaign.active_configuration.configuration_id)
 
     def reseal(content=render):
         """The same secret and binding produce different ciphertext every time."""
-        return SealedSubstitutions(
+        return sealed_for(
+            family_service.campaign,
             family_service.rings.public.encrypt(
                 b"synthetic-token", context=substitution_context(identity, content)
-            )
+            ),
         )
 
     return dict(
@@ -765,11 +767,12 @@ def test_rotated_key_replays_keep_original_envelopes(sealed_inputs, family_servi
 
     def rotated_seal(render):
         """Encrypt the same credential using the newly active public key."""
-        return SealedSubstitutions(
+        return sealed_for(
+            family_service.campaign,
             rotated.public().encrypt(
                 b"synthetic-token",
                 context=substitution_context(options["identity"], render),
-            )
+            ),
         )
 
     assert (

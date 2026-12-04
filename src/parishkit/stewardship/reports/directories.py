@@ -329,13 +329,12 @@ class DirectoryQuery:
 def testing_codes_context(campaign_id, principal):
     """Template context for the Testing-mode note about live Family codes.
 
-    In Testing mode the Family sign-in accepts only rehearsal credentials from
-    a chosen-Family test send, so a code copied from the directory is refused.
-    The note says so and, for an Administrator, links to that test send. The
-    test-send page is Administrator only (CONFIGURE), so Staff get no link
-    (#591) and the note asks them to have an Administrator send one instead.
-    The Family-facing denial stays reason-free; only Admin and Staff pages
-    explain it.
+    In Testing mode a code from the directory opens a Testing session, whose
+    answers go-live deletes (#205), so the note says not to give codes to
+    Families before go-live and, for an Administrator, links the
+    chosen-Family test send. That page is Administrator only (CONFIGURE), so
+    Staff get no link (#591) and the note asks them to have an Administrator
+    send one instead.
     """
     from parishkit.stewardship.accounts.campaign_family_test import (
         chosen_family_test_url,

@@ -12,9 +12,6 @@ from parishkit.stewardship.campaigns.credential_models import (
     FamilyCampaign,
 )
 from parishkit.stewardship.campaigns.link_tokens import token_context
-from parishkit.stewardship.campaigns.rehearsals import (
-    token_context as rehearsal_context,
-)
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.family_delivery import FamilyDeliveryMail
 
@@ -44,8 +41,8 @@ def claimed_token(message, token_id, claim):
     Mail dispatch cannot read token ciphertext (#389 L1); the definer
     answers only for an unsent Family message whose delivery task ``claim``
     holds under a live lease, and only that message's Family, campaign and
-    token generation (Production) or rehearsal epoch (Testing). No row is
-    refused like a token that does not match the message.
+    token generation, in both modes (#205). No row is refused like a token
+    that does not match the message.
     """
     with connection.cursor() as cursor:
         cursor.execute(
@@ -84,22 +81,19 @@ def current_content(
                 message.credential_epoch_id,
             ),
         )
-        if message.mode == "testing":
-            context = rehearsal_context(reference.token_id)
-        else:
-            deployment = DeploymentCredentialState.objects.get()
-            if (
-                message.token_generation_id != scope.campaign.active_token_generation_id
-                or message.credential_epoch_id != deployment.family_link_epoch
-                or not FamilyAccessTokenGeneration.objects.filter(
-                    pk=message.token_generation_id,
-                    campaign_id=message.campaign_id,
-                    state="active",
-                    credential_epoch=deployment.family_link_epoch,
-                ).exists()
-            ):
-                raise PermissionError("Family delivery credential generation is held.")
-            context = token_context(reference.token_id)
+        deployment = DeploymentCredentialState.objects.get()
+        if (
+            message.token_generation_id != scope.campaign.active_token_generation_id
+            or message.credential_epoch_id != deployment.family_link_epoch
+            or not FamilyAccessTokenGeneration.objects.filter(
+                pk=message.token_generation_id,
+                campaign_id=message.campaign_id,
+                state="active",
+                credential_epoch=deployment.family_link_epoch,
+            ).exists()
+        ):
+            raise PermissionError("Family delivery credential generation is held.")
+        context = token_context(reference.token_id)
         ciphertext, digest = claimed_token(message, reference.token_id, claim)
         token = private.decrypt(ciphertext, context=context).decode("ascii")
         if token_digest(token, message.campaign_id) != digest:

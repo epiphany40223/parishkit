@@ -352,7 +352,7 @@ def sample_email(runtime, campaign, offer):
                 mode=offer.mode,
                 routing="testing_override" if testing else "production",
                 purpose=offer.kind,
-                credential_namespace="rehearsal" if testing else "production",
+                credential_namespace="production",
                 rehearsal_epoch_id=uuid4() if testing else None,
             ),
             configuration_id=version.pk,

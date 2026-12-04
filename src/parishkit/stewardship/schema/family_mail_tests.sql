@@ -256,8 +256,7 @@ BEGIN
 END $$;
 
 -- The general worker's admission for every row a Family test preparation
--- inserts: the Family's rehearsal credential and code fingerprints, then the
--- outbox message, its first render and its first history event.
+-- inserts: the outbox message, its first render and its first history event.
 CREATE FUNCTION public.stewardship_family_test_write_admitted_v1(table_name text, proposed jsonb)
 RETURNS boolean LANGUAGE plpgsql SET search_path TO pg_catalog,public,pg_temp AS $$
 DECLARE t public.stewardship_task_run%ROWTYPE;
@@ -268,8 +267,7 @@ DECLARE t public.stewardship_task_run%ROWTYPE;
     m public.stewardship_outbox_message%ROWTYPE;
 BEGIN
     IF table_name NOT IN ('stewardship_outbox_message','stewardship_outbox_render',
-        'stewardship_outbox_event','stewardship_rehearsal_credential',
-        'stewardship_rehearsal_code_mac') THEN RETURN false; END IF;
+        'stewardship_outbox_event') THEN RETURN false; END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid()
         AND locktype='advisory' AND classid=736220 AND objid=1 AND objsubid=2
         AND mode='ExclusiveLock' AND granted) THEN RETURN false; END IF;
@@ -294,17 +292,6 @@ BEGIN
        OR NOT EXISTS (SELECT 1 FROM public.stewardship_source_current s
            WHERE s.snapshot_id=k.source_snapshot_id AND s.generation=k.source_generation)
        THEN RETURN false; END IF;
-    IF table_name='stewardship_rehearsal_credential' THEN
-        RETURN (proposed->>'epoch_id')::uuid=q.rehearsal_epoch_id
-           AND (proposed->>'family_id')::uuid=q.family_id;
-    END IF;
-    IF table_name='stewardship_rehearsal_code_mac' THEN
-        RETURN EXISTS (SELECT 1 FROM public.stewardship_rehearsal_credential credential
-            WHERE credential.id=(proposed->>'credential_id')::uuid
-              AND credential.epoch_id=(proposed->>'epoch_id')::uuid
-              AND credential.epoch_id=q.rehearsal_epoch_id AND credential.family_id=q.family_id
-              AND credential.correlation_id=t.id AND credential.actor_id=t.worker_id);
-    END IF;
     IF table_name='stewardship_outbox_message' THEN
         RETURN proposed->>'action'='created' AND proposed->>'state'='pending'
            AND (proposed->>'semantic_key')::uuid=q.id
@@ -312,7 +299,15 @@ BEGIN
            AND proposed->>'purpose'='family_test' AND proposed->>'routing'='testing_override'
            AND (proposed->>'family_id')::uuid=q.family_id
            AND (proposed->>'rehearsal_epoch_id')::uuid=q.rehearsal_epoch_id
-           AND proposed->>'credential_namespace'='rehearsal'
+           -- The Family's real code and link (#205).
+           AND proposed->>'credential_namespace'='production'
+           AND EXISTS (
+               SELECT 1 FROM public.stewardship_family_token_generation generation
+               JOIN public.stewardship_credential_deployment deployment
+                 ON generation.credential_epoch=deployment.family_link_epoch
+               WHERE generation.id=c.active_token_generation_id AND generation.state='active'
+                 AND generation.id=(proposed->>'token_generation_id')::uuid
+                 AND generation.credential_epoch=(proposed->>'credential_epoch_id')::uuid)
            AND EXISTS (SELECT 1 FROM public.stewardship_family_campaign f
                JOIN public.stewardship_source_current s ON s.snapshot_id=k.source_snapshot_id
                WHERE f.id=q.family_id AND f.campaign_id=c.id
@@ -345,7 +340,15 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path TO pg_catalog,public,pg_temp
         JOIN public.stewardship_family_campaign f ON f.id=m.family_id AND f.campaign_id=c.id
         WHERE m.id=message AND m.purpose='family_test' AND q.state='prepared'
           AND m.mode='testing' AND m.routing='testing_override' AND r.mode='testing' AND c.state='draft'
-          AND m.credential_namespace='rehearsal' AND m.rehearsal_epoch_id=k.rehearsal_epoch_id
+          -- Rehearsal-namespace mail (before #205) holds a credential that no
+          -- longer exists: dispatch cancels it.
+          AND m.credential_namespace='production' AND m.rehearsal_epoch_id=k.rehearsal_epoch_id
+          AND m.token_generation_id=c.active_token_generation_id
+          AND EXISTS (SELECT 1 FROM public.stewardship_family_token_generation generation
+              JOIN public.stewardship_credential_deployment deployment
+                ON deployment.family_link_epoch=generation.credential_epoch
+              WHERE generation.id=m.token_generation_id AND generation.state='active'
+                AND generation.credential_epoch=m.credential_epoch_id)
           AND EXISTS (SELECT 1 FROM public.stewardship_rehearsal_epoch e
               WHERE e.id=m.rehearsal_epoch_id AND e.campaign_id=c.id AND e.state='active')
           AND NOT r.restore_review_required AND NOT k.go_live_gate AND NOT k.population_dirty

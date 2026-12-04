@@ -29,8 +29,6 @@ from parishkit.stewardship.campaigns.credential_models import (
     FamilyCampaign,
     FamilyCodeFingerprint,
     FamilySession,
-    RehearsalCodeFingerprint,
-    RehearsalCredential,
 )
 from parishkit.stewardship.campaigns.engagement import (
     engagement_mode,
@@ -249,8 +247,10 @@ def _scope(service, *, assisted=False):
 
 
 def lookup(service, *, code=None, token=None, lock=False, current=None, assisted=False):
-    """Indexed lookup only, with no decryption scans or cross-mode fallback.
+    """Indexed lookup only, with no decryption scans.
 
+    A Family's one code and link work in both modes (#205); in Testing the
+    caller's session is bound to the rehearsal returned here.
     ``assisted`` takes Open form's admission (``_scope``); only the hand-off
     passes it, and only with the Family's code.
     """
@@ -265,29 +265,18 @@ def lookup(service, *, code=None, token=None, lock=False, current=None, assisted
                 query = Q(pk__in=[])
                 for key, digest in service.mac.lookups(campaign.pk, code).items():
                     query |= Q(key_id=key, digest=digest)
-                if testing:
-                    matches = (
-                        RehearsalCodeFingerprint.objects.filter(
-                            query,
-                            epoch_id=scope.rehearsal_epoch_id,
-                            credential__family__portal_eligible=True,
-                        )
-                        .values_list("credential__family_id", flat=True)
-                        .distinct()
-                    )
-                else:
-                    # Each (campaign, key, digest) identifies at most one row.
-                    # Materialize that key-bounded set before checking current
-                    # eligibility to prevent a population-wide join plan. CI
-                    # isolated slow execution here; its exact cause is unknown.
-                    candidates = list(
-                        FamilyCodeFingerprint.objects.filter(query, campaign=campaign)
-                        .values_list("family_id", flat=True)
-                        .distinct()
-                    )
-                    matches = FamilyCampaign.objects.filter(
-                        pk__in=candidates, campaign=campaign, portal_eligible=True
-                    ).values_list("pk", flat=True)
+                # Each (campaign, key, digest) identifies at most one row.
+                # Materialize that key-bounded set before checking current
+                # eligibility to prevent a population-wide join plan. CI
+                # isolated slow execution here; its exact cause is unknown.
+                candidates = list(
+                    FamilyCodeFingerprint.objects.filter(query, campaign=campaign)
+                    .values_list("family_id", flat=True)
+                    .distinct()
+                )
+                matches = FamilyCampaign.objects.filter(
+                    pk__in=candidates, campaign=campaign, portal_eligible=True
+                ).values_list("pk", flat=True)
                 found = list(matches[:2])
                 found = found[0] if len(found) == 1 else None
         else:
@@ -295,24 +284,15 @@ def lookup(service, *, code=None, token=None, lock=False, current=None, assisted
                 digest = token_digest(token, campaign.pk)
             except CryptographicError:
                 return None
-            if token.startswith("test.") != testing:
-                return None
-            if testing:
-                query = RehearsalCredential.objects.filter(
-                    epoch_id=scope.rehearsal_epoch_id,
-                    token_digest=digest,
-                    family__portal_eligible=True,
-                )
-            else:
-                query = FamilyAccessToken.objects.filter(
-                    campaign=campaign,
-                    generation_id=campaign.active_token_generation_id,
-                    generation__credential_epoch=deployment.family_link_epoch,
-                    generation__state="active",
-                    family__portal_eligible=True,
-                    digest=digest,
-                    destroyed_at__isnull=True,
-                )
+            query = FamilyAccessToken.objects.filter(
+                campaign=campaign,
+                generation_id=campaign.active_token_generation_id,
+                generation__credential_epoch=deployment.family_link_epoch,
+                generation__state="active",
+                family__portal_eligible=True,
+                digest=digest,
+                destroyed_at__isnull=True,
+            )
             if lock:
                 query = query.select_for_update(of=("self",))
             found = query.values_list("family_id", flat=True).first()

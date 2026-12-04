@@ -1050,10 +1050,12 @@ def test_the_frozen_file_replaces_the_previous_bodies_and_checks_them():
             return cursor.fetchall()
 
     with transaction.atomic():
-        # 0124 (#1762) has since reworded the decision guard's refusal, so
-        # 0048's own body goes back first (rolled back below).
+        # 0124 (#1762) has since reworded the decision guard's refusal, and
+        # 0215 (#205) the dispatch check's credential rule, so 0048's own
+        # bodies go back first (rolled back below).
         with connection.cursor() as cursor:
             cursor.execute(definition(text, "stewardship_restore_resolution_v1"))
+            cursor.execute(definition(text, "stewardship_family_dispatch_live_v1"))
         current = installed()
         for old, message in (
             (guard, "decision guard is not the one"),

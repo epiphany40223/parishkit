@@ -31,7 +31,7 @@ from parishkit.stewardship.accounts import go_live_commands
 from parishkit.stewardship.accounts.sessions import sign_in_instant
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyCampaign,
-    RehearsalCredential,
+    RehearsalEpoch,
 )
 from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
@@ -51,7 +51,6 @@ from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.outbox_storage import create_message
 from parishkit.stewardship.jobs.outbox_validation import (
     DeliveryIdentity,
-    SealedSubstitutions,
     substitution_context,
 )
 from parishkit.stewardship.jobs.receipt_dispatch import receipt_disposition
@@ -59,6 +58,7 @@ from parishkit.stewardship.jobs.report_dispatch import report_disposition
 
 from ..test_outbox_validation import rendering
 from .campaign_builders import campaign_clock
+from .credential_builders import sealed_for
 from .test_background_grants_postgresql import task_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
 from .test_configuration_service_postgresql import config_role  # noqa: F401
@@ -241,7 +241,7 @@ def test_a_testing_resume_is_refused_without_the_testing_plan(ready_cleanup):
 def unsent_message(service, purpose):
     """One unsent Testing message of ``purpose``, written by its storage owner.
 
-    A chosen-Family test carries its Family's rehearsal credential, sealed
+    A chosen-Family test carries its Family's code and link, sealed
     as preparation seals it. Returns the storage status. (A Testing
     Ministry leader email needs its recipient receipt, so its guard is
     tested with a real one in test_leader_emails_postgresql.)
@@ -258,17 +258,18 @@ def unsent_message(service, purpose):
     if purpose == "family_test":
         values |= dict(
             family_id=FamilyCampaign.objects.get().pk,
-            credential_namespace="rehearsal",
-            rehearsal_epoch_id=RehearsalCredential.objects.get().epoch_id,
+            credential_namespace="production",
+            rehearsal_epoch_id=RehearsalEpoch.objects.get().pk,
         )
     identity = DeliveryIdentity(**values)
     render = rendering(configuration_id=campaign.active_configuration.configuration_id)
     sealed = None
     if purpose == "family_test":
-        sealed = SealedSubstitutions(
+        sealed = sealed_for(
+            campaign,
             service.rings.public.encrypt(
                 b"synthetic-token", context=substitution_context(identity, render)
-            )
+            ),
         )
     return create_message(
         identity=identity,

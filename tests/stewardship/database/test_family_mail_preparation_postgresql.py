@@ -113,7 +113,6 @@ def handler(harness):
     """The general worker receives no private token key or provider transport."""
     return preparation_handler(
         general=harness.rings.general,
-        mac=harness.rings.mac,
         public=harness.rings.public,
         public_origin="http://localhost:8000",
     )
@@ -366,7 +365,6 @@ def test_committed_preparation_recovers_lost_ack_without_rerender(
                             ticket,
                             execution.claim,
                             general=family_mail.rings.general,
-                            mac=family_mail.rings.mac,
                             public=family_mail.rings.public,
                             public_origin="http://localhost:8000",
                         )
@@ -452,7 +450,6 @@ def test_worker_cannot_read_primary_tokens_or_edit_outbox(response_service):
     with task_login(ServiceRole.WORKER, exact=True):
         for statement in (
             "SELECT ciphertext FROM stewardship_family_token",
-            "SELECT token_ciphertext FROM stewardship_rehearsal_credential",
             "UPDATE stewardship_outbox_message SET state='delivered'",
             "DELETE FROM stewardship_outbox_render",
             "INSERT INTO stewardship_family_mail_preparation DEFAULT VALUES",
@@ -465,13 +462,12 @@ def test_worker_cannot_read_primary_tokens_or_edit_outbox(response_service):
                 cursor.execute(statement)
 
 
-def test_scheduler_and_worker_create_missing_rehearsal_without_fixture_credentials(
+def test_scheduler_and_worker_open_a_missing_rehearsal(
     family_mail,
 ):
-    """A fresh empty epoch works through real roles, not pre-seeded test secrets."""
+    """A fresh rehearsal works through real roles, with the real code and link."""
     from parishkit.stewardship.campaigns.credential_models import (
         CampaignCredentialState,
-        RehearsalCredential,
     )
     from parishkit.stewardship.campaigns.rehearsals import (
         cleanup_rehearsal,
@@ -485,7 +481,6 @@ def test_scheduler_and_worker_create_missing_rehearsal_without_fixture_credentia
     while cleanup_rehearsal(previous):
         pass
     release_rehearsal_gate(campaign_id=family_mail.campaign.pk, admit=lambda _: True)
-    assert not RehearsalCredential.objects.exists()
     due = ScheduleDefinition.objects.get().current_revision.due_at
     with campaign_clock(due):
         ticket, owner = allocate(), handler(family_mail)
@@ -498,7 +493,6 @@ def test_scheduler_and_worker_create_missing_rehearsal_without_fixture_credentia
             execution = claim(ticket, owner)
             with maintain_execution(execution):
                 owner.execute(execution)
-    assert RehearsalCredential.objects.get().epoch_id == ticket.rehearsal_epoch_id
     assert OutboxMessage.objects.get().rehearsal_epoch_id == ticket.rehearsal_epoch_id
 
 

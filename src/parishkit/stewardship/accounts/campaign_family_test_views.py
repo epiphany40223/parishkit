@@ -140,8 +140,13 @@ def _unavailable(preview):
     """
     if preview.epoch_id is None:
         return _(
-            "Test codes for this campaign are not ready yet, so no Family test "
-            "can be sent."
+            "This campaign's Testing rehearsal has not started yet, so no Family "
+            "test can be sent."
+        )
+    if not preview.links_ready:
+        return _(
+            "This campaign's Family links are not made yet, so no Family test "
+            "can be sent. A full ParishSoft refresh makes them."
         )
     if preview.held:
         return _(
@@ -168,7 +173,7 @@ def _page(request, service, campaign_id, revision_id, *, duids=(), form=None):
     """Render current eligibility and status; a preview is intent, never a send."""
     preview = prepare(request, service, campaign_id, revision_id, duids)
     confirm = None
-    if duids and preview.epoch_id is not None:
+    if duids and preview.epoch_id is not None and preview.links_ready:
         confirm = FamilyTestConfirmForm(
             initial={"preview": signing.dumps(preview.binding(), salt=SALT)}
         )
@@ -206,6 +211,7 @@ def _page(request, service, campaign_id, revision_id, *, duids=(), form=None):
             "subject": preview.template.subject,
             "testing_recipient": preview.testing_recipient,
             "epoch_ready": preview.epoch_id is not None,
+            "links_ready": preview.links_ready,
             "held": preview.held,
             "available": preview.available,
             "form": form or FamilyTestForm(),

@@ -2,8 +2,8 @@
 
 A test message is bound to its Admin ticket, not to a schedule occurrence, so
 its dispatch can never move schedule state or write a fulfillment. Dates are
-not checked: the Family's Testing credential exists only while the rehearsal
-epoch is active, and the Family portal keeps its own date gates.
+not checked: the test goes only to the Testing recipient, and the Family
+portal keeps its own date gates.
 """
 
 from django.db import connection
@@ -41,7 +41,7 @@ def bound_family_test(message):
     if (
         message.purpose != "family_test"
         or message.mode != "testing"
-        or message.credential_namespace != "rehearsal"
+        or message.credential_namespace not in {"production", "rehearsal"}
     ):
         raise PermissionError("Family test delivery identity differs.")
     ticket = (
@@ -120,8 +120,11 @@ def family_test_disposition(message):
     )
     # Mode, campaign, draft state and epoch are irreversible for this message,
     # as is a configuration that no longer carries the ticket's template record.
+    # So is the rehearsal namespace: mail from before #205, whose credential no
+    # longer exists.
     if (
-        runtime.mode != "testing"
+        message.credential_namespace == "rehearsal"
+        or runtime.mode != "testing"
         or runtime.current_campaign_id != campaign.pk
         or campaign.state != "draft"
         or population is None

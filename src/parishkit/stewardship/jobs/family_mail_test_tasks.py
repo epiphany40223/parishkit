@@ -1,10 +1,10 @@
 """General-worker preparation of chosen-Family Testing sends; no provider I/O.
 
 An Administrator's ticket names one Family, template and rehearsal epoch. The
-worker issues (or reuses) that Family's Testing credential, renders the real
-template with the Testing banner, seals the code and link reference, and
-allocates the outbox message under the ticket's own semantic key. Nothing here
-touches schedule occurrences or fulfillment; dispatch is the shared MAIL owner.
+worker renders the real template with the Testing banner, seals the Family's
+real code and a reference to its real link (#205), and allocates the outbox
+message under the ticket's own semantic key. Nothing here touches schedule
+occurrences or fulfillment; dispatch is the shared MAIL owner.
 """
 
 from django.db import connection
@@ -16,7 +16,7 @@ from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
     FamilyCampaign,
 )
-from parishkit.stewardship.campaigns.models import CampaignWorkGate
+from parishkit.stewardship.campaigns.models import Campaign, CampaignWorkGate
 from parishkit.stewardship.campaigns.work_locks import (
     require_work_order,
     work_transaction,
@@ -90,8 +90,9 @@ def disposition(ticket, *, source_check=False):
 
     Durable losses (mode, campaign, configuration, epoch, template, Admin
     authority, lasting Family ineligibility) cancel. Temporary gates (restore
-    review, campaign work, dirty or stale source) raise FamilyTestHeld so the
-    worker defers without charging its budget. Source checks reload the Family
+    review, campaign work, a draft without its Family links, dirty or stale
+    source) raise FamilyTestHeld so the worker defers without charging its
+    budget. Source checks reload the Family
     row and belong to claim, recovery and the preparation itself.
     """
     require_work_order()
@@ -107,6 +108,12 @@ def disposition(ticket, *, source_check=False):
         .exists()
     ):
         raise FamilyTestHeld("Family test awaits current campaign authority.")
+    # A draft without its Family links yet (before the first refresh that
+    # makes them, or after a failed link step) has no link to send.
+    if not Campaign.objects.filter(
+        pk=ticket.campaign_id, active_token_generation_id__isnull=False
+    ).exists():
+        raise FamilyTestHeld("Family test awaits the Family links.")
     if not source_check:
         return None
     population = CampaignCredentialState.objects.get(campaign_id=ticket.campaign_id)
@@ -145,16 +152,13 @@ def disposition(ticket, *, source_check=False):
     return None
 
 
-def prepare_family_test(ticket, claim, *, general, mac, public, public_origin):
-    """Credential, render, seal and outbox allocation commit together or not at all.
+def prepare_family_test(ticket, claim, *, general, public, public_origin):
+    """Render, seal and outbox allocation commit together or not at all.
 
     Follows scheduled preparation minus every occurrence step. The ticket's
     Family link is scrubbed in the same transaction; only the outbox message,
     which Testing cleanup deletes, keeps the Family.
     """
-    from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
-    from parishkit.stewardship.campaigns.rehearsals import prepare_rehearsals
-
     from .family_mail_credentials import seal_current_credentials
     from .family_mail_inputs import load_family_mail_source
     from .family_mail_rendering import current_render
@@ -176,28 +180,6 @@ def prepare_family_test(ticket, claim, *, general, mac, public, public_origin):
     # The disposition above has just admitted this exact source projection.
     source = load_family_mail_source(family)
 
-    def admit_credentials(candidate, purpose):
-        """Issue a credential only for this campaign under this exact live claim."""
-        lock_task_claim(claim)
-        return (
-            candidate.pk == campaign.pk
-            and purpose is CampaignWorkKind.READINESS_TEST
-            and disposition(ticket) is None
-        )
-
-    # The readiness-test purpose is not date-gated; an existing credential for
-    # this epoch is reused, so staff and the real Testing invitation share it.
-    prepare_rehearsals(
-        campaign_id=campaign.pk,
-        family_ids=[family.pk],
-        general=general,
-        mac=mac,
-        public=public,
-        purpose=CampaignWorkKind.READINESS_TEST,
-        admit=admit_credentials,
-        actor_id=claim.worker_id,
-        correlation_id=claim.run_id,
-    )
     identity = DeliveryIdentity(
         scope_id=campaign.pk,
         campaign_id=campaign.pk,
@@ -206,7 +188,7 @@ def prepare_family_test(ticket, claim, *, general, mac, public, public_origin):
         mode="testing",
         routing="testing_override",
         purpose="family_test",
-        credential_namespace="rehearsal",
+        credential_namespace="production",
         rehearsal_epoch_id=ticket.rehearsal_epoch_id,
     )
     template_record = ContentVersion.objects.values_list("record_id", flat=True).get(
@@ -320,13 +302,13 @@ def recover_test(status):
 
 
 def family_test_handler(
-    *, scheduler=False, general=None, mac=None, public=None, public_origin=None
+    *, scheduler=False, general=None, public=None, public_origin=None
 ):
-    """Only the general worker may issue credentials and render Family content."""
+    """Only the general worker may decrypt codes and render Family content."""
     if type(scheduler) is not bool:
         raise TypeError("Family tests require a compiled service role.")
     if not scheduler and any(
-        value is None for value in (general, mac, public, public_origin)
+        value is None for value in (general, public, public_origin)
     ):
         raise TypeError("Family tests require admitted runtime dependencies.")
 
@@ -345,7 +327,6 @@ def family_test_handler(
                         ticket,
                         execution.claim,
                         general=general,
-                        mac=mac,
                         public=public,
                         public_origin=public_origin,
                     )

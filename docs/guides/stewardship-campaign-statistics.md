@@ -231,7 +231,7 @@ checking current Family eligibility by primary key. Candidate cardinality is
 bounded by the accepted MAC keys, not parish population. Eligibility filtering
 still precedes ambiguity rejection; duplicate matches for one Family remain
 one match. The existing transaction, key-set lock and session-admission recheck
-remain intact. Testing codes and public tokens are unchanged: the observed
+remain intact. Testing sign-in and public tokens are unchanged: the observed
 failure is specific to the production MAC join, not proof that other joins
 cannot regress. Their existing acceptance checks remain required; a failure
 there would need its own evidence and correction. No latency/query budget,

@@ -18,7 +18,6 @@ from parishkit.stewardship.campaigns.cleanup_catalog import (
 from parishkit.stewardship.campaigns.credential_models import (
     CampaignCredentialState,
     FamilyCampaign,
-    RehearsalCredential,
 )
 from parishkit.stewardship.campaigns.schedule_models import (
     ScheduleDefinition,
@@ -62,6 +61,7 @@ from ..content_factory import content
 from . import campaign_builders
 from .auth_builders import signed_in, unguarded
 from .campaign_builders import campaign_clock, change
+from .credential_builders import family_link
 from .test_background_grants_postgresql import task_login
 from .test_family_auth_postgresql import login
 from .test_family_mail_dispatch_postgresql import claim
@@ -172,7 +172,6 @@ def prepare_tests(harness):
     """Run the real general worker for every queued ticket; no provider is touched."""
     owner = family_test_handler(
         general=harness.rings.general,
-        mac=harness.rings.mac,
         public=harness.rings.public,
         public_origin=ORIGIN,
     )
@@ -250,7 +249,11 @@ def code_of(harness, message):
     return open_family_credentials(
         identity=delivery_status(message).identity,
         render=render,
-        sealed=SealedSubstitutions(message.sealed_substitutions, None, None),
+        sealed=SealedSubstitutions(
+            message.sealed_substitutions,
+            message.token_generation_id,
+            message.credential_epoch_id,
+        ),
         private=harness.rings.private,
     ).code
 
@@ -295,12 +298,12 @@ def test_chosen_family_gets_its_own_code_and_only_the_testing_recipient(family_t
     assert message.render.subject.startswith("[TEST] ")
     assert CODE_PLACEHOLDER in message.render.html
     assert harness.code not in message.render.html
-    assert RehearsalCredential.objects.count() == 1
     assert code_of(harness, message) == harness.code
+    link = family_link(harness.rings, family)
     assert ScheduleOccurrence.objects.count() == occurrences
     mail = deliver(harness, message)
     assert mail.recipients == ("test@example.org",)
-    assert harness.code in mail.text and "/access/test." in mail.text
+    assert harness.code in mail.text and "/access/" + link in mail.text
     assert message.state == "delivered" and message.sealed_substitutions is None
     assert ScheduleOccurrence.objects.count() == occurrences
     assert not ScheduleFulfillment.objects.exists()
@@ -351,10 +354,10 @@ def test_family_test_pages_show_their_email_trail_and_steps(family_test):
         assert current(browser.get(path)) == ["Send and follow"]
 
 
-def test_worker_issues_a_missing_credential_that_signs_in_only_within_dates(
+def test_the_worker_sends_the_code_that_signs_in_only_within_dates(
     family_test,
 ):
-    """Without an epoch the form refuses; with one the worker creates the credential."""
+    """Without an epoch the form refuses; with one the worker sends the real code."""
     from parishkit.stewardship.campaigns.rehearsals import (
         cleanup_rehearsal,
         invalidate_rehearsal,
@@ -371,7 +374,6 @@ def test_worker_issues_a_missing_credential_that_signs_in_only_within_dates(
     while cleanup_rehearsal(previous):
         pass
     release_rehearsal_gate(campaign_id=campaign.pk, admit=lambda _: True)
-    assert not RehearsalCredential.objects.exists()
     page = review(browser, path, [1])
     assert not page.context["epoch_ready"] and page.context["confirm"] is None
     assert not FamilyMailTest.objects.exists()
@@ -387,11 +389,11 @@ def test_worker_issues_a_missing_credential_that_signs_in_only_within_dates(
     (ticket,), _ = request_tickets(browser, path, [1])
     assert ticket.rehearsal_epoch_id == epoch_id
     (message,) = prepare_tests(harness)
-    credential = RehearsalCredential.objects.get()
-    assert credential.epoch_id == epoch_id
     assert message.rehearsal_epoch_id == epoch_id
+    assert message.credential_namespace == "production"
+    # The Family's one code: the same in every rehearsal.
     code = code_of(harness, message)
-    assert code != harness.code and code.startswith("I")
+    assert code == harness.code
     # Before the start date the portal offers no sign-in at all; the code is
     # not a bypass. Within the dates the same code opens a Testing session.
     from django.test import Client
@@ -530,7 +532,6 @@ def test_scheduler_settles_stale_tickets_and_worker_cancels_their_tasks(family_t
     assert first.state == "cancelled" and first.family_id is None
     owner = family_test_handler(
         general=harness.rings.general,
-        mac=harness.rings.mac,
         public=harness.rings.public,
         public_origin=ORIGIN,
     )
@@ -664,7 +665,6 @@ def test_scope_change_cancels_unsent_test_and_cleanup_inventories_the_rest(
         assert list(queries[CleanupCategory.OUTBOX].values_list("pk", flat=True)) == [
             message.pk
         ]
-        assert queries[CleanupCategory.REHEARSAL].count() == 1
     invalidate_rehearsal(campaign_id=harness.campaign.pk, admit=lambda *args: True)
     assert deliver(harness, message) is None
     assert message.state == "cancelled" and message.attempt == 0
@@ -683,7 +683,6 @@ def test_revoked_admin_stops_preparation_before_the_sweep(family_test, monkeypat
     )
     owner = family_test_handler(
         general=harness.rings.general,
-        mac=harness.rings.mac,
         public=harness.rings.public,
         public_origin=ORIGIN,
     )
@@ -743,7 +742,6 @@ def test_temporary_gate_defers_without_charging_or_cancelling(family_test, monke
     )
     owner = family_test_handler(
         general=harness.rings.general,
-        mac=harness.rings.mac,
         public=harness.rings.public,
         public_origin=ORIGIN,
     )
@@ -1167,7 +1165,6 @@ def test_queued_ticket_for_a_lastingly_ineligible_family_is_cancelled(family_tes
     refresh(harness, data)
     owner = family_test_handler(
         general=harness.rings.general,
-        mac=harness.rings.mac,
         public=harness.rings.public,
         public_origin=ORIGIN,
     )

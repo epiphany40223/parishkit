@@ -173,9 +173,6 @@ from .credential_models import (  # noqa: E402,F401
     FamilyCodeFingerprint,
     FamilyEligibilityChange,
     FamilySession,
-    RehearsalCodeFingerprint,
-    RehearsalCodeReservation,
-    RehearsalCredential,
     RehearsalEpoch,
 )
 from .delivery_control_models import (  # noqa: E402,F401

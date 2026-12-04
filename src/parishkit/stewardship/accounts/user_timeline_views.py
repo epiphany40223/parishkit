@@ -161,9 +161,6 @@ def user_timeline(request, user_id):
                     user_id,
                     actor.identity,
                     codes=codes,
-                    # The chosen-Family test page is Administrator only, as
-                    # on the Family's Timeline.
-                    test_link=allows(actor, Capability.CONFIGURE),
                     # Page views are read only while they are shown (#2006).
                     views=query.kind == "views",
                 )

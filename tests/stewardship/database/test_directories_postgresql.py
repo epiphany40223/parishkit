@@ -761,11 +761,11 @@ def test_reach_preset_link_and_dashboard_readiness(live_response_service, google
         assert response.status_code == 200 and b">Example, Member</a></th>" in body
         assert b'value="neither" selected' in body
         assert b"no campaign mail can reach" not in body
-        # Only Testing mode explains that live codes wait for go-live.
+        # Only Testing mode explains that codes work before go-live.
         mode = SystemConfiguration.objects.values_list("mode", flat=True).get()
-        assert (b"work only after go-live" in body) is (mode == "testing")
-        # The "Open form" links appear only once those codes actually work.
-        assert (b"data-open-form " in body) is (mode != "testing")
+        assert (b"keep working after go-live" in body) is (mode == "testing")
+        # Open form works in both modes (#205).
+        assert b"data-open-form " in body
         assert read(browser, route + "?reach=sometimes")[0].status_code == 400
         assert read(browser, route + "?reach=neither&search=x")[0].status_code == 400
         home = browser.get("/admin/").content
@@ -810,7 +810,7 @@ def test_testing_notice_links_the_test_page_only_for_administrators(
         assert response.status_code == 200
         assert link.encode() in body and b"send yourself a test invitation" in body
         response, body = read(browser, route)
-        assert response.status_code == 200 and b"work only after go-live" in body
+        assert response.status_code == 200 and b"keep working after go-live" in body
         assert b"Try the Family form" not in body
         assert test_url.encode() not in body
         assert b"ask an Administrator for a test invitation" in body

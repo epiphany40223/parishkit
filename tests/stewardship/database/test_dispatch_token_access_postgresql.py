@@ -1,9 +1,10 @@
 """Mail dispatch reads one claimed message's link token, never the table (#389 L1).
 
 Migration 0073 revokes the mail-dispatch login's reads of the Family token
-and rehearsal token ciphertext and adds stewardship_dispatch_family_token_v1,
-which answers only for an unsent Family message whose delivery task the
-caller holds under a live lease. These tests run as the exact provisioned
+ciphertext and adds stewardship_dispatch_family_token_v1, which answers only
+for an unsent Family message whose delivery task the caller holds under a
+live lease. Since 0215 (#205) it answers the Family's one real link in both
+modes. These tests run as the exact provisioned
 mail-dispatch login.
 """
 
@@ -17,7 +18,6 @@ from django.db import DatabaseError, ProgrammingError, connection, transaction
 from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessToken,
     FamilyCampaign,
-    RehearsalCredential,
 )
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.deployment import ServiceRole
@@ -59,11 +59,6 @@ def answer(message, token, run, fence, worker):
 
 def stored_token(message):
     """The id, ciphertext and digest of the message's own token (as the owner)."""
-    if message.mode == "testing":
-        row = RehearsalCredential.objects.get(
-            family_id=message.family_id, epoch_id=message.rehearsal_epoch_id
-        )
-        return row.pk, row.token_ciphertext, row.token_digest
     row = FamilyAccessToken.objects.get(
         family_id=message.family_id,
         campaign_id=message.campaign_id,
@@ -102,66 +97,33 @@ def lease_expired(run):
 
 
 def stored_decoys(message, token):
-    """Two real credential rows the message does not name, as the owner.
+    """Two real link rows the message does not name, as the owner.
 
-    One is another Family's token in the message's own campaign and
-    generation (Production) or epoch (Testing), copied from the message's
-    token; the other is the message's own Family's credential of the other
-    mode. Replica mode skips the insert guards (and foreign keys) for this
-    one fixture transaction. Returns ``(other_family, other_mode)`` ids.
+    One is another Family's link in the message's own campaign and
+    generation, the other the message's own Family's link in another
+    generation, both copied from the message's link. Replica mode skips the
+    insert guards (and foreign keys) for this one fixture transaction.
+    Returns ``(other_family, other_generation)`` ids.
     """
     other_family = FamilyCampaign.objects.exclude(pk=message.family_id).get().pk
-    family_token, rehearsal = uuid4(), uuid4()
+    family_link, generation_link = uuid4(), uuid4()
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SET LOCAL session_replication_role = replica")
-        if message.mode == "testing":
-            cursor.execute(
-                "INSERT INTO stewardship_rehearsal_credential (id, created_at, "
-                "actor_id, correlation_id, updated_at, version, code_ciphertext, "
-                "token_ciphertext, token_digest, family_id, epoch_id) "
-                "SELECT %s, created_at, actor_id, correlation_id, updated_at, "
-                "version, code_ciphertext, token_ciphertext, "
-                "md5(random()::text) || md5(random()::text), %s, epoch_id "
-                "FROM stewardship_rehearsal_credential WHERE id=%s",
-                [rehearsal, other_family, token],
-            )
-            # A live Production token for the Testing message's own Family.
+        for link, family, generation in (
+            (family_link, other_family, message.token_generation_id),
+            (generation_link, message.family_id, uuid4()),
+        ):
             cursor.execute(
                 "INSERT INTO stewardship_family_token (id, created_at, actor_id, "
                 "correlation_id, updated_at, version, ciphertext, digest, "
                 "destroyed_at, rotated_at, campaign_id, generation_id, family_id) "
-                "VALUES (%s, now(), NULL, gen_random_uuid(), now(), 1, 'sealed', "
-                "md5(random()::text) || md5(random()::text), NULL, NULL, %s, "
-                "coalesce(%s, gen_random_uuid()), %s)",
-                [
-                    family_token,
-                    message.campaign_id,
-                    message.token_generation_id,
-                    message.family_id,
-                ],
+                "SELECT %s, created_at, actor_id, correlation_id, updated_at, version, "
+                "ciphertext, md5(random()::text) || md5(random()::text), NULL, "
+                "rotated_at, campaign_id, %s, %s "
+                "FROM stewardship_family_token WHERE id=%s",
+                [link, generation, family, token],
             )
-            return rehearsal, family_token
-        cursor.execute(
-            "INSERT INTO stewardship_family_token (id, created_at, actor_id, "
-            "correlation_id, updated_at, version, ciphertext, digest, destroyed_at, "
-            "rotated_at, campaign_id, generation_id, family_id) "
-            "SELECT %s, created_at, actor_id, correlation_id, updated_at, version, "
-            "ciphertext, md5(random()::text) || md5(random()::text), NULL, "
-            "rotated_at, campaign_id, generation_id, %s "
-            "FROM stewardship_family_token WHERE id=%s",
-            [family_token, other_family, token],
-        )
-        # A Testing credential for the Production message's own Family.
-        cursor.execute(
-            "INSERT INTO stewardship_rehearsal_credential (id, created_at, "
-            "actor_id, correlation_id, updated_at, version, code_ciphertext, "
-            "token_ciphertext, token_digest, family_id, epoch_id) "
-            "VALUES (%s, now(), NULL, gen_random_uuid(), now(), 1, 'sealed', "
-            "'sealed', md5(random()::text) || md5(random()::text), %s, "
-            "coalesce(%s, gen_random_uuid()))",
-            [rehearsal, message.family_id, message.rehearsal_epoch_id],
-        )
-        return family_token, rehearsal
+    return family_link, generation_link
 
 
 def denied(statement):
@@ -186,12 +148,9 @@ def test_mail_dispatch_reads_only_its_claimed_messages_token(
     with campaign_clock(ScheduleDefinition.objects.get().current_revision.due_at):
         message = prepare(family_mail)
         token, ciphertext, digest = stored_token(message)
-        other_family, other_mode = stored_decoys(message, token)
+        other_family, other_generation = stored_decoys(message, token)
         with task_login(ServiceRole.MAIL_DISPATCH, exact=True):
             assert denied("SELECT ciphertext FROM stewardship_family_token")
-            assert denied(
-                "SELECT token_ciphertext FROM stewardship_rehearsal_credential"
-            )
             execution = claim(message)
             live = (execution.claim.run_id, execution.claim.fence)
             worker = execution.claim.worker_id
@@ -203,12 +162,10 @@ def test_mail_dispatch_reads_only_its_claimed_messages_token(
             assert answer(message.pk, token, uuid4(), live[1], worker) == []
             assert answer(message.pk, uuid4(), *live, worker) == []
             assert answer(uuid4(), token, *live, worker) == []
-            # Real stored credentials under the same valid claim: another
-            # Family's token, and the message's own Family's token of the
-            # other mode (a Production token for a Testing message, and the
-            # reverse).
+            # Real stored links under the same valid claim: another Family's,
+            # and the message's own Family's in another generation.
             assert answer(message.pk, other_family, *live, worker) == []
-            assert answer(message.pk, other_mode, *live, worker) == []
+            assert answer(message.pk, other_generation, *live, worker) == []
             # The same claim once its lease has run out answers nothing.
             with lease_expired(live[0]):
                 assert answer(message.pk, token, *live, worker) == []
@@ -246,6 +203,13 @@ def test_only_mail_dispatch_may_call_the_token_definer(family_mail):  # noqa: F8
             )
 
 
+# The retired table 0073's statements name, which 0215 has since dropped.
+RETIRED_TABLE = (
+    "CREATE TABLE public.stewardship_rehearsal_credential (id uuid, family_id uuid, "
+    "epoch_id uuid, token_ciphertext text, token_digest text)"
+)
+
+
 def migrate_from_previous_release(cursor, table_grant=False):
     """Run 0073 on the earlier release's catalog: no definer, the old reads.
 
@@ -253,6 +217,7 @@ def migrate_from_previous_release(cursor, table_grant=False):
     SELECT on both ciphertext columns), or, with ``table_grant``, a drifted
     whole-table SELECT that a column REVOKE cannot remove.
     """
+    cursor.execute(RETIRED_TABLE)
     cursor.execute(f"DROP FUNCTION public.{FUNCTION}")
     cursor.execute(f"CREATE ROLE {MAIL} NOLOGIN")
     if table_grant:
@@ -347,17 +312,20 @@ def test_the_migration_check_refuses_a_definer_other_than_its_own(drift):
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        # 0073's own state: its table, and its body before 0215 replaced it.
+        body = text[: text.index("DO $revoke$")]
+        cursor.execute(RETIRED_TABLE)
+        cursor.execute(f"DROP FUNCTION public.{FUNCTION}")
+        if drift in WEAKER_BODIES:
+            # The previous state for this case: the weaker body installed.
+            removed, replacement = WEAKER_BODIES[drift]
+            assert body.count(removed) == 1
+            body = body.replace(removed, replacement)
+        cursor.execute(body)
         if drift == "missing":
             cursor.execute(f"DROP FUNCTION public.{FUNCTION}")
         elif drift == "invoker":
             cursor.execute(f"ALTER FUNCTION public.{FUNCTION} SECURITY INVOKER")
         elif drift == "public execute":
             cursor.execute(f"GRANT EXECUTE ON FUNCTION public.{FUNCTION} TO PUBLIC")
-        else:
-            # The previous state for this case: the weaker body installed.
-            removed, replacement = WEAKER_BODIES[drift]
-            body = text[: text.index("DO $revoke$")]
-            assert body.count(removed) == 1
-            cursor.execute(f"DROP FUNCTION public.{FUNCTION}")
-            cursor.execute(body.replace(removed, replacement))
         cursor.execute(check)

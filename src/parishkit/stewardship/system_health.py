@@ -526,6 +526,7 @@ MAIL_SUMMARIES = (
     "paused",
     "daily_limit",
     "gmail_held",
+    "links_missing",
     "planning_held",
     "retry",
     "sending",
@@ -967,7 +968,8 @@ class SystemHealth(ReadModel):
     limit, and ``daily_limit`` the share of it Family invitations, reminders
     and Family tests may use (ADM-13 PR 2c); ``daily_resume_at`` is when that
     count falls below ``daily_limit`` again, or None while it is below
-    (#530).
+    (#530). ``links_missing`` is whether the Testing draft has its Families
+    but not their links, which its Testing email carries (#205).
     """
 
     checked_at: datetime
@@ -1000,6 +1002,7 @@ class SystemHealth(ReadModel):
     debug_switch: object
     # Last, with a default, so a model built before it existed still builds.
     drop_acceptance: object = None
+    links_missing: bool = False
 
     def to_document(self):
         """The defined projection: states, counts and instants only.
@@ -1072,6 +1075,7 @@ class SystemHealth(ReadModel):
         return bool(
             self.delivery_paused
             or self.planning_held
+            or self.links_missing
             or self.retry_waiting
             or self.retry_waiting_other
             or any(
@@ -1160,6 +1164,8 @@ class SystemHealth(ReadModel):
                 line.sender_until for line in held["gmail_held"] if line.sender_until
             ]
             return MailSummary("gmail_held", min(times, default=None))
+        if self.links_missing:
+            return MailSummary("links_missing")
         if self.planning_held:
             return MailSummary("planning_held")
         if self.retry_waiting:
@@ -2279,6 +2285,30 @@ def _clear_state(processes, now):
     return clear_state(now)
 
 
+def _links_missing(configuration, campaign):
+    """Whether the current Testing draft's Family links were not made (#205).
+
+    Source promotion makes them in the run that records the draft's
+    Families. Families recorded with no link generation means that step
+    failed (its failure is in the logs), or that no refresh has promoted
+    since the upgrade that brought it. Testing email waits until the next
+    refresh that promotes makes them.
+    """
+    from .campaigns.credential_models import CampaignCredentialState
+
+    return (
+        configuration.mode == "testing"
+        and campaign is not None
+        and campaign.state == "draft"
+        and campaign.active_token_generation_id is None
+        and CampaignCredentialState.objects.filter(
+            campaign=campaign,
+            source_snapshot_id__isnull=False,
+            population_dirty=False,
+        ).exists()
+    )
+
+
 def read_health(store):
     """Read the System health model in one read-only snapshot.
 
@@ -2330,6 +2360,7 @@ def read_health(store):
         # The campaign's pause, in either mode: Testing email can be paused
         # too (#531).
         paused = bool(campaign and campaign.delivery_paused)
+        links_missing = _links_missing(configuration, campaign)
         offsite = _offsite(configuration)
         debug_switch, debug_actor = _debug_switch()
         page = {
@@ -2380,6 +2411,7 @@ def read_health(store):
         offsite=offsite,
         debug_switch=debug_switch,
         drop_acceptance=drop_acceptance,
+        links_missing=links_missing,
     )
     return model, page
 

@@ -29,10 +29,6 @@ pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.sql_rules]
         ),
         (
             ServiceRole.MAIL_DISPATCH,
-            "SELECT code_ciphertext FROM stewardship_rehearsal_credential",
-        ),
-        (
-            ServiceRole.MAIL_DISPATCH,
             "UPDATE stewardship_family_campaign SET email_deliverable=false",
         ),
         (

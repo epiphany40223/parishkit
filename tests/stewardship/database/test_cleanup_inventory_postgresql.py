@@ -25,8 +25,8 @@ from parishkit.stewardship.campaigns.cleanup_manifest import (
     testing_summary as capture_summary,
 )
 from parishkit.stewardship.campaigns.credential_models import (
+    FamilyAccessToken,
     FamilyCampaign,
-    RehearsalCodeReservation,
 )
 from parishkit.stewardship.campaigns.production_models import (
     ProductionCleanupManifest,
@@ -136,10 +136,10 @@ def test_selection_keeps_same_membership_after_epoch_invalidation(response_servi
     assert summary.counts["proposals"] >= 1
     assert summary.counts["submission_receipts"] == 1
     assert summary.counts["session_data"] == summary.counts["family_sessions"]
-    assert summary.counts["rehearsal_credentials"] >= 1
+    assert not {"rehearsal_credentials", "rehearsal_macs"} & set(summary.counts)
     before = {
         model: set(model.objects.values_list("pk", flat=True))
-        for model in (Submission, FamilyCampaign, RehearsalCodeReservation, AuditEvent)
+        for model in (Submission, FamilyCampaign, FamilyAccessToken, AuditEvent)
     }
     invalidate_rehearsal(
         campaign_id=response_service.campaign.pk, admit=lambda *args: True

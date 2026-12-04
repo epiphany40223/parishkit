@@ -1160,11 +1160,9 @@ Family, so every schedule is in the future. Next, readiness's full refresh
 and the Initial email's sample run. A chosen-Family Testing send of the
 Initial follows, through that page's own review and confirmation, to the
 first five Portal-eligible Families with an email by DUID, and the step waits
-until each message is delivered. Each Family then signs in with the rehearsal
-code its message carried, read from its rehearsal credential with the web
-keyring as the live code is read in `drive` (under the
-[#205 design](../architecture/spec.md#testing-use-of-real-credentials), the
-Family's real code, which that message then carries). Three submit Testing
+until each message is delivered. Each Family then signs in with its real
+code, which its message carried, read with the web
+keyring as in `drive`. Three submit Testing
 responses, one opens the form only, and one never signs in. The step stops before
 go-live. Every message goes only to the Testing recipient.
 
@@ -1577,7 +1575,7 @@ change), its refusals, and its wiring (the refusal comes before any write,
 and the parts run in order). A PostgreSQL test checks that its patch, from a
 campaign with no schedules, installs through the real request path. Another sends a chosen-Family Testing send through the page's
 service layer and follows the real ticket and message rows. It then checks
-that the driver's rehearsal code is the one the message carries and that it
+that the driver's code is the one the message carries and that it
 signs the Family in for a Testing submission. The step itself runs in the VM
 as part of `seed --testing`.
 

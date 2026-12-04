@@ -14,13 +14,13 @@ from django.test import Client
 
 from parishkit.stewardship.accounts.limiting import BUCKET
 from parishkit.stewardship.campaigns.credential_models import (
+    FamilyCampaign,
     FamilySession,
-    RehearsalCredential,
 )
-from parishkit.stewardship.campaigns.rehearsals import token_context
 from parishkit.stewardship.local.spike import STEPS, Browser, run_family
 from parishkit.stewardship.responses.models import Submission
 
+from .credential_builders import family_link
 from .response_builders import response_service  # noqa: F401 - fixture
 from .test_runtime_auth_grants_postgresql import web_login
 
@@ -78,11 +78,8 @@ class ClientConnection:
 
 
 def family_token(harness):
-    """The rehearsal link token of the harness's one Family."""
-    credential = RehearsalCredential.objects.get()
-    return harness.rings.private.decrypt(
-        credential.token_ciphertext, context=token_context(credential.pk)
-    ).decode()
+    """The link token of the harness's one Family."""
+    return family_link(harness.rings, FamilyCampaign.objects.get(portal_eligible=True))
 
 
 def browser(address="192.0.2.10"):

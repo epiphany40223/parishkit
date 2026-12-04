@@ -5,7 +5,6 @@ from uuid import uuid4
 import pytest
 from django.db import IntegrityError, connection, transaction
 
-from parishkit.stewardship.campaigns.credential_models import RehearsalCodeReservation
 from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
@@ -77,19 +76,6 @@ def test_ticket_is_immutable_even_for_schema_owner(family_mail, operation):  # n
             connection.cursor() as cursor,
         ):
             cursor.execute(statement, arguments)
-
-
-def test_reservation_without_live_preparation_is_denied(family_mail):  # noqa: F811
-    """A valid campaign and old rehearsal credentials cannot authorize reservations."""
-    with (
-        task_login(ServiceRole.WORKER, exact=True),
-        work_transaction(),
-        pytest.raises(IntegrityError, match="current preparation"),
-        transaction.atomic(),
-    ):
-        RehearsalCodeReservation.objects.create(
-            campaign=family_mail.campaign, key_id="m1", digest="a" * 64
-        )
 
 
 @pytest.mark.parametrize("binding", ["foreign_type", "null_domain"])
@@ -213,7 +199,7 @@ def test_new_refusal_after_enqueue_skips_before_credentials(family_mail, monkeyp
 def test_trigger_functions_do_not_have_public_execution_grants(family_mail):  # noqa: F811
     """Compiled triggers execute normally without direct runtime invocation rights."""
     with task_login(ServiceRole.WORKER, exact=True), connection.cursor() as cursor:
-        for suffix in ("epoch", "ticket", "outbox_write", "receipt", "reservation"):
+        for suffix in ("epoch", "ticket", "outbox_write", "receipt"):
             cursor.execute(
                 "SELECT has_function_privilege(current_user,%s,'EXECUTE')",
                 (f"stewardship_family_mail_{suffix}_v1()",),
@@ -279,71 +265,3 @@ def test_scheduler_cannot_initialize_unowned_epoch(family_mail, fault):  # noqa:
             if fault == "wrong_correlation"
             else family_mail.campaign.pk,
         )
-
-
-@pytest.mark.parametrize("proof", ["preclaim", "unknown_key"])
-def test_live_claim_cannot_reserve_using_unrelated_credential_evidence(
-    family_mail,  # noqa: F811
-    proof,
-):
-    """Independently test reservation predicates under otherwise live ownership."""
-    from django.db.models import F
-
-    from parishkit.stewardship.campaigns.credential_models import (
-        FamilyCampaign,
-        RehearsalCredential,
-    )
-    from parishkit.stewardship.campaigns.lifecycle import CampaignWorkKind
-    from parishkit.stewardship.campaigns.rehearsals import (
-        cleanup_rehearsal,
-        invalidate_rehearsal,
-        prepare_rehearsals,
-        release_rehearsal_gate,
-    )
-
-    if proof == "unknown_key":
-        previous = invalidate_rehearsal(
-            campaign_id=family_mail.campaign.pk, admit=lambda _: True
-        )
-        while cleanup_rehearsal(previous):
-            pass
-        release_rehearsal_gate(
-            campaign_id=family_mail.campaign.pk, admit=lambda _: True
-        )
-    family = FamilyCampaign.objects.get(portal_eligible=True)
-    due = ScheduleDefinition.objects.get().current_revision.due_at
-    with campaign_clock(due):
-        ticket, owner = allocate(), handler(family_mail)
-        with task_login(ServiceRole.WORKER, exact=True):
-            execution = claim(ticket, owner)
-        if proof == "preclaim":
-            # Owner-only fixture attribution makes every other SQL predicate
-            # valid; the original immutable creation instant predates the claim.
-            RehearsalCredential.objects.filter(family=family).update(
-                actor_id=execution.claim.worker_id,
-                correlation_id=execution.claim.run_id,
-                version=F("version") + 1,
-            )
-        with task_login(ServiceRole.WORKER, exact=True), execution.effect():
-            if proof == "unknown_key":
-                prepare_rehearsals(
-                    campaign_id=family_mail.campaign.pk,
-                    family_ids=[family.pk],
-                    general=family_mail.rings.general,
-                    mac=family_mail.rings.mac,
-                    public=family_mail.rings.public,
-                    purpose=CampaignWorkKind.REHEARSAL,
-                    admit=lambda *args: True,
-                    actor_id=execution.claim.worker_id,
-                    correlation_id=execution.claim.run_id,
-                )
-            with (
-                pytest.raises(IntegrityError, match="current preparation") as error,
-                transaction.atomic(),
-            ):
-                RehearsalCodeReservation.objects.create(
-                    campaign=family_mail.campaign,
-                    digest="b" * 64,
-                    key_id="m1" if proof == "preclaim" else "absent-key",
-                )
-            assert error.value.__cause__.sqlstate == "23514"

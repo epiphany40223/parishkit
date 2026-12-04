@@ -68,11 +68,6 @@ EXCLUDED_COLUMNS = {
     "stewardship_family_campaign": frozenset({"code_ciphertext"}),
     "stewardship_family_token": frozenset({"ciphertext", "digest"}),
     "stewardship_family_code_mac": frozenset({"digest"}),
-    "stewardship_rehearsal_code_mac": frozenset({"digest"}),
-    "stewardship_rehearsal_reservation": frozenset({"digest"}),
-    "stewardship_rehearsal_credential": frozenset(
-        {"code_ciphertext", "token_ciphertext", "token_digest"}
-    ),
     # A message's sealed link substitutions.
     "stewardship_outbox_message": frozenset({"sealed_substitutions"}),
     "stewardship_outbox_address_retry": frozenset({"sealed_substitutions"}),

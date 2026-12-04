@@ -89,9 +89,6 @@ WEB_READ_TABLES = frozenset(
         "stewardship_family_token",
         "stewardship_rehearsal_epoch",
         "stewardship_campaign_credentials",
-        "stewardship_rehearsal_credential",
-        "stewardship_rehearsal_code_mac",
-        "stewardship_rehearsal_reservation",
         "stewardship_family_session",
         "stewardship_campaign_work_gate",
         "stewardship_campaign_transition",
@@ -950,6 +947,9 @@ CLOSURE_COLUMNS = {
 }
 
 
+# The migration that drops the rehearsal credentials' tables (#205).
+TESTING_CREDENTIALS = ("stewardship_campaigns", "0024_testing_credentials")
+
 # Column grants an earlier release declared that a migration in the users
 # swap's closure revokes, with that migration: role -> table -> privilege ->
 # columns. On the users upgrade's base the login still holds them, and this
@@ -966,11 +966,40 @@ CLOSURE_REVOKES = {
             },
         },
     },
+    # The rehearsal credentials' tables (#205, 0215): dropped, so every grant
+    # on them goes with them. The table grants are CLOSURE_TABLE_REVOKES'.
+    TESTING_CREDENTIALS: {
+        ServiceRole.MAIL_DISPATCH: {
+            "stewardship_rehearsal_credential": {
+                "SELECT": frozenset({"id", "family_id", "epoch_id", "token_digest"})
+            },
+        },
+        ServiceRole.WEB: {
+            "stewardship_rehearsal_credential": {"UPDATE": frozenset({"id"})},
+        },
+        ServiceRole.WORKER: {
+            "stewardship_rehearsal_credential": {
+                "SELECT": frozenset(
+                    {
+                        "id",
+                        "epoch_id",
+                        "family_id",
+                        "code_ciphertext",
+                        "created_at",
+                        "updated_at",
+                        "actor_id",
+                        "correlation_id",
+                    }
+                )
+            },
+        },
+    },
 }
 
 
 # Table grants an earlier release declared that a migration in the users
-# swap's closure revokes, with that migration: role -> table -> privileges.
+# swap's closure revokes, or drops with its table, with that migration:
+# role -> table -> privileges.
 # Like ``CLOSURE_REVOKES`` (column grants), they are tolerated, never
 # granted, until their migration is applied (``pending_table_revokes``);
 # a table grant also covers each of its columns, so the column comparison
@@ -983,6 +1012,19 @@ CLOSURE_TABLE_REVOKES = {
         ServiceRole.BACKUP_WORKER: {
             "stewardship_backup_run": frozenset({"INSERT"}),
             "stewardship_backup_upload": frozenset({"INSERT"}),
+        },
+    },
+    # The rehearsal credentials' tables (#205, 0215), dropped.
+    TESTING_CREDENTIALS: {
+        ServiceRole.WEB: {
+            "stewardship_rehearsal_credential": frozenset({"SELECT"}),
+            "stewardship_rehearsal_code_mac": frozenset({"SELECT"}),
+            "stewardship_rehearsal_reservation": frozenset({"SELECT"}),
+        },
+        ServiceRole.WORKER: {
+            "stewardship_rehearsal_credential": frozenset({"INSERT"}),
+            "stewardship_rehearsal_code_mac": frozenset({"SELECT", "INSERT"}),
+            "stewardship_rehearsal_reservation": frozenset({"SELECT", "INSERT"}),
         },
     },
 }
@@ -1484,7 +1526,6 @@ def runtime_grants(role, *, target=None):
         for table in (
             "stewardship_credential_deployment",
             "stewardship_campaign_credentials",
-            "stewardship_rehearsal_credential",
             "stewardship_family_token",
             "stewardship_family_token_generation",
         ):

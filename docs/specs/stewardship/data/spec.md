@@ -1229,9 +1229,8 @@ as in Production. Confirm Production requires that active generation to
 cover every Portal-eligible Family, instead of a separately prepared one,
 so a `ProductionConfirmation` names no preparation (earlier rows keep
 theirs) and going live again after Cancel go-live confirms the same
-generation. Under the rest of the
-[#205 design](../architecture/spec.md#real-family-credentials-in-testing)
-(not built yet), Testing Family mail captures it as Production mail does.
+generation. Testing Family mail captures it as Production mail does
+([real credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing)).
 
 A prepared generation grants no access until the Campaign points to it and all
 ordinary campaign/mode/Family admission checks pass. Lookup and mail dispatch
@@ -1245,54 +1244,21 @@ its ciphertext/digests are scrubbed asynchronously and cannot be resurrected
 by a stale task. Retry uses the same preparation revision/checkpoints only
 while its pinned inputs remain valid; replacement supersedes the old revision.
 
-The #205 design retires the rehearsal credential records below
-(`RehearsalCredential`, `RehearsalCodeFingerprint` and
-`RehearsalCodeReservation`), as
-[Retired rehearsal credentials](../architecture/spec.md#retired-rehearsal-credentials)
-lists. `RehearsalEpoch` stays and then scopes only Testing data: sessions,
-submissions, engagement rows, Testing occurrences, digests and exports.
-Until that code lands, the rest of this subsection describes the built
-records.
-
-Rehearsal credentials live separately from Production FamilyCampaign credentials.
 `RehearsalEpoch` stores campaign, random immutable epoch ID, creation/invalidation
-times, and state; the Campaign has at most one current rehearsal pointer.
-`RehearsalCredential` stores epoch/FamilyCampaign, encrypted Testing code and
-versioned HMAC lookup rows, and sealed Testing-token ciphertext plus a
-domain-separated digest. Uniqueness permits one credential set per epoch/Family
-and one matching code/token per epoch. Issuance uses the campaign generation
-lock and checks mode/routing authorization, epoch, eligibility, and all
-admission gates, including the narrowly authorized readiness-test exception
-defined by the credential policy. There is no
-fallback to Production credentials if rehearsal preparation fails.
+times, and state; the Campaign has at most one current rehearsal pointer. It
+scopes only Testing data: sessions, submissions, engagement rows, Testing
+occurrences, digests and exports. It holds no credential: Testing uses each
+Family's real code and link
+([real credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing)),
+and the former rehearsal credential records are
+[retired](../architecture/spec.md#retired-rehearsal-credentials). Testing
+mail records its epoch beside the link generation and credential epoch that
+Production mail also records.
 
-The mode-disjoint formats and epoch admission rules are defined by
-[Family credential security](../architecture/spec.md#family-credential-security).
-Testing codes are never recycled within a campaign. A separate
-`RehearsalCodeReservation` table stores campaign UUID, MAC-key ID,
-algorithm/format version, and domain-separated canonical-code HMAC digest.
-It has no Family, Member, credential, or rehearsal-epoch link and no plaintext
-or recoverable code ciphertext. A unique constraint covers
-`(campaign, key ID, algorithm/format version, digest)`; reservation lookup never
-uses FamilyCodeFingerprint's per-Family uniqueness rules.
-
-Issuance reserves the candidate under the active key in the same transaction
-that inserts its RehearsalCredential. Under the campaign generation lock it
-checks the candidate against reservations under every key required by that
-campaign's retained reservations, keeping that key set stable against rotation.
-Collision rejects the candidate and regenerates it; retry of an already-issued
-epoch/Family credential reuses that credential rather than issuing another.
-Reserving at issuance, rather than cleanup, makes exclusion span every epoch
-without a gap. Reservations survive credential cleanup and are removed only
-by campaign purge. Once code ciphertext is deleted, its reservation is not
-backfilled under another key; retain the original key for collision checks
-under the [MAC-key policy](../architecture/spec.md#configuration-and-secrets).
-Rehearsal Family sessions store their epoch and mode. Gate acquisition clears
+Testing Family sessions store their epoch and mode. Gate acquisition clears
 the current pointer and invalidates the epoch transactionally; cleanup deletes
-its credential ciphertexts, lookup rows, and sessions in bounded batches while
-retaining only non-sensitive invalidation evidence and code reservations.
-Final activation checks that no rehearsal credential detail remains. A fresh
-epoch never reuses a prior ID or revives a deleted credential record.
+its sessions in bounded batches while retaining only non-sensitive
+invalidation evidence. A fresh epoch never reuses a prior ID.
 
 `FamilyCodeFingerprint` stores FamilyCampaign, campaign, MAC key ID/algorithm,
 and the canonical digest. Constraints allow at most one row per Family/key and

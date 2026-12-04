@@ -18,8 +18,6 @@ class CleanupCategory(StrEnum):
     OUTBOX = "outbox_messages"
     OUTBOX_RENDER = "outbox_renders"
     PROPOSAL = "proposals"
-    REHEARSAL = "rehearsal_credentials"
-    REHEARSAL_MAC = "rehearsal_macs"
     FULFILLMENT = "schedule_fulfillments"
     PIN = "source_pins"
     RECEIPT = "submission_receipts"
@@ -40,6 +38,19 @@ class CleanupCategory(StrEnum):
     REPORT_RECIPIENT = "report_email_recipients"
     REPORT_SNAPSHOT = "report_email_snapshots"
     REPORT_FACT_PIN = "report_email_fact_pins"
+
+
+# The rehearsal credentials' categories retired with their tables (#205). No
+# new inventory has them; the target table's check keeps the names, in their
+# old position, for the history of earlier go-lives.
+RETIRED_CATEGORIES = ("rehearsal_credentials", "rehearsal_macs")
+_CURRENT = [item.value for item in CleanupCategory]
+_POSITION = _CURRENT.index(CleanupCategory.FULFILLMENT.value)
+RECORDED_CATEGORIES = [
+    *_CURRENT[:_POSITION],
+    *RETIRED_CATEGORIES,
+    *_CURRENT[_POSITION:],
+]
 
 
 @dataclass(frozen=True, repr=False)

@@ -21,6 +21,7 @@ from parishkit.stewardship.runtime_grants import (
     LEADERS_WITHOUT_USER_FUNCTION,
     MEMBER_NAMES_FOR_FUNCTION,
     PUBLICATION_WORKER_TABLES,
+    TESTING_CREDENTIALS,
     login_name,
     pending_revokes,
     runtime_grants,
@@ -479,7 +480,9 @@ def test_grants_tolerate_a_closure_revoke_only_until_it_applies(
     monkeypatch.setattr(
         provisioning,
         "_admit_existing_grants",
-        lambda cursor, login, tables, columns: admitted.__setitem__(login, columns),
+        lambda cursor, login, tables, columns, tolerated: admitted.__setitem__(
+            login, columns
+        ),
     )
     configuration = configuration_at(tmp_path)
     cursor = Cursor()
@@ -526,13 +529,22 @@ def test_grants_tolerate_a_closure_revoke_only_until_it_applies(
 
 def test_pending_revokes_name_only_their_role_and_pending_migration():
     """Tolerance follows the revoking migration's row, for its role only."""
-    (migration,) = CLOSURE_REVOKES
-    assert pending_revokes(ServiceRole.MAIL_DISPATCH, set()) == {
+    migration, dropped = CLOSURE_REVOKES
+    assert dropped == TESTING_CREDENTIALS
+    assert pending_revokes(ServiceRole.MAIL_DISPATCH, {dropped}) == {
         "stewardship_family_token": {"SELECT": {"ciphertext"}},
         "stewardship_rehearsal_credential": {"SELECT": {"token_ciphertext"}},
     }
-    assert pending_revokes(ServiceRole.MAIL_DISPATCH, {migration}) == {}
-    assert pending_revokes(ServiceRole.WORKER, set()) == {}
+    assert pending_revokes(ServiceRole.MAIL_DISPATCH, {migration, dropped}) == {}
+    assert pending_revokes(ServiceRole.WORKER, {dropped}) == {}
+    # The rehearsal credentials' tables (#205), until 0215 drops them.
+    held = pending_revokes(ServiceRole.MAIL_DISPATCH, {migration})
+    assert held == {
+        "stewardship_rehearsal_credential": {
+            "SELECT": {"id", "family_id", "epoch_id", "token_digest"}
+        }
+    }
+    assert pending_revokes(ServiceRole.SCHEDULER, set()) == {}
     # The revoking migration is the one that adds the replacement definer.
     assert CLOSURE_FUNCTIONS[DISPATCH_TOKEN_FUNCTION] == migration
 
@@ -546,14 +558,29 @@ def test_pending_table_revokes_tolerate_the_backup_logins_old_inserts():
         runtime_grants,
     )
 
-    (migration,) = CLOSURE_TABLE_REVOKES
+    migration, dropped = CLOSURE_TABLE_REVOKES
     assert migration == ("stewardship_jobs", "0042_backup_uploader_contract")
+    assert dropped == TESTING_CREDENTIALS
     assert pending_table_revokes(ServiceRole.BACKUP_WORKER, set()) == {
         "stewardship_backup_run": {"INSERT"},
         "stewardship_backup_upload": {"INSERT"},
     }
     assert pending_table_revokes(ServiceRole.BACKUP_WORKER, {migration}) == {}
-    assert pending_table_revokes(ServiceRole.WEB, set()) == {}
+    # The dropped rehearsal tables (#205): web read them and the worker wrote
+    # them, until 0215 drops them.
+    assert set(pending_table_revokes(ServiceRole.WEB, set())) == {
+        "stewardship_rehearsal_credential",
+        "stewardship_rehearsal_code_mac",
+        "stewardship_rehearsal_reservation",
+    }
+    assert pending_table_revokes(ServiceRole.WEB, {dropped}) == {}
+    assert (
+        "INSERT"
+        in pending_table_revokes(ServiceRole.WORKER, set())[
+            "stewardship_rehearsal_reservation"
+        ]
+    )
+    assert pending_table_revokes(ServiceRole.WORKER, {dropped}) == {}
     # What the registry declares instead: no INSERT on either table, and the
     # run row's INSERT on every column but completed_at.
     tables, columns = runtime_grants(ServiceRole.BACKUP_WORKER)

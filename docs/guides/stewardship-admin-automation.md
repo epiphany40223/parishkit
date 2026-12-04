@@ -364,7 +364,8 @@ Administrator's token is exit 1 (`denied`) before any prompt.
   `startable`), the token `go-live start` takes.
 - `go-live start --token TOKEN` is Start go-live: typing `yes` (or
   `--yes`) acknowledges that Testing data is deleted and cannot be
-  restored, and that Testing links and codes stop working now. It runs the
+  restored, that Testing sign-ins end now, and that Family codes and links
+  keep working. It runs the
   public web address check again first. It prints `created`, `request_id`
   and `status` (the `go-live status` document). It notifies the
   Administrators that an automation session took an irreversible action.
@@ -425,7 +426,7 @@ the page may split between two tiles, so its `severity` is the worse of
 the two), the
 `processes` with their state, version and mail sender state,
 `missing_services`, `versions`, `schema_current`, the reasons Family email
-waits (`delivery_paused`, `planning_held`, `retry_waiting` in the
+waits (`delivery_paused`, `links_missing`, `planning_held`, `retry_waiting` in the
 operating `mode` and `retry_waiting_other` in the other mode), the 24-hour
 send count `daily_sent`, the `daily_limit` Family email stops at and
 `daily_resume_at`, when that count falls below the limit again (null while
@@ -848,7 +849,7 @@ arrived; I want to send another test.", and waits for `yes` (or takes
 
 `test families-preview` and `test families` are **Send to chosen
 Families**: the current Testing draft's invitation or reminder, rendered
-for up to ten real Families with their own Testing codes and links, and
+for up to ten real Families with their real codes and links, and
 sent only to the Testing recipient, never to the Families. Both need a
 full-scope session; `test status` (any session) lists recent tests.
 
@@ -862,7 +863,7 @@ pk-admin test status
 | --- | --- |
 | `families` | `test families-preview`: each DUID you gave, in order, with `eligible` and `eligibility` (`eligible`, `unknown`, `ineligible`, `undeliverable` or `stale_source`) |
 | `available`, `in_progress` | `test families-preview`: how many more tests may start, and how many are in progress (at most ten) |
-| `held`, `credentials_ready` | `test families-preview`: campaign work or a restore review holds sending; the Testing codes exist |
+| `held`, `credentials_ready` | `test families-preview`: campaign work or a restore review holds sending; the campaign's Testing rehearsal and Family links are ready |
 | `preview` | `test families-preview`: `token`, which `test families` takes |
 | `export` | `test families-preview --names`: the names export's `export status` document (null without `--names`) |
 | `created`, `request_key`, `tickets` | `test families`: false when this token was sent before; the key; each ticket's `id`, `sequence` (the order of your DUIDs), `state` and `task_id` |
@@ -4674,3 +4675,9 @@ Each change is recorded in System logs as on the page
   `preparation_id` and `reprepared`; both gain `generation_id` (the
   campaign's active link generation). `go-live retry` no longer answers
   `links` or `links_discard`, only `cleanup`, `stop` or `mail_preparation`.
+- `pk-admin/1` (#205): additive. `system health` gains `links_missing`: the
+  current Testing draft has no Family links, so its email waits.
+  `test families-preview`'s `credentials_ready` now means that the Testing
+  rehearsal has started and the Family links are made, because Testing uses
+  each Family's real code and link. `go-live start`'s prompt says that
+  Testing sign-ins end and that Family codes and links keep working.

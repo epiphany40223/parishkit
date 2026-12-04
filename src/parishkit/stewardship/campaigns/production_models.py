@@ -8,7 +8,7 @@ from parishkit.stewardship.storage import (
     UTCDateTimeField,
 )
 
-from .cleanup_types import CleanupCategory
+from .cleanup_types import RECORDED_CATEGORIES
 from .production_states import (
     GATE_OWNING_PRODUCTION_STATES,
     ProductionAction,
@@ -304,9 +304,7 @@ class ProductionCleanupTarget(ImmutableRecord):
                 fields=["request", "position"], name="production_target_position"
             ),
             models.CheckConstraint(
-                condition=models.Q(
-                    category__in=[item.value for item in CleanupCategory]
-                ),
+                condition=models.Q(category__in=RECORDED_CATEGORIES),
                 name="production_target_category",
             ),
         ]

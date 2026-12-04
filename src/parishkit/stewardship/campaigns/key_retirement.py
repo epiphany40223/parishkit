@@ -29,9 +29,6 @@ from .credential_models import (
     CredentialKeyState,
     FamilyCampaign,
     FamilyCodeFingerprint,
-    RehearsalCodeFingerprint,
-    RehearsalCodeReservation,
-    RehearsalCredential,
 )
 
 
@@ -75,22 +72,16 @@ def _removed(previous, replacement):
 
 
 def _verify_mac(previous, removed):
-    """Anonymous non-reuse reservations cannot be migrated from their HMAC alone."""
+    """A removed MAC key must be demoted, and every code rekeyed, beforehand."""
     if any(previous.keys[key].usage != "collision-only" for key in removed):
         raise CryptographicError("MAC retirement requires verified login demotion.")
-    if RehearsalCodeReservation.objects.filter(key_id__in=removed).exists():
-        raise CryptographicError("Retained rehearsal reservations require this key.")
     families = FamilyCodeFingerprint.objects.filter(
         family_id=OuterRef("pk"), key_id=previous.active.id
-    )
-    rehearsals = RehearsalCodeFingerprint.objects.filter(
-        credential_id=OuterRef("pk"), key_id=previous.active.id
     )
     if (
         FamilyCampaign.objects.filter(code_ciphertext__isnull=False)
         .filter(~Exists(families))
         .exists()
-        or RehearsalCredential.objects.filter(~Exists(rehearsals)).exists()
     ):
         raise CryptographicError("Active-key authentication backfill is incomplete.")
 

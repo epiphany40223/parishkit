@@ -258,10 +258,12 @@ def staff_entry_admitted(facts: CampaignFacts, now: datetime) -> bool:
     The Family portal's own admission, and also a Production campaign whose
     end has passed, closed or not yet processed: Staff can always enter or
     replace a Family's response for the current campaign once it has begun,
-    with no cutoff. An archived (or later) campaign and Testing mode stay
-    refused, and so does a campaign that has not started. Families' own
-    codes and links never use this; only the hand-off's sign-in and the
-    Family session it creates do (``family_authentication._scope``).
+    with no cutoff. In Testing it is exactly the portal's admission (the
+    current draft within its dates, #205), so Open form works there too. An
+    archived (or later) campaign stays refused, and so does a campaign that
+    has not started. Families' own codes and links never use this; only the
+    hand-off's sign-in and the Family session it creates do
+    (``family_authentication._scope``).
     """
     if portal_admitted(facts, now):
         return True

@@ -200,8 +200,6 @@ class FamilyPart:
     Family's record in the current campaign, which its Timeline link and
     Open form name; None when it has none. ``campaign_id`` is that
     campaign, for the view's audit (``record_family_views``).
-    ``test_url`` is the Testing "Try the Family form as a chosen Family"
-    link the Family's Timeline gives the same reader, or None.
     """
 
     duid: int
@@ -212,7 +210,6 @@ class FamilyPart:
     records: object = None
     open_form: tuple = (False, "")
     campaign_id: UUID | None = None
-    test_url: str | None = None
 
     @property
     def label(self):
@@ -512,7 +509,7 @@ def read_ministries(accounts, address, actor_id):
     return tuple(ministry_names(led).values()) if led else ()
 
 
-def read_families(address, actor_id, *, codes=False, test_link=False):
+def read_families(address, actor_id, *, codes=False):
     """The ``FamilyPart`` of each ParishSoft Family the address belongs to.
 
     The Families come from the Administrator-only identity read
@@ -520,9 +517,7 @@ def read_families(address, actor_id, *, codes=False, test_link=False):
     ParishSoft data, and their records in the current campaign, Production
     only, through the Family Timeline's own readers, so both pages show the
     same values. ``codes`` says the reader may see Family codes; the code
-    is decrypted only then. ``test_link`` says the reader may also be
-    offered the chosen-Family test page (``CONFIGURE``), as the Family's
-    Timeline offers it in Testing mode. The records are read only while the campaign's
+    is decrypted only then. The records are read only while the campaign's
     report admission is open (as ``admit_report_read`` checks it for the
     Family's Timeline): during a restore review or other campaign work the
     part is ``unavailable``, as it is while a key rotation holds the codes.
@@ -530,9 +525,6 @@ def read_families(address, actor_id, *, codes=False, test_link=False):
     campaign records and admission once, then the Family Timeline's reads
     per Family (usually one).
     """
-    from parishkit.stewardship.accounts.campaign_family_test import (
-        chosen_family_test_url,
-    )
     from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
     from parishkit.stewardship.campaigns.models import Campaign
     from parishkit.stewardship.reports.export_services import admit_campaign
@@ -551,7 +543,6 @@ def read_families(address, actor_id, *, codes=False, test_link=False):
         return ()
     snapshot = SourceCurrent.objects.values_list("snapshot_id", flat=True).first()
     facts = snapshot_family_facts(snapshot, duids, NAME_NOT_RECORDED)
-    # The instance, not values(): the chosen-Family test link reads it.
     system = SystemConfiguration.objects.only("mode", "current_campaign_id").get()
     campaign_id = system.current_campaign_id
     held = {}
@@ -562,7 +553,7 @@ def read_families(address, actor_id, *, codes=False, test_link=False):
                 campaign_id=campaign_id, family_duid__in=duids
             )
         }
-    admitted, values, test_url = False, None, None
+    admitted, values = False, None
     if held:
         try:
             admit_campaign(campaign_id, mutating=False)
@@ -574,10 +565,6 @@ def read_families(address, actor_id, *, codes=False, test_link=False):
             pk=campaign_id
         )
         values = campaign.active_configuration.values
-        # Only with codes, as on the Family's Timeline: the link is the way
-        # round a live code that Testing mode refuses.
-        if codes and test_link:
-            test_url = chosen_family_test_url(system, campaign)
     parts = []
     for duid in duids:
         name = facts[duid].name if duid in facts else None
@@ -608,13 +595,8 @@ def read_families(address, actor_id, *, codes=False, test_link=False):
                     full=True,
                     current_mode=system.mode,
                 ),
-                open_form(
-                    identity,
-                    testing_codes=system.mode == "testing",
-                    eligible=family.portal_eligible,
-                ),
+                open_form(identity, eligible=family.portal_eligible),
                 campaign_id,
-                test_url,
             )
         )
     return tuple(parts)
@@ -665,15 +647,14 @@ def family_lines(families):
     ]
 
 
-def read_timeline(user_id, actor_id, *, codes=False, test_link=False, views=False):
+def read_timeline(user_id, actor_id, *, codes=False, views=False):
     """One user's page: the person, summary, lines, accounts and Families.
 
     Runs inside the caller's read-only snapshot. ``actor_id`` is the
     reading Administrator, for the email and identity reads and, for a user
     who never signed in, the Ministries read; ``codes`` says the reader may
-    see Family codes and ``test_link`` the chosen-Family test page
-    (``read_families``), and ``views`` that Kind is Pages viewed, so page
-    views are read (``audit_records``). An unknown user raises
+    see Family codes (``read_families``), and ``views`` that Kind is Pages
+    viewed, so page views are read (``audit_records``). An unknown user raises
     ``LookupError``. Ministries
     are read only for a current user: a former user leads nothing here. A
     Family email that also went to the
@@ -693,7 +674,7 @@ def read_timeline(user_id, actor_id, *, codes=False, test_link=False, views=Fals
     ministries = (
         read_ministries(accounts, person.email, actor_id) if person.role else ()
     )
-    families = read_families(person.email, actor_id, codes=codes, test_link=test_link)
+    families = read_families(person.email, actor_id, codes=codes)
     tagged = family_lines(families)
     listed = {line.message_id for line in tagged if line.message_id}
     lines = [

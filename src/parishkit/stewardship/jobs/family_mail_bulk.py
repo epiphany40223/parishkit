@@ -330,7 +330,7 @@ def _timing(kind, pace, *, items, tried, work=(), built=(), prebuilt=0, rebuilt=
     - ``prebuilt`` and ``rebuilt``: items written from a build made outside
       the lock, and items whose build was stale (its fingerprint changed)
       and was redone under the lock (BG-12). An item with no build, such
-      as a Testing item or one whose build was dropped, is neither.
+      as one whose build was dropped, is neither.
 
     Observation only: nothing is built unless DEBUG is enabled, any failure
     here is swallowed, so it can never change what a batch does or delay a
@@ -407,7 +407,7 @@ def _drain(step, stop, pulse, *, idle_seconds=None):
 # --- Preparation -------------------------------------------------------------
 
 
-def preparation_bulk(handler, *, general, mac, public, public_origin, settings):
+def preparation_bulk(handler, *, general, public, public_origin, settings):
     """Build the general worker's bulk preparation entry point.
 
     The returned callable takes a hint's run id: it prepares batches of due
@@ -417,8 +417,6 @@ def preparation_bulk(handler, *, general, mac, public, public_origin, settings):
     admission includes the runtime's authority checks; ``handler`` is only
     the fallback for direct callers.
     """
-    from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
-
     from .family_mail_builds import build_preparation
     from .family_mail_preparation import prepare_occurrence
     from .family_mail_tasks import TASK_TYPE, disposition, owned_preparation
@@ -426,7 +424,7 @@ def preparation_bulk(handler, *, general, mac, public, public_origin, settings):
     def run(run_id, *, stop=None, owner=None, pulse=None):
         """Drain due preparation in batches, then return to the hint path.
 
-        Before each batch the drain builds its next few Production items
+        Before each batch the drain builds its next few items
         outside the lock (``build_ahead``); the batch then writes each
         prebuilt item whose fingerprint still matches, and prepares a stale
         or dropped one under the lock as before. Builds a batch does not reach
@@ -458,17 +456,13 @@ def preparation_bulk(handler, *, general, mac, public, public_origin, settings):
             dropped (prepared under the lock, as before), and at least the
             first. The batch stops there rather than preparing items it has
             not tried to build under the lock; the next lookahead, sized by
-            what this batch commits, reaches them. In Testing nothing is
-            built (its preparation writes credentials, #555), so the batch
-            may try every item, as before.
+            what this batch commits, reaches them.
             """
             # A carried build whose item is no longer a candidate (taken by
             # another path, say) is dropped, so it cannot count toward the
             # lookahead and shrink the batch.
             for task_id in builds.keys() - set(ids):
                 builds.pop(task_id)
-            if not SystemConfiguration.objects.filter(mode="production").exists():
-                return len(ids)
             want = committed[0] + BUILD_MARGIN
             for count, task_id in enumerate(ids):
                 if task_id in builds or task_id in attempted:
@@ -504,7 +498,6 @@ def preparation_bulk(handler, *, general, mac, public, public_origin, settings):
                         ticket,
                         claim,
                         general=general,
-                        mac=mac,
                         public=public,
                         public_origin=public_origin,
                         prebuilt=prebuilt,
@@ -1055,6 +1048,9 @@ SELECT CASE
   WHEN o.revision_id IS DISTINCT FROM d.current_revision_id
     OR o.state IN ('skipped','coalesced')
     OR (m.mode='production' AND o.production_cycle <> c.production_cycle)
+    -- A Testing email queued before #205 in the rehearsal namespace: the
+    -- per-task path then cancels it (scope_replaced).
+    OR m.credential_namespace='rehearsal'
     OR (m.mode='testing' AND (c.state <> 'draft'
         OR k.rehearsal_epoch_id IS DISTINCT FROM m.rehearsal_epoch_id)) THEN 'scope'
   -- An Administrator stopped this send (#531): held, so it is recorded as

@@ -28,8 +28,8 @@ authorized by this increment. Gate 3 remains after complete Phase 4/5 integratio
   Testing/live/operational and other-campaign preservation.
 - Bounded transactions, checkpoint/deletion atomicity, interruption/replay,
   superseded claims, cancellation and verified completion.
-- Rehearsal invalidation and denial of concurrent Testing work; stable Production
-  codes and anonymous rehearsal code reservations remain intact.
+- Rehearsal invalidation and denial of concurrent Testing work; Family codes and
+  links remain intact.
 - Actual restricted runtime roles, SQL denial tests, worker configuration
   authority and fresh-install schema/catalog validation.
 - Credential-free baseline, Ruff, formatting, Markdown and relevant Compose

@@ -130,10 +130,12 @@ def _sealed_fields(identity, sealed):
         )
     if not isinstance(sealed, SealedSubstitutions):
         raise ValueError("Sealed delivery credentials are required.")
-    production = identity.credential_namespace == "production"
-    if (sealed.token_generation_id is not None) != production or (
-        sealed.credential_epoch_id is not None
-    ) != production:
+    # A rehearsal-namespace identity (before #205) has no credentials to seal.
+    if (
+        identity.credential_namespace != "production"
+        or sealed.token_generation_id is None
+        or sealed.credential_epoch_id is None
+    ):
         raise ValueError("Delivery credential namespace does not match.")
     return sealed.fields()
 

@@ -370,6 +370,7 @@ def _chosen_families(find_family):
             "subject": "Welcome",
             "testing_recipient": "testing@example.org",
             "epoch_ready": True,
+            "links_ready": True,
             "available": 10,
             "form": FamilyTestForm(),
             "families": [],

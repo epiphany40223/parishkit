@@ -6346,8 +6346,8 @@ ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_purpose" CHECK (
 ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_mode" CHECK (((mode)::text = ANY ((ARRAY['testing'::character varying, 'production'::character varying])::text[])));
 ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_routing" CHECK ((((family_id IS NULL) AND ((purpose)::text = ANY ((ARRAY['operational'::character varying, 'security_event'::character varying])::text[])) AND ((routing)::text = 'operational'::text)) OR ((campaign_id IS NULL) AND (family_id IS NULL) AND ((purpose)::text = 'leader_email'::text) AND ((((mode)::text = 'testing'::text) AND ((routing)::text = 'testing_override'::text)) OR (((mode)::text = 'production'::text) AND ((routing)::text = 'production'::text)))) OR ((NOT ((purpose)::text = ANY ((ARRAY['operational'::character varying, 'security_event'::character varying, 'leader_email'::character varying])::text[]))) AND (campaign_id IS NOT NULL) AND ((((mode)::text = 'testing'::text) AND ((routing)::text = 'testing_override'::text)) OR (((mode)::text = 'production'::text) AND ((routing)::text = 'production'::text))))));
 ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_family_purpose" CHECK ((((family_id IS NOT NULL) AND ((purpose)::text = ANY ((ARRAY['initial'::character varying, 'reminder'::character varying, 'receipt'::character varying, 'family_test'::character varying])::text[]))) OR ((family_id IS NULL) AND ((purpose)::text = ANY ((ARRAY['daily_digest'::character varying, 'weekly_digest'::character varying, 'operational'::character varying, 'security_event'::character varying, 'leader_email'::character varying, 'admin_report'::character varying, 'admin_report_test'::character varying])::text[])))));
-ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_family_test_testing" CHECK (((NOT ((purpose)::text = 'family_test'::text)) OR (((credential_namespace)::text = 'rehearsal'::text) AND ((mode)::text = 'testing'::text))));
-ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_credential_namespace" CHECK ((((credential_epoch_id IS NULL) AND ((credential_namespace)::text = 'none'::text) AND (rehearsal_epoch_id IS NULL) AND (sealed_key_id IS NULL) AND (sealed_substitutions IS NULL) AND (token_generation_id IS NULL)) OR ((family_id IS NOT NULL) AND (((credential_epoch_id IS NOT NULL) AND ((credential_namespace)::text = 'production'::text) AND ((mode)::text = 'production'::text) AND (rehearsal_epoch_id IS NULL) AND (token_generation_id IS NOT NULL)) OR ((credential_epoch_id IS NULL) AND ((credential_namespace)::text = 'rehearsal'::text) AND ((mode)::text = 'testing'::text) AND (rehearsal_epoch_id IS NOT NULL) AND (token_generation_id IS NULL))))));
+ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_family_test_testing" CHECK (((NOT ((purpose)::text = 'family_test'::text)) OR (((credential_namespace)::text = ANY ((ARRAY['production'::character varying, 'rehearsal'::character varying])::text[])) AND ((mode)::text = 'testing'::text))));
+ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_credential_namespace" CHECK ((((credential_epoch_id IS NULL) AND ((credential_namespace)::text = 'none'::text) AND (rehearsal_epoch_id IS NULL) AND (sealed_key_id IS NULL) AND (sealed_substitutions IS NULL) AND (token_generation_id IS NULL)) OR ((family_id IS NOT NULL) AND (((credential_epoch_id IS NOT NULL) AND ((credential_namespace)::text = 'production'::text) AND (token_generation_id IS NOT NULL) AND ((((mode)::text = 'production'::text) AND (rehearsal_epoch_id IS NULL)) OR (((mode)::text = 'testing'::text) AND (rehearsal_epoch_id IS NOT NULL)))) OR ((credential_epoch_id IS NULL) AND ((credential_namespace)::text = 'rehearsal'::text) AND ((mode)::text = 'testing'::text) AND (rehearsal_epoch_id IS NOT NULL) AND (token_generation_id IS NULL))))));
 ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_terminal_scrub" CHECK ((((finished_at IS NOT NULL) AND (sealed_key_id IS NULL) AND (sealed_substitutions IS NULL) AND ((state)::text = ANY ((ARRAY['delivered'::character varying, 'permanent_failure'::character varying, 'cancelled'::character varying])::text[]))) OR ((NOT ((state)::text = ANY ((ARRAY['delivered'::character varying, 'permanent_failure'::character varying, 'cancelled'::character varying])::text[]))) AND (finished_at IS NULL) AND (((credential_namespace)::text = 'none'::text) OR ((sealed_key_id IS NOT NULL) AND (sealed_substitutions IS NOT NULL))))));
 ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_attempt_shape" CHECK ((((attempt = 0) AND (provider_deadline IS NULL) AND (run_id IS NULL) AND (submitted_at IS NULL) AND (task_fence IS NULL) AND (worker_id IS NULL)) OR ((attempt >= 1) AND (provider_deadline >= submitted_at) AND (provider_deadline IS NOT NULL) AND (run_id IS NOT NULL) AND (submitted_at IS NOT NULL) AND (task_fence >= 1) AND (task_fence IS NOT NULL) AND (worker_id IS NOT NULL))));
 ALTER TABLE "stewardship_outbox_message" ADD CONSTRAINT "outbox_submitted_outcome" CHECK (((NOT ((state)::text = ANY ((ARRAY['submitting'::character varying, 'delivery_unknown'::character varying, 'delivered'::character varying, 'retry_wait'::character varying])::text[]))) OR (attempt >= 1)));
@@ -6639,55 +6639,38 @@ BEGIN
            OR (SELECT count(*) FROM jsonb_object_keys(code_digests)) NOT BETWEEN 1 AND 32 THEN
             RETURN NULL;
         END IF;
-        IF testing THEN
-            SELECT array_agg(DISTINCT credential.family_id) INTO matched
-            FROM jsonb_each_text(code_digests) presented
-            JOIN public.stewardship_rehearsal_code_mac mac
-                ON mac.key_id=presented.key AND mac.digest=presented.value AND mac.epoch_id=epoch
-            JOIN public.stewardship_rehearsal_credential credential
-                ON credential.id=mac.credential_id AND credential.epoch_id=epoch
-            JOIN public.stewardship_family_campaign eligible
-                ON eligible.id=credential.family_id AND eligible.portal_eligible;
-        ELSE
-            SELECT array_agg(DISTINCT mac.family_id) INTO matched
-            FROM jsonb_each_text(code_digests) presented
-            JOIN public.stewardship_family_code_mac mac
-                ON mac.key_id=presented.key AND mac.digest=presented.value
-                AND mac.campaign_id=campaign_row.id
-            JOIN public.stewardship_family_campaign eligible
-                ON eligible.id=mac.family_id AND eligible.portal_eligible;
-        END IF;
+        SELECT array_agg(DISTINCT mac.family_id) INTO matched
+        FROM jsonb_each_text(code_digests) presented
+        JOIN public.stewardship_family_code_mac mac
+            ON mac.key_id=presented.key AND mac.digest=presented.value
+            AND mac.campaign_id=campaign_row.id
+        JOIN public.stewardship_family_campaign eligible
+            ON eligible.id=mac.family_id AND eligible.portal_eligible;
         IF matched IS DISTINCT FROM ARRAY[family_uuid] THEN
             RETURN NULL;
         END IF;
     ELSE
         -- accounts/cryptography.py token_digest: SHA-256 over length-prefixed
-        -- purpose, campaign, mode and the 32-byte token payload.
-        IF link_token !~ '^(test\.)?[A-Za-z0-9_-]{43}$'
-           OR (left(link_token, 5)='test.') IS DISTINCT FROM testing THEN
+        -- purpose, campaign, the 'production' label and the 32-byte token
+        -- payload. A Family's one link carries that label in both modes (#205).
+        IF link_token !~ '^[A-Za-z0-9_-]{43}$' THEN
             RETURN NULL;
         END IF;
         link_digest := encode(sha256(
             int4send(14) || convert_to('family-link-v1', 'UTF8')
             || int4send(16) || uuid_send(campaign_row.id)
-            || int4send(length(runtime_row.mode)) || convert_to(runtime_row.mode, 'UTF8')
-            || int4send(32) || decode(translate(right(link_token, 43), '-_', '+/') || '=', 'base64')
+            || int4send(10) || convert_to('production', 'UTF8')
+            || int4send(32) || decode(translate(link_token, '-_', '+/') || '=', 'base64')
         ), 'hex');
-        IF testing THEN
-            PERFORM 1 FROM public.stewardship_rehearsal_credential
-                WHERE epoch_id=epoch AND token_digest=link_digest AND family_id=family_uuid
-                FOR SHARE;
-        ELSE
-            PERFORM 1 FROM public.stewardship_family_token token
-                JOIN public.stewardship_family_token_generation generation
-                    ON generation.id=token.generation_id
-                WHERE token.campaign_id=campaign_row.id
-                    AND token.generation_id=campaign_row.active_token_generation_id
-                    AND generation.credential_epoch=link_epoch AND generation.state='active'
-                    AND token.destroyed_at IS NULL AND token.digest=link_digest
-                    AND token.family_id=family_uuid
-                FOR SHARE OF token;
-        END IF;
+        PERFORM 1 FROM public.stewardship_family_token token
+            JOIN public.stewardship_family_token_generation generation
+                ON generation.id=token.generation_id
+            WHERE token.campaign_id=campaign_row.id
+                AND token.generation_id=campaign_row.active_token_generation_id
+                AND generation.credential_epoch=link_epoch AND generation.state='active'
+                AND token.destroyed_at IS NULL AND token.digest=link_digest
+                AND token.family_id=family_uuid
+            FOR SHARE OF token;
         IF NOT FOUND THEN
             RETURN NULL;
         END IF;

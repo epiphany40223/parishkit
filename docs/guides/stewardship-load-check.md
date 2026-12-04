@@ -92,7 +92,7 @@ corrected, with every Low below the cutoff taken:
   PostgreSQL test runs two overlapping readers; a mid-run error is reported
   apart from a refusal; phases stop after five failures and the run after 15
   minutes; the state vocabularies are tied to their sources; the invitation
-  run is limited to the current Testing credentials; and the documents say
+  run is limited to the current rehearsal; and the documents say
   how Families are sampled, that report pages are timed serially against a
   p95, and that the form timing is a lower bound for the page.
 

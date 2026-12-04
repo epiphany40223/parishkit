@@ -677,6 +677,9 @@ FROZEN = {
     "0214_backup_key_change_once.sql": (
         "03833245cc895ed1baad2e3e7c44f687d80c139d2d72972646d1f4e35bcc7475"
     ),
+    "0215_testing_credentials.sql": (
+        "2b7dfe4f7aa2dfc6ac564fd81be7d8dd789c99f54a9ee63a02d6cade99d96e9f"
+    ),
 }
 
 

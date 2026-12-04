@@ -74,7 +74,9 @@ def _family_identity(identity):
     """Only invitations, reminders and chosen-Family tests carry credentials.
 
     Receipts have no access values. A Family test renders the same template with
-    the Family's own Testing code and link, so it shares this contract.
+    the Family's own code and link, so it shares this contract. Both modes carry
+    the Family's one real code and link (#205), so the namespace is always
+    ``production``; a Testing identity also names its rehearsal.
     """
     if not isinstance(identity, DeliveryIdentity) or identity.purpose not in {
         "initial",
@@ -82,8 +84,7 @@ def _family_identity(identity):
         "family_test",
     }:
         raise TypeError("An exact Family delivery identity is required.")
-    expected = "production" if identity.mode == "production" else "rehearsal"
-    if identity.credential_namespace != expected:
+    if identity.credential_namespace != "production":
         raise ValueError("Family mail requires its own credential namespace.")
 
 
@@ -166,14 +167,12 @@ def _credential_payload(identity, code, token_id):
     """Use a closed, explicit namespace binding, including the original epoch."""
     _family_identity(identity)
     testing = identity.mode == "testing"
-    valid_code = type(code) is str and len(code) == 8
-    if valid_code:
-        valid_code = (
-            code.startswith("I") and all(value in ALPHABET for value in code[1:])
-            if testing
-            else all(value in ALPHABET for value in code)
-        )
-    if not valid_code or not isinstance(token_id, UUID):
+    if (
+        type(code) is not str
+        or len(code) != 8
+        or any(value not in ALPHABET for value in code)
+        or not isinstance(token_id, UUID)
+    ):
         raise ValueError("Family credential reference is invalid.")
     return {
         "version": 1,
@@ -193,22 +192,20 @@ def seal_family_credentials(
     public,
     code,
     token_id,
-    token_generation_id=None,
-    credential_epoch_id=None,
+    token_generation_id,
+    credential_epoch_id,
 ):
     """Seal only the code/reference; the general worker has no token plaintext."""
     if not isinstance(public, TokenPublicKeyring):
         raise TypeError("Family preparation requires only a token public keyring.")
     payload = _credential_payload(identity, code, token_id)
-    production = identity.mode == "production"
-    if any(
-        isinstance(value, UUID) != production or (not production and value is not None)
-        for value in (token_generation_id, credential_epoch_id)
+    if not all(
+        isinstance(value, UUID) for value in (token_generation_id, credential_epoch_id)
     ):
         raise ValueError("Family credential generation does not match its namespace.")
     payload.update(
-        token_generation_id=str(token_generation_id) if production else None,
-        credential_epoch_id=str(credential_epoch_id) if production else None,
+        token_generation_id=str(token_generation_id),
+        credential_epoch_id=str(credential_epoch_id),
     )
     envelope = public.encrypt(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(),
@@ -242,13 +239,11 @@ def open_family_credentials(*, identity, render, sealed, private):
                 sealed.envelope, context=substitution_context(identity, render)
             )
         )
-        production = identity.mode == "production"
         if (
             type(payload) is not dict
             or type(payload.get("version")) is not int
-            or any(
-                isinstance(value, UUID) != production
-                or (not production and value is not None)
+            or not all(
+                isinstance(value, UUID)
                 for value in (sealed.token_generation_id, sealed.credential_epoch_id)
             )
         ):
@@ -257,12 +252,8 @@ def open_family_credentials(*, identity, render, sealed, private):
             identity, payload["code"], UUID(payload["token_id"])
         )
         expected.update(
-            token_generation_id=str(sealed.token_generation_id)
-            if sealed.token_generation_id is not None
-            else None,
-            credential_epoch_id=str(sealed.credential_epoch_id)
-            if sealed.credential_epoch_id is not None
-            else None,
+            token_generation_id=str(sealed.token_generation_id),
+            credential_epoch_id=str(sealed.credential_epoch_id),
         )
         if payload != expected:
             raise ValueError

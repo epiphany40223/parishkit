@@ -31,7 +31,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
         "SELECT session_data FROM django_session",
         "SELECT * FROM stewardship_cleanup_effect",
         "DELETE FROM stewardship_production_target",
-        "DELETE FROM stewardship_rehearsal_credential",
+        "DELETE FROM stewardship_rehearsal_epoch",
         "DELETE FROM stewardship_outbox_message",
         "SELECT stewardship_cleanup_claim_v1(gen_random_uuid())",
         "INSERT INTO stewardship_cleanup_effect VALUES (pg_current_xact_id(),"

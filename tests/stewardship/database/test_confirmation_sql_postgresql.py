@@ -31,7 +31,6 @@ from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessToken,
     FamilyAccessTokenGeneration,
     FamilyCampaign,
-    RehearsalCredential,
     RehearsalEpoch,
 )
 from parishkit.stewardship.campaigns.runtime import campaign_transaction
@@ -144,13 +143,6 @@ def test_sql_refuses_links_short_of_the_population_or_leftover_testing_data(
         form_schema="synthetic",
         answers={},
     )
-    credential = RehearsalCredential(
-        epoch=epoch,
-        family=family,
-        code_ciphertext="synthetic",
-        token_ciphertext="synthetic",
-        token_digest="c" * 64,
-    )
 
     def replaced(row, **changes):
         """Change ``row`` now; the returned function puts it back."""
@@ -173,7 +165,6 @@ def test_sql_refuses_links_short_of_the_population_or_leftover_testing_data(
         (changed, replaced, link, destroyed),
         (changed, replaced, credentials, {"population_dirty": True}),
         (leftover, replaced, credentials, {"rehearsal_epoch": epoch.pk}),
-        (leftover, added, credential, {}),
         (leftover, added, baseline, {}),
         (leftover, added, submission, {}),
     )

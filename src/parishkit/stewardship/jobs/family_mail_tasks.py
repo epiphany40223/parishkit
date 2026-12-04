@@ -303,7 +303,6 @@ def preparation_handler(
     *,
     scheduler=False,
     general=None,
-    mac=None,
     public=None,
     public_origin=None,
     bulk=None,
@@ -319,7 +318,7 @@ def preparation_handler(
     if type(scheduler) is not bool:
         raise TypeError("Preparation requires a compiled service role.")
     if not scheduler and any(
-        value is None for value in (general, mac, public, public_origin)
+        value is None for value in (general, public, public_origin)
     ):
         raise TypeError("Preparation requires admitted runtime dependencies.")
 
@@ -339,7 +338,6 @@ def preparation_handler(
                     ticket,
                     execution.claim,
                     general=general,
-                    mac=mac,
                     public=public,
                     public_origin=public_origin,
                 )
@@ -361,7 +359,6 @@ def preparation_handler(
         preparation_bulk(
             handler,
             general=general,
-            mac=mac,
             public=public,
             public_origin=public_origin,
             settings=bulk,

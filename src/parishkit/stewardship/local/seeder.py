@@ -32,8 +32,8 @@ existing service identity, driven by the operator script::
 - ``testing`` (web): for ``seed --testing``'s Testing snapshot (#1413), on
   a Testing-mode draft that never went live: dates that contain now and mail
   schedules all in the future, readiness's refresh and sample, chosen-Family
-  Testing sends, then Testing sign-ins and submissions with their rehearsal
-  codes. It stops short of go-live.
+  Testing sends, then Testing sign-ins and submissions with their codes. It
+  stops short of go-live.
 - ``refresh`` (web): for ``fake-parishsoft refresh`` (#1780), the Admin's
   full ParishSoft refresh against the fake, after the operator changed its
   data, waited on until it and the work it causes have finished. Refused
@@ -1893,8 +1893,8 @@ def testing_step(request, configuration):
        send of the Initial to the first Families by DUID
        (``seed_web.family_tests``), waited until delivered;
     4. each Family's part in TESTING_PLAN through the real Family sign-in,
-       form and submission, with the rehearsal code its send carried (the
-       epoch the tickets record).
+       form and submission, with the Family's code (Testing sessions of the
+       current rehearsal).
 
     Every message goes only to the Testing recipient. The step stops short
     of go-live, so the Go live page, Testing cleanup and Cancel go-live stay
@@ -1974,7 +1974,7 @@ def testing_step(request, configuration):
     except seed_web.SeedWebRefused as error:
         # An unmet precondition of the page, not an unexpected error.
         raise SeedRefused(str(error)) from error
-    # The epoch the sends were made under is the one whose codes they carry.
+    # The epoch the sends were made under is the rehearsal they belong to.
     epochs = {ticket.rehearsal_epoch_id for ticket in tickets}
     if len(epochs) != 1:
         raise SeedFailed("The Testing sends do not share one rehearsal epoch.")
@@ -1984,10 +1984,8 @@ def testing_step(request, configuration):
         lambda: family_tests_sent([ticket.pk for ticket in tickets]),
     )
     settle(since)
-    # 4. Testing sign-ins, forms and submissions with the rehearsal codes.
-    driver = seed_web.RehearsalFamilyWebDriver(
-        seed_web.family_runtime(), campaign, epochs.pop()
-    )
+    # 4. Testing sign-ins, forms and submissions with the Families' codes.
+    driver = seed_web.FamilyWebDriver(seed_web.family_runtime(), campaign)
     answers = iter(
         draft_answers(campaign.active_configuration.values.get("ministry_duids", []))
     )

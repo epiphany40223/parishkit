@@ -33,7 +33,6 @@ from parishkit.stewardship.campaigns.credential_models import (
     FamilyAccessToken,
     FamilyAccessTokenGeneration,
     FamilyCampaign,
-    RehearsalCredential,
 )
 from parishkit.stewardship.campaigns.link_tokens import (
     covers_population,
@@ -206,11 +205,11 @@ def test_the_first_promotion_makes_every_link_and_later_ones_extend_the_set(tmp_
 
 
 def test_a_draft_rehearsed_before_the_upgrade_gets_its_links(response_service):
-    """The second parish's case: rehearsal credentials and a Testing answer.
+    """The second parish's case: a rehearsal and a Testing answer.
 
     The draft has no link until its next source promotion after the
-    upgrade, which makes one for every eligible Family and changes no code,
-    rehearsal credential or Testing submission. The migration's own refusals
+    upgrade, which makes one for every eligible Family and changes no code
+    or Testing submission. The migration's own refusals
     do not mind Testing data.
     """
     harness = response_service
@@ -218,10 +217,7 @@ def test_a_draft_rehearsed_before_the_upgrade_gets_its_links(response_service):
     submit(harness, form, answers)
     without_draft_links(harness.campaign)
     codes = stored_codes(harness.campaign)
-    rehearsal = set(
-        RehearsalCredential.objects.values_list("pk", "code_ciphertext", "token_digest")
-    )
-    assert rehearsal and Submission.objects.filter(mode="test").count() == 1
+    assert Submission.objects.filter(mode="test").count() == 1
     assert not covers_population(harness.campaign)
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(refusals())
@@ -235,14 +231,6 @@ def test_a_draft_rehearsed_before_the_upgrade_gets_its_links(response_service):
         generation_id=harness.campaign.active_token_generation_id
     ).exists()
     assert stored_codes(harness.campaign) == codes
-    assert (
-        set(
-            RehearsalCredential.objects.values_list(
-                "pk", "code_ciphertext", "token_digest"
-            )
-        )
-        == rehearsal
-    )
     assert Submission.objects.filter(mode="test").count() == 1
 
 

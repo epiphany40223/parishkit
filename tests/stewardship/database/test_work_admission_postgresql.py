@@ -37,9 +37,8 @@ from .campaign_builders import (
     initialized,
     restored_runtime,
 )
-from .credential_builders import family_campaign
+from .credential_builders import family_campaign, rehearse
 from .lock_observer import backend_pid, wait_for_lock
-from .test_rehearsals_postgresql import prepare
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -112,14 +111,14 @@ def test_old_testing_scope_cannot_run_after_production_activation(tmp_path):
 
 def test_old_epoch_cannot_resume_after_cleanup_and_new_rehearsal(tmp_path):
     """The original durable epoch matters even after the go-live gate is released."""
-    _, campaign, _, keys = family_campaign(tmp_path)
-    prepare(campaign, keys)
+    _, campaign, _, _ = family_campaign(tmp_path)
+    rehearse(campaign)
     epoch = CampaignCredentialState.objects.get(campaign=campaign).rehearsal_epoch_id
     with campaign_clock(campaign.active_configuration.starts_at), work_transaction():
         ordinary(campaign, kind=CampaignWorkKind.REHEARSAL, rehearsal_epoch_id=epoch)
     invalidate_rehearsal(campaign_id=campaign.pk, admit=lambda *args: True)
     release_rehearsal_gate(campaign_id=campaign.pk, admit=lambda *args: True)
-    prepare(campaign, keys)
+    rehearse(campaign)
     with (
         campaign_clock(campaign.active_configuration.starts_at),
         pytest.raises(PermissionError),

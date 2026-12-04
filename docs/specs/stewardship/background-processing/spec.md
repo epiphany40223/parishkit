@@ -555,9 +555,7 @@ attempt history, and delivery holds; this is not a new mailing. A restored
 uncertainty policy before any resend. If a required current token is unavailable
 or the campaign is closed, follow existing credential-free/closed-mail policy
 or block that rendering; never fall back to a restored token. Readiness tests
-use only the separate rehearsal credentials (under the
-[#205 design](../architecture/spec.md#testing-use-of-real-credentials),
-only non-authenticating placeholders).
+use only non-authenticating placeholders.
 
 ### Production-transition cleanup
 
@@ -875,10 +873,10 @@ task ended.
 Those messages have routing class `testing_override`; the envelope has only the
 single configured Testing recipient, and the subject and both body alternatives
 prominently identify Testing and safely name the intended recipients. Production
-applies none of these overrides. Under the
-[#205 design](../architecture/spec.md#testing-use-of-real-credentials), Testing
-Family mail carries each Family's real code and link, so this routing is what
-keeps them from reaching a Family before go-live.
+applies none of these overrides. Testing
+Family mail carries each Family's real code and link
+([Testing use of real credentials](../architecture/spec.md#testing-use-of-real-credentials)),
+so this routing is what keeps them from reaching a Family before go-live.
 [Ministry leader emails](#ministry-leader-emails) are routed the same way,
 although they belong to no campaign: in Testing each goes only to the Testing
 recipient recorded with its request, its subject starts "[TEST]" and both
@@ -2197,19 +2195,13 @@ transition to `delivered`, `permanent_failure`, or `cancelled` destroys the
 sealed token/code substitutions while retaining the redacted rendered record.
 In Testing, envelope recipients become the single test address, the subject/
 body prominently say TEST, and intended names/addresses are safely listed.
-All Family credential substitutions, including in confirmation mail, come only
-from the current rehearsal epoch according to
-[Family credential security](../architecture/spec.md#family-credential-security).
-Persist the credential namespace/epoch with the outbox and recheck it at claim
-and immediately before provider submission. Never substitute Production secrets
-into Testing mail or fall back to them when a rehearsal credential is missing.
+Family credential substitutions are sealed from the Family's real code and
+the campaign's active link generation, as Production mail's are
+([real credentials in Testing](../architecture/spec.md#real-family-credentials-in-testing)).
+Persist the rehearsal epoch, link generation and credential epoch with the
+outbox and recheck them at claim and immediately before provider submission.
 Old-epoch work is cancelled and scrubbed, not rebound to a new epoch. Test
-delivery never marks a live occurrence delivered. The
-[#205 design](../architecture/spec.md#real-family-credentials-in-testing)
-replaces the rehearsal substitutions: Testing Family mail is sealed from the
-Family's real code and the campaign's active link generation, records its
-rehearsal as Testing data, and is rechecked against that generation and
-credential epoch as Production mail is.
+delivery never marks a live occurrence delivered.
 
 For each later Production Family message, dispatch decrypts the Family's primary reusable
 token ciphertext into memory, constructs the secure link, and seals that
@@ -2433,15 +2425,9 @@ inventory digests. Inside the batch's lock
 transaction each item still claims its ticket and runs `disposition` and
 `plan_family` as today before the fingerprint is compared.
 
-A Testing item writes its Family's rehearsal credential during preparation,
-under that Family's ticket, so Testing preparation stays inside the lock as
-today. Generating rehearsal credentials once when a rehearsal begins, so that
-Testing can prepare outside the lock too, is later Testing-only work
-([#555](https://github.com/epiphany40223/parishkit/issues/555)). The
-[#205 design](../architecture/spec.md#retired-rehearsal-credentials)
-removes that write instead: Testing items read and seal the real
-credentials, so they prepare outside the lock as Production items do, and
-that issue is no longer needed.
+Testing items prepare outside the lock as Production items do: they read and
+seal the Family's real credentials and write none
+([#205](../architecture/spec.md#testing-use-of-real-credentials)).
 
 #### Bulk send builds
 
@@ -2449,11 +2435,8 @@ For each candidate message the build re-renders it from current inputs,
 decrypts its sealed substitutions and builds the provider message. Its
 fingerprint covers the message's and its occurrence's versions, both
 configuration rows, the hosted files and branding assets the template names,
-the source generation, and the version and digest of the credential row the
-link uses (the link token in Production, the rehearsal credential in
-Testing; the link token in both modes under the
-[#205 design](../architecture/spec.md#real-family-credentials-in-testing)),
-so an in-place token change is caught. Recipient refusals and
+the source generation, and the version and digest of the link token, in
+both modes, so an in-place token change is caught. Recipient refusals and
 their resolutions are not fingerprinted: the existing recipient check
 (`stewardship_family_mail_recipients_v1`) refuses a stale recipient list at
 the commit. Inside the batch's lock transaction each message is committed

@@ -135,14 +135,12 @@ data-backup encryption key as individual read-only mounts. It receives no OAuth,
 ParishSoft, mail, Slack, Django, general-encryption, or token-key secret. The
 backup manifest records credential/key fingerprints and key IDs only. All
 credential files, including every retained data-backup decryption key version,
-and collision-only MAC keys required by RehearsalCodeReservation records,
 are protected by the separately authorized operator secret-escrow process below;
 copying them into an application database, report, or ordinary backup task is
-prohibited. Once the
-[#205 design](../architecture/spec.md#retired-rehearsal-credentials) drops
-the reservation records, no new key needs a collision-only copy, but the
-escrowed collision-only MAC keys are kept until every retained backup that
-still holds reservations has aged out.
+prohibited. No key needs a collision-only copy any more, but collision-only
+MAC keys already escrowed are kept until every retained backup that still
+holds [retired rehearsal reservations](../architecture/spec.md#retired-rehearsal-credentials)
+has aged out.
 
 Scheduled, operator-requested, and purge-triggered application backups are
 claimed only by `backup-worker` through its dedicated queue. The web and general
@@ -3897,15 +3895,7 @@ Required suites include:
   external effects, terminal failure versus semantic coverage, concurrent
   explicit retry deduplication, linked attempts with unchanged occurrence/
   delivery identity, and immutable prior failure/uncertainty history;
-- rehearsal-reservation tests for atomic issue/reserve rollback, concurrent
-  epoch issuance, duplicate retry, and collision with an earlier epoch's code
-  after credential cleanup and MAC rotation. Verify reservation records contain
-  no Family/epoch links or recoverable codes, collision-only keys never enter
-  authentication lookup, missing keys fail issuance closed, and retirement is
-  blocked until all reservation/backup dependencies are satisfied. Test purge
-  of one versus the last referencing campaign and restore with the required
-  historical collision keys; no test may rekey an HMAC-only reservation by
-  assuming deleted plaintext is still available;
+- MAC-key tests that collision-only keys never enter authentication lookup;
 - purge-reader tests that pause a report between queries and a download between
   chunks, claim purge concurrently, and prove no deletion starts until their
   shared guards release. Verify new readers are denied after claim, first-batch
@@ -4022,19 +4012,8 @@ Required suites include:
   restored sealed outbox credentials are never sent, authorized resealing
   preserves delivery identity/history/holds, ambiguous attempts are not resent
   automatically, and token replacement alone creates no email;
-- rehearsal-credential tests proving Testing email never contains Production
-  codes/tokens; rehearsal code/link login succeeds only in the current Testing
-  epoch with ordinary acknowledgments and date/eligibility gates. Verify
-  mode-disjoint formats, same-code collision prevention across rehearsal epochs,
-  namespace/epoch dispatch checks, no missing-credential fallback, and that
-  credentials captured from delivered Testing messages plus their sessions fail
-  after gate acquisition and Production activation. Cover cancelled cleanup,
-  withdrawal/new rehearsal, future campaigns, stale mail workers, and unchanged
-  Production codes; verify sensitive cleanup, retained unlinked reservations,
-  and HMAC-key migration without old credential revival;
-- real-credential Testing tests for the
-  [#205 design](../architecture/spec.md#production-safety-with-real-testing-credentials),
-  which replace the rehearsal-credential tests above when it lands: a real
+- real-credential Testing tests for
+  [#205](../architecture/spec.md#production-safety-with-real-testing-credentials): a real
   code and link sign in during Testing into a Testing session of the current
   rehearsal and, unchanged, after go-live; the draft's population run makes
   a link for every Portal-eligible Family or none, as the worker login,

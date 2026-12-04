@@ -107,12 +107,14 @@ BEGIN
          OR jsonb_typeof(sealed) IS DISTINCT FROM 'object'
          OR public.stewardship_family_mail_render_admitted_v1(content,m.family_id,configuration,revision,m.mode) IS NOT TRUE
          OR sealed->>'sealed_substitutions' IS NULL OR sealed->>'sealed_key_id' IS NULL
-         OR (m.mode='production' AND NOT EXISTS (
+         -- A rehearsal-namespace message (before #205) can never be retried.
+         OR m.credential_namespace<>'production'
+         OR NOT EXISTS (
            SELECT 1 FROM public.stewardship_campaign c
            JOIN public.stewardship_family_token_generation g ON g.id=c.active_token_generation_id
            JOIN public.stewardship_credential_deployment d ON d.family_link_epoch=g.credential_epoch
            WHERE c.id=m.campaign_id AND g.id=(sealed->>'token_generation_id')::uuid
-             AND g.state='active' AND g.credential_epoch=(sealed->>'credential_epoch_id')::uuid))))
+             AND g.state='active' AND g.credential_epoch=(sealed->>'credential_epoch_id')::uuid)))
     THEN RAISE EXCEPTION 'Retry requires fresh scoped preparation' USING ERRCODE='23514'; END IF;
     IF m.purpose='receipt' THEN
         content:=public.stewardship_receipt_seed_v1(m.family_id,configuration,m.mode);

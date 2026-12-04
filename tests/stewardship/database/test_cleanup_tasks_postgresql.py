@@ -13,8 +13,8 @@ from parishkit.stewardship.campaigns import cleanup_tasks
 from parishkit.stewardship.campaigns.cleanup_requests import begin_cleanup
 from parishkit.stewardship.campaigns.cleanup_tasks import TASK_TYPE, cleanup_handler
 from parishkit.stewardship.campaigns.credential_models import (
+    FamilyAccessToken,
     FamilyCampaign,
-    RehearsalCodeReservation,
 )
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.production_models import (
@@ -76,7 +76,7 @@ def test_worker_completes_exact_cleanup_without_activation(
     make_testing_mail(response_service)
     preserved = {
         model: list(model.objects.order_by("pk").values())
-        for model in (FamilyCampaign, RehearsalCodeReservation)
+        for model in (FamilyCampaign, FamilyAccessToken)
     }
     status = queued(response_service)
     if restricted:
