@@ -106,7 +106,8 @@
 <li data-computer-only="linux"><p>{% translate "In the terminal, in the key folder, run this command (paste it, then press Enter):" %}</p>
 {% include "stewardship/components/copy-command.html" with command=commands.file_linux %}</li>
 <li data-computer-only="linux"><p>{% translate "If the private key has a passphrase, openssl asks for it. Copy the 16-character code it prints and paste it below." %}</p>
-<p>{% translate "If it prints an error before the code, the usual causes are: challenge.txt is not in the key folder, or holds more than the challenge; the terminal is not in the new key folder; or the passphrase was wrong. To try again, go to the key folder in the terminal, copy the challenge and save it again, then run the command again." %}</p></li>
+<p>{% translate "If it prints an error before the code, the usual causes are: challenge.txt is not in the key folder, or holds more than the challenge; the terminal is not in the new key folder; or the passphrase was wrong." %}</p>
+<p>{% translate "To try again, go to the key folder in the terminal, copy the challenge and save it again, then run the command again." %}</p></li>
 </ol>
 <details class="backup-key-file-route" data-computer-only="mac windows" hidden><summary>{% translate "If the command above does not work" %}</summary>
 <ol>
@@ -117,7 +118,8 @@
 <li><p>{% translate "In the terminal, in the key folder, run this command (paste it, then press Enter):" %}</p>
 {% for command in commands.file %}{% include "stewardship/components/copy-command.html" %}{% endfor %}</li>
 <li><p>{% translate "If the private key has a passphrase, openssl asks for it. Copy the 16-character code it prints and paste it below." %}</p>
-<p>{% translate "If it prints an error before the code, the usual causes are: challenge.txt is not in the key folder, or holds more than the challenge; the terminal is not in the new key folder; or the passphrase was wrong. To try again, go to the key folder in the terminal, copy the challenge and save it again, then run the command again." %}</p></li>
+<p>{% translate "If it prints an error before the code, the usual causes are: challenge.txt is not in the key folder, or holds more than the challenge; the terminal is not in the new key folder; or the passphrase was wrong." %}</p>
+<p>{% translate "To try again, go to the key folder in the terminal, copy the challenge and save it again, then run the command again." %}</p></li>
 </ol>
 </details>
 {# Each step waits for a well-formed entry (data-require-complete and a pattern the server's rule also admits, #563), with the hint after the button; a refusal is shown at its field. The code is read leniently (any case, spaces or dashes), as read_code reads it. #}<form method="post" action="{{ page_url }}" id="backup-key-proof" autocomplete="off" data-require-complete data-review-open="backup-key-review" data-review-refused="backup-key-code-error">{% csrf_token %}<input type="hidden" name="action" value="preview"><input type="hidden" name="intent" value="{{ intent }}">
@@ -139,7 +141,7 @@
 <p>{% translate "Run every command below in this same window: paste it, then press Enter. In Git Bash, paste with Shift+Insert; Ctrl+V does not paste there." %}</p></li>
 <li><p>{% translate "Check that openssl is new enough. It must print OpenSSL 3.5 or newer (OpenSSL 4 is fine)." %}</p>
 {% for command in commands.version %}{% include "stewardship/components/copy-command.html" %}{% endfor %}
-<div data-computer-only="mac" hidden><p>{% translate "If it says command not found for brew, install Homebrew from brew.sh (and run the Next steps its installer prints), open a new Terminal window, run brew install openssl, then run this command again." %}</p>
+<div data-computer-only="mac" hidden><p>{% translate "If it says command not found for brew, install Homebrew from brew.sh (and run the Next steps it prints when it finishes), open a new Terminal window, run brew install openssl, then run this command again." %}</p>
 <p>{% translate "If it says only no such file or directory, run brew install openssl, then this command again. If it prints an older version, run brew update, then brew install openssl, then this command again." %}</p>
 <p>{% translate "(The openssl built into macOS cannot make this kind of key.)" %}</p></div>
 <p data-computer-only="windows" hidden>{% translate "If it prints an older version, install the current Git for Windows from git-scm.com, open a new Git Bash window and run this command again." %}</p>

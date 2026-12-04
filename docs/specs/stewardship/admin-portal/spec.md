@@ -3193,10 +3193,10 @@ X25519 key. This page's part:
      ([checking the version](../operations/spec.md#backup-encryption-key)).
      Then, for the chosen computer, what to do otherwise: Mac: "If it says
      command not found for brew, install Homebrew from brew.sh (and run
-     the Next steps its installer prints), open a new Terminal window, run
-     brew install openssl, then run this command again. If it says only
-     no such file or directory, run brew install openssl, then this
-     command again. If it prints an older version, run brew update, then
+     the Next steps it prints when it finishes), open a new Terminal
+     window, run brew install openssl, then run this command again. If it
+     says only no such file or directory, run brew install openssl, then
+     this command again. If it prints an older version, run brew update, then
      brew install openssl, then this command again. (The openssl built
      into macOS cannot make this kind of key.)"; Windows: "If it
      prints an older version, install the current Git for Windows from
@@ -3347,8 +3347,8 @@ X25519 key. This page's part:
      16-character code it prints and paste it below." "If it prints an
      error before the code, the usual causes are: challenge.txt is not in
      the key folder, or holds more than the challenge; the terminal is not
-     in the new key folder; or the passphrase was wrong. To try again, go
-     to the key folder in the terminal, copy the challenge and save it
+     in the new key folder; or the passphrase was wrong." "To try again,
+     go to the key folder in the terminal, copy the challenge and save it
      again, then run the command again."
 
   The code field is **Code from openssl** (missing hint: "Paste the
