@@ -232,6 +232,42 @@ def test_the_optional_variables_reach_the_host(tmp_path):
     assert expected in calls[0]
 
 
+def test_the_host_sudo_option_runs_the_host_half_under_sudo(tmp_path):
+    """STEWARDSHIP_HOST_SUDO=1 puts `sudo -n` before the env prefix; 0 is default.
+
+    The users upgrade's variables travel through `env` after `sudo`, whose
+    environment reset would otherwise drop them; any other value refuses
+    before ssh.
+    """
+    result, calls, _ = run_local(tmp_path, env={"STEWARDSHIP_HOST_SUDO": "1"})
+    assert result.returncode == 0, result.stderr
+    assert 'cat > "$f" && sudo -n bash "$f" ' in calls[0]
+    users = {
+        "STEWARDSHIP_HOST_SUDO": "1",
+        "STEWARDSHIP_SCHEMA_CHANGE": "1",
+        "STEWARDSHIP_USERS_OPERATION": "11111111-2222-4333-8444-555555555555",
+        "STEWARDSHIP_USERS_OPERATOR": "Op",
+        "STEWARDSHIP_USERS_REASON": "Why",
+        "STEWARDSHIP_USERS_ADMINISTRATORS": "a@example.test",
+    }
+    result, calls, _ = run_local(tmp_path / "users", env=users)
+    assert result.returncode == 0, result.stderr
+    assert (
+        'cat > "$f" && sudo -n env '
+        "STEWARDSHIP_USERS_OPERATION=11111111-2222-4333-8444-555555555555 "
+        "STEWARDSHIP_USERS_OPERATOR=Op STEWARDSHIP_USERS_REASON=Why "
+        'STEWARDSHIP_USERS_ADMINISTRATORS=a@example.test bash "$f" '
+    ) in calls[0]
+    unset, _, _ = run_local(tmp_path / "unset")
+    zero, _, _ = run_local(tmp_path / "zero", env={"STEWARDSHIP_HOST_SUDO": "0"})
+    unset_calls = (tmp_path / "unset" / "ssh.calls").read_text()
+    assert (tmp_path / "zero" / "ssh.calls").read_text() == unset_calls
+    assert "sudo" not in unset_calls
+    result, calls, _ = run_local(tmp_path / "bad", env={"STEWARDSHIP_HOST_SUDO": "yes"})
+    assert result.returncode == 1 and calls == []
+    assert "STEWARDSHIP_HOST_SUDO must be 0 or 1" in result.stderr
+
+
 # ---------------------------------------------------------------------------
 # The host half: a stand-in docker that behaves like a set-up deployment.
 
@@ -291,41 +327,12 @@ if [ -e "$FAKE_STATE/retargeted" ] && [ -n "$FAKE_SERVICES_AFTER" ]; then
     read -r -a all <<<"$FAKE_SERVICES_AFTER"
 fi
 last=${*: -1}
-key_migration() {
-    default=f
-    [ ! -e "$FAKE_STATE/migrated" ] || default=t
-    echo "${FAKE_KEY_MIGRATION:-$default}"
-}
-# The switch release's own backup (#2548), as its backup command behaves
-# (backup_commands._backup, with its own words): when the documents name an
-# image whose command list has backup-key-check, it refuses while the backup
-# key migration is pending, then when the installed file (FAKE_KEY_FILE)
-# holds no admitted key. Prints the refusal and returns 0 when it refuses.
-backup_refuses() {
-    [ -n "${FAKE_KEY_FILE-}" ] || return 1
-    documents=$(jq -r .services.web.image "$FAKE_COMPOSE")
-    listed=$FAKE_HELP
-    [ "$documents" != "${FAKE_RUNNING_IMAGE-}" ] || listed=${FAKE_HELP_RUNNING-}
-    [[ $listed == *backup-key-check* ]] || return 1
-    if [ "$FAKE_NOOP" != t ] && [ "$(key_migration)" != t ]; then
-        echo "ERROR: backup refused or incomplete; check the backup profile's" \
-            "mounts, recipient key and database access"
-    elif ! grep -q -- '-----BEGIN PUBLIC KEY-----' "$FAKE_KEY_FILE" 2>/dev/null; then
-        echo "ERROR: backup refused: the backup encryption key is missing or in the" \
-            "old format; install a new key as the backup runbook's switch steps say"
-    else return 1; fi
-}
 json() {
     recorded=true
     [ -z "$FAKE_BACKUP_UNRECORDED" ] || recorded=false
     digest=$(printf 'f%.0s' {1..64})
-    # FAKE_KEY_FILE (#2548): the installed backup_data file, whose stand-in
-    # fingerprint (below) the backup reports as the key it sealed to.
-    sealed=""
-    [ -z "$FAKE_KEY_FILE" ] || sealed=$(sha256sum "$FAKE_KEY_FILE" | cut -c1-16)
-    [ -z "$sealed" ] || sealed=', "recipient_fingerprint": "'"$sealed"'"'
     echo '{"backup_recorded": '"$recorded"', "manifest_digest": "'"$digest"'",' \
-        '"offsite": {"state": "'"$1"'"}'"$sealed"'}'
+        '"offsite": {"state": "'"$1"'"}}'
 }
 # The database network layout (#2111), when FAKE_LAYOUT_RUNNING names the
 # layout Docker runs (old or new): FAKE_NETWORKS_<layout> is what `network
@@ -351,40 +358,6 @@ case "$*" in
         else
             echo "${FAKE_HELP:-$listed}"
         fi ;;
-    # The backup key switch (#2548): backup-key-check admits a file holding
-    # a PEM public key, whose stand-in fingerprint is the first 16 digits
-    # of the file's SHA-256, and refuses anything else (exit 2), reading
-    # the host file a --mount shows at that path; FAKE_KEY_UNREADABLE names
-    # a file the image cannot read, and FAKE_KEY_CHECK_RC makes the command
-    # fail to answer. Each call is kept in key-checks.
-    *" backup-key-check --public-key "*)
-        echo "$*" >>"$FAKE_STATE/key-checks"
-        [ -z "${FAKE_KEY_CHECK_RC-}" ] || exit "$FAKE_KEY_CHECK_RC"
-        file=$last
-        for arg in "$@"; do
-            case "$arg" in
-                "type=bind,source="*",target=$last"*)
-                    file=${arg#type=bind,source=}
-                    file=${file%%,target=*} ;;
-            esac
-        done
-        # The real command's log line before its refusal's fixed sentence.
-        refused='{"event":"startup_rejected","category":"configuration_unavailable"}'
-        if [ ! -f "$file" ] || [ "$file" = "${FAKE_KEY_UNREADABLE-}" ]; then
-            printf '%s\n' "$refused" \
-                "ERROR: The backup public key file cannot be read." >&2
-            exit 2
-        elif grep -q -- '-----BEGIN PUBLIC KEY-----' "$file" 2>/dev/null; then
-            echo '{"recipient_fingerprint": "'"$(sha256sum "$file" | cut -c1-16)"'"}'
-        else
-            echo "$refused" >&2
-            echo "ERROR: This is a key in the old format (one line of 44 characters)," \
-                "which backups no longer use." >&2
-            exit 2
-        fi ;;
-    # Whether the backup key migration is applied: FAKE_KEY_MIGRATION, or
-    # whether a full migration of this test succeeded.
-    *"_backup_key_openssl"*) key_migration ;;
     # The contract's route-out preflight (#235): FAKE_ENGINE is the Engine
     # version (FAKE_ENGINE_FAIL: no answer); FAKE_PROBE_INTERNAL and
     # FAKE_PROBE_GATEWAY what the backup worker's network answers; the
@@ -572,13 +545,10 @@ case "$*" in
         echo x >>"$FAKE_STATE/checks"
         if [ -n "$FAKE_NOOP_LATER" ] && [ "$(wc -l <"$FAKE_STATE/checks")" -gt 1 ]
         then echo "$FAKE_NOOP_LATER"; else echo "$FAKE_NOOP"; fi ;;
-    # Step 1's backup, and the key switch's closing one, a named one-off
-    # (#2548), whose call ends the same way.
-    *" --rm -T backup-worker"|*" run --rm -T backup-worker backup --config "*)
+    *" run --rm -T backup-worker"|*" run --rm -T backup-worker backup --config "*)
         echo '{"level":"DEBUG"}'
         if [ -n "$FAKE_BACKUP_GARBAGE" ]; then echo "ERROR: backup refused; no JSON"
         elif [ -n "$FAKE_BACKUP_FAIL" ]; then json failed
-        elif backup_refuses; then exit 2
         elif [ -e "$FAKE_STATE/base_partial" ]; then
             # Migrations outside the swap pending: only the resume reuses
             # the earlier run's backup; a plain backup refuses.
@@ -638,15 +608,6 @@ case "$*" in
             echo '{"services": {"web": {"image": "'"$derived"'"},' \
                 '"postgres": {"image": "faketime-postgres:x"},' \
                 '"valkey": {"image": "faketime-valkey:x"}}}' >"$FAKE_OVERRIDE"
-        fi
-        # FAKE_RETARGET_KEY_PATH: a retarget that renders the backup_data
-        # file at another path (#2548).
-        if [ -n "$FAKE_RETARGET_KEY_PATH" ]; then
-            backup_worker="$(dirname "$FAKE_COMPOSE")/backup-worker.yaml"
-            jq --arg p "$FAKE_RETARGET_KEY_PATH" \
-                '.deployment.secrets.backup_data = $p' \
-                "$backup_worker" >"$backup_worker.new"
-            cat "$backup_worker.new" >"$backup_worker"
         fi
         # FAKE_RETARGET_BATCH: a retarget that rendered another batch.
         [ -z "$FAKE_RETARGET_BATCH" ] ||
@@ -720,7 +681,6 @@ case "$*" in
             exit 1
         fi
         rm -f "$FAKE_STATE/swap_pending"
-        touch "$FAKE_STATE/migrated"
         echo "migrated" ;;
     *" upgrade-users "*"--operation-id "*)
         [ -z "$FAKE_USERS_FAIL" ] || { echo "upgrade refused" >&2; exit 1; }
@@ -929,38 +889,8 @@ def run_host(
     bin_dir = tmp_path / "bin"
     executable_stub(bin_dir, "docker", FAKE_DOCKER)
     # Root-only `install -o`, real waiting and the public-origin probe are
-    # replaced; FAKE_ORIGIN_FAIL makes the origin unreachable. `install -d`
-    # makes a folder; a file's install (the backup key's, #2548) is logged
-    # and copies, or fails with FAKE_INSTALL_FAIL. `sync` is logged, records
-    # what the key's folder (FAKE_KEY_DIR) holds at that moment, and fails
-    # for a path ending in FAKE_SYNC_FAIL. FAKE_INSTALL_HANG, and
-    # FAKE_SYNC_HANG for a path ending in it, hold the call (its output
-    # closed) after logging "hanging", so a test can kill the run there.
-    # The hold far outlasts any stall of a loaded runner between the log
-    # line and the signal; the orphan it leaves holds no test output open.
-    hang = (
-        '{ echo "hanging $*" >>"$FAKE_LOG"; exec >/dev/null 2>&1 3>&-; '
-        "/bin/sleep 120; exit 1; }"
-    )
-    executable_stub(
-        bin_dir,
-        "install",
-        'if [[ " $* " == *" -d "* ]]; then mkdir -p "${@: -1}"; exit 0; fi; '
-        'echo "install $*" >>"$FAKE_LOG"; [ -z "$FAKE_INSTALL_FAIL" ] || exit 1; '
-        f'[ -z "$FAKE_INSTALL_HANG" ] || {hang}; '
-        'cp "${@: -2:1}" "${@: -1}"',
-    )
-    executable_stub(
-        bin_dir,
-        "sync",
-        'echo "sync $*" >>"$FAKE_LOG"; '
-        'if [ -n "$FAKE_KEY_DIR" ]; then for f in "$FAKE_KEY_DIR"/*; do '
-        'printf "%s=%s " "${f##*/}" "$(sha256sum "$f" | cut -c1-16)"; done; echo; '
-        'fi >>"$FAKE_STATE/sync"; '
-        '[ -z "$FAKE_SYNC_FAIL" ] || [[ "${@: -1}" != *"$FAKE_SYNC_FAIL" ]] || exit 1; '
-        '[ -z "$FAKE_SYNC_HANG" ] || [[ "${@: -1}" != *"$FAKE_SYNC_HANG" ]] || '
-        f"{hang}",
-    )
+    # replaced; FAKE_ORIGIN_FAIL makes the origin unreachable.
+    executable_stub(bin_dir, "install", 'mkdir -p "${@: -1}"')
     executable_stub(bin_dir, "sleep", "exit 0")
     # The off-site copy lock and crontabs (#235): util-linux flock is not on
     # every test host, so the stand-in records each call and exits with

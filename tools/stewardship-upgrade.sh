@@ -52,18 +52,7 @@
 #                           lists. Step 4 then converts the sign-in rules
 #                           between the release's two migrations (host
 #                           half's header). Refused with --rollback.
-#   STEWARDSHIP_BACKUP_PUBLIC_KEY, STEWARDSHIP_BACKUP_KEY_FINGERPRINT
-#                           both, only for the one-time switch to the openssl
-#                           backup key (#2548; removed after it by #2564;
-#                           the deployment runbook's "The backup key
-#                           switch"): the absolute
-#                           path on the host of the copied public key file
-#                           (letters, digits and . _ / - only) and its
-#                           fingerprint (16 lowercase hexadecimal digits).
-#                           The host half checks and stages the file and
-#                           installs it right after the release's migration.
-#                           Refused with --rollback.
-#   STEWARDSHIP_HOST_SUDO   1 to run the host half as `sudo -n env NAME=...
+#   STEWARDSHIP_HOST_SUDO   1 to run the host half as `sudo -n [env NAME=...]
 #                           bash` and the pruning as `sudo -n bash`, for an
 #                           operator whose ssh login is not root (a private
 #                           sudo wrapper would drop the variables above);
@@ -144,41 +133,14 @@ if [ -n "$users_env" ] && [ "$mode" = rollback ]; then
     exit 1
 fi
 
-# The backup key switch's two inputs (#2548), both or neither, on an upgrade
-# only. They travel in the same environment prefix, and since both must
-# match these patterns no quoting ever reaches the remote login shell. The
-# host half checks them again, and the key file itself.
-key_path=${STEWARDSHIP_BACKUP_PUBLIC_KEY-}
-key_fingerprint=${STEWARDSHIP_BACKUP_KEY_FINGERPRINT-}
-key_env=""
-if [ -n "$key_path$key_fingerprint" ]; then
-    if [ "$mode" = rollback ]; then
-        echo "A rollback never installs a backup key; unset STEWARDSHIP_BACKUP_PUBLIC_KEY and" >&2
-        echo "STEWARDSHIP_BACKUP_KEY_FINGERPRINT. Refusing." >&2
-        exit 1
-    fi
-    if [ -z "$key_path" ] || [ -z "$key_fingerprint" ]; then
-        echo "The backup key switch needs both STEWARDSHIP_BACKUP_PUBLIC_KEY and" >&2
-        echo "STEWARDSHIP_BACKUP_KEY_FINGERPRINT; refusing." >&2
-        exit 1
-    fi
-    [[ $key_path =~ ^/[A-Za-z0-9._/-]+$ ]] || {
-        echo "STEWARDSHIP_BACKUP_PUBLIC_KEY must be an absolute host path of letters, digits and . _ / - only; refusing." >&2
-        exit 1
-    }
-    [[ $key_fingerprint =~ ^[0-9a-f]{16}$ ]] || {
-        echo "STEWARDSHIP_BACKUP_KEY_FINGERPRINT must be 16 lowercase hexadecimal digits; refusing." >&2
-        exit 1
-    }
-    key_env="STEWARDSHIP_BACKUP_PUBLIC_KEY=$key_path STEWARDSHIP_BACKUP_KEY_FINGERPRINT=$key_fingerprint "
-fi
-host_env=$users_env$key_env
-[ -z "$host_env" ] || host_env="env $host_env"
+# Through `env`, so the prefix survives STEWARDSHIP_HOST_SUDO's sudo (below).
+host_env=""
+[ -z "$users_env" ] || host_env="env $users_env"
 
 # STEWARDSHIP_HOST_SUDO=1 runs both host scripts under `sudo -n`: -n refuses
 # rather than prompts, since ssh's standard input carries the script, and
-# the `env` prefix comes after sudo, whose environment reset would
-# otherwise drop it. Unset, every command line is exactly what it was.
+# the users upgrade's `env` prefix comes after sudo, whose environment reset
+# would otherwise drop it. Unset, every command line is exactly what it was.
 case "${STEWARDSHIP_HOST_SUDO:-0}" in
     0) sudo="" ;;
     1) sudo="sudo -n " ;;
