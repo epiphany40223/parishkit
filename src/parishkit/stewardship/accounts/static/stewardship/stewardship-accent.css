@@ -1,0 +1,35 @@
+/*
+ * Stewardship's accent for the ParishKit family layer (#2615).
+ *
+ * The seven accent tokens the product layer contract gives a product
+ * (docs/specs/ui-conventions/spec.md), from the approved mockups (#2420),
+ * and nothing else: pages load it after parishkit.css. Emails, files and
+ * charts read web/design_tokens.py instead; test_stewardship_accent.py ties
+ * the two together and checks contrast on every family surface.
+ */
+
+:root {
+  --accent: light-dark(#115e56, #5cc0b2);
+  --accent-hover: light-dark(#0c4a44, #86d5ca);
+  --accent-text: light-dark(#115e56, #86d5ca);
+  --accent-soft: light-dark(#e4f0ee, #173c38);
+  --accent-on: light-dark(#ffffff, #0b1f1c);
+
+  --focus: light-dark(#115e56, #86d5ca);
+  --selection: light-dark(#cfe6e2, #245a53);
+}
+
+/* Beside the family's fallback-light.css, for browsers without
+   light-dark(): the same tokens' light values. */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    --accent: #115e56;
+    --accent-hover: #0c4a44;
+    --accent-text: #115e56;
+    --accent-soft: #e4f0ee;
+    --accent-on: #ffffff;
+
+    --focus: #115e56;
+    --selection: #cfe6e2;
+  }
+}

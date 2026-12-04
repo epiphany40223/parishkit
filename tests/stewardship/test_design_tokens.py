@@ -108,9 +108,13 @@ def test_custom_property_fallbacks_match(name):
 
 # Every other stylesheet loads after ui-v1.css and so reads its tokens
 # directly. chart-v1.css is exempt: it declares the chart palette (checked
-# below).
+# below). So are the revamp's sheets (#2615), which no classic page loads:
+# test_stewardship_accent.py and test_classic_bridge.py check them.
+NEW_BASE = {"stewardship-accent.css", "stewardship-admin.css", "classic-bridge.css"}
 TOKEN_ONLY = sorted(
-    p.name for p in STATIC.glob("*.css") if p.name not in {"ui-v1.css", "chart-v1.css"}
+    p.name
+    for p in STATIC.glob("*.css")
+    if p.name not in {"ui-v1.css", "chart-v1.css", *NEW_BASE}
 )
 
 
