@@ -26,6 +26,8 @@ tests/sync/browser`` (axe-core is a test-only dependency, never a shipped
 asset).
 """
 
+import contextlib
+import inspect
 import os
 import time
 from pathlib import Path
@@ -127,7 +129,11 @@ def watch(context, problems):
     context.pk_expected = []
 
     def on_console(message):
-        """Records a rule broken, unless expected."""
+        """Records a rule broken, unless expected or the context is closing
+        (``settle_routes_at_close`` aborts what the test left unanswered,
+        and the page may say so)."""
+        if getattr(context, "pk_closing", False):
+            return
         text = message.text
         if text.startswith("ParishKitSync:") and not any(
             text.startswith(expected) for expected in context.pk_expected
@@ -135,6 +141,140 @@ def watch(context, problems):
             problems.append(text)
 
     context.on("console", on_console)
+
+
+def handler_arguments(handler, given):
+    """How many of the ``given`` positional arguments Playwright passes to
+    ``handler``: all of them when it takes ``*args``, else as many as its
+    positional parameters (Playwright 1.62's own rule)."""
+    parameters = inspect.signature(handler).parameters.values()
+    if any(p.kind is inspect.Parameter.VAR_POSITIONAL for p in parameters):
+        return given
+    positional = (
+        inspect.Parameter.POSITIONAL_ONLY,
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+    )
+    return sum(p.kind in positional for p in parameters)
+
+
+def settle_routes_at_close(context):
+    """Makes ``context`` answer, as it closes, every request its route
+    handlers kept unanswered (#2618).
+
+    A handler that keeps a route to answer later (``hold_posts`` and its
+    kind) leaves Playwright waiting for that answer; if the test ends
+    first, the waiting task is still pending when the page goes, the
+    garbage collector destroys it during some later test, and asyncio logs
+    that there as an error. So every route a handler of the context or of
+    any of its pages (popups included) is given counts as unanswered until
+    the route is continued, fulfilled, aborted or passed on. Closing the
+    context takes it offline (so nothing the aborts set off reaches the
+    server), aborts every route still unanswered while the handlers are
+    still in place (once a handler is removed, the browser lets its kept
+    request through itself and the abort is refused, so its task would stay
+    pending), then removes the handlers without waiting (waiting would hang
+    on a route nobody answers), aborts what arrived meanwhile, and closes
+    the context in any case; a second close only closes. One limit: an
+    abort the browser refuses leaves that route's task pending, as before
+    this change."""
+    unanswered = set()
+    wrappers = {}
+
+    def note(route):
+        """Counts ``route`` unanswered until one of its answers succeeds."""
+        unanswered.add(route)
+        if getattr(route, "pk_noted", False):
+            return
+        route.pk_noted = True
+        for name in ("continue_", "fulfill", "abort", "fallback"):
+            answer = getattr(route, name)
+
+            def answered(*args, _answer=answer, **kwargs):
+                """The answer, then the route no longer counts."""
+                result = _answer(*args, **kwargs)
+                unanswered.discard(route)
+                return result
+
+            setattr(route, name, answered)
+
+    def tracked(handler):
+        """The one wrapper of ``handler``: it notes each route it is given,
+        then calls the handler as Playwright would."""
+        if handler not in wrappers:
+
+            def noting(*args):
+                """Notes the route, then hands it on."""
+                note(args[0])
+                return handler(*args[: handler_arguments(handler, len(args))])
+
+            wrappers[handler] = noting
+        return wrappers[handler]
+
+    def track_routes(target):
+        """Wraps ``target.route`` and ``unroute`` (a page's or the
+        context's, once) so each handler is ``tracked`` and is removed by
+        the handler it was registered with."""
+        if getattr(target, "pk_tracked", False):
+            return
+        target.pk_tracked = True
+        route, unroute = target.route, target.unroute
+
+        def tracked_route(url, handler, *args, **kwargs):
+            """Registers the handler's wrapper."""
+            return route(url, tracked(handler), *args, **kwargs)
+
+        def tracked_unroute(url, handler=None):
+            """Removes the handler's wrapper (or every handler of ``url``)."""
+            return unroute(url, wrappers.get(handler, handler))
+
+        target.route, target.unroute = tracked_route, tracked_unroute
+
+    track_routes(context)
+    context.on("page", track_routes)
+    new_page, close = context.new_page, context.close
+
+    def tracked_page(*args, **kwargs):
+        """A new page, tracked (the page event may come after new_page)."""
+        page = new_page(*args, **kwargs)
+        track_routes(page)
+        return page
+
+    def settled_close(*args, **kwargs):
+        """Goes offline, aborts every route still unanswered, removes the
+        handlers, and closes the context whatever happened before."""
+        if getattr(context, "pk_closing", False):
+            return close(*args, **kwargs)
+        # Imported here: Playwright is installed only for browser runs.
+        from playwright.sync_api import Error as PlaywrightError
+
+        def abort_unanswered():
+            """Aborts each route still unanswered; one the browser refuses
+            (its page has gone) is let be."""
+            for route in list(unanswered):
+                with contextlib.suppress(PlaywrightError):
+                    route.abort()
+                unanswered.discard(route)
+
+        try:
+            # From here the pages may say what the aborts did (watch).
+            context.pk_closing = True
+            with contextlib.suppress(PlaywrightError):
+                context.set_offline(True)
+            # An abort may set off a request a handler keeps again: a few
+            # rounds, while the handlers are still there to be aborted.
+            for _ in range(3):
+                if not unanswered:
+                    break
+                abort_unanswered()
+            for target in (*context.pages, context):
+                with contextlib.suppress(PlaywrightError):
+                    target.unroute_all(behavior="ignoreErrors")
+            abort_unanswered()
+        finally:
+            context.pk_closing = True
+            close(*args, **kwargs)
+
+    context.new_page, context.close = tracked_page, settled_close
 
 
 def expect_console(context, prefix):
@@ -171,6 +311,7 @@ def browser_engine(request, browser_processes):
         """A new context, watched."""
         context = new_context(*args, **kwargs)
         watch(context, problems)
+        settle_routes_at_close(context)
         return context
 
     browser.new_context = watched_context
