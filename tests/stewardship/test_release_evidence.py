@@ -231,6 +231,51 @@ def test_an_unfetchable_commit_is_unreadable_and_logged(tmp_path, capsys):
     assert f"cannot fetch {missing} from origin" in capsys.readouterr().err
 
 
+def test_covers_applies_the_evidence_rule_to_two_local_commits(tmp_path, capsys):
+    """covers asks select's tree rule alone, of commits the checkout holds (#2659).
+
+    No remote is asked: merge-train.sh judges commits it has just fetched.
+    """
+    work = checkout_with_remote(tmp_path)
+    base = commit_files(work, "base")
+    tolerated = commit_files(
+        work, "sync and docs", "src/parishkit/sync/a.py", "docs/guides/a.md"
+    )
+    untolerated = commit_files(work, "stewardship", "src/parishkit/stewardship/a.py")
+    argv = ["covers", "--checkout", str(work), "--evidence", base]
+    assert evidence.main([*argv, "--commit", base]) == 0
+    assert capsys.readouterr().out == "0\n"
+    assert evidence.main([*argv, "--commit", tolerated]) == 0
+    assert capsys.readouterr().out == "2\n"
+    assert evidence.main([*argv, "--commit", untolerated]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "src/parishkit/stewardship/a.py" in captured.err
+    assert "src/parishkit/sync/a.py" not in captured.err
+    # For Sync, Stewardship's own paths are the tolerated ones; for "all"
+    # (a train landing on main), only docs-safe paths are.
+    assert evidence.covers(str(work), tolerated, untolerated, "sync") == 1
+    assert evidence.covers(str(work), base, tolerated, "all") is None
+    # A commit git cannot read is no cover, and says why, with its own
+    # status: a failed comparison is not a change the rule refuses.
+    assert evidence.main([*argv, "--commit", "1" * 40]) == evidence.UNCOMPARED_STATUS
+    assert "cannot compare" in capsys.readouterr().err
+    with pytest.raises(RuntimeError):
+        evidence.covers(str(work), base, "1" * 40)
+
+
+def test_covers_exits_4_on_any_unexpected_exception(monkeypatch, capsys):
+    """A traceback must not exit 1, which merge-train reads as a tree change."""
+
+    def boom(*args, **kwargs):
+        raise ValueError("unexpected")
+
+    monkeypatch.setattr(evidence, "covers", boom)
+    argv = ["covers", "--checkout", ".", "--evidence", "a", "--commit", "b"]
+    assert evidence.main(argv) == evidence.UNCOMPARED_STATUS
+    assert "cannot compare" in capsys.readouterr().err
+
+
 def test_a_call_past_its_limit_is_logged_and_raised(capsys):
     """A timeout kills the call's process group and says what, limit, elapsed."""
     with pytest.raises(evidence.TimedOut):
