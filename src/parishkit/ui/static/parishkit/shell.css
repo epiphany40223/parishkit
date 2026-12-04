@@ -1,0 +1,229 @@
+/*
+ * ParishKit sidebar shell (#2627, UI-R-007).
+ *
+ * The admin shell every ParishKit product draws: a sidebar with the brand,
+ * the navigation, an optional foot navigation, Appearance and the account;
+ * below 60rem a top bar whose menu button opens the sidebar as a drawer
+ * over a scrim (shell.js); the skip link; the bare shell of a page with no
+ * sidebar; and the print rules. Load it after parishkit.css and before the
+ * product layer, which adds only the product's own entries and notices.
+ *
+ * Built from Sync's shell (sync.css), which is the reference: the rules
+ * below keep its values. Two names differ from Sync's, because Stewardship's
+ * classic sheet ui-v1.css styles them and a classic page will stand inside
+ * this shell: the brand link is .sidebar-brand (not .brand) and the skip
+ * link is .pk-skip-link (not .skip-link). Family tokens only.
+ * Specification: docs/specs/ui-conventions/spec.md, "The shell".
+ */
+
+:root {
+  --sidebar-w: 15rem;
+  --topbar-h: 3.25rem;
+}
+
+/* ---- Layout ------------------------------------------------------------ */
+
+.shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
+
+/* Without a signed-in person (sign-in, a not-found page reached signed out)
+   there is no sidebar: the content column is the whole shell. */
+.shell-bare { grid-template-columns: minmax(0, 1fr); }
+
+.sidebar {
+  position: sticky; top: 0;
+  height: 100vh;
+  display: flex; flex-direction: column;
+  background: var(--surface-subtle);
+  border-inline-end: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.main { min-width: 0; }
+.page { max-width: var(--content-max); padding: var(--s6) var(--s8) var(--s12); }
+
+/* The skip link (UI-A-005): the first Tab stop, shown only while focused. */
+.pk-skip-link {
+  position: absolute; top: var(--s2); left: var(--s2); z-index: 50;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius);
+  background: var(--surface); color: var(--accent-text);
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+.pk-skip-link:focus-visible { transform: none; }
+
+/* ---- The brand: the parish's mark or logo, its name and the product ---- */
+
+.sidebar-brand {
+  display: flex; align-items: center; gap: var(--s3);
+  padding: var(--s4) var(--s4) var(--s3);
+  color: var(--text); text-decoration: none;
+}
+/* The brand link fills the sidebar's width and top edge, which clip what
+   is drawn outside it (the sidebar scrolls), so its focus ring is drawn
+   inside. It is the first stop when the drawer opens (shell.js). */
+.sidebar-brand:focus-visible { outline-offset: -2px; }
+.brand-mark {
+  display: grid; place-items: center;
+  width: 2.25rem; height: 2.25rem; flex: none;
+  border-radius: var(--radius);
+  background: var(--accent); color: var(--accent-on);
+  font-weight: 650; font-size: var(--text-md);
+}
+/*
+ * The logo box is as tall as the initials (.brand-mark), so the name never
+ * moves when a logo is added. Its width follows the logo from square up to
+ * 2:1; a wider logo is scaled down to fit (object-fit: contain), never
+ * cropped or stretched, and a portrait logo is centred in a square. In the
+ * dark scheme the box gets a soft light backing (the dark scheme's text
+ * colour), because most logos are dark ink on a transparent background and
+ * would vanish on the dark sidebar. The padding is the same in both
+ * schemes, so nothing shifts.
+ */
+.brand-logo {
+  --logo-plate: light-dark(transparent, var(--text));
+  flex: none;
+  width: auto; min-width: 2.25rem; max-width: 4.5rem;
+  height: 2.25rem;
+  padding: 2px;
+  object-fit: contain;
+  border-radius: var(--radius);
+  background: var(--logo-plate);
+}
+/* A long name with no break in it wraps rather than widen the sidebar
+   (the top bar cuts it short instead). */
+.brand-name { display: block; font-weight: 600; font-size: var(--text-md); line-height: 1.3; overflow-wrap: anywhere; }
+.brand-product { display: block; font-size: var(--text-xs); color: var(--text-muted); }
+
+/* ---- Navigation -------------------------------------------------------- */
+
+.nav { padding: var(--s2) var(--s3) var(--s4); flex: 1; }
+/* A group is spaced from what comes before it: another group, or an
+   ungrouped list (such as Home) above the first group. */
+.nav > * + .nav-group { margin-top: var(--s4); }
+.nav-heading {
+  margin: 0 0 var(--s1);
+  padding: 0 var(--s3);
+  font-size: var(--text-xs); font-weight: 600;
+  color: var(--text-muted);
+}
+.nav ul, .nav-foot ul { list-style: none; margin: 0; padding: 0; }
+.nav a, .nav-foot a {
+  display: flex; align-items: center; gap: var(--s3);
+  min-height: 2rem;
+  padding: var(--s1) var(--s3);
+  border-radius: var(--radius);
+  color: var(--text); text-decoration: none;
+  font-size: var(--text-md);
+}
+.nav a:hover, .nav-foot a:hover { background: var(--surface-hover); }
+/* The current entry: the page's own ("page"), or the entry of the page a
+   shown sub-page belongs to ("true"). An unavailable entry keeps its grey
+   text even when current, because the rule below comes later at the same
+   specificity. */
+.nav a[aria-current="page"], .nav a[aria-current="true"],
+.nav-foot a[aria-current="page"], .nav-foot a[aria-current="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+
+/* An unavailable entry keeps its place, greyed, with its reason on a second
+   line (also its accessible description; UI-R-013). */
+.nav a[aria-disabled="true"] { color: var(--text-subtle); cursor: not-allowed; }
+.nav a[aria-disabled="true"]:hover { background: none; }
+.nav a[aria-disabled="true"] .icon { opacity: .7; }
+.nav-label { display: block; }
+.nav-reason { display: block; font-size: var(--text-xs); color: var(--text-subtle); line-height: 1.3; }
+
+/* The foot navigation (Help, for one), above Appearance. */
+.nav-foot { padding: 0 var(--s3) var(--s2); }
+.nav-foot ul { padding-top: var(--s2); border-top: 1px solid var(--border); }
+
+/* ---- The sidebar's foot: Appearance and the account -------------------- */
+
+/* Appearance: Light, Dark or Match this device (UI-V-001), with its
+   reserved status line (UI-V-003). */
+.appearance { margin: 0 var(--s3) var(--s2); }
+.appearance fieldset { margin: 0; }
+.appearance .status-line { min-height: 1.25rem; margin-top: var(--s1); font-size: var(--text-xs); }
+.appearance legend { margin-bottom: var(--s1); font-size: var(--text-xs); font-weight: 600; color: var(--text-muted); }
+.appearance .segmented { display: flex; }
+.appearance .segmented label { flex: 1; justify-content: center; }
+
+.account {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3);
+  margin: 0 var(--s3) var(--s3);
+  padding: var(--s3) var(--s2) 0;
+  border-top: 1px solid var(--border);
+}
+.avatar {
+  display: grid; place-items: center;
+  width: 2rem; height: 2rem; flex: none;
+  border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent-text);
+  font-size: var(--text-xs); font-weight: 650;
+}
+.account > span:not(.avatar) { flex: 1 1 0; min-width: 0; }
+.account-name { display: block; font-size: var(--text-md); font-weight: 500; overflow-wrap: anywhere; }
+.account-email { display: block; font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
+/* Sign out sits on its own row under the name, so a long email never
+   squeezes it; beside an avatar it lines up with the name, and without one
+   it starts the row. */
+.account-signout { flex-basis: 100%; margin: 0 0 var(--s2); }
+.avatar ~ .account-signout { margin-inline-start: calc(2rem + var(--s3) - var(--s2)); }
+
+/* ---- Narrow screens: the top bar and the drawer ------------------------ */
+
+/* The top bar replaces the sidebar below 60rem. */
+.topbar { display: none; }
+
+/* max-width, not range syntax (width < 60rem), which iOS before 16.4
+   ignores; shell.js matches this exact query. */
+@media (max-width: 59.99rem) {
+  .shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
+
+  /* The bar has a fixed height for the drawer to start under; a long
+     parish name is cut short with an ellipsis rather than wrap. */
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: var(--s3);
+    min-height: 3.25rem; height: var(--topbar-h);
+    padding: var(--s2) var(--s4);
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar .brand-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  /* A closed drawer is off screen AND out of the tab order; visibility
+     flips after the slide-out, so the closing slide still shows. The open
+     drawer hangs below the top bar, and the top bar sits above the scrim,
+     so its menu button stays visible and closes the drawer (shell.js).
+     Under reduced motion the family layer stops the slide (UI-A-007). */
+  .sidebar {
+    position: fixed; inset: 0 auto 0 0; top: var(--topbar-h); z-index: 40;
+    width: min(18rem, 85vw); height: auto;
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform .2s var(--ease), visibility 0s linear .2s;
+    box-shadow: var(--shadow-pop);
+  }
+  .shell[data-nav-open] .sidebar { visibility: visible; transform: none; transition: transform .2s var(--ease), visibility 0s; }
+  .shell[data-nav-open] .topbar { z-index: 45; }
+
+  /* The scrim dims the page behind the open drawer; a press on it closes
+     the drawer (shell.js). The family --scrim dims it in both schemes. */
+  .shell[data-nav-open]::after {
+    content: "";
+    position: fixed; inset: 0; z-index: 35;
+    background: var(--scrim);
+  }
+
+  .page { padding: var(--s5) var(--s4) var(--s10); }
+}
+
+/* ---- Print: the page's content only ------------------------------------ */
+
+@media print {
+  .sidebar, .topbar, .pk-skip-link { display: none; }
+  .shell { display: block; }
+  /* A drawer left open prints no scrim (the narrow block above applies to
+     a printed page under 60rem). */
+  .shell[data-nav-open]::after { content: none; }
+}

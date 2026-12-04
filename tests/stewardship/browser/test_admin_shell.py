@@ -1,10 +1,12 @@
 """The Admin shell on the family layer, on a test-only page (#2615).
 
-The shell's own behaviour (the drawer, Appearance, no sideways scrolling,
-axe), that the shared button draws in the family's look there, and that a
-classic page is untouched. The last test loads the bridge, which nothing
-loads yet, into classic pages and compares every box, so the change that
-brings the shell over every page starts from a layout known to hold.
+The shell is the family's shared one (parishkit/shell.css and shell.js,
+#2627) with Stewardship's parts. Its behaviour here (the drawer, Appearance,
+no sideways scrolling, axe), that the shared button draws in the family's
+look there, and that a classic page is untouched. The last test loads the
+shell's sheet and the bridge, which nothing loads yet, into classic pages
+and compares every box, so the change that brings the shell over every page
+starts from a layout known to hold.
 """
 
 import pytest
@@ -166,6 +168,24 @@ def test_the_drawer_holds_focus_and_gives_it_back(page, component_origin):
     visible(sidebar)
 
 
+@ENGINES
+@pytest.mark.parametrize("width", [1366, 320])
+def test_the_shared_skip_link_comes_first(page, component_origin, width):
+    """UI-A-005 with the shared shell's .pk-skip-link (#2627): out of view
+    until Tab reaches it first, then in view, and Enter leads to main."""
+    open_page(page, component_origin, width=width)
+    skip = page.locator("[data-skip-link]")
+    assert skip.get_attribute("class") == "pk-skip-link"
+    box = skip.bounding_box()
+    assert box["y"] + box["height"] <= 0, box
+    tab_to_next(page)
+    eventually(page, "document.activeElement.hasAttribute('data-skip-link')", True)
+    box = skip.bounding_box()
+    assert box["y"] >= 0 and box["x"] >= 0, box
+    page.keyboard.press("Enter")
+    eventually(page, "location.hash", "#main")
+
+
 @CHROMIUM
 def test_the_shell_shows_the_menu_as_it_is(page, component_origin):
     """The current entry, its count in words, an unavailable entry with its
@@ -235,10 +255,11 @@ PIN = """() => {
 BRIDGE = """async () => {
   document.body.classList.add('classic-body');
   const first = document.querySelector('link[rel=stylesheet]');
-  for (const name of ['stewardship-accent', 'classic-bridge']) {
+  for (const name of ['parishkit/shell', 'stewardship/stewardship-accent',
+    'stewardship/classic-bridge']) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = '/static/stewardship/' + name + '.css';
+    link.href = '/static/' + name + '.css';
     const loaded = new Promise((done, fail) => {
       link.onload = done;
       link.onerror = fail;
@@ -253,8 +274,9 @@ BRIDGE = """async () => {
 @pytest.mark.parametrize("width", [1366, 320])
 @pytest.mark.parametrize("path", CLASSIC)
 def test_the_bridge_keeps_a_classic_pages_layout(page, component_origin, path, width):
-    """With the family layer and the bridge, every element of a classic page
-    has the box and the layout it has without them; its colours change."""
+    """With the family layer, the shared shell's sheet and the bridge, every
+    element of a classic page has the box and the layout it has without
+    them; its colours change."""
     page.emulate_media(color_scheme="light", reduced_motion="reduce")
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + path)

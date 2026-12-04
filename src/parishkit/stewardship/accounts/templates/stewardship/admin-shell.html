@@ -1,8 +1,10 @@
 {% load i18n static stewardship %}{% comment %}
   The Admin shell's sidebar, and the top bar that opens it as a drawer on a
-  narrow screen (admin-shell.js; stewardship/ui spec, "Shells"; #2615). Every
-  Admin page will draw it, classic pages too, so it takes everything from
-  admin_chrome and names no class ui-v1.css names.
+  narrow screen: the family's shared shell (parishkit/shell.css and shell.js;
+  ui-conventions spec, "The shell"; #2627) with Stewardship's own parts
+  (stewardship/ui spec, "Shells"; #2615). Every Admin page will draw it,
+  classic pages too, so it takes everything from admin_chrome and names no
+  class ui-v1.css names.
 
   It holds what admin-navigation.html, find-family.html and
   admin-appearance.html hold today, with the same hooks: the menu's entries

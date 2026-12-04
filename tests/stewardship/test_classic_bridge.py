@@ -4,17 +4,22 @@
 loads the family layer in a cascade layer, takes back inside ``.classic-body``
 what the family sets on plain elements and on the names both sheets use, and
 gives ``ui-v1.css``'s tokens the family's values. These checks fail when
-either sheet gains something the bridge does not cover. That the rendered
-layout stays as it was is browser/test_admin_shell.py's.
+either sheet gains something the bridge does not cover. The shared shell
+(``parishkit/shell.css``, #2627) that will frame a classic page names no
+class a classic page uses. That the rendered layout stays as it was is
+browser/test_admin_shell.py's.
 """
 
 import re
+from pathlib import Path
 
 import pytest
 
+import parishkit.ui
 from parishkit.stewardship.web import buttons
 from parishkit.stewardship.web import design_tokens as tokens
 
+from .test_button_guard import TEMPLATES
 from .test_design_tokens import MARKS_ON, TEXT_ON, contrast
 from .test_stewardship_accent import (
     ACCENT,
@@ -299,6 +304,52 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         "setup-saved-state",
         "setup-label-switch",
     }
+
+
+SHELL = read(Path(parishkit.ui.__file__).parent / "static/parishkit/shell.css")
+# A Django template tag or variable inside an attribute's value.
+TEMPLATE_TAG = re.compile(r"{%.*?%}|{{.*?}}", re.S)
+ADMIN_BASES = {"admin-page.html", "admin-shell.html"}
+
+
+def test_the_shared_shell_names_no_classic_class():
+    """The shared shell (parishkit/shell.css, #2627) stands round a classic
+    body: no class it styles is one ui-v1.css styles, and no classic template
+    puts one of its classes on an element, so none of its rules reaches a
+    classic page's markup and the page keeps its look."""
+    shell = class_names(SHELL)
+    assert {"shell", "sidebar", "topbar", "sidebar-brand", "pk-skip-link"} <= shell
+    assert shell & class_names(CLASSIC) == set()
+    carried = {
+        (path.name, name)
+        for path in TEMPLATES.rglob("*.html")
+        if path.name not in ADMIN_BASES
+        for value in re.findall(r'class="([^"]*)"', path.read_text(encoding="utf-8"))
+        for name in template_classes(value)
+        if name in shell
+    }
+    assert carried == set()
+
+
+def template_classes(value):
+    """The class names a template's class="…" can carry: its template tags
+    ({% … %}, {{ … }}) become spaces first, so a name written next to one
+    (``{% if x %}page{% endif %}``) is still a name of its own."""
+    return TEMPLATE_TAG.sub(" ", value).split()
+
+
+def test_a_class_next_to_a_template_tag_is_read():
+    """Mutation check of template_classes()."""
+    assert template_classes("{% if x %}page{% endif %} a{{ y }}shell") == [
+        "page",
+        "a",
+        "shell",
+    ]
+
+
+def test_the_bridge_names_no_shared_shell_class():
+    """The bridge restyles no part of the shared shell either."""
+    assert class_names(BRIDGE) & class_names(SHELL) == set()
 
 
 def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():

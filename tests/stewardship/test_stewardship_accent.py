@@ -116,18 +116,15 @@ def test_the_accent_meets_aa_on_every_family_surface(scheme):
 
 
 def test_the_admin_sheet_reads_only_tokens_that_exist():
-    """No colour and no fallback of its own: family and accent tokens, and
-    the shell's two widths. (Literal colours: test_literal_colours.py.)"""
+    """No colour, no fallback and no token of its own: family, accent and
+    shared shell tokens. (Literal colours: test_literal_colours.py.)"""
     css = read(STATIC / "stewardship-admin.css")
-    own = {name for name, _ in DECLARED.findall(css)}
-    assert own == {"sidebar-w", "topbar-h", "logo-plate"}
+    assert DECLARED.findall(css) == []
     known = {name for name, _ in DECLARED.findall(FAMILY)} | set(NAMES)
-    assert not own & known
+    known |= {name for name, _ in DECLARED.findall(SHELL)}
     assert not re.findall(r"var\(--[\w-]+\s*,", css)
-    assert set(re.findall(r"var\(--([\w-]+)\)", css)) <= known | own
-    # A light-dark() value of the sheet's own has its light value too.
-    assert re.findall(r"--([\w-]+): light-dark\(", css) == ["logo-plate"]
-    assert ".brand-logo { --logo-plate: transparent; }" in css
+    assert set(re.findall(r"var\(--([\w-]+)\)", css)) <= known
+    assert "light-dark(" not in css
 
 
 def class_names(css):
@@ -138,7 +135,125 @@ def class_names(css):
 
 def test_the_admin_sheet_names_no_classic_class():
     """The shell can stand round a classic body: neither sheet's class rules
-    reach the other's markup, except the family's own names (#2615)."""
-    shell = class_names(read(STATIC / "stewardship-admin.css"))
-    assert {"shell", "sidebar", "nav-todo", "decisions", "help-slot"} <= shell
-    assert shell & class_names(read(STATIC / "ui-v1.css")) == set()
+    reach the other's markup, except the family's own names (#2615). The
+    shared shell's names: test_classic_bridge.py."""
+    own = class_names(read(STATIC / "stewardship-admin.css"))
+    assert {"find", "nav-todo", "decisions", "help-slot", "account-role"} <= own
+    assert own & class_names(read(STATIC / "ui-v1.css")) == set()
+
+
+# ------------------------------------------------- the shared shell (#2627)
+
+SHELL = read(FAMILY_SHEET.parent / "shell.css")
+# Stewardship's rules on a part of the shared shell (UI-R-007: its own
+# entries and counts, never a copy of the shell's layout). Each is
+# (media, selector); a new one is added here, in review.
+OWN_SHELL_RULES = {
+    ("", ".main:focus"),
+    ("", ".page > * + .page-header"),
+    ("", '.nav a[aria-disabled="true"]'),
+    ("", ".nav a[aria-current] .nav-todo"),
+}
+# The shell's hooks, which name a part of it as surely as a class does: the
+# drawer's id and the data attributes shell.js reads and sets.
+SHELL_HOOKS = re.compile(
+    r"#sidebar(?![\w-])|\[data-(?:shell|nav-toggle|skip-link|nav-open)(?![\w-])"
+)
+
+
+def rules(css):
+    """Each ``(media, selector)`` of a sheet without comments, with its
+    declarations (``{property: value}``, merged in order). Grouped selectors
+    are split; ``media`` is the @media condition, or "" outside one."""
+    found = {}
+
+    def add(media, body):
+        """Record the rules of one block of the sheet."""
+        for selectors, block in re.findall(r"([^{}]+)\{([^{}]*)\}", body):
+            declared = dict(
+                (name.strip(), value.strip())
+                for name, value in re.findall(r"([\w-]+)\s*:\s*([^;]+)", block)
+            )
+            for selector in selectors.split(","):
+                found.setdefault((media, " ".join(selector.split())), {}).update(
+                    declared
+                )
+
+    rest = css
+    while (at := rest.find("@media")) >= 0:
+        add("", rest[:at])
+        opening = rest.index("{", at)
+        depth = 0
+        for end in range(opening, len(rest)):
+            depth += {"{": 1, "}": -1}.get(rest[end], 0)
+            if depth == 0:
+                break
+        media = rest[at + len("@media") : opening].strip().strip("()")
+        add(media, rest[opening + 1 : end])
+        rest = rest[end + 1 :]
+    add("", rest)
+    return found
+
+
+def shell_copies(css):
+    """What a Stewardship sheet adds to the shared shell beyond its recorded
+    own rules: a rule on a shell part not in OWN_SHELL_RULES, a declaration
+    that repeats the shell's own (a copy), or a shell token declared again."""
+    shell = rules(SHELL)
+    parts = {re.match(r"\.([\w-]+)", key[1]) for key in shell} - {None}
+    # Stewardship's old name for the skip link counts as a part too.
+    parts = {match[1] for match in parts} | {"skip"}
+    problems = []
+    for key, declared in rules(css).items():
+        # Any class in the selector, not only its leading one, so
+        # aside.sidebar, :where(.sidebar) and .js-required .page count too;
+        # and the drawer's id or a shell hook.
+        named = set(re.findall(r"\.([a-zA-Z_][\w-]*)", key[1])) & parts
+        hooked = SHELL_HOOKS.search(key[1]) is not None
+        if (named or hooked) and key not in OWN_SHELL_RULES:
+            problems.append(f"{key}: a rule on the shell")
+        same = set(declared.items()) & set(shell.get(key, {}).items())
+        problems += [f"{key}: repeats {name}" for name, _ in sorted(same)]
+    tokens = {name for name, _ in DECLARED.findall(SHELL)}
+    problems += [
+        f"--{name}: the shell's token"
+        for name, _ in DECLARED.findall(css)
+        if name in tokens
+    ]
+    return problems
+
+
+def test_the_admin_sheet_keeps_no_copy_of_the_shared_shell():
+    """UI-R-007 (step 3 of #2627): stewardship-admin.css adds Stewardship's
+    parts to parishkit/shell.css and copies none of it."""
+    css = read(STATIC / "stewardship-admin.css")
+    assert set(rules(css)) >= OWN_SHELL_RULES
+    assert shell_copies(css) == []
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        ".sidebar { position: sticky; }",
+        ".pk-skip-link:focus-visible { transform: none; }",
+        "@media (max-width: 59.99rem) { .topbar { display: flex; } }",
+        ".brand-name { font-weight: 600; }",
+        ":root { --sidebar-w: 16rem; }",
+        ".skip { top: 0; }",
+        # A shell part that is not the selector's leading class, or a hook.
+        "[data-shell] .sidebar { color: red; }",
+        "aside.sidebar { color: red; }",
+        "header.topbar { color: red; }",
+        "#sidebar { color: red; }",
+        ":where(.sidebar) { color: red; }",
+        ".js-required .page { color: red; }",
+        # The four rules shell.css now holds, copied back.
+        ".brand-name { overflow-wrap: anywhere; }",
+        ".nav > ul + .nav-group { margin-top: var(--s4); }",
+        '.nav a[aria-current="true"] { font-weight: 600; }',
+        ".account > .account-signout:first-child { margin-inline-start: 0; }",
+    ],
+)
+def test_each_copy_of_the_shell_is_named(copy):
+    """Mutation check of shell_copies()."""
+    assert shell_copies(read(STATIC / "stewardship-admin.css") + "\n" + copy) != []
