@@ -1592,7 +1592,7 @@ for where its commands differ.
    as the newest. A copy can run for about four hours (no new set starts
    after that, and an upload already under way can take a little longer),
    so schedule a restore or a drill away from the backup cron times. Leave
-   `postgres` and `valkey` running. The scheduler,
+   `postgres` and `valkey` running (step 8 recreates `valkey`). The scheduler,
    worker and mail-dispatch services stay stopped until step 8. Unlike an upgrade,
    which keeps `caddy` up to show its maintenance page, a restore stops it
    too: step 4 replaces the configuration tree its Caddyfile comes from,
@@ -1862,7 +1862,18 @@ for where its commands differ.
    nothing and reports the open review (#799). A set taken under a release
    without the restore review has no such command; follow
    [the limitations](#restore-limitations-in-v1) instead.
-8. **Start web alone and review.** **Disposable drill host: start `web` alone, stop
+8. **Start web alone and review.** First recreate `valkey`, on every host:
+   `docker compose ... up --detach --wait --force-recreate --no-deps valkey`.
+   Valkey reads its password list (`credentials/valkey/server.acl`) only
+   when it starts. On the deployment's own host it has run since step 1 on
+   the list from before step 4, and starting `web` does not recreate it, so
+   when the set's passwords differ, `web` and the background services fail
+   to sign in to it (#2631). Nothing is connected to it now (every service
+   that signs in to it is stopped), and the recreate keeps its data. On a
+   replacement or drill host, step 5 started it after step 4, so there it
+   only restarts. `postgres` needs no restart: it reads its password file
+   only when it first initializes an empty store.
+   **Disposable drill host: start `web` alone, stop
    after web's health check and go straight to step 10.** Starting the
    installers there would let the Google Workspace installer answer pending
    **Test access** checks, which write into the live Drive folder. Otherwise,
@@ -2170,9 +2181,10 @@ All of the replacement checks above apply as well. Only `postgres`,
 `valkey` and `web` are ever created:
 
 - **Step 7** skips `pull`: the image is already there from the checks.
-- **Step 8** creates `web`, disconnects it from every network that is not
-  internal (`application-egress`), and checks that only internal networks
-  remain and no port is published. Only then does it start `web`, so it has
+- **Step 8** first recreates `valkey` (on `backend`, an internal network
+  only), then creates `web`, disconnects it from every network that is
+  not internal (`application-egress`), and checks that only internal
+  networks remain and no port is published. Only then does it start `web`, so it has
   no route to a mail provider, Google or ParishSoft. It checks both again
   once `web` runs. A refusal after `web` was created removes it.
 - **`restore-begin` still runs.** It closes Family sign-in and holds Family

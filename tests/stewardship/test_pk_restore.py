@@ -43,6 +43,8 @@ SCRIPT = ROOT / "tools" / "stewardship-ops" / "pk-restore"
 UUID = "00000000-0000-4000-8000-000000000000"
 IMAGE = "ghcr.io/example/stewardship@sha256:" + "b" * 64
 SET = "20261010T020000Z"
+# Step 8's recreate of valkey, so it reads the restored ACL file (#2631).
+RECREATE_VALKEY = " up --detach --wait --force-recreate --no-deps valkey"
 HELP = (
     "usage: pk-stewardship [{health,validate-deployment,collect-static,"
     "retarget-image,restore-check,revoke-automation-sessions,restore-begin}]"
@@ -581,6 +583,7 @@ def test_a_run_restores_and_stops_for_the_review(host):
         "admin-recovery revoke-automation-sessions",
         f"admin-recovery restore-begin --config {root}/config/services/"
         f"admin-recovery.yaml --backup-at {SET}",
+        RECREATE_VALKEY,
         " up --detach --wait web caddy",
         "pk-stewardship health",
     ]
@@ -1265,6 +1268,7 @@ def test_a_replacement_prepares_the_host_and_creates_the_roles(new_host):
         " retarget-image --config /run/operator.yaml --image " + IMAGE,
         " pull --quiet",
         "admin-recovery restore-begin",
+        RECREATE_VALKEY,
         " up --detach --wait web caddy",
         "pk-stewardship health",
     ]
@@ -1443,6 +1447,7 @@ def test_a_drill_starts_web_alone_with_no_route_out(new_host):
 
     order = [
         "admin-recovery restore-begin",
+        RECREATE_VALKEY,
         " create web",
         "network disconnect stewardship_application-egress webid",
         "PortBindings",
@@ -1650,6 +1655,117 @@ def test_a_drill_host_with_no_address_is_refused(new_host):
     assert result.returncode == 1, output(result)
     assert "lists no address" in output(result)
     assert not changed(new_host, calls)
+
+
+# --- Valkey reads the restored ACL file (#2631) ------------------------------
+
+
+def valkey_calls(calls):
+    """The Docker calls that name valkey."""
+    return [c for c in calls if "valkey" in c.split()]
+
+
+@pytest.mark.parametrize("start", [None, "7"], ids=["full run", "from 7"])
+def test_a_same_host_run_recreates_valkey_after_the_files(host, start):
+    """#2631: step 1 leaves valkey running on the ACL file from before step
+    4 replaced it, and valkey reads that file only when it starts. Step 8
+    recreates valkey alone, after step 7 and before web starts, and touches
+    it nowhere else: no stop, no removal, and postgres is not recreated. A
+    resume at step 7 recreates it too."""
+    fake = {}
+    if start is not None:
+        fake = {
+            "FAKE_COMMENT": loaded_marker(host),
+            "FAKE_RECORDED": "",
+            "FAKE_LATER_ROWS": "0",
+        }
+    extra = () if start is None else ("--from", start)
+    result, calls = restore(host, *extra, **fake)
+    assert result.returncode == 0, output(result)
+    assert [c for c in valkey_calls(calls) if not c.endswith(RECREATE_VALKEY)] == []
+    recreate = [i for i, c in enumerate(calls) if c.endswith(RECREATE_VALKEY)]
+    assert len(recreate) == 1
+    assert calls[recreate[0]].startswith("compose -f ")
+    begin = next(i for i, c in enumerate(calls) if " restore-begin " in c)
+    web = next(i for i, c in enumerate(calls) if " up --detach --wait web caddy" in c)
+    assert begin < recreate[0] < web
+    assert not any(" postgres" in c and (" up " in c or " stop " in c) for c in calls)
+    assert "8. Recreating valkey so it reads the restored password list" in output(
+        result
+    )
+
+
+@pytest.mark.parametrize("drill", [False, True], ids=["replacement", "drill"])
+def test_a_new_host_recreates_valkey_before_web(new_host, drill):
+    """#2631: step 5 starts valkey after step 4's files, and step 8
+    recreates it all the same (a resume may find one an earlier run
+    started), before web is created."""
+    extra = ("--drill",) if drill else ()
+    result, calls = new(new_host, *extra)
+    assert result.returncode == 0, output(result)
+    start = next(
+        i
+        for i, c in enumerate(calls)
+        if c.endswith(" up --detach --wait postgres valkey")
+    )
+    recreate = [i for i, c in enumerate(calls) if c.endswith(RECREATE_VALKEY)]
+    web = next(
+        i
+        for i, c in enumerate(calls)
+        if " create web" in c or " up --detach --wait web" in c
+    )
+    assert len(recreate) == 1
+    assert start < recreate[0] < web
+
+
+@pytest.mark.parametrize("replacement", [False, True])
+def test_the_plan_names_the_valkey_recreate(host, replacement):
+    """#2631: both plans list step 8's recreate of valkey."""
+    if replacement:
+        result, calls = new(host, mode="plan")
+    else:
+        result, calls = restore(host, mode="plan")
+    assert result.returncode == 0, output(result)
+    assert calls == []
+    assert "8. Recreate valkey" in result.stdout
+
+
+@pytest.mark.parametrize("fake", ["FAKE_FAIL", "FAKE_TIMEOUT"])
+def test_a_failed_valkey_recreate_resumes_at_seven_and_never_starts_web(host, fake):
+    """#2631: a recreate that fails or runs past its limit stops in step 8
+    and says to run again with --from 7 (safe to repeat), a timeout logs
+    what, limit and elapsed, and web is never created or started."""
+    result, calls = restore(host, **{fake: "--force-recreate"})
+    # A killed command exits 124, as timeout(1) does; a failed one exits 1.
+    assert result.returncode == (124 if fake == "FAKE_TIMEOUT" else 1)
+    text = output(result)
+    assert "Stopped in step 8" in text
+    assert "run again with --from 7" in text
+    if fake == "FAKE_TIMEOUT":
+        assert "TIMEOUT: recreating valkey killed after " in text
+        assert "(limit 600s)" in text
+        log = next((host["root"] / "logs").glob("restore-*.log")).read_text()
+        assert "TIMEOUT: recreating valkey killed after " in log
+    if fake == "FAKE_FAIL":
+        # The timeout stub kills the call before docker records it.
+        assert any(c.endswith(RECREATE_VALKEY) for c in calls)
+    assert not any(" web" in c and (" up " in c or " create " in c) for c in calls)
+
+
+def test_the_guides_name_the_valkey_recreate():
+    """#2631: the runbook's step 8 gives the command pk-restore runs, and the
+    local-environment guide points at it instead of its own recreate."""
+    runbook = (ROOT / "docs/guides/stewardship-backup-runbook.md").read_text()
+    restore_for_real = runbook.split("\n## Restore for real\n")[1].split("\n## ")[0]
+    step_8 = restore_for_real.split("\n8. ")[1].split("\n9. ")[0]
+    command = "docker compose ..." + RECREATE_VALKEY
+    assert command in " ".join(step_8.split())
+    assert RECREATE_VALKEY.strip() in " ".join(SCRIPT.read_text().split())
+    assert "(step 8 recreates `valkey`)" in restore_for_real.split("\n2. ")[0]
+    guide = (ROOT / "docs/guides/stewardship-local-environment.md").read_text()
+    local = guide.split("\n### Restoring on pk-local\n")[1].split("\n## ")[0]
+    assert "--force-recreate" not in local
+    assert "stewardship-backup-runbook.md#restore-for-real" in local
 
 
 # --- PostgreSQL's connection sources (#2111) --------------------------------
