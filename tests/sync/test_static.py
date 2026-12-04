@@ -17,6 +17,9 @@ from parishkit.sync import cli
 FAMILY = Path(ui.__file__).parent / "static" / "parishkit"
 SYNC = Path(sync.__file__).parent
 
+# The shared app's files that Sync does not load.
+OPTIONAL = ("comfortable.css", "fallback-light.css", "toggletip.css", "toggletip.js")
+
 ASSETS = (
     "parishkit/parishkit.css",
     "parishkit/icons.svg",
@@ -93,14 +96,15 @@ def test_sync_layer_imports_the_shared_family_layer():
         assert copies == [], name
 
 
-def test_sync_loads_the_light_fallback_and_not_the_comfortable_size():
-    """The shared app also holds two sheets for products that choose them
-    (#2607). Sync takes ``fallback-light.css`` for the browser floor (#2691),
-    by ``@import`` straight after the family layer, so it comes after
-    ``parishkit.css`` and before the shared shell and Sync's accent as on
-    Stewardship's pages; no other file of Sync's names it. Sync keeps the
-    default density: none of its files, nor the family files they load,
-    name ``comfortable.css``."""
+def test_sync_loads_the_light_fallback_and_no_other_optional_family_file():
+    """The shared app also holds files for products that choose them: two
+    sheets (#2607) and the toggletip (#2610, until #2601). Sync takes
+    ``fallback-light.css`` for the browser floor (#2691), by ``@import``
+    straight after the family layer, so it comes after ``parishkit.css`` and
+    before the shared shell and Sync's accent as on Stewardship's pages; no
+    other file of Sync's names it. Sync keeps the default density and has no
+    toggletip: none of its files, nor the family files they load (shell.css
+    and shell.js included), name the other optional files."""
     text = Path(finders.find("sync/sync.css")).read_text()
     assert re.findall(r"@import[^;]*;", strip_comments(text)) == [
         '@import url("../parishkit/parishkit.css");',
@@ -117,13 +121,15 @@ def test_sync_loads_the_light_fallback_and_not_the_comfortable_size():
     assert SYNC / "core" / "templates" / "sync" / "base.html" in loaded
     sync_css = SYNC / "core" / "static" / "sync" / "sync.css"
     naming = {
-        name: [path for path in loaded if name in path.read_text()]
-        for name in ("comfortable.css", "fallback-light.css")
+        name: [path for path in loaded if name in path.read_text()] for name in OPTIONAL
     }
-    # Found, so a renamed sheet fails here instead of passing unseen.
+    # Found, so a renamed file fails here instead of passing unseen.
     assert all(finders.find(f"parishkit/{name}") for name in naming)
-    assert naming == {"comfortable.css": [], "fallback-light.css": [sync_css]}
-    assert [path for path in loaded if "data-density" in path.read_text()] == []
+    assert naming == {
+        name: [sync_css] if name == "fallback-light.css" else [] for name in OPTIONAL
+    }
+    for name in ("data-density", "data-tip-toggle", "tip-note"):
+        assert [path for path in loaded if name in path.read_text()] == [], name
 
 
 # Sync's sheets that use light-dark(), and the @supports test that gives

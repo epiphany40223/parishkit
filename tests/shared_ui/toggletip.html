@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Toggletip checks</title>
+  <link rel="stylesheet" href="/parishkit/parishkit.css">
+  <link rel="stylesheet" href="/parishkit/comfortable.css">
+  <link rel="stylesheet" href="/parishkit/toggletip.css">
+  <link rel="stylesheet" href="/accent.css">
+  <script src="/parishkit/toggletip.js" defer></script>
+</head>
+<body>
+  <main id="main" tabindex="-1">
+    <h1>Toggletip checks</h1>
+
+    <div class="field">
+      <div class="tip-line">
+        <label class="label" for="sender" id="sender-label">Sender name</label>
+        <button class="tip-toggle" type="button" data-tip-toggle aria-expanded="false" aria-controls="sender-tip" aria-label="More information" aria-describedby="sender-label"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg></button>
+        <span class="tip-note" id="sender-tip" hidden>Shown as the From name.</span>
+      </div>
+      <input class="input" id="sender" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <div class="tip-line">
+        <label class="label" for="search">Search the records kept for this period, by any word they hold</label>
+        <button class="tip-toggle" type="button" data-tip-toggle aria-expanded="false" aria-controls="search-tip" aria-label="How search works"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg></button>
+        <span class="tip-note" id="search-tip" hidden>Finds records containing every word. Use "quotes" for a phrase, and end a word with * to match its start. OR, AND, NOT and minus signs have no special meaning, so a search never fails because of how it is typed.</span>
+      </div>
+      <input class="input" id="search" type="search" aria-describedby="search-tip">
+    </div>
+
+    <p class="end"><span class="tip-line"><span id="total-label">Total</span><button class="tip-toggle" type="button" data-tip-toggle aria-expanded="false" aria-controls="total-tip" aria-label="More information" aria-describedby="total-label"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg></button><span class="tip-note" id="total-tip" hidden>Every gift counted once. <a href="#main" id="total-link">More about totals</a></span></span></p>
+
+    <div class="table-wrap" id="table" tabindex="0" role="region" aria-label="Gifts">
+      <table class="table columns">
+        <thead>
+          <tr>
+            <th scope="col">Family <button class="tip-toggle" type="button" data-tip-toggle aria-expanded="false" aria-controls="family-tip" aria-label="About Family"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg></button><span class="tip-note" id="family-tip" hidden>The household, as it was when this report was made, under the name it gave then.</span></th>
+            <th scope="col">Pledged</th>
+            <th scope="col">Given</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>One</td><td>10</td><td>5</td></tr>
+          <tr><td>Two</td><td>20</td><td>10</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="scroller" id="scroller" tabindex="0" role="region" aria-label="Scrolling box">
+      <p class="tip-line"><span>Scrolls</span><button class="tip-toggle" type="button" data-tip-toggle aria-expanded="false" aria-controls="scroll-tip" aria-label="About the box"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg></button><span class="tip-note" id="scroll-tip" hidden>Closes when the box scrolls its button out of view.</span></p>
+      <div class="tall"></div>
+    </div>
+
+    <p><button class="btn" type="button" id="open-dialog">Open the dialog</button></p>
+    <div id="later"></div>
+    <div class="tall"></div>
+    <p class="tip-line"><span>Bottom</span><button class="tip-toggle" type="button" data-tip-toggle aria-expanded="false" aria-controls="bottom-tip" aria-label="About the bottom"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg></button><span class="tip-note" id="bottom-tip" hidden>There is no room below, so this shows above its button.</span></p>
+  </main>
+
+  <dialog class="dialog" id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-header"><h2 id="dialog-title">Change the limit?</h2></div>
+    <div class="dialog-body">
+      <div class="field">
+        <div class="tip-line">
+          <label class="label" for="limit" id="limit-label">Limit</label>
+          <button class="tip-toggle" type="button" data-tip-toggle aria-expanded="false" aria-controls="limit-tip" aria-label="More information" aria-describedby="limit-label"><svg class="icon" aria-hidden="true"><use href="/parishkit/icons.svg#i-info"/></svg></button>
+          <span class="tip-note" id="limit-tip" hidden>The most that may be sent in one day. Sending goes on the next day. Each message counts once, however many addresses it goes to, and one that could not be sent does not count.</span>
+        </div>
+        <input class="input" id="limit" inputmode="numeric">
+      </div>
+    </div>
+    <div class="dialog-footer"><button class="btn" type="button" id="dialog-cancel">Cancel</button></div>
+  </dialog>
+</body>
+</html>
