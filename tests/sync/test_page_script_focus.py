@@ -128,6 +128,13 @@ ALLOWED = [
         " pressed it or Escape, or its note closed around focus: focus is on"
         " its own button",
     ),
+    (
+        "help.js",
+        "if (target && target.isConnected) target.focus({ preventScroll: true });",
+        "the shared Help panel (Sync's pages don't load it): the person opened"
+        " it (its heading, or the section they asked for) or closed it (its"
+        " opener, else the Help control)",
+    ),
 ]
 
 

@@ -158,8 +158,8 @@ def test_the_specs_example_keeps_the_markup_contract():
     run has no such document.)"""
     if not SPEC.is_file():
         pytest.skip("the UI conventions are not in this image")
-    (example,) = re.findall(r"```html\n(.*?)```", SPEC.read_text("utf-8"), re.DOTALL)
-    assert "data-tip-toggle" in example
+    examples = re.findall(r"```html\n(.*?)```", SPEC.read_text("utf-8"), re.DOTALL)
+    (example,) = [each for each in examples if "data-tip-toggle" in each]
     assert contract_problems(example) == []
 
 
