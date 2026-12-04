@@ -588,11 +588,15 @@ product's own rules. Sync's shell is
 its reference: the shared files keep Sync's values and behaviour, with a
 few fixes that Sync takes when it adopts them (a long name with no break
 wraps, the current entry includes `aria-current="true"`, and the narrow
-query is `(max-width: 59.99rem)`). Sync and
-then Stewardship adopt it in steps 2 and 3 of
-[#2627](https://github.com/epiphany40223/parishkit/issues/2627); until a
-product adopts it, that product's own shell stands and its UI spec
-describes it.
+query is `(max-width: 59.99rem)`). In step 3 of
+[#2627](https://github.com/epiphany40223/parishkit/issues/2627) only
+Stewardship's new Admin base, `admin-page.html`, adopted it, linking
+`shell.css` after the family layer and its fallback and before
+Stewardship's sheets, which keep only Stewardship's own parts. No page is
+on that base yet: every Admin page keeps the classic header until it
+converts ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
+Sync adopts it in step 2; until then Sync's own shell stands and its UI
+spec describes it.
 
 **What it holds.** A 15rem sidebar with, in order: the brand (the parish
 logo or initials, the parish name and the product beneath), the
