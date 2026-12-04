@@ -10,7 +10,7 @@ under epic [#2205](https://github.com/epiphany40223/parishkit/issues/2205):
   landed as three pull requests, one per phase; the last said
   `Closes #2209`.
 - **[Installer and host runtime](#installer-and-host-runtime-2225)**
-  (phases 4–7), tracked in
+  (phases 4–10), tracked in
   [#2225](https://github.com/epiphany40223/parishkit/issues/2225), which
   consumes what the first part publishes; its own section says how it
   lands. The updater
@@ -167,19 +167,30 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 ## Installer and host runtime (#2225)
 
 The [Installer](spec.md#installer) and [HTTPS](spec.md#https), tracked in
-[#2225](https://github.com/epiphany40223/parishkit/issues/2225). The work
-lands as four pull requests, one per phase below. Every pull request but
-the last says `Refs #2225`; the last says `Closes #2225`. The updater
+[#2225](https://github.com/epiphany40223/parishkit/issues/2225), written
+in Python as [host tooling](../host-tooling/spec.md) describes. The work
+lands as the small pull requests below, in order, each under about 1,500
+changed lines including its tests and each reviewed on its own diff. Every
+pull request but the last says `Refs #2225`; the last says `Closes #2225`.
+Each one names the requirements (`R-…`, listed in
+[host tooling](../host-tooling/spec.md#requirements)) whose tests it adds;
+a requirement is done when its test passes in the tier the pull request
+names. The updater
 ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)) reads
-what these lay down.
+what these lay down and reuses the package.
 
 ### Installer design decisions
 
+- **Python, standard library only, one package.**
+  `src/parishkit/sync/host/` is built into zipapps for the installer (a
+  release asset), the host command (a host file in the image) and the
+  end-to-end test (CI only). See
+  [host tooling](../host-tooling/spec.md#delivery).
 - **The host files ship in the signed image.** The quadlets
-  (`deploy/sync/host/`) and the Caddyfile are copied into the image at
-  `/usr/local/share/parishkit-sync/host/`. The installer and updater copy
-  them out only after verifying the image, so the units that run a
-  release are signed with it, and `install.sh` is only a bootstrapper.
+  (`deploy/sync/host/`), the Caddyfile and the host command's zipapp are
+  copied into the image at `/usr/local/share/parishkit-sync/host/`. The
+  installer and updater copy them out only after verifying the image, so
+  what runs a release is signed with it, and the installer only bootstraps.
 - **The units match the smoke test.** The Sync and Caddy containers run
   with exactly smoke.sh's `HARDENED` and `CADDY_HARDENED` flags, with the
   same mounts, and only Caddy publishes ports (TCP 80 and 443; HTTP/3 is
@@ -202,14 +213,17 @@ what these lay down.
 - **State for the updater** is `/var/lib/parishkit-sync/state.json`: the
   release, both digests, the DNS name and an install ID for the update
   jitter. The configuration and the keyring live in `/etc/parishkit-sync/`.
-- **Proved without a release:** unit tests drive `install.sh` with
-  stubbed host commands. An end-to-end run in CI's `sync-image` job (and
-  locally in an Ubuntu 24.04 VM) installs a locally built image from a
-  local registry, signed with a key generated for the run. That test mode
-  needs both an environment variable and a flag, prints a banner, and
-  refuses the real registry. A `--rehearsal` mode verifies the rehearsal
-  package against `main`'s identity, for a human run before the first
-  release.
+- **Proved without a release:** logic tests drive the flows against a fake
+  host with a power-cut model; process tests run in their CI job or a
+  container; an end-to-end run in its own CI job (and on a throwaway
+  Ubuntu 24.04 VM) installs a locally built image from a local registry,
+  signed with a key generated for the run, using a test-stamped installer
+  that is never published. Key verification and the `--rehearsal` mode
+  (`main`'s identity, for a human run before the first release) exist only
+  in that build.
+- **The bash installer is the reference, not the base.** The branch
+  `pr/sync-install-script` (never merged) and its fourteen review rounds
+  are where the requirements came from; no code is ported line by line.
 
 ### Phase 4: host files in the image (PR 1, `Refs #2225`)
 
@@ -225,36 +239,150 @@ what these lay down.
   the placeholders, the health checks and restart limits, and the built
   image's copies of the host files.
 
-### Phase 5: the installer (PR 2, `Refs #2225`)
+### How these pull requests land
 
-- [ ] 5.1 `deploy/sync/install.sh`: preflight, Podman and the pinned
-  `cosign`, verification, the swapfile and `multipathd`, the host files,
-  the keyring and `create-key`, `migrate` and `collectstatic`, the units,
-  the HTTPS check and the setup code. Every step is safe to run again;
-  every run re-reads the network's subnet into `trusted_proxies`.
-- [ ] 5.2 The host command `parishkit-sync` (one-off containers for the
-  key, recovery and backup commands), shipped as a host file.
-- [ ] 5.3 Unit tests with stubbed host commands, including a tampered
-  `release.json`, a different tag's identity, the test mode's refusals
-  and the setup code never reaching the log.
-- [ ] 5.4 `deploy/sync/install-e2e.sh`: a local registry, a run-time key,
-  the real installer under systemd, a second run and a refused wrong key.
-  It first runs Podman's quadlet generator (`--dryrun`) over the filled-in
-  units and fails on any warning, so a key or value Podman 4.9.3 rejects
-  fails CI rather than a VM, and runs `podman healthcheck run` on both
-  units, so the health checks pass through quadlet, systemd and Podman as
-  on a VM.
+Each names its prerequisites. Tiers: L = logic tests against the fake
+host; P = process tests (their CI job or a container only); S =
+structural tests; E = end-to-end (a disposable machine only). Sizes are
+estimates of changed lines including tests. A requirement listed in two
+pull requests says which part each proves. **Shared paths** marks a pull
+request that touches a path outside Sync's own trees (`ci.yml`,
+`sync-release.yml`, `deploy/sync/`, a shared test): it merges outside
+Stewardship's nightly release cutoff, and the coordinator dispatches a
+fresh full run (`jobs=all`) for it. A new CI job follows 2.1's checklist:
+listed in `release_evidence.py`'s `CI_JOBS` (and, if it gates Sync's
+releases, `REQUIRED_JOBS["sync"]`), an `if:` on Sync's classifier output
+(or a narrower host-tooling output), a time limit, `contents: read`,
+nothing of Stewardship's `needs:` it, a full run under 100 jobs, and the
+CI pin tests updated.
 
-### Phase 6: CI and the release asset (PR 3, `Refs #2225`)
+### Phase 5: the host package (`Refs #2225`)
 
-- [ ] 6.1 Run `install-e2e.sh` in the `sync-image` job (its own time
-  limit; the job's goes to 30 minutes).
-- [ ] 6.2 Publish `install.sh`, stamped with the release's version, and
-  `SHA256SUMS` with each Sync release; the dry run builds and checks
-  them.
+- [ ] 5.1 **Skeleton** (about 1,000; needs nothing): `runtime` and the
+  zipapp's `__main__.py`, `paths`, `output`, the build tool and its
+  reproducibility test, the import rules (a test under `tests/sync/`), the
+  structural-test harness with its allowlists, the audit-hook guard for
+  tier 1 with its own failing examples, the explicit list of tier-1/3 files, and the collection gate
+  that skips tiers 2 and 4 off their jobs with a summary line. R-REF-9,
+  R-PROC-17, R-OTH-3 (the scrubbing itself). Tiers L, S.
+- [ ] 5.2 **Process decisions** (about 1,200; needs 5.1): `supervise` with
+  a recording `Syscalls`: the group-target rules, the TERM, grace, KILL
+  and reap schedule, the bounded reap and its report, counting handlers,
+  the launch order, cleanup. R-PROC-3 to 6, 8, 9, 19 (decisions). Tier L.
+- [ ] 5.3 **Process syscalls** (about 1,400; needs 5.2; shared paths:
+  `ci.yml`): `syscalls` (`posix_spawn` with its mask, defaults and output
+  files, pidfds, `waitid`, `killpg`, the wakeup descriptor, the
+  environment, terminal calls), the signals at start, and the
+  process-test job (in a PID namespace of its own, its harness refusing
+  unrecorded targets). It does not merge until each fact the design rests
+  on is proved by test: `posix_spawn`'s mask and defaults as the child
+  sees them on Python 3.12.3 (a tool started with `SIGCHLD` ignored
+  included), Podman's helpers leaving the client's group, and the audit
+  events the tier-1 guard relies on.
+  R-PROC-1, 2, 7, 13, 14, 16, 18, 21, R-PROC-3 to 6, 8, 19 (in real
+  processes). Tiers P, S.
+- [ ] 5.4 **Durability** (about 1,400; needs 5.3, whose job runs its
+  process tests): `durable` and the fake
+  filesystem's power-cut model, with tests of the model itself, and the
+  real filesystem adapter. R-DUR-1, 2, 20. Tiers L, P, S.
+- [ ] 5.5 **Locks and the holder** (about 1,300; needs 5.3, 5.4): `locks`
+  (the three locks, lock-file rules, answers, bounded waits) and the lock
+  holder, proved by killing a caller mid-call, with a decision test that
+  every KILL, on the timeout path too, goes to the holder's group. R-LCK-1
+  to 9, 11, 16 (the lock itself). Tiers L, P.
+- [ ] 5.6 **The host and state** (about 1,400; needs 5.4): the `Host`
+  boundary, real and fake (without fake programs yet), and `state`
+  (`state.json`, `changing`, the hold, the pending list). R-DUR-3, 14
+  (the record's form), 19 (the list's form), R-REF-1 to 3. Tier L.
 
-### Phase 7: documentation (PR 4, `Closes #2225`)
+### Phase 6: the host command (`Refs #2225`)
 
-- [ ] 7.1 The Sync install guide: prerequisites, the download and its
-  checksum, what the installer changes, running it again, backup (the
-  data volume and every key in escrow), recovery and the key commands.
+- [ ] 6.1 **One-offs and commands** (about 1,500; needs 5.5, 5.6; shared
+  paths: `deploy/sync/Dockerfile`): `oneoff` (naming, hardening, the
+  run-time flag checks, removal by exact name), the fake Podman, the
+  host command's flow (one at a time, its state checks), built into the
+  image as a host file. R-OTH-1, 2, 4, 7, R-PROC-10, R-LCK-12 (listing the
+  one-offs), 16 (the leftover refusal), R-REF-10 (Podman's absent statuses), R-REF-11.
+  Tiers L, S.
+- [ ] 6.2 **Backup and restore** (about 1,200; needs 6.1): online backup,
+  re-checks where the image's user can write, publishing by link, the
+  restore one-off the installer uses. R-DUR-21, 22, R-OTH-11, 12. Tiers
+  L, P.
+
+### Phase 7: the installer (`Refs #2225`)
+
+- [ ] 7.1 **Before any change** (about 1,500; needs 6.1): options,
+  preflight, the confirmation, state and evidence checks, release order,
+  unfinished-change rules, the refusals and their words; fake systemctl
+  and getent. R-REF-4, 5, 6 (the backup checks), 10 (systemctl's and
+  getent's absent statuses), 12 to 15. Tier L.
+- [ ] 7.2 **Acquisition** (about 1,400; needs 7.1): apt, the pinned
+  cosign, `release.json`, the HTTPS client, verification, pulls, host-file
+  extraction and the quadlet dry run; fake apt-get and cosign. R-OTH-5, 6,
+  8, 9, R-DUR-23 (cosign). Tiers L, S.
+- [ ] 7.3 **Host changes** (about 1,400; needs 7.2): swapfile and `fstab`,
+  `multipathd`, the account, the keyring and `create-key`, host files,
+  the pending list's use, `sync.yaml`, units no longer shipped.
+  R-DUR-18, 19 (its use), 23 (the keyring), R-OTH-10, 13, 14, 18. Tier L.
+- [ ] 7.4 **A change, part 1** (about 1,400; needs 7.3): the start hold,
+  the record, the snapshot and its swap, the barriers, `migrate`,
+  `state.json`, `collectstatic`. R-DUR-4 to 6, 8 to 11, 14 (its use), 15,
+  16, R-OTH-16, 19, R-LCK-12 (the second look). Tier L.
+- [ ] 7.5 **A change, part 2** (about 1,300; needs 7.4): the start through
+  systemd's jobs, the HTTPS check, the setup code; first install and
+  upgrade end to end, with the power-cut sweep and the reboot invariant
+  over both. R-DUR-17, 25, R-PROC-11, 20, R-REF-7, R-OTH-17. Tier L.
+- [ ] 7.6 **Going back** (about 1,500; needs 7.5): `--rollback`, the
+  copy's whole life (staging, kept copies, retiring, restore), the sweep
+  over every rollback scenario. R-DUR-7, 12, 13, R-REF-6 (the retry).
+  Tier L.
+
+### Phase 8: the end-to-end test (`Refs #2225`)
+
+- [ ] 8.1 **Its machine and first phases** (about 1,400; needs 7.6;
+  shared paths: `ci.yml`): the sentinel check, the test-stamped build
+  with key verification, a local registry and the run's key, the first
+  install, a rerun and the refusals, the quadlet generator over the
+  filled-in units and `podman healthcheck run` on both, no setup code in
+  any log; its own CI job, gated on host-tooling paths and full runs.
+  R-REF-8, R-LCK-15, R-OTH-15, R-OTH-3 (the test's own scrubbing), R-OTH-21
+  (the split of the builds). Tiers L, E.
+- [ ] 8.2 **Remaining phases** (about 1,300; needs 8.1): an upgrade and a
+  rollback, an interrupted change, a killed host command, a reboot
+  mid-change. Tier E.
+
+### Phase 9: the release assets (`Refs #2225`)
+
+- [ ] 9.1 (about 600; needs 8.2; shared paths: `sync-release.yml`) Build
+  the installer zipapp, stamped with the release, and `SHA256SUMS` in the
+  release workflow's read-only build job; attest both in its publish job;
+  the release created as a draft, every asset uploaded to it (no
+  `--clobber` anywhere, `release.json`'s included), then published; the
+  dry run builds them, checks the build is reproducible and verifies the
+  checksums. Immutable releases are not turned on: that repository-wide
+  setting needs a joint decision with Stewardship.
+  R-OTH-20, R-OTH-21 (the published asset has no test module).
+
+### Phase 10: documentation (`Closes #2225`)
+
+- [ ] 10.1 (about 400; needs 9.1) The Sync install guide: prerequisites
+  (Ubuntu 24.04, its Python), the download into a private directory, the
+  attestation and checksum checks, what the installer changes, running it
+  again, backup (the data volume, every key in escrow and `state.json`),
+  recovery (`--rollback`) and the key commands.
+
+That is eighteen pull requests after the design: 5.1 to 5.6, 6.1 and
+6.2, 7.1 to 7.6, 8.1 and 8.2, 9.1 and 10.1.
+
+### Follow-ups this plan changes
+
+- **CI shards for the installer's tests**
+  ([#2531](https://github.com/epiphany40223/parishkit/issues/2531), its
+  second pull request): the bash tests needed about 30 minutes; the logic
+  tests are expected to take a small fraction of that. The shard split is
+  decided after 7.6 from measured times, and may not be needed.
+- **General process-safety rules**
+  ([#2638](https://github.com/epiphany40223/parishkit/issues/2638)): the
+  rules of [host tooling](../host-tooling/spec.md#processes-and-signals)
+  may move to a top-level spec for every product.
+- **`smoke.sh`** stays bash until a later, separate change.

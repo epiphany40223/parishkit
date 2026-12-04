@@ -19,6 +19,7 @@ other rather than repeating it:
 | [providers](providers/spec.md) | Identity, file upload, mail and notification interfaces |
 | [logging](logging/spec.md) | Structured log, audit trail, search, export, retention |
 | [deployment](deployment/spec.md) | Image, release, installer, updater, verification, disk budget |
+| [host tooling](host-tooling/spec.md) | How the installer, host command, end-to-end test and updater are written, delivered and tested; their safety requirements |
 
 Module specs: [ParishSoft download](parishsoft-download/spec.md),
 [Google Groups](google-groups/spec.md),
@@ -163,8 +164,10 @@ Re-measure once the core app exists
 
 ## Language and stack
 
-Python, matching the rest of ParishKit. Go helpers only where a concrete need
-appears (for example, if the host updater outgrows a short script).
+Python, matching the rest of ParishKit. The host-side tools (installer,
+host command, updater) are Python too, using only the standard library of
+the host's own Python (see [host tooling](host-tooling/spec.md#runtime)).
+Go helpers only where a concrete need appears.
 
 ## CI and release
 
