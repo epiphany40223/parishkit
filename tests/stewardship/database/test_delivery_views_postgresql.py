@@ -1290,8 +1290,8 @@ def test_clear_is_unavailable_while_campaign_work_holds_it(response_service, goo
     assert 'id="refusal-clear-unavailable"' in html
     assert "other campaign work" in html
     assert (
-        'disabled aria-describedby="refusal-clear-unavailable">'
-        "Clear verified refusal</button>"
+        'disabled aria-describedby="refusal-clear-unavailable" '
+        'class="btn btn-primary">Clear verified refusal</button>'
     ) in html
     assert response.status_code != 302
     assert RecipientRefusalResolution.objects.count() == 0
@@ -1344,8 +1344,8 @@ def test_clear_names_each_missing_condition(
         )
     assert words in html
     assert (
-        'disabled aria-describedby="refusal-clear-unavailable">'
-        "Clear verified refusal</button>"
+        'disabled aria-describedby="refusal-clear-unavailable" '
+        'class="btn btn-primary">Clear verified refusal</button>'
     ) in html
     assert response.status_code != 302
     assert RecipientRefusalResolution.objects.count() == 0
