@@ -1,0 +1,72 @@
+/*
+ * ParishKit "i" toggletip (#2610, UI-R-005).
+ *
+ * Optional: a page loads it after parishkit.css, with toggletip.js. The
+ * button is a small "i" beside a label; its note floats over the page, so
+ * opening it moves nothing (UI-R-011). Only family tokens, no colour or
+ * token of its own, and nothing moves or fades, so reduced motion needs no
+ * second path (UI-A-007). Markup: docs/specs/ui-conventions/spec.md, Family
+ * components.
+ */
+
+/* A label and its "i" on one line. The button stays beside the label's
+   words, so it never takes a line of its own. */
+.tip-line { display: flex; align-items: center; column-gap: var(--s2); }
+.tip-line > :first-child { min-width: 0; }
+
+/* The button is a 24 px circle (UI-A-004). Its negative margins keep it
+   from making a label's line taller than the same line without it. */
+.tip-toggle {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
+  width: 1.5rem; height: 1.5rem;
+  margin: calc(-1 * var(--s1)) 0;
+  padding: 0;
+  border: 1px solid transparent; border-radius: 50%;
+  background: transparent; color: var(--text-muted);
+  font: inherit;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.tip-toggle:hover { background: var(--surface-hover); color: var(--text); }
+.tip-toggle[aria-expanded="true"] { border-color: var(--border-control); background: var(--surface-sunken); color: var(--text); }
+
+/* The target around it is the family's small control size, so it follows
+   the page's density (44 px in the comfortable size, UI-V-004). It grows
+   up and sideways, and down only as far as a field's gap, so it never takes
+   a press meant for the field under the label. */
+.tip-toggle::before {
+  content: ""; position: absolute;
+  inset-block: calc(1.5rem + var(--s1) - var(--control-h-sm)) calc(-1 * var(--s1));
+  inset-inline: calc((1.5rem - var(--control-h-sm)) / 2);
+}
+
+/* toggletip.js places the note below its button, or above when only there
+   it fits, inside the viewport; max-width already fits 320 px. It shows as
+   a popover, over everything; z-index serves a browser without popovers.
+   There, a note in a sticky heading is drawn within that heading's layer, so
+   a later sticky cell may cover its edge: accepted for such old browsers.
+   The rest undoes what it would take from where it stands (a heading's
+   weight, a cell's nowrap) and a popover's own defaults. */
+.tip-note {
+  position: fixed; inset: auto; z-index: 60;
+  width: max-content; height: auto;
+  max-width: min(22rem, calc(100vw - 2 * var(--s4)));
+  max-height: calc(100vh - 2 * var(--s4));
+  overflow: auto;
+  margin: 0; padding: var(--s3);
+  border: 1px solid var(--border-control); border-radius: var(--radius);
+  background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--text-sm); font-style: normal; font-weight: 400;
+  line-height: 1.5; text-align: start;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.tip-note[hidden] { display: none; }
+
+/* Forced colours drop the backgrounds, so the open button's state shows in
+   the system's own highlight. */
+@media (forced-colors: active) {
+  .tip-toggle[aria-expanded="true"] { border-color: Highlight; color: Highlight; }
+}
