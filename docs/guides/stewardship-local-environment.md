@@ -683,6 +683,114 @@ a second, so with very few sources the check measures the limiter rather
 than the server; a launch-day crowd behind one parish Wi-Fi network is that
 case.
 
+## Backups and restores
+
+pk-local has no backup cron jobs and no off-site copies unless you set
+them up. The backup runbook's commands work in the VM's root shell
+(`limactl shell parishkit-local -- sudo bash`) with `-p parishkit-local`
+and the Compose file `/opt/parishkit/config/services/compose.json`.
+
+### The backup key switch on pk-local
+
+A deployment that still has the old X25519 key is switched to an openssl
+key by its first `deploy` of a release that brings the switch (#2548), as
+the backup runbook's
+[Switching to the openssl key](stewardship-backup-runbook.md#switching-to-the-openssl-key)
+does for Production. The new private key is
+`/opt/parishkit/run/local/backup-key.pem`. The sets taken before the
+switch and the old private key, `/opt/parishkit/run/local/backup-key`,
+stay until you delete them by hand, by that runbook's
+[Deleting every pre-switch set](stewardship-backup-runbook.md#deleting-every-pre-switch-set).
+They are not only in the backups folder: every snapshot under
+`/opt/parishkit-snapshots` saved before you delete the old key holds it,
+and many hold old-key sets; so does any copy of the VM, such as an
+external backup of it. A full practice of that runbook's step 4 deletes
+those snapshots (`snapshot delete NAME`) and VM copies too, or records
+each one kept; its step 6 then deletes the old private key in the VM.
+pk-local's keys and data are synthetic, so keeping a snapshot you still
+need (such as the seeded one) is your choice.
+
+### Restoring on pk-local
+
+pk-local can rehearse the backup runbook's
+[Restore for real](stewardship-backup-runbook.md#restore-for-real) with
+the [scripted same-host restore](stewardship-backup-runbook.md#scripted-same-host-restore).
+This only rehearses it: it never counts as the restore drill on a
+disposable host that a deployment needs. Where pk-local differs:
+
+1. **Use the normal clock.** `pk-restore` refuses a fake-clock deployment
+   ([Clock mode](#clock-mode)).
+2. **Open the set in the VM, as the image's user.** The private key is
+   owned by `10001` with mode `0600`, and only `10001` can read the
+   backups folder, so run step 2's `docker run` commands with
+   `--user 10001:10001`, not `"$(id -u):$(id -g)"`, into an output
+   directory that user owns. `IMAGE` is the manifest's `image`, a local
+   tag. In the VM's root shell:
+
+   ```sh
+   install -d -m 0700 /root/drill
+   install -d -o 10001 -g 10001 -m 0700 /root/drill/out
+   docker run --rm --network none --user 10001:10001 --read-only \
+     --cap-drop ALL --security-opt no-new-privileges:true \
+     --mount type=bind,source=/opt/parishkit/run/local,target=/keys,readonly \
+     --mount type=bind,source=/opt/parishkit/backups/SET_NAME,target=/set,readonly \
+     --mount type=bind,source=/root/drill/out,target=/out \
+     IMAGE backup-open --key /keys/backup-key.pem \
+       --input /set/database.pgdump.sealed --destination /out/database.pgdump
+   ```
+
+   Then the same for `files.tar.sealed`. The decrypted files are already
+   in the VM, so nothing is copied.
+3. **Run `pk-restore` in the VM** with `--project parishkit-local`. The VM
+   has no shared folders, so copy the script in first, from the
+   checkout's root on the Mac:
+
+   ```sh
+   limactl shell parishkit-local -- sudo install -d -m 0700 /root/pk-restore
+   limactl shell parishkit-local -- sudo tee /root/pk-restore/pk-restore \
+       >/dev/null <tools/stewardship-ops/pk-restore
+   ```
+
+   Then, in the VM's root shell (the UUID is also `UUID=` in
+   `/etc/parishkit/stewardship-local.env`):
+
+   ```sh
+   bash /root/pk-restore/pk-restore plan --project parishkit-local \
+     --confirm-deployment UUID --set /opt/parishkit/backups/SET_NAME \
+     --database-dump /root/drill/out/database.pgdump \
+     --files-tar /root/drill/out/files.tar
+   ```
+
+   `run` with the same options restores. The runtime root is the default,
+   `/opt/parishkit`, so neither needs `--runtime-root`.
+4. **Finish the Restore review.** Sign in with
+   `tools/stewardship-local.sh sign-in --email admin@example.test`. On the
+   **Restore review** page, choose **Find emails that may have gone out**,
+   decide on each held email (pk-local's mail goes to Mailpit), then
+   **Release the site** and **Confirm: release the site**.
+5. **Start everything.** `pk-restore` also stopped `mailpit` and
+   `fake-parishsoft`, which its closing list does not name.
+   `tools/stewardship-local.sh start` starts every service; in the VM,
+   `docker compose -p parishkit-local -f /opt/parishkit/config/services/compose.json up -d`
+   does the same. Neither recreates a container, and neither needs to for
+   the stopped ones: Docker mounts a container's folders afresh each time
+   it starts, so they see the restored files, as web and caddy did when
+   `pk-restore` started them. But `pk-restore` kept postgres and valkey
+   running, on the files from before the restore, and valkey reads its
+   password list (`credentials/valkey/server.acl`) only when it starts.
+   If the set's credentials may differ from the ones it replaced,
+   recreate every container instead, in the VM:
+
+   ```sh
+   docker compose -p parishkit-local -f /opt/parishkit/config/services/compose.json \
+     up -d --force-recreate
+   ```
+
+6. **Then the runbook's steps 9 and 10:** take a backup
+   (`docker compose -p parishkit-local -f /opt/parishkit/config/services/compose.json run --rm backup-worker </dev/null`
+   in the VM; there are no cron jobs to put back), and delete
+   `/root/drill` with the decrypted files.
+
 ## Day-to-day
 
 - Changed code? `deploy` builds the new image and upgrades the running

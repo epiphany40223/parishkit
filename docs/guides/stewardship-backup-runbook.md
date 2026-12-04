@@ -455,7 +455,10 @@ each step and its check in the parish's operations notes:
    with `backup-open`, as
    [Checking the kept keys](#checking-the-kept-keys) says, and a
    [restore drill](#restore-drill) of the closing set is recorded on a
-   disposable host.
+   disposable host (a fresh temporary VM, deleted after the drill, is
+   fine). On pk-local, a same-host restore of the closing set only
+   rehearses this drill
+   ([Restoring on pk-local](stewardship-local-environment.md#restoring-on-pk-local)).
 8. **Delete every pre-switch set and destroy the old private key**, only
    after step 7, as
    [Deleting every pre-switch set](#deleting-every-pre-switch-set) says.
@@ -474,7 +477,8 @@ for each check; record who did it, when, and what the check showed.
    these are recorded: the closing set is copied off-site; its manifest key
    check and `backup-open` of its `database.pgdump.sealed` succeeded with
    each kept copy of the new private key; and a restore drill of it
-   succeeded on a disposable host. This is the switch's **point of no
+   succeeded on a disposable host, as step 7 above says (on pk-local, the
+   same-host restore stands in for it). This is the switch's **point of no
    return**: without the restore point, a database-restore rollback to the
    release before the switch is no longer possible. The Administrator
    confirms it first; from then on the switch fails forward.
@@ -501,29 +505,32 @@ for each check; record who did it, when, and what the check showed.
    cd RUNTIME_ROOT/backups && for set in */; do printf '%s %s\n' "${set%/}" "$(jq -r .recipient_fingerprint "$set/manifest.json" 2>/dev/null || echo incomplete)"; done
    ```
 
-   Delete each folder whose second column is another fingerprint or
-   `null`, and each `incomplete` one (no readable manifest) named before the
-   closing set; never an `incomplete` one named after it, which is a later
-   backup's. Also delete every set sealed to the new key but named before
-   the closing set, such as one an earlier attempt, a re-run of the switch
-   upgrade or a nightly backup left. Delete each by its exact name, never
-   by a pattern, in the same folder:
+   Delete every folder named before the closing set, whatever its second
+   column says: the old key's fingerprint, `null`, `incomplete` (no
+   readable manifest) or the new key's (a set an earlier attempt, a re-run
+   of the switch upgrade or a nightly backup left). Never delete the
+   closing set or any folder named after it; an `incomplete` one there is
+   a later backup's. Delete each by its exact name, never by a pattern, in
+   the same folder:
 
    ```text
    rm -r -- ./SET_NAME
    ```
 
-   **Check:** in the same root shell, run the list again. Every remaining
-   manifest names the new fingerprint, and no folder is named before the
-   closing set:
+   **Check:** in the same root shell, run the list again. No remaining
+   manifest names the old key, and no folder is named before the closing
+   set:
 
    ```text
    jq -r .recipient_fingerprint RUNTIME_ROOT/backups/*/manifest.json | sort | uniq -c
    ls RUNTIME_ROOT/backups
    ```
 
-   The first prints one line, with the new fingerprint; the first name the
-   second prints is the closing set.
+   Every line the first prints names the new key's fingerprint (recorded
+   when the pair was made, and printed by the closing set) or that of a
+   key set after it (a later key change makes a second line), and none
+   names the old key's (the one the restore point carried in the first
+   list); the first name the second prints is the closing set.
 3. **In Google Drive**, when off-site copies are set up. In the backup
    folder, move every set subfolder named before the closing set to the
    trash. Then delete those forever from the trash: for a shared drive, in
@@ -535,7 +542,10 @@ for each check; record who did it, when, and what the check showed.
 4. **Copies anywhere else.** Delete the same way every copy made outside
    the application: an `rsync` or `rclone` target, a laptop, removable
    media, and decrypted files left from an earlier drill, with any trash,
-   versions or snapshots that keep them.
+   versions or snapshots that keep them. On pk-local, that means every
+   snapshot under `/opt/parishkit-snapshots` and every copy of the VM (an
+   external backup of it, say), which may hold old-key sets and the old
+   private key ([the switch on pk-local](stewardship-local-environment.md#the-backup-key-switch-on-pk-local)).
    **Check:** record each place and what was deleted there, or that the
    place held none.
 5. **Put back the cron lines** that step 2 commented out (the scheduled
@@ -979,7 +989,7 @@ while any of them runs.
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
      --dbname DATABASE -v ON_ERROR_STOP=1 \
      -c 'DROP OWNED BY pk_stewardship_backup_uploader' \
-     -c 'DROP ROLE pk_stewardship_backup_uploader'
+     -c 'DROP ROLE pk_stewardship_backup_uploader' </dev/null
    ```
 
 5. Move any stale password file out of the credentials tree (for example
@@ -999,7 +1009,7 @@ while any of them runs.
    ```text
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
      --dbname DATABASE -At \
-     -c "SELECT rolpassword FROM pg_authid WHERE rolname='pk_stewardship_backup_uploader'" |
+     -c "SELECT rolpassword FROM pg_authid WHERE rolname='pk_stewardship_backup_uploader'" </dev/null |
    docker run -i --rm --init --network none --user 10001:10001 --read-only \
      --cap-drop ALL --security-opt no-new-privileges:true \
      --mount type=bind,source=RUNTIME_ROOT,target=RUNTIME_ROOT,readonly \
@@ -1537,6 +1547,12 @@ Commands below follow the deployment's usual `docker compose` prefix: the one
 rendered Compose file the deployment runs (`compose.json` or
 `compose-slack.json`) and its fixed project name. Paths are the default
 layout; where the deployment YAML overrides a path, use that path instead.
+`docker compose ... exec -T` passes the shell's standard input to the
+container, so a command that needs none ends in `</dev/null`: run from a
+script (a `bash -s` here-document, say), it would otherwise swallow the
+rest of the script. On the local laptop environment, see
+[Restoring on pk-local](stewardship-local-environment.md#restoring-on-pk-local)
+for where its commands differ.
 
 1. **Stop.** Disable the host's backup and off-host copy cron jobs,
    including the five-minute request-mode entry and the off-site
@@ -1574,7 +1590,7 @@ layout; where the deployment YAML overrides a path, use that path instead.
      --dbname DATABASE_NAME -c "SELECT to_char(started_at AT TIME ZONE 'UTC',
      'YYYYMMDD\"T\"HH24MISS\"Z\"') AS set_name, manifest_digest,
      recipient_fingerprint FROM stewardship_backup_run
-     ORDER BY completed_at DESC LIMIT 5"
+     ORDER BY completed_at DESC LIMIT 5" </dev/null
    ```
 
    If the host is lost and no printed line was kept off it, nothing proves
@@ -1720,7 +1736,7 @@ layout; where the deployment YAML overrides a path, use that path instead.
 
    ```sh
    docker compose ... exec -T postgres sh -c 'cat > /tmp/restore.pgdump' < database.pgdump
-   docker compose ... exec -T postgres pg_restore --file=/tmp/restore.sql /tmp/restore.pgdump
+   docker compose ... exec -T postgres pg_restore --file=/tmp/restore.sql /tmp/restore.pgdump </dev/null
    ```
 
    Only when both succeed, empty the schema and load it as one transaction:
@@ -1728,11 +1744,11 @@ layout; where the deployment YAML overrides a path, use that path instead.
    ```sh
    docker compose ... exec -T postgres sh -c 'printf "%s\n" \
      "DROP SCHEMA public CASCADE;" "CREATE SCHEMA public;" \
-     "GRANT USAGE ON SCHEMA public TO PUBLIC;" > /tmp/prefix.sql'
+     "GRANT USAGE ON SCHEMA public TO PUBLIC;" > /tmp/prefix.sql' </dev/null
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
      --dbname DATABASE_NAME --single-transaction -v ON_ERROR_STOP=1 --quiet \
-     -f /tmp/prefix.sql -f /tmp/restore.sql
-   docker compose ... exec -T postgres rm /tmp/restore.pgdump /tmp/restore.sql /tmp/prefix.sql
+     -f /tmp/prefix.sql -f /tmp/restore.sql </dev/null
+   docker compose ... exec -T postgres rm /tmp/restore.pgdump /tmp/restore.sql /tmp/prefix.sql </dev/null
    ```
 
    Never pipe `pg_restore` straight into `psql`: if `pg_restore` fails
@@ -1755,7 +1771,7 @@ layout; where the deployment YAML overrides a path, use that path instead.
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
      --dbname DATABASE_NAME -v ON_ERROR_STOP=1 -c "UPDATE stewardship_backup_request
      SET state='expired', claimed_at=NULL, finished_at=created_at
-     WHERE state IN ('waiting','running')"
+     WHERE state IN ('waiting','running')" </dev/null
    ```
 
    A set taken under a release without backup requests has no such table,
@@ -1770,7 +1786,7 @@ layout; where the deployment YAML overrides a path, use that path instead.
 
    ```sh
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
-     --dbname DATABASE_NAME -v ON_ERROR_STOP=1 -c "DELETE FROM stewardship_source_drop_example"
+     --dbname DATABASE_NAME -v ON_ERROR_STOP=1 -c "DELETE FROM stewardship_source_drop_example" </dev/null
    ```
 
    A set taken under a release without example Families has no such table;
@@ -1825,6 +1841,14 @@ layout; where the deployment YAML overrides a path, use that path instead.
    on stay held and are not sent. Only after the release, start
    `scheduler`, `worker`, `mail-dispatch`, `config-installer` and the
    credential installers.
+   **A restore also undoes every configuration change made after the
+   set.** Step 4 puts back the set's configuration and credentials, so a
+   change made in the portal later is gone. For example, after a backup
+   key was set on the portal's **Backup encryption key** page, the next
+   backup seals to the key the restored deployment names (here the
+   installed key file's) again, not to that later key. Before step 9,
+   check the **Integrations** page, and make again any later change that
+   must stay.
 9. **Take a fresh backup.** Never on a disposable drill host: skip this
    step there (see the warning under [Restore drill](#restore-drill)). On the
    deployment's own host, run the backup at once, then re-enable the backup,
@@ -1858,9 +1882,28 @@ sudo tools/stewardship-ops/pk-restore plan --confirm-deployment UUID \
   --database-dump DECRYPTED/database.pgdump --files-tar DECRYPTED/files.tar
 ```
 
+`--project` defaults to `stewardship`, the name the deploy tool and
+`pk-admin` use; pass the deployment's own when it differs (pk-local's is
+`parishkit-local`). `plan` does not check that the project runs: it prints
+whatever name it was given, so read its first line. `run` refuses a
+project that has no Compose file.
+
+The UUID is the database's provisioning marker. On the host, read it with
+the deployment's `docker compose` prefix (`DATABASE_NAME` as in step 2):
+
+```text
+docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+  --dbname DATABASE_NAME -At -c "SELECT shobj_description(oid, 'pg_database')
+  FROM pg_database WHERE datname = current_database()" </dev/null
+```
+
+It prints `parishkit-stewardship:UUID`; the UUID is the part after the
+colon. It must equal the UUID kept off the host with the deployment YAML.
+
 `plan` prints the steps and runs nothing; `run` with the same options
-does them, after asking for the UUID to be typed again. Before anything
-stops, it refuses unless:
+does them, after asking for the UUID to be typed again. It reads that
+answer from its standard input, a terminal or a pipe alike, and nothing
+else from there. Before anything stops, it refuses unless:
 
 - the UUID is the database's provisioning marker;
 - no crontab (root's, the `sudo` user's, `/etc/crontab`, `/etc/cron.d`) and
@@ -2149,9 +2192,10 @@ blocked by the `DOCKER-USER` rule throughout.
 | v1.27.0 set (hand backup after the upgrade) | 5 min 06 s | pass |
 | Uploader lost-file recovery, `run --drill --from 7` | 1 min 09 s | pass |
 
-`pk-restore` needs a terminal on its standard input for the typed
-deployment UUID, so run it from an interactive session; a redirected
-stdin is refused before anything changes.
+The drill ran `pk-restore` from an interactive session, typing the
+deployment UUID at its prompt. A terminal is not required: `pk-restore`
+reads the typed UUID from its standard input, and a piped one is
+accepted too.
 
 What was checked, for both sets: the drill marker, the manifest digest, the
 typed deployment UUID and `restore-check`; the schema comment naming the
