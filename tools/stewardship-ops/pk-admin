@@ -43,8 +43,11 @@
 #            --public-key-file PATH
 #   pk-admin [--session NAME] integration backup-key preview --intent TOKEN \
 #            (--code-file PATH | --code-stdin)
-#       Send the new backup public key, or the code backup-prove printed,
-#       after the preamble in the same way (at most 200 bytes); a piped
+#       Send the new backup public key (the file stewardship-backup.pub
+#       that openssl wrote; at most 16384 bytes of it are sent), or the
+#       16-character code the openssl command printed (at most 200 bytes),
+#       after the preamble in the same way. A file that holds a PRIVATE KEY
+#       is refused before anything is sent, whatever its size. A piped
 #       --code-stdin needs no --yes, as the preview does not prompt.
 #
 # Session files live in ${PARISHKIT_ROOT:-/opt/parishkit}/run/admin-automation
@@ -95,10 +98,14 @@ set -eu
 
 TAG="pk-admin-session/1"
 # The page's limit on a key, in bytes (accounts.key_files.MAX_FILE_BYTES),
-# and on the Backup encryption key page's public key and code fields
-# (accounts.backup_key.MAX_FIELD); a test keeps each equal. The tags of the
-# lines that carry them are in secret_row below.
+# on the Backup encryption key page's public key text
+# (accounts.backup_key.MAX_KEY_TEXT, #2548: far more than the 4,096-
+# character admitted-key limit, so a private key, even as bare base64,
+# reaches the command's parser whole and is named as one) and on its code
+# field (accounts.backup_key.MAX_FIELD); a test keeps each equal. The tags
+# of the lines that carry them are in secret_row below.
 KEY_LIMIT=131072
+PUBLIC_KEY_LIMIT=16384
 FIELD_LIMIT=200
 ROOT=${PARISHKIT_ROOT:-/opt/parishkit}
 
@@ -755,7 +762,7 @@ secret_row() {
         integration_key_replace)
             echo "--secret-file --secret-stdin pk-admin-secret/1 $KEY_LIMIT key" ;;
         integration_backup-key_challenge)
-            echo "--public-key-file - pk-admin-public-key/1 $FIELD_LIMIT public key" ;;
+            echo "--public-key-file - pk-admin-public-key/1 $PUBLIC_KEY_LIMIT public key" ;;
         integration_backup-key_preview)
             echo "--code-file --code-stdin pk-admin-proof/1 $FIELD_LIMIT code" ;;
     esac
@@ -859,6 +866,17 @@ if [ "$key_source" = file ]; then
     fi
     { command exec 3<"$key_file"; } 2>/dev/null || refuse "$key_file cannot be read"
     [ -f /dev/fd/3 ] || refuse "$key_file is not a regular file"
+    if [ "$key_tag" = pk-admin-public-key/1 ]; then
+        # A private key given as the public key is refused first, whatever
+        # its size, and never sent (operations specification, "Admitted
+        # public keys", rule 1, in its words and code; the parser reads the
+        # label in any case). The search reads the path: a file swapped in
+        # since the open is not the one sent, and the command's own parser
+        # refuses a private key in what is sent too.
+        if LC_ALL=C grep -qi -e 'PRIVATE KEY' -- "$key_file" 2>/dev/null; then
+            refuse "$key_file: key_private: This is a PRIVATE key. Never paste a private key into any web page. It was not saved, but treat it as exposed: make a new key pair with the commands above and paste only its public key."
+        fi
+    fi
     # Owner, permission bits and size of the open file: GNU stat on the
     # host, BSD stat for developers' machines.
     info=$(stat -L -c '%u %a %s' /dev/fd/3 2>/dev/null \
@@ -875,7 +893,13 @@ if [ "$key_source" = file ]; then
     case $size in
         '' | *[!"$DIGITS"]*) refuse "$key_file cannot be checked" ;;
     esac
-    [ "$size" -le "$key_limit" ] || refuse "$key_file is larger than the limit ($key_limit bytes)"
+    # A public key text over its limit is sent cut to one byte over it, so
+    # the command refuses it as invalid at public_key in the admitted-key
+    # list's words (a bare-base64 private key as key_private, then
+    # key_too_long), as the page does.
+    if [ "$key_tag" != pk-admin-public-key/1 ]; then
+        [ "$size" -le "$key_limit" ] || refuse "$key_file is larger than the limit ($key_limit bytes)"
+    fi
 fi
 
 # Forward this standard input after the preamble only for a `-` input; a

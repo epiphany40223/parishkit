@@ -1,11 +1,16 @@
 {% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
 {% comment %}
-  The backup encryption key (#198): the key in use, then the two steps of a
-  change: paste the new public key, then type the code backup-prove prints
-  from the challenge. The same steps are in the backup runbook's "Replacing
-  the key"; keep them in step. Never show a posted value back except the
-  sealed challenge and fingerprints; the pasted key travels in the intent
-  only encrypted.
+  The backup encryption key (#198, #2548): the key in use, then the two
+  steps of a change: paste the new public key, made with openssl on the
+  key maker's own computer, then type the code the fixed openssl
+  command prints from the challenge. Every command is the operations
+  specification's fixed text, the backup runbook's character for character
+  (backup_sealing.KEY_COMMANDS and PROOF_COMMANDS; a test holds both
+  documents to them), so it can be checked against the runbook; only the
+  date in the key folder's name varies, and the challenge is data in a box
+  of its own, never part of a command. Never show a posted value back
+  except the challenge and fingerprints; the pasted key travels in the
+  intent only encrypted.
 
   Every step acts in place (UX conventions, "In-place controls" and "Review
   dialog", #750). The step shown is one in-place region (backup-key-change):
@@ -15,10 +20,10 @@
   opens the shared review dialog at the end of the page
   (data-review-open): a wrong or expired code is a field refusal (status
   400, this form again), so the dialog stays shut, the field is marked and
-  the refusal is said in the change region's own status line, which the
-  form names (data-review-outcome), with no summary above the page heading,
-  so the page never jumps to the top (UX conventions, "Review dialog",
-  "Field errors stay on the form"); a proved
+  the refusal is said in the code's own reserved error line under the
+  field, which the form names (data-review-refused), with no summary above
+  the page heading, so the page never jumps to the top (UX conventions,
+  "Review dialog", "Field errors stay on the form"; #2548); a proved
   code answers with integration-review.html's compact review, whose Apply
   posts the signed preview here and follows the change. Once it is
   applied, both regions (the key in use, and the change back at its first
@@ -26,11 +31,40 @@
   end of the change region says what was applied. A refused paste draws
   the field empty on purpose: the pasted text, which may be a private key,
   is never shown back.
+
+  The New public key text area has no pattern attribute; its gate
+  (data-refusals, UX conventions "Conditional fields") refuses, in the
+  browser before anything is sent and in the parser's order, a text that
+  contains PRIVATE KEY, in any case, and then bare base64 longer than the
+  old one-line key (backup_key.BARE_KEY_LIMIT), each in its own words
+  (backup_key.KEY_FIELD_REFUSALS); an empty field says what to paste
+  (data-empty-hint). With data-refuse-at-once the refusal also shows at
+  once in the field's reserved error line (backup-key-public_error, where
+  the server's refusals show too), with Clear the field beside it
+  (Impeccable critique of #2560, finding 5).
+
+  The commands depend on the kind of computer, a radio group ("Your
+  computer") the page script preselects from the browser's platform and
+  keeps while the page is open, across the in-place steps. An element for
+  some kinds only names them in data-computer-only; the script shows the
+  chosen kind's in place (the Linux ones show until it runs). The group is
+  outside the forms, so the choice is never posted.
+
+  Each numbered step is one action (critique findings 1 and 3): the two
+  making commands are one step's choice, never two steps a literal reader
+  would run in turn, and the proof's folder command, its clipboard
+  commands, the challenge and Enter are steps of their own, with the file
+  route in a closed disclosure after them, or, on Linux, as the steps
+  themselves. The closed key-making disclosure is named by the visible line above it (finding 7) rather than
+  opened by default, so New public key stays near the top of the page.
+  Each visible message is at most about two sentences, so a longer step is
+  several paragraphs (Admin portal spec, Page help; test_admin_help_guards).
+  The words are the Admin portal spec's.
 {% endcomment %}
 {% block title %}{{ label }}{% endblock %}
 {% block content %}
 <h1>{{ label }}</h1>
-{% aboutpage "backup-key" %}<p>{% translate "Every backup is encrypted with a public key before it is written. Only the matching private key, which your parish keeps off this server, can open it." %}</p>{% endaboutpage %}
+{% aboutpage "backup-key" %}<p>{% translate "Every backup is encrypted with your parish's public key before it is written. Only the matching private key, which your parish keeps on its own computer, away from this server, can open a backup." %}</p><p>{% translate "The key pair is made on your own computer, never on this server, with the standard openssl command. It must be version 3.5 or newer." %}</p><p>{% translate "On a Mac, that is Homebrew's (the one built into macOS cannot make this kind of key). On Windows, it is the one Git for Windows adds, run in Git Bash; on Linux, the system's, if it is new enough." %}</p>{% endaboutpage %}
 <p class="notice">{% translate "Never give this server the private key." %}</p>
 <div id="backup-key-current" data-in-place-region><section class="panel" aria-labelledby="current-key">
 <h2 id="current-key">{% translate "Key in use" %}</h2>
@@ -43,34 +77,103 @@
 <ul>
 <li>{% translate "Backups already made stay encrypted with the old key. Keep the old private key, and every copy of it, until all of those backups have been deleted by retention (about a year: 30 daily and 12 monthly backups are kept)." %}</li>
 <li>{% translate "If a private key is lost, every backup made with it can never be opened. Keep each private key in two safe places off this server." %}</li>
-<li>{% translate "Make the new key pair on the key machine, not on this server:" %} <code>pk-stewardship backup-keygen</code>, {% translate "as the backup runbook describes. Paste only its public_key value here." %}</li>
+<li>{% translate "Make the new key pair on your own computer with the commands on this page, never on this server. Never paste the private key into this or any web page." %}</li>
+<li>{% translate "Each command on this page is exactly the one in the backup runbook, so you can compare them before you run one:" %} <a href="{{ runbook_url }}">{% translate "Replacing the key, in the backup runbook" %}</a>.</li>
 <li>{% translate "The new key is used from the next backup. After it runs, open that backup with the new private key, as the restore drill does." %}</li>
 </ul>
 </details>
 <div id="backup-key-change" data-in-place-region data-refresh-url="{{ page_url }}">{% if challenge %}
 <section class="panel" aria-labelledby="prove-key">
 <h2 id="prove-key" tabindex="-1" data-in-place-focus>{% translate "Prove you have the new private key" %}</h2>
-<p>{% translate "New key fingerprint:" %} <code>{{ new_fingerprint }}</code></p>
-<ol>
-<li>{% translate "Copy this whole line. It is a code sealed to the new public key:" %}<br><code>{{ challenge }}</code></li>
-<li>{% translate "On the key machine, run backup-prove with the new private key and paste the line when it waits for input:" %}<br><code>docker run --rm -i --network none --user "$(id -u):$(id -g)" --read-only --cap-drop ALL --security-opt no-new-privileges:true --mount type=bind,source=KEY_DIRECTORY,target=/keys,readonly IMAGE backup-prove --key /keys/NEW_PRIVATE_KEY_FILE</code></li>
-<li>{% translate "Type the code it prints below. The code proves the private key opens what is sealed to this public key; the private key itself never leaves your machine." %}</li>
+<p>{% translate "New key fingerprint:" %} <code>{{ new_fingerprint }}</code>. {% translate "It must match the fingerprint you wrote down. If it does not, choose Start over and paste the right public key." %}</p>
+{% include "stewardship/components/key-computer.html" %}
+<p>{% translate "Do these steps on the computer where you are reading this page, which holds the new key folder: the command reads the challenge that you copy from this page. The challenge works for 15 minutes." %}</p>
+<ol class="backup-key-steps">
+<li><p>{% translate "Only if you closed the terminal since you made the key: open a new one, then run this command (paste it, then press Enter). If you made the key on another day, or added -2 to the folder name, change the folder name in the command to match it." %}</p>
+{% for command in commands.folder %}{% include "stewardship/components/copy-command.html" %}{% endfor %}</li>
+<li data-computer-only="mac windows" hidden><p>{% translate "Paste this command into the terminal, but do not press Enter yet." %}</p>
+<p data-computer-only="windows" hidden>{% translate "Paste with Shift+Insert; Ctrl+V does not paste there." %}</p>
+{% for command in commands.macos %}{% include "stewardship/components/copy-command.html" %}{% endfor %}{% for command in commands.git_bash %}{% include "stewardship/components/copy-command.html" %}{% endfor %}</li>
+<li data-computer-only="mac windows" hidden><p>{% translate "Copy the challenge with its Copy challenge button. Do not paste it anywhere: the command waiting in the terminal reads it from the clipboard when you press Enter." %}</p>
+<p>{% translate "It is a secret locked with the new public key, which only the new private key can unlock." %}</p>
+{% include "stewardship/components/copy-command.html" with command=challenge_command %}</li>
+<li data-computer-only="mac windows" hidden><p>{% translate "Press Enter in the terminal. If the private key has a passphrase, openssl asks for it. It prints a 16-character code such as 3f9a0c27b1d45e88: copy it and paste it below. The private key never leaves your computer." %}</p>
+<p>{% translate "If it prints an error, or “command not found”, before the code, the usual causes are: Enter was pressed before the challenge was copied; the challenge was pasted into the terminal; the terminal is not in the new key folder; or the passphrase was wrong." %}</p>
+<p>{% translate "To try again, press Ctrl+C in the terminal, then do these steps again from step 2 (from step 1 if the terminal was not in the key folder)." %}</p></li>
+<li data-computer-only="linux"><p>{% translate "Copy the challenge (copy only) with its Copy challenge button." %}</p>
+{% include "stewardship/components/copy-command.html" with command=challenge_linux %}</li>
+<li data-computer-only="linux"><p>{% translate "In a text editor, paste it as one line and save it as plain text, named challenge.txt, in the key folder." %}</p></li>
+<li data-computer-only="linux"><p>{% translate "In the terminal, in the key folder, run this command (paste it, then press Enter):" %}</p>
+{% include "stewardship/components/copy-command.html" with command=commands.file_linux %}</li>
+<li data-computer-only="linux"><p>{% translate "If the private key has a passphrase, openssl asks for it. Copy the 16-character code it prints and paste it below." %}</p>
+<p>{% translate "If it prints an error before the code, the usual causes are: challenge.txt is not in the key folder, or holds more than the challenge; the terminal is not in the new key folder; or the passphrase was wrong." %}</p>
+<p>{% translate "To try again, go to the key folder in the terminal, copy the challenge and save it again, then run the command again." %}</p></li>
 </ol>
-{# Each step waits for a well-formed entry (data-require-complete and a pattern the server's rule also admits, #563), with the hint after the button; a refusal is shown at its field. The code is read leniently (any case, spaces or dashes), as normalize_code reads it. #}<form method="post" action="{{ page_url }}" id="backup-key-proof" autocomplete="off" data-require-complete data-review-open="backup-key-review" data-review-outcome="backup-key-outcome">{% csrf_token %}<input type="hidden" name="action" value="preview"><input type="hidden" name="intent" value="{{ intent }}">
-<div><label for="backup-key-code">{% translate "Code from backup-prove" %}</label>
-<input type="text" id="backup-key-code" name="code" maxlength="40" autocomplete="off" spellcheck="false" required pattern="[\s\-]*(?:[0-9A-Za-z][\s\-]*){12}" data-missing-hint="{% translate 'Type the 12-character code backup-prove printed.' %}"{% if code_error %} aria-invalid="true" aria-describedby="backup-key-code-error"{% endif %}>
-{# The code's error line is drawn only with an error, on a page the server draws whole. Answered to the review dialog, the refusal is said in the status line below instead (data-review-outcome), which describes the field, so no line appears here to move the button. #}{% if code_error %}<ul class="errorlist" id="backup-key-code-error"><li>{{ code_error }}</li></ul>{% endif %}</div>
+<details class="backup-key-file-route" data-computer-only="mac windows" hidden><summary>{% translate "If the command above does not work" %}</summary>
+<ol>
+<li><p>{% translate "Copy the challenge (copy only) with its Copy challenge button." %}</p>
+{% include "stewardship/components/copy-command.html" with command=challenge_file %}</li>
+<li><p>{% translate "In a text editor, paste it as one line and save it as plain text, named challenge.txt, in the key folder." %}</p>
+<p data-computer-only="mac" hidden>{% translate "In TextEdit, choose Format > Make Plain Text before saving." %}</p></li>
+<li><p>{% translate "In the terminal, in the key folder, run this command (paste it, then press Enter):" %}</p>
+{% for command in commands.file %}{% include "stewardship/components/copy-command.html" %}{% endfor %}</li>
+<li><p>{% translate "If the private key has a passphrase, openssl asks for it. Copy the 16-character code it prints and paste it below." %}</p>
+<p>{% translate "If it prints an error before the code, the usual causes are: challenge.txt is not in the key folder, or holds more than the challenge; the terminal is not in the new key folder; or the passphrase was wrong." %}</p>
+<p>{% translate "To try again, go to the key folder in the terminal, copy the challenge and save it again, then run the command again." %}</p></li>
+</ol>
+</details>
+{# Each step waits for a well-formed entry (data-require-complete and a pattern the server's rule also admits, #563), with the hint after the button; a refusal is shown at its field. The code is read leniently (any case, spaces or dashes), as read_code reads it. #}<form method="post" action="{{ page_url }}" id="backup-key-proof" autocomplete="off" data-require-complete data-review-open="backup-key-review" data-review-refused="backup-key-code-error">{% csrf_token %}<input type="hidden" name="action" value="preview"><input type="hidden" name="intent" value="{{ intent }}">
+<div><label for="backup-key-code">{% translate "Code from openssl" %}</label>
+<input type="text" id="backup-key-code" class="backup-key-code" name="code" maxlength="40" autocomplete="off" spellcheck="false" required pattern="[\s\-]*(?:[0-9A-Fa-f][\s\-]*){16}" data-missing-hint="{% translate 'Paste the 16-character code the command printed.' %}"{% if code_error %} aria-invalid="true" aria-describedby="backup-key-code-error"{% endif %}>
+{# The code's reserved error line, directly under the field (#2548): kept at the height of the longer refusal (invisible copies of each, stacked in one grid cell), so a refusal coming or going never moves Check code and continue or Start over. The form names it as its refusal line (data-review-refused), so a refusal answered to the review dialog is said here, takes focus without scrolling and describes the field; Apply's status still goes to the change region's line (the dialog's data-review-outcome). A page the server draws whole shows the refusal here too. #}<div class="field-error-line">{% for size in code_error_sizes %}<span class="field-error-size" aria-hidden="true">{{ size }}</span>{% endfor %}<p class="field-refusal" id="backup-key-code-error" role="status" tabindex="-1">{{ code_error|default:"" }}</p></div></div>
 {% button type="submit" aria-describedby="backup-key-code-hint" %}{% translate "Check code and continue" %}{% endbutton %}<p class="help" id="backup-key-code-hint" data-complete-hint hidden></p></form>
 <p><a href="{{ page_url }}#backup-key-change" data-in-place="backup-key-start-over">{% translate "Start over" %}</a></p>
 </section>
 {% else %}
-<form method="post" action="{{ page_url }}#backup-key-change" class="panel" id="backup-key-form" autocomplete="off" data-require-complete data-in-place="backup-key-continue">{% csrf_token %}<input type="hidden" name="action" value="challenge">
-<h2>{% translate "Replace the key" %}</h2>
+<section class="panel" aria-labelledby="replace-key">
+<h2 id="replace-key">{% translate "Replace the key" %}</h2>
+<p>{% translate "Make the new key pair on your own computer, never on this server: open Make a new key pair on your own computer, below, for the steps. Then paste its public key here." %}</p>
+<details class="backup-key-make"><summary>{% translate "Make a new key pair on your own computer" %}</summary>
+{% include "stewardship/components/key-computer.html" %}
+<ol class="backup-key-steps">
+<li><p>{% translate "On your own computer (not this server), open a terminal: Terminal on a Mac; on Windows, Git Bash, which comes with Git for Windows (install it first from git-scm.com if this computer does not have it)." %}</p>
+<p>{% translate "The next command makes the key folder in your home folder, which a cloud service such as iCloud, OneDrive, Dropbox or Google Drive must never copy." %}</p>
+<p>{% translate "Run every command below in this same window: paste it, then press Enter. In Git Bash, paste with Shift+Insert; Ctrl+V does not paste there." %}</p></li>
+<li><p>{% translate "Check that openssl is new enough. It must print OpenSSL 3.5 or newer (OpenSSL 4 is fine)." %}</p>
+{% for command in commands.version %}{% include "stewardship/components/copy-command.html" %}{% endfor %}
+<div data-computer-only="mac" hidden><p>{% translate "If it says command not found for brew, install Homebrew from brew.sh (and run the Next steps it prints when it finishes), open a new Terminal window, run brew install openssl, then run this command again." %}</p>
+<p>{% translate "If it says only no such file or directory, run brew install openssl, then this command again. If it prints an older version, run brew update, then brew install openssl, then this command again." %}</p>
+<p>{% translate "(The openssl built into macOS cannot make this kind of key.)" %}</p></div>
+<p data-computer-only="windows" hidden>{% translate "If it prints an older version, install the current Git for Windows from git-scm.com, open a new Git Bash window and run this command again." %}</p>
+<p data-computer-only="linux">{% translate "If it prints an older version (Ubuntu 24.04 has 3.0), use a newer Linux release, such as Debian 13 or Ubuntu 26.04, or another computer." %}</p></li>
+<li><p>{% translate "Make a new folder, the key pair in it, and its public key file." %} <span data-computer-only="mac linux">{% translate "Run one of these two commands, not both." %}</span><span data-computer-only="windows" hidden>{% translate "Run this command." %}</span></p>
+<p>{% translate "It prints nothing when it works. If it says the folder exists (File exists), or openssl prints an error, no key was made: add -2 to the folder name in both places and run it again (after step 2, if openssl failed)." %}</p>
+<p><strong>{% translate "Without a passphrase (the usual choice):" %}</strong></p>
+{% for command in commands.make %}{% include "stewardship/components/copy-command.html" %}{% endfor %}
+<div data-computer-only="mac linux"><p><strong>{% translate "With a passphrase:" %}</strong> {% translate "openssl asks for the passphrase twice when it makes the key, once more when it writes the public key file, and again each time the key is used. Use a long passphrase: at least five random words or 20 random characters." %}</p>
+<p>{% translate "If it is forgotten, no backup made with this key can ever be opened. Keep it with the parish's recovery records, never in the key folder." %}</p>
+{% for command in commands.make_passphrase %}{% include "stewardship/components/copy-command.html" %}{% endfor %}</div>
+<p data-computer-only="windows" hidden>{% translate "Make the key without a passphrase on Windows: whether openssl can ask for one in Git Bash is not tested yet." %}</p></li>
+<li><p>{% translate "Check that the private key is in the right form." %}</p>
+{% for command in commands.form %}{% include "stewardship/components/copy-command.html" %}{% endfor %}
+<p>{% translate "It must print 172, or 347 if you chose a passphrase, before the file name. If it prints another number, this key cannot be used: run step 3's command again with -2 added to the folder name in both places." %}</p></li>
+<li><p>{% translate "Show the fingerprint, and write it down with the private key." %}</p>
+{% for command in commands.fingerprint %}{% include "stewardship/components/copy-command.html" %}{% endfor %}
+<p>{% translate "It prints 16 letters and digits." %}</p></li>
+<li><p>{% translate "Show the public key, and copy all of it, from -----BEGIN PUBLIC KEY----- to -----END PUBLIC KEY-----, and nothing before or after (36 lines)." %}</p>
+{% for command in commands.show %}{% include "stewardship/components/copy-command.html" %}{% endfor %}</li>
+<li><p>{% translate "Keep stewardship-backup.key, the private key, in two safe places away from this server and out of any cloud-synced folder, with its fingerprint. Never paste it into any web page. Run step 4's check on each copy." %}</p>
+<p>{% translate "Give a copy of the private key, with its fingerprint, to at least one other trusted person (for example whoever runs the server), so it is never held by one person only." %}</p></li>
+</ol>
+</details>
+<form method="post" action="{{ page_url }}#backup-key-change" id="backup-key-form" autocomplete="off" data-require-complete data-in-place="backup-key-continue">{% csrf_token %}<input type="hidden" name="action" value="challenge">
 <div><label for="backup-key-public">{% translate "New public key" %}</label>
-<input type="text" id="backup-key-public" name="public_key" maxlength="200" autocomplete="off" spellcheck="false" required pattern="\s*[A-Za-z0-9+\/]{43}=\s*" data-missing-hint="{% translate 'Paste the public_key value: one line of 44 characters ending in =.' %}" aria-describedby="backup-key-public-help{% if key_error %} backup-key-public-error{% endif %}"{% if key_error %} aria-invalid="true"{% endif %}>
-<p class="help" id="backup-key-public-help">{% translate "The public_key value from backup-keygen: one line of 44 characters ending in =. Never paste the private key." %}</p>
-{% if key_error %}<ul class="errorlist" id="backup-key-public-error"><li>{{ key_error }}</li></ul>{% endif %}</div>
+<p class="help" id="backup-key-public-help">{% translate "Paste all of the lines cat stewardship-backup.pub printed, from -----BEGIN PUBLIC KEY----- to -----END PUBLIC KEY-----. Never paste the private key (stewardship-backup.key)." %}</p>
+<textarea id="backup-key-public" name="public_key" rows="14" class="backup-key-public" maxlength="{{ max_key_text }}" autocomplete="off" spellcheck="false" autocapitalize="off" required data-refusals="{{ key_refusals }}" data-refuse-at-once data-empty-hint="{% translate 'Paste the public key: all of the lines cat stewardship-backup.pub printed.' %}" aria-describedby="backup-key-public-help{% if key_error %} backup-key-public_error{% endif %}"{% if key_error %} aria-invalid="true"{% endif %}></textarea>
+{# The reserved error line (finding 5): kept at the height of the longest refusal it can show (invisible copies of the gate's and each of the server's, stacked in one grid cell), so the gate's words, a server refusal and Clear the field come and go without moving Continue. #}<div class="field-error-line" role="status">{% for size in key_error_sizes %}<span class="field-error-size" aria-hidden="true">{{ size }}</span>{% endfor %}<ul class="errorlist" id="backup-key-public_error"{% if not key_error %} hidden{% endif %}><li>{{ key_error }}</li></ul></div>
+{% button type="button" variant="secondary" class="backup-key-clear" data-clear-field="backup-key-public" hidden %}{% translate "Clear the field" %}{% endbutton %}</div>
 {% button type="submit" aria-describedby="backup-key-public-hint" %}{% translate "Continue" %}{% endbutton %}<p class="help" id="backup-key-public-hint" data-complete-hint hidden></p></form>
-{% endif %}{# The status line of the change applied in the review dialog, under the step that made it; written after this region is redrawn. It also says why a code was refused, where the reader is. #}{% include 'stewardship/components/review-outcome.html' with outcome_id="backup-key-outcome" %}</div>
+</section>
+{% endif %}{# The status line of the change applied in the review dialog, under the step that made it; written after this region is redrawn. A refused code is said at its field instead. #}{% include 'stewardship/components/review-outcome.html' with outcome_id="backup-key-outcome" %}</div>
 {% translate "Replace the backup encryption key" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="backup-key-review" title=review_title apply_url=page_url outcome_id="backup-key-outcome" fallback="backup-key-form" %}
 {% endblock %}

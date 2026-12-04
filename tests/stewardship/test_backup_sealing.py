@@ -50,6 +50,7 @@ from .backup_keys import (
 
 ROOT = Path(__file__).resolve().parents[2]
 OPERATIONS = ROOT / "docs/specs/stewardship/operations/spec.md"
+RUNBOOK = ROOT / "docs/guides/stewardship-backup-runbook.md"
 
 
 def fixture(name):
@@ -1154,9 +1155,9 @@ def test_the_manifest_key_check_command_reads_the_written_layout(tmp_path, keys)
         assert printed.strip() == check
 
 
-def command_blocks():
-    """Every line inside the operations specification's shell blocks."""
-    text = OPERATIONS.read_text(encoding="utf-8")
+def command_blocks(document=OPERATIONS):
+    """Every line inside a document's shell blocks (the specification's)."""
+    text = document.read_text(encoding="utf-8")
     blocks = re.findall(r"```sh\n(.*?)\n\s*```", text, re.S)
     return {line.strip() for block in blocks for line in block.splitlines()}
 
@@ -1185,6 +1186,21 @@ def test_the_fixed_commands_are_the_specifications():
     # challenge, which is never inside a command.
     for command in sealing.KEY_COMMANDS.values():
         assert command.count(sealing.DATE_PLACEHOLDER) in (0, 1, 2)
+
+
+def test_the_fixed_commands_are_the_backup_runbooks():
+    """The runbook gives the same characters, in every form the page shows,
+    so the page can be checked against it (operations specification, "Fixed
+    commands")."""
+    commands = command_blocks(RUNBOOK)
+    for command in (
+        *sealing.PROOF_COMMANDS.values(),
+        *sealing.KEY_COMMANDS.values(),
+        *(sealing.mac_form(command) for command in sealing.KEY_COMMANDS.values()),
+        sealing.KEY_CHECK_COMMAND,
+        sealing.KEY_CHECK_COMMAND_MAC,
+    ):
+        assert command in commands, command
 
 
 def openssl_with_ml_kem():

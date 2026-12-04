@@ -163,6 +163,15 @@ def test_a_key_is_proved_reviewed_confirmed_and_announced(admin, caplog):
     assert result["fingerprint"] == fingerprint
     # The challenge is the bare base64 line the fixed openssl command reads.
     assert len(result["challenge"]) == backup_sealing.CHALLENGE_LENGTH
+    # With the page's four fixed commands, the challenge never inside one.
+    assert result["commands"] == backup_sealing.PROOF_COMMANDS
+    assert set(result["commands"]) == {
+        "macos",
+        "macos_file",
+        "git_bash",
+        "file",
+    }
+    assert all(result["challenge"] not in c for c in result["commands"].values())
     proof = proof_code(result["challenge"], private)
     # The intent hides the pasted key, as the page's hidden field does.
     assert public not in json.dumps(

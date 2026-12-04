@@ -13,45 +13,225 @@ scratch first, as the deployment runbook's Testing-mode section says.
 
 ## The key
 
-Once, on a machine that is not the host, run
-`pk-stewardship backup-keygen --destination PRIVATE_KEY_FILE`. It writes the
-private key owner-only to a new file and prints the public key. Keep the
-private key where the parish keeps its other recovery material, with a copy
-in a second place; whoever holds it can read every backup, and without it no
-backup can be read. To replace it later, see
-[Replacing the key](#replacing-the-key).
+Every backup is sealed to one ML-KEM-1024 public key (post-quantum, FIPS
+203) whose private key the parish keeps on its own computer, away from the
+server. The parish chooses a trusted person to make the pair (the key
+maker: its IT administrator, or a technical volunteer who helps run the
+system), who makes it, and proves they hold it, with the standard `openssl`
+command on their own computer: never on the server, and never with the
+release image. The private key is never held by one person only: the key
+maker shares it with at least one other trusted holder (for example the
+parish's IT administrator). The
+[operations specification](../specs/stewardship/operations/spec.md#backup-encryption-key)
+is the design and says why each part of each command is there; the
+[backup guide](stewardship-backup.md) explains what the key protects.
 
-The key machine runs the command from the release image, with Docker and no
-network; `backup-open` in [Restore for real](#restore-for-real) runs the same
-way. The image is `linux/amd64` (Docker Desktop runs it on other machines by
-emulation), its entry point is `pk-stewardship`, and it runs as your own
-user so the key file stays yours. `KEY_DIRECTORY` is an existing directory
-you own, not under any runtime root:
+Every command below is fixed text: the Admin portal's **Backup encryption
+key** page and `pk-admin` give exactly the same characters, and only the
+date in the folder name (`YYYY-MM-DD`, today's date) varies. Compare any
+command a page shows with this runbook before you run it next to a private
+key. Paste a command, read it in the terminal, then press Enter.
+
+### The key computer's openssl
+
+The key computer needs **OpenSSL 3.5 or newer**, the first release with
+ML-KEM. An older build stops with an error; it never makes another kind of
+key. (The server's own `openssl` never needs ML-KEM: `backup-key-check` and
+`backup-open` run in the release image.)
+
+- **Mac:** Homebrew's OpenSSL. The `openssl` built into macOS (LibreSSL)
+  cannot make this key, so every Mac command names Homebrew's as
+  `"$(brew --prefix openssl)/bin/openssl"`. The **Mac form** of a command
+  differs from the other form in that alone, and is the same on Apple
+  silicon and Intel Macs.
+- **Windows:** Git Bash, from Git for Windows 2.51.0(2) or newer. This route
+  is not tested on Windows yet
+  ([#2595](https://github.com/epiphany40223/parishkit/issues/2595)). Paste
+  in Git Bash with Shift+Insert, since Ctrl+V does not paste. Command Prompt
+  and PowerShell are not supported.
+- **Linux:** a release whose `openssl` is 3.5 or newer, such as Debian 13,
+  Ubuntu 26.04 or Fedora 43. Ubuntu 24.04 (OpenSSL 3.0), also under WSL on
+  Windows, cannot make this key.
+
+Check the version first, before any key is made. On Linux or Windows:
+
+```sh
+openssl version
+```
+
+On a Mac:
+
+```sh
+"$(brew --prefix openssl)/bin/openssl" version
+```
+
+It must print `OpenSSL 3.5` or later (`OpenSSL 4` is fine). Otherwise:
+
+- **Mac:** `command not found` for `brew` means Homebrew is missing: install
+  it from brew.sh, run the Next steps its installer prints, open a new
+  Terminal window, then run `brew install openssl`. Only `No such file or
+  directory` means Homebrew's OpenSSL is missing: `brew install openssl`. An
+  older version: `brew update`, then `brew install openssl`, which upgrades
+  it.
+- **Windows:** install the current Git for Windows from git-scm.com and open
+  a new Git Bash window.
+- **Linux:** use a newer release, or another computer.
+
+Then run the version command again.
+
+### Making the pair
+
+In a terminal on the key maker's own computer (on Windows, Git Bash), run
+**one** of the commands below, never two, in one window. Each starts with a
+bare `cd`, so the key folder is always made in your home folder, which must
+not be synced to a cloud service (iCloud Drive's Desktop and Documents,
+OneDrive, Dropbox, Google Drive).
+
+Without a passphrase (the usual choice), on Linux or Windows:
+
+```sh
+cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD && (umask 077 && set -C && openssl genpkey -algorithm ML-KEM-1024 -provparam ml-kem.output_formats=seed-only > stewardship-backup.key) && openssl pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
+```
+
+Without a passphrase, on a Mac:
+
+```sh
+cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD && (umask 077 && set -C && "$(brew --prefix openssl)/bin/openssl" genpkey -algorithm ML-KEM-1024 -provparam ml-kem.output_formats=seed-only > stewardship-backup.key) && "$(brew --prefix openssl)/bin/openssl" pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
+```
+
+It prints nothing when it works. It makes a folder only you can open, the
+private key `stewardship-backup.key` in it (readable by you alone) and the
+public key file `stewardship-backup.pub`. If it says the folder exists
+(`File exists`), or `openssl` prints an error, no key was made: add `-2` to
+the folder name in both places and run it again (after fixing the version,
+if `openssl` failed). It never replaces a private key.
+
+To protect the private key with a passphrase too, run one of these instead
+(the key is encrypted with 600,000 PBKDF2 iterations). `openssl` asks for the
+passphrase twice when it makes the key, once more when it writes the public
+key file, and again each time the key is used (the proof and the manifest
+key check; `backup-open` asks too). Use a long passphrase: at least five
+random words or 20 random characters. A forgotten passphrase makes every
+backup sealed to the key unreadable, like a lost key, so keep it with the
+parish's recovery records, never in the key folder. The default is no
+passphrase, and on Windows make the key without one: whether `openssl` can
+ask for it in Git Bash is not tested
+([#2595](https://github.com/epiphany40223/parishkit/issues/2595)).
+
+With a passphrase, on Linux:
+
+```sh
+cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD && (umask 077 && set -C && openssl genpkey -algorithm ML-KEM-1024 -provparam ml-kem.output_formats=seed-only | openssl pkcs8 -topk8 -v2 aes-256-cbc -iter 600000 -provparam ml-kem.output_formats=seed-only > stewardship-backup.key) && openssl pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
+```
+
+With a passphrase, on a Mac:
+
+```sh
+cd && (umask 077 && mkdir stewardship-backup-key-YYYY-MM-DD) && cd stewardship-backup-key-YYYY-MM-DD && (umask 077 && set -C && "$(brew --prefix openssl)/bin/openssl" genpkey -algorithm ML-KEM-1024 -provparam ml-kem.output_formats=seed-only | "$(brew --prefix openssl)/bin/openssl" pkcs8 -topk8 -v2 aes-256-cbc -iter 600000 -provparam ml-kem.output_formats=seed-only > stewardship-backup.key) && "$(brew --prefix openssl)/bin/openssl" pkey -in stewardship-backup.key -pubout -out stewardship-backup.pub
+```
+
+In a new window (the first one was closed), go back into the key folder
+before any later command, with the date the folder was made and any `-2`
+you added:
+
+```sh
+cd ~/stewardship-backup-key-YYYY-MM-DD
+```
+
+Check that the private key is in the form `backup-open` reads. This command
+reads only its size:
+
+```sh
+wc -c stewardship-backup.key
+```
+
+It must print `172` (`347` with a passphrase) before the file name. Any
+other number means this key cannot be used: make a new pair with `-2` added
+to the folder name in both places.
+
+Show the key's fingerprint (16 hexadecimal digits, its only name) and write
+it down with the private key and each of its copies. On Linux or Windows:
+
+```sh
+openssl pkey -pubin -in stewardship-backup.pub -outform DER | openssl dgst -sha256 -r | cut -c1-16
+```
+
+On a Mac:
+
+```sh
+"$(brew --prefix openssl)/bin/openssl" pkey -pubin -in stewardship-backup.pub -outform DER | "$(brew --prefix openssl)/bin/openssl" dgst -sha256 -r | cut -c1-16
+```
+
+Then show the public key, 36 lines (2,206 bytes) from `-----BEGIN PUBLIC
+KEY-----` to `-----END PUBLIC KEY-----`:
+
+```sh
+cat stewardship-backup.pub
+```
+
+**Keep the key.** Keep `stewardship-backup.key` where the parish keeps its
+other recovery material, with a copy in a second place, both away from the
+server and out of any cloud-synced folder, and give a copy, with its
+fingerprint, to at least one other trusted holder, so the key is never held
+by one person only. Run the `wc -c` check above on each kept copy (in its
+folder); each must print the same size. Whoever holds the key can read
+every backup, and without it no backup can be read. Never paste it into any
+web page. The public key file is not secret.
+
+**A fingerprint where `openssl` is older.** A computer with only OpenSSL 3.0
+to 3.4 or LibreSSL, such as a server running Ubuntu 24.04, cannot read the
+key, but prints the same fingerprint from the public key file's own lines,
+which are the same bytes in base64:
+
+```sh
+sed '/^-----/d' stewardship-backup.pub | openssl base64 -d | openssl dgst -sha256 -r | cut -c1-16
+```
+
+It does not check that the file is a key; `backup-key-check` (below) does.
+
+### Installing the public key
+
+At the first installation the operator installs the public key as the
+`backup_data` credential: copy `stewardship-backup.pub` to the host as it
+is, check it with the release image, and install it at
+`credentials/backup_data/credential` under the runtime root, owned by
+UID/GID `10001:10001` in a `0700` directory with mode `0600`, as every
+credential file is (the
+[deployment runbook](stewardship-deployment-runbook.md#first-installation)
+gives the whole step). The check admits only a backup public key (the
+operations specification's
+[admitted public keys](../specs/stewardship/operations/spec.md#admitted-public-keys))
+and prints its fingerprint, which must be the one the key maker
+recorded:
 
 ```text
 docker run --rm --network none --user "$(id -u):$(id -g)" --read-only \
   --cap-drop ALL --security-opt no-new-privileges:true \
-  --mount type=bind,source=KEY_DIRECTORY,target=/keys \
-  IMAGE backup-keygen --destination /keys/stewardship-backup.key
+  --mount type=bind,source=PUBLIC_KEY_DIRECTORY,target=/key,readonly \
+  IMAGE backup-key-check --public-key /key/stewardship-backup.pub
 ```
 
-The command prints one JSON line,
-`{"public_key": "...", "recipient_fingerprint": "..."}`. Record the
-fingerprint with the private key and each of its copies. On the host,
-install the public key as the `backup_data` credential: write only the
-`public_key` value, the bare base64 string on one line (for example the
-output of `jq -r .public_key`), to `credentials/backup_data/credential`
-under the runtime root, owned by UID/GID `10001:10001` in a `0700` directory
-with mode `0600`, as every credential file is. A file holding the whole JSON
-line is refused by every backup. Nothing else reads it.
+It prints `{"recipient_fingerprint": "..."}` and exits 0, or prints why the
+file is not a backup public key and exits 2. Every rendered
+`config/services/backup-worker.yaml` names the file the backup reads
+(`jq -er '.deployment.secrets.backup_data' RUNTIME_ROOT/config/services/backup-worker.yaml`);
+the switch below needs it at the default path.
+
+A backup that finds no usable key there (a missing file, a one-line X25519
+key, a key of another algorithm, a damaged file) refuses before it writes
+anything, prints
+`ERROR: backup refused: the backup encryption key is missing or in the old
+format; install a new key as the backup runbook's switch steps say` and,
+where the database allows it, records a CRITICAL `backup_key_unusable`
+entry, which opens an incident at once and shows on System health's
+Backups tile.
 
 Every backup prints the `recipient_fingerprint` of the public key it sealed
-to; after the first one, confirm it equals the fingerprint `backup-keygen`
-printed. If `backup-keygen` ran twice during setup, a mismatch here is the
-sign that the kept private key is not the installed public key's pair:
-every backup would still succeed and none could be opened. A backup whose
-key differs from the previous run's (the `backup_data` file was replaced)
-still runs, prints `"recipient_changed": true` and logs a WARNING
+to; after the first one, confirm it equals the fingerprint recorded with
+the key. A mismatch means the kept private key is not the installed public
+key's pair: every backup would still succeed and none could be opened. A
+backup whose key differs from the previous run's (the `backup_data` file was
+replaced) still runs, prints `"recipient_changed": true` and logs a WARNING
 `configuration_digest_mismatch` line whose `failure_kind` is
 `backup_recipient_changed`. The scheduler then raises the
 `backup_key_changed` operational incident (CRITICAL) through the configured
@@ -82,31 +262,92 @@ the Admin portal: **Integrations → Backup encryption key**. The page shows
 the fingerprint of the key in use; before a key is set there, that is the
 key the newest backup used from the installed `backup_data` file. The
 private key never goes to the server, and the page refuses to continue until
-the Administrator proves they hold it:
+the Administrator proves they hold it, on the computer that holds the new
+key folder: the commands read the challenge the browser copies, so a key
+maker who is not an Administrator does this with one. The page gives the
+same commands as this runbook, each with a **Copy command** button that
+copies it without a line ending:
 
-1. On the key machine, make a new pair with `backup-keygen` into a new file,
-   as in [The key](#the-key), and record its fingerprint with it.
-2. Paste only the printed `public_key` value on the page and select
-   **Continue** (the code expires after 15 minutes).
-   The page shows the new fingerprint and a challenge line starting with
-   `PKBKP1:`.
-3. On the key machine, run `backup-prove` with the new private key and paste
-   the challenge line when it waits for input (or save the line to a file in
-   `KEY_DIRECTORY` and pass `--input /keys/FILE`):
+1. On the key maker's own computer, check `openssl`'s version, then make a
+   new pair as in [Making the pair](#making-the-pair), in a new dated
+   folder, with the key form check; record its fingerprint with it, and
+   give a copy to a second trusted holder.
+2. Paste the whole public key, every line `cat stewardship-backup.pub`
+   prints from `-----BEGIN PUBLIC KEY-----` to `-----END PUBLIC KEY-----`
+   and nothing before or after, in **New public key** and select
+   **Continue**. The page refuses a private key in the browser, before
+   anything is sent, at the field, with **Clear the field** to empty it. It
+   shows the new fingerprint, which must be the one you recorded, and a
+   challenge: a secret locked with the new public key, one line of 2,092
+   characters, captioned "Challenge (copy only)". The challenge works for
+   15 minutes.
+3. In a terminal in the key folder (in a new window, first the `cd`
+   command above, with the date and any `-2` of the folder you made),
+   paste the [proof command](#the-proof-commands) for your computer, but
+   do not press Enter yet. On Linux, or anywhere the clipboard command does
+   not work: copy the challenge, paste it into a text editor as one line
+   and save it as plain text named `challenge.txt` in the key folder (in
+   TextEdit on a Mac, first Format > Make Plain Text), then run the file
+   command and go on at step 5.
+4. Copy the challenge with its own **Copy challenge** (which replaces the
+   command on the clipboard), and do not paste it anywhere, then press
+   Enter in the terminal: the waiting command reads the challenge from the
+   clipboard. `openssl` asks for the passphrase if the key has one. The
+   command prints a code of 16 hexadecimal digits, like
+   `3f9a0c27b1d45e88`. The challenge is never part of a command: the shell
+   never reads it. If it prints an error or `command not found` before the
+   code, the usual causes are: Enter was pressed before the challenge was
+   copied; the challenge was pasted into the terminal; the command is for
+   another kind of computer; the terminal is not in the new key folder; or
+   the passphrase was wrong. Press Ctrl+C and do steps 3 and 4 again. The
+   code `b8d98e8c7a91e8a1` always means `openssl` failed: it is the code of
+   nothing, and the error is printed above it.
+5. Paste the code in **Code from openssl** and select **Check code and
+   continue** (a code works for 15 minutes after **Continue**). A code that
+   does not match means the private key is not the pair of the pasted
+   public key (`openssl` prints no error for a wrong key), or that the
+   challenge changed while it was copied: check the folder and copy the
+   challenge again, or choose **Start over**. Check the old and new
+   fingerprints in the dialog and select **Apply**. The change is applied
+   like any other settings change.
 
-   ```text
-   docker run --rm -i --network none --user "$(id -u):$(id -g)" --read-only \
-     --cap-drop ALL --security-opt no-new-privileges:true \
-     --mount type=bind,source=KEY_DIRECTORY,target=/keys,readonly \
-     IMAGE backup-prove --key /keys/NEW_PRIVATE_KEY_FILE
-   ```
+#### The proof commands
 
-   It prints one JSON line with the `code` and the key's
-   `recipient_fingerprint`; a key that is not the pasted key's pair is
-   refused.
-4. Type the code on the page and select **Check code and continue**. Check
-   the old and new fingerprints in the dialog and select **Apply**. The
-   change is applied like any other settings change.
+On a Mac, from the clipboard:
+
+```sh
+pbpaste | "$(brew --prefix openssl)/bin/openssl" base64 -d -A | "$(brew --prefix openssl)/bin/openssl" pkeyutl -decap -inkey stewardship-backup.key | "$(brew --prefix openssl)/bin/openssl" dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
+```
+
+On a Mac, from `challenge.txt` in the key folder:
+
+```sh
+"$(brew --prefix openssl)/bin/openssl" base64 -d -A -in challenge.txt | "$(brew --prefix openssl)/bin/openssl" pkeyutl -decap -inkey stewardship-backup.key | "$(brew --prefix openssl)/bin/openssl" dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
+```
+
+On Windows, in Git Bash (paste with Shift+Insert), from the clipboard:
+
+```sh
+cat /dev/clipboard | openssl base64 -d -A | openssl pkeyutl -decap -inkey stewardship-backup.key | openssl dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
+```
+
+On Linux, or on Windows in Git Bash, from `challenge.txt` in the key folder:
+
+```sh
+openssl base64 -d -A -in challenge.txt | openssl pkeyutl -decap -inkey stewardship-backup.key | openssl dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
+```
+
+#### With pk-admin
+
+`pk-admin integration backup-key challenge --public-key-file
+stewardship-backup.pub` prints the same challenge and the same four
+commands, and `integration backup-key preview` and `confirm` take the code
+([Admin automation guide](stewardship-admin-automation.md)). Run
+`chmod 600 stewardship-backup.pub` on the copy first: `openssl` writes the
+file readable by everyone (mode 644), and `pk-admin` reads it as it reads a
+secret, refusing a file that a group or other users can read or write.
+
+#### After the change
 
 The next backup seals to the new key and prints `"recipient_source":
 "configured"`; the `backup_data` file is no longer used, and the key cannot
@@ -124,7 +365,8 @@ new private key, as in [Checking the kept keys](#checking-the-kept-keys).
 
 Keep every old private key, and its copies, until every set sealed to it
 has left retention on the host and in Google Drive (the monthly sets keep
-it up to about a year). A set names the fingerprint of the key it needs in
+it up to about a year); the one exception is the X25519 key, which
+[the switch](#deleting-every-pre-switch-set) destroys. A set names the fingerprint of the key it needs in
 its manifest; a lost private key makes its sets unreadable. If a private
 key may have been exposed (for example it was pasted into a web page),
 replace the key at once; the sets already sealed to it stay readable to
@@ -137,6 +379,227 @@ image digest. The
 [deployment runbook](stewardship-deployment-runbook.md#first-installation)
 records them in the operators' notes; a copy of those notes that exists only
 on the host is lost with it.
+
+### Switching to the openssl key
+
+A deployment that still has the old X25519 key (the one-line key
+`backup-keygen` made) moves to the openssl key once, in the upgrade to the
+first release that brings it. That release refuses to back up with an old
+key and opens no set sealed to one: there is no backward compatibility. So
+the switch is an **attended deploy**, with the Administrator and the key
+maker available, never a nightly one: the nightly deploy skips a release
+whose switch is pending. It is made once, for the one deployment installed
+before the openssl key, and the code only it uses is removed afterwards
+([operations specification](../specs/stewardship/operations/spec.md#switching-to-the-openssl-key));
+`pk-local deploy` rehearses it first. Do the steps in this order, and record
+each step and its check in the parish's operations notes:
+
+1. **Check where today's key is set.** On the portal's **Integrations**
+   page, the **Backup encryption key** line must say "Installed on the
+   server.". **Stop if it says "Set in this portal."**: that key is in the
+   old form, which the new release does not admit, so the switch cannot be
+   made there.
+2. **Make the new pair.** The trusted key maker the parish chose (its IT
+   administrator, or a technical volunteer who helps run the system) checks
+   that their computer has OpenSSL 3.5 or newer
+   ([the key computer's openssl](#the-key-computers-openssl)), makes the
+   new pair as in [Making the pair](#making-the-pair), with its key form
+   check, records its fingerprint with the private key and its copies, and
+   gives a copy of the private key, with its fingerprint, to at least one
+   other trusted holder (for example the parish's IT administrator), who
+   runs the key form check on it. The key maker gives the operator the
+   public key file `stewardship-backup.pub`, which is not secret, and its
+   fingerprint.
+   **Keep the old X25519 private key** until
+   [it is destroyed](#deleting-every-pre-switch-set), with at least two
+   trusted holders: until then it is what opens the restore point before the
+   switch. Destroy or delete nothing yet.
+3. **Check the key file's path.** The switch installs the new key only at
+   the default path, `credentials/backup_data/credential` under the runtime
+   root (`paths.credentials` if the YAML overrides it). If the deployment
+   YAML's `secrets` names another file for `backup_data`, move it first, as
+   [Moving the key file to the default path](#moving-the-key-file-to-the-default-path)
+   says; the upgrade refuses otherwise.
+4. **Copy the public key to the host** (for example with `scp`) into a
+   private folder of your own there, such as your home folder, never `/tmp`
+   or a folder other users can write. The file and its folder must each be
+   owned by root or, when the host half runs under `sudo`, by you, and
+   neither may be writable by a group or other users (the file's usual
+   mode 644 is fine here). When the host half will run under `sudo`, check
+   before the window that it can, without a password and with `env`, as
+   the upgrade runs it: `ssh HOST 'sudo -n env true && echo ok'` must
+   print `ok`
+   ([deployment runbook](stewardship-deployment-runbook.md#the-backup-key-switch-2548)).
+5. **Run the upgrade** to the switch release with
+   `STEWARDSHIP_BACKUP_PUBLIC_KEY` (the file's absolute path on the host)
+   and `STEWARDSHIP_BACKUP_KEY_FINGERPRINT` (the recorded fingerprint), as
+   the deployment runbook's
+   [scripted upgrade](stewardship-deployment-runbook.md#the-backup-key-switch-2548)
+   says. Record the set the first run's step 1 backup makes (its set name
+   and manifest digest): it is the restore point before the switch, sealed
+   to the old key, and the only set a database-restore rollback may use. The
+   upgrade checks the file and its fingerprint before anything stops,
+   installs the key only after the backup key migration has committed, and
+   ends with one more backup, the **closing set**, which must print the new
+   `recipient_fingerprint`. Record its set name and manifest digest too. A
+   run that stops is finished, or undone, as the deployment runbook's "If a
+   run stops" there says.
+6. **Expect the key-change incident.** The closing backup changes the key,
+   so the `backup_key_changed` incident opens as CRITICAL at once and stays
+   open for two days. No security event is recorded: the configuration did
+   not change.
+7. **Prove the closing set.** When off-site copies are set up, wait until
+   the Backups page shows the closing set as copied; otherwise copy it off
+   the host yourself. Then, with each kept copy of the new private key, a
+   holder runs the manifest key check and opens `database.pgdump.sealed`
+   with `backup-open`, as
+   [Checking the kept keys](#checking-the-kept-keys) says, and a
+   [restore drill](#restore-drill) of the closing set is recorded on a
+   disposable host (a fresh temporary VM, deleted after the drill, is
+   fine). On pk-local, a same-host restore of the closing set only
+   rehearses this drill
+   ([Restoring on pk-local](stewardship-local-environment.md#restoring-on-pk-local)).
+8. **Delete every pre-switch set and destroy the old private key**, only
+   after step 7, as
+   [Deleting every pre-switch set](#deleting-every-pre-switch-set) says.
+
+#### Deleting every pre-switch set
+
+Every set made before the switch, the restore point included, is sealed to
+the old X25519 key and holds the whole database and the credentials tree.
+Retention would keep such sets for about 13 months, so each one is deleted
+by hand, wherever it is. The application notices nothing: after its run, a
+set is read only by retention, `restore-check` and the operator, so no
+incident opens. Keep a checklist with one line for each step below and one
+for each check; record who did it, when, and what the check showed.
+
+1. **Not before the closing set is proven.** Do nothing here until all of
+   these are recorded: the closing set is copied off-site; its manifest key
+   check and `backup-open` of its `database.pgdump.sealed` succeeded with
+   each kept copy of the new private key; and a restore drill of it
+   succeeded on a disposable host, as step 7 above says (on pk-local, the
+   same-host restore stands in for it). This is the switch's **point of no
+   return**: without the restore point, a database-restore rollback to the
+   release before the switch is no longer possible. The Administrator
+   confirms it first; from then on the switch fails forward.
+   **Check:** the notes hold the closing set's name, its manifest digest,
+   the result for each key copy, the drill, and the Administrator's
+   confirmation.
+2. **On the host.** Comment out the backup's cron lines (the scheduled and
+   the request one) and the uploader's. Then make sure that no backup and
+   no off-site copy is running: the first two commands must print no
+   container, and the third must print `free` (it only tries the off-site
+   copy lock):
+
+   ```text
+   docker ps --filter name=backup-worker --format '{{.Names}}'
+   docker ps --filter name=backup-uploader --format '{{.Names}}'
+   sudo flock --exclusive --nonblock RUNTIME_ROOT/backups true && echo free
+   ```
+
+   List every set folder with the key its manifest names, in a root shell
+   (`sudo -i`), since only root and the application's user can read the
+   folder:
+
+   ```text
+   cd RUNTIME_ROOT/backups && for set in */; do printf '%s %s\n' "${set%/}" "$(jq -r .recipient_fingerprint "$set/manifest.json" 2>/dev/null || echo incomplete)"; done
+   ```
+
+   Delete every folder named before the closing set, whatever its second
+   column says: the old key's fingerprint, `null`, `incomplete` (no
+   readable manifest) or the new key's (a set an earlier attempt, a re-run
+   of the switch upgrade or a nightly backup left). Never delete the
+   closing set or any folder named after it; an `incomplete` one there is
+   a later backup's. Delete each by its exact name, never by a pattern, in
+   the same folder:
+
+   ```text
+   rm -r -- ./SET_NAME
+   ```
+
+   **Check:** in the same root shell, run the list again. No remaining
+   manifest names the old key, and no folder is named before the closing
+   set:
+
+   ```text
+   jq -r .recipient_fingerprint RUNTIME_ROOT/backups/*/manifest.json | sort | uniq -c
+   ls RUNTIME_ROOT/backups
+   ```
+
+   Every line the first prints names the new key's fingerprint (recorded
+   when the pair was made, and printed by the closing set) or that of a
+   key set after it (a later key change makes a second line), and none
+   names the old key's (the one the restore point carried in the first
+   list); the first name the second prints is the closing set.
+3. **In Google Drive**, when off-site copies are set up. In the backup
+   folder, move every set subfolder named before the closing set to the
+   trash. Then delete those forever from the trash: for a shared drive, in
+   that drive's trash, by someone with Manager access to it; for a folder
+   in My Drive, in the delegated mailbox user's trash.
+   **Check:** the backup folder lists only set folders named at or after
+   the closing set, and a search of the trash for the deleted set names
+   finds none of them.
+4. **Copies anywhere else.** Delete the same way every copy made outside
+   the application: an `rsync` or `rclone` target, a laptop, removable
+   media, and decrypted files left from an earlier drill, with any trash,
+   versions or snapshots that keep them. On pk-local, that means every
+   snapshot under `/opt/parishkit-snapshots` and every copy of the VM (an
+   external backup of it, say), which may hold old-key sets and the old
+   private key ([the switch on pk-local](stewardship-local-environment.md#the-backup-key-switch-on-pk-local)).
+   **Check:** record each place and what was deleted there, or that the
+   place held none.
+5. **Put back the cron lines** that step 2 commented out (the scheduled
+   backup, request mode and the uploader).
+   **Check:** the crontab shows each line uncommented, and the next
+   scheduled backup and its off-site copy complete.
+6. **Destroy the old private key**, only once the checks of steps 2 to 4 are
+   recorded: the old X25519 key then opens nothing the parish keeps. Every
+   holder destroys every copy they have:
+   - the key's folder or file, with the computer's trash emptied;
+   - password-manager entries, with their trash and history;
+   - printed copies;
+   - removable media;
+   - copies in backups of the computers that held it (Time Machine, File
+     History and the like).
+
+   **Check:** each holder confirms, place by place, that every copy is gone
+   or that the place never held one, and the checklist records each
+   confirmation, with the holder and the date.
+
+What deletion cannot reach, and why no third-party credential is changed
+for this switch, is in the operations specification's
+[accepted risks](../specs/stewardship/operations/spec.md#switching-to-the-openssl-key).
+
+#### Moving the key file to the default path
+
+Only a key file at the default path is sure to be in the upgrade's step 1
+set, so the database-restore rollback brings it back, and inside the runtime
+root, where every `retarget-image` sees its folder. With the current
+release, before the switch:
+
+1. Stop the online services, as for any retarget.
+2. Copy the file to `credentials/backup_data/credential` under the runtime
+   root: the folder owned by `10001:10001` with mode `0700`, the file owned
+   by `10001:10001` with mode `0600` and one link. The folder must hold only
+   `credential`: if it also holds `.replacement.json`, `.replacement.lock`
+   or `.bootstrap-candidate`, finish or cancel that replacement first, then
+   copy.
+3. Remove `backup_data` from the deployment YAML's `secrets`.
+4. Move `.stewardship-provisioned.json` aside under a new name (never delete
+   it) and put in its place a copy without that entry, written to a new file
+   and installed with the owner and mode the record needs, since
+   `retarget-image` refuses deployment inputs that differ from the record:
+
+   ```sh
+   jq -c 'del(.deployment.secrets.backup_data)' OLD > NEW && install -o 10001 -g 10001 -m 0600 NEW .stewardship-provisioned.json
+   ```
+
+5. Run the current release's `retarget-image` with the current digest,
+   which re-renders the documents to name the default path, and start the
+   services. If the retarget refuses, put back the YAML entry and the
+   record that was moved aside, then stop.
+6. Take a backup, check that it prints the same `recipient_fingerprint` as
+   the backups before it, and only then remove the old file.
 
 ## The nightly backup
 
@@ -526,7 +989,7 @@ while any of them runs.
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
      --dbname DATABASE -v ON_ERROR_STOP=1 \
      -c 'DROP OWNED BY pk_stewardship_backup_uploader' \
-     -c 'DROP ROLE pk_stewardship_backup_uploader'
+     -c 'DROP ROLE pk_stewardship_backup_uploader' </dev/null
    ```
 
 5. Move any stale password file out of the credentials tree (for example
@@ -546,7 +1009,7 @@ while any of them runs.
    ```text
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
      --dbname DATABASE -At \
-     -c "SELECT rolpassword FROM pg_authid WHERE rolname='pk_stewardship_backup_uploader'" |
+     -c "SELECT rolpassword FROM pg_authid WHERE rolname='pk_stewardship_backup_uploader'" </dev/null |
    docker run -i --rm --init --network none --user 10001:10001 --read-only \
      --cap-drop ALL --security-opt no-new-privileges:true \
      --mount type=bind,source=RUNTIME_ROOT,target=RUNTIME_ROOT,readonly \
@@ -908,8 +1371,34 @@ private key can open it: only opening a set proves that. After the
 pre-activation drills, check the kept keys every three months, and again
 whenever the `backup_recipient_changed` warning appears or a key copy moves
 to new storage. Download the newest set's folder from the Google Drive
-folder (or copy it from the host) to the machine that holds the keys, and
-run [Restore for real](#restore-for-real) step 2's `backup-open` on
+folder (or copy it from the host) to the machine that holds the keys.
+
+A quick check of a key copy needs no Docker: copy the set's
+`manifest.json` into the folder that holds that copy of the private key
+and, in a terminal in that folder, run the manifest key check (OpenSSL 3.5
+or newer, as [the key computer's openssl](#the-key-computers-openssl) says).
+On Linux or Windows (Git Bash):
+
+```sh
+tr -d '\r' < manifest.json | sed -n 's/^ *"key_check": "\([A-Za-z0-9+/=]*\)",*$/\1/p' | openssl base64 -d -A | openssl pkeyutl -decap -inkey stewardship-backup.key | openssl dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
+```
+
+On a Mac:
+
+```sh
+tr -d '\r' < manifest.json | sed -n 's/^ *"key_check": "\([A-Za-z0-9+/=]*\)",*$/\1/p' | "$(brew --prefix openssl)/bin/openssl" base64 -d -A | "$(brew --prefix openssl)/bin/openssl" pkeyutl -decap -inkey stewardship-backup.key | "$(brew --prefix openssl)/bin/openssl" dgst -sha384 -hmac pk-stewardship-backup-key-code-v3 -r | cut -c1-16
+```
+
+It asks for the passphrase if the key has one and prints a code of 16
+hexadecimal digits, which must equal the manifest's `key_check_code`. The
+code `b8d98e8c7a91e8a1` means `openssl` failed (its error is printed above
+it). Any other code means that this copy is not the set's key: `openssl`
+prints no error for a wrong key. The manifest's `recipient_fingerprint`
+names the set's key; compare it with the one recorded with the key. Run
+`wc -c stewardship-backup.key` too: it must print `172`, or `347` with a
+passphrase. The check covers the key copy only: anyone with the public key
+can write a check value, so it does not prove the set opens. For that, run
+[Restore for real](#restore-for-real) step 2's `backup-open` on
 `database.pgdump.sealed` once per kept copy of the private key, each time
 into a new, empty output directory. Each copy must open the file and print
 the `recipient_fingerprint` recorded with the key. Record the date, the set
@@ -1004,8 +1493,9 @@ Whenever CI's operational job runs (a manual dispatch, or a non-draft pull
 request whose changed paths can affect the operational scenarios), it also
 rehearses most of this automatically (#305), with the image CI builds from
 the release image's Dockerfile. That job's Production scenario completes
-the setup wizard against fake providers, then, with a throwaway key made by
-`backup-keygen`, runs `backup-worker` exactly as the cron job does and
+the setup wizard against fake providers, then, with a throwaway ML-KEM-1024
+key pair checked by the image's `backup-key-check`, runs `backup-worker`
+exactly as the cron job does and
 follows this procedure with the same image. Step 1 is partial: it stops
 every online service but leaves `postgres` and `valkey` running, with no
 cron jobs to disable. Step 2 runs whole (the manifest digest, `backup-open`
@@ -1057,6 +1547,12 @@ Commands below follow the deployment's usual `docker compose` prefix: the one
 rendered Compose file the deployment runs (`compose.json` or
 `compose-slack.json`) and its fixed project name. Paths are the default
 layout; where the deployment YAML overrides a path, use that path instead.
+`docker compose ... exec -T` passes the shell's standard input to the
+container, so a command that needs none ends in `</dev/null`: run from a
+script (a `bash -s` here-document, say), it would otherwise swallow the
+rest of the script. On the local laptop environment, see
+[Restoring on pk-local](stewardship-local-environment.md#restoring-on-pk-local)
+for where its commands differ.
 
 1. **Stop.** Disable the host's backup and off-host copy cron jobs,
    including the five-minute request-mode entry and the off-site
@@ -1094,7 +1590,7 @@ layout; where the deployment YAML overrides a path, use that path instead.
      --dbname DATABASE_NAME -c "SELECT to_char(started_at AT TIME ZONE 'UTC',
      'YYYYMMDD\"T\"HH24MISS\"Z\"') AS set_name, manifest_digest,
      recipient_fingerprint FROM stewardship_backup_run
-     ORDER BY completed_at DESC LIMIT 5"
+     ORDER BY completed_at DESC LIMIT 5" </dev/null
    ```
 
    If the host is lost and no printed line was kept off it, nothing proves
@@ -1106,8 +1602,12 @@ layout; where the deployment YAML overrides a path, use that path instead.
    `pk-stewardship backup-open --key PRIVATE_KEY_FILE --input database.pgdump.sealed --destination database.pgdump`
    and the same for `files.tar.sealed`. Each prints the kind, size and
    digest, which must match the manifest, and the key's
-   `recipient_fingerprint`, which must match the one recorded with the key. From the release image, as for
-   [the key](#the-key), mount the key directory and the set's directory
+   `recipient_fingerprint`, which must match the one recorded with the key.
+   Run it from the release image, with Docker and no network: the image
+   is `linux/amd64` (Docker Desktop runs it on other machines by
+   emulation), its entry point is `pk-stewardship`, and it runs as your
+   own user. Mount the key folder (`KEY_DIRECTORY`, such as
+   `~/stewardship-backup-key-YYYY-MM-DD`) and the set's directory
    read-only and an empty private output directory writable:
 
    ```text
@@ -1120,15 +1620,36 @@ layout; where the deployment YAML overrides a path, use that path instead.
        --input /set/database.pgdump.sealed --destination /out/database.pgdump
    ```
 
+   A private key with a passphrase needs it once per file. Add `-it`
+   after `docker run` and `backup-open` asks for it without echo. Where
+   no terminal is attached, give it in a file instead, and never keep that
+   file with the key: make a new private folder outside the key folder and
+   any cloud-synced folder with `PASSPHRASE_DIRECTORY=$(mktemp -d)` (mode
+   `0700`), write the passphrase on the first line of `passphrase` there,
+   add `--mount type=bind,source="$PASSPHRASE_DIRECTORY",target=/pass,readonly`
+   and `--passphrase-file /pass/passphrase`, and delete the folder
+   (`rm -rf "$PASSPHRASE_DIRECTORY"`) right after the command. There is no
+   option or environment variable that takes the passphrase itself.
+
+   `backup-open` reads only the seed form the making command writes (172
+   bytes, 347 with a passphrase). It refuses a key OpenSSL wrote in its
+   default form and prints the `openssl pkey` command that rewrites it.
+
+   **What a refusal means.** Each refusal is one sentence: the key's
+   fingerprint is not the one the file is for, the file is truncated, its
+   data or header was changed, or it is not a sealed backup. A file sealed
+   before the [switch to the openssl key](#switching-to-the-openssl-key)
+   (it starts with `PKBK1`) is refused with "This backup was sealed in the
+   older format, which this release cannot open.": nothing in this release
+   opens it, and the switch deletes every such set.
+
    **Which image opens a set.** Run `backup-open` from the image the
    set was taken under: the manifest's `image` (its `application_version`
-   is the release). A different release's image may refuse the set, and
-   then prints only that the sealed backup could not be opened. When the
-   `manifest.json` beside the file names another release, the refusal
-   says which release and image to use instead; if it does, switch images
-   before suspecting the key. A set taken before the manifest recorded its
-   image is opened with the release the operators' records name for it.
-   In a drill, record which image opened each set.
+   is the release); `restore-check`, below, names it too. A set taken
+   before the manifest recorded its image is opened with the release the
+   operators' records name for it. In a drill, record which image opened
+   each set. Never restore a set into a release that cannot take it:
+   re-install the release that made it, then restore with that release.
 
    Copy `database.pgdump` and `files.tar` to the host over a private
    channel.
@@ -1150,7 +1671,8 @@ layout; where the deployment YAML overrides a path, use that path instead.
    on the restored database. Exit 3 (`"mismatch"`) lists `not_in_backup`
    (migrations the image has and the set lacks) and `unknown_to_image`
    (migrations the set has and the image lacks), and `use_image` names the
-   image the set was taken under: restore with that image instead. Exit 4
+   image the set was taken under: re-install that release and restore with
+   it instead, never with this one. Exit 4
    (`"swap_pending"`) means the set lacks only the users swap and what
    depends on it (`not_in_backup` lists them): it was taken by a repeated
    deploy of the users release between that upgrade's two migrations
@@ -1214,7 +1736,7 @@ layout; where the deployment YAML overrides a path, use that path instead.
 
    ```sh
    docker compose ... exec -T postgres sh -c 'cat > /tmp/restore.pgdump' < database.pgdump
-   docker compose ... exec -T postgres pg_restore --file=/tmp/restore.sql /tmp/restore.pgdump
+   docker compose ... exec -T postgres pg_restore --file=/tmp/restore.sql /tmp/restore.pgdump </dev/null
    ```
 
    Only when both succeed, empty the schema and load it as one transaction:
@@ -1222,11 +1744,11 @@ layout; where the deployment YAML overrides a path, use that path instead.
    ```sh
    docker compose ... exec -T postgres sh -c 'printf "%s\n" \
      "DROP SCHEMA public CASCADE;" "CREATE SCHEMA public;" \
-     "GRANT USAGE ON SCHEMA public TO PUBLIC;" > /tmp/prefix.sql'
+     "GRANT USAGE ON SCHEMA public TO PUBLIC;" > /tmp/prefix.sql' </dev/null
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
      --dbname DATABASE_NAME --single-transaction -v ON_ERROR_STOP=1 --quiet \
-     -f /tmp/prefix.sql -f /tmp/restore.sql
-   docker compose ... exec -T postgres rm /tmp/restore.pgdump /tmp/restore.sql /tmp/prefix.sql
+     -f /tmp/prefix.sql -f /tmp/restore.sql </dev/null
+   docker compose ... exec -T postgres rm /tmp/restore.pgdump /tmp/restore.sql /tmp/prefix.sql </dev/null
    ```
 
    Never pipe `pg_restore` straight into `psql`: if `pg_restore` fails
@@ -1249,7 +1771,7 @@ layout; where the deployment YAML overrides a path, use that path instead.
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
      --dbname DATABASE_NAME -v ON_ERROR_STOP=1 -c "UPDATE stewardship_backup_request
      SET state='expired', claimed_at=NULL, finished_at=created_at
-     WHERE state IN ('waiting','running')"
+     WHERE state IN ('waiting','running')" </dev/null
    ```
 
    A set taken under a release without backup requests has no such table,
@@ -1264,7 +1786,7 @@ layout; where the deployment YAML overrides a path, use that path instead.
 
    ```sh
    docker compose ... exec -T postgres psql --username pk_stewardship_operator \
-     --dbname DATABASE_NAME -v ON_ERROR_STOP=1 -c "DELETE FROM stewardship_source_drop_example"
+     --dbname DATABASE_NAME -v ON_ERROR_STOP=1 -c "DELETE FROM stewardship_source_drop_example" </dev/null
    ```
 
    A set taken under a release without example Families has no such table;
@@ -1319,6 +1841,14 @@ layout; where the deployment YAML overrides a path, use that path instead.
    on stay held and are not sent. Only after the release, start
    `scheduler`, `worker`, `mail-dispatch`, `config-installer` and the
    credential installers.
+   **A restore also undoes every configuration change made after the
+   set.** Step 4 puts back the set's configuration and credentials, so a
+   change made in the portal later is gone. For example, after a backup
+   key was set on the portal's **Backup encryption key** page, the next
+   backup seals to the key the restored deployment names (here the
+   installed key file's) again, not to that later key. Before step 9,
+   check the **Integrations** page, and make again any later change that
+   must stay.
 9. **Take a fresh backup.** Never on a disposable drill host: skip this
    step there (see the warning under [Restore drill](#restore-drill)). On the
    deployment's own host, run the backup at once, then re-enable the backup,
@@ -1352,9 +1882,28 @@ sudo tools/stewardship-ops/pk-restore plan --confirm-deployment UUID \
   --database-dump DECRYPTED/database.pgdump --files-tar DECRYPTED/files.tar
 ```
 
+`--project` defaults to `stewardship`, the name the deploy tool and
+`pk-admin` use; pass the deployment's own when it differs (pk-local's is
+`parishkit-local`). `plan` does not check that the project runs: it prints
+whatever name it was given, so read its first line. `run` refuses a
+project that has no Compose file.
+
+The UUID is the database's provisioning marker. On the host, read it with
+the deployment's `docker compose` prefix (`DATABASE_NAME` as in step 2):
+
+```text
+docker compose ... exec -T postgres psql --username pk_stewardship_operator \
+  --dbname DATABASE_NAME -At -c "SELECT shobj_description(oid, 'pg_database')
+  FROM pg_database WHERE datname = current_database()" </dev/null
+```
+
+It prints `parishkit-stewardship:UUID`; the UUID is the part after the
+colon. It must equal the UUID kept off the host with the deployment YAML.
+
 `plan` prints the steps and runs nothing; `run` with the same options
-does them, after asking for the UUID to be typed again. Before anything
-stops, it refuses unless:
+does them, after asking for the UUID to be typed again. It reads that
+answer from its standard input, a terminal or a pipe alike, and nothing
+else from there. Before anything stops, it refuses unless:
 
 - the UUID is the database's provisioning marker;
 - no crontab (root's, the `sudo` user's, `/etc/crontab`, `/etc/cron.d`) and
@@ -1643,9 +2192,10 @@ blocked by the `DOCKER-USER` rule throughout.
 | v1.27.0 set (hand backup after the upgrade) | 5 min 06 s | pass |
 | Uploader lost-file recovery, `run --drill --from 7` | 1 min 09 s | pass |
 
-`pk-restore` needs a terminal on its standard input for the typed
-deployment UUID, so run it from an interactive session; a redirected
-stdin is refused before anything changes.
+The drill ran `pk-restore` from an interactive session, typing the
+deployment UUID at its prompt. A terminal is not required: `pk-restore`
+reads the typed UUID from its standard input, and a piped one is
+accepted too.
 
 What was checked, for both sets: the drill marker, the manifest digest, the
 typed deployment UUID and `restore-check`; the schema comment naming the

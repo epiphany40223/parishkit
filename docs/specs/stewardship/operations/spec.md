@@ -2861,20 +2861,24 @@ backup runbook's switch checklist records each step and its check:
 1. **When.** Only after the closing set is copied off-site and proved:
    its manifest [key check](#manifest-key-check) and `backup-open` of its
    `database.pgdump.sealed` succeed with each kept copy of the new private
-   key, and a restore drill of it is recorded on a disposable host. This
+   key, and a restore drill of it is recorded on a disposable host (a
+   fresh temporary VM, deleted after the drill, is one; pk-local's
+   same-host restore only rehearses this). This
    is the switch's point of no return: with the restore point gone, a
    database-restore rollback to the old release is no longer possible, so
    the Administrator confirms it first; from then on the switch fails
    forward.
 2. **On the host.** With the backup and uploader cron lines commented out
    and no backup or off-site copy running (the off-site copy lock free),
-   delete every set folder in the runtime root's `backups/` whose
-   manifest's `recipient_fingerprint` is not the new key's, every
-   incomplete set folder (no manifest) named before the closing set, and
-   every set folder sealed to the new key but named before the closing set
-   (such as one an earlier attempt, a re-run or a nightly backup left).
-   **Check:** every remaining manifest names the new fingerprint (the
-   runbook lists them with `jq -r .recipient_fingerprint` over
+   delete every set folder in the runtime root's `backups/` named before
+   the closing set, whatever key it names: the old key, none (an
+   incomplete set) or the new key (such as one an earlier attempt, a
+   re-run or a nightly backup left). The closing set and every folder
+   named after it are never deleted; an incomplete one there is a later
+   backup's. **Check:** no remaining manifest names the old key's
+   fingerprint (the restore point's); each names the new key's (recorded
+   when the pair was made) or that of a key set after it (the runbook
+   lists them with `jq -r .recipient_fingerprint` over
    `backups/*/manifest.json`), and no set folder is named before the
    closing set.
 3. **In Google Drive**, when off-site copies are set up. Move every set
@@ -2886,7 +2890,9 @@ backup runbook's switch checklist records each step and its check:
    finds none of the deleted set names.
 4. **Anywhere else.** Copies the operator made outside the application
    (an `rsync` or `rclone` target, a laptop, removable media) are deleted
-   the same way, with any trash, versioning or snapshots that keep them.
+   the same way, with any trash, versioning or snapshots that keep them
+   (on pk-local, its snapshots and copies of the VM; see the
+   [local environment](../local-environment/spec.md#operator-script)).
    **Check:** the operator records each place and what was deleted.
 5. **Then** the cron lines are restored; retention carries on, and its
    fourteen-set floor fills again with sets sealed to the new key.

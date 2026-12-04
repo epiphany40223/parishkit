@@ -46,17 +46,67 @@
   // server still derives and validates it when the field is left blank).
   // The buttons sit in table rows, so a re-sorted table wires them again
   // (enhanceTable below).
+  //
+  // A Copy button can also name a code box (the Backup encryption key's
+  // fixed commands and challenge, #2548, components/copy-command.html): it
+  // copies the box's text exactly, with no line ending, so a pasted command
+  // never runs before the reader presses Enter. A [data-local-today] span
+  // in a box (the date in the key folder's name) holds the browser's own
+  // date, written before any copy can happen.
+  //
+  // The browser's own date as YYYY-MM-DD, the one helper for it: here and
+  // in the not-in-the-future check further down.
+  const localToday = () => {
+    const now = new Date();
+    const pad = (number) => String(number).padStart(2, "0");
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  };
   const wireCopyButtons = (root) => {
+    root.querySelectorAll("[data-local-today]").forEach((node) => {
+      const day = localToday();
+      if (node.textContent !== day) node.textContent = day;
+    });
     if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") return;
     root.querySelectorAll("button[data-copy]").forEach((button) => {
       const field = document.getElementById(button.dataset.copy);
       if (!field) return;
+      const isField = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
       button.hidden = false;
-      const label = button.textContent;
+      // A code box's button (copy-command.html) keeps the rest of its name
+      // in visually hidden text, so only its [data-copy-text] part turns
+      // into its data-copied-text ("Copied command", "Copied challenge");
+      // a plain button's whole text turns into "Copied".
+      const shown = button.querySelector("[data-copy-text]") || button;
+      const label = shown.textContent;
+      const copiedText = shown.dataset.copiedText || "Copied";
+      // Its polite live region announces the button's new name too ("Copied
+      // command for a Mac"), since a changed name is not always read out;
+      // it is emptied with the button, so the next copy is announced again.
+      const status = button.parentElement?.querySelector("[data-copy-status]");
       button.addEventListener("click", () => {
-        navigator.clipboard.writeText(field.value).then(
-          () => { button.textContent = "Copied"; setTimeout(() => { button.textContent = label; }, 2000); },
-          () => { field.select(); },
+        navigator.clipboard.writeText(isField ? field.value : field.textContent).then(
+          () => {
+            shown.textContent = copiedText;
+            // The name's own parts: the visible words and the hidden rest,
+            // never the invisible copy that only keeps the button's room.
+            if (status) {
+              status.textContent = [shown, ...button.querySelectorAll(".visually-hidden")]
+                .map((node) => node.textContent).join("").replace(/\s+/g, " ").trim();
+            }
+            setTimeout(() => {
+              shown.textContent = label;
+              if (status) status.textContent = "";
+            }, 2000);
+          },
+          () => {
+            // Copying was refused: select the text so it can be copied by hand.
+            if (isField) { field.select(); return; }
+            const range = document.createRange();
+            range.selectNodeContents(field);
+            const selection = window.getSelection();
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+          },
         );
       });
     });
@@ -4775,11 +4825,12 @@
           // could wrap onto more lines on a phone and move what follows the
           // hint as the Admin types (#2082). The fixed words keep the hint
           // to one line at 320 px. A time field's other refusal (its
-          // browser zone, data-browser-zone-field) and a DUID list (#1577)
-          // say why themselves.
+          // browser zone, data-browser-zone-field), a DUID list (#1577) and
+          // a field with refusals of its own (data-refusals, #2548) say why
+          // themselves.
           || (missing.matches("[data-time-entry]") && readTimeField(missing).invalid
             && TIME_HINT)
-          || (missing.matches("[data-time-entry], [data-duid-list], [data-distinct]")
+          || (missing.matches("[data-time-entry], [data-duid-list], [data-distinct], [data-refusals]")
             && missing.validity.customError && missing.validationMessage)
           // So does a send date outside the campaign (#1787, on New and
           // Edit scheduled email's gate, #2025), once the window check
@@ -5018,12 +5069,7 @@
   //     unasked.
   // A time can pass while the page is open: while the check holds Save it
   // runs again once a minute, so Save comes back once the time is no longer
-  // in the future.
-  const localToday = () => {
-    const now = new Date();
-    const pad = (number) => String(number).padStart(2, "0");
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  };
+  // in the future. Today's date is localToday, above with the Copy buttons.
   // File size (#563): data-max-bytes is wired by wireMaxBytes, below with
   // the Parish logos' size checks (#1062), which it shares.
   // A pattern for a textarea (#563), which has no pattern attribute of its
@@ -5034,16 +5080,105 @@
   // flag, as the browser compiles an input's pattern, so a shared format
   // rule (web/field_rules.py, such as Setup's one address per line, #1577)
   // reads the same on a textarea as on a text box.
+  //
+  // data-refusals (Backup encryption key, #2548) is the other way round: a
+  // JSON list of [pattern, words], the first whose pattern matches the whole
+  // value refusing it with its own words, which are its validation message.
   let patternChecks = []; // {field, check} for each wired textarea
+  // A textarea marked data-refuse-at-once (the Backup encryption key's New
+  // public key, #2548; Impeccable critique of #2560, finding 5) says its
+  // pattern's refusal at the field as soon as the text matches, not only
+  // once the field is left: a pasted private key must be noticed at once.
+  // The words go in its reserved error line ("<id>_error", a polite live
+  // region whose height is kept, so nothing moves), the field is marked and
+  // described by it, and the line's Clear the field button
+  // ([data-clear-field]) shows while the refusal stands. A server refusal
+  // in the line (no data-source) is cleared first, as any edit clears it,
+  // so the field-error wiring's own clearing never takes these words away;
+  // words this check said (data-source="gate") go once the text no longer
+  // matches. Unchanged words are not rewritten, so a screen reader does not
+  // hear them again on every keystroke.
+  const sayAtOnce = (field) => {
+    const line = document.getElementById(`${field.id}_error`);
+    if (!line) return;
+    const clear = document.querySelector(`[data-clear-field="${CSS.escape(field.id)}"]`);
+    const refused = field.validity.customError;
+    if (clear) clear.hidden = !refused;
+    const ours = line.dataset.source === "gate" && !line.hidden;
+    if (!refused && !ours) return;
+    if (refused && field.hasAttribute("data-field-error")) clearFieldError(field);
+    const message = refused ? field.validationMessage : "";
+    const ids = (field.getAttribute("aria-describedby") || "").split(/\s+/)
+      .filter((id) => id && id !== line.id);
+    if (refused) ids.push(line.id);
+    if (ids.length) field.setAttribute("aria-describedby", ids.join(" "));
+    else field.removeAttribute("aria-describedby");
+    field.setAttribute("aria-invalid", String(refused));
+    if (refused) line.dataset.source = "gate";
+    else delete line.dataset.source;
+    line.hidden = !refused;
+    const item = line.querySelector("li") || line.appendChild(document.createElement("li"));
+    if (item.textContent !== message) item.textContent = message;
+  };
   const wirePattern = (root) => {
-    within(root, "textarea[data-pattern]").forEach((field) => {
-      const rule = new RegExp(`^(?:${field.dataset.pattern})$`, "v");
-      const check = () => field.setCustomValidity(rule.test(field.value) ? ""
-        : (field.closest("[data-missing-hint]")?.dataset.missingHint || "Check this field."));
+    within(root, "textarea[data-pattern], textarea[data-refusals]").forEach((field) => {
+      const whole = (pattern) => new RegExp(`^(?:${pattern})$`, "v");
+      const rule = field.hasAttribute("data-pattern") ? whole(field.dataset.pattern) : null;
+      const refusals = JSON.parse(field.dataset.refusals || "[]")
+        .map(([pattern, words]) => ({pattern: whole(pattern), words}));
+      const atOnce = field.hasAttribute("data-refuse-at-once");
+      const check = () => {
+        const refused = refusals.find(({pattern}) => pattern.test(field.value));
+        field.setCustomValidity(refused ? refused.words
+          : !rule || rule.test(field.value) ? ""
+            : (field.closest("[data-missing-hint]")?.dataset.missingHint || "Check this field."));
+        if (atOnce) sayAtOnce(field);
+      };
       patternCheck.set(field, check);
       check();
       patternChecks.push({field, check});
+      // Clear the field empties it and puts focus back in it, so a private
+      // key pasted by mistake leaves the screen without selecting it by
+      // hand; the input event runs this check and the form's gate again.
+      if (!atOnce) return;
+      document.querySelector(`[data-clear-field="${CSS.escape(field.id)}"]`)
+        ?.addEventListener("click", () => {
+          field.value = "";
+          field.focus();
+          field.dispatchEvent(new Event("input", {bubbles: true}));
+        });
     });
+  };
+  // Your computer (data-key-computer, Backup encryption key, #2548): the
+  // kind of computer whose commands the page shows. It starts from the
+  // platform the browser reports (an Intel Mac reports the same one as
+  // Apple silicon; anything else is Linux) and is kept here while the page
+  // is open, so the step swapped in after Continue or Start over starts
+  // with the same choice. Elements that belong to some kinds only name them
+  // in data-computer-only; the others are hidden, in place.
+  let keyComputer = null;
+  const reportedComputer = () => {
+    const platform = navigator.userAgentData?.platform || navigator.platform || "";
+    if (/^mac/i.test(platform)) return "mac";
+    return /^win/i.test(platform) ? "windows" : "linux";
+  };
+  const showKeyComputer = () => {
+    document.querySelectorAll("[data-key-computer] input").forEach((input) => {
+      input.checked = input.value === keyComputer;
+    });
+    document.querySelectorAll("[data-computer-only]").forEach((node) => {
+      node.hidden = !node.dataset.computerOnly.split(" ").includes(keyComputer);
+    });
+  };
+  const wireKeyComputer = (root) => {
+    const groups = within(root, "[data-key-computer]");
+    if (!groups.length) return;
+    keyComputer ??= reportedComputer();
+    groups.forEach((group) => group.addEventListener("change", (event) => {
+      keyComputer = event.target.value;
+      showKeyComputer();
+    }));
+    showKeyComputer();
   };
   // A list of Family DUIDs (data-duid-list, Test with Families, #1577) is
   // read as the server's parse_family_duids reads it, with the rules it
@@ -5648,6 +5783,7 @@
     wireLockedWhen(root);
     wireNotBefore(root);
     wirePattern(root);
+    wireKeyComputer(root);
     wireDuidList(root);
     wireDistinct(root);
     wireComplete(root);
@@ -6720,10 +6856,11 @@
       const invalid = twin.getAttribute("aria-invalid") === "true";
       if (twin.hasAttribute("aria-describedby")) {
         // A pane's field is described by the pane's line, in place of the
-        // list it does not draw.
+        // list it does not draw. A line that is the field's own (Backup
+        // encryption key's code, #2548) is already named: once is enough.
         const ids = twin.getAttribute("aria-describedby").split(/\s+/)
           .filter((id) => id && (!line || form.querySelector(`#${CSS.escape(id)}`)));
-        if (line && invalid) ids.push(line.id);
+        if (line && invalid && !ids.includes(line.id)) ids.push(line.id);
         node.setAttribute("aria-describedby", ids.join(" "));
       }
       if (invalid) {
