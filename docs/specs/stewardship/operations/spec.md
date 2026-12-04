@@ -2869,8 +2869,10 @@ backup runbook's switch checklist records each step and its check:
 2. **On the host.** With the backup and uploader cron lines commented out
    and no backup or off-site copy running (the off-site copy lock free),
    delete every set folder in the runtime root's `backups/` whose
-   manifest's `recipient_fingerprint` is not the new key's, and every
-   incomplete set folder (no manifest) named before the closing set.
+   manifest's `recipient_fingerprint` is not the new key's, every
+   incomplete set folder (no manifest) named before the closing set, and
+   every set folder sealed to the new key but named before the closing set
+   (such as one an earlier attempt, a re-run or a nightly backup left).
    **Check:** every remaining manifest names the new fingerprint (the
    runbook lists them with `jq -r .recipient_fingerprint` over
    `backups/*/manifest.json`), and no set folder is named before the
