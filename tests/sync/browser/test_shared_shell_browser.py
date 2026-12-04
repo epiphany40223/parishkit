@@ -1,9 +1,8 @@
 """The shared sidebar shell (#2627, UI-R-007) in Sync's browser engines.
 
 The checks are the shared shell's own (``tests/shared_ui``), on a page that
-belongs to no product; Sync's pages keep their own shell until they adopt
-this one (step 2 of #2627). Sync's shell is checked on its pages in
-``test_shell_browser.py``.
+belongs to no product. Sync's pages stand in this shell (step 2 of #2627);
+it is checked on them in ``test_shell_browser.py`` and ``test_axe.py``.
 """
 
 import pytest

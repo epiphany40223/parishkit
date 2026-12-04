@@ -20,6 +20,8 @@ ASSETS = (
     "parishkit/parishkit.css",
     "parishkit/icons.svg",
     "parishkit/theme.js",
+    "parishkit/shell.css",
+    "parishkit/shell.js",
     "sync/sync.css",
     "sync/sync.js",
     "sync/components/shell.css",
@@ -64,14 +66,20 @@ def test_every_static_reference_in_a_template_is_found():
 
 
 def test_sync_layer_imports_the_shared_family_layer():
-    """sync.css imports the shared app's parishkit.css by a relative address,
-    and only that copy ships: Sync keeps none of the family files (#2600)."""
+    """sync.css imports the shared app's parishkit.css and then its shell.css
+    by relative addresses, and only those copies ship: Sync keeps none of the
+    family files (#2600) and no shell of its own (#2627, UI-R-007)."""
     text = Path(finders.find("sync/sync.css")).read_text()
-    assert '@import url("../parishkit/parishkit.css");' in text
-    for name in ("parishkit.css", "icons.svg", "theme.js"):
+    family = text.index('@import url("../parishkit/parishkit.css");')
+    assert family < text.index('@import url("../parishkit/shell.css");')
+    for name in ("parishkit.css", "icons.svg", "theme.js", "shell.css", "shell.js"):
         (found,) = finders.find(f"parishkit/{name}", find_all=True)
         assert Path(found).parent == FAMILY, name
-        assert list(SYNC.rglob(name)) == [], name
+        # sync/components/shell.css is the Dashboard's own sheet, not a copy
+        # (tests/test_ui_shell.py checks that no Sync sheet copies the shell).
+        dashboard = SYNC / "core/static/sync/components/shell.css"
+        copies = [p for p in SYNC.rglob(name) if p != dashboard]
+        assert copies == [], name
 
 
 def test_the_shared_app_holds_only_the_family_layer():
@@ -106,7 +114,12 @@ def test_no_prototype_only_code_shipped():
 def test_pages_link_the_assets_by_static_url(signed_in):
     """Every page loads the layers and the script from STATIC_URL only."""
     body = signed_in.get("/").content.decode()
-    for name in ("parishkit/theme.js", "sync/sync.css", "sync/sync.js"):
+    for name in (
+        "parishkit/theme.js",
+        "parishkit/shell.js",
+        "sync/sync.css",
+        "sync/sync.js",
+    ):
         assert f"/static/{name}" in body, name
     assert "/static/sync/components/shell.css" in body
     assert "/static/sync/components/states.css" in body
@@ -129,8 +142,8 @@ def test_static_root_is_a_bootstrap_path_with_a_cli_override():
 def test_production_collects_hashed_names_and_rewrites_the_import(tmp_path):
     """Hashed, cache-safe names (production's storage, pinned in
     test_process; serving them is #2225's), and the manifest rewrites
-    sync.css's @import, which climbs out of sync/, to the hashed family
-    layer, so production never loads the unhashed file."""
+    sync.css's @imports, which climb out of sync/, to the hashed family
+    layer and shell, so production never loads the unhashed files."""
     from django.contrib.staticfiles.storage import ManifestStaticFilesStorage
     from django.core.management import call_command
     from django.test import override_settings
@@ -141,11 +154,15 @@ def test_production_collects_hashed_names_and_rewrites_the_import(tmp_path):
         call_command("collectstatic", interactive=False, verbosity=0)
         storage = ManifestStaticFilesStorage()
         hashed = storage.stored_name("sync/sync.css")
-        family = storage.stored_name("parishkit/parishkit.css")
+        imported = [
+            storage.stored_name(f"parishkit/{name}")
+            for name in ("parishkit.css", "shell.css")
+        ]
     assert hashed != "sync/sync.css"
-    assert family != "parishkit/parishkit.css"
-    # The rewritten import is the hashed file's address from sync/.
     text = (tmp_path / hashed).read_text()
-    assert f'@import url("../{family}");' in text
-    assert '@import url("../parishkit/parishkit.css")' not in text
-    assert (tmp_path / family).is_file()
+    for name, stored in zip(("parishkit.css", "shell.css"), imported, strict=True):
+        assert stored != f"parishkit/{name}"
+        # The rewritten import is the hashed file's address from sync/.
+        assert f'@import url("../{stored}");' in text
+        assert f'@import url("../parishkit/{name}")' not in text
+        assert (tmp_path / stored).is_file()

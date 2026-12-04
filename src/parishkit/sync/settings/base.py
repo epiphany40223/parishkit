@@ -145,8 +145,9 @@ LOGIN_URL = "sync:sign-in"
 CSRF_FAILURE_VIEW = "parishkit.sync.core.views.csrf_failure"
 
 # Static assets: Sync's layer and the page script live under
-# parishkit/sync/core/static/sync/; the family layer, the icon sprite and
-# theme.js are the shared app's, under parishkit/ui/static/parishkit/. In
+# parishkit/sync/core/static/sync/; the family layer, the icon sprite,
+# theme.js and the shell (shell.css, shell.js) are the shared app's, under
+# parishkit/ui/static/parishkit/. In
 # production Caddy serves STATIC_ROOT (packaging work, see the deployment
 # spec), which ``parishkit-sync collectstatic`` fills from the bootstrap's
 # ``static_root`` (default ``<data_dir>/static``); the production profile

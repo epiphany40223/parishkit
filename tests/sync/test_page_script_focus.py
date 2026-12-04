@@ -33,7 +33,7 @@ import pytest
 from .test_request_continuations import code_only
 
 ROOT = Path(__file__).resolve().parents[2] / "src" / "parishkit" / "sync"
-# The shared family layer's scripts; Sync's pages load theme.js.
+# The shared family layer's scripts; Sync's pages load theme.js and shell.js.
 FAMILY = ROOT.parent / "ui" / "static"
 # Every Sync script but sync.js, the one owner.
 SCRIPTS = sorted(
@@ -124,8 +124,8 @@ ALLOWED = [
     (
         "shell.js",
         "first.focus();",
-        "the shared shell's drawer (#2627; Sync's pages don't load it yet):"
-        " the person pressed the menu button to open it, so focus goes to"
+        "the shared shell's drawer (#2627, UI-R-007), which Sync's pages"
+        " load: the person pressed the menu button to open it, so focus goes to"
         " its first control while the page behind it is inert (UI-A-005)",
     ),
     (

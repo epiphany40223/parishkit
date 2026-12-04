@@ -2,15 +2,19 @@
  * ParishKit Sync product layer (#2436).
  *
  * Only what makes Sync Sync: its accent (every --accent* token, plus the
- * focus ring and text selection, which follow the accent) and its admin
- * shell (sidebar, brand, navigation, account and Appearance switch, and
- * the narrow-screen top bar). Everything else is the product-neutral
- * family layer in the shared parishkit.ui app's parishkit.css, imported
- * here so a page links one file.
+ * focus ring and text selection, which follow the accent), its module
+ * counts in the navigation and its page-wide notices. Everything else is
+ * shared and imported here, in this order, so a page links one file: the
+ * product-neutral family layer (parishkit.css), then the family's sidebar
+ * shell (shell.css: sidebar, brand, navigation, Appearance, account, the
+ * narrow-screen top bar and drawer, and the skip link; UI-R-007), both in
+ * the shared parishkit.ui app. The shell comes after the family layer and
+ * before Sync's own rules (docs/specs/ui-conventions/spec.md, "The shell").
  * Specification: docs/specs/sync/ui/spec.md.
  */
 
 @import url("../parishkit/parishkit.css");
+@import url("../parishkit/shell.css");
 
 /* ---- Accent: Sync blue ------------------------------------------------- */
 
@@ -24,167 +28,14 @@
 
   --focus: light-dark(#2563eb, #8cb2f8);
   --selection: light-dark(#cddffd, #2a4a86);
-
-  --sidebar-w: 15rem;
-  --topbar-h: 3.25rem;
 }
 
-/* ---- Layout: the shell ------------------------------------------------- */
-
-.shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
-
-.sidebar {
-  position: sticky; top: 0;
-  height: 100vh;
-  display: flex; flex-direction: column;
-  background: var(--surface-subtle);
-  border-inline-end: 1px solid var(--border);
-  overflow-y: auto;
-}
-
-.brand {
-  display: flex; align-items: center; gap: var(--s3);
-  padding: var(--s4) var(--s4) var(--s3);
-  color: var(--text); text-decoration: none;
-}
-/* The brand link fills the sidebar's width and top edge, which clip what
-   is drawn outside it (the sidebar scrolls), so its focus ring is drawn
-   inside. It is the first stop when the drawer opens (sync.js). */
-.brand:focus-visible { outline-offset: -2px; }
-.brand-logo {
-  width: 2.25rem; height: 2.25rem;
-  flex: none;
-  object-fit: contain;
-  border-radius: var(--radius);
-}
-.brand-mark {
-  display: grid; place-items: center;
-  width: 2.25rem; height: 2.25rem; flex: none;
-  border-radius: var(--radius);
-  background: var(--accent); color: var(--accent-on);
-  font-weight: 650; font-size: var(--text-md);
-}
-.brand-name { display: block; font-weight: 600; font-size: var(--text-md); line-height: 1.3; }
-.brand-product { display: block; font-size: var(--text-xs); color: var(--text-muted); }
-
-.nav { padding: var(--s2) var(--s3) var(--s4); flex: 1; }
-.nav-group + .nav-group { margin-top: var(--s4); }
-.nav-heading {
-  margin: 0 0 var(--s1);
-  padding: 0 var(--s3);
-  font-size: var(--text-xs); font-weight: 600;
-  color: var(--text-muted);
-}
-.nav ul { list-style: none; margin: 0; padding: 0; }
-.nav a {
-  display: flex; align-items: center; gap: var(--s3);
-  min-height: 2rem;
-  padding: var(--s1) var(--s3);
-  border-radius: var(--radius);
-  color: var(--text); text-decoration: none;
-  font-size: var(--text-md);
-}
-.nav a:hover { background: var(--surface-hover); }
-.nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
-.nav a[aria-disabled="true"] { color: var(--text-subtle); cursor: not-allowed; }
-.nav a[aria-disabled="true"]:hover { background: none; }
-.nav .nav-count { margin-inline-start: auto; }
-
-.account {
-  display: flex; align-items: center; gap: var(--s3);
-  margin: 0 var(--s3) var(--s3);
-  padding: var(--s3) var(--s2) 0;
-  border-top: 1px solid var(--border);
-}
-.avatar {
-  display: grid; place-items: center;
-  width: 2rem; height: 2rem; flex: none;
-  border-radius: 50%;
-  background: var(--accent-soft); color: var(--accent-text);
-  font-size: var(--text-xs); font-weight: 650;
-}
-.account-name { display: block; font-size: var(--text-md); font-weight: 500; overflow-wrap: anywhere; }
-.account-email { display: block; font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
-/* Sign out sits on its own row under the name, so a long email never
-   squeezes it; it is a POST form carrying the CSRF token. */
-.account { flex-wrap: wrap; }
-.account > span:not(.avatar) { flex: 1 1 0; min-width: 0; }
-.account-signout { flex-basis: 100%; margin: 0 0 var(--s2) calc(2rem + var(--s3) - var(--s2)); }
-
-/* Without a signed-in administrator (sign-in, a not-found page reached
-   signed out) there is no sidebar: the content column is the whole shell. */
-.shell-bare { grid-template-columns: minmax(0, 1fr); }
-
-.main { min-width: 0; }
-.page { max-width: var(--content-max); padding: var(--s6) var(--s8) var(--s12); }
-
-/* The skip link (UI-A-005): the first Tab stop, shown only while focused. */
-.skip-link {
-  position: absolute; top: var(--s2); left: var(--s2); z-index: 50;
-  padding: var(--s2) var(--s3);
-  border-radius: var(--radius);
-  background: var(--surface); color: var(--accent-text);
-  font-weight: 600;
-  transform: translateY(-200%);
-}
-.skip-link:focus-visible { transform: none; }
-
-/* The narrow top bar replaces the sidebar below 60rem. */
-.topbar { display: none; }
-
-@media (width < 60rem) {
-  .shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
-  .sidebar {
-    position: fixed; inset: 0 auto 0 0; z-index: 40;
-    width: min(18rem, 85vw);
-    transform: translateX(-100%);
-    transition: transform .2s var(--ease);
-    box-shadow: var(--shadow-pop);
-  }
-  .shell[data-nav-open] .sidebar { transform: none; }
-  .topbar {
-    position: sticky; top: 0; z-index: 30;
-    display: flex; align-items: center; gap: var(--s3);
-    min-height: 3.25rem;
-    padding: var(--s2) var(--s4);
-    background: var(--surface-subtle);
-    border-bottom: 1px solid var(--border);
-  }
-  .page { padding: var(--s5) var(--s4) var(--s10); }
-}
-
-/* Appearance: Light, Dark or Device, in the sidebar foot. */
-.appearance { margin: 0 var(--s3) var(--s2); }
-.appearance fieldset { margin: 0; }
-.appearance .status-line { min-height: 1.25rem; margin-top: var(--s1); font-size: var(--text-xs); }
-.appearance legend { margin-bottom: var(--s1); font-size: var(--text-xs); font-weight: 600; color: var(--text-muted); }
-.appearance .segmented { display: flex; }
-.appearance .segmented label { flex: 1; justify-content: center; }
-
-/* ---- Parish logo ------------------------------------------------------- */
-
-/*
- * The logo box is as tall as the initials fallback (.brand-mark) so the
- * parish name never moves when a logo is added. Its width follows the
- * logo from square up to 2:1; a wider logo is scaled down to fit inside
- * (object-fit: contain), never cropped or stretched, and a portrait logo
- * is centred in a square. In the dark scheme the box gets a soft light
- * backing (the dark scheme's text colour), because most uploaded logos
- * are dark ink on a transparent background and would vanish on the dark
- * sidebar. The padding is the same in both schemes so nothing shifts.
- */
-.brand-logo {
-  --logo-plate: light-dark(transparent, var(--text));
-  width: auto; min-width: 2.25rem; max-width: 4.5rem;
-  height: 2.25rem;
-  padding: 2px;
-  background: var(--logo-plate);
-}
-
-/* ---- Navigation -------------------------------------------------------- */
+/* ---- Navigation: module counts --------------------------------------- */
 
 /* A module's open problems: icon + number, in the colour of the worst
-   one; the word is in the accessible name and the title. */
+   one; the word is in the accessible name and the title. The entry's
+   other parts are the shared shell's. */
+.nav .nav-count { margin-inline-start: auto; }
 .nav-count {
   display: inline-flex; align-items: center; gap: .2rem;
   font-size: var(--text-xs); font-weight: 650;
@@ -193,38 +44,6 @@
 .nav-count .icon { width: .85rem; height: .85rem; stroke-width: 2.25; }
 .nav-count-danger { color: var(--danger); }
 .nav-count-warning { color: var(--warning); }
-
-/* An unavailable item keeps its place, greyed, with its reason on a
-   second line (also its title and its accessible description). */
-.nav-label { display: block; }
-.nav-reason { display: block; font-size: var(--text-xs); color: var(--text-subtle); line-height: 1.3; }
-.nav a[aria-disabled="true"] .icon { opacity: .7; }
-
-/* ---- Narrow-screen drawer: hidden when closed, scrim when open --------- */
-
-@media (width < 60rem) {
-  /* A closed drawer is off screen AND out of the tab order; visibility
-     flips after the slide-out so the closing slide still shows. */
-  .sidebar { visibility: hidden; transition: transform .2s var(--ease), visibility 0s linear .2s; }
-  .shell[data-nav-open] .sidebar { visibility: visible; transition: transform .2s var(--ease), visibility 0s; }
-
-  /* The open drawer hangs below the top bar, and the top bar sits above
-     the scrim, so its menu button stays visible and closes the drawer
-     (sync.js). The bar has a fixed height for the drawer to start under;
-     a long parish name is cut short with an ellipsis rather than wrap. */
-  .topbar { height: var(--topbar-h); }
-  .topbar .brand-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .shell[data-nav-open] .topbar { z-index: 45; }
-  .sidebar { top: var(--topbar-h); height: auto; }
-
-  /* The scrim dims the page behind the open drawer; a click on it closes
-     the drawer (sync.js). The family --scrim dims it in both schemes. */
-  .shell[data-nav-open]::after {
-    content: "";
-    position: fixed; inset: 0; z-index: 35;
-    background: var(--scrim);
-  }
-}
 
 /* The session-ended notice joins the end of the page content and sticks to
    the bottom of the window: nothing above it moves when it arrives

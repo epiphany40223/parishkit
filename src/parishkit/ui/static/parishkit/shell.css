@@ -8,8 +8,9 @@
  * sidebar; and the print rules. Load it after parishkit.css and before the
  * product layer, which adds only the product's own entries and notices.
  *
- * Built from Sync's shell (sync.css), which is the reference: the rules
- * below keep its values. Two names differ from Sync's, because Stewardship's
+ * Built from Sync's shell, whose values the rules below keep; Sync's
+ * sync.css imports this file in place of its own copy since step 2 of
+ * #2627. Two names differ from Sync's old ones, because Stewardship's
  * classic sheet ui-v1.css styles them and a classic page will stand inside
  * this shell: the brand link is .sidebar-brand (not .brand) and the skip
  * link is .pk-skip-link (not .skip-link). Family tokens only.
