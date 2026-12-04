@@ -52,6 +52,22 @@
 #                           lists. Step 4 then converts the sign-in rules
 #                           between the release's two migrations (host
 #                           half's header). Refused with --rollback.
+#   STEWARDSHIP_BACKUP_PUBLIC_KEY, STEWARDSHIP_BACKUP_KEY_FINGERPRINT
+#                           both, only for the one-time switch to the openssl
+#                           backup key (#2548; removed after it by #2564;
+#                           the deployment runbook's "The backup key
+#                           switch"): the absolute
+#                           path on the host of the copied public key file
+#                           (letters, digits and . _ / - only) and its
+#                           fingerprint (16 lowercase hexadecimal digits).
+#                           The host half checks and stages the file and
+#                           installs it right after the release's migration.
+#                           Refused with --rollback.
+#   STEWARDSHIP_HOST_SUDO   1 to run the host half as `sudo -n env NAME=...
+#                           bash` and the pruning as `sudo -n bash`, for an
+#                           operator whose ssh login is not root (a private
+#                           sudo wrapper would drop the variables above);
+#                           0 or unset (the default) runs both as before.
 #   STEWARDSHIP_PRUNE       on (default), dry-run or off: after a successful
 #                           run, remove old release images from the host
 #                           with tools/stewardship-prune-images.sh (#1661),
@@ -127,7 +143,47 @@ if [ -n "$users_env" ] && [ "$mode" = rollback ]; then
     echo "A rollback never converts; unset the STEWARDSHIP_USERS_* variables. Refusing." >&2
     exit 1
 fi
-[ -z "$users_env" ] || users_env="env $users_env"
+
+# The backup key switch's two inputs (#2548), both or neither, on an upgrade
+# only. They travel in the same environment prefix, and since both must
+# match these patterns no quoting ever reaches the remote login shell. The
+# host half checks them again, and the key file itself.
+key_path=${STEWARDSHIP_BACKUP_PUBLIC_KEY-}
+key_fingerprint=${STEWARDSHIP_BACKUP_KEY_FINGERPRINT-}
+key_env=""
+if [ -n "$key_path$key_fingerprint" ]; then
+    if [ "$mode" = rollback ]; then
+        echo "A rollback never installs a backup key; unset STEWARDSHIP_BACKUP_PUBLIC_KEY and" >&2
+        echo "STEWARDSHIP_BACKUP_KEY_FINGERPRINT. Refusing." >&2
+        exit 1
+    fi
+    if [ -z "$key_path" ] || [ -z "$key_fingerprint" ]; then
+        echo "The backup key switch needs both STEWARDSHIP_BACKUP_PUBLIC_KEY and" >&2
+        echo "STEWARDSHIP_BACKUP_KEY_FINGERPRINT; refusing." >&2
+        exit 1
+    fi
+    [[ $key_path =~ ^/[A-Za-z0-9._/-]+$ ]] || {
+        echo "STEWARDSHIP_BACKUP_PUBLIC_KEY must be an absolute host path of letters, digits and . _ / - only; refusing." >&2
+        exit 1
+    }
+    [[ $key_fingerprint =~ ^[0-9a-f]{16}$ ]] || {
+        echo "STEWARDSHIP_BACKUP_KEY_FINGERPRINT must be 16 lowercase hexadecimal digits; refusing." >&2
+        exit 1
+    }
+    key_env="STEWARDSHIP_BACKUP_PUBLIC_KEY=$key_path STEWARDSHIP_BACKUP_KEY_FINGERPRINT=$key_fingerprint "
+fi
+host_env=$users_env$key_env
+[ -z "$host_env" ] || host_env="env $host_env"
+
+# STEWARDSHIP_HOST_SUDO=1 runs both host scripts under `sudo -n`: -n refuses
+# rather than prompts, since ssh's standard input carries the script, and
+# the `env` prefix comes after sudo, whose environment reset would
+# otherwise drop it. Unset, every command line is exactly what it was.
+case "${STEWARDSHIP_HOST_SUDO:-0}" in
+    0) sudo="" ;;
+    1) sudo="sudo -n " ;;
+    *) echo "STEWARDSHIP_HOST_SUDO must be 0 or 1; refusing." >&2; exit 1 ;;
+esac
 
 # As in the dev deploy tool: upload the host half
 # (tools/stewardship-upgrade-host.sh) to a file and run it from there,
@@ -144,7 +200,7 @@ transcript=$(mktemp)
 trap 'rm -f "$transcript"' EXIT
 set +e
 # shellcheck disable=SC2029 # $args is meant to expand here, %q-quoted for the host
-ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && ${users_env}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$host_script" |
+ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}${host_env}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$host_script" |
     tee "$transcript"
 rc=${PIPESTATUS[0]}
 set -e
@@ -194,7 +250,7 @@ done
 started=$(date -u +%s)
 prune_rc=0
 # shellcheck disable=SC2029 # as above
-"${limiter[@]}" ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$prune_script" || prune_rc=$?
+"${limiter[@]}" ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$prune_script" || prune_rc=$?
 if [ "$prune_rc" -eq 124 ] || [ "$prune_rc" -eq 137 ]; then
     echo "TIMEOUT: the pruning ssh to $host killed after $(( $(date -u +%s) - started ))s (limit ${prune_timeout}s)" >&2
     echo "WARNING: pruning old release images timed out; the $mode itself succeeded." >&2
