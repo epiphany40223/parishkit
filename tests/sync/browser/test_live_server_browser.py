@@ -23,10 +23,24 @@ from .conftest import ENGINES
 pytestmark = pytest.mark.parametrize("browser_engine", ENGINES, indirect=True)
 
 
+def an_earlier_tests_route_task(record):
+    """Whether ``record`` is asyncio's report of a task destroyed while
+    pending, which is how an earlier test's leftover Playwright route task
+    shows up in whichever test the garbage collector runs in (#2618; the
+    leak itself is #2645): the message's second line names the task, a
+    coroutine of Playwright's. Any other asyncio error is not this."""
+    message = record.getMessage()
+    return (
+        record.name == "asyncio"
+        and message.startswith("Task was destroyed but it is pending")
+        and "playwright" in message
+    )
+
+
 def test_concurrent_requests_all_succeed(app, page, monkeypatch, caplog):
     """Four threads of signed-in requests, each renewing the session (a
     write in its own transaction), all answer 200 with nothing logged as
-    an error."""
+    an error (an earlier test's destroyed route task aside)."""
     monkeypatch.setattr(sessions, "RENEW_EVERY", timedelta(0))
     app.sign_in(page.context)
     cookie = next(
@@ -57,7 +71,11 @@ def test_concurrent_requests_all_succeed(app, page, monkeypatch, caplog):
             thread.join(60)
     assert not any(thread.is_alive() for thread in threads)
     assert codes == [200] * 80
-    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
+    assert [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno >= logging.ERROR and not an_earlier_tests_route_task(r)
+    ] == []
 
 
 def app_session_cookie() -> str:
