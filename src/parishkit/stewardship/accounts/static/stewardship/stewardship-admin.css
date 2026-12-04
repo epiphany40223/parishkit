@@ -40,6 +40,10 @@
 .main { min-width: 0; }
 .main:focus { outline: none; }
 .page { max-width: var(--content-max); padding: var(--s5) var(--s8) var(--s12); }
+/* A banner above the page header keeps the header's breathing room; the
+   family layer only spaces one notice from the next. Spaced from the
+   header's side so this sheet names no classic class (#2615). */
+.page > * + .page-header { margin-top: var(--s4); }
 
 /* ---- The parish and the product ---------------------------------------- */
 
