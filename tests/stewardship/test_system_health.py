@@ -3428,7 +3428,7 @@ def test_a_backup_refused_for_its_key_is_a_backups_error():
         "stewardship/system-health-problem.html", {"problem": problem}
     )
     assert "no usable backup encryption key is installed" in sentence
-    assert "switch steps in the backup runbook" in sentence
+    assert "backup runbook describes under Installing the public key" in sentence
     # The time is the newest refusal's, so it is never called a start; every
     # cause the backup worker refuses for is named.
     assert "(most recently at <time" in sentence and "since" not in sentence

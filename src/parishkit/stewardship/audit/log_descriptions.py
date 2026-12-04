@@ -733,7 +733,7 @@ DESCRIPTIONS = {
         "backup encryption key is installed: the key file is missing or "
         "holds a key in the old format. No backup is taken until the server "
         "operator installs the parish's new public key as the backup "
-        "runbook's switch steps say."
+        "runbook describes under Installing the public key."
     ),
     "admin_input_refused": _(
         "An Admin page or pk-admin command refused what the person "
