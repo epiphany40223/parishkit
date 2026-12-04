@@ -365,6 +365,9 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         (["docs/specs/stewardship/operations/spec.md"], COMPOSE),
         # A guide one of compose-core's host-side tests reads.
         (["docs/development/stewardship.md"], COMPOSE),
+        # A help topic is checked by the non-database suite, also in the image.
+        (["src/parishkit/stewardship/help/en/users.md"], COMPOSE),
+        (["src/parishkit/stewardship/DECISIONS.md"], ALL),
         # A guide whose SQL a database test executes keeps the shards.
         (
             ["docs/guides/stewardship-mail-send-report.md"],

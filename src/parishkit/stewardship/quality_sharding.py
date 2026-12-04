@@ -576,6 +576,8 @@ def tree_digest(root: Path) -> str:
         ("src", "*.png"),
         ("src", "*.ico"),
         ("src", "*.txt"),
+        # The help topics (#2606), which the image ships.
+        ("src", "*.md"),
         ("tests", "*.py"),
         ("tests", "*.json"),
         ("tests", "*.yaml"),

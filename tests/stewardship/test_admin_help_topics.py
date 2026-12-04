@@ -1,0 +1,1005 @@
+"""Help topics (#2606): how they are read and drawn, and that they stay true.
+
+The first part checks the reader, the role filter and the drawing with small
+topics written here. The second part checks the topics themselves (UI-R-006 of
+the ParishKit UI conventions and Stewardship's UI spec, "Help"): every page has
+a topic or is listed, everything a topic names exists, its readers can open
+what it describes, and its words suit its audience. A failure names the
+topic's file and line.
+"""
+
+import hashlib
+import re
+from dataclasses import replace
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import pytest
+
+from parishkit.parishsoft import DEFAULT_API_BASE_URL
+from parishkit.stewardship.accounts import admin_navigation as navigation
+from parishkit.stewardship.accounts.integration_forms import KEY_FIELDS
+from parishkit.stewardship.accounts.policy import Capability, Principal
+from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
+from parishkit.stewardship.help import access, rendering, topics
+from parishkit.stewardship.pipeline import Stream, role_actions
+from parishkit.stewardship.reports.ministry_worklist import stage_choices
+from parishkit.stewardship.web.review_worklist import WORDS
+
+from .test_admin_page_names import COMMENT, TEMPLATE_DIR, TEMPLATES
+from .test_admin_wording import RETIRED
+
+PACKAGE = Path(topics.__file__).parents[1]
+ADMINISTRATOR = Principal(UUID(int=1), frozenset({"administrator"}))
+STAFF = Principal(UUID(int=2), frozenset({"staff"}))
+LEADER = Principal(UUID(int=3), frozenset({"ministry_leader"}), frozenset({7}))
+# A Ministry leader who leads no Ministry now, so opens no page but Home.
+LEADS_NOTHING = Principal(UUID(int=4), frozenset({"ministry_leader"}))
+EVERYONE = [ADMINISTRATOR, STAFF, LEADER, LEADS_NOTHING]
+
+FRONT = """---
+title: Users
+audience: it
+summary: Who may sign in.
+pages: [users]
+roles: [administrator]
+phase: any
+---
+"""
+
+
+def problems_of(body="Words.\n", front=FRONT):
+    """Every problem the topic ``users`` has, as the loader says it."""
+    _topic, problems = topics.parse_topic("users", front + body)
+    return list(problems)
+
+
+def read(tmp_path, **files):
+    """``read_topics`` of files written from ``{name: text}`` (_ for a hyphen)."""
+    for name, text in files.items():
+        (tmp_path / f"{name.replace('_', '-')}.md").write_text(text, encoding="utf-8")
+    return topics.read_topics(tmp_path)
+
+
+def drawn(tmp_path, body, role="administrator", **files):
+    """The sanitized HTML of one topic, ``users``, for ``role``."""
+    found, problems = read(tmp_path, users=FRONT + body, **files)
+    assert problems == []
+    reader = access.reader(role)
+    return rendering.sanitize(rendering.draw(found["users"], reader, found))
+
+
+# --- Reading -----------------------------------------------------------------
+
+
+def test_a_topic_is_read_with_its_fields_and_sections():
+    topic, problems = topics.parse_topic(
+        "users",
+        FRONT.replace("[administrator]", "[administrator, staff]")
+        + "Start.\n\n## Add {#add roles=administrator}\n\nText.\n\n### More {#more}\n",
+    )
+    assert problems == []
+    assert (topic.title, topic.audience, topic.phase) == ("Users", "it", "any")
+    assert topic.pages == (topics.PageRef("users"),)
+    assert [section.title for section in topic.sections] == ["", "Add"]
+    assert topic.sections[1].roles == {"administrator"}
+    assert dict(topic.anchors) == {
+        "add": {"administrator"},
+        "more": {"administrator"},
+    }
+
+
+@pytest.mark.parametrize(
+    "front,expected",
+    [
+        ("Words.\n", "users.md:1: the file must start with front matter"),
+        ("---\ntitle: Users\n", "users.md:1: the file must start with front matter"),
+        ("---\ntitle: [\n---\n", "users.md:2: front matter isn't valid YAML"),
+        ("---\n- title\n---\n", "users.md:1: front matter must be fields"),
+        (FRONT.replace("phase: any\n", ""), "users.md:1: 'phase' is missing"),
+        (FRONT.replace("phase", "when"), "users.md:7: 'when' isn't a field"),
+        (
+            FRONT.replace("phase: any", "phase: any\ntitle: Two"),
+            "users.md:8: 'title' is given twice",
+        ),
+        *(
+            (FRONT.replace("title: Users", f"title: {value}"), message)
+            for value, message in (
+                ("3", "users.md:2: 'title' must be text"),
+                ("yes", "users.md:2: 'title' must be text"),
+                ("", "users.md:2: 'title' must be text"),
+                ("[Users]", "users.md:2: 'title' must be text"),
+                # YAML that PyYAML fails to make an object of (a date, a tag).
+                ("2026-13-45", "users.md:2: 'title' must be text"),
+                ("!!int x", "users.md:2: 'title' must be text"),
+                ("!!timestamp x", "users.md:2: 'title' must be text"),
+                ("!!python/object:os.system x", "users.md:2: 'title' must be text"),
+                ("&a [*a]", "users.md:2: 'title' must be text"),
+                ("*a", "users.md:2: front matter isn't valid YAML"),
+                ('"\\UFFFFFFFF"', "users.md:1: front matter isn't valid YAML"),
+                ("[" * 4000, "users.md:1: front matter isn't valid YAML"),
+                ("\x07", "users.md:1: front matter isn't valid YAML"),
+            )
+        ),
+        (
+            FRONT.replace("title: Users", "[title]: Users"),
+            "users.md:2: a field's name must be text",
+        ),
+        (
+            FRONT.replace("[administrator]", "[administrator, 3]"),
+            "users.md:6: 'roles' must be a list",
+        ),
+        (
+            FRONT.replace("[users]", "[[users]]"),
+            "users.md:5: 'pages' must be a list",
+        ),
+        (FRONT.replace(": it", ": [it]"), "users.md:3: 'audience' must be one of"),
+        (FRONT.replace(": it", ": geek"), "users.md:3: 'audience' must be one of"),
+        (FRONT.replace("any", "now"), "users.md:7: 'phase' must be one of before"),
+        (FRONT.replace("[users]", "users"), "users.md:5: 'pages' must be a list"),
+        (
+            FRONT.replace("[users]", "[users, users]"),
+            "users.md:5: 'pages' names something twice",
+        ),
+        (
+            FRONT.replace("[users]", "[accounts]"),
+            "users.md:5: 'accounts' isn't a page in the navigation registry",
+        ),
+        (
+            FRONT.replace("[users]", "[users/7]"),
+            "users.md:5: page 'users' takes no argument",
+        ),
+        (
+            FRONT.replace("[users]", "[integration_settings]"),
+            "users.md:5: page 'integration_settings' is named with one of",
+        ),
+        (
+            FRONT.replace("[users]", "[integration_settings/fax]"),
+            "users.md:5: page 'integration_settings' is named with one of",
+        ),
+        (
+            FRONT.replace("[administrator]", "[admin]"),
+            "users.md:6: 'admin' isn't a role",
+        ),
+        (
+            FRONT.replace("[administrator]", "[]"),
+            "users.md:6: 'roles' must name at least one role",
+        ),
+    ],
+)
+def test_bad_front_matter_is_named_with_its_line(front, expected):
+    assert any(problem.startswith(expected) for problem in problems_of("W.\n", front))
+
+
+# The body starts on line 9 of the file, after FRONT.
+@pytest.mark.parametrize(
+    "body,expected",
+    [
+        ("", "users.md:9: the topic has no text"),
+        ("# Users {#users}\n", "users.md:9: a heading must be ## or ###"),
+        ("W.\n\n## Add\n", "users.md:11: a heading must end in its anchor"),
+        ("## Add {#Add}\n", "users.md:9: a heading must end in its anchor"),
+        (
+            "## A {#a}\n\n## B {#a}\n",
+            "users.md:11: the anchor 'a' is used twice",
+        ),
+        (
+            "## A {#a roles=staff}\n",
+            "users.md:9: a section's roles must be some of the topic's",
+        ),
+        ("## A {#a roles=boss}\n", "users.md:9: 'boss' isn't a role"),
+        (
+            "## A {#a}\n\n### B {#b roles=staff}\n",
+            "users.md:11: only a ## heading keeps its section",
+        ),
+        ("W.\n\n---\n", "users.md:11: a help topic can't hold a hr"),
+        ("W.\nthen ![x](a.png)\n", "users.md:10: a help topic can't hold a image"),
+        ("> Ask someone.\n", "users.md:9: a quote must start with **Ask IT:**"),
+        (">\n", "users.md:9: a quote must start with **Ask IT:**"),
+        ("W.\n\n```sh\nls\n```\n", "users.md:11: a help topic can't hold a fence"),
+        ("W.\n\n    ls\n", "users.md:11: a help topic can't hold a code_block"),
+        # Bold inside bold, which Markdown allows in three ways.
+        ("> **Ask **x** IT:** y\n", "users.md:9: bold can't be inside bold"),
+        ("> **Ask IT:** ****x****\n", "users.md:9: bold can't be inside bold"),
+        ("W.\nand __a **b** c__\n", "users.md:10: bold can't be inside bold"),
+        ("**a [**b**](page:users)**\n", "users.md:9: bold can't be inside bold"),
+        # A heading or a quote inside another block would cut it in two.
+        (
+            "> **Ask IT:** a\n>\n> ## B {#b}\n",
+            "users.md:11: a heading can't be in a quote or a list",
+        ),
+        ("- ## B {#b}\n", "users.md:9: a heading can't be in a quote or a list"),
+        (
+            "> **Ask IT:** a\n> > **Ask IT:** b\n",
+            "users.md:10: a quote can't be in a quote or a list",
+        ),
+        ("- a\n\n  > **Ask IT:** b\n", "users.md:11: a quote can't be in a quote"),
+        ("- a\n  - b\n    - c\n", "users.md:11: a list can be in a list, but no"),
+        (">" * 60 + " a\n", "users.md:9: a quote can't be in a quote or a list"),
+        ("- " * 60 + "a\n", "users.md:9: a list can be in a list, but no deeper"),
+        ("## {#a}\n", "users.md:9: a heading must have words"),
+        ("W.\n\n## **** {#a}\n", "users.md:11: ** here isn't bold"),
+        ("W.\n**Save.\n", "users.md:10: ** here isn't bold"),
+        ("W.\n[](page:users)\n", "users.md:10: a link must have words"),
+        ("[ ](page:users)\n", "users.md:9: a link must have words"),
+    ],
+)
+def test_a_bad_body_is_named_with_its_line(body, expected):
+    found = problems_of(body)
+    assert any(problem.startswith(expected) for problem in found), found
+
+
+@pytest.mark.parametrize(
+    "address,expected",
+    [
+        ("page:accounts", "'accounts' isn't a page in the navigation registry"),
+        ("page:user_edit", "page 'user_edit' can't be opened by a link"),
+        ("page:user_delete", "page 'user_delete' can't be opened by a link"),
+        ("help:nowhere", "there is no help topic 'nowhere'"),
+        ("help:users#gone", "help topic 'users' has no anchor 'gone'"),
+        ("/admin/users/", "a link must be page:, help: or https:"),
+        ("http://example.org/", "a link must be page:, help: or https:"),
+    ],
+)
+def test_a_link_to_nowhere_is_named_with_its_line(tmp_path, address, expected):
+    _topics, problems = read(tmp_path, users=f"{FRONT}One\n[two]({address}).\n")
+    assert problems == [problem for problem in problems if expected in problem] != []
+    assert problems[0].startswith("users.md:10: ")
+
+
+def test_a_list_in_a_list_and_bold_in_a_link_are_read():
+    body = "- a\n  1. [**b**](page:users)\n\n> **Ask IT:** c, *d* and `e`.\n"
+    assert problems_of(body) == []
+
+
+def test_a_file_that_is_not_utf_8_is_named_with_its_line(tmp_path):
+    (tmp_path / "users.md").write_bytes(FRONT.encode() + b"One\ntwo \xe9.\n")
+    (tmp_path / "other.md").write_bytes(b"\xff\xfe")
+    assert topics.read_topics(tmp_path) == (
+        {},
+        [
+            "other.md:1: the file must be UTF-8 text",
+            "users.md:10: the file must be UTF-8 text",
+        ],
+    )
+
+
+def test_line_ends_of_any_system_are_read_alike(tmp_path):
+    """A Unicode line separator is a character of its line, as Markdown has it."""
+    text = f"{FRONT}One\u2028\x0cone\n\n# Two {{#two}}\n"
+    expected = "users.md:11: a heading must be ## or ###; the title is the page's"
+    for end in ("\n", "\r\n", "\r"):
+        (tmp_path / "users.md").write_bytes(text.replace("\n", end).encode())
+        assert topics.read_topics(tmp_path)[1] == [expected]
+
+
+def test_a_topic_file_name_is_a_slug():
+    _topic, problems = topics.parse_topic("My_Topic", FRONT + "Words.\n")
+    assert problems == [
+        "My_Topic.md:1: a topic's file name is lower-case words joined by hyphens"
+    ]
+
+
+# --- Drawing -----------------------------------------------------------------
+
+
+def test_links_and_anchors_are_drawn(tmp_path):
+    html = drawn(
+        tmp_path,
+        "See [Users](page:users), [ParishSoft](page:integration_settings/parishsoft),"
+        " [adding](help:users#add) and [docs](https://example.org/).\n\n"
+        "## Add {#add}\n\nText.\n",
+    )
+    assert '<a href="/admin/users/">Users</a>' in html
+    assert 'href="/admin/system/integrations/parishsoft/"' in html
+    assert 'href="/admin/help/users/#help-users-add"' in html
+    assert '<a href="https://example.org/">docs</a>' in html
+    assert '<h2 id="help-users-add">Add</h2>' in html
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<script>alert(1)</script>\n",
+        'Text <img src=x onerror="alert(1)"> here.\n',
+        '<p style="color:red" onclick="x()">Hi</p>\n',
+    ],
+)
+def test_raw_html_is_drawn_as_its_own_text(tmp_path, body):
+    html = drawn(tmp_path, body)
+    assert "&lt;" in html
+    assert not re.search(r"<(?!/?p>)", html), html
+
+
+def test_a_script_address_is_never_a_link(tmp_path):
+    assert "<a" not in drawn(tmp_path, "[x](javascript:alert(1))\n")
+
+
+def test_the_sanitizer_drops_what_a_topic_never_uses():
+    html = rendering.sanitize(
+        '<h2 id="a" class="b" style="c" onclick="d">T</h2><iframe src="/x"></iframe>'
+        '<a href="javascript:e" target="_blank">f</a><script>g</script>'
+    )
+    assert html == '<h2 id="a">T</h2><a>f</a>'
+
+
+def test_a_section_kept_to_a_role_is_left_out_for_others(tmp_path):
+    front = FRONT.replace("[administrator]", "[administrator, staff]")
+    found, problems = read(
+        tmp_path, users=front + "All.\n\n## Mine {#mine roles=administrator}\n\nSome.\n"
+    )
+    assert problems == []
+    assert "Some." in rendering.draw(found["users"], ADMINISTRATOR, found)
+    assert "Some." not in rendering.draw(found["users"], STAFF, found)
+
+
+def test_a_link_its_reader_may_not_follow_keeps_only_its_words(tmp_path):
+    body = (
+        "[Users](page:users), [Census](page:census_changes), [mine](help:mine), "
+        "[part](help:users#part).\n\n## Part {#part roles=administrator}\n\nText.\n"
+    )
+    found, problems = read(
+        tmp_path,
+        users=FRONT.replace("[administrator]", "[administrator, staff]") + body,
+        mine=FRONT + "Words.\n",
+    )
+    assert problems == []
+    html = rendering.draw(found["users"], STAFF, found)
+    assert "<p>Users, <a href=" in html and ">Census</a>, mine, part.</p>" in html
+    assert rendering.draw(found["users"], ADMINISTRATOR, found).count("<a ") == 4
+
+
+def test_a_leader_of_no_ministry_is_drawn_no_link_they_may_not_open(every):
+    """They read the same words, without links to the pages and topics of requests."""
+    leads = rendering.topic_html("for-ministry-leaders", LEADER)
+    none = rendering.topic_html("for-ministry-leaders", LEADS_NOTHING)
+    assert 'href="/admin/help/ministry-requests/#' in leads
+    assert "Review in bulk</a>" in leads and "Review one at a time</a>" in leads
+    assert re.findall(r'href="([^"]*)"', none) == ["/admin/"]
+    assert re.sub(r"<[^>]*>", "", none) == re.sub(r"<[^>]*>", "", leads)
+
+
+@pytest.mark.parametrize("principal", EVERYONE)
+def test_every_drawn_link_is_one_its_reader_may_open(every, principal):
+    """Each link drawn leads to a page or a topic this very reader opens."""
+    pages = {
+        page.url()
+        for page in topics.PAGE_REFS
+        if navigation.PAGES[page.key].linkable
+        and not _needs_arguments(page)
+        and access.may_open(principal, page.key)
+    }
+    seen = {
+        rendering.topic_url(topic.slug)
+        for topic in access.visible(principal, every.values())
+    }
+    for slug in every:
+        for address in re.findall(
+            r'href="([^"]*)"', rendering.topic_html(slug, principal)
+        ):
+            page = address.partition("#")[0]
+            assert page.startswith("https://") or page in pages | seen, (slug, page)
+
+
+def _needs_arguments(page):
+    """Whether no plain link opens ``page``: its address names a record."""
+    try:
+        page.url()
+    except ValueError:
+        return True
+    return False
+
+
+def test_a_topic_its_reader_does_not_see_is_drawn_empty(every):
+    """``topic_html`` checks who sees a topic itself, whoever calls it."""
+    assert rendering.topic_html("ministry-requests", LEADER)
+    for slug, principal in (
+        ("ministry-requests", LEADS_NOTHING),
+        ("connect-parishsoft", STAFF),
+        ("connect-parishsoft", LEADER),
+        ("before-the-campaign", STAFF),
+        ("glossary", Principal(UUID(int=5))),
+    ):
+        assert rendering.topic_html(slug, principal) == ""
+
+
+# --- Roles -------------------------------------------------------------------
+
+
+def test_only_listed_pages_outside_the_menu_are_for_more_than_administrators():
+    """A page neither in the menu nor in CHECKS is an Administrator's.
+
+    So a new page under a Staff entry is not offered to Staff by chance: its
+    view's own check is read, and the page listed, first.
+    """
+    assert set(access.CHECKS) <= set(navigation.PAGES) - navigation.MENU_NAMES
+    shared = {
+        check
+        for check in access.CHECKS.values()
+        if check is not None and not isinstance(check, Capability)
+    }
+    assert shared <= navigation.MENU_NAMES
+    assert {
+        key
+        for key in navigation.PAGES.keys() - navigation.MENU_NAMES
+        if access.page_roles(key) != {"administrator"}
+    } == set(access.CHECKS)
+
+
+@pytest.mark.parametrize(
+    "key,roles",
+    [
+        ("index", set(ROLE_LEVELS)),
+        ("ministry_report", set(ROLE_LEVELS)),
+        ("ministry_followup_item", set(ROLE_LEVELS)),
+        ("review_wizard", set(ROLE_LEVELS)),
+        ("report_export", set(ROLE_LEVELS)),
+        ("census_changes", {"staff", "administrator"}),
+        ("timeline", {"staff", "administrator"}),
+        ("reports", {"staff", "administrator"}),
+        ("report_emails", {"staff", "administrator"}),
+        ("report_email_edit", {"administrator"}),
+        ("timeline", {"staff", "administrator"}),
+        ("information_item", {"staff", "administrator"}),
+        ("daily_digest_snapshot", {"staff", "administrator"}),
+        ("weekly_digest_snapshot", {"staff", "administrator"}),
+        ("weekly_digest_item", {"staff", "administrator"}),
+        ("report_email_send", {"staff", "administrator"}),
+        ("review_wizard_page", set(ROLE_LEVELS)),
+        ("held_emails", {"administrator"}),
+        ("configuration_request", {"administrator"}),
+        ("update_parishsoft", {"administrator"}),
+        ("go_live_prepare", {"administrator"}),
+        ("users", {"administrator"}),
+        ("integration_settings", {"administrator"}),
+    ],
+)
+def test_page_roles_follow_the_menu(key, roles):
+    assert access.page_roles(key) == roles
+
+
+def test_a_person_sees_only_topics_of_pages_they_may_open(tmp_path):
+    everyone = FRONT.replace("[administrator]", f"[{', '.join(ROLE_LEVELS)}]")
+    found, problems = read(
+        tmp_path,
+        users=FRONT + "W.\n",
+        census=everyone.replace("[users]", "[census_changes]") + "W.\n",
+        requests=everyone.replace("[users]", "[ministry_report]") + "W.\n",
+        guide=everyone.replace("[users]", "[]") + "W.\n",
+    )
+    assert problems == []
+
+    def seen(principal):
+        """The names of the topics ``principal`` sees."""
+        return {topic.slug for topic in access.visible(principal, found.values())}
+
+    assert seen(ADMINISTRATOR) == {"users", "census", "requests", "guide"}
+    assert seen(STAFF) == {"census", "requests", "guide"}
+    assert seen(LEADER) == {"requests", "guide"}
+    # A leader who leads no Ministry opens no page, and no role sees nothing.
+    assert seen(LEADS_NOTHING) == {"guide"}
+    assert seen(Principal(UUID(int=5))) == set()
+
+
+# --- The topics themselves ---------------------------------------------------
+
+
+# The pages that had no topic when this list was reviewed (#2606). Never edit
+# it: the digest below pins it. A page's "About this page" panel goes only when
+# a help panel shows its topic (Stewardship's UI spec, "Help"), so the pages
+# that have a topic already keep theirs until then.
+REVIEWED = {
+    "artwork_settings",
+    "artwork_upload",
+    "automation_access",
+    "automation_approval",
+    "background",
+    "background_task_page",
+    "branding_settings",
+    "campaign_clone",
+    "campaign_comparison",
+    "campaign_create",
+    "campaign_mail",
+    "campaign_mail_families",
+    "campaign_settings",
+    "census_changes",
+    "configuration_request",
+    "content_catalog",
+    "content_delete",
+    "content_edit",
+    "content_history",
+    "content_history_revision",
+    "content_revision",
+    "daily_digest_snapshot",
+    "deliveries",
+    "delivery",
+    "delivery_control",
+    "delivery_refusal",
+    "delivery_refusals",
+    "family_directory",
+    "family_email_sends",
+    "family_portal",
+    "financial_report",
+    "go_live",
+    "go_live_confirm",
+    "go_live_families",
+    "go_live_prepare",
+    "held_emails",
+    "hosted_file_delete",
+    "hosted_file_rename",
+    "hosted_files",
+    "index",
+    "information_item",
+    "information_queue",
+    "integration_settings/backup",
+    "integration_settings/backup_key",
+    "integration_settings/email",
+    "integration_settings/google_workspace",
+    "integration_settings/slack",
+    "integrations",
+    "limitations_report",
+    "logs",
+    "mail_queue",
+    "ministries",
+    "parish_settings",
+    "parishsoft_fixes",
+    "past_campaigns",
+    "pledges_to_enter",
+    "presence",
+    "production_progress",
+    "reminder_workgroup",
+    "report_email_edit",
+    "report_email_new",
+    "report_email_send",
+    "report_email_send_item",
+    "report_emails",
+    "report_export",
+    "reports",
+    "response_dashboard",
+    "review_wizard",
+    "review_wizard_page",
+    "schedule_calendar",
+    "schedule_delete",
+    "schedule_edit",
+    "schedule_new",
+    "schedule_settings",
+    "share_settings",
+    "signed_in_sessions",
+    "source_form",
+    "source_refresh",
+    "system_health",
+    "timeline",
+    "update_parishsoft",
+    "user_delete",
+    "user_edit",
+    "user_leader_emails",
+    "user_leader_import",
+    "user_new",
+    "user_timeline",
+    "users",
+    "weekly_digest_item",
+    "weekly_digest_snapshot",
+}
+REVIEWED_SHA256 = "93894765ccfd064167d5dd5167fee83f46bcbee0fd4b84a1df29a2ab45c8c67a"
+# The reviewed pages since given a topic, or taken out of the portal.
+GIVEN_A_TOPIC = frozenset()
+# The pages added since with no topic, each with the reason it has none, which
+# the pull request's reviewer accepts: {"page": "why no topic can cover it yet"}.
+ADDED = {}
+# What has no topic now. It may only shrink, but for what ADDED gives a reason.
+NO_TOPIC_YET = (REVIEWED - GIVEN_A_TOPIC) | ADDED.keys()
+
+# The getting-started guide, which must lead to every menu entry.
+GUIDE = {
+    "getting-started",
+    "before-the-campaign",
+    "during-the-campaign",
+    "after-the-campaign",
+    "for-ministry-leaders",
+}
+
+# The template of each page a topic names controls of, when the page-name
+# tests leave it out.
+PAGE_TEMPLATES = TEMPLATES | {
+    "ministry_report": "ministry-requests.html",
+    "integration_settings": "integration-settings.html",
+}
+# What a page that shares its template with others is known to be, so that
+# the branches drawn only for another are left out.
+PAGE_FACTS = {
+    "integration_settings/parishsoft": {"target": "parishsoft", "removable": None},
+}
+# The controls a page's modules word, from the tables the page draws them from.
+TABLE_LABELS = {
+    "ministry_report": {
+        *(
+            # "To review (3)": the Stage filter's choices carry their counts.
+            label.rpartition(" (")[0]
+            for leader in (False, True)
+            for _value, label in stage_choices({}, leader)
+        ),
+        *(
+            WORDS[action].button
+            for action in role_actions(Stream.MINISTRY, {"administrator"})
+            if action in WORDS
+        ),
+    },
+    "integration_settings/parishsoft": {str(KEY_FIELDS["parishsoft"][0])},
+}
+
+# Words a member of the church staff need not know (Stewardship's UI spec,
+# "Help"): a staff topic uses them only in an Ask IT callout.
+IT_TERMS = re.compile(
+    r"\b(?:api|client secret|command line|containers?|cron|database|dkim|dmarc|"
+    r"dns|docker|domain-wide|endpoints?|env(?:ironment)? variables?|firewalls?|"
+    r"host ?names?|https?|imap|ip address(?:es)?|json|oauth|scopes?|servers?|"
+    r"service accounts?|smtp|spf|ssh|ssl|tls|tokens?|urls?|webhooks?|yaml)\b",
+    re.I,
+)
+SUMMARY_WORDS = 25
+PARAGRAPH_WORDS = 60
+
+
+@pytest.fixture(scope="module")
+def every():
+    """Every topic, by name."""
+    return topics.load_topics()
+
+
+def where(topic, place):
+    """A failure's place: the topic's file and line (a field's, by its name)."""
+    return f"{topic.slug}.md:{topic.places.get(place, place)}"
+
+
+def texts(topic):
+    """``(section, line, inline token, whether in an Ask IT callout)`` in order."""
+    for section in topic.sections:
+        for token, callout in topics.inlines(section.tokens):
+            yield section, token.map[0], token, callout
+
+
+def blocks(topic):
+    """``(line, the topic with only that block)`` of each block, in order."""
+    for section in topic.sections:
+        block, depth = [], 0
+        for token in section.tokens:
+            block.append(token)
+            depth += token.nesting
+            if depth == 0:
+                part = replace(section, tokens=tuple(block))
+                yield block[0].map[0], replace(topic, sections=(part,))
+                block = []
+        assert block == [], topic.slug
+
+
+def test_every_topic_is_read_without_a_problem():
+    _topics, problems = topics.read_topics(topics.DIRECTORY)
+    assert problems == []
+
+
+@pytest.mark.parametrize("principal", EVERYONE)
+def test_every_topic_is_drawn_whole(every, principal):
+    """The sanitizer drops nothing a topic uses, and nothing scripted is drawn."""
+
+    def tags(html):
+        """The tags of drawn HTML, a void one written without its slash."""
+        return re.findall(r"<[^>]*>", re.sub(r"<(\w+) ?/>", r"<\1>", html))
+
+    wrong = []
+    for topic in access.visible(principal, every.values()):
+        html = rendering.topic_html(topic.slug, principal)
+        assert html and html == rendering.topic_html(topic.slug, principal)
+        for line, block in blocks(topic):
+            draft = rendering.draw(block, access.reader_of(principal), every)
+            kept = rendering.sanitize(draft)
+            if tags(kept) != tags(draft):
+                wrong.append(f"{where(topic, line)}: the sanitizer drops some of it")
+            if re.search(r"<(?:script|style)|\s(?:on\w+|style)=", kept):
+                wrong.append(f"{where(topic, line)}: scripted")
+    assert wrong == []
+
+
+def test_every_page_has_one_topic_or_is_listed(every):
+    """A page has exactly one topic, or is in the reviewed list, never both."""
+    owners = {}
+    for topic in every.values():
+        for page in topic.pages:
+            owners.setdefault(str(page), []).append(where(topic, "pages"))
+    names = {str(page) for page in topics.PAGE_REFS}
+    assert {page: files for page, files in owners.items() if len(files) > 1} == {}
+    assert sorted(names - owners.keys() - NO_TOPIC_YET) == [], "pages with no topic"
+    assert {page: owners[page] for page in owners.keys() & NO_TOPIC_YET} == {}, (
+        "these have a topic: add them to GIVEN_A_TOPIC, or remove them from ADDED"
+    )
+    assert sorted(NO_TOPIC_YET - names) == [], (
+        "no such page: add it to GIVEN_A_TOPIC, or remove it from ADDED"
+    )
+
+
+def test_the_list_of_pages_with_no_topic_only_shrinks(every):
+    """A page leaves it for a topic, and joins it only with a stated reason."""
+    digest = hashlib.sha256("\n".join(sorted(REVIEWED)).encode()).hexdigest()
+    assert (len(REVIEWED), digest) == (90, REVIEWED_SHA256), (
+        "REVIEWED is never edited: use GIVEN_A_TOPIC, or ADDED with a reason"
+    )
+    names = {str(page) for page in topics.PAGE_REFS}
+    owned = {str(page) for topic in every.values() for page in topic.pages}
+    assert REVIEWED >= GIVEN_A_TOPIC
+    assert sorted((GIVEN_A_TOPIC & names) - owned) == [], "each needs its topic"
+    assert sorted(ADDED.keys() & REVIEWED) == [], "a page never comes back"
+    assert [page for page, why in ADDED.items() if len(why.split()) < 4] == [], (
+        "say why the page can't have a topic yet"
+    )
+
+
+def test_a_topic_is_read_only_by_roles_that_may_open_its_pages(every):
+    wrong = [
+        f"{where(topic, 'roles')}: {role} may not open {page}"
+        for topic in every.values()
+        for page in topic.pages
+        for role in sorted(topic.roles - access.page_roles(page.key))
+    ]
+    assert wrong == []
+
+
+def test_every_link_leads_somewhere_for_one_of_its_readers(every):
+    """A link nobody who reads its section may follow is a mistake."""
+    wrong = []
+    for topic in every.values():
+        for section, _line, token, callout in texts(topic):
+            for line, address in topics.links(token):
+                if not any(
+                    rendering.link_target(address, access.reader(role), every)
+                    for role in section.roles
+                ):
+                    wrong.append(f"{where(topic, line)}: {address}")
+                if topic.audience == "staff" and address.startswith("help:"):
+                    target = every[topics.help_target(address)[0]]
+                    if target.audience == "it" and not callout:
+                        wrong.append(f"{where(topic, line)}: {address}, not in Ask IT")
+    assert wrong == []
+
+
+def test_the_guide_leads_to_every_menu_entry(every):
+    """Each entry is linked by the guide, or by a topic the guide links."""
+    assert set(every) >= GUIDE
+    reached, read = set(GUIDE), set()
+    for slug in GUIDE:
+        for _section, _line, token, _callout in texts(every[slug]):
+            for _at, address in topics.links(token):
+                if address.startswith("help:"):
+                    reached.add(topics.help_target(address)[0])
+    for slug in reached:
+        read |= {page.key for page in every[slug].pages}
+        for _section, _line, token, _callout in texts(every[slug]):
+            for _at, address in topics.links(token):
+                if address.startswith("page:"):
+                    read.add(topics.PageRef.parse(address[5:]).key)
+    assert sorted(navigation.MENU_NAMES - read) == []
+
+
+def known(condition, facts):
+    """Whether an ``{% if %}`` condition is True or False; None if not known.
+
+    ``facts`` are variables' values: text compared with ``==`` or ``!=``, or
+    None for a variable that is false.
+    """
+    answers = set()
+    for part in condition.split(" and "):
+        found = re.fullmatch(r"(\w+)(?: (==|!=) ['\"](\w+)['\"])?", part.strip())
+        if not found or found[1] not in facts or " or " in condition:
+            answers.add(None)
+        elif found[2]:
+            answers.add((facts[found[1]] == found[3]) == (found[2] == "=="))
+        else:
+            answers.add(bool(facts[found[1]]))
+    return False if False in answers else None if None in answers else True
+
+
+def drawn_parts(text, facts):
+    """A template's text, without the branches ``facts`` say aren't drawn."""
+    kept, branches = [], []
+    for part in re.split(r"({%.*?%})", text):
+        tag = re.fullmatch(r"{%\s*(if|elif|else|endif)\b\s*(.*?)\s*%}", part)
+        if not tag:
+            if all(shown for shown, _taken in branches):
+                kept.append(part)
+        elif tag[1] == "endif":
+            branches.pop()
+        else:
+            answer = True if tag[1] == "else" else known(tag[2], facts)
+            taken = False if tag[1] == "if" else branches.pop()[1]
+            shown = not taken and answer is not False
+            branches.append((shown, taken or answer is True))
+    return "".join(kept)
+
+
+def template_labels(name, seen, facts):
+    """Every translated string of a template and the templates it includes."""
+    if name in seen:
+        return set()
+    seen.add(name)
+    text = COMMENT.sub("", (TEMPLATE_DIR / name).read_text(encoding="utf-8"))
+    text = drawn_parts(text, facts)
+    labels = {
+        " ".join((first or second or block).split())
+        for first, second, block in re.findall(
+            r"""{% translate (?:"([^"]*)"|'([^']*)')"""
+            r"|{% blocktranslate[^%]*%}(.*?){% (?:plural|endblocktranslate)",
+            text,
+            re.S,
+        )
+    }
+    for included in re.findall(r"""{% include ["']stewardship/([^"']+)""", text):
+        labels |= template_labels(included, seen, facts)
+    return labels
+
+
+def page_labels(page):
+    """Every label ``page`` can draw, from its templates and its label tables."""
+    assert page.key in PAGE_TEMPLATES, f"add {page}'s template to PAGE_TEMPLATES"
+    facts = PAGE_FACTS.get(str(page), {})
+    labels = template_labels(PAGE_TEMPLATES[page.key], set(), facts)
+    return labels | TABLE_LABELS.get(str(page), set())
+
+
+def test_a_label_is_of_its_own_page():
+    """Stored values, icon names and another page's controls are no labels."""
+    requests = page_labels(topics.PageRef("ministry_report"))
+    assert requests >= {"To review", "Confirmed", "Accepted", "Accept", "Every stage"}
+    assert not requests & {"confirmed", "to_review", "entered_box"}
+    assert not requests & {"Handled", "To handle"}
+    parishsoft = page_labels(topics.PageRef("integration_settings", "parishsoft"))
+    assert parishsoft >= {"New ParishSoft API key", "Save", "Apply", "Basic schedule"}
+    assert not parishsoft & {
+        "New Slack bot token",
+        "Remove Slack",
+        "Slack channel ID",
+        "Test access",
+        "Turn off off-site copies",
+    }
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("{% if target == 'a' %}1{% else %}2{% endif %}", "1"),
+        ("{% if target != 'a' %}1{% elif x %}2{% else %}3{% endif %}", "23"),
+        ("{% if x and target == 'b' %}1{% endif %}2", "2"),
+        ("{% if x or target == 'b' %}1{% endif %}2", "12"),
+        ("{% if no %}1{% if x %}2{% endif %}{% endif %}3", "3"),
+        ("{% if x %}1{% elif target == 'a' %}2{% else %}3{% endif %}", "12"),
+    ],
+)
+def test_branches_drawn_only_for_another_page_are_left_out(text, expected):
+    assert drawn_parts(text, {"target": "a", "no": None}) == expected
+
+
+def test_every_control_a_topic_names_is_on_its_page(every):
+    """Bold is a control's label, word for word, or a lead-in that ends in a colon.
+
+    The control is on one of the topic's pages or on a page linked in the same
+    section. A lead-in starts its paragraph or list item, so a colon elsewhere
+    can't hide a control from this check.
+    """
+    labels = {}
+    wrong = []
+    for topic in every.values():
+        for section in topic.sections:
+            pages = set(topic.pages)
+            for token, _callout in topics.inlines(section.tokens):
+                pages |= {
+                    topics.PageRef.parse(address[5:])
+                    for _line, address in topics.links(token)
+                    if address.startswith("page:")
+                }
+            for token, _callout in topics.inlines(section.tokens):
+                for line, words in topics.bold_runs(token):
+                    if words.endswith(":"):
+                        if not token.content.startswith(f"**{words}**"):
+                            wrong.append(f"{where(topic, line)}: {words!r} isn't first")
+                        continue
+                    for page in pages - labels.keys():
+                        labels[page] = page_labels(page)
+                    if not any(words in labels[page] for page in pages):
+                        wrong.append(f"{where(topic, line)}: {words!r} is on no page")
+    assert wrong == []
+
+
+def test_no_ministry_leader_is_sent_to_it(every):
+    """A leader asks the parish office or a Staff person (an Administrator decision)."""
+    wrong = []
+    for topic in every.values():
+        for section, line, token, callout in texts(topic):
+            read = topic.audience == "staff" and "ministry_leader" in section.roles
+            if read and (callout or re.search(r"\bIT\b", topics.plain(token))):
+                wrong.append(f"{where(topic, line)}: a Ministry leader reads this")
+    assert wrong == []
+
+
+def test_the_parishsoft_host_is_the_one_refreshes_use(every):
+    """Connect ParishSoft names the host a server must reach."""
+    topic = every["connect-parishsoft"]
+    hosts = {
+        where(topic, line): child.content
+        for _section, _line, token, _callout in texts(topic)
+        for line, child in topics.lines_of(token)
+        if child.type == "code_inline" and "." in child.content
+    }
+    assert set(hosts.values()) == {urlsplit(DEFAULT_API_BASE_URL).hostname}, hosts
+
+
+def test_a_topics_summary_is_one_short_sentence(every):
+    wrong = [
+        f"{where(topic, 'summary')}: {topic.summary}"
+        for topic in every.values()
+        if len(topic.summary.split()) > SUMMARY_WORDS
+        or not re.fullmatch(r"[^.?!]+\.", topic.summary)
+    ]
+    assert wrong == []
+
+
+def test_paragraphs_are_short(every):
+    wrong = [
+        f"{where(topic, line)}: {len(topics.plain(token).split())} words"
+        for topic in every.values()
+        for _section, line, token, _callout in texts(topic)
+        if len(topics.plain(token).split()) > PARAGRAPH_WORDS
+    ]
+    assert wrong == []
+
+
+def test_a_staff_topic_uses_no_it_words_outside_ask_it(every):
+    wrong = []
+    for topic in every.values():
+        if topic.audience != "staff":
+            continue
+        for field in ("title", "summary"):
+            for word in IT_TERMS.findall(getattr(topic, field)):
+                wrong.append(f"{where(topic, field)}: {word!r}")
+        for _section, line, token, callout in texts(topic):
+            if not callout:
+                for word in IT_TERMS.findall(topics.plain(token)):
+                    wrong.append(f"{where(topic, line)}: {word!r}")
+    assert wrong == []
+
+
+def test_it_words_are_found():
+    """The list is matched as whole words, in any case."""
+    assert IT_TERMS.findall("The API key, an OAuth client and DNS.") == [
+        "API",
+        "OAuth",
+        "DNS",
+    ]
+    assert not IT_TERMS.search("Scoped? No: the observers, capital and JSONs.")
+
+
+def test_topics_use_no_retired_word(every):
+    """The retired words of the UX conventions, with their replacements there."""
+    wrong = []
+    for topic in every.values():
+        found = [("title", topic.title), ("summary", topic.summary)] + [
+            (line, topics.plain(token))
+            for _section, line, token, _callout in texts(topic)
+        ]
+        for line, text in found:
+            for term, pattern in RETIRED.items():
+                # A word retired in one area only is paired with its paths.
+                if isinstance(pattern, tuple):
+                    pattern, paths = pattern
+                    if not paths.search(topic.slug):
+                        continue
+                if pattern.search(text):
+                    wrong.append(f"{where(topic, line)}: {term!r}")
+    assert wrong == []
+
+
+@pytest.mark.parametrize(
+    "ignore", [".dockerignore", "deploy/stewardship/Dockerfile.dockerignore"]
+)
+def test_the_image_gets_the_topics(ignore):
+    """Both ignore files admit exactly the help folder's Markdown."""
+    text = (PACKAGE.parents[2] / ignore).read_text(encoding="utf-8")
+    assert "!src/parishkit/stewardship/help/**/*.md" in text.splitlines()
+    assert "!src/**/*.md" not in text
