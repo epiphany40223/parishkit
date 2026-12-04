@@ -98,8 +98,12 @@ kiwisolver==1.5.1
     # via matplotlib
 kombu==5.6.2
     # via celery
+markdown-it-py==4.3.0
+    # via parishkit (pyproject.toml)
 matplotlib==3.11.2
     # via parishkit (pyproject.toml)
+mdurl==0.1.2
+    # via markdown-it-py
 nh3==0.3.7
     # via parishkit (pyproject.toml)
 numpy==2.5.3
