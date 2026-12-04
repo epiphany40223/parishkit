@@ -32,6 +32,23 @@ the rendered ingress network has no IPv6, so Docker would forward every IPv6
 visitor from one bridge address, and the per-address sign-in limits would
 treat all of those Families as one client and start refusing them.
 
+The operator tools reach the host over ssh with a post-quantum key exchange
+only, never a classical fallback
+([operator ssh key exchange](../specs/stewardship/operations/spec.md#operator-ssh-key-exchange)).
+Both the host and the machine you run the tools from need OpenSSH 8.9 or
+newer (Ubuntu 22.04 has 8.9, 24.04 has 9.6); check each with `ssh -V`.
+`ssh -Q kex` on your machine must list `mlkem768x25519-sha256` or
+`sntrup761x25519-sha512@openssh.com`. Otherwise every tool stops at or
+before its first connection with one of these errors:
+
+- `This machine's ssh knows no post-quantum key exchange` means your
+  machine's OpenSSH is too old or lacks them: upgrade it. Nothing was
+  connected to.
+- `Unable to negotiate with HOST port 22: no matching key exchange method found. Their offer: ...`
+  (ssh's status 255, followed by the tool's own explanation) means the host
+  offers no post-quantum key exchange: upgrade its OpenSSH, or remove the
+  `KexAlgorithms` line in its `sshd_config` that leaves them out.
+
 The [Google setup guide](stewardship-google-setup.md) walks through every
 Google item below, click by click.
 
@@ -947,8 +964,12 @@ host directly (`--keep N`, `--protect IMAGE`, `--dry-run`,
 `--keep-build-cache`; its header lists them):
 
 ```sh
-ssh HOST bash -s -- --dry-run < tools/stewardship-prune-images.sh
+ssh -o KexAlgorithms=sntrup761x25519-sha512@openssh.com -o ControlPath=none \
+    HOST bash -s -- --dry-run < tools/stewardship-prune-images.sh
 ```
+
+Its two ssh options require a post-quantum key exchange, as the tools' own
+calls do ([Before you start](#before-you-start)).
 
 It does not do everything an upgrade may need. Connection limits are no
 longer a one-time step: since #2333 step 4 sets them with

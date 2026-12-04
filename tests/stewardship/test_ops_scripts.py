@@ -22,6 +22,15 @@ from pathlib import Path
 
 import pytest
 
+from .test_ops_ssh_kex import (
+    NO_PQ,
+    SSH_OPTIONS,
+    SSH_OPTIONS_OLD,
+    SSH_Q,
+    SSH_Q_NONE,
+    SSH_Q_OLD,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 OPS = ROOT / "tools" / "stewardship-ops"
 SCRIPTS = (
@@ -87,7 +96,8 @@ def test_scripts_are_executable_strict_bash():
         assert "set -euo pipefail" in text, name
         assert "# Usage: tools/stewardship-ops/" + name in text, name
         assert subprocess.run(["bash", "-n", str(script)]).returncode == 0, name
-    assert subprocess.run(["bash", "-n", str(OPS / "lib.sh")]).returncode == 0
+    for name in ("lib.sh", "ssh-kex.sh"):
+        assert subprocess.run(["bash", "-n", str(OPS / name)]).returncode == 0
 
 
 def test_shellcheck_is_clean():
@@ -97,7 +107,12 @@ def test_shellcheck_is_clean():
             pytest.fail("the CI runner lacks shellcheck")
         pytest.skip("shellcheck is not installed")
     result = subprocess.run(
-        ["shellcheck", "-s", "bash", *(str(OPS / n) for n in (*SCRIPTS, "lib.sh"))],
+        [
+            "shellcheck",
+            "-s",
+            "bash",
+            *(str(OPS / n) for n in (*SCRIPTS, "lib.sh", "ssh-kex.sh")),
+        ],
         capture_output=True,
         text=True,
     )
@@ -111,7 +126,8 @@ def test_nothing_names_a_host_or_deployment():
     host = re.compile(r"\b(?:[a-z0-9-]+\.)+(?:org|com|net|io|us|church|edu)\b")
     allowed = {"github.com", "ghcr.io"}
     for path in OPS.iterdir():
-        text = path.read_text()
+        # OpenSSH's own key exchange name (ssh-kex.sh) is no host or user.
+        text = path.read_text().replace("sntrup761x25519-sha512@openssh.com", "")
         assert not uuid.search(text), path
         assert {m.group(0) for m in host.finditer(text)} <= allowed, path
         # No user@host ssh destination either (the GitHub URL form aside).
@@ -594,7 +610,13 @@ def release_repo(tmp_path, version="1.2.3"):
     git("init", "-q", "-b", "main", str(work), cwd=tmp_path)
     ops = work / "tools" / "stewardship-ops"
     ops.mkdir(parents=True)
-    for name in ("release.sh", "ci-watch.sh", "lib.sh", "release_evidence.py"):
+    for name in (
+        "release.sh",
+        "ci-watch.sh",
+        "lib.sh",
+        "ssh-kex.sh",
+        "release_evidence.py",
+    ):
         shutil.copy(OPS / name, ops / name)
     # release_evidence.py loads the shared release tag rule and #2207's
     # classifier from tools/.
@@ -1497,7 +1519,9 @@ def test_release_timeouts_are_recorded(tmp_path):
 # psql.lines when that file has one, else FAKE_PSQL; any other remote
 # command prints the log counts. FAKE_SSH_STATUS is its exit status and
 # FAKE_SSH_SLEEP makes it hang that many seconds first.
-FAKE_SSH = r"""
+FAKE_SSH = (
+    SSH_Q
+    + r"""
 remote=${@: -1}
 printf '%s\n' "$*" >>"$FAKE_DIR/ssh.argv"
 printf '%s\n' "$remote" >>"$FAKE_DIR/ssh.calls"
@@ -1518,12 +1542,15 @@ case "$remote" in
 esac
 exit "${FAKE_SSH_STATUS:-0}"
 """
+)
 
 
-def run_host(tmp_path, script, *args, unset=(), psql_lines=(), **env):
+def run_host(
+    tmp_path, script, *args, unset=(), psql_lines=(), fake_ssh=FAKE_SSH, **env
+):
     """Run a host script with the recording ssh; return (result, calls, stdin)."""
     bin_dir = tmp_path / "bin"
-    executable_stub(bin_dir, "ssh", FAKE_SSH)
+    executable_stub(bin_dir, "ssh", fake_ssh)
     if psql_lines:
         (tmp_path / "psql.lines").write_text("".join(f"{x}\n" for x in psql_lines))
     full = clean_env(
@@ -1598,11 +1625,39 @@ def test_host_scripts_refuse_a_bad_setting_before_ssh(tmp_path, script, args):
         assert calls == []
 
 
+def test_the_post_quantum_exchange_this_ssh_knows_is_required(tmp_path):
+    """An older ssh offers the name it knows; with one that knows none, each
+    host script is refused before any connection (#2594)."""
+    run_host(
+        tmp_path / "old",
+        OPS / "predeploy-check.sh",
+        fake_ssh=FAKE_SSH.replace(SSH_Q, SSH_Q_OLD),
+        FAKE_PSQL="predeploy: blocking=0",
+    )
+    argv = lines(tmp_path / "old" / "ssh.argv")
+    assert len(argv) == 1 and argv[0].startswith(f"{SSH_OPTIONS_OLD} -o ConnectT")
+    for script, args in (
+        ("predeploy-check.sh", ()),
+        ("send-monitor.sh", ()),
+        ("send-report.sh", WINDOW),
+    ):
+        result, calls, _ = run_host(
+            tmp_path / script,
+            OPS / script,
+            *args,
+            fake_ssh=FAKE_SSH.replace(SSH_Q, SSH_Q_NONE),
+        )
+        assert result.returncode == 1 and NO_PQ in result.stderr, script
+        assert calls == [], script
+
+
 def test_ssh_carries_the_dead_network_options(tmp_path):
-    """Every ssh call bounds connecting and a silent connection."""
+    """Every ssh call requires a post-quantum key exchange on a connection of
+    its own (#2594), and bounds connecting and a silent connection."""
     run_host(tmp_path, OPS / "predeploy-check.sh", FAKE_PSQL="predeploy: blocking=0")
     argv = lines(tmp_path / "ssh.argv")[0]
     assert argv.startswith(
+        f"{SSH_OPTIONS} "
         "-o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "
         "-- host.invalid docker exec"
     )
@@ -1650,6 +1705,12 @@ def test_predeploy_failures_and_timeouts(tmp_path):
     )
     assert result.returncode == 1
     assert "The checks did not run (ssh or psql exited 2" in result.stderr
+    assert "post-quantum" not in result.stderr
+    # ssh's own failure, such as a refused key exchange, is explained (#2594).
+    result, _, _ = run_host(tmp_path / "kex", script, FAKE_SSH_STATUS="255")
+    assert result.returncode == 1
+    assert "post-quantum key exchange, which these tools require" in result.stderr
+    assert "The checks did not run (ssh or psql exited 255" in result.stderr
     result, _, _ = run_host(
         tmp_path / "hang",
         script,
@@ -1759,7 +1820,7 @@ def report_tree(tmp_path, guide_text):
     """A copy of the script beside a guide with the given text."""
     ops = tmp_path / "tools" / "stewardship-ops"
     ops.mkdir(parents=True)
-    for name in ("send-report.sh", "lib.sh"):
+    for name in ("send-report.sh", "lib.sh", "ssh-kex.sh"):
         shutil.copy(OPS / name, ops / name)
     guides = tmp_path / "docs" / "guides"
     guides.mkdir(parents=True)
@@ -2042,7 +2103,7 @@ def train_repo(tmp_path, extra=False):
     git("init", "-q", "-b", "main", str(work), cwd=tmp_path)
     ops = work / "tools" / "stewardship-ops"
     ops.mkdir(parents=True)
-    for name in ("merge-train.sh", "lib.sh", "release_evidence.py"):
+    for name in ("merge-train.sh", "lib.sh", "ssh-kex.sh", "release_evidence.py"):
         shutil.copy(OPS / name, ops / name)
     # release_evidence.py loads the shared release tag rule and #2207's
     # classifier from tools/.
