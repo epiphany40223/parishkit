@@ -12,6 +12,7 @@ from dataclasses import replace
 from functools import cache
 
 import nh3
+from django.urls import reverse
 from django.utils.safestring import mark_safe
 
 from parishkit.stewardship.accounts.policy import role_level
@@ -25,10 +26,6 @@ from .topics import (
     help_target,
     load_topics,
 )
-
-# Where the help centre will be. The pull request that adds its pages makes
-# ``topic_url`` reverse their addresses instead.
-HELP_CENTRE = "/admin/help/"
 
 TAGS = frozenset(
     {
@@ -57,7 +54,7 @@ def anchor_id(slug, anchor):
 def topic_url(slug, anchor=None):
     """A topic's address in the help centre, at one of its headings if given."""
     fragment = f"#{anchor_id(slug, anchor)}" if anchor else ""
-    return f"{HELP_CENTRE}{slug}/{fragment}"
+    return reverse("admin:help_topic", args=[slug]) + fragment
 
 
 def link_target(address, reader, topics):

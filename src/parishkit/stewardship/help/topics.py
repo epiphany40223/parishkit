@@ -26,6 +26,7 @@ DIRECTORY = Path(__file__).parent / "en"
 AUDIENCES = ("staff", "it")
 PHASES = ("before", "during", "after", "any")
 FIELDS = ("title", "audience", "summary", "pages", "roles", "phase")
+OPTIONAL = ("steps",)
 # Pages one address pattern serves several of, each with its own help, by the
 # argument that tells them apart.
 ARGUMENTS = {"integration_settings": frozenset(LABELS)}
@@ -120,10 +121,13 @@ class PageRef:
         raise ValueError(f"page {str(self)!r} can't be opened by a link")
 
 
+# The help's own pages, which no topic is the help of.
+HELP_PAGES = frozenset({"help", "help_topic"})
 # Every page a topic may be the help of.
 PAGE_REFS = tuple(
     PageRef(key, argument)
     for key in navigation.PAGES
+    if key not in HELP_PAGES
     for argument in sorted(ARGUMENTS.get(key, ())) or [None]
 )
 
@@ -140,12 +144,18 @@ class Section:
     roles: frozenset
     tokens: tuple
 
+    @property
+    def anchor(self):
+        """The anchor of its ``##`` heading, or None before the first one."""
+        return self.tokens[0].attrGet("id") if self.title else None
+
 
 @dataclass(frozen=True)
 class Topic:
     """One help topic, as its file says it.
 
-    ``anchors`` maps each heading's anchor to the roles that see it, and
+    ``steps`` maps the anchors of some ``##`` headings to a line about their
+    section, ``anchors`` each heading's anchor to the roles that see it, and
     ``places`` each front matter field to the file line it is on.
     """
 
@@ -156,6 +166,7 @@ class Topic:
     pages: tuple
     roles: frozenset
     phase: str
+    steps: MappingProxyType
     sections: tuple
     anchors: MappingProxyType
     places: MappingProxyType
@@ -175,7 +186,7 @@ class _Problems(list):
 
 
 def _value(node):
-    """A field's value: text, a list of texts, or None for any other YAML.
+    """A field's value: text, texts in a list or by name, or None for other YAML.
 
     Read from the parsed nodes, so YAML never makes a date, a number or any
     other object of what a topic's author wrote, nor fails to.
@@ -188,6 +199,15 @@ def _value(node):
             for item in node.value
         ]
         return None if None in items else items
+    if isinstance(node, yaml.MappingNode):
+        pairs = [
+            (_value(name), _value(item))
+            for name, item in node.value
+            if isinstance(name, yaml.ScalarNode) and isinstance(item, yaml.ScalarNode)
+        ]
+        texts = dict(pairs)
+        whole = len(texts) == len(node.value)
+        return texts if whole and None not in {*texts, *texts.values()} else None
     return None
 
 
@@ -264,10 +284,11 @@ def _fields(values, places, problems):
         return value
 
     for name in values:
-        if name not in FIELDS:
+        if name not in FIELDS + OPTIONAL:
             problems.add(
                 line(name),
-                f"{name!r} isn't a field; the fields are {', '.join(FIELDS)}",
+                f"{name!r} isn't a field; the fields are "
+                + ", ".join(FIELDS + OPTIONAL),
             )
     for name in FIELDS:
         if name not in values:
@@ -292,6 +313,14 @@ def _fields(values, places, problems):
         except ValueError as error:
             problems.add(line("pages"), str(error))
     fields["pages"] = tuple(pages)
+    steps = values.get("steps", {})
+    if not isinstance(steps, dict):
+        problems.add(
+            line("steps"),
+            "'steps' must give anchors a line each, such as add: Who may sign in.",
+        )
+        steps = {}
+    fields["steps"] = MappingProxyType(steps)
     return fields
 
 
@@ -489,6 +518,9 @@ def parse_topic(slug, text):
     sections, anchors = _sections(tokens, fields["roles"], problems)
     if not sections:
         problems.add(offset + 1, "the topic has no text")
+    for anchor in fields["steps"]:
+        if anchor not in {section.anchor for section in sections}:
+            problems.add(places["steps"], f"no ## heading has the anchor {anchor!r}")
     topic = Topic(
         slug=slug,
         sections=sections,

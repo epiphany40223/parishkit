@@ -136,6 +136,7 @@ from .go_live_components import action_answer as go_live_action
 from .go_live_components import components as go_live_components
 from .go_live_families_components import components as go_live_families_components
 from .held_emails_components import components as held_emails_components
+from .help_components import components as help_components
 from .home_overview_components import components as home_overview_components
 from .home_steps_components import components as home_steps_components
 from .hosted_file_components import IMAGE_TOKEN
@@ -2345,6 +2346,7 @@ def component_responses():
     responses.update(home_overview_components(context, admin))
     responses.update(automation_components(context, admin))
     responses.update(signed_in_components(context, admin))
+    responses.update(help_components(context, admin))
     responses.update(stepper_components(context, admin))
     responses.update(refresh_schedule_components(context, admin, NOW))
     responses.update(integration_dialog_components(context, admin, NOW))
@@ -2423,6 +2425,8 @@ def component_responses():
         ("session-v1.css", "text/css"),
         ("digest-v1.css", "text/css"),
         ("setup-v1.css", "text/css"),
+        ("help-v1.css", "text/css"),
+        ("help-centre-v1.js", "application/javascript"),
         ("stepper-v1.css", "text/css"),
         ("select-arrow-v1.svg", "image/svg+xml"),
         ("select-arrow-dark-v1.svg", "image/svg+xml"),

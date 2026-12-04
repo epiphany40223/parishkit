@@ -138,6 +138,7 @@ def portal_chrome(request):
             # My review work is Review work's first entry, not a top Home.
             "home_in_review": home_in_review,
             "sections": sections,
+            "foot": foot(actor, match),
             "breadcrumbs": breadcrumbs,
             # The viewer's menu entries by page and the reason-check state,
             # for in-page links greyed as the menu greys them (``menu_link``).
@@ -298,6 +299,30 @@ def _home_in_review(sections, label, current):
     )
     review["current"] = review["current"] or current
     return True
+
+
+def foot(actor, match):
+    """The entries of the menu's foot (``FOOT``) the actor is offered.
+
+    Help is offered to everyone who reads any help topic. Presentation only:
+    the help pages make their own check.
+    """
+    from parishkit.stewardship.help.access import visible
+    from parishkit.stewardship.help.topics import load_topics
+
+    name = match.url_name if match and match.namespace == "admin" else None
+    offered = {"help": bool(visible(actor, load_topics().values()))}
+    return [
+        {
+            "name": entry,
+            "url": reverse(f"admin:{entry}"),
+            "label": admin_navigation.PAGES[entry].label,
+            # "true" on a page below the entry, as for the groups' entries.
+            "current": admin_navigation.entry_current(entry, name),
+        }
+        for entry in admin_navigation.FOOT
+        if offered[entry]
+    ]
 
 
 def menu_state(campaign, configuration, parishsoft_data=None):

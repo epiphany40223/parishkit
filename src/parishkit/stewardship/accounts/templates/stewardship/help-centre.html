@@ -1,0 +1,64 @@
+{% extends 'stewardship/admin-base.html' %}{% load i18n static %}
+{% block title %}{% translate "Help" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/help-v1.css' %}"><script src="{% static 'stewardship/help-centre-v1.js' %}" defer></script>{% endblock %}
+{% block content %}
+<h1>{% translate "Help" %}</h1>
+{% comment %}
+  The help centre (#2614; Stewardship's UI spec, "The help centre"). Only what
+  the reader's role reads is here (help/centre.py), so the search, which hides
+  what does not match, finds nothing else. help-centre-v1.js reads each item's
+  words from data-help-words, hides an unmatched item (data-help-item) and a
+  group left with none (data-help-group), and keeps the results' height while
+  a search is on, so nothing moves under the pointer. The audience filter,
+  drawn only when the reader has topics for both, hides the other audience's
+  panel (data-help-audience) the same way; it stays shown, whatever it hides,
+  while the search finds any topic (data-help-filtered). Without the script
+  the page is plain links. It has no About panel: it is the help.
+{% endcomment %}
+<div class="help-search" role="search" aria-label="{% translate 'Help' %}">
+  <label for="help-search">{% translate "Search help" %}</label>
+  <input type="search" id="help-search" maxlength="100" autocomplete="off" spellcheck="false" placeholder="{% translate 'A task or a word' %}" aria-controls="help-results" data-help-search>
+  <p class="help-search-status" role="status" data-help-status data-none="{% translate 'No matches' %}" data-one="{% translate '1 match' %}" data-many="{% translate '{n} matches' %}"></p>
+</div>
+<div id="help-results" class="help-centre" data-help-results>
+  <section aria-labelledby="help-start" data-help-group>
+    <h2 id="help-start">{{ headings.start }}</h2>
+    {% if centre.start %}<p data-help-item data-help-words="{{ centre.start.words }}"><a href="{{ centre.start.url }}">{{ centre.start.title }}</a> <span class="help-summary">{{ centre.start.summary }}</span></p>{% endif %}
+    {% if centre.guides %}{% if phase %}<p data-help-phase>{% if phase == "before" %}{% blocktranslate %}<strong>{{ campaign_name }}</strong> has not started.{% endblocktranslate %}{% elif phase == "during" %}{% blocktranslate %}<strong>{{ campaign_name }}</strong> is under way.{% endblocktranslate %}{% else %}{% blocktranslate %}<strong>{{ campaign_name }}</strong> has closed.{% endblocktranslate %}{% endif %}</p>{% endif %}
+    <ol class="help-phases">
+      {% for guide in centre.guides %}<li class="panel help-phase"{% if guide.phase == phase %} aria-current="step"{% endif %} data-help-group>
+        <h3><a href="{{ guide.url }}">{{ guide.title }}</a></h3>{% if guide.phase == phase %} <p class="help-here"><span class="status-badge status-badge-on">{% translate "You are here" %}</span></p>{% endif %}
+        <p class="help-summary">{{ guide.summary }}</p>
+        <ol>{% for step in guide.steps %}<li value="{{ forloop.counter }}" data-help-item data-help-words="{{ step.words }}"><a href="{{ step.url }}">{{ step.title }}</a>{% if step.badge %} <span class="status-badge">{{ step.badge }}</span>{% endif %}{% if step.summary %} <span class="help-summary">{{ step.summary }}</span>{% endif %}</li>{% endfor %}</ol>
+      </li>{% endfor %}
+    </ol>{% endif %}
+  </section>
+  {% if leader %}{% include "stewardship/help-leaders.html" with guide=centre.leaders %}{% endif %}
+  {% if centre.audiences %}<section aria-labelledby="help-topics" data-help-group data-help-filtered>
+    <div class="help-topics-head">
+      <h2 id="help-topics">{{ headings.topics }}</h2>
+      {% if both %}<fieldset class="choice-pair" aria-labelledby="help-show"><legend class="visually-hidden" id="help-show">{% translate "Show topics for" %}</legend>
+        <span class="choice-pair-options"><label for="help-show-all"><input type="radio" id="help-show-all" name="help-show" value="" autocomplete="off" checked>{% translate "Everyone" %}</label><label for="help-show-staff"><input type="radio" id="help-show-staff" name="help-show" value="staff" autocomplete="off">{% translate "Staff and Ministry leaders" %}</label><label for="help-show-it"><input type="radio" id="help-show-it" name="help-show" value="it" autocomplete="off">{% translate "IT staff" %}</label></span>
+      </fieldset>{% endif %}
+    </div>
+    <div class="help-audiences{% if both %} help-audiences-both{% endif %}" data-help-audiences>
+      {% for audience in centre.audiences %}<section class="panel" aria-labelledby="help-audience-{{ audience.key }}" data-help-group data-help-audience="{{ audience.key }}">
+        <h3 id="help-audience-{{ audience.key }}">{{ audience.title }}</h3>
+        <p class="help-audience"><span class="status-badge">{{ audience.label }}</span></p>
+        {% for group in audience.groups %}<div data-help-group>
+          <h4>{{ group.label }}</h4>
+          <ul>{% for item in group.items %}<li data-help-item data-help-words="{{ item.words }}"><a href="{{ item.url }}">{{ item.title }}</a> <span class="help-summary">{{ item.summary }}</span></li>{% endfor %}</ul>
+        </div>{% endfor %}
+      </section>{% endfor %}
+    </div>
+  </section>{% endif %}
+  {% if not leader %}{% include "stewardship/help-leaders.html" with guide=centre.leaders %}{% endif %}
+  {% if centre.glossary %}<section aria-labelledby="help-glossary" data-help-group>
+    <h2 id="help-glossary">{{ centre.glossary.title }}</h2>
+    <p class="help-summary">{{ centre.glossary.summary }}</p>
+    <dl class="panel help-glossary">
+      {% for term in centre.glossary.terms %}<div id="{{ term.id }}" data-help-item data-help-words="{{ term.words }}"><dt>{{ term.title }}</dt><dd>{{ term.html }}{% if term.used_in %}<p class="help-summary">{% blocktranslate with topics=term.used_in|join:", " %}Used in {{ topics }}{% endblocktranslate %}</p>{% endif %}</dd></div>{% endfor %}
+    </dl>
+  </section>{% endif %}
+</div>
+{% endblock %}

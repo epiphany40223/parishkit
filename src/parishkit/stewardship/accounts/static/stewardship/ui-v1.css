@@ -363,6 +363,8 @@ img { max-width: 100%; height: auto; }
 .admin-sidebar a { display: block; min-height: 40px; padding: .5rem .75rem; border-radius: var(--radius-small); color: var(--ink); font-weight: 400; line-height: 1.4; text-decoration: none; }
 .admin-sidebar a:hover, .admin-sidebar a:focus-visible { background: var(--accent-soft); color: var(--accent-strong); }
 .admin-sidebar a[aria-current=page] { background: var(--accent); color: var(--paper); font-weight: 650; }
+/* An entry in the foot has no group to highlight, so a page below it marks it. */
+.admin-sidebar .admin-foot a[aria-current=true] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 650; }
 /* A queue entry's open count (#585): a small pill after the name. */
 .admin-menu-count { display: inline-block; margin-inline-start: .35rem; padding: 0 .45rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: .8125rem; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.5; }
 .admin-sidebar a[aria-current=page] .admin-menu-count { background: var(--paper); }
@@ -386,7 +388,9 @@ img { max-width: 100%; height: auto; }
 .disabled-control { position: relative; display: inline-block; }
 .disabled-control-link, .disabled-control-link:hover { color: var(--unavailable); text-decoration: none; cursor: not-allowed; }
 /* Sign out is a POST button that looks like the menu's links, set apart at the end. */
-.admin-sections > li.admin-signout { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--border); }
+.admin-sections > li:is(.admin-foot, .admin-signout) { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--border); }
+/* Help, when offered, opens the foot, and Sign out follows it. */
+.admin-sections > li.admin-foot + li:is(.admin-foot, .admin-signout) { margin-top: 0; padding-top: 0; border-top: 0; }
 .admin-signout form { margin: 0; }
 .admin-signout button { display: block; width: 100%; min-height: 40px; margin: 0; padding: .5rem .75rem; border: 0; border-radius: var(--radius-small); background: none; box-shadow: none; color: var(--ink); font: inherit; line-height: 1.4; text-align: start; cursor: pointer; }
 .admin-sidebar .admin-signout button:not(:disabled):hover { background: var(--accent-soft); border: 0; box-shadow: none; color: var(--accent-strong); }
@@ -736,6 +740,8 @@ select:not([multiple]):not([size]) { overflow: hidden; text-overflow: ellipsis; 
    rather than widening the page. */
 select[multiple], select[size] { height: 12rem; overflow-x: hidden; overflow-y: auto; resize: vertical; padding: .35rem; }
 @media (forced-colors: active) { select:not([multiple]):not([size]) { -webkit-appearance: auto; appearance: auto; background-image: none; } }
+/* A browser's own placeholder grey is too faint in the dark scheme (3.4:1). */
+::placeholder { color: var(--muted); opacity: 1; }
 input:disabled, textarea:disabled, select:disabled { background: var(--paper-soft); color: var(--muted); cursor: not-allowed; }
 input[type=checkbox], input[type=radio] { width: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
 /* A label wrapping its own checkbox or radio is a roomy, tappable row. The

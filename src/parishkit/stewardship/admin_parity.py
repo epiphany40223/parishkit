@@ -65,6 +65,7 @@ def deferred(decision):
 SESSION_CHROME = (
     "browser sign-in and session chrome; the session commands cover automation"
 )
+HELP = "the portal's own help pages; each command's --help is its help"
 SETUP = (
     "the first-Admin setup wizard is a one-time browser-led flow; "
     "pk-stewardship bootstrap is its offline counterpart"
@@ -121,6 +122,8 @@ LEDGER = {
     # Listing and signing out other people's browser sessions (#953) is
     # session chrome too; the operator's offline recovery signs everyone out.
     "signed_in_sessions": permanent(SESSION_CHROME),
+    "help": permanent(HELP),
+    "help_topic": permanent(HELP),
     # Source refresh.
     "source_refresh": command("refresh start", "refresh status"),
     # Load ParishSoft data's passive status before the system's load for a
