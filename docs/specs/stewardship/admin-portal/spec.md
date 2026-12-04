@@ -3297,7 +3297,7 @@ X25519 key. This page's part:
   wrote down. If it does not, choose Start over and paste the right public
   key." "Do these steps on the computer where you are reading this page,
   which holds the new key folder: the command reads the challenge that
-  this browser copies. The challenge works for 15 minutes." Then, in this
+  you copy from this page. The challenge works for 15 minutes." Then, in this
   order, because a command's **Copy command** replaces what the clipboard
   holds, one action to each step:
   1. "Only if you closed the terminal since you made the key: open a new
@@ -3343,7 +3343,13 @@ X25519 key. This page's part:
   3. "In the terminal, in the key folder, run this command (paste it, then
      press Enter):" the chosen computer's form of the proof's file
      command, which reads `challenge.txt`, with its own **Copy command**.
-  4. "Copy the 16-character code it prints and paste it below."
+  4. "If the private key has a passphrase, openssl asks for it. Copy the
+     16-character code it prints and paste it below." "If it prints an
+     error before the code, the usual causes are: challenge.txt is not in
+     the key folder, or holds more than the challenge; the terminal is not
+     in the new key folder; or the passphrase was wrong. To try again, go
+     to the key folder in the terminal, copy the challenge and save it
+     again, then run the command again."
 
   The code field is **Code from openssl** (missing hint: "Paste the
   16-character code the command printed."), with its reserved error line

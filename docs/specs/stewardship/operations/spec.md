@@ -2255,7 +2255,9 @@ switch's upgrade check print the message (they never see `key_in_use`):
 
 1. a text that contains `PRIVATE KEY` anywhere, in any case (as every PEM
    private key label does: `-----BEGIN PRIVATE KEY-----`,
-   `ENCRYPTED PRIVATE KEY`, `RSA PRIVATE KEY` and the like; a public key's
+   `ENCRYPTED PRIVATE KEY`, `RSA PRIVATE KEY` and the like, with any
+   white space but a line's end between the two words, such as a no-break
+   space; a public key's
    base64 never holds a space, so this never refuses a public key),
    whatever its length, checked first so a pasted private key always gets
    this message (`key_private`): "This is a PRIVATE key. Never paste a
@@ -2264,11 +2266,15 @@ switch's upgrade check print the message (they never see `key_in_use`):
    public key." The request's own size limit bounds the search (in
    `pk-admin`, the 16,384 bytes the command reads,
    [`backup_key.MAX_KEY_TEXT`](../admin-automation/spec.md#secret-replacement));
-2. base64 without PEM lines that decodes to a private key, plain or
-   encrypted, of any algorithm (`key_private`), with message 1, also
-   whatever its length: an ML-KEM-1024 private key in the seed form is
-   116 base64 characters, but in OpenSSL's other forms about 4,300 to
-   6,500, so this comes before the length;
+2. base64 without PEM lines, or inside PUBLIC KEY ones, that decodes to
+   a private key, plain or encrypted, of any algorithm (`key_private`),
+   with message 1, also whatever its length: an ML-KEM-1024 private key in
+   the seed form is 116 base64 characters, but in OpenSSL's other forms
+   about 4,300 to 6,500, so this comes before the length. A damaged copy
+   counts too: the base64 is read with white space anywhere, lost padding
+   or the URL-safe alphabet, and lines that are not base64 (a terminal
+   prompt) are skipped; and 64 bytes without PEM lines count as a private
+   key, since the raw seed is 64;
 3. longer than 4,096 characters (`key_too_long`): "This is too long to be
    a backup public key. Paste only the lines from -----BEGIN PUBLIC
    KEY----- to -----END PUBLIC KEY-----.";
@@ -2528,7 +2534,7 @@ What the key design protects, and from whom:
   admits no bare base64, so the browser refuses no text the server would
   admit; the server
   refuses a private key before anything else (rules 1 and 2 above, a
-  PEM label or bare base64), whatever its length, and never stores, logs
+  PEM label or its base64), whatever its length, and never stores, logs
   or shows back any refused text. The page's text area and `pk-admin`
   take up to `backup_key.MAX_KEY_TEXT` (16,384 characters), far more than
   any private key, so a bare-base64 private key reaches the server whole
@@ -2752,7 +2758,9 @@ switch's host steps tell a release with this design from one without it.
 `backup_data` file, and takes a new key's file as `--backup-public-key
 FILE` (only the [switch](#switching-to-the-openssl-key) gives one). It
 refuses to render, so the upgrade stops with nothing changed, when the
-installed file holds no admitted key and no new key is given, when the
+installed file holds no admitted key and no new key is given, when a new
+key is given and the installed file exists but cannot be read (it may hold
+a working key, so the host half refuses it too), when the
 given key is not admitted (with that list's message), or when the given
 key differs from an admitted installed key: an upgrade never replaces a
 working key, which stays the page's job, with its proof. A given key equal
