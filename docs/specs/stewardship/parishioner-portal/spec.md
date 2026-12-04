@@ -77,8 +77,9 @@ abuse limits still apply uniformly through the
 An explicit Cancel and sign out action is available throughout: centered in
 the button row of every editing page, and below the flow on Review, just
 above the button row, where Submit takes the row's middle. When the form
-has unsaved answers it first asks the Family to confirm discarding them; it then
-clears client state, revokes the server session, and returns to `/`.
+has unsaved answers it first asks the Family, in a dialog, to confirm
+discarding them ("Keep working" is the safe answer); it then clears client
+state, revokes the server session, and returns to `/`.
 
 ### After the campaign ends
 
@@ -165,7 +166,10 @@ when the absolute four-hour deadline cannot be extended. When the session ends,
 a single red notice says so (and that unsubmitted changes were not saved, or,
 after an uncertain submission, to sign in again to check it) with one "Sign in
 again" link; in Testing it sits below the Testing banner, which is always the
-top-most bar, above the page title.
+top-most bar, above the page title. A question the form was asking closes
+unanswered and changes nothing. That screen, like a form that could not load
+or a site closed for maintenance, keeps one first-level heading: the
+campaign's name.
 
 Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page
@@ -178,7 +182,8 @@ error line of its own, such as an unresolved changed-record choice, gets a note
 beside the navigation buttons ("Please choose a value for each changed
 record."), which also describes the focused control for assistive technology.
 Only a choice group (share methods) is outlined in red, never a whole section.
-A "Step N of M" line names the current step, and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
+The context line's "Step N of M" names the current step (screen readers also
+hear its title), and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
 setup wizard's has one button per step: each is named by its step, shows a
 "Step N of M" tooltip on hover or keyboard focus, and jumps to that page on
 click or tap. Every Family, first-time or returning, must view every page in
@@ -202,8 +207,14 @@ focused control; under the one-notice rule it is visible only when the question
 has no error line of its own, and otherwise is for screen readers only. Browser
 Back/Forward move between pages. Every page shows the
 Family's name (for example "The Squyres Family") so the Family can confirm the
-right household is open; ParishSoft's mailing name and the session deadline are
-not shown. Browser history cannot resubmit or expose a completed form.
+right household is open, in one quiet context line with the step ("The
+Squyres Family · Step 3 of 9") above the step bar; ParishSoft's mailing name
+and the session deadline are not shown. Each page's subject ("Welcome",
+"Alex Sample", "Review and submit") is its one first-level heading, below the
+step bar, and takes focus when the page opens; the header names the parish and,
+beneath it, the campaign
+([#2648](https://github.com/epiphany40223/parishkit/issues/2648)). Browser
+history cannot resubmit or expose a completed form.
 
 Pages are action-first, because many Families answer on a phone. The Back/Next
 bar (Back to edit/Submit on Review) is sticky at the bottom of the screen, so
@@ -212,21 +223,24 @@ the next action is always one tap away. It is the
 the left, Cancel and sign out (Submit on Review) centered, Next at the right,
 on every step including Welcome. On a phone it stays one line, showing
 Back, Cancel and Next (Back and Submit on Review), while each button keeps
-its full name for assistive technology. Parish-written text is always shown in
-full, exactly as the Administrator wrote it, with no "Read more" collapse.
+its full name for assistive technology. Next (Submit on Review) is the
+page's one filled, primary button; Back and Cancel are quieter. Parish-written
+text is always shown in full, exactly as the Administrator wrote it, with no
+"Read more" collapse; only its headings are drawn lower, so that none
+outranks the page's own heading (the highest becomes a second-level heading,
+the rest keep their order beneath it), and the stored text is unchanged.
 Occasional field help (phone formats, death-date review, the email opt-out)
-sits behind a small "i" toggletip beside the label, which opens on click, tap,
-Enter or Space, never on hover, and closes with Escape, a click elsewhere or a
-tap on the bubble.
-Its bubble floats over the page and moves nothing, as everywhere
-([page help](../ui-conventions/spec.md#page-help)).
+sits behind a small "i" toggletip beside the label: the shared ParishKit
+toggletip ([family components](../../ui-conventions/spec.md#family-components)),
+which opens on click, tap, Enter or Space, never on hover, closes with Escape,
+a press elsewhere or focus moving on, and floats over the page, moving
+nothing.
 Help that every Family needs stays visible, including the birth-date Unknown
 explanation below and the pledge's "intention only" statement.
 
 Optional campaign images appear when the Admin has set them for the current
 campaign: a small icon (about 96 CSS pixels) above the heading of the Member,
-financial and closing pages, and on the Welcome page below the returning-Family
-"last submitted" notice and the Family's name heading, above the parish's intro
+financial and closing pages, and on the Welcome page above the parish's intro
 text or, when there is none, above the "Welcome" heading.
 The wide campaign banner is used in emails only, not on the Family pages. They are
 decorative (empty text alternatives), since the headings and text already carry
@@ -251,7 +265,7 @@ Steps are assembled from enabled modules:
 8. Review and final Submit.
 
 When the Family has submitted before, the welcome page opens (above the
-Family's name heading, below the Testing banner) with "You last
+Family's name and step, below the Testing banner) with "You last
 submitted your renewal on DATE AND TIME. You can review, change and submit
 again as many times as you like; your most recent submission is the one we
 use." The time is shown in the campaign's time zone. In Testing mode it reports
@@ -281,7 +295,7 @@ previously provided update remains pending and may be edited.
 
 Client validation runs on blur/change and at step navigation. Invalid fields
 show an accessible inline message and error style: a line directly under the
-field, above any status line such as "Changed from parish records.", in the
+field, above any status line such as the Updated mark, in the
 error color with a circled mark (never color alone). The line always keeps
 room for the longest message its field can show
 ([no layout shift](../ui-conventions/spec.md#no-layout-shift)), and the
@@ -411,7 +425,8 @@ Two mutually exclusive terminal choices precede the remaining fields:
 - this person is no longer a member of this Family household; or
 - this person is deceased, with optional death date.
 
-Selecting either requires confirmation, disables/skips all other census and
+Selecting either requires confirmation in a dialog (Escape keeps the earlier
+status), disables/skips all other census and
 Ministry inputs for that Member, and creates a manual semantic request. Prior
 in-step edits are ignored on final payload. A Family may mark every current
 Member terminal and still submit so Staff can resolve the household.
@@ -422,9 +437,9 @@ When census is enabled, "Add a household member" creates a proposed Member with
 a local UUID and the same non-terminal census fields. The Family may remove a
 proposed Member before Submit. At least first/last names are required; unknown
 rules match existing Members. A proposed Member has no parish record to compare
-with, so its fields never say "Changed from parish records" or "Not available
-in parish records", neither on its page nor on Review; existing Members keep
-both ([#1675](https://github.com/epiphany40223/parishkit/issues/1675)).
+with, so its fields are never marked Updated or "Not available in parish
+records", neither on its page nor on Review; existing Members keep both
+([#1675](https://github.com/epiphany40223/parishkit/issues/1675)).
 
 A proposed Member may select Ministries when Ministry stewardship is enabled.
 Those requests remain linked to the local proposed Member until Staff creates
@@ -675,7 +690,7 @@ A valid Family may return during the campaign using the same code/token. The
 form is built from the current source snapshot merged with the latest effective
 live response according to the [effective-value rules](../data/spec.md#effective-value-merge).
 All prior Family proposals still differing from source are visibly marked
-("Changed from parish records.").
+with the family's Updated badge (read as "Updated from parish records").
 Once the parish has reviewed changes (#1705), a live form instead shows the
 result of the parish's review, with the same markers and no new wording
 ([reviewed Family form](../review-pipeline/spec.md#reviewed-family-form)).
