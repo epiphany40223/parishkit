@@ -437,7 +437,12 @@ case "$*" in
         # Without a layout, postgres runs on the networks the file renders.
         on=${!postgres_var:-$(jq -c '.services.postgres.networks // {}
             | with_entries(.key |= "stewardship_" + .)' "$FAKE_COMPOSE")}
-        echo '[{"State": {"Running": true},' \
+        # FAKE_POSTGRES_CMD: the command postgres runs until starting
+        # postgres and valkey recreates it; then the rendered one (#2625).
+        cmd=$(jq -c '.services.postgres.command // null' "$FAKE_COMPOSE")
+        [ -z "${FAKE_POSTGRES_CMD:-}" ] || [ -e "$FAKE_STATE/postgres_recreated" ] ||
+            cmd=$FAKE_POSTGRES_CMD
+        echo '[{"State": {"Running": true}, "Config": {"Cmd": '"$cmd"'},' \
             '"NetworkSettings": {"Networks": '"$on"'}}]' ;;
     "ps --all --filter "*" --format "*)
         printf '%s\n' "id-postgres running postgres False" \
@@ -447,6 +452,7 @@ case "$*" in
     "rm id-"*) touch "$FAKE_STATE/postgres_removed" ;;
     *" up --detach --wait postgres valkey")
         rm -f "$FAKE_STATE/postgres_removed"
+        touch "$FAKE_STATE/postgres_recreated"
         [ -n "$FAKE_LAYOUT_STUCK" ] || cp "$FAKE_STATE/rendered" "$FAKE_STATE/layout" ;;
     *" --entrypoint test "*0171_retire_digests.sql) exit "${FAKE_RETIREMENT:-0}" ;;
     *"0041_report_conversion"*) echo "${FAKE_CONVERTED:-t}" ;;
@@ -3030,9 +3036,12 @@ def test_a_database_network_change_fully_stops_after_the_retarget(
     if mode == "upgrade":
         # Step 4's decisive check runs on the recreated PostgreSQL.
         assert start < upgrade_checks(calls)[1]
-    assert "3. Full stop: the database networks change" in output
+    assert (
+        "3. Full stop: the database layout changes (networks or PostgreSQL's command)"
+        in output
+    )
     assert "network backend differs from the rendered one (ip_range)" in output
-    assert "postgres and valkey run on the rendered networks" in output
+    assert "postgres and valkey run with the rendered networks and command" in output
     done = "Upgraded" if mode == "upgrade" else "Rolled back"
     assert f"{done} to {TARGET} in" in output
 
@@ -3045,6 +3054,40 @@ def test_an_unchanged_database_layout_needs_no_full_stop(tmp_path):
     assert not any(" stop postgres valkey" in c for c in calls)
     assert not any(c.startswith(("rm ", "network rm ")) for c in calls)
     assert "Full stop" not in output
+    assert f"Upgraded to {TARGET} in" in output
+
+
+def test_a_changed_postgres_command_fully_stops_after_the_retarget(tmp_path):
+    """#2625: a rendered PostgreSQL setting reaches a running deployment.
+
+    Nothing else in the upgrade recreates postgres, so a postgres running
+    another command than the retargeted file renders (the release that adds
+    max_locks_per_transaction) takes the full stop, once: postgres and
+    valkey start again with the rendered command before step 4.
+    """
+    rendered = _rendered(True)
+    rendered["services"]["postgres"]["command"] = [
+        "postgres",
+        "-c",
+        "max_locks_per_transaction=512",
+    ]
+    calls, output, _ = run_host(
+        tmp_path,
+        "upgrade",
+        layout_running="new",
+        render_layout="new",
+        **{
+            **LAYOUT,
+            "compose_new": json.dumps(rendered),
+            "postgres_cmd": json.dumps(["postgres"]),
+        },
+    )
+    retarget = first(calls, " retarget-image ")
+    stop = first(calls, " stop postgres valkey")
+    start = first(calls, " up --detach --wait postgres valkey")
+    assert retarget < stop < start < upgrade_checks(calls)[1]
+    assert "postgres runs a command other than the rendered one" in output
+    assert "postgres and valkey run with the rendered networks and command" in output
     assert f"Upgraded to {TARGET} in" in output
 
 
@@ -3090,7 +3133,7 @@ def test_networks_that_still_differ_after_the_full_stop_stop_the_run(tmp_path):
         layout_stuck="1",
         **LAYOUT,
     )
-    assert "After the full stop the database networks still differ" in output
+    assert "After the full stop the database layout still differs" in output
     assert "caddy serves the maintenance page" in output
     assert not any(" up --detach --wait web" in c for c in calls)
 

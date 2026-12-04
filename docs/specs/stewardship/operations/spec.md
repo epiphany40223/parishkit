@@ -547,8 +547,12 @@ It compares the retargeted Compose file with what Docker runs: for every
 rendered network that already exists, its `internal` flag and, where the
 file renders its address block, its subnet, its `ip_range` and (when
 rendered) its gateway, since Docker reports the subnet and gateway it chose
-for a network that renders none; and the set of networks the running
-PostgreSQL container is on. Any difference, or a PostgreSQL that is not
+for a network that renders none; the set of networks the running
+PostgreSQL container is on; and that container's command, since a changed
+PostgreSQL setting (such as `max_locks_per_transaction`,
+[#2625](https://github.com/epiphany40223/parishkit/issues/2625)) takes
+effect only in a recreated container and nothing else in the upgrade
+recreates PostgreSQL. Any difference, or a PostgreSQL that is not
 running, triggers the full stop. It refuses, stopping nothing and naming
 them, while a one-off container of the project is unfinished (running,
 paused or restarting: a cron backup), so a backup is never killed
@@ -1794,6 +1798,28 @@ total, the maximum and the reserved slots) or `unlimited_login`. The
 upgrade check answers the same refusal as a sentence instead of `t` or `f`,
 so the scripted upgrade refuses in its step 1, before anything stops.
 
+PostgreSQL also runs with `max_locks_per_transaction` 512, not the
+default 64 ([#2625](https://github.com/epiphany40223/parishkit/issues/2625)).
+Its shared lock table holds that many entries for each backend slot
+(`max_connections` 100, `autovacuum_worker_slots` 16,
+`max_worker_processes` 8, `max_wal_senders` 10 and PostgreSQL 18's two
+special workers, the autovacuum launcher and the slot sync worker: 136),
+and one transaction may use all of it. A same-host restore's
+one-transaction load drops and recreates the whole schema and holds a lock
+on every object until it commits: 17,735 on PostgreSQL 18.7 with the
+schema of #2625 (10,776 for the drop, the rest for the reload; a load into
+an empty database needs about 7,000), more than the default's 8,704. 512
+gives 69,632, nearly four times the need, for 24 MB more shared memory
+(`shared_memory_size` 174 MB instead of 150 MB). The count grows with the
+schema (each release's migrations), not with data: the schema has no
+partitions or per-campaign objects. A PostgreSQL test checks that twice
+the drop set fits the rendered table at least twice over. A deployment
+picks the setting up in the upgrade's full stop (above), and `pk-restore`
+refuses before anything stops when the running PostgreSQL has less. A
+replacement or drill restore of a set from before #2625 starts PostgreSQL
+from that set's rendering, at 64; its load into an empty database fits
+(the backup runbook's step 6 says how to raise it anyway).
+
 `max_connections` stays at 100. A busy backend can use about 20 MB (its own
 memory plus `work_mem` for each sort or hash), so 100 is about 2.35 GB at
 worst with shared buffers and autovacuum. 150 would be about 3.4 GB, nearly
@@ -2982,7 +3008,10 @@ backup, and never changes a Family credential (see the runbook's
 A restore onto the deployment's own host can be run by the host-side
 `tools/stewardship-ops/pk-restore`, which follows the runbook's steps in
 order, refuses before anything stops unless the deployment UUID, the set's
-digests and `restore-check` all agree, never deletes a replaced tree, and
+digests and `restore-check` all agree and the running PostgreSQL has at
+least the rendered `max_locks_per_transaction` (its step 6 load needs it,
+[#2625](https://github.com/epiphany40223/parishkit/issues/2625)), never
+deletes a replaced tree, and
 stops for the Restore review (see the runbook's
 [Scripted same-host restore](../../../guides/stewardship-backup-runbook.md#scripted-same-host-restore)).
 With `--replacement` it also prepares a new host and creates the roles,

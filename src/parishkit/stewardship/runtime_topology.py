@@ -39,6 +39,16 @@ VALKEY_IMAGE = (
     "valkey/valkey:9.2.1@sha256:"
     "169567d6288e5f08aa141847c0c3e0864a32e727682ca6f052a20567c7103ef8"
 )
+# PostgreSQL's shared lock table holds max_locks_per_transaction times its
+# backend slots (max_connections plus the autovacuum, worker and WAL sender
+# slots and PostgreSQL 18's two special workers: 136 here), shared by every
+# session. A restore's one-transaction load (backup runbook, "Restore for
+# real" step 6) drops and recreates the whole schema and holds a lock on
+# every object until it commits: 17,735 on the schema of #2625, which
+# overflows the default 64 (8,704 entries). 512 gives 69,632 entries, nearly
+# 4 times that, for 24 MB more shared memory. The count grows with the
+# schema, not with data.
+POSTGRES_LOCKS_PER_TRANSACTION = 512
 CADDY_IMAGE = (
     "caddy:2.11.9-alpine@sha256:"
     "003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
@@ -782,6 +792,8 @@ def _infrastructure(configuration):
             "postgres",
             "-c",
             f"max_connections={configuration.runtime_budget.database_connections}",
+            "-c",
+            f"max_locks_per_transaction={POSTGRES_LOCKS_PER_TRANSACTION}",
             "-c",
             "log_statement=none",
             "-c",
