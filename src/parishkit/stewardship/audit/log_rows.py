@@ -526,6 +526,10 @@ UNGROUPED_REASONS = {
         "backup_requested",
         "admin_cmd_system_backup_now",
     ),
+    # A backup refused for its key (#2548): no group is about backups yet;
+    # the critical-problems banner and System logs show it.
+    "A backup refused because no usable backup encryption key is installed; "
+    "the critical-problems banner shows it": ("backup_key_unusable",),
     # Turn off debug logging (#530): no group is about the server's logging;
     # System health's Debug logging panel shows the switch.
     "Turning debug logging off, or allowing it again; System health shows the switch": (

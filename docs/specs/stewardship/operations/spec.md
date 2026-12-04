@@ -2670,10 +2670,10 @@ runbook's switch steps say", with the process-log failure kind
 `backup_key_unusable`. Before it exits it tries to record the CRITICAL
 operational entry `backup_key_unusable` (schema `failure`), which, like
 every CRITICAL entry, opens an incident and alerts at once, rather than
-leaving the problem to the overdue rule a day later. Migration 0216
+leaving the problem to the overdue rule a day later. Migration 0213
 (**Schema**, below) adds the entry to the backup worker's list in the
 operational log's writer trigger, so the write is best-effort: on a
-database without 0216 (or one the worker cannot reach) the trigger or the
+database without 0213 (or one the worker cannot reach) the trigger or the
 connection refuses it, the process log says so, and the refusal and the
 non-zero exit happen all the same. What System health and the
 critical-problems banner show for it is the Admin portal's
@@ -2788,13 +2788,13 @@ schema name changes, and one constraint is widened.
 `applied_integration.settings` JSON and the configuration documents have no
 length limit that the 2,120-character stored form exceeds (the
 [lengths](#backup-encryption-key) above). One constraint and one function
-change, in frozen migration 0216 (a provisional number) under the
+change, in frozen migration 0213 under the
 [post-launch schema policy](#post-launch-schema-policy):
 
 - `operational_event_safe`, the closed list of event names
   `stewardship_operational_log` admits, gains `backup_key_unusable`, the
   event of the CRITICAL entry above, so Python's event set and the
-  database's stay equal. 0216 drops it and adds it again with 0187's list
+  database's stay equal. 0213 drops it and adds it again with 0187's list
   plus that name; `ADD CONSTRAINT` re-validates the existing rows, which
   the old list already admitted.
 - `stewardship_operational_log_writer_v1()` lets
@@ -2805,7 +2805,7 @@ The migration keeps each function's owner, `search_path`, grants and
 security setting (repeating `ALTER … SECURITY DEFINER` for a function that
 has it), and its DO block refuses unless the constraint's new list
 (validated) and the new body are installed. As after any migration, the
-previous release's upgrade check no longer answers `t` once 0216 has
+previous release's upgrade check no longer answers `t` once 0213 has
 committed, so its image-only rollback is refused; a test checks it. None
 of this depends on the key's algorithm. The migration was first written
 as 0211 for the RSA design and applied only on test deployments, which

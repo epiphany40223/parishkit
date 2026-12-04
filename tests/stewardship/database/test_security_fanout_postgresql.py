@@ -1,6 +1,7 @@
 """Durable security alert cohorts and outbox ownership, with no external providers."""
 
 import html
+import itertools
 import json
 from dataclasses import asdict
 from uuid import uuid4
@@ -110,14 +111,19 @@ def test_an_expansion_allocates_one_durable_outbox_per_recorded_recipient(routin
     assert TaskRun.objects.filter(task_type="outbox_delivery").count() == 2
 
 
+# Each replacement applies the next of a few throwaway backup keys (made once
+# per process, #2548), so two replacements in a row always differ.
+KEY_NUMBERS = itertools.count()
+
+
 def replaced_key(routing):
     """Apply a new backup key in the portal; return the event and its key ID."""
-    import base64
+    from parishkit.stewardship.backup_sealing import parse_stored_key
 
-    from parishkit.stewardship.backup_sealing import generate_keypair, parse_public_key
+    from ..backup_keys import private_key, stored
 
     store, actor, _, _ = routing
-    public = generate_keypair()[1].strip()
+    public = stored(private_key(next(KEY_NUMBERS) % 4))
     document = store.active().document()
     record = next(
         (
@@ -147,11 +153,10 @@ def replaced_key(routing):
         }
     )
     assert change(store, store.active(), actor, [patch]).state == "applied"
-    assert base64.b64decode(public)
     event = PolicySecurityEvent.objects.filter(kind="backup_key_replaced").latest(
         "created_at"
     )
-    return event, parse_public_key(public).fingerprint
+    return event, parse_stored_key(public).fingerprint
 
 
 def test_a_replaced_backup_key_emails_every_prior_administrator(routing):

@@ -26,11 +26,8 @@ from parishkit.stewardship.accounts.share_forms import (
     ShareOptions,
     default_share_options,
 )
-from parishkit.stewardship.backup_sealing import (
-    display_code,
-    generate_keypair,
-)
 
+from .backup_keys import OLD_STORED_KEY
 from .test_share_forms import data_for, form_for
 
 HINT = 'id="integration-complete-hint" data-complete-hint hidden'
@@ -200,11 +197,15 @@ def pattern(html, name):
 
 
 def test_the_new_public_key_is_checked_in_the_browser():
-    """The pattern admits a real key (with the newline backup-keygen prints)
-    and refuses what the server refuses by shape; Continue waits for it."""
+    """The pattern admits a key's shape (with a trailing newline) and
+    refuses what the server refuses by shape; Continue waits for it.
+
+    The page still has its pre-switch field until its PEM form lands with
+    the switch's page change (#2548), so the shape here is the old one.
+    """
     html = backup_key_page()
     key = pattern(html, "public_key")
-    _, public = generate_keypair()
+    public = OLD_STORED_KEY + "\n"
     assert key.fullmatch(public) and key.fullmatch(public.strip())
     for wrong in ("", public.strip()[:-1], '{"public_key": "x"}', public * 2):
         assert not key.fullmatch(wrong)
@@ -222,7 +223,7 @@ def test_the_code_from_backup_prove_is_read_as_leniently_as_the_server_reads_it(
     html = backup_key_page(challenge="PKBKP1:AAAA", intent="x", new_fingerprint="f")
     code = pattern(html, "code")
     for typed in (
-        display_code("ABCD2345EFGH"),
+        "ABCD-2345-EFGH",
         "abcd2345efgh",
         " ABCD 2345 EFGH ",
     ):

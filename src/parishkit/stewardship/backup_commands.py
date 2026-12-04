@@ -1,12 +1,16 @@
-"""Console entry points for the v1 backup: run it, make its key, open a set.
+"""Console entry points for the backup: run it, check a public key, open a set.
 
 Every refusal is one fixed sentence, and the process log records only a
 reviewed failure category, never paths, keys or database error text.
-`backup` runs in the rendered backup profile beside the online services;
-`backup-keygen`, `backup-open` and `backup-prove` run wherever the operator
-keeps the private key, which is never the host.
+`backup` runs in the rendered backup profile beside the online services.
+`backup-key-check` admits a public key file before it is installed, with no
+database or network. `backup-open` runs in the release image wherever the
+operator has the private key, which is never the host. The key pair is
+made, and proved, with ``openssl`` on the parish's own computer (#2548), so
+this image has no key generation or proof command.
 """
 
+import getpass
 import json
 import logging
 import os
@@ -17,39 +21,60 @@ from pathlib import Path
 from parishkit import __version__
 from parishkit.config import ConfigError
 
-from .backup import MANIFEST
+from .backup import MANIFEST, BackupKeyUnusable
 from .backup_sealing import (
-    MAX_PROOF_TEXT,
-    display_code,
-    fingerprint,
-    generate_keypair,
+    WRONG_PASSPHRASE,
+    Recipient,
+    SealError,
     load_private,
-    open_proof,
     open_sealed,
+    private_fingerprint,
 )
 from .deployment import load_deployment
 from .observability import Event, FailureKind, configure_logging, emit, emit_failure
 
+# A passphrase file's first line is read from at most this many bytes.
+MAX_PASSPHRASE_FILE = 4096
+# The backup worker's refusal for a key that is missing or not admitted
+# (operations specification, "Which key a backup uses").
+KEY_UNUSABLE = (
+    "ERROR: backup refused: the backup encryption key is missing or in the old "
+    "format; install a new key as the backup runbook's switch steps say"
+)
 
-def _keygen(destination):
-    """Write the private key owner-only to a new file; print the public half.
 
-    The printed fingerprint is the one every backup sealed to this key
-    reports, so the operator can record it with the private key and later
-    see that the installed public key is the kept pair's.
+def _passphrase(passphrase_file):
+    """A callable giving an encrypted private key's passphrase, or None.
+
+    The passphrase comes only from ``--passphrase-file`` (its first line,
+    without the line ending) or, when standard input is a terminal
+    (``docker run -it``), from a prompt without echo. There is no option
+    that takes the passphrase itself and no environment variable: a
+    container's environment shows in ``docker inspect``, in
+    ``/proc/1/environ`` and in every child process. It is never printed or
+    logged, and only asked for when the key has one.
     """
-    if destination is None:
-        raise ConfigError("An explicit private key destination is required.")
-    private, public = generate_keypair()
-    descriptor = os.open(
-        Path(destination), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
-    )
-    with os.fdopen(descriptor, "w") as stream:
-        stream.write(private)
-    return {
-        "public_key": public.strip(),
-        "recipient_fingerprint": fingerprint(load_private(destination).public_key),
-    }
+
+    def read():
+        if passphrase_file is not None:
+            try:
+                with Path(passphrase_file).open("rb") as stream:
+                    data = stream.read(MAX_PASSPHRASE_FILE)
+            except OSError:
+                raise SealError("The passphrase file cannot be read.") from None
+            return data.split(b"\n", 1)[0].removesuffix(b"\r")
+        if sys.stdin is not None and sys.stdin.isatty():
+            try:
+                return getpass.getpass("Passphrase for the private key: ").encode()
+            except UnicodeError:
+                pass
+            # Typed bytes that are no text of this terminal's encoding. The
+            # error object holds the whole passphrase, so the refusal is
+            # raised outside its handler and carries no reference to it.
+            raise SealError(WRONG_PASSPHRASE)
+        return None
+
+    return read
 
 
 _SAFE_TEXT = re.compile(r"[A-Za-z0-9._:/@+-]{1,200}")  # used with fullmatch
@@ -86,11 +111,15 @@ def _other_release_hint(source):
     return text + "."
 
 
-def _open(key, source, destination):
-    """Decrypt one sealed file to a new file; refuse anything that is not whole."""
+def _open(key, source, destination, passphrase_file=None):
+    """Decrypt one sealed file to a new file; refuse anything that is not whole.
+
+    The private key is read (and its passphrase asked for) before the
+    destination is created, so a wrong key or passphrase leaves nothing.
+    """
     if key is None or source is None or destination is None:
         raise ConfigError("Key, input and destination are required.")
-    private = load_private(key)
+    private = load_private(key, _passphrase(passphrase_file))
     descriptor = os.open(
         Path(destination), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
     )
@@ -107,31 +136,69 @@ def _open(key, source, destination):
         "kind": kind,
         "plaintext_bytes": count,
         "plaintext_sha256": digest,
-        "recipient_fingerprint": fingerprint(private.public_key),
+        "recipient_fingerprint": private_fingerprint(private),
     }
 
 
-def _prove(key, source):
-    """Print the code a portal challenge hides, proving this key opens it.
+def _key_check(public_key):
+    """Admit a public key file with the one parser; return its fingerprint.
 
-    The Admin portal's **Backup encryption key** page seals a short code to
-    the public key being installed; typing the code back proves the
-    Administrator holds its private key before any backup is sealed to it.
-    The challenge comes from a file, or from standard input when no file is
-    named, so it can be pasted into ``docker run -i``.
+    Runs with no database and no network. The first installation and the
+    switch check a key with it before installing it, and its presence in
+    an image's command list tells the switch's host steps that the image
+    has this design.
     """
-    if key is None:
-        raise ConfigError("An explicit private key file is required.")
-    private = load_private(key)
-    if source is None:
-        text = sys.stdin.readline(MAX_PROOF_TEXT + 2)
-    else:
-        with Path(source).open(encoding="ascii") as stream:
-            text = stream.readline(MAX_PROOF_TEXT + 2)
-    return {
-        "code": display_code(open_proof(text, private)),
-        "recipient_fingerprint": fingerprint(private.public_key),
+    if public_key is None:
+        raise ConfigError("An explicit public key file is required.")
+    return {"recipient_fingerprint": Recipient.load(public_key).fingerprint}
+
+
+def record_key_unusable():
+    """Try to record the CRITICAL ``backup_key_unusable`` entry (#2548).
+
+    Like every CRITICAL entry, it opens an incident and alerts at once,
+    rather than leaving a refused backup to the overdue rule a day later.
+    The write is best-effort: on a database without migration 0213 the
+    writer trigger refuses it (as the connection does when the database
+    cannot be reached), the process log says so, and the backup's refusal
+    and non-zero exit happen all the same. It is a plain INSERT, as
+    ``audit.timeouts`` writes: the backup login may append to the log but
+    not read it back. The entry names only the failure's category.
+    """
+    from uuid import uuid4
+
+    from django.db import connection, transaction
+
+    from .audit.log_contract import enforce
+    from .audit.schemas import ContextKind, Outcome, sanitize
+    from .observability import current_correlation
+
+    event = Event.BACKUP_KEY_UNUSABLE
+    values = {
+        "failure_kind": FailureKind.BACKUP_KEY_UNUSABLE,
+        "outcome": Outcome.FAILED,
     }
+    try:
+        enforce(event, "CRITICAL", values)
+        context = sanitize(ContextKind.FAILURE, values)
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO stewardship_operational_log "
+                "(id,correlation_id,event,level,schema,context) "
+                "VALUES (%s,%s,%s,%s,%s,%s::jsonb)",
+                [
+                    uuid4(),
+                    current_correlation(),
+                    event.value,
+                    "CRITICAL",
+                    ContextKind.FAILURE.value,
+                    json.dumps(context),
+                ],
+            )
+    except Exception as error:
+        emit_failure(error, event=Event.TASK_FAILED, level=logging.WARNING)
+        return False
+    return True
 
 
 def _admit_backup_identity():
@@ -465,10 +532,12 @@ def _run(configuration, *, wait, request_mode):
         )
         recorded["run_id"] = record_run(**facts)
 
-    # Read before the run starts, so the recorded start time follows the
-    # configuration the key came from (see backup_health.key_changed).
-    configured = configured_recipient()
     try:
+        # Read before the run starts, so the recorded start time follows the
+        # configuration the key came from (see backup_health.key_changed).
+        # A configured key that is not admitted refuses here, and a claimed
+        # request is failed with the refusal's category.
+        configured = configured_recipient()
         manifest = run_backup(
             configuration, record=record, migrations=applied, recipient=configured
         )
@@ -645,16 +714,49 @@ def _backup(config, *, request_mode=False, users_upgrade_resume=False):
     return result
 
 
+def _refusal(args, error):
+    """The one line a refused backup command prints, never quoting input.
+
+    A ``SealError`` is already one of the specification's fixed sentences
+    (a fingerprint is quoted only once the header admitted it). An older
+    set adds the release hint ``_other_release_hint`` gives.
+    """
+    if args.command == "backup-open":
+        if isinstance(error, SealError):
+            return f"ERROR: {error}"
+        return (
+            "ERROR: the sealed backup could not be opened; check the key and the "
+            "file and use a new destination."
+            + (
+                _other_release_hint(args.input)
+                or " A set is opened with that set's own release image."
+            )
+        )
+    if args.command == "backup-key-check":
+        if isinstance(error, SealError):
+            return f"ERROR: {error}"
+        return "ERROR: the public key file could not be checked"
+    return (
+        "ERROR: backup refused or incomplete; check the backup profile's "
+        "mounts, recipient key and database access"
+    )
+
+
 def execute_backup_command(args):
-    """Dispatch the four backup commands with one generic refusal each."""
+    """Dispatch the three backup commands, each refusal one fixed sentence.
+
+    ``backup-open`` and ``backup-key-check`` print the sealed-file or
+    admitted-key sentence that applies (which quotes no data but a
+    validated fingerprint); anything else gets its command's generic line.
+    A backup refused for its key prints the switch's own line, and tries to
+    record its CRITICAL entry, before exiting 2.
+    """
     configure_logging()
     try:
-        if args.command == "backup-keygen":
-            result = _keygen(args.destination)
-        elif args.command == "backup-open":
-            result = _open(args.key, args.input, args.destination)
-        elif args.command == "backup-prove":
-            result = _prove(args.key, args.input)
+        if args.command == "backup-open":
+            result = _open(args.key, args.input, args.destination, args.passphrase_file)
+        elif args.command == "backup-key-check":
+            result = _key_check(args.public_key)
         else:
             result = _backup(
                 args.config,
@@ -665,26 +767,15 @@ def execute_backup_command(args):
                 # Request mode with nothing to do: silent, so the five-minute
                 # cron poll leaves no trace.
                 return 0
+    except BackupKeyUnusable as error:
+        # The process log's category is backup_key_unusable.
+        emit_failure(error, event=Event.STARTUP_REJECTED)
+        record_key_unusable()
+        print(KEY_UNUSABLE, file=sys.stderr)
+        return 2
     except Exception as error:
         emit_failure(error, event=Event.STARTUP_REJECTED)
-        hint = _other_release_hint(args.input) if args.command == "backup-open" else ""
-        print(
-            {
-                "backup-keygen": "ERROR: key generation refused; use a new "
-                "owner-only destination outside the runtime root",
-                "backup-open": "ERROR: the sealed backup could not be opened; "
-                "check the key and the file and use a new destination."
-                + (hint or " A set is opened with that set's own release image."),
-                "backup-prove": "ERROR: the challenge could not be opened; check "
-                "that the key is the private key for the public key you pasted "
-                "and that the whole challenge line was copied",
-            }.get(
-                args.command,
-                "ERROR: backup refused or incomplete; check the backup profile's "
-                "mounts, recipient key and database access",
-            ),
-            file=sys.stderr,
-        )
+        print(_refusal(args, error), file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True))
     return 0

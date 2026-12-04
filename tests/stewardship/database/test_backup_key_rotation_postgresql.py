@@ -1,6 +1,5 @@
 """Backups follow the key an Administrator configured, without an alarm (#198)."""
 
-import base64
 import json
 from datetime import timedelta
 from uuid import uuid4
@@ -13,6 +12,7 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.jobs import backup_health
 
+from ..backup_keys import private_key, stored
 from .campaign_builders import change
 from .test_background_grants_postgresql import task_login
 from .test_backup_postgresql import (
@@ -26,16 +26,10 @@ from .test_backup_postgresql import (
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def keypair():
-    """A new key pair: (private key, canonical public key text)."""
-    private, public = backup_sealing.generate_keypair()
-    return backup_sealing.PrivateKey(base64.b64decode(private)), public.strip()
-
-
 @pytest.fixture
 def rotated(auth_service, google):
     """An applied configuration naming a new backup key; returns its fingerprint."""
-    _, public = keypair()
+    public = stored(private_key(1))
     version = auth_service.store.active()
     change(
         auth_service.store,
@@ -54,7 +48,7 @@ def rotated(auth_service, google):
             }
         ],
     )
-    return backup_sealing.parse_public_key(public).fingerprint
+    return backup_sealing.parse_stored_key(public).fingerprint
 
 
 def test_a_portal_rotation_opens_a_warning_that_escalates_like_any_other(rotated):

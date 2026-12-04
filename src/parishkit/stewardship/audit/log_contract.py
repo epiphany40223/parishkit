@@ -73,6 +73,9 @@ REQUIRED = {
     Event.RETRY_REFUSAL_UNRECORDED: frozenset(
         {"failure", "failure_kind", "message_id", "count"}
     ),
+    # A backup refused for its key (#2548): only the category, never a path
+    # or key.
+    Event.BACKUP_KEY_UNUSABLE: frozenset({"failure_kind"}),
     # A refused Admin input (#1403): why it was refused. A denial and a
     # server-state reason are WARNING (audit.refusal_context).
     Event.ADMIN_INPUT_REFUSED: frozenset({"reason"}),

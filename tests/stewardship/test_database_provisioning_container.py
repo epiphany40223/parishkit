@@ -39,6 +39,7 @@ from parishkit.stewardship.runtime_identities import database_identities
 from parishkit.stewardship.runtime_paths import RuntimeLayout
 from parishkit.stewardship.runtime_topology import POSTGRES_IMAGE
 
+from .backup_keys import private_key, public_pem
 from .bootstrap_factory import bootstrap_fixture
 from .test_runtime_topology import configuration_at
 
@@ -518,8 +519,14 @@ def upgrade_noop(configuration, deployment, tmp_path):
     """Render the check in a fresh process, as the upgrade does, then run it.
 
     The operator session is read-only, as the upgrade scripts run it; any
-    query error counts as "not a no-op", which is how they treat it.
+    query error counts as "not a no-op", which is how they treat it. The
+    deployment has an admitted backup key installed, which the check
+    requires before it renders anything (#2548).
     """
+    key = RuntimeLayout(configuration).credential("backup_data")
+    if not key.exists():
+        key.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        write_private(key, public_pem(private_key()).encode())
     config_file = tmp_path / "upgrade-check.json"
     config_file.write_text(json.dumps(deployment_document(configuration)))
     script = tmp_path / "upgrade_check.py"

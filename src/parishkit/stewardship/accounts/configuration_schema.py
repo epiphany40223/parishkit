@@ -44,8 +44,10 @@ INTEGRATION_FIELDS = {
     "email": {"sender": "email", "reply_to": "email"},
     "slack": {"channel_id": "text"},
     "backup": {"target": "url"},
-    # The public key backups are sealed to (#198); never a private key.
-    "backup_key": {"public_key": "text"},
+    # The public key backups are sealed to (#198); never a private key. Its
+    # own type: the stored ML-KEM-1024 form is longer than other text
+    # settings (``_backup_public_key``, #2548).
+    "backup_key": {"public_key": "backup_public_key"},
 }
 
 
@@ -114,7 +116,9 @@ def _validate_v1_sections(document):
         if not isinstance(settings, dict) or set(settings) - optional != set(fields):
             invalid()
         for name, value_type in fields.items():
-            typed(settings[name], value_type)
+            # The backup key is checked whole by _backup_public_key below.
+            if value_type != "backup_public_key":
+                typed(settings[name], value_type)
         if "sender_name" in settings:
             try:
                 name = clean_sender_name(settings["sender_name"])
@@ -150,29 +154,31 @@ def _drive_folder(target):
         invalid()
 
 
-def _backup_public_key(text, values):
-    """Admit only a canonical, usable backup public key, with no fingerprint.
+def _backup_public_key(value, values):
+    """Admit a backup public key in its stored form only (#2548).
 
-    No stored configuration has ever held a ``backup_key`` record, so this
-    new kind changes no historical document's meaning. The key is public
-    and key-less in the credential sense: no installer holds a file for it.
+    The stored form is admitted only as the one parser's own output
+    (``backup_sealing.parse_stored_key``): base64 of the DER
+    SubjectPublicKeyInfo of an ML-KEM-1024 key, 2,120 characters, which
+    PostgreSQL's base64 decoding in the activation trigger reads unchanged.
+    No older form (an X25519 line or the unreleased RSA design's) is
+    admitted, under any validation schema name (operations specification,
+    "No older configured key"). The setting has its own limit, 2,120
+    characters, the stored form's exact length. The key is public and
+    key-less in the credential sense: no installer holds a file for it.
     """
     from parishkit.stewardship.backup_sealing import (
+        MAX_STORED_KEY,
         SealError,
-        parse_public_key,
-        public_text,
+        parse_stored_key,
     )
 
     if values["credential_fingerprint"] is not None:
         invalid()
+    text(value, MAX_STORED_KEY)
     try:
-        canonical = public_text(parse_public_key(text))
+        parse_stored_key(value)
     except SealError:
-        invalid()
-    # Exactly the canonical text, not merely one that parses: the parser
-    # strips Unicode whitespace that PostgreSQL's base64 decoding (in the
-    # activation trigger) refuses, and a re-save must compare equal.
-    if text != canonical:
         invalid()
 
 

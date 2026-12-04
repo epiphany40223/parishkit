@@ -724,6 +724,13 @@ DESCRIPTIONS = {
         "email; its Mail message page labels the address refused "
         "permanently. Report this entry with its correlation id."
     ),
+    "backup_key_unusable": _(
+        "A backup was refused before it wrote anything, because no usable "
+        "backup encryption key is installed: the key file is missing or "
+        "holds a key in the old format. No backup is taken until the server "
+        "operator installs the parish's new public key as the backup "
+        "runbook's switch steps say."
+    ),
     "admin_input_refused": _(
         "An Admin page or pk-admin command refused what the person "
         "submitted. The detail names the page or command, the fields and "

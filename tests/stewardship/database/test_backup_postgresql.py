@@ -2,6 +2,7 @@
 
 import json
 import logging
+import shutil
 from contextlib import contextmanager
 from datetime import timedelta
 from uuid import uuid4
@@ -19,6 +20,8 @@ from parishkit.stewardship.jobs.operational_content import IncidentKind
 from parishkit.stewardship.jobs.operational_models import OperationalIncident
 from parishkit.stewardship.jobs.ownership import database_now
 
+from ..backup_keys import private_key, public_pem
+from ..test_backup import MIGRATIONS, deployment  # noqa: F401 (a fixture)
 from .test_background_grants_postgresql import task_login
 from .test_operational_collection_postgresql import schedule
 
@@ -354,6 +357,50 @@ def test_the_backup_command_says_when_the_key_changed(monkeypatch, capsys):
     fingerprint[0] = "c" * 16
     assert changed() is True
     assert BackupRun.objects.count() == 3
+
+
+def test_deleting_old_sets_by_hand_between_backups_raises_no_incident(
+    deployment,  # noqa: F811 (the fixture)
+):
+    """The switch's hand deletion of every pre-switch set (#2548, operations
+    "Switching to the openssl key"): nothing reads a set after its run, so
+    the next backup, retention and the health observation carry on."""
+    from parishkit.stewardship.backup_sealing import parse_public_key
+
+    backups = deployment.paths["backups"]
+
+    def run(number, name):
+        """One real set sealed to a throwaway key, kept as ``name``."""
+        backup.run_backup(
+            deployment,
+            migrations=MIGRATIONS,
+            record=lambda **facts: recorded(
+                recipient_fingerprint=facts["recipient_fingerprint"]
+            ),
+            recipient=parse_public_key(public_pem(private_key(number))),
+        )
+        # Sets are named by the second they began, which a test reuses.
+        [made] = [path for path in backups.iterdir() if path.name not in kept]
+        made.rename(backups / name)
+        kept.add(name)
+
+    kept = set()
+    run(0, "pre-switch")
+    run(1, "closing-set")
+    observe()
+    # Only the key change itself is announced.
+    announced = key_episode()
+    assert announced is not None and episode() is None
+    shutil.rmtree(backups / "pre-switch")
+    kept.discard("pre-switch")
+    observe()
+    run(1, "next-set")
+    observe()
+    assert {path.name for path in backups.iterdir()} == {"closing-set", "next-set"}
+    assert [
+        incident.pk
+        for incident in OperationalIncident.objects.filter(resolved_at__isnull=True)
+    ] == [announced.pk]
 
 
 def test_worker_and_scheduler_read_the_record_and_cannot_write_it():

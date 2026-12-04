@@ -34,7 +34,9 @@ _COMMAND_OPTIONS = {
     "collect-static": {"destination"},
     "provision-runtime": {"config", "image", "checkout", "bind_source_root"},
     "retarget-image": {"config", "image"},
-    "upgrade-check": {"config", "confirm_deployment"},
+    # --backup-public-key: the switch's staged new key (#2548), given only
+    # to an image that lists backup-key-check.
+    "upgrade-check": {"config", "confirm_deployment", "backup_public_key"},
     # PostgreSQL's per-login source rules (#2111): the password-free probe
     # from inside one service, and the reload check the upgrade runs.
     "database-sources": {"config"},
@@ -43,9 +45,13 @@ _COMMAND_OPTIONS = {
     "bootstrap": {"config", "phase", "deployment_id", "admin_email"},
     "migrate": {"config", "users_upgrade_base"},
     "backup": {"config", "request", "users_upgrade_resume"},
-    "backup-keygen": {"destination"},
-    "backup-open": {"key", "input", "destination"},
-    "backup-prove": {"key", "input"},
+    # The key pair is made and proved with openssl on the parish's own
+    # computer (#2548); the image opens sets and checks a public key. An
+    # encrypted key's passphrase comes from a prompt or a file, never an
+    # option value or the environment.
+    "backup-open": {"key", "input", "destination", "passphrase_file"},
+    # Also the switch's marker: an image that lists it has the openssl design.
+    "backup-key-check": {"public_key"},
     # Compares a backup set with this image before a restore (#608).
     "restore-check": {"manifest", "dump"},
     # Compares a set's schema with this image's in a scratch database (#608).
@@ -280,6 +286,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "engine-version",
         "confirm-administrators",
         "name",
+        "passphrase-file",
+        "public-key",
+        "backup-public-key",
     ):
         parser.add_argument("--" + option)
     parser.add_argument(
@@ -408,7 +417,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .engagement_backfill import execute_engagement_backfill
 
         return execute_engagement_backfill(args)
-    if args.command in {"backup", "backup-keygen", "backup-open", "backup-prove"}:
+    if args.command in {"backup", "backup-open", "backup-key-check"}:
         from .backup_commands import execute_backup_command
 
         return execute_backup_command(args)
@@ -519,18 +528,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "upgrade-check":
         from .operator_commands import _uuid
-        from .upgrade_check import upgrade_noop_query
+        from .upgrade_check import (
+            BackupKeyRefused,
+            require_backup_key,
+            upgrade_noop_query,
+        )
 
         # Prints the read-only query an upgrade runs as the database
         # superuser, once the online services are stopped, to learn whether
         # this image's migration and grants would change nothing. Rendering
-        # it opens no database, so it runs before anything stops.
+        # it opens no database, so it runs before anything stops. It first
+        # refuses an upgrade that would leave no backup key this release
+        # reads (#2548), with its own line, so the run stops unchanged.
         try:
             if args.config is None:
                 raise ConfigError("Explicit deployment configuration required.")
-            query = upgrade_noop_query(
-                load_deployment(args.config), _uuid(args.confirm_deployment)
-            )
+            configuration = load_deployment(args.config)
+            deployment = _uuid(args.confirm_deployment)
+            require_backup_key(configuration, args.backup_public_key)
+            query = upgrade_noop_query(configuration, deployment)
+        except BackupKeyRefused as error:
+            print(f"ERROR: upgrade refused: {error}", file=sys.stderr)
+            return 2
         except Exception:
             print(
                 "ERROR: upgrade check unavailable; run migration and grants",

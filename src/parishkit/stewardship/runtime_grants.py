@@ -1371,10 +1371,12 @@ def runtime_grants(role, *, target=None):
         # the completion time a set's name is bound to, and the off-site copy
         # outcomes are the uploader's alone (no INSERT here). A backup task's
         # lost lease is logged (#293): insert only, and a trigger admits only
-        # timeout events. Request mode (ADM-13 PR 3) reads requests and
-        # settles them through a column UPDATE; the request's guard checks
-        # every move. The table SELECTs stay: pg_read_all_data reads every
-        # table anyway, so dropping them would narrow nothing.
+        # timeout events and, since 0213 (#2548), the CRITICAL entry of a
+        # backup refused for its key (backup_key_unusable). Request mode
+        # (ADM-13 PR 3) reads requests and settles them through a column
+        # UPDATE; the request's guard checks every move. The table SELECTs
+        # stay: pg_read_all_data reads every table anyway, so dropping them
+        # would narrow nothing.
         return {
             "stewardship_backup_run": {"SELECT"},
             "stewardship_backup_upload": {"SELECT"},
