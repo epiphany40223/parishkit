@@ -10,7 +10,9 @@
 #
 #   pk-restore plan OPTIONS
 #       Check the options and the manifest and print every step `run` would
-#       take. Runs no Docker command and changes nothing.
+#       take. Changes nothing; it runs one read-only Docker query
+#       (`docker compose ls`) to find the project's Compose file, so
+#       Docker must be running (--compose FILE skips the query).
 #   pk-restore run OPTIONS
 #       Run the steps. Asks for the deployment UUID to be typed (one line
 #       on standard input) after confirming it against the database (or,
@@ -36,7 +38,8 @@
 #   --project NAME             the Compose project (default stewardship,
 #                              the name the deploy tool and pk-admin use;
 #                              the renderer's own `name:` is
-#                              parishkit-stewardship, which -p overrides)
+#                              parishkit-stewardship, which -p overrides;
+#                              on the local environment, parishkit-local)
 #   --compose FILE             the rendered Compose file (default: the one
 #                              the project runs under; with --replacement,
 #                              ROOT/config/services/compose.json); it must
@@ -245,7 +248,7 @@ uuid="" set_dir="" dump="" tar="" image="" compose="" log_dir="" from=1
 replace=0 drill=0 recorded_digest="" made="" created_web=""
 yaml=/etc/parishkit/stewardship-deployment.yaml
 root=${PARISHKIT_ROOT:-/opt/parishkit}
-project=stewardship
+project=stewardship project_given=0
 while [ "$#" -gt 0 ]; do
     # The two switches take no value.
     case $1 in
@@ -261,7 +264,7 @@ while [ "$#" -gt 0 ]; do
         --image) image=$2 ;;
         --deployment-yaml) yaml=$2 ;;
         --runtime-root) root=${2%/} ;;
-        --project) project=$2 ;;
+        --project) project=$2 project_given=1 ;;
         --compose) compose=$2 ;;
         --log-dir) log_dir=$2 ;;
         --manifest-digest) recorded_digest=$2 ;;
@@ -317,6 +320,8 @@ local_mode=0
 if [ -f "$root/.parishkit-local" ] &&
     grep -qE '^[[:space:]]*profile:[[:space:]]*local[[:space:]]*$' "$yaml"; then
     local_mode=1
+    # The local environment's Compose project is parishkit-local (#2632).
+    [ "$project_given" -eq 1 ] || project=parishkit-local
     [[ $image =~ ^parishkit-stewardship-local:[0-9a-f]{40}(-dirty)?-[0-9]+$ ]] ||
         bad "the local environment's image must be a LOCAL tag, parishkit-stewardship-local:<commit>[-dirty]-<epoch>, not $image"
 else
@@ -332,6 +337,48 @@ tar_sha=$(jq -r '.files.plaintext_sha256 // empty' "$manifest")
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 services=$root/config/services
 
+# The time-limit helpers come first: `plan` runs one Docker query (below)
+# under the same logged limit as `run`.
+oneoff_name=""
+force_remove() {
+    # force_remove CONTAINER WHAT: docker rm --force under a 60-second
+    # limit (not `limited`, which itself removes one-offs); a kill is
+    # logged with what, the limit and the elapsed time.
+    local started rc=0
+    started=$(date -u +%s)
+    timeout --kill-after=10 60 docker rm --force "$1" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        echo "TIMEOUT: removing $2 killed after $(($(date -u +%s) - started))s (limit 60s)" >&2
+    fi
+    return "$rc"
+}
+stop_oneoff() {
+    # Kill and remove the named one-off container, if one is running.
+    [ -n "$oneoff_name" ] || return 0
+    force_remove "$oneoff_name" "one-off container $oneoff_name" || true
+    echo "    one-off container $oneoff_name removed ($1)" >&2
+    oneoff_name=""
+}
+limited() {
+    # limited SECONDS WHAT COMMAND...: run COMMAND under a time limit. A
+    # command inside a container carries its own `timeout` too (killing a
+    # `docker exec` client does not stop what it started), so the outer
+    # limit here is the inner one plus a margin. On an expired limit
+    # (124, or 137 at the limit) the kill is logged with what ran, the
+    # limit and the elapsed time. Returns the command's status.
+    local limit=$1 what=$2 started rc=0 elapsed
+    shift 2
+    started=$(date -u +%s)
+    # The copy lock's descriptors stay with this shell: a client left
+    # behind by a killed shell would otherwise hold the lock until it exits.
+    timeout --kill-after=30 "$((limit + 60))" "$@" 8<&- 9<&- || rc=$?
+    elapsed=$(($(date -u +%s) - started))
+    if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
+        echo "TIMEOUT: $what killed after ${elapsed}s (limit ${limit}s)" >&2
+        stop_oneoff "time limit"
+    fi
+    return "$rc"
+}
 if [ "$mode" = plan ] && [ "$replace" -eq 1 ]; then
     # The replacement (and drill) order; the checks run in `run`.
     if [ "$drill" -eq 1 ]; then
@@ -380,6 +427,18 @@ if [ "$mode" = plan ]; then
         image_check="the local image is in the VM (nothing is pulled)"
     else
         image_check="the image is pulled and carries its digest"
+    fi
+    if [ -z "$compose" ]; then
+        # Like `run`, refuse a project that does not exist (a read-only
+        # query), so the plan never names a project `run` would refuse (#2632).
+        # The query runs under `run`'s time limit, so a hung Docker daemon
+        # is a logged timeout, not a silent hang.
+        listing=$(limited "$LIMIT_QUERY" "docker compose ls" docker compose ls --all --format json) ||
+            refuse "plan needs Docker running to find project $project's Compose file; cannot list the Compose projects (docker compose ls), is Docker running and reachable? (pass --compose FILE to skip the lookup)"
+        file=$(jq -r --arg p "$project" '[.[] | select(.Name == $p)][0].ConfigFiles // empty | split(",")[0]' <<<"$listing" 2>/dev/null) || file=""
+        # As `run` does: the project must exist and its Compose file be there.
+        { [ -n "$file" ] && [ -f "$file" ]; } ||
+            refuse "project $project has no Compose file; pass --project (or --compose)"
     fi
     cat <<EOF
 pk-restore plan: restore set $set_name onto project $project at $root
@@ -595,45 +654,6 @@ step() {
     now=$(date -u +%s)
     echo "==> $(date -u +%H:%M:%S) (+$((now - last))s) $*"
     last=$now
-}
-force_remove() {
-    # force_remove CONTAINER WHAT: docker rm --force under a 60-second
-    # limit (not `limited`, which itself removes one-offs); a kill is
-    # logged with what, the limit and the elapsed time.
-    local started rc=0
-    started=$(date -u +%s)
-    timeout --kill-after=10 60 docker rm --force "$1" >/dev/null 2>&1 || rc=$?
-    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
-        echo "TIMEOUT: removing $2 killed after $(($(date -u +%s) - started))s (limit 60s)" >&2
-    fi
-    return "$rc"
-}
-stop_oneoff() {
-    # Kill and remove the named one-off container, if one is running.
-    [ -n "$oneoff_name" ] || return 0
-    force_remove "$oneoff_name" "one-off container $oneoff_name" || true
-    echo "    one-off container $oneoff_name removed ($1)" >&2
-    oneoff_name=""
-}
-limited() {
-    # limited SECONDS WHAT COMMAND...: run COMMAND under a time limit. A
-    # command inside a container carries its own `timeout` too (killing a
-    # `docker exec` client does not stop what it started), so the outer
-    # limit here is the inner one plus a margin. On an expired limit
-    # (124, or 137 at the limit) the kill is logged with what ran, the
-    # limit and the elapsed time. Returns the command's status.
-    local limit=$1 what=$2 started rc=0 elapsed
-    shift 2
-    started=$(date -u +%s)
-    # The copy lock's descriptors stay with this shell: a client left
-    # behind by a killed shell would otherwise hold the lock until it exits.
-    timeout --kill-after=30 "$((limit + 60))" "$@" 8<&- 9<&- || rc=$?
-    elapsed=$(($(date -u +%s) - started))
-    if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
-        echo "TIMEOUT: $what killed after ${elapsed}s (limit ${limit}s)" >&2
-        stop_oneoff "time limit"
-    fi
-    return "$rc"
 }
 background() {
     # `limited`, run as a background job this shell waits for: bash runs a
@@ -2109,3 +2129,6 @@ Next, by hand (runbook, Restore for real, steps 8-10):
   - Delete the decrypted copies; keep the *.pre-restore-* trees until the
     restored deployment is accepted.
 EOF
+if [ "$local_mode" -eq 1 ]; then
+    echo "  - Local environment: tools/stewardship-local.sh start starts every service, including mailpit and fake-parishsoft, which this restore also stopped."
+fi

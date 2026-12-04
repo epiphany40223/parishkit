@@ -514,6 +514,8 @@ backup_key_switch() {
     echo "    new recipient fingerprint $fingerprint, private key $root/run/local/backup-key.pem;"
     echo "    the sets taken before the switch and the old private key $root/run/local/backup-key stay"
     echo "    until you delete them by hand (backup runbook, 'Deleting every pre-switch set')"
+    echo "    Every snapshot under /opt/parishkit-snapshots and every earlier copy of this VM keeps the"
+    echo "    old private key and the old-key sets: the runbook's 'copies anywhere else' step covers them"
 }
 
 # ---------------------------------------------------------------------------
