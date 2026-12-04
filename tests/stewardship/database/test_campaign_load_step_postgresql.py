@@ -50,7 +50,8 @@ NO_FAMILIES = "The campaign's ParishSoft data loaded, but no Families matched."
 NOT_LOADED = "This campaign's ParishSoft data hasn't been loaded yet."
 LOADING = "Loading the campaign's ParishSoft data…"
 # The step's own button before any load.
-OFFER = "data-campaign-load-start>Load the campaign's ParishSoft data</button>"
+START = 'data-campaign-load-start class="btn btn-primary">'
+OFFER = f"{START}Load the campaign's ParishSoft data</button>"
 # The regular page's wording, never drawn on the step.
 QUEUE = "No second refresh starts beside it"
 
@@ -227,7 +228,7 @@ def test_failed_load_says_so_and_offers_try_again(auth_service, google):
     assert "The campaign's ParishSoft data did not load." in html
     assert task_link in html
     assert state(html) == "failed" and ">See what went wrong<" in html
-    assert "data-campaign-load-start>Try again</button>" in html
+    assert f"{START}Try again</button>" in html
     assert 'data-stage-state="failed"' in html and "Refresh now" not in html
     assert "data-campaign-continue" not in actions(html)
     content = page(browser, reverse("admin:content_catalog"))
@@ -344,7 +345,7 @@ def test_quick_refreshes_never_count_as_the_load(auth_service, google):
     refresh_run("succeeded", kind="delta")
     refresh_run("queued", kind="delta")
     html = page(browser)
-    assert state(html) == "failed" and "data-campaign-load-start>Try again" in html
+    assert state(html) == "failed" and f"{START}Try again" in html
     assert f'href="{reverse("admin:background_task_page", args=[failed])}"' in html
 
 

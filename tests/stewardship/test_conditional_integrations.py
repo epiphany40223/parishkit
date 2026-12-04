@@ -491,7 +491,7 @@ def test_the_new_public_key_has_a_reserved_error_line_with_clear():
         assert words in backup_key.KEY_ERROR_SIZES
     assert any("This is an ML-KEM" in str(text) for text in backup_key.KEY_ERROR_SIZES)
     assert re.search(
-        r'<button type="button" class="button-secondary backup-key-clear"'
+        r'<button type="button" class="button-secondary backup-key-clear btn"'
         r' data-clear-field="backup-key-public" hidden>Clear the field</button>',
         html,
     )
