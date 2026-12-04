@@ -3411,6 +3411,17 @@ email addresses and optional Slack. Repeated identical events within a
 configurable suppression window update occurrence counts rather than storming.
 Recovery sends one resolved notification where useful.
 
+A backup key change (`backup_key_changed`) is announced once (#2637): its one
+notification is the opening one, or, for a key applied in the portal, which
+opens as a WARNING, the escalation. Its episode stays open for the two-day
+key-change window as a reminder, observed every collection, so it never
+repeats and its end sends no resolved notification. The database's episode
+state and notice triggers (`stewardship_ops_incident_state_v1`,
+`stewardship_ops_incident_notice_v1`, frozen migration
+`0214_backup_key_change_once.sql`) decide this from the episode's kind, so an
+episode already open when the migration commits sends nothing more either.
+Every other kind keeps the suppression window and its resolved notification.
+
 CRITICAL and other privileged operational notifications follow the
 [operational routing exception](#mode-routing), including while the deployment
 is in Testing or restore review.

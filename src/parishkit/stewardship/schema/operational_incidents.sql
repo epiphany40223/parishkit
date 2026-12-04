@@ -113,7 +113,11 @@ BEGIN
             RAISE EXCEPTION 'Recovery cannot replace the observation' USING ERRCODE='23514';
         END IF;
         NEW.resolved_at := instant;
-        IF OLD.last_notice_at IS NOT NULL THEN NEW.last_notice_at := instant; END IF;
+        -- A backup key change is announced once (#2637): its end sends
+        -- nothing, so its last notice time stays the one it sent.
+        IF OLD.last_notice_at IS NOT NULL AND OLD.kind<>'backup_key_changed' THEN
+            NEW.last_notice_at := instant;
+        END IF;
     ELSIF NEW.action='observe' THEN
         NEW.last_seen := instant;
         NEW.occurrences := CASE WHEN OLD.occurrences=9223372036854775807
@@ -121,8 +125,12 @@ BEGIN
         IF OLD.level='CRITICAL' OR NEW.signal_level='CRITICAL'
            OR instant-OLD.first_seen >= make_interval(secs=>OLD.escalation_seconds) THEN
             NEW.level := 'CRITICAL';
+            -- A backup key change is announced once (#2637), when it opens
+            -- CRITICAL or escalates; its episode stays open for the two-day
+            -- key-change window as a reminder and never repeats.
             IF OLD.level='WARNING'
-               OR instant-OLD.last_notice_at >= make_interval(secs=>OLD.suppression_seconds) THEN
+               OR (OLD.kind<>'backup_key_changed'
+                   AND instant-OLD.last_notice_at >= make_interval(secs=>OLD.suppression_seconds)) THEN
                 NEW.last_notice_at := instant;
             END IF;
         END IF;
@@ -143,8 +151,12 @@ DECLARE notice_phase text;
 BEGIN
     IF TG_OP='INSERT' AND NEW.level='CRITICAL' THEN notice_phase := 'opened';
     ELSIF TG_OP='UPDATE' THEN
-        IF NEW.resolved_at IS NOT NULL AND OLD.last_notice_at IS NOT NULL THEN
-            notice_phase := 'resolved';
+        IF NEW.resolved_at IS NOT NULL THEN
+            -- A backup key change is announced once (#2637): no notice
+            -- when its key-change window ends.
+            IF OLD.last_notice_at IS NOT NULL AND NEW.kind<>'backup_key_changed' THEN
+                notice_phase := 'resolved';
+            END IF;
         ELSIF OLD.level='WARNING' AND NEW.level='CRITICAL' THEN
             notice_phase := 'escalated';
         ELSIF NEW.last_notice_at IS DISTINCT FROM OLD.last_notice_at THEN
