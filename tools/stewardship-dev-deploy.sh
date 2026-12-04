@@ -273,15 +273,25 @@ step "Project ${project} will run $(basename "$compose") (setup complete: ${comp
 # tree, collected into a directory nothing serves yet.
 step "Preparing the new release while web still serves"
 check_sql=$(mktemp)
-trap 'rm -f "$check_sql"' EXIT
-if ! "${isolated[@]}" \
+check_err=$(mktemp)
+trap 'rm -f "$check_sql" "$check_err"' EXIT
+check_ok=1
+"${isolated[@]}" \
     --mount "type=bind,source=$root,target=$root,readonly" \
     --mount "type=bind,source=$yaml,target=/run/operator.yaml,readonly" \
     "$image" upgrade-check --config /run/operator.yaml --confirm-deployment "$uuid" \
-    >"$check_sql"; then
+    >"$check_sql" 2>"$check_err" || check_ok=0
+cat "$check_err" >&2
+if [ "$check_ok" = 0 ]; then
     # No proof means migration and grants simply run, as they always did.
     : >"$check_sql"
     echo "    upgrade check could not be rendered; migration and grants will run"
+    # Only the image's backup key guard (#2548) says "upgrade refused": a
+    # dev deployment still holding the old X25519 key deploys anyway, so
+    # name what its backups need rather than leave just the error line.
+    if grep -q '^ERROR: upgrade refused:' "$check_err"; then
+        echo "    backups will refuse (CRITICAL) until the backup_data credential ($root/credentials/backup_data/credential by default) holds an ML-KEM-1024 public key made with openssl; see \"Switching to the openssl key\" in docs/guides/stewardship-backup-runbook.md"
+    fi
 fi
 # Disposable pre-launch data: keep only the previous tree.
 rm -rf "$root/cache/static.previous" "$root/cache/static.next"
