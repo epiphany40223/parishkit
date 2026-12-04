@@ -698,25 +698,17 @@ them up. The backup runbook's commands work in the VM's root shell
 (`limactl shell parishkit-local -- sudo bash`) with `-p parishkit-local`
 and the Compose file `/opt/parishkit/config/services/compose.json`.
 
-### The backup key switch on pk-local
+### An old backup key on pk-local
 
-A deployment that still has the old X25519 key is switched to an openssl
-key by its first `deploy` of a release that brings the switch (#2548), as
-the backup runbook's
-[Switching to the openssl key](stewardship-backup-runbook.md#switching-to-the-openssl-key)
-does for Production. The new private key is
-`/opt/parishkit/run/local/backup-key.pem`. The sets taken before the
-switch and the old private key, `/opt/parishkit/run/local/backup-key`,
-stay until you delete them by hand, by that runbook's
-[Deleting every pre-switch set](stewardship-backup-runbook.md#deleting-every-pre-switch-set).
-They are not only in the backups folder: every snapshot under
-`/opt/parishkit-snapshots` saved before you delete the old key holds it,
-and many hold old-key sets; so does any copy of the VM, such as an
-external backup of it. A full practice of that runbook's step 4 deletes
-those snapshots (`snapshot delete NAME`) and VM copies too, or records
-each one kept; its step 6 then deletes the old private key in the VM.
-pk-local's keys and data are synthetic, so keeping a snapshot you still
-need (such as the seeded one) is your choice.
+pk-local's backup key is an openssl ML-KEM-1024 pair: the private key is
+`/opt/parishkit/run/local/backup-key.pem`. A VM or snapshot from before
+#2548 whose `backup_data` file still holds the old X25519 line can no
+longer be deployed: the upgrade check refuses it before anything stops,
+and its backups refuse. Remove that file
+(`/opt/parishkit/credentials/backup_data/credential`) in the VM's root
+shell and `deploy` again: as for a deployment that has no key, `deploy`
+installs the openssl pair first. Sets sealed to the old key cannot be
+opened by any current release.
 
 ### Restoring on pk-local
 

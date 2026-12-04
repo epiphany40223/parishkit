@@ -846,6 +846,19 @@ defaults; `STEWARDSHIP_SCHEMA_CHANGE=1` says the release notes announce a
 schema or grant change. The script's header comment is the authoritative
 list.
 
+When the ssh user is not root, set `STEWARDSHIP_HOST_SUDO=1`: the script
+then runs the host half as `sudo -n bash` (`sudo -n env NAME=VALUE … bash`
+when it passes variables, such as the
+[users upgrade](#users-upgrade-952)'s) and the image pruning after it as
+`sudo -n bash`. `-n` refuses rather than asks for a password, since ssh's
+standard input carries the script, so the operator's `sudo` must not
+prompt for it; `env` after `sudo` keeps the variables that `sudo` would
+otherwise drop. Check it before the window:
+
+```sh
+ssh HOST 'sudo -n env true && echo ok'   # must print ok
+```
+
 Before anything stops it refuses: an image reference that is not
 `REPOSITORY@sha256:` with 64 lowercase hex digits (locally, before ssh); a
 host without the Compose project; a `worker`, `scheduler` or
@@ -1248,145 +1261,22 @@ release.
 
 ### The backup key switch (#2548)
 
-The release that switches backups to the openssl key (the **backup key
-migration**, whose name ends in `_backup_key_openssl`) is
-an **attended deploy**, with the Administrator and the key maker the
-parish chose available, never a nightly one: the nightly deploy skips a
-release whose switch is pending. The backup runbook's
-[Switching to the openssl key](stewardship-backup-runbook.md#switching-to-the-openssl-key)
-gives what happens before and after: the first check (the Integrations page
-must say "Installed on the server."; stop if it says "Set in this
-portal."), the new pair, the key file's path, copying the public key to the
-host, proving the closing set, and only then deleting every pre-switch set
-and destroying the old private key. These are the upgrade's steps; the
-operations specification's
-[section on the switch](../specs/stewardship/operations/spec.md#switching-to-the-openssl-key)
-says it is made once and its code removed afterwards. The host's own
-`openssl` needs no ML-KEM: the new key is checked by `backup-key-check` in
-the release image. The scripted upgrade takes the new key as two settings,
-both or neither, for an upgrade only (`--rollback` refuses them):
-
-- `STEWARDSHIP_BACKUP_PUBLIC_KEY`, the absolute path on the host of the
-  copied `stewardship-backup.pub`, matching `^/[A-Za-z0-9._/-]+$` (so no
-  quoting ever reaches the remote shell);
-- `STEWARDSHIP_BACKUP_KEY_FINGERPRINT`, the 16 lowercase hexadecimal
-  digits the key maker recorded (`^[0-9a-f]{16}$`).
-
-```sh
-# STEWARDSHIP_HOST_SUDO=1 only when the host half runs as root through sudo.
-STEWARDSHIP_HOST_SUDO=1 \
-STEWARDSHIP_BACKUP_PUBLIC_KEY=/home/OPERATOR/stewardship-backup.pub \
-STEWARDSHIP_BACKUP_KEY_FINGERPRINT=FINGERPRINT \
-STEWARDSHIP_SCHEMA_CHANGE=1 STEWARDSHIP_HOST=HOST STEWARDSHIP_UUID=UUID \
-STEWARDSHIP_IMAGE=IMAGE@sha256:DIGEST tools/stewardship-upgrade.sh
-```
-
-The script passes the two values in the `env NAME=VALUE` prefix of the
-remote command, as it passes the users upgrade's; the key itself never
-travels in a variable. When the host half must run as root through
-`sudo`, set `STEWARDSHIP_HOST_SUDO=1`: the script then runs it as
-`sudo -n env NAME=VALUE … bash` (and the image pruning after it as
-`sudo -n bash`). `-n` refuses rather than asks for a password, since ssh's
-standard input carries the script, so the operator's `sudo` must not
-prompt for it; `env` after `sudo` keeps the variables that `sudo` would
-otherwise drop. A private wrapper script that runs the host half under its
-own `sudo` drops the prefix: use this setting instead for the switch.
-Check it before the window, since a sudoers entry that allows only a
-wrapper script, or asks for a password, refuses the switch at its start:
-
-```sh
-ssh HOST 'sudo -n env true && echo ok'   # must print ok
-```
-
-Before anything stops, the host half refuses the run, with nothing
-changed, when the file is not an absolute path, is a symbolic link or not
-a regular file, is over 4,096 bytes, or is writable by a group or other
-users; when the file or its folder is owned by anyone but root or the
-operator who invoked `sudo`, or the folder is a symbolic link or writable
-by a group or other users (copy the file into a private folder of your
-own, never `/tmp`); when the installed `backup_data` file is not at the default path
-(the backup runbook's
-[Moving the key file to the default path](stewardship-backup-runbook.md#moving-the-key-file-to-the-default-path));
-when the new image cannot read that installed file, which may then hold a
-working key (correct its owner, 10001:10001, or its mode, 0600, and repeat);
-and when the new image's `backup-key-check` refuses the staged copy or
-prints a fingerprint other than `STEWARDSHIP_BACKUP_KEY_FINGERPRINT`. It
-prints both fingerprints. The new image's upgrade check also refuses an
-installed file that holds no admitted key (such as the X25519 one) with no
-new key given, and a new key over a different working one (an upgrade never replaces a working key; that stays the
-portal's job).
-
-**Record the restore point.** The first run's step 1 backup, taken with
-the release being replaced, is sealed to the old key: record its set name
-and manifest digest in the operators' notes. It is the restore point before
-the switch, and the only set a database-restore rollback (below) may use; a
-repeated run's backup never is. Keep it, and the old private key, until the
-closing set is proven.
-
-Right after the backup key migration commits in step 4, the host half installs the
-staged copy as `backup_data` (written as `credential.next`, flushed, then
-renamed over `credential`), and the run ends with one more backup, the
-**closing set**, which must print the new `recipient_fingerprint`; the
-**Backup encryption key** page's Key in use then shows it. Record its set
-name and manifest digest too. That backup opens the `backup_key_changed`
-incident as CRITICAL at once, as the backup runbook says to expect.
-
-**After the upgrade,** continue with the backup runbook's steps: prove the
-closing set (its manifest key check, `backup-open` and a restore drill, with
-each kept copy of the new key), and only then, with the Administrator's
-confirmation, do
-[Deleting every pre-switch set](stewardship-backup-runbook.md#deleting-every-pre-switch-set).
-
-**If a run stops.** Run it again with the same digest and the same
-settings, the two `STEWARDSHIP_BACKUP_*` ones included. What the re-run
-does depends on where the first one stopped:
-
-- **Before the retarget:** the old release is running again (or was
-  started again), and the re-run is an ordinary first run.
-- **After the retarget and before the backup key migration committed** (a
-  failed or killed migration, or any stop just before it): no re-run can
-  work, and the re-run refuses at once, saying so. The documents name the
-  new release, whose backup refuses a pending migration and the old key, so
-  neither the upgrade's step 1 nor the scripted `--rollback`'s can take its
-  required backup. The way back is by hand, below.
-- **After the backup key migration committed and before the install
-  finished:** the re-run installs the key before its own step 1 backup,
-  which is sealed to it, and finishes. If a later migration of the release
-  is still pending, that backup refuses; the way back is then the database
-  restore, below.
-- **After the install:** the re-run installs nothing, its step 1 backup
-  must be sealed to the new key, and it takes the closing set.
-
-Always give the two settings. Without them the new image's upgrade check
-refuses a re-run before anything stops, but only until the key is
-installed: after that, a re-run without them ends as an ordinary upgrade
-and takes **no** closing set. Whenever a run ended without its closing set,
-repeat it with the settings, or take a backup by hand and check that its
-`recipient_fingerprint` is the new key's; that backup is then the closing
-set.
-
-**The way back by hand.** With every online service still stopped, ask the
-database which migrations were applied since the first run began (its log's
-name gives the time, in UTC), through the operator login as the backup
-runbook does for its queries:
-
-```sql
-SELECT app, name, applied FROM django_migrations
-  WHERE applied >= 'YYYY-MM-DD HH:MM:SS+00' ORDER BY applied;
-```
-
-- **No row:** no migration committed. Put the old connection limits back if
-  [Connection limits](#connection-limits-2333) says the new release changed
-  them, then do the application-only rollback of [Rollback](#rollback) by
-  hand: `retarget-image` with the previous digest, in the previous image,
-  the previous static tree, and start.
-- **Any row:** restore the database from the recorded first set
-  ([Rollback](#rollback)), with `retarget-image` back to the previous
-  digest.
-
-Once the switch is finished, the only way back is that database restore,
-until the recorded first set is deleted; from then on the switch fails
-forward.
+The one deployment installed before the openssl backup key switched to it
+once, in an attended upgrade to `stewardship-v1.37.0` (2026-12-04), which
+took the new public key as two extra settings and installed it as the
+`backup_data` file right after its migration committed. That switch's
+steps, its re-run and by-hand rollback paths, and the follow-up in the
+backup runbook are in
+[this runbook as of that release](https://github.com/epiphany40223/parishkit/blob/stewardship-v1.37.0/docs/guides/stewardship-deployment-runbook.md#the-backup-key-switch-2548);
+the code only the switch used was then removed
+([#2564](https://github.com/epiphany40223/parishkit/issues/2564)). Every
+installation since starts with the openssl key, and an upgrade never
+installs or replaces a backup key: when the installed `backup_data` file
+holds no admitted key (the old X25519 line, say), the new image's upgrade
+check refuses before anything stops. Install a key as the backup
+runbook's
+[Installing the public key](stewardship-backup-runbook.md#installing-the-public-key)
+says, or replace it on the Admin portal's **Backup encryption key** page.
 
 ### Report email conversion (#1786)
 
@@ -2137,22 +2027,6 @@ the mail provider's own logs; v1 cannot prevent a second copy of mail sent
 after the backup, as its
 [restore limitations](stewardship-backup-runbook.md#restore-limitations-in-v1)
 explain.
-
-Rolling back the [backup key switch](#the-backup-key-switch-2548) after
-the backup key migration committed is always this database restore, of the
-first run's step 1 set recorded as its restore point, with `retarget-image`
-back to the previous digest (a run that stopped earlier is in that section's
-"If a run stops"). It is possible only until that set is
-[deleted](stewardship-backup-runbook.md#deleting-every-pre-switch-set), and
-the set is opened with the previous release's image and the old private
-key. It needs no other key step: the restore puts
-the set's whole `credentials` tree back, moving the current tree aside, so
-the old X25519 `backup_data` file comes back with it. When `retarget-image`
-refuses with a `credential.next` file beside the `backup_data`
-`credential` (left by an install that was killed between its steps), that
-file is the cause: it holds only a public key, so remove it and run
-`retarget-image` again. The same leftover refuses a forward retarget; a
-re-run of the switch upgrade removes it itself.
 
 Rolling back the release that adds the off-site uploader starts by
 commenting out the uploader's cron line; the scripted rollback refuses while

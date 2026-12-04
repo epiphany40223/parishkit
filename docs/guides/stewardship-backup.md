@@ -44,10 +44,9 @@ the private key with at least one other trusted holder, so it is never
 held by one person only
 ([operations specification](../specs/stewardship/operations/spec.md#backup-encryption-key);
 the [runbook](stewardship-backup-runbook.md#the-key) has the commands).
-A deployment that still has the X25519 key of earlier releases moves to
-this key once, in an attended upgrade, after which its older sets are
-deleted and the old private key is destroyed
-([Switching to the openssl key](stewardship-backup-runbook.md#switching-to-the-openssl-key)).
+The one deployment installed with the X25519 key of earlier releases moved
+to this key once, in an attended upgrade
+([the switch from the X25519 key](stewardship-backup-runbook.md#the-switch-from-the-x25519-key)).
 The scheduler's operational collection opens the existing
 `backup_rpo_breach` incident when no backup completed in the last 24 hours
 and resolves it when one has, and the `backup_key_changed` incident

@@ -362,9 +362,10 @@ def test_the_backup_command_says_when_the_key_changed(monkeypatch, capsys):
 def test_deleting_old_sets_by_hand_between_backups_raises_no_incident(
     deployment,  # noqa: F811 (the fixture)
 ):
-    """The switch's hand deletion of every pre-switch set (#2548, operations
-    "Switching to the openssl key"): nothing reads a set after its run, so
-    the next backup, retention and the health observation carry on."""
+    """Old sets deleted by hand, as the one-time switch to the openssl key
+    deleted every set sealed to the X25519 key (#2548): nothing reads a set
+    after its run, so the next backup, retention and the health observation
+    carry on."""
     from parishkit.stewardship.backup_sealing import parse_public_key
 
     backups = deployment.paths["backups"]

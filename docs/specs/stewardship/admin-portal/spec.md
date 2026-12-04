@@ -3093,7 +3093,7 @@ operations specification's
 key's design: the commands, the admitted keys, the stored forms, the
 [fingerprint](../operations/spec.md#backup-key-fingerprint), the
 [proof](../operations/spec.md#proving-the-private-key) and the
-[switch](../operations/spec.md#switching-to-the-openssl-key) from the
+[one-time switch](../operations/spec.md#backup-encryption-key) from the
 X25519 key. This page's part:
 
 - **Storage.** The page stores the public key, never a private key, as the
@@ -13614,8 +13614,7 @@ or cannot do them at all:
   which is never on the server, and they stop the services the portal runs
   on. The [Restore review page](#restore-release) follows a restore.
 - **Backup keys:** opening backups (`backup-open`, in the release image)
-  and installing the first public key (and the new one at the
-  [switch](../operations/spec.md#switching-to-the-openssl-key)). Making
+  and installing the first public key. Making
   a key pair and answering the key challenge are neither server nor
   portal work: the parish's trusted key maker runs `openssl` on their own
   computer (#2548,

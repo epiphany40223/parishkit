@@ -1899,9 +1899,7 @@ place, an Administrator may replace the public key new backups are sealed to,
 after proving they hold its private key, as the
 [Admin portal specification](../admin-portal/spec.md#parish-and-integration-configuration)
 describes under **Backup encryption key**; old private keys stay with the
-operator until the backups sealed to them expire, except the X25519 key
-the one-time [switch](#switching-to-the-openssl-key) retires, which is
-destroyed once every set sealed to it is deleted. The key itself, how it is
+operator until the backups sealed to them expire. The key itself, how it is
 made and proved with `openssl`, and the sealed file format are below under
 [Backup encryption key](#backup-encryption-key) and
 [Sealed backup files](#sealed-backup-files).
@@ -1979,18 +1977,29 @@ that computer, so a key maker who is not an Administrator does it with
 one. **Never one holder.** The private key is shared with at least one
 other trusted holder (for example the parish's IT administrator, when
 someone else made it), so the parish never depends on one person to open
-its backups; the same goes for the old X25519 private key until the
-pre-switch sets it opens are
-[deleted](#switching-to-the-openssl-key). The release image
+its backups. The release image
 only opens sets (`backup-open`) and checks a public key
 (`backup-key-check`). `backup-keygen`, `backup-prove`, X25519 keys and the
 sealed-box format they used are removed, with no backward compatibility:
-the release that brings this design opens no set of the older format, and
-the one-time [switch](#switching-to-the-openssl-key) moves a running
-deployment to it. Until that release is deployed, a deployment runs the
-X25519 design the [backup guide](../../../guides/stewardship-backup.md)
-describes. What this design trusts, and what it does not, is in the
+the release that brings this design opens no set of the older format.
+What this design trusts, and what it does not, is in the
 [backup key threat model](#backup-key-threat-model).
+
+**The one-time switch (history).** The one deployment installed before
+this design switched to the openssl key once, in an attended upgrade to
+`stewardship-v1.37.0` (2026-12-04), which installed the new public key as
+the `backup_data` file right after migration 0213 committed and ended
+with a backup sealed to it; every set sealed to the X25519 key was then to
+be deleted and the X25519 private key destroyed, with the risks the
+Administrator accepted for that
+([#2548](https://github.com/epiphany40223/parishkit/issues/2548); the
+switch's design, deletion steps and accepted risks are in
+[this specification as of that release](https://github.com/epiphany40223/parishkit/blob/stewardship-v1.37.0/docs/specs/stewardship/operations/spec.md#switching-to-the-openssl-key)).
+Every installation after it uses the openssl key from the start. The code
+only the switch used was then removed
+([#2564](https://github.com/epiphany40223/parishkit/issues/2564)): no
+upgrade installs or replaces a backup key, which stays the first
+installation's and the Admin portal page's job.
 
 **Supported `openssl` builds.** The key computer needs OpenSSL 3.5 or
 newer, the first release with ML-KEM. The oldest build tested is 3.5.5;
@@ -2191,7 +2200,7 @@ the page says to make the key without a passphrase until that is tested
 form:
 
 - The `backup_data` credential file, installed by the operator at first
-  installation and at the switch, holds the PEM exactly as the making
+  installation, holds the PEM exactly as the making
   command writes it (the file `stewardship-backup.pub`, copied as it is).
   It is `RUNTIME_ROOT/credentials/backup_data/credential` unless the
   deployment YAML's `secrets` names another file for `backup_data`
@@ -2247,8 +2256,8 @@ This is the one home of the rules for a public key; the
 [Admin automation](../admin-automation/spec.md#integrations-and-credentials)
 and the UI conventions link here rather than restating them. One parser
 admits a public key everywhere: the page, `pk-admin integration backup-key
-challenge`, the `backup_data` file, `backup-key-check`, the switch's
-upgrade check and the configuration schema (which admits the stored form
+challenge`, the `backup_data` file, `backup-key-check`, the upgrade
+check and the configuration schema (which admits the stored form
 only as that parser's own output). A text is admitted when all of these
 hold:
 
@@ -2274,8 +2283,8 @@ used to derive its public key, whatever its algorithm.
 Anything else is refused, never stored, logged or shown back, with the
 first of these that applies, in this order. The page shows the message at
 **New public key** with the stable error code; `pk-admin` gives the same
-words and code as `invalid` at `public_key`; `backup-key-check` and the
-switch's upgrade check print the message (they never see `key_in_use`):
+words and code as `invalid` at `public_key`; `backup-key-check` prints
+the message (it never sees `key_in_use`):
 
 1. a text that contains `PRIVATE KEY` anywhere, in any case (as every PEM
    private key label does: `-----BEGIN PRIVATE KEY-----`,
@@ -2342,7 +2351,7 @@ backup's JSON line and manifest (`recipient_fingerprint`), each sealed
 file's header (`recipient`), the `stewardship_backup_run` row
 (`recipient_fingerprint`), the key IDs in the `backup_key_replaced`
 security event and its email, the output of `backup-open`,
-`backup-key-check` and the switch's upgrade, the manifest's
+`backup-key-check`, the manifest's
 [key check](#manifest-key-check), and the `openssl` command above, which
 prints it from the public key file (from the private key it is
 `openssl pkey -in stewardship-backup.key -pubout -outform DER | openssl dgst -sha256 -r | cut -c1-16`).
@@ -2357,12 +2366,13 @@ sed '/^-----/d' stewardship-backup.pub | openssl base64 -d | openssl dgst -sha25
 
 (verified equal on OpenSSL 3.0.13, LibreSSL 3.3.6 and 3.5; it does not
 check that the file is a key, which `backup-key-check` does). Host-side
-steps never need ML-KEM from the host's `openssl`: the switch's upgrade
+steps never need ML-KEM from the host's `openssl`: the first installation
 checks and fingerprints the key with `backup-key-check` in the release
 image. Tests compute the `openssl` forms and the server's form for the same key and
 compare them. An X25519 key's fingerprint was the first 16 hexadecimal
-digits of the SHA-256 of its raw 32 bytes; sets and history from before the
-switch keep theirs, and the 16-character column holds either.
+digits of the SHA-256 of its raw 32 bytes; records from before the
+[switch](#backup-encryption-key) keep theirs, and the 16-character column
+holds either.
 
 #### Proving the private key
 
@@ -2504,8 +2514,8 @@ What the key design protects, and from whom:
   everything else in it. Their confidentiality rests on ML-KEM-1024 (NIST
   security category 5), HKDF-SHA-384 and AES-256-GCM, none of which a
   quantum computer is known to break; the X25519 sets made before the
-  switch are [deleted](#switching-to-the-openssl-key) for this reason,
-  with the residual risks that section accepts.
+  [one-time switch](#backup-encryption-key) were to be deleted for this
+  reason, with the residual risks accepted then.
   The 64-bit fingerprint is a name a person compares, not a security
   bound: making a second key with the same fingerprint takes about 2^64
   key generations (about 2^32 with Grover's search, each a key generation
@@ -2583,7 +2593,7 @@ What the key design protects, and from whom:
 A sealed file (`database.pgdump.sealed`, `files.tar.sealed`) has format 3:
 
 1. **Magic:** the six bytes `PKBK3` and a line feed. (`PKBK1` is the
-   X25519 format of every release before the switch; `PKBK2` was the
+   X25519 format of every release before #2548; `PKBK2` was the
    unreleased RSA design's, which only test deployments ever wrote.)
 2. **Header:** one line of JSON and a line feed, at most 4,096 bytes with
    the line feed (about 2,200 used), written with sorted keys, no spaces
@@ -2690,7 +2700,8 @@ missing file, a one-line X25519 key, a key of another algorithm such as
 the unreleased design's RSA, a damaged value), the run refuses
 before it writes anything: "ERROR: backup refused: the backup encryption
 key is missing or in the old format; install a new key as the backup
-runbook's switch steps say", with the process-log failure kind
+runbook describes under "Installing the public key"", with the process-log
+failure kind
 `backup_key_unusable`. Before it exits it tries to record the CRITICAL
 operational entry `backup_key_unusable` (schema `failure`), which, like
 every CRITICAL entry, opens an incident and alerts at once, rather than
@@ -2703,7 +2714,6 @@ non-zero exit happen all the same. What System health and the
 critical-problems banner show for it is the Admin portal's
 [Backups tile](../admin-portal/spec.md#health-tiles) and
 [banner events](../admin-portal/spec.md#health-problems-on-home-and-in-the-banner).
-The switch below keeps a running deployment out of this state.
 
 **Opening a set.** `pk-stewardship backup-open --key KEY --input SEALED
 --destination NEW` runs in the release image, with Docker and no network,
@@ -2747,8 +2757,8 @@ except a validated fingerprint:
 - a file that starts with `PKBK1` and a line feed: "This backup was sealed
   in the older format, which this release cannot open." Nothing more is
   offered: there is no backward compatibility (the Administrator's
-  decision of 2026-12-03, on #2548), and the switch
-  [deletes](#switching-to-the-openssl-key) every such set;
+  decision of 2026-12-03, on #2548), and every such set was to be
+  deleted after the [one-time switch](#backup-encryption-key);
 - any other file that does not start with the magic, the unreleased RSA
   design's `PKBK2` included: "This is not a sealed backup.";
 - a header that fails step 2 of the reader's checks: "The sealed backup
@@ -2774,21 +2784,16 @@ passphrase; only the runbook's opening step before it changes.
 FILE` runs in the release image with no database and no network, admits
 FILE with the [admitted-key](#admitted-public-keys) parser, and prints one
 JSON line with its `recipient_fingerprint`, or refuses with that list's
-message. The first installation and the switch use it before a key is
-installed. Its presence in an image's command list is also how the
-switch's host steps tell a release with this design from one without it.
+message. The first installation uses it before a key is installed.
 
 **The upgrade check's key guard.** `upgrade-check` reads the installed
-`backup_data` file, and takes a new key's file as `--backup-public-key
-FILE` (only the [switch](#switching-to-the-openssl-key) gives one). It
-refuses to render, so the upgrade stops with nothing changed, when the
-installed file holds no admitted key and no new key is given, when a new
-key is given and the installed file exists but cannot be read (it may hold
-a working key, so the host half refuses it too), when the
-given key is not admitted (with that list's message), or when the given
-key differs from an admitted installed key: an upgrade never replaces a
-working key, which stays the page's job, with its proof. A given key equal
-to the installed one is accepted.
+`backup_data` file and refuses to render, so the upgrade stops with
+nothing changed, when that file is missing, cannot be read or holds no
+admitted key: "ERROR: upgrade refused: the installed backup_data file
+holds no usable backup encryption key; install one as the backup runbook
+describes under "Installing the public key"". An upgrade never installs
+or replaces a key; that stays the first installation's job and the
+page's, with its proof.
 
 **No older configured key.** The configuration schema admits only the
 stored form for this setting, under every validation schema name, with its
@@ -2798,10 +2803,8 @@ form is admitted, neither the X25519 key's one base64 line (44
 characters) nor the unreleased RSA design's stored form, so no reader
 handles one: there is no backward compatibility (the Administrator's
 decision of 2026-12-03, on #2548). A key set on the page before the
-switch would be such a form, so the switch is made only on a deployment
-where none was set: the backup runbook's first switch step checks that
-the Integrations page lists the backup encryption key as "Installed on
-the server.", and stops if it says "Set in this portal.". The RSA design's
+switch would be such a form, so the switch was made only on a deployment
+where none was set. The RSA design's
 form was only ever applied on test deployments, which are reset to a
 snapshot from before it.
 
@@ -2838,113 +2841,6 @@ comments, and dropping backward compatibility drops its former change to
 the activation trigger (`stewardship_policy_activation_v1()`), which
 treated a page-set X25519 key as no configured key. Its number is
 assigned when it merges.
-
-### Switching to the openssl key
-
-The second parish's deployment, installed before this design, switches to
-the openssl key once, in an attended upgrade; every installation after it
-uses the openssl
-key from the start, installing the PEM as `backup_data` after
-`backup-key-check` admits it. The switch is an ordinary
-[upgrade](../../../guides/stewardship-deployment-runbook.md#scripted-upgrade)
-given two settings, `STEWARDSHIP_BACKUP_PUBLIC_KEY` (the path on the host
-of the new `stewardship-backup.pub`) and
-`STEWARDSHIP_BACKUP_KEY_FINGERPRINT` (its recorded fingerprint), plus
-`STEWARDSHIP_HOST_SUDO=1` when the ssh user is not root: the upgrade checks
-the key before anything stops and installs it as the `backup_data` file
-right after its migration commits, and ends with one more backup, the
-**closing set**, which must be sealed to the new key. The steps are in the
-deployment and backup runbooks; the key maker's computer needs OpenSSL
-3.5 ([supported builds](#backup-encryption-key)), and the host needs no
-ML-KEM support of its own, since `backup-key-check` runs in the release
-image. The machinery is the one built for the RSA design
-([#2557](https://github.com/epiphany40223/parishkit/pull/2557)). Besides
-the key it admits, two refusals are new: it never replaces an installed
-key file that the release image cannot read, since that file may hold a
-working key, and it refuses a re-run while the documents name the switch
-release but its migration is not applied (an earlier run stopped between
-its retarget and the migration's commit), since no backup can be taken in
-that state. That refusal, and the refused `upgrade --rollback` of the same
-state, name the runbook's by-hand steps. The code only the switch uses is
-removed after it
-([#2564](https://github.com/epiphany40223/parishkit/issues/2564)).
-The retiring first deployment does not take this change: it keeps its own
-release image, and its X25519 key, for opening its final backup
-(#2548's decisions).
-
-**Deleting every pre-switch set** (the Administrator's decision of
-2026-12-03, on #2548). Every set made before the switch, the restore point
-the switch's first backup made included, is sealed to the classical X25519
-key and holds the whole database and the credentials tree; retention would
-keep such sets for about 13 months (30 daily and 12 monthly), and Google
-Drive's trash for up to 30 days more
-([#2583](https://github.com/epiphany40223/parishkit/issues/2583)). So,
-once the switch is accepted, every one is deleted, wherever it is, and the
-backup runbook's switch checklist records each step and its check:
-
-1. **When.** Only after the closing set is copied off-site and proved:
-   its manifest [key check](#manifest-key-check) and `backup-open` of its
-   `database.pgdump.sealed` succeed with each kept copy of the new private
-   key, and a restore drill of it is recorded on a disposable host (a
-   fresh temporary VM, deleted after the drill, is one; pk-local's
-   same-host restore only rehearses this). This
-   is the switch's point of no return: with the restore point gone, a
-   database-restore rollback to the old release is no longer possible, so
-   the Administrator confirms it first; from then on the switch fails
-   forward.
-2. **On the host.** With the backup and uploader cron lines commented out
-   and no backup or off-site copy running (the off-site copy lock free),
-   delete every set folder in the runtime root's `backups/` named before
-   the closing set, whatever key it names: the old key, none (an
-   incomplete set) or the new key (such as one an earlier attempt, a
-   re-run or a nightly backup left). The closing set and every folder
-   named after it are never deleted; an incomplete one there is a later
-   backup's. **Check:** no remaining manifest names the old key's
-   fingerprint (the restore point's); each names the new key's (recorded
-   when the pair was made) or that of a key set after it (the runbook
-   lists them with `jq -r .recipient_fingerprint` over
-   `backups/*/manifest.json`), and no set folder is named before the
-   closing set.
-3. **In Google Drive**, when off-site copies are set up. Move every set
-   subfolder of the backup folder named before the closing set to the
-   trash, then delete those forever from the trash: in a shared drive, its
-   trash, by someone with Manager access to it; for a folder in My Drive,
-   the delegated user's trash. **Check:** the backup folder lists only set
-   folders named at or after the closing set, and a search of the trash
-   finds none of the deleted set names.
-4. **Anywhere else.** Copies the operator made outside the application
-   (an `rsync` or `rclone` target, a laptop, removable media) are deleted
-   the same way, with any trash, versioning or snapshots that keep them
-   (on pk-local, its snapshots and copies of the VM; see the
-   [local environment](../local-environment/spec.md#operator-script)).
-   **Check:** the operator records each place and what was deleted.
-5. **Then** the cron lines are restored; retention carries on, and its
-   fourteen-set floor fills again with sets sealed to the new key.
-6. **Destroy the old private key** (the Administrator's decision of
-   2026-12-03), once steps 2 to 4 are checked, since it then opens nothing
-   the parish keeps. Every holder of the old X25519 private key destroys
-   every copy: the key's folder or file, password-manager entries, printed
-   copies, removable media, and copies in backups of the computers that
-   held it (Time Machine, File History and the like). **Check:** each
-   holder confirms, place by place, that every copy is gone, and the
-   checklist records each confirmation. A copy of an old set found later
-   then cannot be opened with a stolen old key.
-
-**Accepted risks** (the Administrator's decisions of 2026-12-03).
-Deletion cannot reach everything. A Google Workspace administrator can
-restore items deleted forever from Drive for about 25 days, and a Google
-Vault retention rule or hold on the folder's owner keeps them longer. A
-copy someone already took (from the host, from Drive, or in transit)
-stays sealed to the X25519 key, whose private key a future quantum
-computer could derive from the public key, so destroying the private key
-protects only against its theft. Each such set holds the whole
-credentials tree, but no third-party credential is rotated for this
-switch.
-
-Nothing in the application reads a set
-after its run except retention, `restore-check` and the operator, so the
-deletion raises no incident; the code change confirms this with a test
-that deletes old sets by hand between two backups.
 
 ## Restore
 

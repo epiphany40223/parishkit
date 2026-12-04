@@ -214,14 +214,14 @@ docker run --rm --network none --user "$(id -u):$(id -g)" --read-only \
 It prints `{"recipient_fingerprint": "..."}` and exits 0, or prints why the
 file is not a backup public key and exits 2. Every rendered
 `config/services/backup-worker.yaml` names the file the backup reads
-(`jq -er '.deployment.secrets.backup_data' RUNTIME_ROOT/config/services/backup-worker.yaml`);
-the switch below needs it at the default path.
+(`jq -er '.deployment.secrets.backup_data' RUNTIME_ROOT/config/services/backup-worker.yaml`).
 
 A backup that finds no usable key there (a missing file, a one-line X25519
 key, a key of another algorithm, a damaged file) refuses before it writes
 anything, prints
 `ERROR: backup refused: the backup encryption key is missing or in the old
-format; install a new key as the backup runbook's switch steps say` and,
+format; install a new key as the backup runbook describes under "Installing
+the public key"` and,
 where the database allows it, records a CRITICAL `backup_key_unusable`
 entry, which opens an incident at once and shows on System health's
 Backups tile.
@@ -377,8 +377,7 @@ with the kept key. A later change to any key opens it again.
 
 Keep every old private key, and its copies, until every set sealed to it
 has left retention on the host and in Google Drive (the monthly sets keep
-it up to about a year); the one exception is the X25519 key, which
-[the switch](#deleting-every-pre-switch-set) destroys. A set names the fingerprint of the key it needs in
+it up to about a year). A set names the fingerprint of the key it needs in
 its manifest; a lost private key makes its sets unreadable. If a private
 key may have been exposed (for example it was pasted into a web page),
 replace the key at once; the sets already sealed to it stay readable to
@@ -392,232 +391,18 @@ image digest. The
 records them in the operators' notes; a copy of those notes that exists only
 on the host is lost with it.
 
-### Switching to the openssl key
+### The switch from the X25519 key
 
-A deployment that still has the old X25519 key (the one-line key
-`backup-keygen` made) moves to the openssl key once, in the upgrade to the
-first release that brings it. That release refuses to back up with an old
-key and opens no set sealed to one: there is no backward compatibility. So
-the switch is an **attended deploy**, with the Administrator and the key
-maker available, never a nightly one: the nightly deploy skips a release
-whose switch is pending. It is made once, for the one deployment installed
-before the openssl key, and the code only it uses is removed afterwards
-([operations specification](../specs/stewardship/operations/spec.md#switching-to-the-openssl-key));
-`pk-local deploy` rehearses it first. Do the steps in this order, and record
-each step and its check in the parish's operations notes:
-
-1. **Check where today's key is set.** On the portal's **Integrations**
-   page, the **Backup encryption key** line must say "Installed on the
-   server.". **Stop if it says "Set in this portal."**: that key is in the
-   old form, which the new release does not admit, so the switch cannot be
-   made there.
-2. **Make the new pair.** The trusted key maker the parish chose (its IT
-   administrator, or a technical volunteer who helps run the system) checks
-   that their computer has OpenSSL 3.5 or newer
-   ([the key computer's openssl](#the-key-computers-openssl)), makes the
-   new pair as in [Making the pair](#making-the-pair), with its key form
-   check, records its fingerprint with the private key and its copies, and
-   gives a copy of the private key, with its fingerprint, to at least one
-   other trusted holder (for example the parish's IT administrator), who
-   runs the key form check on it. The key maker gives the operator the
-   public key file `stewardship-backup.pub`, which is not secret, and its
-   fingerprint.
-   **Keep the old X25519 private key** until
-   [it is destroyed](#deleting-every-pre-switch-set), with at least two
-   trusted holders: until then it is what opens the restore point before the
-   switch. Destroy or delete nothing yet.
-3. **Check the key file's path.** The switch installs the new key only at
-   the default path, `credentials/backup_data/credential` under the runtime
-   root (`paths.credentials` if the YAML overrides it). If the deployment
-   YAML's `secrets` names another file for `backup_data`, move it first, as
-   [Moving the key file to the default path](#moving-the-key-file-to-the-default-path)
-   says; the upgrade refuses otherwise.
-4. **Copy the public key to the host** (for example with `scp`) into a
-   private folder of your own there, such as your home folder, never `/tmp`
-   or a folder other users can write. The file and its folder must each be
-   owned by root or, when the host half runs under `sudo`, by you, and
-   neither may be writable by a group or other users (the file's usual
-   mode 644 is fine here). When the host half will run under `sudo`, check
-   before the window that it can, without a password and with `env`, as
-   the upgrade runs it: `ssh HOST 'sudo -n env true && echo ok'` must
-   print `ok`
-   ([deployment runbook](stewardship-deployment-runbook.md#the-backup-key-switch-2548)).
-5. **Run the upgrade** to the switch release with
-   `STEWARDSHIP_BACKUP_PUBLIC_KEY` (the file's absolute path on the host)
-   and `STEWARDSHIP_BACKUP_KEY_FINGERPRINT` (the recorded fingerprint), as
-   the deployment runbook's
-   [scripted upgrade](stewardship-deployment-runbook.md#the-backup-key-switch-2548)
-   says. Record the set the first run's step 1 backup makes (its set name
-   and manifest digest): it is the restore point before the switch, sealed
-   to the old key, and the only set a database-restore rollback may use. The
-   upgrade checks the file and its fingerprint before anything stops,
-   installs the key only after the backup key migration has committed, and
-   ends with one more backup, the **closing set**, which must print the new
-   `recipient_fingerprint`. Record its set name and manifest digest too. A
-   run that stops is finished, or undone, as the deployment runbook's "If a
-   run stops" there says.
-6. **Expect the key-change incident.** The closing backup changes the key,
-   so the `backup_key_changed` incident opens as CRITICAL at once and stays
-   open for two days. The change is announced once: one alert when it
-   opens, no repeats and no "resolved" alert. No security event is
-   recorded: the configuration did not change.
-7. **Prove the closing set.** When off-site copies are set up, wait until
-   the Backups page shows the closing set as copied; otherwise copy it off
-   the host yourself. Then, with each kept copy of the new private key, a
-   holder runs the manifest key check and opens `database.pgdump.sealed`
-   with `backup-open`, as
-   [Checking the kept keys](#checking-the-kept-keys) says, and a
-   [restore drill](#restore-drill) of the closing set is recorded on a
-   disposable host (a fresh temporary VM, deleted after the drill, is
-   fine). On pk-local, a same-host restore of the closing set only
-   rehearses this drill
-   ([Restoring on pk-local](stewardship-local-environment.md#restoring-on-pk-local)).
-   Once the proof is done, an Administrator selects **I opened the newest
-   backup with the kept private key** on the portal's **Backup encryption
-   key** page (or runs `pk-admin integration backup-key confirm-opened
-   --fingerprint FP` with the new fingerprint), which ends the
-   `backup_key_changed` incident at the next check.
-8. **Delete every pre-switch set and destroy the old private key**, only
-   after step 7, as
-   [Deleting every pre-switch set](#deleting-every-pre-switch-set) says.
-
-#### Deleting every pre-switch set
-
-Every set made before the switch, the restore point included, is sealed to
-the old X25519 key and holds the whole database and the credentials tree.
-Retention would keep such sets for about 13 months, so each one is deleted
-by hand, wherever it is. The application notices nothing: after its run, a
-set is read only by retention, `restore-check` and the operator, so no
-incident opens. Keep a checklist with one line for each step below and one
-for each check; record who did it, when, and what the check showed.
-
-1. **Not before the closing set is proven.** Do nothing here until all of
-   these are recorded: the closing set is copied off-site; its manifest key
-   check and `backup-open` of its `database.pgdump.sealed` succeeded with
-   each kept copy of the new private key; and a restore drill of it
-   succeeded on a disposable host, as step 7 above says (on pk-local, the
-   same-host restore stands in for it). This is the switch's **point of no
-   return**: without the restore point, a database-restore rollback to the
-   release before the switch is no longer possible. The Administrator
-   confirms it first; from then on the switch fails forward.
-   **Check:** the notes hold the closing set's name, its manifest digest,
-   the result for each key copy, the drill, and the Administrator's
-   confirmation.
-2. **On the host.** Comment out the backup's cron lines (the scheduled and
-   the request one) and the uploader's. Then make sure that no backup and
-   no off-site copy is running: the first two commands must print no
-   container, and the third must print `free` (it only tries the off-site
-   copy lock):
-
-   ```text
-   docker ps --filter name=backup-worker --format '{{.Names}}'
-   docker ps --filter name=backup-uploader --format '{{.Names}}'
-   sudo flock --exclusive --nonblock RUNTIME_ROOT/backups true && echo free
-   ```
-
-   List every set folder with the key its manifest names, in a root shell
-   (`sudo -i`), since only root and the application's user can read the
-   folder:
-
-   ```text
-   cd RUNTIME_ROOT/backups && for set in */; do printf '%s %s\n' "${set%/}" "$(jq -r .recipient_fingerprint "$set/manifest.json" 2>/dev/null || echo incomplete)"; done
-   ```
-
-   Delete every folder named before the closing set, whatever its second
-   column says: the old key's fingerprint, `null`, `incomplete` (no
-   readable manifest) or the new key's (a set an earlier attempt, a re-run
-   of the switch upgrade or a nightly backup left). Never delete the
-   closing set or any folder named after it; an `incomplete` one there is
-   a later backup's. Delete each by its exact name, never by a pattern, in
-   the same folder:
-
-   ```text
-   rm -r -- ./SET_NAME
-   ```
-
-   **Check:** in the same root shell, run the list again. No remaining
-   manifest names the old key, and no folder is named before the closing
-   set:
-
-   ```text
-   jq -r .recipient_fingerprint RUNTIME_ROOT/backups/*/manifest.json | sort | uniq -c
-   ls RUNTIME_ROOT/backups
-   ```
-
-   Every line the first prints names the new key's fingerprint (recorded
-   when the pair was made, and printed by the closing set) or that of a
-   key set after it (a later key change makes a second line), and none
-   names the old key's (the one the restore point carried in the first
-   list); the first name the second prints is the closing set.
-3. **In Google Drive**, when off-site copies are set up. In the backup
-   folder, move every set subfolder named before the closing set to the
-   trash. Then delete those forever from the trash: for a shared drive, in
-   that drive's trash, by someone with Manager access to it; for a folder
-   in My Drive, in the delegated mailbox user's trash.
-   **Check:** the backup folder lists only set folders named at or after
-   the closing set, and a search of the trash for the deleted set names
-   finds none of them.
-4. **Copies anywhere else.** Delete the same way every copy made outside
-   the application: an `rsync` or `rclone` target, a laptop, removable
-   media, and decrypted files left from an earlier drill, with any trash,
-   versions or snapshots that keep them. On pk-local, that means every
-   snapshot under `/opt/parishkit-snapshots` and every copy of the VM (an
-   external backup of it, say), which may hold old-key sets and the old
-   private key ([the switch on pk-local](stewardship-local-environment.md#the-backup-key-switch-on-pk-local)).
-   **Check:** record each place and what was deleted there, or that the
-   place held none.
-5. **Put back the cron lines** that step 2 commented out (the scheduled
-   backup, request mode and the uploader).
-   **Check:** the crontab shows each line uncommented, and the next
-   scheduled backup and its off-site copy complete.
-6. **Destroy the old private key**, only once the checks of steps 2 to 4 are
-   recorded: the old X25519 key then opens nothing the parish keeps. Every
-   holder destroys every copy they have:
-   - the key's folder or file, with the computer's trash emptied;
-   - password-manager entries, with their trash and history;
-   - printed copies;
-   - removable media;
-   - copies in backups of the computers that held it (Time Machine, File
-     History and the like).
-
-   **Check:** each holder confirms, place by place, that every copy is gone
-   or that the place never held one, and the checklist records each
-   confirmation, with the holder and the date.
-
-What deletion cannot reach, and why no third-party credential is changed
-for this switch, is in the operations specification's
-[accepted risks](../specs/stewardship/operations/spec.md#switching-to-the-openssl-key).
-
-#### Moving the key file to the default path
-
-Only a key file at the default path is sure to be in the upgrade's step 1
-set, so the database-restore rollback brings it back, and inside the runtime
-root, where every `retarget-image` sees its folder. With the current
-release, before the switch:
-
-1. Stop the online services, as for any retarget.
-2. Copy the file to `credentials/backup_data/credential` under the runtime
-   root: the folder owned by `10001:10001` with mode `0700`, the file owned
-   by `10001:10001` with mode `0600` and one link. The folder must hold only
-   `credential`: if it also holds `.replacement.json`, `.replacement.lock`
-   or `.bootstrap-candidate`, finish or cancel that replacement first, then
-   copy.
-3. Remove `backup_data` from the deployment YAML's `secrets`.
-4. Move `.stewardship-provisioned.json` aside under a new name (never delete
-   it) and put in its place a copy without that entry, written to a new file
-   and installed with the owner and mode the record needs, since
-   `retarget-image` refuses deployment inputs that differ from the record:
-
-   ```sh
-   jq -c 'del(.deployment.secrets.backup_data)' OLD > NEW && install -o 10001 -g 10001 -m 0600 NEW .stewardship-provisioned.json
-   ```
-
-5. Run the current release's `retarget-image` with the current digest,
-   which re-renders the documents to name the default path, and start the
-   services. If the retarget refuses, put back the YAML entry and the
-   record that was moved aside, then stop.
-6. Take a backup, check that it prints the same `recipient_fingerprint` as
-   the backups before it, and only then remove the old file.
+The one deployment installed before the openssl key switched to it once,
+in an attended upgrade to `stewardship-v1.37.0` (2026-12-04), after which
+every set sealed to the X25519 key was to be deleted and the X25519
+private key destroyed (the operations specification's
+[one-time switch](../specs/stewardship/operations/spec.md#backup-encryption-key)).
+Its steps, including that deletion checklist, are in
+[this runbook as of that release](https://github.com/epiphany40223/parishkit/blob/stewardship-v1.37.0/docs/guides/stewardship-backup-runbook.md#switching-to-the-openssl-key).
+No other deployment needs them: every installation since starts with the
+openssl key, as [Installing the public key](#installing-the-public-key)
+says.
 
 ## The nightly backup
 
@@ -1679,10 +1464,10 @@ for where its commands differ.
    **What a refusal means.** Each refusal is one sentence: the key's
    fingerprint is not the one the file is for, the file is truncated, its
    data or header was changed, or it is not a sealed backup. A file sealed
-   before the [switch to the openssl key](#switching-to-the-openssl-key)
+   before the [switch to the openssl key](#the-switch-from-the-x25519-key)
    (it starts with `PKBK1`) is refused with "This backup was sealed in the
    older format, which this release cannot open.": nothing in this release
-   opens it, and the switch deletes every such set.
+   opens it, and every such set was to be deleted after the switch.
 
    **Which image opens a set.** Run `backup-open` from the image the
    set was taken under: the manifest's `image` (its `application_version`
