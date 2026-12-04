@@ -64,8 +64,9 @@ def test_complete_member_controls_review_and_atomic_payload(
     show(page, page.locator("#member-3-language")).fill("French")
     show(page, page.locator("#member-3-birth_date")).fill("1980-02-29")
     review(page)
-    # Review focuses its page heading, the Family name.
-    expect(page.locator("#family-flow > h2")).to_be_focused()
+    # Review focuses its page heading, its subject (#2648).
+    review_heading = page.get_by_role("heading", name="Review and submit", level=1)
+    expect(review_heading).to_be_focused()
     # Review shows the birth date in the parish date format (#300), not ISO.
     expect(
         show(page, page.get_by_text("February 29, 1980", exact=False))
@@ -246,7 +247,7 @@ def test_phone_formatting_alone_does_not_mark_a_change(page, component_origin):
     show(page, page.locator("#member-3-first_name")).focus()
     expect(page.locator("#member-3-home_phone-status")).to_have_text("")
     show(page, page.locator("#member-3-home_phone")).fill("+1 (202) 555-0123 x1")
-    expect(page.locator("#member-3-home_phone-status")).to_contain_text("Changed")
+    expect(page.locator("#member-3-home_phone-status")).to_contain_text("Updated")
 
 
 def test_short_national_phone_is_invalid_but_short_international_is_not(
@@ -328,7 +329,7 @@ def test_phone_json_text_is_invalid_and_distinct_from_a_real_phone(
     start(page, component_origin, form=form)
     show(page, page.locator("#member-3-home_phone")).fill(value)
     show(page, page.locator("#member-3-first_name")).focus()
-    expect(page.locator("#member-3-home_phone-status")).to_contain_text("Changed")
+    expect(page.locator("#member-3-home_phone-status")).to_contain_text("Updated")
     expect(
         show(page, page.locator("#member-3-home_phone-inline-error"))
     ).to_be_visible()

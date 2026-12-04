@@ -14,7 +14,7 @@ import pytest
 from ..test_financial_answers import CHECK, OTHER
 from .test_family_financial import final_submit, financial_form
 from .test_family_ministry import begin
-from .test_family_response import expect, show
+from .test_family_response import answer, expect, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -271,11 +271,11 @@ def test_household_status_keeps_the_page_still(phone, component_origin):
     start(page, component_origin, form=form)
     status = show(page, page.get_by_label("Household status"))
     expect(status).to_be_visible()
-    page.on("dialog", lambda dialog: dialog.accept())
     stays_put(
         page,
         page.get_by_label("Household status"),
-        lambda: status.select_option("moved_household"),
+        # The form asks first, in its dialog (#2648); focus then returns.
+        lambda: (status.select_option("moved_household"), answer(page)),
     )
     expect(page.get_by_label("Household status")).to_have_value("moved_household")
 

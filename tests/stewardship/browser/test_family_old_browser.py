@@ -42,6 +42,7 @@ def test_capable_browser_never_sees_the_notice(page, component_origin):
         "delete Element.prototype.replaceChildren",
         "delete window.fetch",
         "delete window.URL",
+        "delete HTMLDialogElement.prototype.showModal",
     ],
     ids=[
         "structuredClone",
@@ -54,6 +55,7 @@ def test_capable_browser_never_sees_the_notice(page, component_origin):
         "replaceChildren",
         "fetch",
         "URL",
+        "showModal",
     ],
 )
 def test_missing_api_reveals_the_notice(page, component_origin, removal):

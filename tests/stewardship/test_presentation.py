@@ -131,11 +131,12 @@ def test_family_shell_has_no_inline_assets_and_keeps_noscript_fallback():
     assert "<noscript>" in html
     # The session deadline drives the expiry warning but is not shown (#207).
     assert "data-idle-deadline" in html and "Session deadline" not in html
-    assert 'src="/static/stewardship/ui-v1.js"' in html
+    # On the Family base since #2648: no Admin script.
+    assert "ui-v1" not in html
     # The old-browser check (#384) is a static script and its notice starts
     # hidden, so a capable browser never shows it.
     assert 'src="/static/stewardship/family-support-v1.js"' in html
-    notice = 'id="browser-unsupported" class="notice notice-error" role="alert" hidden'
+    notice = 'id="browser-unsupported" class="notice notice-danger" role="alert" hidden'
     assert notice in html
     # Production has no entry page either (#466): family-v1.js loads the form
     # at once, and the hidden panel is only its Try again fallback.

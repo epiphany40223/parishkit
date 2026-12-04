@@ -16,6 +16,15 @@
   // A page from before that change has none; the row then joins the flow.
   const actions = document.getElementById("family-actions") || root;
   const testing = root.dataset.testing === "true";
+  // The family's icon sprite (parishkit/icons.svg), named by family.html so
+  // its static address is the server's.
+  const ICONS = root.dataset.icons || "";
+  // The screen's h1 (the campaign's name, family.html) while no page of the
+  // form is drawn (#2648): every drawn screen brings its own h1 (frame()
+  // hides this one); the session-ended, load-failure and maintenance
+  // screens show it, so each screen has exactly one.
+  const screenTitle = document.getElementById("family-title");
+  const showTitle = (shown) => { if (screenTitle) screenTitle.hidden = !shown; };
   let form = null, answers = null, initial = null, busy = false, finished = false;
   let accepted = false, submissionAttempted = false;
   let uncertainSubmission = false;
@@ -48,12 +57,97 @@
     const element = document.createElement(tag);
     if (text !== null) element.textContent = text;
     Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
+    const look = familyLook(tag, text, attributes);
+    if (look) element.classList.add(...look.split(" "));
     if (parent) parent.append(element);
     return element;
   }
+  function familyLook(tag, text, attributes) {
+    // The shared family component each control is drawn as (#2648), so the
+    // family layer (parishkit.css) styles it and no rule here restyles an
+    // element by its tag. A label with words names its field; one built
+    // empty wraps its own checkbox or radio (a .check row). A button with a
+    // look of its own (a step-bar segment, a toggletip) keeps only that.
+    const own = attributes.class || "";
+    if (tag === "label") return text === null ? "check" : "label";
+    if (tag === "input") return ["checkbox", "radio", "hidden"].includes(attributes.type) ? "" : "input";
+    if (tag === "select" || tag === "textarea") return tag;
+    if (tag === "button" && (!own || own.split(" ").includes("button-secondary"))) return "btn";
+    return "";
+  }
+  function icon(name, parent, extra = "") {
+    // An icon from the family's sprite (#2648): decorative, since the words
+    // beside it always carry the meaning (UI-R-022).
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", ("icon " + extra).trim());
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", ICONS + "#i-" + name);
+    svg.append(use);
+    if (parent) parent.append(svg);
+    return svg;
+  }
   function say(text) {
-    message.textContent = text;
+    // The flow's one message, as a family notice: its icon, then the words
+    // (and, for refused fields, the list fieldErrors adds). Its text is
+    // exactly the words, as before (#2648). Emptied by textContent, which
+    // even a browser too old for the form has, so its Try again still shows.
+    message.textContent = "";
+    if (text) {
+      icon("info", message);
+      node("p", text, node("div", null, message, {class: "notice-body"}));
+    }
     message.hidden = !text;
+  }
+  let dialog = null;
+  function ask({title, body = "", yes, no, danger = false, from = null}) {
+    // A question before a change the Family may not mean (#2648): the
+    // family's native <dialog>, in place of window.confirm, which the
+    // Stewardship UI spec drops. Resolves true only for the yes button.
+    // Escape, and the safe "no" button (focused first), answer no; focus
+    // then returns to the control that asked (``from``: Safari does not
+    // focus a clicked button, so the focused element may not be it). One
+    // dialog serves every question, outside the form the flow rebuilds.
+    if (!dialog) {
+      dialog = node("dialog", null, document.body, {class: "dialog family-dialog",
+        id: "family-dialog", "aria-labelledby": "family-dialog-title"});
+      node("h2", "", node("div", null, dialog, {class: "dialog-header"}), {id: "family-dialog-title"});
+      node("p", "", node("div", null, dialog, {class: "dialog-body"}), {id: "family-dialog-body"});
+      const footer = node("div", null, dialog, {class: "dialog-footer"});
+      node("button", "", footer, {type: "button", autofocus: "", "data-dialog-no": ""});
+      node("button", "", footer, {type: "button", class: "btn", "data-dialog-yes": ""});
+    }
+    const returnTo = from || document.activeElement;
+    dialog.querySelector("#family-dialog-title").textContent = title;
+    const words = dialog.querySelector("#family-dialog-body");
+    words.textContent = body;
+    words.parentElement.hidden = !body;
+    if (body) dialog.setAttribute("aria-describedby", words.id);
+    else dialog.removeAttribute("aria-describedby");
+    const keep = dialog.querySelector("[data-dialog-no]");
+    keep.textContent = no;
+    const confirm = dialog.querySelector("[data-dialog-yes]");
+    confirm.textContent = yes;
+    confirm.classList.toggle("btn-danger", danger);
+    confirm.classList.toggle("btn-primary", !danger);
+    return new Promise((resolve) => {
+      // Settled as the answer is given (a button, or Escape's cancel), so the
+      // caller acts at once; the close event only catches a dialog closed
+      // some other way.
+      const controller = new AbortController();
+      const {signal} = controller;
+      const answer = (value) => {
+        controller.abort();
+        if (dialog.open) dialog.close();
+        if (returnTo?.isConnected) returnTo.focus({preventScroll: true});
+        resolve(value);
+      };
+      confirm.addEventListener("click", () => answer(true), {signal});
+      keep.addEventListener("click", () => answer(false), {signal});
+      dialog.addEventListener("cancel", () => answer(false), {signal});
+      dialog.addEventListener("close", () => answer(false), {signal});
+      dialog.showModal();
+    });
   }
   function block(slot, parent) {
     if (!form.content[slot]) return;
@@ -61,6 +155,7 @@
     // Only the owning server's render_template output is HTML. Every answer,
     // label and error elsewhere in this file is assigned through textContent.
     element.innerHTML = form.content[slot];
+    demoteHeadings(element);
     // A page link in parish text (online giving, a hosted file) opens in a
     // new tab: iOS Safari has no beforeunload warning, so following it in
     // this tab would silently discard the Family's unsubmitted answers
@@ -76,18 +171,43 @@
       link.rel = "noopener noreferrer";
     });
   }
+  function demoteHeadings(element) {
+    // Parish-written content is drawn under the page's own h1 (#2648), so
+    // its headings move down until the highest is an h2, keeping their
+    // levels relative to each other (h6 is the floor). Only the drawn copy
+    // changes: the stored content is the parish's, as written (#1063).
+    const found = [...element.querySelectorAll("h1, h2, h3, h4, h5, h6")];
+    if (!found.length) return;
+    const shift = 2 - Math.min(...found.map((heading) => Number(heading.tagName[1])));
+    if (shift <= 0) return;
+    found.forEach((heading) => {
+      const level = Math.min(6, Number(heading.tagName[1]) + shift);
+      const lower = document.createElement("h" + level);
+      [...heading.attributes].forEach((attribute) => lower.setAttribute(attribute.name, attribute.value));
+      lower.append(...heading.childNodes);
+      heading.replaceWith(lower);
+    });
+  }
   function calendarDate(value) {
     // A calendar date in the parish date format (date-format-v1.js), as
     // everywhere else on these pages; the raw ISO value only as a fallback.
     return window.ParishDates ? window.ParishDates.date(value) : value;
   }
   function tipLabel(text, id, tip, parent) {
-    // A label with an "i" help button beside it (ui-v1.js toggletips). The
-    // button sits beside the <label>, not inside it: a label may contain
-    // only the one control it names.
-    const row = node("div", null, parent, {class: "label-row"});
+    // A label with an "i" help button beside it: the shared ParishKit
+    // toggletip (parishkit/toggletip.js and toggletip.css, #2610), whose
+    // markup is its whole interface; its document-level listeners serve a
+    // tip drawn at any time. The button sits beside the <label>, not inside
+    // it: a label may contain only the one control it names. Its generic
+    // name ("More information") is described by the label, so it never
+    // becomes a second match for the label's words.
+    const row = node("div", null, parent, {class: "tip-line label-row"});
     node("label", text, row, {for: id, id: id + "-label"});
-    row.append(window.StewardshipToggletip.create(tip, id + "-label"));
+    const button = node("button", null, row, {type: "button", class: "tip-toggle", "data-tip-toggle": "",
+      "aria-expanded": "false", "aria-controls": id + "-tip", "aria-label": "More information",
+      "aria-describedby": id + "-label"});
+    icon("info", button);
+    node("span", tip, row, {class: "tip-note", id: id + "-tip", hidden: ""});
     return row;
   }
   function errorLine(parent, id, messages = []) {
@@ -160,6 +280,10 @@
           canonical(initial.members[id][name], name)));
   }
   function clear() {
+    // A question still open when the screen empties (the session ended, or
+    // the page is leaving) closes; its close listener answers "no", and the
+    // asking code stops at its guard, since the form is gone.
+    if (dialog?.open) dialog.close();
     form = answers = initial = null;
     separateMailing = null;
     addressDrafts = {};
@@ -180,6 +304,7 @@
     // server rejection can end the session before the timer does. Only an
     // uncertain submission changes its wording.
     say("");
+    showTitle(true);
     const notice = document.getElementById("session-expired");
     notice.querySelector("[data-session-expired-text]").textContent = submissionAttempted ?
       "Your session has ended. If you just submitted, sign in again to check your last submission time." :
@@ -388,21 +513,28 @@
     });
   }
   function focusTop(element) {
-    // Show the whole page (campaign title, Family name, step bar) and still
-    // move keyboard/screen-reader focus to the new heading: focusing alone
-    // would scroll the heading to the top and hide everything above it.
+    // Show the whole page (the parish and campaign, the Family name and step,
+    // the step bar) and still move keyboard/screen-reader focus to the new
+    // heading: focusing alone would scroll the heading to the top and hide
+    // everything above it.
     window.scrollTo(0, 0);
     element?.focus({preventScroll: true});
   }
-  function heading(text, section) {
+  function frame(section) {
     // Every screen but the expired one (clear()) starts here, so a
     // height an anchored edit() kept for the form never carries over; edit()
     // re-applies it after this call (#384 L5).
     root.style.minHeight = "";
     root.replaceChildren();
     actions.replaceChildren();
+    showTitle(false);
     session.dataset.presenceSection = section;
-    const title = node("h2", text, root, {tabindex: "-1"});
+  }
+  function heading(text, section) {
+    // A screen with one subject (Review, Thank you): its h1, focused. The
+    // editing pages each carry their own h1 (addPage) instead (#2648).
+    frame(section);
+    const title = node("h1", text, root, {tabindex: "-1", class: "fam-subject"});
     focusTop(title);
     return title;
   }
@@ -410,7 +542,7 @@
     edit();
     let first = null;
     say("Please correct the indicated fields, then review your response again.");
-    const list = node("ul", null, message);
+    const list = node("ul", null, message.querySelector(".notice-body"));
     Object.entries(errors).forEach(([path, text]) => {
       const match = /^(?:members|proposed_members)\.([0-9a-f-]+)\.([a-z_]+)$/.exec(path);
       const household = /^family\.([a-z_]+)(?:\.([a-z0-9_]+))?$/.exec(path);
@@ -518,10 +650,13 @@
     // A returning Family learns when they last submitted and that submitting
     // again is fine: the most recent submission is the one the parish uses.
     if (!form.last_submitted_display) return null;
-    return node("p", "You last submitted your renewal on " + form.last_submitted_display +
+    const notice = node("div", null, parent,
+      {class: "notice notice-info family-submitted", role: "status", id: "family-last-submitted"});
+    icon("info", notice);
+    node("p", "You last submitted your renewal on " + form.last_submitted_display +
       ". You can review, change and submit again as many times as you like; " +
-      "your most recent submission is the one we use.", parent,
-      {class: "notice family-submitted", role: "status", id: "family-last-submitted"});
+      "your most recent submission is the one we use.", node("div", null, notice, {class: "notice-body"}));
+    return notice;
   }
   function paintTrack(activeKey) {
     // One segment per step, like the setup wizard's track. Each segment is a
@@ -584,8 +719,15 @@
     });
   }
   function stepHeader(parent) {
-    // "Step N of M: title" for everyone (phones have no hover), then the bar.
-    const step = node("p", "", parent, {class: "family-step", "data-family-step": "",
+    // One quiet context line, "The Bell Family · Step 3 of 9", then the bar
+    // (#2648; phones have no hover). The Family's name confirms the right
+    // household is open; the page's own subject is its h1, so the step's
+    // title is said (the live line reads "Step 3 of 9: Francis Bell") but
+    // not shown twice.
+    const context = node("p", null, parent, {class: "fam-context"});
+    node("strong", familyTitle(), context, {class: "family-name"});
+    context.append(document.createTextNode(" · "));
+    const step = node("span", "", context, {class: "family-step", "data-family-step": "",
       id: "family-step", "aria-live": "polite"});
     const nav = node("nav", null, parent, {class: "family-track", "aria-label": "Response steps"});
     node("ol", null, nav, {"data-family-track": ""});
@@ -689,9 +831,14 @@
       ["deceased_status", "This person is deceased"]].forEach(([value, label]) => node("option", label, choice, {value}));
     const request = requests[member.id];
     choice.value = request?.moved_household ? "moved_household" : request?.deceased_status ? "deceased_status" : "current";
-    choice.addEventListener("change", () => {
+    choice.addEventListener("change", async () => {
       const selected = choice.value;
-      if (selected !== "current" && !window.confirm("Confirm this household change. Other edits for this person will not be submitted. Parish staff will review the request.")) {
+      const confirmed = selected === "current" || await ask({title: "Confirm this household change?",
+        body: "Other edits for this person will not be submitted. Parish staff will review the request.",
+        yes: "Confirm the change", no: "Keep as it was", from: choice});
+      // The session may have ended while the question was open (clear()).
+      if (finished || !form) return;
+      if (!confirmed) {
         choice.value = request?.moved_household ? "moved_household" : request?.deceased_status ? "deceased_status" : "current";
         return;
       }
@@ -751,10 +898,12 @@
     if (member.proposed) {
       node("p", "Proposed addition — parish staff will follow up. This does not automatically create a parish record.", group, {class: "changed"});
       const remove = node("button", "Remove proposed member", group, {type: "button"});
-      remove.addEventListener("click", () => {
-        if (window.confirm("Remove this proposed household member from this response?")) {
-          delete answers.proposed_members[member.id]; edit();
-        }
+      remove.addEventListener("click", async () => {
+        const removing = await ask({title: "Remove this proposed household member from this response?",
+          yes: "Remove", no: "Keep them", danger: true, from: remove});
+        // The session may have ended while the question was open (clear()).
+        if (finished || !form) return;
+        if (removing) { delete answers.proposed_members[member.id]; edit(); }
       });
     } else if (form.household) {
       terminalEditor(member, group, fields);
@@ -860,8 +1009,8 @@
         // A proposed Member has no parish record, so comparing with one only
         // marks every field (#1675); the empty line keeps its place.
         status.textContent = definition.conflict ? "Your requested change is awaiting parish review." :
-          member.proposed ? "" :
-          changed ? "Changed from parish records." : !definition.available ? "Not available in parish records." : "";
+          member.proposed || changed ? "" : !definition.available ? "Not available in parish records." : "";
+        if (changed && !member.proposed && !definition.conflict) updated(status);
       }
       input.addEventListener("input", () => { update(); input.setCustomValidity(""); });
       const validate = () => validateField(input, {...definition, required: input.required});
@@ -1137,7 +1286,7 @@
       return;
     }
     const panel = node("section", null, parent, {class: "panel ministry-panel"});
-    node("h4", "Ministry participation", panel);
+    node("h2", "Ministry participation", panel);
     // Asking to join or stop is consent to be contacted (#1591, #1625): say
     // so once, before every choice, as plain always-present text (no
     // tooltip, nothing that appears on click and moves the controls). The
@@ -1174,7 +1323,7 @@
     // on every checkbox label.
     // No visible heading (#292): the rows speak for themselves on a phone, but
     // screen readers still get a named heading for the list.
-    node("h5", "Current ministries", choicesBox, {class: "visually-hidden"});
+    node("h3", "Current ministries", choicesBox, {class: "visually-hidden"});
     const currentOptions = form.ministries.options.filter((option) => current.has(option.id));
     if (!currentOptions.length) node("p", "No current ministries are included in this campaign.", choicesBox);
     currentOptions.forEach((option) => {
@@ -1257,7 +1406,7 @@
   }
   function ministryReview(member, parent) {
     if (!ministryEligible(member)) return;
-    node("h4", "Ministries", parent);
+    node("h3", "Ministries", parent);
     const choices = ministryChoices(member), current = ministryCurrent(member);
     const names = (ids) => form.ministries.options.filter((option) => ids.has(option.id)).map((option) => option.name);
     const leaving = new Set(choices.leave || []);
@@ -1696,7 +1845,7 @@
   function financialReview(parent) {
     if (!form.financial) return;
     const panel = node("section", null, parent, {class: "panel"});
-    node("h3", "Financial stewardship", panel);
+    node("h2", "Financial stewardship", panel);
     editControl(panel, "Financial stewardship", "financial-section");
     if (form.financial.refreshed) node("p", "Financial records or choices changed. Review the updated information before submitting again.", panel, {class: "changed"});
     const financial = submittedFinancial();
@@ -1731,8 +1880,16 @@
   function addedBadge(definition, id, parent) {
     if (!definition.added) return null;
     const line = node("p", null, parent, {id: id + "-added", class: "parish-added"});
-    node("span", "Added by the parish", line, {class: "status-badge status-badge-on"});
+    node("span", "Added by the parish", line, {class: "badge badge-info"});
     return line;
+  }
+  function updated(parent) {
+    // The mark of a value that differs from parish records (#2648): the
+    // family's info badge, "Updated", read as "Updated from parish records".
+    const badge = node("span", "Updated", parent, {class: "badge badge-info family-updated"});
+    badge.prepend(icon("edit"));
+    node("span", " from parish records", badge, {class: "visually-hidden"});
+    return badge;
   }
   function householdDisplay(value) {
     if (value === null) return "Not provided";
@@ -1778,7 +1935,8 @@
       const changed = definition.changed || canonical(answers.family[definition.name], definition.name) !==
         canonical(initial.family[definition.name], definition.name);
       output.textContent = definition.conflict ? "Your requested change is awaiting parish review." :
-        changed ? "Changed from parish records." : !definition.available ? "Not available in parish records." : "";
+        changed ? "" : !definition.available ? "Not available in parish records." : "";
+      if (changed && !definition.conflict) updated(output);
     }
     function stopMailingCopy(restore = answers.family.mailing_same_as_home) {
       // Restore before applying a newly selected conflict value. The abandoned
@@ -2012,16 +2170,24 @@
     // Resolve competing records independently before offering an address copy.
     same.disabled = ["home_address", "mailing_address"].some((name) => conflicts.has("family." + name));
     controls.get("mailing_address").group.disabled ||= same.checked;
-    same.addEventListener("change", () => {
+    async function applySame() {
+      // Apply the box's state; true unless the Family kept a separate
+      // mailing address when asked.
       same.setCustomValidity("");
       showError(sameError, "");
       same.setAttribute("aria-invalid", "false");
       if (same.checked) {
         const distinct = canonical(answers.family.home_address, "address") !== canonical(answers.family.mailing_address, "address");
-        if (distinct && Object.values(answers.family.mailing_address).some(Boolean) &&
-            !window.confirm("Replace the mailing address with the home address? Unchecking this option restores your separate mailing address in this tab.")) {
-          same.checked = false;
-          return;
+        if (distinct && Object.values(answers.family.mailing_address).some(Boolean)) {
+          const replace = await ask({title: "Replace the mailing address with the home address?",
+            body: "Unchecking this option restores your separate mailing address in this tab.",
+            yes: "Replace it", no: "Keep it", from: same});
+          // The session may have ended while the question was open (clear()).
+          if (finished || !form) return false;
+          if (!replace) {
+            same.checked = false;
+            return false;
+          }
         }
         if (!separateMailing || distinct) separateMailing = structuredClone(answers.family.mailing_address);
         answers.family.mailing_address = structuredClone(answers.family.home_address);
@@ -2029,7 +2195,9 @@
       answers.family.mailing_same_as_home = same.checked;
       controls.get("mailing_address").group.disabled = same.checked;
       controls.get("mailing_address").repaint();
-    });
+      return true;
+    }
+    same.addEventListener("change", applySame);
     const sameConflict = conflicts.get("family.mailing_same_as_home");
     if (sameConflict) {
       const choices = node("fieldset", null, section, {"data-conflict": "family.mailing_same_as_home"});
@@ -2040,7 +2208,7 @@
         const radio = node("input", null, wrapper, {type: "radio", name: "resolve-mailing-choice"});
         radio.checked = sameConflict.choice === index;
         wrapper.append(document.createTextNode(" " + label));
-        radio.addEventListener("change", () => {
+        radio.addEventListener("change", async () => {
           if (["home_address", "mailing_address"].some((name) =>
             conflicts.get("family." + name)?.choice === undefined && conflicts.has("family." + name))) {
             radio.checked = false;
@@ -2052,8 +2220,7 @@
           stopMailingCopy(true);
           if (index === 1) {
             same.checked = true;
-            same.dispatchEvent(new Event("change"));
-            if (!same.checked) { radio.checked = false; return; }
+            if (!(await applySame())) { radio.checked = false; return; }
           }
           sameConflict.choice = index;
         });
@@ -2062,8 +2229,11 @@
     if (separateMailing && !same.checked && !same.disabled &&
         canonical(separateMailing, "address") !== canonical(answers.family.mailing_address, "address")) {
       const restore = node("button", "Restore separate mailing draft", section, {type: "button"});
-      restore.addEventListener("click", () => {
-        if (!window.confirm("Replace the displayed mailing address with your separate mailing draft?")) return;
+      restore.addEventListener("click", async () => {
+        const replace = await ask({title: "Replace the displayed mailing address with your separate mailing draft?",
+          yes: "Replace it", no: "Keep it", from: restore});
+        // The session may have ended while the question was open (clear()).
+        if (finished || !form || !replace) return;
         same.checked = answers.family.mailing_same_as_home = false;
         controls.get("mailing_address").group.disabled = false;
         if (sameConflict) {
@@ -2084,6 +2254,13 @@
       same.setAttribute("aria-invalid", String(!same.checkValidity()));
     };
   }
+  function stepText(step, number, total, title) {
+    // "Step 3 of 9" on screen, ": Francis Bell" for screen readers only: the
+    // h1 below shows the title (#2648). The line's text is the whole phrase.
+    if (!step) return;
+    step.replaceChildren("Step " + number + " of " + total);
+    node("span", ": " + title, step, {class: "visually-hidden", "data-step-title": ""});
+  }
   function pageOf(element) {
     return element?.closest("[data-page]")?.dataset.page || null;
   }
@@ -2102,7 +2279,7 @@
       "aria-labelledby": "page-" + key + "-title"});
     element.hidden = true;
     if (icon) artwork(icon, element, "family-page-icon");
-    node("h3", title, element, {id: "page-" + key + "-title", tabindex: "-1"});
+    node("h1", title, element, {id: "page-" + key + "-title", tabindex: "-1", class: "fam-subject"});
     const page = {key, title, presence, element, validators: []};
     pages.push(page);
     return page;
@@ -2121,22 +2298,28 @@
     const index = pages.indexOf(page);
     session.dataset.presenceSection = page.presence;
     visited.add(page.key);
-    const step = root.querySelector("[data-family-step]");
-    if (step) step.textContent = "Step " + (index + 1) + " of " + (pages.length + 1) + ": " + page.title;
+    stepText(root.querySelector("[data-family-step]"), index + 1, pages.length + 1, page.title);
     paintTrack(page.key);
     actions.querySelector("[data-page-back]").hidden = index === 0;
     actions.querySelector("[data-page-next]").hidden = index === pages.length - 1;
     actions.querySelector("[data-page-review]").hidden = index !== pages.length - 1;
     if (push) pushPage({familyPage: page.key}, "");
-    if (focus) focusTop(page.element.querySelector("h3"));
+    if (focus) focusTop(page.element.querySelector("h1"));
   }
-  function navButton(short, rest, parent, attributes) {
+  function navButton(short, rest, parent, attributes, chevron = "") {
     // A bar button whose label shortens on a phone (#1933): the visible text
-    // is short, then rest in a span that ui-v1.css hides below 40rem, so the
-    // row stays on one line. The full label is always its accessible name,
-    // and it starts with the visible word (WCAG label in name).
-    const button = node("button", short, parent, {...attributes, "aria-label": short + rest});
-    node("span", rest, button, {class: "family-nav-long"});
+    // is short, then rest in a span that stewardship-family-form.css hides
+    // below 40rem, so the row stays on one line. The full label is always
+    // its accessible name, and it starts with the visible word (WCAG label
+    // in name). Back points left and Next right (#2648): a chevron before or
+    // after the words, decorative.
+    const button = node("button", null, parent, rest ? {...attributes, "aria-label": short + rest} : attributes);
+    // The words are one inline run, so the button's flex gap (between them
+    // and the chevron) never splits "Cancel" from " and sign out".
+    const words = node("span", short, button, {class: "family-nav-label"});
+    if (rest) node("span", rest, words, {class: "family-nav-long"});
+    if (chevron === "left") button.prepend(icon("chevron-left"));
+    if (chevron === "right") button.append(icon("chevron-right"));
     return button;
   }
   function cancelSlot(nav) {
@@ -2146,7 +2329,7 @@
     // sign-out as before. The page's own button is hidden meanwhile, so only
     // one Cancel shows. Returns the button.
     const button = navButton("Cancel", " and sign out", nav, {type: "submit", form: cancel.id,
-      class: "button-secondary", "data-nav-slot": "action"});
+      class: "button-secondary btn-quiet", "data-nav-slot": "action"});
     cancelButton.hidden = true;
     return button;
   }
@@ -2157,15 +2340,15 @@
     if (!page || page.title === title) return;
     const previous = page.title;
     page.title = title;
-    page.element.querySelector("h3").textContent = title;
+    page.element.querySelector("h1").textContent = title;
     const link = root.querySelector('[data-step-link="' + key + '"]');
     if (link) {
       link.querySelector("span").textContent = title;
       link.dataset.tip = link.dataset.tip.replace(": " + previous, ": " + title);
     }
     if (currentPage === key) {
-      const step = root.querySelector("[data-family-step]");
-      if (step) step.textContent = step.textContent.replace(/:.*$/, ": " + title);
+      const shown = root.querySelector("[data-step-title]");
+      if (shown) shown.textContent = ": " + title;
     }
   }
   function unresolvedConflict(scope) {
@@ -2268,7 +2451,7 @@
     const anchored = anchor ? document.getElementById(anchor) : null;
     const anchorTop = anchored?.getBoundingClientRect().top;
     const keptHeight = anchored ? root.offsetHeight + "px" : "";
-    heading(familyTitle(), "welcome");
+    frame("welcome");
     root.style.minHeight = keptHeight;
     // The "last submitted" notice sits above the Family heading (below the
     // Testing banner, which is outside the form) and shows on Welcome only.
@@ -2296,17 +2479,17 @@
     const intro = addPage(editor, "intro", "Welcome", "welcome");
     // The welcome text carries its own heading; keep "Welcome" only for
     // screen readers and focus, so it isn't shown twice.
-    if (form.content.welcome) intro.element.querySelector("h3").classList.add("visually-hidden");
+    if (form.content.welcome) intro.element.querySelector("h1").classList.add("visually-hidden");
     // The "last submitted" notice sits above the focused Welcome heading and
     // is inserted already filled, so a live region may stay silent; the
     // heading is described by it instead, and read when it takes focus.
     if (form.last_submitted_display) {
-      intro.element.querySelector("h3").setAttribute("aria-describedby", "family-last-submitted");
+      intro.element.querySelector("h1").setAttribute("aria-describedby", "family-last-submitted");
     }
     artwork("welcome", intro.element, "family-page-icon");
     // Without welcome text the visible "Welcome" heading follows the icon, so
     // the page reads icon, then heading or text, either way.
-    if (!form.content.welcome) intro.element.append(intro.element.querySelector("h3"));
+    if (!form.content.welcome) intro.element.append(intro.element.querySelector("h1"));
     block("welcome", intro.element);
     const attend = node("label", null, intro.element, {for: "cannot-attend", class: "limitation"});
     const attendBox = node("input", null, attend, {type: "checkbox", id: "cannot-attend"});
@@ -2351,7 +2534,7 @@
       // When the closing text opens with its own heading, keep "Closing"
       // for screen readers and focus only, so no title shows twice.
       const lead = closing.element.querySelector(".content-block")?.firstElementChild;
-      if (lead && /^H[1-6]$/.test(lead.tagName)) closing.element.querySelector("h3").classList.add("visually-hidden");
+      if (lead && /^H[1-6]$/.test(lead.tagName)) closing.element.querySelector("h1").classList.add("visually-hidden");
     }
     if (form.additional_enabled) {
       const additional = addPage(editor, "additional", "Additional information", "additional");
@@ -2367,14 +2550,14 @@
     // buttons join the form by its id, as Review's Submit does.
     const nav = node("div", null, actions, {class: "actions family-nav"});
     watchPresses(nav);
-    node("p", null, nav, {class: "notice notice-error family-nav-error", role: "alert",
+    node("p", null, nav, {class: "notice notice-danger family-nav-error", role: "alert",
       id: "family-nav-error", "data-nav-error": "", hidden: ""});
     // One three-slot row on every page (#1933): Back left, the action
     // (Cancel and sign out here, Submit on Review) centered, Next right.
     // Each button names its slot and ui-v1.css places it there, so a hidden
     // Back or Next leaves its slot empty and nothing else moves.
-    const back = node("button", "Back", nav, {type: "button", class: "button-secondary",
-      "data-page-back": "", "data-nav-slot": "back"});
+    const back = navButton("Back", "", nav, {type: "button", class: "button-secondary",
+      "data-page-back": "", "data-nav-slot": "back"}, "left");
     back.addEventListener("click", () => {
       reviewPointerDown = false;
       const index = pages.findIndex((page) => page.key === currentPage);
@@ -2383,8 +2566,9 @@
     // Its press is over once it clicks: if the Family then declines the
     // discard prompt, blur validation must work again, as after Next or Back.
     cancelSlot(nav).addEventListener("click", () => { reviewPointerDown = false; });
-    const next = node("button", "Next", nav, {type: "button", class: "button-secondary",
-      "data-page-next": "", "data-nav-slot": "next"});
+    // Next is the page's one filled, primary button (#2648).
+    const next = navButton("Next", "", nav, {type: "button", class: "button-secondary btn-primary",
+      "data-page-next": "", "data-nav-slot": "next"}, "right");
     next.addEventListener("click", () => {
       // The press that deferred blur validation is over; a later outside click
       // must validate as usual.
@@ -2396,8 +2580,8 @@
     // below checks every page before Review (#330). It looks and reads exactly
     // like the earlier pages' Next (#1422): both carry the same class, so they
     // share one style and position whatever their type.
-    node("button", "Next", nav, {type: "submit", form: editor.id, class: "button-secondary",
-      "data-page-review": "", "data-nav-slot": "next"});
+    navButton("Next", "", nav, {type: "submit", form: editor.id, class: "button-secondary btn-primary",
+      "data-page-review": "", "data-nav-slot": "next"}, "right");
     // Enter in a field (or a phone keyboard's Go) means Next on every page but
     // the last, instead of implicitly submitting straight to Review.
     editor.addEventListener("keydown", (event) => {
@@ -2416,7 +2600,7 @@
         // Attach the note before focus moves, so the heading is announced
         // together with its description.
         showPage(unvisited.key, {push: true, focus: false});
-        const title = unvisited.element.querySelector("h3");
+        const title = unvisited.element.querySelector("h1");
         navNote("Please go through each page before reviewing. This one is next.", title);
         focusTop(title);
         return;
@@ -2496,11 +2680,12 @@
     });
   }
   function review() {
-    heading(familyTitle(), "review");
+    frame("review");
     const step = stepHeader(root);
-    step.textContent = "Step " + (pages.length + 1) + " of " + (pages.length + 1) + ": Review and submit";
+    stepText(step, pages.length + 1, pages.length + 1, "Review and submit");
     visited.add("review");
     paintTrack("review");
+    focusTop(node("h1", "Review and submit", root, {tabindex: "-1", class: "fam-subject"}));
     if (history.state?.familyPage !== "review") pushPage({familyPage: "review"}, "");
     block("review", root);
     // "Submit" shows alone on a phone; the rest joins it on wider screens.
@@ -2508,13 +2693,13 @@
     familySummary();
     if (answers.cannot_attend) {
       const welcome = node("section", null, root, {class: "panel"});
-      node("h3", "Welcome", welcome);
+      node("h2", "Welcome", welcome);
       editControl(welcome, "Welcome", "cannot-attend");
       node("p", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.", welcome, {class: "changed"});
     }
     if (form.household) {
     const household = node("section", null, root, {class: "panel"});
-    node("h3", "Family census", household);
+    node("h2", "Family census", household);
     editControl(household, "Family census", "household-section");
     const householdList = node("dl", null, household);
     form.household.fields.forEach((definition) => {
@@ -2524,13 +2709,14 @@
       if (definition.changed || canonical(value, definition.name) !==
           canonical(initial.family[definition.name], definition.name)) {
         display.classList.add("changed");
-        node("span", " — Changed from parish records", display);
+        display.append(" ");
+        updated(display);
       }
     });
     }
     if (form.household || form.ministries) allMembers().forEach((member, index) => {
       const panel = node("section", null, root, {class: "panel"});
-      node("h3", memberName(member, index), panel);
+      node("h2", memberName(member, index), panel);
       editControl(panel, memberName(member, index), "member-section-" + member.id);
       if (!member.proposed && requests[member.id]) {
         const request = requests[member.id];
@@ -2554,7 +2740,8 @@
         // A proposed Member's values are all new, as its panel already says (#1675).
         if (changed && !member.proposed) {
           display.classList.add("changed");
-          node("span", " — Changed from parish records", display);
+          display.append(" ");
+          updated(display);
         }
       });
       ministryReview(member, panel);
@@ -2562,7 +2749,7 @@
     financialReview(root);
     if (form.additional_enabled) {
       const additional = node("section", null, root, {class: "panel"});
-      node("h3", "Additional information", additional);
+      node("h2", "Additional information", additional);
       editControl(additional, "Additional information", "additional-information");
       node("p", answers.additional_information || "Not provided", additional);
     }
@@ -2576,10 +2763,11 @@
     // the flow again, as the page's own button.
     cancelButton.hidden = false;
     const back = navButton("Back", " to edit", bar, {type: "button", class: "button-secondary",
-      "data-nav-slot": "back"});
+      "data-nav-slot": "back"}, "left");
     back.addEventListener("click", () => { edit(); pushPage({familyPage: currentPage}, ""); });
+    // Submit is Review's one filled, primary button (#2648).
     const submit = navButton("Submit", submitRest, bar, {type: "submit", form: confirmation.id,
-      "data-nav-slot": "action"});
+      class: "btn btn-primary", "data-nav-slot": "action"});
     confirmation.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (busy || !confirmation.reportValidity()) return;
@@ -2617,7 +2805,13 @@
           // at the top of the page is the only difference (#289).
           heading("Thank you!", "welcome");
           node("p", "Your response was submitted. You are now signed out.", root);
-          if (submittedThankYou) node("div", null, root).innerHTML = submittedThankYou;
+          if (submittedThankYou) {
+            // The parish's words, under the page's h1 like every parish
+            // block, so its headings never outrank it (#2648).
+            const thanks = node("div", null, root, {class: "content-block"});
+            thanks.innerHTML = submittedThankYou;
+            demoteHeadings(thanks);
+          }
         } else if (finished) {
           expired();
           return;
@@ -2665,6 +2859,8 @@
     const retry = () => {
       // Show Try again and move keyboard focus to the message beside it, so
       // a keyboard or screen-reader user lands where the problem is explained.
+      // No page is drawn, so the screen's own h1 shows (#2648).
+      showTitle(true);
       entry.hidden = false;
       if (!message.hidden) message.focus();
     };
@@ -2684,11 +2880,45 @@
   }
   start.addEventListener("click", begin);
   begin();
-  cancel.addEventListener("submit", (event) => {
-    if (dirty() && !window.confirm("Discard your unsubmitted changes and sign out?")) {
-      event.preventDefault(); return;
+  // A status for the sign-out's "Working…", for screen readers (visually
+  // hidden, as ui-v1.js's shared one was).
+  const working = node("span", "", cancel, {class: "visually-hidden", role: "status"});
+  let signingOut = false;
+  function signOutBusy(submitter) {
+    // Cancel and sign out is under way (UI-R-023), as ui-v1.js's shared
+    // submit handler showed it before the form left that script (#2648):
+    // the form is busy, its buttons take no second press, the pressed one
+    // shows the spinner, and the status says "Working…". The page then
+    // leaves for sign-in.
+    signingOut = true;
+    cancel.setAttribute("aria-busy", "true");
+    [...cancel.elements].forEach((control) => {
+      if (control.type === "submit") control.setAttribute("aria-disabled", "true");
+    });
+    if (submitter?.isConnected) {
+      submitter.setAttribute("aria-busy", "true");
+      node("span", null, submitter, {class: "spinner", "aria-hidden": "true"});
     }
+    working.textContent = "Working…";
+  }
+  cancel.addEventListener("submit", async (event) => {
+    // With unsubmitted changes, ask first (#2648); the sign-out then goes on
+    // as the same form's submission, which fires no second submit event. A
+    // second press while it goes on does nothing.
+    if (signingOut) { event.preventDefault(); return; }
+    const askFirst = dirty();
+    if (askFirst) {
+      event.preventDefault();
+      const leave = await ask({title: "Discard your unsubmitted changes and sign out?",
+        body: "Nothing is saved until you submit. If you leave now, the parish receives none of these changes.",
+        yes: "Discard and sign out", no: "Keep working", danger: true,
+        from: event.submitter});
+      // The session may have ended while the question was open (clear()).
+      if (finished || !form || !leave) return;
+    }
+    signOutBusy(event.submitter);
     finished = true; clear();
+    if (askFirst) cancel.submit();
   });
   window.addEventListener("beforeunload", (event) => {
     if (!finished && dirty()) { event.preventDefault(); event.returnValue = ""; }

@@ -10187,12 +10187,11 @@
   if (backgroundIndicator) headerPolls.push(window.setInterval(refreshBackground, 30000));
 })();
 
-// Toggletips, shared by the Family and Admin pages: a small "i" button beside
-// a label that shows or hides one short help bubble on click, tap, Enter or
-// Space. Never on hover: touch screens have none, and hover bubbles vanish
-// while someone is reading them. Markup (components/toggletip.html renders it
-// on the server; window.StewardshipToggletip.create(text, labelId) builds it
-// in page scripts):
+// Toggletips on Admin pages: a small "i" button beside a label that shows or
+// hides one short help bubble on click, tap, Enter or Space. Never on hover:
+// touch screens have none, and hover bubbles vanish while someone is reading
+// them. The Family form uses the shared ParishKit toggletip instead (#2648).
+// Markup (components/toggletip.html renders it on the server):
 //   <span class="toggletip">
 //     <button type="button" class="toggletip-button" aria-expanded="false"
 //       aria-controls="ID" aria-label="More information"
@@ -10209,7 +10208,6 @@
 // elsewhere or a click on the bubble itself closes it. Without JavaScript the bubble stays hidden and
 // the button does nothing, so keep anything essential in visible text.
 (() => {
-  let count = 0;
   function close(tip, returnFocus = false) {
     tip.classList.remove("toggletip-open");
     tip.querySelector(".toggletip-button").setAttribute("aria-expanded", "false");
@@ -10289,28 +10287,6 @@
     const openTip = document.querySelector(".toggletip-open");
     if (event.key === "Escape" && openTip) close(openTip, openTip.contains(document.activeElement));
   });
-  window.StewardshipToggletip = {
-    create(text, labelId = "") {
-      // Build the markup above for script-rendered pages (the Family form).
-      const tip = document.createElement("span");
-      tip.className = "toggletip";
-      const button = document.createElement("button");
-      const id = "toggletip-" + (++count);
-      Object.entries({type: "button", class: "toggletip-button", "aria-expanded": "false",
-        "aria-controls": id, "aria-label": "More information"}).forEach(
-        ([key, value]) => button.setAttribute(key, value));
-      if (labelId) button.setAttribute("aria-describedby", labelId);
-      button.textContent = "i";
-      const bubble = document.createElement("span");
-      bubble.className = "toggletip-bubble";
-      bubble.id = id;
-      bubble.hidden = true;
-      bubble.textContent = text;
-      tip.append(button, bubble);
-      return tip;
-    }
-  };
-
   // A step bar segment whose step cannot open yet (stepper-steps.html,
   // #1402) is focusable but has no address. Clicking or tapping it only
   // focuses it, so its floating tooltip shows why it is unavailable: Safari
