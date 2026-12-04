@@ -1,0 +1,35 @@
+/*
+ * The navigation sketch: today's menu beside the proposed one, and a hub (#2617).
+ * Sketch-only, except .tabs and the health list, which a hub page would use.
+ */
+
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s8) var(--s10); margin-top: var(--s5); }
+@media (width < 64rem) { .cmp { grid-template-columns: minmax(0, 1fr); } }
+.cmp-col h2 { display: flex; align-items: baseline; gap: var(--s3); padding-bottom: var(--s2); border-bottom: 2px solid var(--border); }
+.cmp-count { font-size: var(--text-md); font-weight: 500; color: var(--text-muted); }
+.cmp-col h3 { display: flex; align-items: center; gap: var(--s2); margin: var(--s4) 0 var(--s1); font-size: var(--text-sm); color: var(--text-muted); }
+.cmp-n { padding: 0 .4rem; border-radius: 999px; background: var(--surface-sunken); font-size: var(--text-xs); line-height: 1.35rem; }
+.cmp-list { list-style: none; margin: 0; padding: 0; }
+.cmp-list li { display: grid; grid-template-columns: 13.5rem minmax(0, 1fr); align-items: baseline; gap: 0 var(--s3); padding: var(--s1) 0; border-bottom: 1px solid var(--border); }
+.cmp-name { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--text-md); font-weight: 500; }
+@media (width < 40rem) { .cmp-list li { grid-template-columns: minmax(0, 1fr); } .cmp-sec { padding-inline-start: 1.5rem; } }
+.cmp-name .icon { color: var(--text-muted); }
+.cmp-to { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--text-sm); color: var(--text-muted); }
+.cmp-to .icon { width: .85rem; height: .85rem; }
+.cmp-sec { font-size: var(--text-sm); color: var(--text-muted); }
+
+/* The example hub: a page of the proposed portal, inside a frame. */
+.hub { margin-top: var(--s12); scroll-margin-top: var(--s4); }
+.hub-frame { margin-top: var(--s4); padding: var(--s5) var(--s6) var(--s6); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.hub-frame h3 { font-size: var(--text-2xl); font-weight: 650; letter-spacing: -.01em; }
+.hub-frame .data-line { margin: var(--s1) 0 var(--s3); }
+.hub-frame .tabs { scrollbar-width: thin; }
+.hub-section h4 { font-size: var(--text-lg); margin-bottom: var(--s3); }
+.hub-section:focus { outline: none; }
+.health { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.health li { display: grid; grid-template-columns: 9rem 11rem minmax(0, 1fr); gap: var(--s1) var(--s4); align-items: center; padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
+@media (width < 48rem) { .health li { grid-template-columns: minmax(0, 1fr); } .hub-frame { padding: var(--s4); } }
+.health .badge { justify-self: start; }
+.health .name { font-weight: 600; }
+.notes li { margin-bottom: var(--s2); }
+.notes { max-width: 70ch; padding-inline-start: 1.2rem; }

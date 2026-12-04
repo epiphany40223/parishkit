@@ -487,6 +487,7 @@ sections:
     "Shells": [ADM-03, FAM-08]
     "Help": [ADM-03]
     "Size of Family pages": [FAM-08]
+    "Prototypes": [DOM-04, ADM-03, FAM-08]
     "Where each rule lives now": [DOM-04]
     "Stewardship's own rules": [DOM-04]
     "Dropped on converted pages": [DOM-04]

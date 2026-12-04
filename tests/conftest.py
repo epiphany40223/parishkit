@@ -24,6 +24,7 @@ SYNC_SHARED_TESTS = (
     TESTS / "test_import_boundary.py",
     TESTS / "test_browser_pins.py",
     TESTS / "test_browser_floor.py",
+    TESTS / "test_prototypes.py",
 )
 
 

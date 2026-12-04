@@ -1,0 +1,73 @@
+/*
+ * A Member page of the Family form (#2617).
+ */
+
+/* The person summary: the quick path for a household with no changes. */
+.sum .panel-header { padding-block: var(--s2); }
+.sum .panel-body { padding-top: var(--s3); }
+.sum .facts { display: block; }
+.sum .facts > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0 var(--s2); padding-block: .125rem; }
+.sum .facts dt { font-size: var(--text-sm); line-height: 1.6; }
+.sum .facts dd { font-size: var(--text-md); overflow-wrap: anywhere; }
+@media (width < 22rem) { .sum .facts > div { grid-template-columns: 6rem minmax(0, 1fr); } }
+.sum-choice { margin: var(--s3) calc(-1 * var(--s4)) 0; padding: var(--s4) var(--s4) 0; border-top: 1px solid var(--border); }
+.sum-choice fieldset { margin: 0; }
+.sum-choice legend { margin-bottom: var(--s2); font-size: var(--text-base); font-weight: 600; }
+.choice-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--s2); }
+.choice-opt {
+  position: relative;
+  display: flex; align-items: center; justify-content: center; gap: var(--s1);
+  min-height: 3rem; padding: var(--s1);
+  border: 1px solid var(--border-control); border-radius: var(--radius);
+  background: var(--surface); color: var(--text);
+  font-weight: 600; font-size: var(--text-base);
+  cursor: pointer;
+  transition: background-color .15s var(--ease), border-color .15s var(--ease);
+}
+.choice-opt:hover { background: var(--surface-hover); }
+.choice-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.choice-opt { font-size: var(--text-md); }
+.choice-opt .icon { flex: none; width: 1.25rem; height: 1.25rem; }
+/* Chosen: the accent tint, a 2 px edge drawn inside (no size change). */
+.choice-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
+.choice-opt:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sum-choice .status-line { min-height: 3rem; align-items: flex-start; margin: var(--s1) 0 var(--s2); font-size: var(--text-md); color: var(--text); }
+.sum-choice .status-line .icon { color: var(--success); width: 1.25rem; height: 1.25rem; }
+
+/* One reserved line under each field holds its error or, when the value
+   differs from parish records, the Updated mark: neither moves anything. */
+.field-error .badge { color: var(--accent-text); }
+.field-error .icon { margin-top: .2rem; flex: none; }
+
+/* More name fields: a disclosure; what it opens comes after it. */
+.more { margin: 0 0 var(--s3); border-top: 1px solid var(--border); }
+.more > summary {
+  display: flex; align-items: center; gap: var(--s2);
+  min-height: 2.75rem; padding-block: var(--s1);
+  color: var(--accent-text); font-weight: 600; font-size: var(--text-md);
+  cursor: pointer; list-style: none;
+}
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary .icon { transition: transform .15s var(--ease); }
+.more[open] > summary .icon { transform: rotate(90deg); }
+.more-hint { display: block; font-weight: 400; font-size: var(--text-sm); color: var(--text-muted); }
+.more > summary:focus-visible { outline-offset: 0; border-radius: var(--radius-sm); }
+.more-body { padding-top: var(--s3); }
+
+.short { max-width: 14rem; }
+.radio-list legend, .min-list legend { font-size: var(--text-md); }
+.radio-list { margin-bottom: var(--s4); }
+.after-check { margin: 0 0 var(--s4); }
+
+/* Ministries: one row per Ministry, its choice beside (or under) it. */
+.min-list { list-style: none; margin: 0 0 var(--s4); padding: 0; border-top: 1px solid var(--border); }
+.min-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
+.min-list fieldset { margin: 0; }
+.min-name { font-weight: 600; }
+.panel .notice { margin-bottom: var(--s4); }
+.join { margin-inline-start: calc(-1 * var(--s4)); }
+
+.dialog-footer .btn { flex: 1 1 auto; }
+.dialog-header h2 { font-size: var(--text-xl); }
+.dialog-body { font-size: var(--text-base); }
+.dialog-body p { margin-bottom: 0; }

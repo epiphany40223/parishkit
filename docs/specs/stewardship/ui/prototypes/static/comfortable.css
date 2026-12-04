@@ -1,0 +1,29 @@
+/*
+ * The family's comfortable size (UI-V-004), prototype version (#2617).
+ *
+ * The approved mockups' values (#2420, 2026-12-03): body text 17 px, inputs
+ * never below 16 px (no iOS zoom), 44 px controls, 24 px boxes. The family's
+ * own comfortable.css ships with #2607 and is the source of the values from
+ * then on; a change is made there.
+ */
+
+:root[data-density="comfortable"] {
+  --text-xs: .8125rem;
+  --text-sm: .9375rem;
+  --text-md: 1rem;
+  --text-base: 1.0625rem;
+  --text-lg: 1.1875rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.625rem;
+  --control-h: 2.75rem;
+  --control-h-sm: 2.75rem;
+}
+[data-density="comfortable"] .field { margin-bottom: var(--s4); }
+[data-density="comfortable"] .field:has(> .field-error) { margin-bottom: var(--s1); }
+[data-density="comfortable"] .field-error { min-height: 1.5rem; }
+[data-density="comfortable"] .check { min-height: var(--control-h); align-items: center; gap: var(--s3); font-size: var(--text-base); }
+[data-density="comfortable"] .check input { width: 1.5rem; height: 1.5rem; margin: 0; }
+[data-density="comfortable"] .check + .check { margin-top: 0; }
+[data-density="comfortable"] .segmented label,
+[data-density="comfortable"] .segmented button { min-height: var(--control-h); padding: 0 var(--s4); font-size: var(--text-md); }
+[data-density="comfortable"] .btn { font-size: var(--text-base); }
