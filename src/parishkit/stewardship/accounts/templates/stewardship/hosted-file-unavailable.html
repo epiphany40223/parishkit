@@ -8,5 +8,5 @@
 {% block content %}
   <h1>{% translate "This file is no longer available" %}</h1>
   <p>{% translate "The parish may have removed it or replaced it with a newer version. Please contact the parish office if you need it." %}</p>
-  {% if parish %}<p>{{ parish.name }}{% if parish.website %} — <a href="{{ parish.website }}">{{ parish.website }}</a>{% endif %}</p>{% endif %}
+  {% if parish.website %}<p><a href="{{ parish.website }}">{{ parish.website }}</a></p>{% endif %}
 {% endblock %}
