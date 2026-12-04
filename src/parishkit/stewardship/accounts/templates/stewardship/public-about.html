@@ -1,4 +1,4 @@
-{% extends 'stewardship/base.html' %}{% load i18n %}
+{% extends 'stewardship/family-base.html' %}{% load i18n %}
 {% comment %}
   About this site (#2354): the application home page Google's OAuth
   verification asks for. Public, no sign-in. It says what the site is and
@@ -6,7 +6,8 @@
   parish-neutral; architecture spec, "Public information pages".
 {% endcomment %}
 {% block title %}{% translate "About this site" %}{% endblock %}
-{% block content %}<article class="flow panel public-page">
+{% block layout %}page{% endblock %}
+{% block content %}<article class="panel public-page">
   <h1>{% translate "About this site" %}</h1>
   <p>{% blocktranslate trimmed with name=contact.name %}This is the stewardship renewal site of {{ name }}. Each year the parish invites its registered Families to renew their stewardship: to look over their household's information, to say which ministries they would like to join or leave, and to make a pledge for the coming year. The parish chooses which of these it asks about each year.{% endblocktranslate %}</p>
   <h2>{% translate "Who uses it" %}</h2>

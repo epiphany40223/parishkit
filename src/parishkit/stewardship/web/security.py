@@ -150,10 +150,10 @@ def login_denial(
         raise ValueError("A no-access denial needs its verified account.")
     response = HttpResponse(
         render_to_string(
-            "stewardship/denied.html",
+            # The Admin page is on the JavaScript-gated Admin base (#565);
+            # the Family page needs no script (family-base.html, #2633).
+            "stewardship/denied.html" if admin else "stewardship/family-denied.html",
             {
-                # Selects the JavaScript-gated Admin base (#565) for Admin
-                # denials; Family denials keep the ungated base.
                 "admin": admin,
                 "retry_path": "/admin/login" if admin else "/",
                 "public_content": public_content,

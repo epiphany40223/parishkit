@@ -1,4 +1,4 @@
-{% extends 'stewardship/base.html' %}{% load i18n %}
+{% extends 'stewardship/family-base.html' %}{% load i18n %}
 {% comment %}
   The Terms of use (#2354). Public, no sign-in, and short on purpose: the
   site is the parish's own tool for its parishioners and volunteers.
@@ -7,7 +7,8 @@
   Change public_pages.UPDATED with the wording.
 {% endcomment %}
 {% block title %}{% translate "Terms of use" %}{% endblock %}
-{% block content %}<article class="flow panel public-page">
+{% block layout %}page{% endblock %}
+{% block content %}<article class="panel public-page">
   <h1>{% translate "Terms of use" %}</h1>
   <p>{% blocktranslate trimmed with name=contact.name %}This site is provided by {{ name }} for its parishioners, parish staff and volunteers, to run the parish's stewardship renewal. By using it, you agree to these terms.{% endblocktranslate %}</p>
 

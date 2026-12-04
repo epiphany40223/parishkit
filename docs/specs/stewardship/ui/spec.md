@@ -30,8 +30,13 @@ decides by a page's base template:
 
 - `admin-page.html` is built
   ([#2615](https://github.com/epiphany40223/parishkit/issues/2615)) and no
-  page uses it yet; `family-base.html` ships with the first pages that use
-  it. Until a page converts, it is classic.
+  page uses it yet. `family-base.html` carries the Family and public pages
+  that work without JavaScript: sign-in, the Family refusals
+  (`family-denied.html`; `denied.html` is the Admin portal's), the
+  campaign's availability, maintenance, Open form refused, a hosted file
+  that is gone, and About this site, Privacy policy and Terms of use
+  ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)). The
+  Family form is still classic. Until a page converts, it is classic.
 - **The Admin shell is one shell.** Once the [new shell](#shells) ships, it
   frames every Admin page, and this spec governs it around a classic body
   too. The [UX conventions](../ui-conventions/spec.md) still govern the
@@ -93,6 +98,15 @@ audiences under [help](#help).
 - **Family:** a header with the parish's identity, the step bar, and a
   sticky bar with Back and the filled primary button. It has no sidebar and
   no account.
+  - A short page without the form (sign-in, a refusal, a status page) is
+    one centred card with the parish's logo and name at its top, its
+    message as a notice, and its one action as a full-width button, as the
+    approved wrong-code mockup. A long public page has a header row with
+    the parish's logo and name, and a reading column. Both end with the
+    [site footer](../ui-conventions/spec.md#site-footer).
+  - The parish's logo keeps its reserved box
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)); without
+    a known parish the header says "Parish campaign".
 
 ## Help
 

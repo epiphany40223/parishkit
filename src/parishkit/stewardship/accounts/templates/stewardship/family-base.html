@@ -1,0 +1,57 @@
+{% load i18n static %}{% comment %}
+  The base of a converted Family or public page (#2633, F1 of #2582): the
+  ParishKit family layer at its comfortable size (UI-V-004), Stewardship's
+  accent and the Family shell (stewardship-family.css). Its specs are the
+  ParishKit UI conventions and the Stewardship UI spec ("Which pages this
+  governs", "Shells", "Size of Family pages"). A page that extends it is
+  listed in test_converted_pages.py. The Family form (family.html) stays on
+  base.html until it converts (F2).
+
+  No ui-v1.css, ui-v1.js or other Admin code. The page works without
+  JavaScript (the Stewardship UI spec's exception to UI-R-001) and loads no
+  script; a page may add one in the head block for an extra it can do
+  without, such as the sign-in page's code prefill.
+
+  data-theme="light": Family pages stay light until their dark scheme ships
+  (F5; the Stewardship UI spec's exception to UI-V-001 to UI-V-003), whatever
+  the device asks. fallback-light.css gives browsers without light-dark()
+  the same colours.
+
+  The layout block picks one of two looks for the same markup: "card" (the
+  default; sign-in, refusals and status pages: one centred card with the
+  parish's logo and name at its top, as the approved wrong-code mockup) or
+  "page" (the long public pages: a header row and a reading column).
+
+  The header names the parish from parish_branding, or from parish_name or
+  parish.name on a page rendered without the request (the hosted-file page),
+  and says "Parish campaign" only when no parish is known.
+
+  Blocks: title, head, layout, content.
+{% endcomment %}<!doctype html>
+<html lang="en" data-density="comfortable" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% translate "Stewardship campaign" %}{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'parishkit/parishkit.css' %}">
+  <link rel="stylesheet" href="{% static 'parishkit/fallback-light.css' %}">
+  <link rel="stylesheet" href="{% static 'parishkit/comfortable.css' %}">
+  <link rel="stylesheet" href="{% static 'stewardship/stewardship-accent.css' %}">
+  <link rel="stylesheet" href="{% static 'stewardship/stewardship-family.css' %}">
+  {% if parish_branding.favicon %}<link rel="icon" type="image/png" href="{{ parish_branding.favicon }}">{% endif %}
+  {% block head %}{% endblock %}
+</head>
+<body class="fam fam-{% block layout %}card{% endblock %}">
+  <a class="skip" href="#main">{% translate "Skip to content" %}</a>
+  {% if local_environment %}<div class="notice notice-warning fam-local" role="note" aria-label="{% translate 'Local environment' %}"><p><strong>{% translate "LOCAL" %}</strong> {% if local_real_parishsoft %}{% translate "This is the local laptop environment: real ParishSoft data, read only, and no real email." %}{% else %}{% translate "This is the local laptop environment: synthetic data, no real email and no real ParishSoft." %}{% endif %}</p></div>{% endif %}
+  <div class="fam-frame">
+    <header class="site-header fam-header">
+      <p class="brand">{% if parish_branding.menu %}<img src="{{ parish_branding.menu }}" alt=""{% if parish_branding.menu_width %} width="{{ parish_branding.menu_width }}" height="{{ parish_branding.menu_height }}"{% endif %}> {% endif %}{% if parish_branding.name %}{{ parish_branding.name }}{% else %}{% firstof parish_name parish.name _("Parish campaign") %}{% endif %}</p>
+    </header>
+    <main class="fam-main" id="main" tabindex="-1">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {% include 'stewardship/site-footer.html' %}
+</body>
+</html>

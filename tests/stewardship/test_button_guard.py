@@ -25,9 +25,8 @@ ALL_TEMPLATES = sorted(
 )
 
 RAW_ALLOWED = {
-    # The Family portal pages are unchanged until the Family slice of #732.
+    # The Family form is unchanged until the Family slice of #732.
     "family.html": 2,
-    "family-login.html": 1,
     # The toggletip is itself a shared component with its own round style.
     "components/toggletip.html": 1,
     # A POST heading's button and a GET heading's link share one label across

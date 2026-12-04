@@ -1,4 +1,4 @@
-{% extends 'stewardship/base.html' %}{% load i18n static %}
+{% extends 'stewardship/family-base.html' %}{% load i18n static stewardship %}
 {% comment %}
   The first page a Family sees: only the title, the code entry and any short
   instructions the parish configured. Contact details live on the
@@ -8,13 +8,15 @@
 {% endcomment %}
 {% block title %}{{ login_title|default:_("Family login") }}{% endblock %}
 {% block head %}<script src="{% static 'stewardship/family-login-v1.js' %}" defer></script>{% endblock %}
-{% block content %}<section class="flow panel">
+{% block content %}
   <h1>{{ login_title|default:_("Family login") }}</h1>
   {% if login_help %}<div class="content-block">{{ login_help|safe }}</div>{% endif %}
   <form method="post" action="/">
     {% csrf_token %}
-    <label for="family-code">{% translate "Family code" %}</label>
-    <input id="family-code" name="code" type="text" maxlength="128" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
-    <button type="submit">{% translate "Continue" %}</button>
+    <div class="field">
+      <label class="label" for="family-code">{% translate "Family code" %}</label>
+      <input class="input code-input" id="family-code" name="code" type="text" maxlength="128" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+    </div>
+    {% button type="submit" class="fam-block" %}{% translate "Continue" %}{% endbutton %}
   </form>
-</section>{% endblock %}
+{% endblock %}

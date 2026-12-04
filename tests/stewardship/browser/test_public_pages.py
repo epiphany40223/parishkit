@@ -78,13 +78,15 @@ def test_an_admin_page_ends_with_the_same_footer(page, component_origin, width):
 
 
 def test_the_footer_is_one_short_line_on_a_phone(page, component_origin):
-    """At 320px the three links fit one line, so the footer stays short."""
+    """At 320px the three links fit one line, so the footer stays short. On
+    the Family base (#2633) each link is a comfortable 44px target
+    (UI-V-004), so the line is that tall."""
     page.set_viewport_size({"width": 320, "height": 800})
     page.goto(component_origin + "/about/")
     links = page.locator("footer.site-footer a")
     tops = {round(links.nth(index).bounding_box()["y"]) for index in range(3)}
     assert len(tops) == 1, tops
     height = page.locator("footer.site-footer").bounding_box()["height"]
-    assert height <= 40, height
+    assert height <= 56, height
     target = page.locator("footer.site-footer a").first.bounding_box()["height"]
-    assert target >= 24, target
+    assert target >= 44, target
