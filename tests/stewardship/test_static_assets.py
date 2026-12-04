@@ -43,7 +43,6 @@ def test_static_collection_without_database_or_provider_credentials(tmp_path):
         "ui-v1.css",
         "ui-v1.js",
         "admin-gate-v1.js",
-        "admin-shell.js",
         "classic-bridge.css",
         "stewardship-accent.css",
         "stewardship-admin.css",
@@ -52,13 +51,17 @@ def test_static_collection_without_database_or_provider_credentials(tmp_path):
         path = tmp_path / "stewardship" / name
         assert path.is_file()
         assert path.stat().st_mode & 0o777 == 0o600
-    # The shared family layer (#2615), each file byte for byte.
+    # The shared family layer (#2615) and its shell (#2627), each file byte
+    # for byte; Stewardship keeps no drawer script of its own.
+    assert not (tmp_path / "stewardship" / "admin-shell.js").exists()
     family = Path(parishkit.ui.__file__).parent / "static/parishkit"
     shared = {path.name: path.read_bytes() for path in family.iterdir()}
     assert {
         "parishkit.css",
         "fallback-light.css",
         "comfortable.css",
+        "shell.css",
+        "shell.js",
         "icons.svg",
         "theme.js",
     } <= set(shared)

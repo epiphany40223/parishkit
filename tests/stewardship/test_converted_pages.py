@@ -10,16 +10,20 @@ rule: a change that removes a page or lowers ``COUNT`` is refused in review.
 The tests only hold the list to the pages that are on a new base.
 
 Until a page is on a new base nothing it loads changes, so only the bases may
-name the family layer and the new sheets, and nothing loads the bridge.
+name the family layer and the new sheets, and nothing loads the bridge. The
+Admin base stands in the family's shared shell (#2627) and keeps its markup
+contract.
 """
 
 import importlib.util
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from django.template import engines
 from django.template.loader import render_to_string
+from shared_ui.contract import Elements, contract_problems
 
 import parishkit.ui
 from parishkit.stewardship.settings import base as settings
@@ -104,11 +108,16 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
     assert "classic-bridge" not in text
     if name in CONVERTED:
         text = text.replace("{% static 'parishkit/icons.svg' %}", "")
+    # The shared shell (#2627) is loaded by the Admin base alone, and
+    # Stewardship's own copy of its drawer is gone.
+    assert "admin-shell.js" not in text
+    if name != "admin-page.html":
+        assert "parishkit/shell." not in text
     if name not in NEW_BASES:
         for asset in ("parishkit/", "stewardship-accent", "stewardship-admin"):
             if name != "admin-shell.html" or not asset.startswith("parishkit"):
                 assert asset not in text, asset
-        assert "admin-shell.html" not in text and "admin-shell.js" not in text
+        assert "admin-shell.html" not in text
 
 
 def test_a_classic_page_loads_what_it_did():
@@ -142,12 +151,15 @@ PAGE = (
 
 
 def test_the_base_links_the_family_layer_before_the_products():
-    """Links, never imports or inline code, and no classic sheet; the two head
-    scripts run before the first paint and the rest wait."""
+    """Links, never imports or inline code, and no classic sheet; the shared
+    shell's sheet after the family layer and before Stewardship's (the UI
+    conventions' "The shell"); the two head scripts run before the first
+    paint and the rest, the shell's drawer included, wait."""
     html = engines["django"].from_string(PAGE).render({})
     assert re.findall(r'<link rel="stylesheet" href="([^"]+)">', html) == [
         "/static/parishkit/parishkit.css",
         "/static/parishkit/fallback-light.css",
+        "/static/parishkit/shell.css",
         "/static/stewardship/stewardship-accent.css",
         "/static/stewardship/stewardship-admin.css",
     ]
@@ -156,6 +168,7 @@ def test_the_base_links_the_family_layer_before_the_products():
         "/static/parishkit/theme.js",
         "/static/stewardship/admin-gate-v1.js",
     ]
+    assert ("/static/parishkit/shell.js", " defer") in scripts
     assert html.index("admin-gate-v1.js") < html.index("parishkit.css")
     assert html.count("<script") == len(scripts)
     assert "<style" not in html and not re.search(r"\s(style|on\w+)=", html)
@@ -205,3 +218,26 @@ def test_the_shell_draws_each_kind_of_entry():
     html = render_to_string("stewardship/admin-shell.html", {"admin_chrome": more})
     assert '<a href="/admin/help/">Help</a>' in html
     assert '<span class="account-name">morgan</span>' in html
+
+
+def test_the_page_keeps_the_shared_shells_markup_contract():
+    """The hooks the shared shell.js reads (UI conventions, "The shell";
+    #2627): one data-shell; the skip link, .pk-skip-link, before it and
+    leading to main; one menu button whose aria-controls names the sidebar.
+    No element keeps Stewardship's old skip-link class."""
+    now = datetime(2054, 10, 1, tzinfo=UTC)
+    chrome = {"home_url": "/admin/", "sections": []} | dict.fromkeys(
+        ("server_now", "idle_deadline", "absolute_deadline"), now
+    )
+    html = engines["django"].from_string(PAGE).render({"admin_chrome": chrome})
+    # The shared checker (one copy for every product; tests/shared_ui).
+    assert contract_problems(html) == []
+    # Stewardship's own: one skip link, to main; the menu button names the
+    # sidebar; no element keeps the old .skip class.
+    elements = Elements(html).found
+    skips = [attrs for _, attrs in elements if "data-skip-link" in attrs]
+    assert [attrs["href"] for attrs in skips] == ["#main"]
+    (toggle,) = [attrs for _, attrs in elements if "data-nav-toggle" in attrs]
+    assert toggle["aria-controls"] == "sidebar"
+    classes = {name for _, attrs in elements for name in attrs.get("class", "").split()}
+    assert "skip" not in classes

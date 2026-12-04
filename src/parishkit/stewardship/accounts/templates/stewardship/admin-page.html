@@ -6,6 +6,12 @@
   listed in test_converted_pages.py, whose list only grows. Classic pages
   stay on admin-base.html.
 
+  The shell is the family's shared one (parishkit/shell.css and shell.js,
+  UI-R-007; step 3 of #2627): shell.css after the family layer and before
+  Stewardship's sheets, which add only Stewardship's parts, and its hooks
+  (data-shell, data-nav-toggle, data-skip-link) on the markup here and in
+  admin-shell.html.
+
   The styles are links, not imports, so they load together. theme.js and
   admin-gate-v1.js run in the head before the first paint: the family's
   JavaScript panel (UI-R-001) and the Appearance choice, kept per browser as
@@ -25,13 +31,14 @@
   <script src="{% static 'stewardship/admin-gate-v1.js' %}"></script>
   <link rel="stylesheet" href="{% static 'parishkit/parishkit.css' %}">
   <link rel="stylesheet" href="{% static 'parishkit/fallback-light.css' %}">
+  <link rel="stylesheet" href="{% static 'parishkit/shell.css' %}">
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-accent.css' %}">
   <link rel="stylesheet" href="{% static 'stewardship/stewardship-admin.css' %}">
   <script src="{% static 'stewardship/date-format-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/ui-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/admin-menu-v1.js' %}" defer></script>
   <script src="{% static 'stewardship/find-family-v1.js' %}" defer></script>
-  <script src="{% static 'stewardship/admin-shell.js' %}" defer></script>
+  <script src="{% static 'parishkit/shell.js' %}" defer></script>
   {% if parish_branding.favicon %}<link rel="icon" type="image/png" href="{{ parish_branding.favicon }}">{% endif %}
   {% block head %}{% endblock %}
 </head>
@@ -41,7 +48,7 @@
     <p>{% translate "Turn it on in your browser settings, then reload this page." %}</p>
   </section>
   <div class="js-required">
-    <a class="skip" href="#main" data-skip-link>{% translate "Skip to content" %}</a>
+    <a class="pk-skip-link" href="#main" data-skip-link>{% translate "Skip to content" %}</a>
     {% if local_environment %}<div class="notice notice-warning" role="note" aria-label="{% translate 'Local environment' %}"><strong>{% translate "LOCAL" %}</strong> {% if local_real_parishsoft %}{% translate "This is the local laptop environment: real ParishSoft data, read only, and no real email." %}{% else %}{% translate "This is the local laptop environment: synthetic data, no real email and no real ParishSoft." %}{% endif %}</div>{% endif %}
     <div class="shell{% if not admin_chrome %} shell-bare{% endif %}" data-shell>
       {% if admin_chrome %}{% include 'stewardship/admin-shell.html' %}{% endif %}

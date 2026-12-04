@@ -1,7 +1,8 @@
 """The shared sidebar shell (#2627, UI-R-007) in Stewardship's browser engines.
 
 The checks are the shared shell's own (``tests/shared_ui``), on a page that
-belongs to no product; no Stewardship page loads it yet (step 3 of #2627).
+belongs to no product. Stewardship's Admin base loads it since step 3 of
+#2627; browser/test_admin_shell.py checks it there.
 """
 
 import pytest
