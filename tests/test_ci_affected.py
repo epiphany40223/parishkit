@@ -320,6 +320,23 @@ def test_a_family_layer_change_runs_both_products(cached_closure):
             assert decision["compose"] is True, path
 
 
+def test_a_shared_component_check_change_runs_both_products(cached_closure):
+    """tests/shared_ui (#2610) holds component checks both products' browser
+    jobs run, so a change to any of its files, its page included, runs both."""
+    directory = ROOT / "tests" / "shared_ui"
+    files = [
+        path.relative_to(ROOT).as_posix()
+        for path in sorted(directory.rglob("*"))
+        if path.is_file() and "__pycache__" not in path.parts
+    ]
+    assert "tests/shared_ui/toggletip.py" in files
+    assert "tests/shared_ui/toggletip.html" in files
+    for path in files:
+        decision = affected.decide_paths([path], ROOT)
+        for output in ("stewardship", "sync", "browser", "compose"):
+            assert decision[output] is True, (path, output)
+
+
 def test_sync_closure_follows_imports_but_not_stewardship(tmp_path):
     """A synthetic tree pins each edge of Sync's closure, and parse failures."""
     files = {
