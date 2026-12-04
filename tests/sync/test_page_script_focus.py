@@ -121,6 +121,13 @@ ALLOWED = [
         "a confirm dialog's answer replaced the administrators table: focus"
         " goes to the row's control again, else the table, through sync.js",
     ),
+    (
+        "toggletip.js",
+        "if (document.activeElement !== button) button.focus({ preventScroll: true });",
+        "the shared toggletip (Sync's pages don't load it yet): the person"
+        " pressed it or Escape, or its note closed around focus: focus is on"
+        " its own button",
+    ),
 ]
 
 

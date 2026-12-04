@@ -2426,12 +2426,14 @@ def component_responses():
         ("stewardship-accent.css", "text/css"),
         ("stewardship-admin.css", "text/css"),
         ("stewardship-family.css", "text/css"),
+        ("stewardship-family-form.css", "text/css"),
         ("classic-bridge.css", "text/css"),
         ("remember-open-v1.js", "application/javascript"),
         ("find-family-v1.js", "application/javascript"),
         ("date-format-v1.js", "application/javascript"),
         ("family-v1.js", "application/javascript"),
         ("family-support-v1.js", "application/javascript"),
+        ("family-session-v1.js", "application/javascript"),
         ("family-login-v1.js", "application/javascript"),
         ("digest-v1.js", "application/javascript"),
         ("report-v1.js", "application/javascript"),
@@ -2466,6 +2468,8 @@ def component_responses():
         ("comfortable.css", "text/css"),
         ("theme.js", "application/javascript"),
         ("icons.svg", "image/svg+xml"),
+        ("toggletip.css", "text/css"),
+        ("toggletip.js", "application/javascript"),
     ):
         asset = f"parishkit/{filename}"
         responses[f"/static/{asset}"] = (kind, Path(finders.find(asset)).read_text())

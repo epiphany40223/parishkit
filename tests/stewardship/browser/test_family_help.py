@@ -28,8 +28,9 @@ PAGE_BOX = """e => { const r = e.getBoundingClientRect();
 
 
 def phone_tip(page):
-    """The first phone field's toggletip, with its page opened."""
-    tip = page.locator(".label-row:has(+ input[id$='_phone']) .toggletip").first
+    """The first phone field's toggletip line (label, "i" and its note), with
+    its page opened: the shared ParishKit toggletip (#2610, #2648)."""
+    tip = page.locator(".tip-line:has(+ input[id$='_phone'])").first
     show(page, tip)
     return tip
 
@@ -80,13 +81,13 @@ def test_toggletip_opens_by_click_and_keyboard_and_closes(
     page.set_viewport_size({"width": width, "height": 800})
     begin(page, component_origin, paged_form(), None)
     tip = phone_tip(page)
-    button, bubble = tip.locator("button"), tip.locator(".toggletip-bubble")
+    button, bubble = tip.locator(".tip-toggle"), tip.locator(".tip-note")
     assert button.get_attribute("aria-label") == "More information"
     label_id = button.get_attribute("aria-describedby")
     assert page.locator(f"#{label_id}").inner_text().endswith("(optional)")
     expect(bubble).to_be_hidden()
     expect(bubble).to_contain_text("country code")
-    field = page.locator(".label-row + input[id$='_phone']").first
+    field = page.locator(".tip-line + input[id$='_phone']").first
     before = field.evaluate(PAGE_BOX)
     button.click()
     expect(button).to_have_attribute("aria-expanded", "true")
@@ -106,7 +107,7 @@ def test_toggletip_opens_by_click_and_keyboard_and_closes(
     expect(button).to_be_focused()
     page.keyboard.press(" ")
     expect(bubble).to_be_visible()
-    page.locator("h2").first.click()
+    page.locator("[data-page]:not([hidden]) h1").click()
     expect(bubble).to_be_hidden()
 
 
@@ -114,40 +115,44 @@ def test_only_one_toggletip_is_open_at_a_time(page, component_origin):
     """Opening a second bubble closes the first, by pointer alone."""
     begin(page, component_origin, paged_form(), None)
     tip = phone_tip(page)
-    tips = tip.locator("xpath=ancestor::section[@data-page]").locator(".toggletip")
+    tips = tip.locator("xpath=ancestor::section[@data-page]").locator(".tip-line")
     assert tips.count() >= 2
-    first, second = (tips.nth(n).locator(".toggletip-bubble") for n in (0, 1))
-    button = tips.nth(1).locator("button")
+    first, second = (tips.nth(n).locator(".tip-note") for n in (0, 1))
+    button = tips.nth(1).locator(".tip-toggle")
     button.scroll_into_view_if_needed()
-    tips.nth(0).locator("button").click()
+    tips.nth(0).locator(".tip-toggle").click()
     visible(first)
     box = button.bounding_box()
     middle = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    # The first bubble floats and, depending on the engine's line breaks,
-    # may cover the next "i" (#1289). The first click there closes it
-    # either way (on the bubble, or outside it); while it covered the
-    # button, a second click reaches the button.
+    # The first note floats and, depending on the engine's line breaks, may
+    # cover the next "i" (#1289). A press on a note keeps it open (the
+    # shared toggletip's rule), so a press elsewhere closes it first then.
+    covered = page.evaluate(
+        "([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('.tip-note'))",
+        list(middle),
+    )
+    if covered:
+        page.locator("[data-page]:not([hidden]) h1").click()
+        expect(first).to_be_hidden()
     page.mouse.click(*middle)
     expect(first).to_be_hidden()
-    if button.get_attribute("aria-expanded") == "false":
-        page.mouse.click(*middle)
     expect(second).to_be_visible()
     expect(button).to_have_attribute("aria-expanded", "true")
 
 
-def test_tap_on_the_bubble_closes_it_unless_selecting(page, component_origin):
-    """A tap on the open bubble closes it; selecting its text keeps it open."""
+def test_a_press_on_the_note_keeps_it_and_selecting_works(page, component_origin):
+    """The shared toggletip's rule (#2610): a press on the open note keeps it
+    open, so its words can be read and selected; a press elsewhere closes it.
+    (The classic toggletip closed on a tap on its bubble; #1289.)"""
     begin(page, component_origin, paged_form(), None)
     tip = phone_tip(page)
-    button, bubble = tip.locator("button"), tip.locator(".toggletip-bubble")
+    button, bubble = tip.locator(".tip-toggle"), tip.locator(".tip-note")
     button.click()
     visible(bubble)
     bubble.click()
-    expect(bubble).to_be_hidden()
-    expect(button).to_have_attribute("aria-expanded", "false")
-    # Dragging across the text to copy it selects it, and the bubble stays.
-    button.click()
-    visible(bubble)
+    expect(bubble).to_be_visible()
+    expect(button).to_have_attribute("aria-expanded", "true")
+    # Dragging across the text to copy it selects it, and the note stays.
     box = bubble.bounding_box()
     middle = box["y"] + box["height"] / 2
     page.mouse.move(box["x"] + 12, middle)
@@ -157,6 +162,9 @@ def test_tap_on_the_bubble_closes_it_unless_selecting(page, component_origin):
     assert page.evaluate("!getSelection().isCollapsed")
     expect(bubble).to_be_visible()
     expect(button).to_have_attribute("aria-expanded", "true")
+    # A press elsewhere closes it.
+    page.locator("[data-page]:not([hidden]) h1").click()
+    expect(bubble).to_be_hidden()
 
 
 @pytest.mark.parametrize("width", [390, 1280])

@@ -10,7 +10,7 @@ import pytest
 from ..test_financial_answers import CHECK
 from .test_family_financial import financial_form
 from .test_family_ministry import begin
-from .test_family_response import expect, prepare, review, show
+from .test_family_response import answer, expect, prepare, review, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -162,8 +162,11 @@ def test_reload_and_cancel_never_restore_a_private_draft(page, component_origin)
         page,
         page.get_by_role("button", name="Cancel and sign out"),
     ).click()
+    # The form asks in its own dialog (#2648); the browser's loss warning
+    # stays for leaving by other ways.
+    answer(page)
     expect(page.locator("body")).to_have_text("Signed out")
-    assert dialogs == ["beforeunload", "confirm"]
+    assert dialogs == ["beforeunload"]
     assert not submissions
     assert page.evaluate("localStorage.length + sessionStorage.length") == 0
 

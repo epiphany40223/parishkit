@@ -25,7 +25,9 @@ ALL_TEMPLATES = sorted(
 )
 
 RAW_ALLOWED = {
-    # The Family form is unchanged until the Family slice of #732.
+    # The Family form's Try again and its own Cancel and sign out, which
+    # family-v1.js finds by id and hides or moves; both take the family's
+    # classes directly (#2648).
     "family.html": 2,
     # The toggletip is itself a shared component with its own round style.
     "components/toggletip.html": 1,
@@ -250,7 +252,15 @@ def test_no_classic_sheet_or_script_knows_a_family_button_class():
         path
         for pattern in ("*.css", "*.js")
         for path in static.glob(pattern)
-        if path.name not in {"classic-bridge.css", "stewardship-admin.css"}
+        # The revamp's own: the Admin shell (#2615) and the Family form,
+        # whose script and sheet only the converted family.html loads (#2648).
+        if path.name
+        not in {
+            "classic-bridge.css",
+            "stewardship-admin.css",
+            "stewardship-family-form.css",
+            "family-v1.js",
+        }
     ]
     assert len(files) > 20
     named = re.compile(r"\.btn\b|[\"'\s]btn(?:-[a-z]+)?[\"'\s]")

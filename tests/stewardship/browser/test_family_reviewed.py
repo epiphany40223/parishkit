@@ -100,7 +100,7 @@ def test_a_reviewed_census_value_is_shown_marked_and_sent_back(page, component_o
     name = show(page, page.get_by_label("First name (required)"))
     expect(name).to_have_value("Alexander")
     expect(page.locator("#" + name.get_attribute("id") + "-status")).to_have_text(
-        "Changed from parish records."
+        "Updated from parish records"
     )
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert_no_pipeline_words(page)

@@ -42,6 +42,7 @@ def test_capable_browser_never_sees_the_notice(page, component_origin):
         "delete Element.prototype.replaceChildren",
         "delete window.fetch",
         "delete window.URL",
+        "delete HTMLDialogElement.prototype.showModal",
     ],
     ids=[
         "structuredClone",
@@ -54,6 +55,7 @@ def test_capable_browser_never_sees_the_notice(page, component_origin):
         "replaceChildren",
         "fetch",
         "URL",
+        "showModal",
     ],
 )
 def test_missing_api_reveals_the_notice(page, component_origin, removal):
@@ -74,3 +76,19 @@ def test_missing_api_reveals_the_notice(page, component_origin, removal):
     expect(
         page.locator(".family-nav").or_(page.get_by_role("button", name="Try again"))
     ).to_be_visible()
+
+
+def test_a_browser_that_cannot_run_the_form_still_has_one_heading(
+    page, component_origin
+):
+    """A browser too old to parse family-v1.js runs only the support check.
+
+    Nothing else then reveals the page's fallback heading, so the support
+    script shows it with the notice: the page keeps exactly one h1. The form
+    script is blocked here, standing in for a browser that cannot parse it.
+    """
+    page.route("**/family-v1*.js", lambda route: route.abort())
+    page.add_init_script("delete window.structuredClone;")
+    prepare(page, component_origin)
+    expect(page.locator("#browser-unsupported")).to_be_visible()
+    expect(page.locator("h1:visible")).to_have_count(1)

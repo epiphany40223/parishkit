@@ -164,17 +164,16 @@ def test_admin_page_stays_light_when_the_system_is_light(page, component_origin)
 
 @pytest.mark.parametrize("path", ["/family-login", "/family"])
 def test_family_page_stays_light_in_the_dark_scheme(page, component_origin, path):
-    """The Family portal is not part of the dark scheme yet: the form on the
-    classic tokens, the converted pages on the family layer's light ones
-    (the Stewardship UI spec's exception to UI-V-001, #2633)."""
+    """The Family portal is not part of the dark scheme yet: its pages, the
+    form included (#2648), take the family layer's light tokens (the
+    Stewardship UI spec's exception to UI-V-001, #2633)."""
     page.emulate_media(color_scheme="dark")
     page.goto(component_origin + path)
     visible(page.locator("main"))
     body = page.locator("body")
     page_colour, ink = (
-        (COLORS["page"], COLORS["ink"])
-        if path == "/family"
-        else (FAMILY_COLORS["light"]["surface-subtle"], FAMILY_COLORS["light"]["text"])
+        FAMILY_COLORS["light"]["surface-subtle"],
+        FAMILY_COLORS["light"]["text"],
     )
     assert body.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
         page_colour
@@ -322,7 +321,7 @@ def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
     assert page_colour(page) == rgb(FAMILY_COLORS["light"]["surface-subtle"])
     page.goto(component_origin + "/family")
     visible(page.locator("main"))
-    assert page_colour(page) == rgb(COLORS["page"])
+    assert page_colour(page) == rgb(FAMILY_COLORS["light"]["surface-subtle"])
     page.emulate_media(color_scheme="light", media="print")
     page.goto(component_origin + "/home")
     assert page.evaluate("document.documentElement.dataset.theme") == "dark"
