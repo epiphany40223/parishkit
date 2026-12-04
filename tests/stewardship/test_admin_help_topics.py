@@ -23,7 +23,14 @@ from parishkit.stewardship.accounts.integration_forms import KEY_FIELDS
 from parishkit.stewardship.accounts.policy import Capability, Principal
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 from parishkit.stewardship.help import access, rendering, topics
-from parishkit.stewardship.pipeline import Stream, role_actions
+from parishkit.stewardship.pipeline import TERMS, Stage, Stream, role_actions
+from parishkit.stewardship.reports import (
+    census_changes,
+    information_worklist,
+    limitations,
+    pledge_review_views,
+)
+from parishkit.stewardship.reports.limitation_worklist import OPEN_IN_PLEDGES
 from parishkit.stewardship.reports.ministry_worklist import stage_choices
 from parishkit.stewardship.web.review_worklist import WORDS
 
@@ -615,7 +622,18 @@ REVIEWED = {
 }
 REVIEWED_SHA256 = "93894765ccfd064167d5dd5167fee83f46bcbee0fd4b84a1df29a2ab45c8c67a"
 # The reviewed pages since given a topic, or taken out of the portal.
-GIVEN_A_TOPIC = frozenset()
+GIVEN_A_TOPIC = frozenset(
+    {
+        "census_changes",
+        "index",
+        "information_item",
+        "information_queue",
+        "limitations_report",
+        "pledges_to_enter",
+        "review_wizard",
+        "review_wizard_page",
+    }
+)
 # The pages added since with no topic, each with the reason it has none, which
 # the pull request's reviewer accepts: {"page": "why no topic can cover it yet"}.
 ADDED = {}
@@ -636,14 +654,52 @@ GUIDE = {
 PAGE_TEMPLATES = TEMPLATES | {
     "ministry_report": "ministry-requests.html",
     "integration_settings": "integration-settings.html",
+    "review_wizard_page": "review-wizard-page.html",
+}
+# The templates a page's module names, which no include tag of its own does.
+MODULE_TEMPLATES = {
+    "census_changes": ("census-worklist-filters.html", "census-worklist-add.html"),
+    "information_queue": ("information-worklist-export.html",),
+    "limitations_report": ("limitations-worklist-filters.html",),
+    "ministry_report": ("ministry-worklist-filters.html",),
 }
 # What a page that shares its template with others is known to be, so that
 # the branches drawn only for another are left out.
 PAGE_FACTS = {
     "integration_settings/parishsoft": {"target": "parishsoft", "removable": None},
 }
+
+
+def worklist_labels(stream, stages, *others):
+    """A review list's Stage choices and its decisions' buttons, as it words them."""
+    return {
+        *(str(stage.label) for stage in stages),
+        *(
+            WORDS[action].button
+            for action in role_actions(stream, {"administrator"})
+            if action in WORDS
+        ),
+        *others,
+    }
+
+
 # The controls a page's modules word, from the tables the page draws them from.
 TABLE_LABELS = {
+    "census_changes": worklist_labels(
+        Stream.CENSUS,
+        (*census_changes.STAGES, Stage.HISTORY),
+        census_changes.OPEN_CHOICE_LABEL,
+        TERMS["not_seen"],
+    ),
+    "information_queue": worklist_labels(
+        Stream.ADDITIONAL_INFORMATION, (*information_worklist.STAGES, Stage.HISTORY)
+    ),
+    "limitations_report": worklist_labels(
+        Stream.CANNOT_PARTICIPATE, limitations.STAGES, OPEN_IN_PLEDGES
+    ),
+    "pledges_to_enter": worklist_labels(
+        Stream.FINANCIAL, pledge_review_views.STAGES, TERMS["not_seen"]
+    ),
     "ministry_report": {
         *(
             # "To review (3)": the Stage filter's choices carry their counts.
@@ -871,6 +927,9 @@ def template_labels(name, seen, facts):
             re.S,
         )
     }
+    # A translated argument of a tag: {% include … with legend=_("Filters") %}.
+    for tag in re.findall(r"{%.*?%}", text, re.S):
+        labels |= set(re.findall(r"""\b_\("([^"]*)"\)""", tag))
     for included in re.findall(r"""{% include ["']stewardship/([^"']+)""", text):
         labels |= template_labels(included, seen, facts)
     return labels
@@ -880,7 +939,9 @@ def page_labels(page):
     """Every label ``page`` can draw, from its templates and its label tables."""
     assert page.key in PAGE_TEMPLATES, f"add {page}'s template to PAGE_TEMPLATES"
     facts = PAGE_FACTS.get(str(page), {})
-    labels = template_labels(PAGE_TEMPLATES[page.key], set(), facts)
+    seen, labels = set(), set()
+    for name in (PAGE_TEMPLATES[page.key], *MODULE_TEMPLATES.get(page.key, ())):
+        labels |= template_labels(name, seen, facts)
     return labels | TABLE_LABELS.get(str(page), set())
 
 
@@ -890,6 +951,14 @@ def test_a_label_is_of_its_own_page():
     assert requests >= {"To review", "Confirmed", "Accepted", "Accept", "Every stage"}
     assert not requests & {"confirmed", "to_review", "entered_box"}
     assert not requests & {"Handled", "To handle"}
+    census = page_labels(topics.PageRef("census_changes"))
+    assert census >= {"To review and Conflict", "Withdraw", "How it reaches ParishSoft"}
+    assert not census & {"Handled", "To handle", "Ministry"}
+    information = page_labels(topics.PageRef("information_queue"))
+    assert information >= {"Handled", "Include complete Staff workflow history"}
+    assert not information & {"Edit", "Entered by hand", "Conflict"}
+    wizard = page_labels(topics.PageRef("review_wizard"))
+    assert wizard >= {"Stream", "Filters", "Basic", "Advanced", "Start"}
     parishsoft = page_labels(topics.PageRef("integration_settings", "parishsoft"))
     assert parishsoft >= {"New ParishSoft API key", "Save", "Apply", "Basic schedule"}
     assert not parishsoft & {

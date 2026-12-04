@@ -135,7 +135,7 @@ def test_an_unknown_topic_is_missing_and_a_visitor_signs_in(auth_service, google
 def test_a_leader_who_leads_no_ministry_is_refused_by_scope(
     auth_service, google, monkeypatch
 ):
-    """Their centre is the guide and the glossary; the requests' topic is refused."""
+    """Of the topics, they have their start page alone; the requests' is refused."""
     browser = sign_in(auth_service, google, "ministry_leader")
     from dataclasses import replace
 
@@ -148,7 +148,9 @@ def test_a_leader_who_leads_no_ministry_is_refused_by_scope(
         lambda *args, **kwargs: replace(found(*args, **kwargs), ministries=frozenset()),
     )
     body = browser.get(CENTRE, **HTML).content.decode()
-    assert "For Ministry leaders" in body and 'id="help-topics"' not in body
+    assert "For Ministry leaders" in body
+    assert f'href="{CENTRE}start-page/"' in body
+    assert f'href="{CENTRE}ministry-requests/' not in body
     answer = browser.get(f"{CENTRE}ministry-requests/", **HTML)
     assert answer.status_code == 403
     assert "Decide the requests" not in answer.content.decode()
