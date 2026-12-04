@@ -869,12 +869,6 @@ case "$*" in
         done
         echo '{"provisioned": true}' ;;
     *" collect-static --destination "*) echo '{"collected": 1}' ;;
-    *" --help")
-        # The image's command list; FAKE_KEY_CHECK makes it a release with
-        # the openssl backup key (#2548).
-        # FAKE_HELP_FAIL: it answers with no command list.
-        [ -z "${FAKE_HELP_FAIL-}" ] || { echo "no such image" >&2; exit 125; }
-        echo "{retarget-image,backup${FAKE_KEY_CHECK:+,backup-key-check}}" ;;
     *"--entrypoint python"*)
         name=$(printf '%s' "$last" | sed -n 's/.*import \([A-Z_]*\) as value.*/\1/p')
         if [ "$name" = STEPS ] && [ -n "$FAKE_STEPS" ]; then
@@ -1600,11 +1594,6 @@ def test_sign_in_and_ca_read_the_deployment(tmp_path):
 # FAKE_HOST_RETARGETED says it got that far first).
 FAKE_HOST = r"""
 echo "host $* debug=$PARISHKIT_DEBUG_LOGGING" >>"$FAKE_LOG"
-if [ -n "$FAKE_HOST_KEY" ]; then
-    # The backup key switch's inputs (#2548), as the host half reads them.
-    echo "host key=${STEWARDSHIP_BACKUP_PUBLIC_KEY-unset}" \
-        "fingerprint=${STEWARDSHIP_BACKUP_KEY_FINGERPRINT-unset}" >>"$FAKE_LOG"
-fi
 if [ -n "$FAKE_HOST_ENV" ]; then
     # The retired bulk choice (#2520) must no longer reach the host half.
     bulk=${PARISHKIT_LOCAL_BULK_FAMILY_SEND-unset}
@@ -1674,13 +1663,11 @@ def test_deploy_runs_the_host_half_in_local_mode_and_records_the_images(tmp_path
     # before the host half's required backup; one with a key is left alone.
     assert calls[0] == f"image inspect {NEW_IMAGE}"
     assert f" --entrypoint openssl {NEW_IMAGE} genpkey " in openssl_calls(tmp_path)[0]
-    # The target's command list says whether it brings the openssl key.
-    assert calls[1].endswith(f"{NEW_IMAGE} --help")
-    assert calls[2] == (
+    assert calls[1] == (
         f"host - {NEW_IMAGE} {root} parishkit-local {etc / 'deployment.yaml'} u 0 "
         f"upgrade local {tmp_path / 'build'} debug=1"
     )
-    assert len(calls) == 3
+    assert len(calls) == 2
     assert (root / "credentials/backup_data/credential").read_text() == FAKE_PUBLIC
     # The return point is named before the upgrade starts; the record follows.
     assert "return point: 'reset --seeded' restores the seeded snapshot" in output
@@ -1715,116 +1702,12 @@ def openssl_calls(tmp_path):
     return log.read_text().splitlines() if log.exists() else []
 
 
-def with_old_key(tmp_path, credential="age1kept\n", *, pair=False):
-    """A prepare function: an installed root whose backup_data file holds
-    ``credential`` (the X25519 line by default), named by the rendered
-    backup-worker.yaml as the host half reads it; ``pair`` leaves an
-    openssl pair from an earlier run in run/local."""
-
-    def prepare(root, etc, snapshots):
-        with_host_script(tmp_path)(root, etc, snapshots)
-        folder = root / "credentials" / "backup_data"
-        folder.mkdir(parents=True)
-        (folder / "credential").write_text(credential)
-        (root / "config" / "services" / "backup-worker.yaml").write_text(
-            json.dumps(
-                {
-                    "deployment": {
-                        "paths": {"credentials": str(root / "credentials")},
-                        "secrets": {"backup_data": str(folder / "credential")},
-                    }
-                }
-            )
-        )
-        if pair:
-            (root / "run" / "local" / "backup-key.pem").write_text("kept\n")
-            (root / "run" / "local" / "backup-key.pub").write_text(FAKE_PUBLIC)
-
-    return prepare
-
-
-def hand_off(root):
-    """The public key file pk-local hands the switch's host half (#2548)."""
-    return root / "run" / "backup-key-handoff" / "stewardship-backup.pub"
-
-
-def assert_hand_off_admitted(tmp_path, root):
-    """The hand-off passes the host half's source checks (part A's
-    tools/stewardship-upgrade-host.sh, #2557): file and folder owned by
-    root or the sudo user, neither writable by group or others, no
-    symbolic link, at most 4,096 bytes. The tests do not run as root, so
-    the owners are the ones the install calls asked for."""
-    path = hand_off(root)
-    folder = path.parent
-    installs = (tmp_path / "docker.log.install").read_text().splitlines()
-    # Root's, never the image user's (10001) that owns run/local.
-    assert f"install -d -o 0 -g 0 -m 0700 {folder}" in installs
-    assert (
-        f"install -o 0 -g 0 -m 0644 {root}/run/local/backup-key.pub {path}"
-    ) in installs
-    for item in (path, folder):
-        assert not item.is_symlink()
-        assert item.stat().st_mode & 0o022 == 0, item
-    assert path.is_file() and path.stat().st_size <= 4096
-    assert path.read_text() == FAKE_PUBLIC
-
-
-def test_deploy_rehearses_the_switch_to_the_openssl_key(tmp_path):
-    """#2548: a release with backup-key-check over a deployment whose key
-    file is still the X25519 line makes the pair with the new image's
-    openssl and hands the host half its public key file and fingerprint, as
-    the switch's STEWARDSHIP_BACKUP_* variables; the old file is the host
-    half's to replace, and the old sets and private key are named as the
-    developer's to delete by hand."""
-    calls, output, root = run_vm(
-        tmp_path,
-        "deploy",
-        NEW_IMAGE,
-        "1",
-        str(tmp_path / "host.sh"),
-        prepare=with_old_key(tmp_path),
-        env={"FAKE_IMAGE_EXISTS": "1", "FAKE_KEY_CHECK": "1", "FAKE_HOST_KEY": "1"},
-    )
-    assert f" --entrypoint openssl {NEW_IMAGE} genpkey " in openssl_calls(tmp_path)[0]
-    assert f"host key={hand_off(root)} fingerprint=0123456789abcdef" in calls
-    assert_hand_off_admitted(tmp_path, root)
-    assert (root / "credentials/backup_data/credential").read_text() == "age1kept\n"
-    assert (root / "run/local/backup-key.pub").read_text() == FAKE_PUBLIC
-    assert "to an openssl ML-KEM-1024 pair" in output
-    assert "Deleting every pre-switch set" in output
-    assert f"the old private key {root}/run/local/backup-key stay" in output
-    assert output.index("Switching the backup key") < output.index("Deploying")
-
-
-def test_a_repeated_switch_hands_over_the_same_pair(tmp_path):
-    """A pair from an earlier run is kept and handed over again, never
-    replaced: its private key may already have sealed a set."""
-    calls, _, root = run_vm(
-        tmp_path,
-        "deploy",
-        NEW_IMAGE,
-        "1",
-        str(tmp_path / "host.sh"),
-        prepare=with_old_key(tmp_path, pair=True),
-        env={"FAKE_IMAGE_EXISTS": "1", "FAKE_KEY_CHECK": "1", "FAKE_HOST_KEY": "1"},
-    )
-    assert not any("genpkey" in call for call in openssl_calls(tmp_path))
-    assert (root / "run/local/backup-key.pem").read_text() == "kept\n"
-    assert f"host key={hand_off(root)} " in " ".join(calls)
-    assert_hand_off_admitted(tmp_path, root)
-
-
 @pytest.mark.parametrize("failure", ["empty", "partial"])
 def test_a_failed_genpkey_leaves_no_empty_private_key(tmp_path, failure):
     """A genpkey that fails leaves no empty backup-key.pem behind, which a
     later run would take for a kept pair; a file with any content may be
     a private key and is never removed."""
-    run = {
-        "FAKE_IMAGE_EXISTS": "1",
-        "FAKE_KEY_CHECK": "1",
-        "FAKE_HOST_KEY": "1",
-        "FAKE_GENPKEY_FAIL": failure,
-    }
+    run = {"FAKE_IMAGE_EXISTS": "1", "FAKE_GENPKEY_FAIL": failure}
     calls, output, root = run_vm(
         tmp_path,
         "deploy",
@@ -1832,7 +1715,7 @@ def test_a_failed_genpkey_leaves_no_empty_private_key(tmp_path, failure):
         "1",
         str(tmp_path / "host.sh"),
         status=1,
-        prepare=with_old_key(tmp_path),
+        prepare=with_host_script(tmp_path),
         env=run,
     )
     assert "openssl could not make the backup key pair" in output
@@ -1858,14 +1741,14 @@ def test_a_failed_genpkey_leaves_no_empty_private_key(tmp_path, failure):
 
 def test_a_failed_public_key_leaves_no_partial_file(tmp_path):
     """A pkey that fails part way leaves neither a partial public key file,
-    which a later run would hand over, nor a lost private key: the next run
+    which a later run would install, nor a lost private key: the next run
     writes the public key of the same pair."""
     arguments = (tmp_path, "deploy", NEW_IMAGE, "1", str(tmp_path / "host.sh"))
-    run = {"FAKE_IMAGE_EXISTS": "1", "FAKE_KEY_CHECK": "1", "FAKE_HOST_KEY": "1"}
+    run = {"FAKE_IMAGE_EXISTS": "1"}
     calls, output, root = run_vm(
         *arguments,
         status=1,
-        prepare=with_old_key(tmp_path),
+        prepare=with_host_script(tmp_path),
         env={**run, "FAKE_PUBOUT_FAIL": "1"},
     )
     assert "openssl could not write the public key file" in output
@@ -1875,53 +1758,6 @@ def test_a_failed_public_key_leaves_no_partial_file(tmp_path):
     run_vm(*arguments, env=run)
     assert sum(" genpkey " in call for call in openssl_calls(tmp_path)) == 1
     assert (local / "backup-key.pub").read_text() == FAKE_PUBLIC
-
-
-@pytest.mark.parametrize(
-    ("credential", "key_check"),
-    [(FAKE_PUBLIC, "1"), ("age1kept\n", "")],
-)
-def test_deploy_hands_over_no_key_unless_the_switch_is_due(
-    tmp_path, credential, key_check
-):
-    """An installed PEM key, or a target image without backup-key-check,
-    passes no STEWARDSHIP_BACKUP_* variable and makes no pair."""
-    calls, output, _ = run_vm(
-        tmp_path,
-        "deploy",
-        NEW_IMAGE,
-        "0",
-        str(tmp_path / "host.sh"),
-        prepare=with_old_key(tmp_path, credential),
-        env={
-            "FAKE_IMAGE_EXISTS": "1",
-            "FAKE_KEY_CHECK": key_check,
-            "FAKE_HOST_KEY": "1",
-            # A developer's own shell never leaks into the host half.
-            "STEWARDSHIP_BACKUP_PUBLIC_KEY": "/elsewhere.pub",
-            "STEWARDSHIP_BACKUP_KEY_FINGERPRINT": "f" * 16,
-        },
-    )
-    assert "host key=unset fingerprint=unset" in calls
-    assert not openssl_calls(tmp_path)
-    assert "Switching the backup key" not in output
-
-
-def test_deploy_refuses_when_the_image_lists_no_commands(tmp_path):
-    """A failed probe is no answer: the switch is never skipped unsaid."""
-    calls, output, _ = run_vm(
-        tmp_path,
-        "deploy",
-        NEW_IMAGE,
-        "0",
-        str(tmp_path / "host.sh"),
-        status=1,
-        prepare=with_old_key(tmp_path),
-        env={"FAKE_IMAGE_EXISTS": "1", "FAKE_KEY_CHECK": "1", "FAKE_HELP_FAIL": "1"},
-    )
-    assert f"Could not list the commands of {NEW_IMAGE}" in output
-    assert not any(c.startswith("host ") for c in calls)
-    assert not openssl_calls(tmp_path)
 
 
 def test_deploy_refuses_without_a_return_point_an_image_or_a_host_half(tmp_path):
