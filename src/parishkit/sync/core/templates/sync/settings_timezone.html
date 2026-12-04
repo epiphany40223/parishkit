@@ -16,7 +16,7 @@ offers, and the server accepts exactly these (core.changes, UI-R-015).
       </optgroup>
       {% endfor %}
     </select>
-    <p class="field-error" id="s-tz-error">{% if form.errors.timezone %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ form.errors.timezone }}{% endif %}</p>
+    <p class="field-error" id="s-tz-error">{% if form.errors.timezone %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ form.errors.timezone }}{% endif %}</p>
   </div>
   {% include "sync/settings_save.html" with id="timezone" label="Save time zone" %}
 </form>

@@ -11,7 +11,7 @@ from History, or Reset. Add and Duplicate are unavailable with the reason
     <p class="cf-readonly-value">{{ row.value }}</p>
   </div>{% endfor %}
   <div class="cf-actions">
-    {% if kind == "record" %}<button class="btn" type="button" id="cf-duplicate" aria-disabled="true" aria-describedby="cf-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Duplicate</button>{% endif %}
+    {% if kind == "record" %}<button class="btn" type="button" id="cf-duplicate" aria-disabled="true" aria-describedby="cf-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-copy"/></svg>Duplicate</button>{% endif %}
     {% if kind != "module" %}<a class="btn btn-quiet cf-return" href="{{ module.url }}">Return to {{ module.title }}</a>{% endif %}
   </div>
   <p class="status-line cf-status" id="cf-status" data-line-parts><span class="status-words"><span id="cf-status-outcome" data-line-part="outcome" role="status"></span><span id="cf-status-reason" data-line-part="reason">{{ unavailable }}</span></span></p>

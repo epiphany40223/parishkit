@@ -21,9 +21,11 @@ from .test_request_continuations import body_end, code_only
 
 # Every Sync script but sync.js.
 ROOT = Path(__file__).resolve().parents[2] / "src" / "parishkit" / "sync"
+# The shared family layer's scripts; Sync's pages load theme.js.
+FAMILY = ROOT.parent / "ui" / "static"
 SCRIPTS = sorted(
     path
-    for path in ROOT.glob("**/static/**/*.js")
+    for path in [*ROOT.glob("**/static/**/*.js"), *FAMILY.rglob("*.js")]
     if path.name != "sync.js" and "node_modules" not in path.parts
 )
 
@@ -55,6 +57,7 @@ def focusing_close_listeners(text):
 
 def test_no_page_script_gives_focus_back_from_close():
     """Every Sync script but sync.js leaves focus after a close alone."""
+    assert FAMILY / "parishkit" / "theme.js" in SCRIPTS
     problems = [
         f"{path.name}: {each}"
         for path in SCRIPTS

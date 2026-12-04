@@ -12,13 +12,13 @@ The first two are error summaries the helper focuses after the swap; only
 one is rendered, so it never focuses an empty one.
 {% endcomment %}{% if form.stale %}
 <div class="notice notice-danger error-summary" tabindex="-1">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
   <div class="notice-body"><p class="notice-title">This page is out of date</p><p>Nothing was saved: {{ form.stale.who }} saved a change at <time datetime="{{ form.stale.when|date:'c' }}" data-local>{{ form.stale.when|date:"M j, g:i A" }}</time>, after you opened this page. Your edits are still below. Reload the page, then make your change again.</p></div>
-  <a class="notice-action" href="{{ url }}" target="_blank" rel="noopener">See the current settings (opens a new tab)<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-external"/></svg></a>
+  <a class="notice-action" href="{{ url }}" target="_blank" rel="noopener">See the current settings (opens a new tab)<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-external"/></svg></a>
 </div>
 {% elif form.summary or form.general %}
 <div class="notice notice-danger error-summary" tabindex="-1">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
   <div class="notice-body">
     <p class="notice-title">{% if form.problems > 1 %}Fix {{ form.problems }} problems to save{% else %}Fix this problem to save{% endif %}</p>
     <ul>{% for entry in form.summary %}<li><a href="{{ entry.href }}" data-error-for="{{ entry.id }}">{{ entry.text }}</a></li>{% endfor %}{% for text in form.general %}<li>{{ text }}</li>{% endfor %}</ul>
@@ -27,7 +27,7 @@ one is rendered, so it never focuses an empty one.
 {% endif %}
 {% if problem %}
 <div class="notice notice-warning cf-problem">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
   <div class="notice-body"><p class="notice-title">These settings need attention</p><p>{{ problem }}</p></div>
 </div>
 {% endif %}

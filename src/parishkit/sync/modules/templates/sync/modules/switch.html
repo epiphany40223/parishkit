@@ -26,8 +26,8 @@ actions unavailable with those words until then.
       <label><input type="radio" id="switch-{{ module.name }}-off" name="on" value="off"{% if not module.enabled %} checked{% endif %} data-inplace-status="switch-status-{{ module.name }}">Off</label>
     </div>
   </fieldset>
-  {% if module.on_unavailable %}<p class="cf-switch-problem" id="switch-on-reason-{{ module.name }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>{{ module.on_unavailable }}</p>{% endif %}
-  {% if module.upgrade_error %}<p class="cf-switch-problem" id="switch-error-{{ module.name }}"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>Its configuration upgrade failed ({{ module.upgrade_error }}). Turning it on tries again.</p>{% endif %}
+  {% if module.on_unavailable %}<p class="cf-switch-problem" id="switch-on-reason-{{ module.name }}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>{{ module.on_unavailable }}</p>{% endif %}
+  {% if module.upgrade_error %}<p class="cf-switch-problem" id="switch-error-{{ module.name }}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>Its configuration upgrade failed ({{ module.upgrade_error }}). Turning it on tries again.</p>{% endif %}
   <p class="status-line" id="switch-status-{{ module.name }}" data-line-parts><span class="status-words"><span id="switch-status-{{ module.name }}-outcome" data-line-part="outcome" role="status"></span><span id="switch-status-{{ module.name }}-reason" data-line-part="reason"></span></span></p>
   {% if reload %}<p class="cf-switch-reload" data-cf-reload="{{ reload }}"><a href="">Reload</a></p>{% endif %}
 </form>

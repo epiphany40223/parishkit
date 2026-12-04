@@ -111,6 +111,8 @@ def test_stewardship_output_names_quality_paths_groups():
         ("tools/stewardship-ops/release_evidence.py", "stewardship"),
         ("src/parishkit/config.py", "shared"),
         ("src/parishkit/google/groups.py", "shared"),
+        ("src/parishkit/ui/apps.py", "shared"),
+        ("src/parishkit/ui/static/parishkit/parishkit.css", "shared"),
         ("tests/conftest.py", "shared"),
         ("tests/test_config.py", "shared"),
         # Everything else is infrastructure, which both products follow.
@@ -295,6 +297,27 @@ def test_shared_changes_run_sync_only_within_its_import_closure(
     assert stewardship_part(decision) == paths.decide_paths(changed, ROOT)
     assert decision["stewardship"] is True
     assert decision["sync"] is sync
+
+
+def test_a_family_layer_change_runs_both_products(cached_closure):
+    """The UI family layer (#2600) is shared code both images ship, so any
+    change under src/parishkit/ui runs both products (and Sync's image job),
+    and a static file runs Stewardship's browser and compose groups."""
+    ui = ROOT / "src" / "parishkit" / "ui"
+    files = [
+        path.relative_to(ROOT).as_posix()
+        for path in sorted(ui.rglob("*"))
+        if path.is_file() and "__pycache__" not in path.parts
+    ]
+    assert "src/parishkit/ui/apps.py" in files
+    assert "src/parishkit/ui/static/parishkit/parishkit.css" in files
+    for path in [*files, "src/parishkit/ui/static/parishkit/new.js"]:
+        decision = affected.decide_paths([path], ROOT)
+        for output in ("stewardship", "sync", "sync_image"):
+            assert decision[output] is True, (path, output)
+        if "/static/" in path:
+            assert decision["browser"] is True, path
+            assert decision["compose"] is True, path
 
 
 def test_sync_closure_follows_imports_but_not_stewardship(tmp_path):

@@ -232,9 +232,9 @@ def test_every_outcome_has_distinct_words_and_an_icon_in_the_sprite():
     """UI-R-022: one fixed vocabulary, each outcome with its own words."""
     from pathlib import Path
 
-    import parishkit.sync.core as core
+    import parishkit.ui as ui
 
-    sprite = (Path(core.__file__).parent / "static/sync/icons.svg").read_text()
+    sprite = (Path(ui.__file__).parent / "static/parishkit/icons.svg").read_text()
     seen = set()
     for found in outcomes.OUTCOMES.values():
         assert f'id="i-{found.icon}"' in sprite, found.icon

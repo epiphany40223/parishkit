@@ -378,10 +378,10 @@ def test_system_check_requires_every_asset_in_the_manifest(tmp_path):
         assert checks.manifest_problems() == []
         manifest = tmp_path / "staticfiles.json"
         data = json.loads(manifest.read_text())
-        del data["paths"]["sync/theme.js"]
+        del data["paths"]["parishkit/theme.js"]
         manifest.write_text(json.dumps(data))
         assert checks.manifest_problems() == [
-            "The static files manifest does not list sync/theme.js."
+            "The static files manifest does not list parishkit/theme.js."
         ]
 
 

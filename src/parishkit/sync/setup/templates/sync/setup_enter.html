@@ -21,7 +21,7 @@ form once: the button is busy with "Checking…" until the next page.
       <label class="label" for="w-code">Setup code</label>
       <p class="help" id="w-code-help">It works in one browser only. Lost it? Someone with access to the server can run <code>{{ recover }}</code> for a new one.</p>
       <input class="input input-mono" id="w-code" name="code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="w-code-help w-code-error"{% if errors.code %} aria-invalid="true"{% endif %}>
-      <p class="field-error" id="w-code-error">{% if errors.code %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.code }}{% endif %}</p>
+      <p class="field-error" id="w-code-error">{% if errors.code %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.code }}{% endif %}</p>
     </div>
     <button class="btn btn-primary" type="submit" aria-describedby="w-code-status-reason">Continue</button>
     <p class="status-line" id="w-code-status" data-line-parts><span class="status-words"><span id="w-code-status-outcome" data-line-part="outcome" role="status"></span><span id="w-code-status-reason" data-line-part="reason"></span></span></p>

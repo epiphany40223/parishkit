@@ -33,10 +33,12 @@ import pytest
 from .test_request_continuations import code_only
 
 ROOT = Path(__file__).resolve().parents[2] / "src" / "parishkit" / "sync"
+# The shared family layer's scripts; Sync's pages load theme.js.
+FAMILY = ROOT.parent / "ui" / "static"
 # Every Sync script but sync.js, the one owner.
 SCRIPTS = sorted(
     path
-    for path in ROOT.glob("**/static/**/*.js")
+    for path in [*ROOT.glob("**/static/**/*.js"), *FAMILY.rglob("*.js")]
     if path.name != "sync.js" and "node_modules" not in path.parts
 )
 # ``.focus(``, ``.focus.call(``, ``.focus.apply(``; read in code only.
@@ -156,6 +158,7 @@ def test_no_page_script_focuses_but_where_the_person_asked():
     """Every focus call in a Sync script but sync.js is listed
     (``ALLOWED``): one the person asked for, or a hand-over to sync.js
     after the script's own request."""
+    assert FAMILY / "parishkit" / "theme.js" in SCRIPTS
     problems = [
         f"{path.name}: {line}"
         for path in SCRIPTS

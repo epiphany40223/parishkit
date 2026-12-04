@@ -13,7 +13,7 @@ field says what happens when its limit is reached (UI-R-005).
     <label class="label" for="{{ field.id }}">{{ field.label }}</label>
     <p class="help" id="{{ field.id }}-help">{{ field.help }}</p>
     <input class="input settings-number" id="{{ field.id }}" name="{{ field.name }}" type="text" inputmode="numeric" value="{{ field.value }}" aria-describedby="{{ field.id }}-help {{ field.id }}-error"{% if field.error %} aria-invalid="true"{% endif %}>
-    <p class="field-error" id="{{ field.id }}-error">{% if field.error %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ field.error }}{% endif %}</p>
+    <p class="field-error" id="{{ field.id }}-error">{% if field.error %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ field.error }}{% endif %}</p>
   </div>
   {% endfor %}
   {% include "sync/settings_save.html" with id="logs" label="Save log limits" %}

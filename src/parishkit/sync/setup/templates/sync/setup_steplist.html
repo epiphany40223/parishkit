@@ -4,6 +4,6 @@ shows one). Each step says its state in words with its own icon (UI-R-022);
 a step that cannot open yet is unavailable with its reason (UI-R-013).
 {% endcomment %}<ol class="wizard-steplist">
   {% for row in steps %}
-  <li{% if row.state == "done" %} class="is-done"{% endif %}><a href="{{ row.url }}" data-step-link="{{ row.title }}"{% if row.state == "current" %} aria-current="step"{% elif row.state == "locked" %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{% if row.state == 'done' %}ok{% elif row.state == 'current' %}step-current{% elif row.state == 'locked' %}lock{% else %}dot{% endif %}"/></svg><span><span class="wizard-step-name">{{ row.title }}</span><span class="wizard-step-state">{{ row.words }}</span></span></a></li>
+  <li{% if row.state == "done" %} class="is-done"{% endif %}><a href="{{ row.url }}" data-step-link="{{ row.title }}"{% if row.state == "current" %} aria-current="step"{% elif row.state == "locked" %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{% if row.state == 'done' %}ok{% elif row.state == 'current' %}step-current{% elif row.state == 'locked' %}lock{% else %}dot{% endif %}"/></svg><span><span class="wizard-step-name">{{ row.title }}</span><span class="wizard-step-state">{{ row.words }}</span></span></a></li>
   {% endfor %}
 </ol>

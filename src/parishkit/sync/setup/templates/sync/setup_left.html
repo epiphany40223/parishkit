@@ -4,7 +4,7 @@
 setup"): saved steps are kept, and how to carry on.{% endcomment %}
 {% block page %}
 <section class="wizard-done is-ended" aria-labelledby="left-title">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-pause"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-pause"/></svg>
   <h1 id="left-title">{{ title }}</h1>
   <p>Steps you saved are kept.{% if resume %} To carry on from {{ resume }}, return to setup in this browser.{% else %} To carry on, enter a setup code.{% endif %}{% if not finished %} Nobody can sign in until setup is finished.{% endif %}</p>
   <a class="btn btn-primary" href="{% url 'sync:setup' %}">Return to setup</a>

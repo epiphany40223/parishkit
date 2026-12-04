@@ -3,7 +3,7 @@ The error summary of a refused setup form (UI-R-015): it names each error
 and links to its field; wizard.js focuses it when the page loads. Always
 drawn, hidden while empty.
 {% endcomment %}<div class="notice notice-danger error-summary" tabindex="-1" data-error-summary{% if not summary %} hidden{% endif %}>
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
   <div class="notice-body">
     <p class="notice-title">{% if summary|length > 1 %}Fix {{ summary|length }} problems to continue{% else %}Fix this to continue{% endif %}</p>
     <ul>{% for entry in summary %}<li><a href="{{ entry.href }}" data-error-for="{{ entry.href|slice:'1:' }}">{{ entry.text }}</a></li>{% endfor %}</ul>

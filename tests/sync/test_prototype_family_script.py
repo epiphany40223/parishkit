@@ -81,11 +81,11 @@ def test_shipped_family_layer_matches_the_prototype():
 
     The prototype is the family layer's reference (ui-conventions, "family
     layer"); a fix made to one copy alone would leave production with the
-    bug. The family script is compared too once it ships.
+    bug. theme.js is compared too, and the family script once it ships; the
+    sprite is not, because the shipped one has a symbol the prototype lacks.
     """
-    shipped = ROOT / "src" / "parishkit" / "sync" / "core" / "static" / "sync"
-    assert (shipped / "parishkit.css").read_bytes() == (
-        STATIC / "parishkit.css"
-    ).read_bytes()
+    shipped = ROOT / "src" / "parishkit" / "ui" / "static" / "parishkit"
+    for name in ("parishkit.css", "theme.js"):
+        assert (shipped / name).read_bytes() == (STATIC / name).read_bytes(), name
     if (shipped / "parishkit.js").exists():
         assert (shipped / "parishkit.js").read_bytes() == FAMILY.read_bytes()
