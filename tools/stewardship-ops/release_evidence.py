@@ -77,6 +77,8 @@ Usage:
         [--python PATH]
     release_evidence.py covers --evidence SHA --commit SHA
         [--product stewardship|sync|all] [--checkout DIR]
+    release_evidence.py previous-release --commit SHA [--checkout DIR]
+        [--remote NAME]
 
 prints "RUN_ID STATUS CONCLUSION HEAD_SHA DOCS_PATHS ATTEMPT" (tab
 separated; STATUS is "unreadable" for an unreadable run; CONCLUSION is the
@@ -116,6 +118,12 @@ saying why on stderr, when git cannot compare the two commits (so a caller
 never mistakes a failed comparison for a change it does not tolerate).
 merge-train.sh asks it about commits that land on main beside a train and
 about the train's last merge commit.
+
+previous-release prints "TAG SHA" for the highest annotated release tag on
+the remote that the commit's history holds (the tag release-order judges
+against), or nothing when there is none; it exits 1 when the tags cannot be
+listed. release.sh asks it about main's head, so that a chosen release
+commit must descend from main's previous release (#2659).
 """
 
 import argparse
@@ -1327,6 +1335,10 @@ def main(argv=None):
     order.add_argument("--commit", required=True)
     order.add_argument("--checkout", default=".")
     order.add_argument("--remote", default="origin")
+    previous = sub.add_parser("previous-release")
+    previous.add_argument("--commit", required=True)
+    previous.add_argument("--checkout", default=".")
+    previous.add_argument("--remote", default="origin")
     cover = sub.add_parser("covers")
     cover.add_argument("--evidence", required=True)
     cover.add_argument("--commit", required=True)
@@ -1377,6 +1389,17 @@ def main(argv=None):
         for refusal in refusals:
             log(refusal)
         return 1 if refusals else 0
+    if args.command == "previous-release":
+        try:
+            tag, tagged = previous_release(args.checkout, args.remote, args.commit)
+        except TimedOut:
+            return TIMEOUT_STATUS
+        except RuntimeError as error:
+            log(str(error))
+            return 1
+        if tag:
+            print(f"{tag} {tagged}")
+        return 0
     if args.command == "covers":
         try:
             count = covers(args.checkout, args.evidence, args.commit, args.product)

@@ -1,19 +1,31 @@
 #!/usr/bin/env bash
-# Tag and publish a release from main's head, following the release
-# evidence rule that .github/workflows/release.yml enforces: a release needs
-# a successful full Stewardship CI run (a workflow_dispatch titled as
-# release_evidence.py's FULL_RUN_TITLES lists) on a
+# Tag and publish a release of one chosen commit on main, following the
+# release evidence rule that .github/workflows/release.yml enforces: a
+# release needs a successful full Stewardship CI run (a workflow_dispatch
+# titled as release_evidence.py's FULL_RUN_TITLES lists) on a
 # commit whose tree is identical to the tagged commit's or differs only in
 # docs-safe paths or Sync's own (release_evidence.py holds the rule and its
 # allowlist). See docs/guides/stewardship-operator-scripts.md.
 #
+# The release commit is chosen once (#2659): the SHA given with --commit
+# (such as merge-train.sh's RELEASE-COMMIT), or else main's head as step 1
+# reads it. Every check below runs against that commit, and the tag names
+# exactly it, so main may move on meanwhile without changing what is
+# released. Run this from a worktree at the release commit (for main's
+# head, a checkout of current main): release.yml applies the tagged tree's
+# own copy of the evidence rule, and this script uses its own checkout's.
+#
 # Steps, stopping at the first failure:
-#   1. Check that the git remote is the GitHub repository, read main's head
-#      from it, and check that its committed pyproject.toml version (read
-#      with tomllib, as release.yml does) is VERSION and that neither tag
-#      stewardship-vVERSION nor the old-prefix vVERSION (releases up to
-#      1.23.0, #2203) exists locally or on the remote, so a release is never
-#      tagged twice. Land the version bump first.
+#   1. Check that the git remote is the GitHub repository, fetch main from
+#      it, choose the release commit, and check that main's history holds
+#      it (as release.yml does), that a chosen commit descends from the
+#      previous release in main's history (never behind or beside a release
+#      already made), that its committed pyproject.toml version
+#      (read from the commit with tomllib, as release.yml does) is VERSION
+#      and that neither tag stewardship-vVERSION nor the old-prefix
+#      vVERSION (releases up to 1.23.0, #2203) exists locally or on the
+#      remote, so a release is never tagged twice. Land the version bump
+#      first.
 #      Check too that this gh can run step 6's gh attestation verify with
 #      its flags, so an older gh is refused before anything is tagged.
 #      Refuse a tree whose frozen schema files need an earlier release to
@@ -21,8 +33,18 @@
 #   2. Ask release_evidence.py which full run decides for that commit (the
 #      run release.yml will check). CI_RUN_ID must be that run. Without it,
 #      use that run when it passed or is still running, and otherwise
-#      dispatch a new full run on main and find it; an already tested tree
-#      (such as a train head merged in order) needs no second run.
+#      dispatch a new full run on main and find it on the commit; an already
+#      tested tree (such as a train head merged in order) needs no second
+#      run. A dispatch tests main's head, so when main is not the release
+#      commit (as read in step 1 and again just before the dispatch),
+#      refuse instead, naming the commands that start a full run on it:
+#        git push REMOTE SHA:refs/heads/release-evidence/VERSION
+#        gh workflow run ci.yml --ref release-evidence/VERSION -f jobs=all
+#      then run this again with --commit SHA VERSION and that run's id.
+#      When main has moved past the commit only in docs-safe paths or
+#      another product's own (release_evidence.py covers --evidence
+#      MAIN_HEAD --commit SHA exits 0), a full run on main covers it too:
+#        gh workflow run ci.yml --ref main -f jobs=all
 #   3. Watch the run with ci-watch.sh, then check that it is still the
 #      deciding run and that it completed successfully. Whether a run's
 #      commit is readable is decided by the remote (release_evidence.py
@@ -32,14 +54,15 @@
 #      own paths, such as Sync's), run release.yml's documentation checks
 #      and its re-check (release_evidence.py recheck: ruff, the
 #      import-boundary test and each changed product's fast tests, #2208)
-#      on main's head in a temporary worktree. Only another product's
-#      failed fast tests let the release go ahead, with a WARNING line.
+#      on the release commit in a temporary worktree. Only another
+#      product's failed fast tests let the release go ahead, with a
+#      WARNING line.
 #   4. Ask for the tag name to be typed (skipped with --yes), check once
 #      more that the run still decides and passed, create the annotated
-#      tag stewardship-vVERSION at that commit and push it; a failed push
-#      deletes the local tag again. Pushing a release tag needs a human's explicit
-#      authorization; running this is that act. git fetch, ls-remote and
-#      push have a two-minute limit each.
+#      tag stewardship-vVERSION at the release commit and push it; a failed
+#      push deletes the local tag again. Pushing a release tag needs a
+#      human's explicit authorization; running this is that act. git
+#      fetch, ls-remote and push have a two-minute limit each.
 #   5. Wait for the new release.yml run (a push of the tag on that commit)
 #      and read the published image digest from its "Application image:"
 #      log line.
@@ -48,7 +71,8 @@
 #      GitHub-hosted runner (#392 M2). Only then print the digest on stdout;
 #      a failed verification prints nothing there and exits 1.
 #
-# Usage: tools/stewardship-ops/release.sh [-h] [--yes] VERSION [CI_RUN_ID]
+# Usage: tools/stewardship-ops/release.sh [-h] [--yes] [--commit SHA]
+#            VERSION [CI_RUN_ID]
 #
 # Exit status: 0 published; 1 a refusal or failure; 2 a usage error; 3 a
 # wait passed its limit (recorded as lib.sh's ops_timeout describes).
@@ -74,20 +98,33 @@ here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 usage() {
-    echo "usage: $0 [-h] [--yes] VERSION [CI_RUN_ID]" >&2
+    echo "usage: $0 [-h] [--yes] [--commit SHA] VERSION [CI_RUN_ID]" >&2
 }
 
-yes=0
-case "${1-}" in
-    -h | --help)
-        sed -n '2,/^$/{s/^# \{0,1\}//;p;}' "$0"
-        exit 0
-        ;;
-    --yes)
-        yes=1
-        shift
-        ;;
-esac
+# commit_given: --commit was given at all, so even an empty value (a
+# variable that failed to expand, say) is refused, never taken as main.
+yes=0 commit_given=0 commit_arg=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h | --help)
+            sed -n '2,/^$/{s/^# \{0,1\}//;p;}' "$0"
+            exit 0
+            ;;
+        --yes)
+            yes=1
+            shift
+            ;;
+        --commit)
+            if [ $# -lt 2 ]; then
+                usage
+                exit 2
+            fi
+            commit_given=1 commit_arg=$2
+            shift 2
+            ;;
+        *) break ;;
+    esac
+done
 if [ $# -lt 1 ] || [ $# -gt 2 ] || [[ $1 == -* ]]; then
     usage
     exit 2
@@ -98,6 +135,9 @@ if ! [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
 fi
 if [ -n "$run" ] && ! [[ $run =~ ^[0-9]+$ ]]; then
     ops_refuse "CI_RUN_ID must be a numeric Actions run id, not '$run'"
+fi
+if [ "$commit_given" = 1 ] && ! [[ $commit_arg =~ ^[0-9a-f]{7,40}$ ]]; then
+    ops_refuse "--commit must be a commit SHA (7 to 40 lowercase hex digits), not '$commit_arg'"
 fi
 # Release tags are stewardship-vVERSION since 1.24.0 (#2203; the prefix is
 # tools/release_tags.py's TAG_PREFIX); earlier releases were vVERSION.
@@ -116,15 +156,54 @@ git=(git -C "$checkout")
 # 1. The remote is the repository gh acts on.
 ops_require_github_remote "$checkout" "$remote" "$repo"
 
-# main's head, its committed version, and no existing tag.
+# The release commit, chosen once: --commit's, or main's head as read now
+# (#2659). Every later check runs on, and the tag names, exactly $sha.
+# main is fetched once, here, either way: its history must hold $sha. It is
+# never read again; only step 2's dispatch tests main's head, and that runs
+# only when $sha is the head read here.
 ops_limited 120 "git fetch of main" "${git[@]}" fetch -q --no-tags "$remote" "+refs/heads/main:refs/remotes/$remote/main"
-sha=$("${git[@]}" rev-parse "$remote/main")
+main_head=$("${git[@]}" rev-parse "$remote/main")
+sha=$main_head
+if [ "$commit_given" = 1 ]; then
+    if ! sha=$("${git[@]}" rev-parse -q --verify "$commit_arg^{commit}"); then
+        ops_refuse "--commit $commit_arg is not a commit in this checkout, so it is not in main's history as fetched from $remote"
+    fi
+fi
+# release.yml checks this too, on the tag; a commit picked from main
+# always passes, however far main has moved on since.
+if ! "${git[@]}" merge-base --is-ancestor "$sha" "$remote/main"; then
+    ops_refuse "The release commit $sha is not in main's history; only a merged commit can be released"
+fi
+# Any commit in main's history passes that, even one from before the
+# previous release, or reachable only through a merge's second parent. The
+# release commit must descend from the previous release that main's history
+# holds (release_evidence.py previous-release, the remote's annotated
+# release tags), so a release never goes back behind one already made.
+# main's head descends from it by definition.
+if [ "$sha" != "$main_head" ]; then
+    previous="" listed=0 began=$SECONDS
+    previous=$("$python" "$here/release_evidence.py" previous-release \
+        --commit "$main_head" --checkout "$checkout" --remote "$remote") || listed=$?
+    if [ "$listed" = "$OPS_TIMEOUT_STATUS" ]; then
+        ops_timeout "a git call in finding the previous release (named above)" "its own limit" "$began"
+    fi
+    if [ "$listed" != 0 ]; then
+        ops_refuse "Cannot find the previous release on $remote (named above); not tagging"
+    fi
+    read -r previous_tag previous_sha <<<"$previous" || true
+    if [ -n "${previous_sha:-}" ] &&
+        ! "${git[@]}" merge-base --is-ancestor "$previous_sha" "$sha"; then
+        ops_refuse "The release commit $sha does not descend from the previous release $previous_tag ($previous_sha); only a commit after it can be released"
+    fi
+fi
+
+# Its committed version, and no existing tag.
 if ! committed=$("${git[@]}" show "$sha:pyproject.toml" | "$python" -c \
     'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])'); then
-    ops_refuse "Cannot read the project version from main's pyproject.toml with $python (Python 3.11 or newer; set STEWARDSHIP_PYTHON)"
+    ops_refuse "Cannot read the project version from $sha's pyproject.toml with $python (Python 3.11 or newer; set STEWARDSHIP_PYTHON)"
 fi
 if [ "$committed" != "$version" ]; then
-    ops_refuse "main ($sha) is version '$committed', not $version; land the version bump first"
+    ops_refuse "The release commit $sha is version '$committed', not $version; land the version bump first"
 fi
 # Either name for this version means it was released (or is being): never
 # tag it a second time under the other prefix.
@@ -137,20 +216,20 @@ remote_tag=$(ops_limited 120 "git ls-remote" "${git[@]}" ls-remote --tags "$remo
 if [ -n "$remote_tag" ]; then
     ops_refuse "Tag $tag or $old_tag already exists on $remote"
 fi
-ops_log "main is $sha (version $version)"
+ops_log "release commit $sha (version $version; main is $main_head)"
 
 # Some frozen schema files need an earlier release to have shipped another
 # (#1834: the digest retirement needs the report email conversion already
 # deployed); a release carrying both could never be deployed. The table and
 # its reasons are in release_evidence.py; it logs each refusal.
-order=0
+order=0 began=$SECONDS
 "$python" "$here/release_evidence.py" release-order --commit "$sha" \
     --checkout "$checkout" --remote "$remote" || order=$?
 if [ "$order" = "$OPS_TIMEOUT_STATUS" ]; then
-    exit "$OPS_TIMEOUT_STATUS"
+    ops_timeout "a git call in the release-order check of $sha (named above)" "its own limit" "$began"
 fi
 if [ "$order" != 0 ]; then
-    ops_refuse "main ($sha) cannot be released yet: it needs an earlier release first (named above); not tagging"
+    ops_refuse "The release commit $sha cannot be released yet: it needs an earlier release first (named above); not tagging"
 fi
 
 # Step 6 verifies the image with gh attestation verify; a gh too old for it
@@ -224,7 +303,7 @@ watch() {
 }
 
 # Set chosen, status, conclusion, head and docs from the deciding full run
-# for main's head, as release.yml will choose it (all empty when none
+# for the release commit, as release.yml will choose it (all empty when none
 # qualifies). A failed lookup ends the script.
 # The script limits each git and gh call itself (logging what, limit and
 # elapsed on stderr) and exits 3 past a limit, recorded here too. Once a run
@@ -253,9 +332,9 @@ evidence() {
 }
 
 # Documentation is a test input, and another product's own paths (#2208)
-# never met the whole-tree checks. When the evidence tree differs from
-# main's head (docs-safe paths or Sync's own only), run the checks
-# release.yml will run on main's head in a temporary worktree: Markdown
+# never met the whole-tree checks. When the evidence tree differs from the
+# release commit's (docs-safe paths or Sync's own only), run the checks
+# release.yml will run on the tag in a temporary worktree of that commit: Markdown
 # lint, release_evidence.py's docs-tests, and its recheck (ruff, the
 # import-boundary test and the changed product's fast tests, when another
 # product's paths differ). A failure refuses here, before the tag is pushed.
@@ -351,12 +430,19 @@ require_docs_tools() {
     fi
 }
 
+# Refuse a release commit that no passing or pending full run covers when
+# a dispatch on main would test another commit ($1 says why), naming the
+# exact commands for each way to start a run that covers it.
+refuse_uncovered() {
+    ops_refuse "No passing or pending full CI run covers the release commit $sha (deciding run '${chosen:-none}', ${status:-no run}/${conclusion:-}), and $1, so a dispatch on main would test another commit. Start a full run on the commit itself: git push $remote $sha:refs/heads/release-evidence/$version, then gh workflow run ci.yml --repo $repo --ref release-evidence/$version -f jobs=all, and once it appears run this again, from a worktree at $sha, with its id: tools/stewardship-ops/release.sh --commit $sha $version RUN_ID (keep the branch until the release run has passed). Or, when main has moved past the commit only in docs-safe paths or another product's own (release_evidence.py covers --evidence MAIN_HEAD --commit $sha exits 0), a full run on main covers it too: gh workflow run ci.yml --repo $repo --ref main -f jobs=all, and pass that run's id the same way"
+}
+
 # 2. The CI run: the one named, an existing passing or pending one, or a
 # freshly dispatched one.
 evidence
 if [ -n "$run" ]; then
     if [ "${chosen:-}" = "$run" ] && [ "$status" = unreadable ]; then
-        ops_refuse "The commit $head of CI run $run cannot be fetched from $remote, so release.yml could not verify it; keep (or restore) the branch that holds it, or dispatch a full run on main"
+        ops_refuse "The commit $head of CI run $run cannot be fetched from $remote, so release.yml could not verify it; keep (or restore) the branch that holds it, or dispatch a new full run that covers $sha"
     fi
     if [ "${chosen:-}" != "$run" ]; then
         ops_refuse "CI run $run is not the full CI run that release.yml will check for $sha (that is '${chosen:-none}'); see release_evidence.py"
@@ -366,10 +452,31 @@ elif [ -n "${chosen:-}" ] && [ "$status" != unreadable ] &&
     run=$chosen
     ops_log "reusing full CI run $run on $head ($docs paths differ, none outside the docs-safe paths and those owned by another product)"
 else
+    # A dispatch tests main's head when GitHub starts it, so it can only be
+    # this commit's evidence when this commit was main's head in step 1. A
+    # chosen older commit needs a full run started on it some other way.
+    if [ "$sha" != "$main_head" ]; then
+        refuse_uncovered "main ($main_head) is not that commit"
+    fi
     if [ "${status:-}" = unreadable ]; then
         ops_log "full CI run $chosen's commit $head cannot be read; a new full run on main will decide instead"
     fi
     before=$(dispatch_runs)
+    # Step 1's read of main is minutes old by now (the gh check, the
+    # evidence lookup and its retries ran since), and main may move at any
+    # time: read it again just before dispatching. A move after this read
+    # still makes the run test another head; await_new_run then times out.
+    # A timeout is already recorded (exit 3); any other failure is a refusal,
+    # not git's own status.
+    now=$(ops_limited 120 "git ls-remote of main" "${git[@]}" ls-remote "$remote" refs/heads/main) || {
+        read_status=$?
+        [ "$read_status" = "$OPS_TIMEOUT_STATUS" ] && exit "$OPS_TIMEOUT_STATUS"
+        ops_refuse "Cannot read main's head from $remote before dispatching"
+    }
+    now=${now%%[[:space:]]*}
+    if [ "$now" != "$sha" ]; then
+        refuse_uncovered "main has moved since step 1 (it is now ${now:-unreadable})"
+    fi
     ops_log "dispatching CI on main"
     ops_gh workflow run ci.yml --repo "$repo" --ref main -f jobs=all
     run=$(await_new_run "the dispatched CI run on $sha to appear (if main moved, it ran on the new head)" dispatch_runs "$before")

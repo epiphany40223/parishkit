@@ -2019,6 +2019,24 @@ def test_previous_release_ranks_both_tag_prefixes_by_version(tmp_path):
     assert evidence.previous_release(str(work), "origin", head) == ("v1.200.0", old)
 
 
+def test_previous_release_prints_the_tag_and_its_commit(tmp_path, capsys):
+    """previous-release names the tag release-order judges against (#2659)."""
+    work = checkout_with_remote(tmp_path)
+    first = commit_files(work, "first")
+    args = ["previous-release", "--checkout", str(work), "--commit", first]
+    assert evidence.main(args) == 0
+    assert capsys.readouterr().out == ""
+    git(work, "tag", "-a", "stewardship-v1.24.0", "-m", "release")
+    head = commit_files(work, "second")
+    git(work, "push", "-q", "--tags", "origin", "main")
+    args[-1] = head
+    assert evidence.main(args) == 0
+    assert capsys.readouterr().out == f"stewardship-v1.24.0 {first}\n"
+    git(work, "remote", "set-url", "origin", str(tmp_path / "missing.git"))
+    assert evidence.main(args) == 1
+    assert "cannot list the release tags on origin" in capsys.readouterr().err
+
+
 def test_release_order_refuses_when_the_tags_cannot_be_listed(tmp_path, capsys):
     """An unreachable remote is a refusal (exit 1), never a pass."""
     work = checkout_with_remote(tmp_path)
