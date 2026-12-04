@@ -1,0 +1,12 @@
+/*
+ * The "i" toggletip (#2617, UI-R-005). Its shared version ships with #2610.
+ * The note floats, so nothing moves; it opens on click or Enter, never on
+ * hover.
+ */
+
+.tip { position: relative; display: inline-flex; vertical-align: middle; }
+.tip-toggle { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--accent-text); cursor: pointer; }
+.tip-toggle:hover { background: var(--accent-soft); }
+.tip-note { position: absolute; top: calc(100% + 4px); inset-inline-start: -.5rem; z-index: 20; width: min(18rem, 80vw); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-pop); font-size: var(--text-sm); font-weight: 400; color: var(--text); }
+.tip-note[hidden] { display: none; }
+.tip-note a { display: inline-block; margin-top: var(--s1); font-weight: 600; }

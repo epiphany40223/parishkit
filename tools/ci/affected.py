@@ -116,6 +116,7 @@ SYNC_ROOTS = (
     "tests/conftest.py",
     "tests/test_import_boundary.py",
     "tests/test_browser_pins.py",
+    "tests/test_prototypes.py",
 )
 
 # A dotted module path in a string (a settings entry, a plugin name, an

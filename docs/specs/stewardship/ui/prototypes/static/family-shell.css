@@ -1,0 +1,67 @@
+/*
+ * The Family portal's shell (#2617): one column, a compact header with the
+ * parish's identity, the step bar, and a sticky bar with Back, a quiet
+ * Cancel and the filled primary button. No sidebar, no account. Used with
+ * the comfortable size.
+ */
+
+:root { --logo-plate: light-dark(transparent, var(--text)); }
+
+.fam { background: var(--surface-subtle); min-height: 100vh; display: flex; flex-direction: column; }
+html:has(> .fam) { background: var(--surface-subtle); }
+.fam-col { width: 100%; max-width: 42rem; margin-inline: auto; padding-inline: var(--s4); }
+
+.skip { display: inline-flex; align-items: center; min-height: 2.75rem; position: absolute; inset-inline-start: var(--s2); top: -4rem; z-index: 60; padding: var(--s2) var(--s3); border-radius: var(--radius); background: var(--surface); color: var(--accent-text); font-weight: 600; }
+.skip:focus { top: var(--s2); }
+
+/* One header row: the parish's logo and name, the campaign beneath. */
+.fam-header { background: var(--surface); border-bottom: 1px solid var(--border); }
+.fam-header .fam-col { display: flex; align-items: center; gap: var(--s3); min-height: 4rem; padding-block: var(--s3); }
+.fam-logo { height: 2.5rem; width: auto; min-width: 2.5rem; max-width: 5rem; padding: 2px; flex: none; object-fit: contain; border-radius: var(--radius); background: var(--logo-plate); }
+.fam-parish { display: block; font-weight: 650; font-size: var(--text-md); line-height: 1.3; }
+.fam-campaign { display: block; font-size: var(--text-sm); color: var(--text-muted); line-height: 1.3; }
+
+.fam-main { flex: 1; padding-block: var(--s5) var(--s10); }
+.fam-main:focus { outline: none; }
+.fam-context { margin: 0 0 var(--s2); font-size: var(--text-sm); color: var(--text-muted); }
+.fam-context strong { color: var(--text); font-weight: 600; }
+
+/* Step bar: each step a 24 px tall target holding a thin bar. Done steps
+   are a solid accent bar, the current one a taller accent bar (a shape
+   difference, not only colour); later steps are locked, with a reason. */
+.stepbar { display: flex; gap: 3px; margin: calc(-1 * var(--s2)) 0 var(--s3); padding: 0; list-style: none; }
+.stepbar li { flex: 1; min-width: 0; }
+.stepbar a { display: flex; align-items: center; height: 2.75rem; border-radius: var(--radius-sm); }
+.stepbar a::before { content: ""; display: block; width: 100%; height: .375rem; border-radius: 999px; background: var(--border-control); }
+.stepbar .done::before { background: var(--accent); }
+.stepbar [aria-current="step"]::before { height: .75rem; background: var(--accent); box-shadow: 0 0 0 2px var(--surface-subtle), 0 0 0 3px var(--accent); }
+.stepbar a[aria-disabled="true"] { cursor: not-allowed; }
+.stepbar a:focus-visible { outline-offset: 1px; }
+
+.fam-main h1 { margin-bottom: var(--s2); }
+.fam-lede { margin: 0 0 var(--s5); color: var(--text-muted); font-size: var(--text-base); }
+.fam .panel + .panel, .fam .panel + .fam-details, .fam-details + .panel, .fam-details > .panel + .panel { margin-top: var(--s4); }
+.fam .panel-header h2 { font-size: var(--text-lg); }
+.fam .panel-body { padding: var(--s5) var(--s4) var(--s2); }
+.fam .panel-body > :last-child { margin-bottom: var(--s3); }
+.fam-sub { margin: calc(-1 * var(--s3)) 0 var(--s4); font-size: var(--text-sm); color: var(--text-muted); }
+
+/* The parish contact, on every Family page, as tap-to-call and tap-to-mail. */
+.fam-contact { margin-top: var(--s8); padding-top: var(--s5); border-top: 1px solid var(--border); font-size: var(--text-md); color: var(--text-muted); }
+.fam-contact p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); }
+.fam-contact a { display: inline-flex; align-items: center; gap: var(--s2); min-height: 2.75rem; font-weight: 600; }
+.fam-legal { margin: var(--s4) 0 0; font-size: var(--text-sm); }
+.fam-legal a, .fam-legal-row a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.fam-legal a { color: var(--text-muted); margin-inline-end: var(--s4); }
+
+/* The sticky three-slot bar: Back, quiet Cancel, primary Next. The three
+   slots never move between steps; the bar stays one line at 320 px. */
+.fam-bar { position: sticky; bottom: 0; z-index: 10; background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -1px 2px light-dark(rgb(16 24 40 / 5%), rgb(0 0 0 / 30%)); }
+.fam-bar .fam-col { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--s2); padding-block: var(--s2) calc(var(--s2) + env(safe-area-inset-bottom, 0px)); }
+.fam-bar .bar-back { justify-self: start; }
+.fam-bar .bar-next { justify-self: end; min-width: 6.5rem; }
+.fam-bar .btn { padding-inline: var(--s4); }
+@media (width < 24rem) { .fam-bar .btn { padding-inline: var(--s3); } .fam-bar .fam-col { gap: var(--s1); } }
+
+/* Keyboard focus is never hidden behind the sticky bar (WCAG 2.4.11). */
+html[data-density="comfortable"] { scroll-padding-bottom: 5.5rem; }

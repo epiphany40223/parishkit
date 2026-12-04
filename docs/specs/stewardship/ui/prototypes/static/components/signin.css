@@ -1,0 +1,24 @@
+/*
+ * Family sign-in and the wrong-code page (#2617).
+ */
+
+.signin { flex: 1; display: grid; place-items: start center; padding: var(--s8) var(--s4) var(--s10); }
+.signin-card { width: min(100%, 28rem); padding: var(--s8) var(--s6) var(--s6); }
+.signin-logo { display: block; height: 4rem; width: auto; min-width: 4rem; max-width: 12rem; margin: 0 auto var(--s3); padding: 3px; object-fit: contain; border-radius: var(--radius-lg); background: var(--logo-plate); }
+.signin-parish { margin: 0 auto; text-align: center; font-weight: 650; font-size: var(--text-lg); }
+.signin-campaign { margin: 0 auto; text-align: center; color: var(--text-muted); font-size: var(--text-md); }
+.signin-card h1 { margin: var(--s5) 0 var(--s4); text-align: center; }
+.signin-card .notice { margin-bottom: var(--s5); }
+.signin-card .notice-title { font-size: var(--text-base); }
+.signin-card .notice-body p + p { margin-top: var(--s2); }
+.code-input { font-size: 1.25rem; letter-spacing: .12em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.code-input::placeholder { letter-spacing: normal; text-transform: none; font-size: var(--text-md); }
+.signin-btn { width: 100%; min-height: 3rem; }
+.signin-card .field { max-width: none; margin-bottom: var(--s4); }
+.stuck { margin: var(--s6) 0 0; padding-top: var(--s5); border-top: 1px solid var(--border); }
+.stuck h2 { font-size: var(--text-base); margin-bottom: var(--s1); }
+.stuck p { margin: 0; color: var(--text-muted); font-size: var(--text-md); }
+.stuck ul { list-style: none; margin: var(--s2) 0 0; padding: 0; }
+.stuck a { display: inline-flex; align-items: center; gap: var(--s2); min-height: 2.75rem; font-weight: 600; }
+.fam-legal-row { padding-block: 0 var(--s6); text-align: center; }
+.fam-legal-row a { color: var(--text-muted); margin-inline: var(--s2); font-size: var(--text-sm); }

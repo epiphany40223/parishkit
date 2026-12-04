@@ -1,0 +1,54 @@
+/*
+ * Help panel, help topics and audience labels (#2617, UI-R-006).
+ *
+ * The panel is a family component whose shared version ships with #2616.
+ * It floats over the page (position: fixed), so nothing in the page moves
+ * when it opens or closes (UI-R-011); there is no scrim and nothing is
+ * inert. Below 60rem it is a full-height sheet.
+ */
+
+.help-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 50;
+  width: min(27rem, 100vw);
+  display: flex; flex-direction: column;
+  background: var(--surface); color: var(--text);
+  border-inline-start: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  transform: translateX(100%); visibility: hidden;
+  transition: transform .2s var(--ease), visibility 0s linear .2s;
+}
+.help-panel[data-open] { transform: none; visibility: visible; transition: transform .2s var(--ease), visibility 0s; }
+@media (width < 60rem) { .help-panel { left: 0; width: auto; border-inline-start: 0; } }
+.help-top { display: flex; align-items: center; gap: var(--s2); min-height: var(--topbar-h); padding: var(--s2) var(--s2) var(--s2) var(--s5); border-bottom: 1px solid var(--border); background: var(--surface-subtle); }
+.help-top .help-where { flex: 1; display: flex; align-items: center; gap: var(--s2); font-size: var(--text-sm); font-weight: 600; color: var(--text-muted); }
+.help-body { flex: 1; overflow-y: auto; padding: var(--s5) var(--s5) var(--s8); overscroll-behavior: contain; }
+.help-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s3) var(--s5); border-top: 1px solid var(--border); font-size: var(--text-sm); }
+
+/* Help topic typography: Read mode, inside the panel and the help centre. */
+.topic { font-size: var(--text-base); line-height: 1.6; }
+.topic h2 { font-size: var(--text-xl); margin-bottom: var(--s2); }
+.topic h2:focus { outline: none; }
+.topic h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--radius-sm); }
+.topic h3 { margin: var(--s6) 0 var(--s2); font-size: var(--text-lg); scroll-margin-top: var(--s4); }
+.topic .summary { margin: var(--s2) 0 var(--s4); color: var(--text-muted); }
+.topic ol, .topic ul { margin: 0 0 var(--s3); padding-inline-start: 1.4rem; max-width: 62ch; }
+.topic li + li { margin-top: var(--s2); }
+.topic li::marker { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.topic b { font-weight: 600; }
+.topic .audience { margin: 0; }
+.topic :target { scroll-margin-top: var(--s4); }
+.ask-it { margin: var(--s6) 0 0; }
+.ask-it .notice-title { display: flex; align-items: center; gap: var(--s2); }
+.related { margin-top: var(--s6); padding-top: var(--s4); border-top: 1px solid var(--border); }
+.related h3 { margin-top: 0; font-size: var(--text-md); color: var(--text-muted); }
+.related ul { list-style: none; padding: 0; }
+.related li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
+.related li + li { margin-top: var(--s2); }
+
+/* Audience labels: who a topic is written for. */
+.badge-staff { background: var(--surface-sunken); color: var(--text-muted); }
+.badge-it { background: var(--surface); border-color: var(--border-control); color: var(--text); }
+
+.help-foot a { gap: var(--s1); }
+/* Stand-alone links keep a 24 px target (UI-A-004). */
+.help-foot a, .related a, .phase li a, .topic-list a, .for-leaders a { display: inline-flex; align-items: center; min-height: 1.5rem; }
