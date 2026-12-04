@@ -27,7 +27,7 @@ SECTIONS = "main section.data-to-fix-section h2"
 
 def _parish_group(page):
     """The labels of the Parish data menu group's entries, in order."""
-    group = page.locator('details[data-menu-group="parish"] ul li')
+    group = page.locator('ul[aria-labelledby="nav-parish"] li')
     return [text.strip() for text in group.all_inner_texts()]
 
 
@@ -55,7 +55,7 @@ def test_an_administrator_sees_every_section_in_order(page, component_origin):
         "Roster changes to enter",
     ]
     assert _parish_group(page)[-1] == "Data to fix in ParishSoft"
-    current = page.locator('details[data-menu-group="parish"] [aria-current="page"]')
+    current = page.locator('ul[aria-labelledby="nav-parish"] [aria-current="page"]')
     assert current.inner_text().strip() == "Data to fix in ParishSoft"
     main = page.locator("main")
     assert main.get_by_role("link", name="Open Refused addresses").is_visible()

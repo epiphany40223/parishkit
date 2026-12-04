@@ -27,7 +27,7 @@ def _assert_only_panel(page):
     visible(page.get_by_text(HEADING, exact=True))
     visible(page.get_by_text(INSTRUCTION))
     hidden(page.locator("main"))
-    hidden(page.locator(".site-header"))
+    hidden(page.locator(".shell"))
     controls = page.locator(CONTROLS)
     assert controls.count() > 0
     assert not any(
@@ -77,6 +77,7 @@ def test_admin_page_whose_gate_script_fails_still_explains(page, component_origi
 def test_admin_page_whose_stylesheet_fails_hides_the_panel(page, component_origin):
     """With script on and no stylesheet, the hidden attribute keeps the panel out."""
     page.route("**/ui-v1.css", lambda route: route.abort())
+    page.route("**/classic-bridge.css", lambda route: route.abort())
     page.goto(component_origin + "/home")
     visible(page.locator("main"))
     hidden(page.locator(".js-required-panel"))

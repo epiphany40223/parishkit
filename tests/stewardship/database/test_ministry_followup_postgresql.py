@@ -1104,7 +1104,7 @@ def test_refusal_outside_scope_is_denied_not_a_conflict(response_service, google
 def _menu_count(body, label):
     """The open count the menu shows after ``label``, or None without one."""
     found = re.search(
-        rf'>{label} <span class="admin-menu-count" aria-hidden="true"'
+        rf'>{label} <span class="nav-todo" aria-hidden="true"'
         rf' title="[^"]*">([0-9,]+)</span>'.encode(),
         body,
     )
@@ -1288,7 +1288,7 @@ def test_a_failing_menu_count_leaves_the_page_and_transaction_usable(
         response, body = get(admin_browser, "/admin/")
         assert response.status_code == 200
         assert b">Ministry requests</a>" in body
-        assert b"admin-menu-count" not in body
+        assert b"nav-todo" not in body
         # Read inside one transaction, as an owning view would: the failed
         # count rolls back only its savepoint.
         items = [SimpleNamespace(name="ministry_report", url="/admin/follow-up/")]

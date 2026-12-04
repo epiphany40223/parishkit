@@ -35,6 +35,16 @@
 .find [data-find-family-results] { position: absolute; inset-inline: var(--s3); top: 100%; z-index: 10; max-height: min(24rem, 60vh); padding: var(--s2); overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-pop); font-size: var(--text-md); }
 .find [data-find-family-results][hidden] { display: none; }
 .find [data-find-family-results] ul { list-style: none; margin: 0; padding: 0; }
+/* Its answer (find-family-results.html, find-family-v1.js): a summary line,
+   then each Family's name with its DUID and envelope beneath, and See all.
+   Named by hooks and structure, since its classes are classic ones. */
+.find [data-find-family-results] > p { margin: 0 var(--s1) var(--s2); color: var(--text-muted); font-size: var(--text-xs); }
+.find [data-find-family-results] li > a { display: block; padding: var(--s2); border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.find [data-find-family-results] li > a:hover { background: var(--surface-hover); }
+.find [data-find-family-results] li:not(:has(> a)) { padding: var(--s2); }
+.find [data-find-family-results] li span:first-child { font-weight: 600; }
+.find [data-find-family-results] li span + span { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.find [data-find-family-results] form { margin: var(--s2) var(--s1) var(--s1); }
 
 /* ---- Navigation: Stewardship's entries ---------------------------------- */
 
@@ -80,6 +90,13 @@
 .page-foot { margin-top: var(--s10); padding-top: var(--s2); border-top: 1px solid var(--border); font-size: var(--text-xs); }
 .page-foot ul { display: flex; flex-wrap: wrap; gap: 0 var(--s4); margin: 0; padding: 0; list-style: none; }
 .page-foot a { display: inline-flex; align-items: center; min-height: 1.5rem; color: var(--text-muted); }
+/* A page whose button row is pinned to the screen's bottom (the review
+   wizard's, #2354) has no footer and no room under its content, so the row
+   ends at the screen's bottom at the page's end too (ui-conventions, "Site
+   footer"). Named by the row's hook, since its classes are classic ones;
+   layered, since the bridge's guard reverts the page and its foot. */
+.page:has([data-review-nav="bottom"]) { padding-bottom: 0; }
+.page:has([data-review-nav="bottom"]) > .page-foot { display: none; }
 
 /* ---- Print: always the light scheme, with no Help control ----------------- */
 

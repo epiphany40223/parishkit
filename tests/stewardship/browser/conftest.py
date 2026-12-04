@@ -2609,9 +2609,28 @@ def component_origin(component_responses):
         thread.join(timeout=5)
 
 
+# Every axe.run skips axe's stylesheet preload. The preload reads an
+# @import's address as written and resolves it against the page, not the
+# sheet that imports it, so on a classic Admin page (classic-bridge.css
+# imports the family layer and the shell, #2662) it fetches addresses that
+# answer 404 and injects an inline <style> that the CSP refuses: errors the
+# tests' error checks would blame on the page. Only axe's
+# css-orientation-lock rule reads the preloaded sheets.
+AXE_WITHOUT_PRELOAD = """
+;(() => {
+  const run = axe.run.bind(axe);
+  axe.run = (context = document, options = {}, callback) => (
+    typeof options === "function"
+      ? run(context, {preload: false}, options)
+      : run(context, {preload: false, ...options}, callback));
+})();
+"""
+
+
 @pytest.fixture(scope="module")
 def axe_source():
-    """Pinned test-only accessibility scanner, not a browser-delivered dependency."""
+    """Pinned test-only accessibility scanner, not a browser-delivered
+    dependency, with its stylesheet preload off (AXE_WITHOUT_PRELOAD)."""
     path = Path(__file__).parent / "node_modules/axe-core/axe.min.js"
     assert path.is_file(), "Run npm ci --prefix tests/stewardship/browser."
-    return path.read_text()
+    return path.read_text() + AXE_WITHOUT_PRELOAD

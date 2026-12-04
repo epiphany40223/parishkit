@@ -1,4 +1,4 @@
-"""A failed header poll does not move the Admin page (#1643).
+"""A failed status poll does not move the Admin page (#1643).
 
 The Admin header polls the background-work counts and the Families-on-the-
 form count. When a poll fails, the header says so ("Background work:
@@ -9,10 +9,11 @@ the page down under
 the reader's pointer, which the UI conventions forbid (ui-conventions spec,
 "No layout shift"). Each pill now holds both its counts and its unavailable
 sentence in one grid cell, so a failure swaps the text without changing the
-header's size.
+header's size. Since #2662 the pills stand in a row at the top of the page,
+in the shell, and the same holds there.
 
 The page is the Find a Family page (``find_family_components``) with the
-long parish name: the busiest header, with the search box and both pills.
+long parish name, with both pills.
 """
 
 import re
@@ -27,14 +28,14 @@ pytestmark = pytest.mark.parametrize(
 )
 
 # Viewport-relative boxes (no scroll offset: the reader's pointer is fixed to
-# the window) of the header, the main content's heading and both pills.
+# the window) of the status row, the main content's heading and both pills.
 POSITIONS = """() => {
   const box = (selector) => {
     const rect = document.querySelector(selector).getBoundingClientRect();
     return [rect.left, rect.top, rect.width, rect.height];
   };
   return {
-    header: box(".site-header"),
+    status: box(".admin-status"),
     main: box("main h1"),
     background: box("[data-background-indicator]"),
     presence: box("[data-presence-indicator]"),

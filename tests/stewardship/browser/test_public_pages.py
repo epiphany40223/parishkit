@@ -27,8 +27,10 @@ HEADINGS = {
 FOOTER = ("About this site", "Privacy policy", "Terms of use")
 
 
-def _footer_below_content(page):
-    """The footer's links show, and the footer starts below the content.
+def _footer_below_content(page, content="main"):
+    """The footer's links show, and the footer starts below ``content``:
+    ``main`` on a public page; on an Admin page, whose footer is the foot of
+    the shell's page inside ``main`` (#2662), the classic body above it.
 
     The page is scrolled to its end first, so a footer drawn over the
     content (fixed or sticky) would be caught.
@@ -38,7 +40,8 @@ def _footer_below_content(page):
         visible(footer.get_by_role("link", name=name, exact=True))
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     main = page.evaluate(
-        "document.querySelector('main').getBoundingClientRect().bottom"
+        "(content) => document.querySelector(content).getBoundingClientRect().bottom",
+        content,
     )
     top = page.evaluate(
         "document.querySelector('footer.site-footer').getBoundingClientRect().top"
@@ -74,7 +77,7 @@ def test_an_admin_page_ends_with_the_same_footer(page, component_origin, width):
     page.set_viewport_size({"width": width, "height": 800})
     page.goto(component_origin + "/content-settings")
     visible(page.locator("main h1").first)
-    _footer_below_content(page)
+    _footer_below_content(page, "main .classic-body")
 
 
 def test_the_footer_is_one_short_line_on_a_phone(page, component_origin):

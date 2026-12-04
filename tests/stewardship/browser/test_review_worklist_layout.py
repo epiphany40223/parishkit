@@ -136,7 +136,7 @@ def test_the_tables_fit_without_breaking_words(page, component_origin, width):
 # table's narrowest table-layout width (min-content, measured by sizing it
 # so for a moment) and how its first row is drawn.
 LAPTOP = """() => {
-  const menu = document.querySelector('nav.admin-sidebar').getBoundingClientRect();
+  const menu = document.querySelector('#sidebar').getBoundingClientRect();
   const box = document.querySelector('.worklist-table .table-scroll');
   const table = box.querySelector('table');
   table.style.width = 'min-content';

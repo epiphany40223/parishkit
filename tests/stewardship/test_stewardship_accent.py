@@ -151,6 +151,10 @@ SHELL = read(FAMILY_SHEET.parent / "shell.css")
 OWN_SHELL_RULES = {
     ("", ".main:focus"),
     ("", ".page > * + .page-header"),
+    # The review wizard's pinned row ends the page: no footer, no room
+    # (#2354, #2662).
+    ("", '.page:has([data-review-nav="bottom"])'),
+    ("", '.page:has([data-review-nav="bottom"]) > .page-foot'),
     ("", '.nav a[aria-disabled="true"]'),
     ("", ".nav a[aria-current] .nav-todo"),
 }
