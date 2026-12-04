@@ -58,8 +58,11 @@ it keeps no log.
 
 - [`tools/stewardship-ops/merge-train.sh`](../../tools/stewardship-ops/merge-train.sh)
   merges a release train's pull requests into main in train order, once the
-  train's full CI run has passed, and fails unless main ends on exactly the
-  tree that run tested. The
+  train's full CI run has passed, and prints `RELEASE-COMMIT` with the last
+  pull request's merge commit when that run covers its tree under the
+  [release evidence](stewardship-test-efficiency.md#release-evidence) rule.
+  main need not stand still meanwhile: other merges may land on it, and only
+  one that changes Stewardship or shared paths stops the train. The
   [release-train procedure](stewardship-test-efficiency.md#release-trains)
   says when to run it.
 - [`tools/stewardship-ops/ci-watch.sh`](../../tools/stewardship-ops/ci-watch.sh)
@@ -72,22 +75,30 @@ it keeps no log.
   fails (see
   [release evidence](stewardship-test-efficiency.md#release-evidence)).
 - [`tools/stewardship-ops/release.sh`](../../tools/stewardship-ops/release.sh)
-  publishes a release once its version bump has merged. It checks the
-  version on main's head, finds the full CI run that `release.yml` will
-  accept as its
+  publishes a release once its version bump has merged. It releases one
+  commit, chosen once: the SHA given with `--commit` (such as
+  `merge-train.sh`'s `RELEASE-COMMIT`), or else main's head as it reads it
+  first. Every check runs against that commit and the tag names exactly it,
+  so main may move on meanwhile. It checks that main's history holds the
+  commit and that the commit's version is the one given, finds the full CI
+  run that `release.yml` will accept as its
   [release evidence](stewardship-test-efficiency.md#release-evidence) (a
   `CI (jobs: all)` or `CI (stewardship: all)` run on the same tree, or one
   differing only in documentation or Sync's own paths, whose Stewardship
   and shared jobs passed: the run you name, an existing one such as the
   nightly train head's, or, when none passed or is running, one it
-  dispatches with all jobs), runs the checks `release.yml` will run on the
+  dispatches on main with all jobs, but only while main is still the
+  release commit; otherwise it refuses and prints the commands below), runs
+  the checks `release.yml` will run on the
   tagged tree when that run's tree differs (documentation, and the
   re-check of Sync's changed paths, where only Sync's own failed tests
   print a `WARNING:` and let the release go ahead), pushes the annotated
   tag `stewardship-vVERSION` after you type its name (it refuses when that
   tag, or the old-form `vVERSION`, already exists; see
   [Versioning and releases](../specs/intro/spec.md#versioning-and-releases);
-  run it from a checkout of current main, since an older copy would push an
+  run it from a worktree at the release commit, or for main's head from a
+  checkout of current main: `release.yml` applies the tagged tree's own
+  copy of the evidence rule, and a copy from before 1.24.0 would push an
   old-form tag that no longer starts `release.yml`),
   waits for the
   release run, verifies the image's
@@ -104,6 +115,46 @@ it keeps no log.
   email conversion, 0161; the table is in `release_evidence.py`), since such
   a release could never be deployed. Pushing a release tag needs a human's
   explicit authorization; running the script is that act.
+
+A release of a chosen commit, such as a train's `RELEASE-COMMIT`, runs from
+a worktree at that commit:
+
+```sh
+git fetch origin main
+git worktree add --detach ../parishkit.release <RELEASE-COMMIT>
+cd ../parishkit.release
+tools/stewardship-ops/release.sh --commit <RELEASE-COMMIT> <VERSION>
+```
+
+Add a run id as a last argument (`... <VERSION> <RUN_ID>`) to name the
+evidence run. When no passing or pending full run covers the commit and
+main is no longer that commit, `release.sh` refuses, since a dispatch on
+main would test another commit, and prints the commands for either way to
+start a run that covers it:
+
+- On a branch at the commit, which always works: push the commit to a
+  branch, dispatch a full run there, and once it appears run `release.sh`
+  again with its id. Keep the branch until the release run has passed.
+
+  ```sh
+  git push origin <RELEASE-COMMIT>:refs/heads/release-evidence/<VERSION>
+  gh workflow run ci.yml --ref release-evidence/<VERSION> -f jobs=all
+  tools/stewardship-ops/release.sh --commit <RELEASE-COMMIT> <VERSION> <RUN_ID>
+  ```
+
+- On main, when main has moved past the commit only in docs-safe paths or
+  Sync's own, so that
+  `tools/stewardship-ops/release_evidence.py covers --evidence <main's head> --commit <RELEASE-COMMIT>`
+  exits 0: `gh workflow run ci.yml --ref main -f jobs=all`, then pass that
+  run's id the same way. Its tree covers the commit, so `release.sh` accepts
+  it.
+
+Whenever the evidence run's tree differs from the release commit (a train
+that ended `TREE-COVERED`, or the run on main above), `release.sh` runs the
+documentation checks and the re-check on the commit before it tags. They
+need `STEWARDSHIP_PYTHON` to be a development environment
+(`requirements.txt` installed) and take longer (the re-check's limit is 75
+minutes), so allow for them in the maintenance window.
 
 ## Upgrades
 
