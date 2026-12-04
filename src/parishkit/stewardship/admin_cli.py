@@ -1904,6 +1904,19 @@ def integration_backup_key_confirm(args, preamble, runtime, context):
     return confirm_key(context["caller"], runtime, token=token, context=context)
 
 
+def integration_backup_key_confirm_opened(args, preamble, runtime, context):
+    """Confirm the newest backup was opened with the kept key (#2637).
+
+    The page's "I opened the newest backup with the kept private key",
+    which asks no confirmation, so this does not prompt.
+    """
+    from .admin_backup_key import confirm_opened
+
+    return confirm_opened(
+        context["caller"], runtime, fingerprint=args.fingerprint, context=context
+    )
+
+
 def parish_show(args, preamble, runtime, context):
     """The Parish settings page's profile (PR 10)."""
     from .admin_settings import read_parish
@@ -4136,6 +4149,26 @@ def _integration_backup_key_confirm_options(parser):
         help="preview.token from integration backup-key preview, or - for "
         "standard input (needs --yes)",
     )
+
+
+def _integration_backup_key_confirm_opened_options(parser):
+    """Options of ``integration backup-key confirm-opened``: the key opened."""
+    parser.add_argument(
+        "--fingerprint",
+        required=True,
+        type=_backup_fingerprint,
+        help="the fingerprint of the key the newest backup is sealed to, "
+        "which you opened it with",
+    )
+
+
+def _backup_fingerprint(value):
+    """A backup key fingerprint: 16 lowercase hex characters."""
+    import re
+
+    if re.fullmatch(r"[0-9a-f]{16}", value) is None:
+        raise argparse.ArgumentTypeError("must be 16 lowercase hex characters")
+    return value
 
 
 def _content_edit_options(parser, mode):
@@ -6728,6 +6761,7 @@ def _integration_specs():
     from .admin_backup_key import (
         BackupKeyChallenge,
         BackupKeyConfirm,
+        BackupKeyOpened,
         BackupKeyPreview,
     )
     from .admin_integration_actions import BackupProbe, KeyDismissal
@@ -6916,6 +6950,16 @@ def _integration_specs():
             options=(_integration_backup_key_confirm_options,),
             fresh_gated=True,
             prompts=True,
+        ),
+        CommandSpec(
+            "integration backup-key confirm-opened",
+            "Confirm the newest backup opens with the kept private key.",
+            integration_backup_key_confirm_opened,
+            "full",
+            True,
+            BackupKeyOpened.field_names(),
+            10,
+            options=(_integration_backup_key_confirm_opened_options,),
         ),
     )
 

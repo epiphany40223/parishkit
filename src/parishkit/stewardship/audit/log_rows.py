@@ -230,6 +230,7 @@ ACTIVITY_TYPES = {
         "admin_cmd_integration_key_finish_switching",
         "admin_cmd_integration_key_replace",
         "admin_cmd_integration_backup_key_confirm",
+        "admin_cmd_integration_backup_key_confirm_opened",
         "admin_cmd_workgroup_confirm",
         "admin_cmd_campaign_confirm",
         "admin_cmd_campaign_create",
@@ -555,6 +556,7 @@ UNGROUPED_REASONS = {
         # event, recorded with it, says which.
         "admin_cmd_events_acknowledge",
         "credential_result_dismissed",
+        "backup_key_opened",
         "destructive_confirmation",
     ),
     "One-time data upgrades": (

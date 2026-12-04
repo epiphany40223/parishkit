@@ -134,6 +134,9 @@ def test_the_catalog_lists_every_command_with_its_flags():
         "integration backup-key challenge",
         "integration backup-key preview",
         "integration backup-key confirm",
+        # The key page's "I opened the newest backup with the kept private
+        # key" (#2637).
+        "integration backup-key confirm-opened",
         "workgroup show",
         "workgroup preview",
         "workgroup confirm",
@@ -1108,6 +1111,8 @@ def test_every_state_change_has_a_registered_described_event():
         "admin_cmd_integration_key_finish_switching",
         "admin_cmd_integration_key_replace",
         "admin_cmd_integration_backup_key_confirm",
+        # integration backup-key confirm-opened (#2637).
+        "admin_cmd_integration_backup_key_confirm_opened",
         # The roster tick and information follow-up (PR 11b).
         "admin_cmd_followup_roster_entered",
         "admin_cmd_followup_roster_bulk",

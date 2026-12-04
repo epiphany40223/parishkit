@@ -417,7 +417,9 @@ installed a new key on purpose, they find out why the key file changed.
 Either way they open the newest backup with each kept copy of the private
 key, as the backup runbook's
 [restore drill](stewardship-backup-runbook.md#restore-drill) does with
-`backup-open`, and record which copies opened it.
+`backup-open`, and record which copies opened it. Then an Administrator
+selects **I opened the newest backup with the kept private key** on the
+**Backup encryption key** page, which ends the incident at the next check.
 
 ## ParishSoft outage
 

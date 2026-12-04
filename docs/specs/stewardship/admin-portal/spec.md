@@ -3456,8 +3456,36 @@ X25519 key. This page's part:
   repeats its notice and its end sends none
   ([critical errors and notification](../background-processing/spec.md#critical-errors-and-notification));
   a further change after it opened is announced once too, in a new
-  episode. The web reads only the backup record's ID, completion time and
-  key fingerprint.
+  episode. To describe the key in use, the web reads only the backup
+  record's ID, completion time and key fingerprint; to offer the
+  confirmation below it also runs the scheduler's key-change check, which
+  reads the applied configurations' backup keys and their activation times
+  and the `backup_key_opened` events' type and subject (never their
+  context).
+- **Confirming the proof.** While a backup in the two-day window changed the
+  key and nobody has confirmed it, the Key in use pane says so and offers
+  **I opened the newest backup with the kept private key** (a secondary
+  button, Administrators only, as the whole page is). It acts in place on
+  that pane (UX conventions,
+  [in-place controls](../ui-conventions/spec.md#in-place-controls) and
+  [conditional fields](../ui-conventions/spec.md#conditional-fields)): the
+  pane is drawn again without the button, and its status line says what
+  was recorded. The post names the newest backup the page showed; only
+  while that is still the newest backup and its key change still waits for
+  the proof is the audit event `backup_key_opened` recorded, with that
+  backup as its subject (its row names the key's fingerprint), otherwise
+  the status line says nothing was recorded and why. The scheduler's
+  key-change check then no longer counts any change whose backup completed
+  no later than the opened one, whatever key it switched to
+  (`jobs/backup_health.py`, `key_opened`): the key in use opens with the
+  kept key, so an intermediate key (A to X to P, confirmed at P) no longer
+  matters. The incident resolves, silently, at the next collection and is
+  not opened again for those changes, and once covered nothing waits, so
+  a repeated confirmation records nothing. A later change, to any key or
+  back to an older one, completed after the opened backup, so it is never
+  covered and opens a new episode as before (#2637).
+  `pk-admin integration backup-key confirm-opened --fingerprint FP` does
+  the same for the newest backup when it is sealed to `FP`.
 - **What the page says.** It shows the fingerprint of the key in use (the
   configured key, or, before one is configured, the key the newest backup
   used) and says in plain words that: existing backups stay sealed to the
@@ -13936,7 +13964,7 @@ every `'<prefix>_'||` an installed audit-writing function builds to be a
   (`admin_cmd_campaign_confirm`), the first campaign's creation
   (`admin_cmd_campaign_create`), Share options changes
   (`admin_cmd_campaign_shares_confirm`), integration settings
-  changes and removals (`admin_cmd_integration_confirm`), the command line's backup folder checks (`admin_cmd_integration_backup_probe`) and key change dismissals (`admin_cmd_integration_dismiss`), Finish switching to a new key (`admin_cmd_integration_key_finish_switching`), the command line's key replacements (`admin_cmd_integration_key_replace`) and backup encryption key changes (`admin_cmd_integration_backup_key_confirm`), hosted files (`hosted_file_*`), stored key
+  changes and removals (`admin_cmd_integration_confirm`), the command line's backup folder checks (`admin_cmd_integration_backup_probe`) and key change dismissals (`admin_cmd_integration_dismiss`), Finish switching to a new key (`admin_cmd_integration_key_finish_switching`), the command line's key replacements (`admin_cmd_integration_key_replace`) and backup encryption key changes (`admin_cmd_integration_backup_key_confirm`) and confirmations that the newest backup opens with the kept private key (`admin_cmd_integration_backup_key_confirm_opened`; the page's own is `backup_key_opened`), hosted files (`hosted_file_*`), stored key
   replacements
   (`secret_replacement_requested`, `secret_request_*`,
   `credential_key_organization_mismatch`, `credential_consumer_acknowledged`) and initial setup, which is

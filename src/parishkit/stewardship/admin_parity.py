@@ -589,6 +589,9 @@ LEDGER = {
         "integration backup-key challenge",
         "integration backup-key preview",
         "integration backup-key confirm",
+        # The key page's "I opened the newest backup with the kept private
+        # key" (#2637).
+        "integration backup-key confirm-opened",
     ),
     # The settings page's status line, which is also a key change's status
     # (#1568).

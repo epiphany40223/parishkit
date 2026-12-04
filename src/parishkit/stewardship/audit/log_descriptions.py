@@ -210,6 +210,10 @@ DESCRIPTIONS = {
         "An automation session confirmed a proved new backup encryption key, "
         "which became a configuration request."
     ),
+    "admin_cmd_integration_backup_key_confirm_opened": _(
+        "An automation session confirmed that the newest backup was opened "
+        "with the kept private backup key."
+    ),
     "admin_cmd_workgroup_confirm": _(
         "An automation session confirmed a reviewed change to the campaign's "
         "No-reminders WorkGroup, which became a configuration request."
@@ -853,6 +857,11 @@ DESCRIPTIONS = {
     ),
     "credential_result_dismissed": _(
         "An Administrator dismissed the result of a key change."
+    ),
+    "backup_key_opened": _(
+        "An Administrator confirmed that the newest backup, the subject, was "
+        "opened with the kept private backup key, so no key change up to it "
+        "raises an alert any more."
     ),
     "credential_key_organization_mismatch": _(
         "A new ParishSoft key was refused: it belongs to a different "

@@ -257,6 +257,11 @@ class Action(StrEnum):
     SECURITY_EVENT_ACKNOWLEDGED = "security_event_acknowledged"
     CRITICAL_EVENTS_ACKNOWLEDGED = "critical_events_acknowledged"
     CREDENTIAL_RESULT_DISMISSED = "credential_result_dismissed"
+    # An Administrator confirmed opening the newest backup with the kept
+    # private key (#2637); the subject is that backup's row, which names
+    # its key's fingerprint. Every key change up to that backup then stops
+    # counting, whatever its key (jobs.backup_health.key_opened).
+    BACKUP_KEY_OPENED = "backup_key_opened"
     # A ParishSoft key change refused because the key sees another
     # organization (#1495); the subject is the key change request. Recorded
     # by the target installer with the request's failure, never with values.
@@ -330,6 +335,11 @@ class Action(StrEnum):
     # integration backup-key confirm: the Backup encryption key page's Confirm.
     ADMIN_CMD_INTEGRATION_BACKUP_KEY_CONFIRM = (
         "admin_cmd_integration_backup_key_confirm"
+    )
+    # integration backup-key confirm-opened: the Backup encryption key
+    # page's "I opened the newest backup with the kept private key" (#2637).
+    ADMIN_CMD_INTEGRATION_BACKUP_KEY_CONFIRM_OPENED = (
+        "admin_cmd_integration_backup_key_confirm_opened"
     )
     # workgroup confirm: the No-reminders WorkGroup page's Apply (ADM-11 PR 10).
     ADMIN_CMD_WORKGROUP_CONFIRM = "admin_cmd_workgroup_confirm"

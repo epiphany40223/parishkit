@@ -42,6 +42,9 @@ status 400), ``BACKUP_KEY_EXPIRED`` (the same for an expired challenge) or
 ``BACKUP_KEY_REVIEW`` (the compact review). Its Apply is redirected
 (``POSTS``) to ``APPLIED``; a test then answers the redraw's read of
 ``BACKUP_KEY`` with ``BACKUP_KEY_SETTLED``, ``NEW_FINGERPRINT`` in use.
+``BACKUP_KEY_WAITING`` is the page while that key's change waits for its
+proof (#2637), posting to itself; a test answers its confirmation with
+``BACKUP_KEY_OPENED``.
 """
 
 from types import SimpleNamespace
@@ -94,6 +97,11 @@ BACKUP_KEY_WRONG = "/backup-key-dialog-wrong"
 BACKUP_KEY_EXPIRED = "/backup-key-dialog-expired"
 BACKUP_KEY_REVIEW = "/backup-key-dialog-review"
 BACKUP_KEY_SETTLED = "/backup-key-dialog-settled"
+# A key change still waiting for its proof (#2637), and the page drawn again
+# after "I opened the newest backup with the kept private key".
+BACKUP_KEY_WAITING = "/backup-key-dialog-waiting"
+BACKUP_KEY_OPENED = "/backup-key-dialog-opened"
+NEWEST_BACKUP = UUID("75000000-0000-4000-8000-000000002637")
 OLD_FINGERPRINT = "0123456789abcdef"
 NEW_FINGERPRINT = "fedcba9876543210"
 POSTS = {
@@ -303,6 +311,14 @@ def components(context, admin, now):
             ],
         ),
         BACKUP_KEY_SETTLED: backup_key(NEW_FINGERPRINT),
+        BACKUP_KEY_WAITING: backup_key(
+            NEW_FINGERPRINT,
+            unconfirmed=(NEWEST_BACKUP, NEW_FINGERPRINT),
+            page_url=BACKUP_KEY_WAITING,
+        ),
+        BACKUP_KEY_OPENED: backup_key(
+            NEW_FINGERPRINT, opened=NEW_FINGERPRINT, page_url=BACKUP_KEY_WAITING
+        ),
         SLACK: slack(CHANNEL, "a" * 64, path=SLACK, refresh=SLACK_SETTLED),
         SLACK_REVIEW: review(
             kind="compact",

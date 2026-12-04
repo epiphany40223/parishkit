@@ -110,6 +110,29 @@ def configured_keys(before):
     return keys
 
 
+def key_opened(since):
+    """Whether an Administrator confirmed a change whose backup completed at ``since``.
+
+    The **Backup encryption key** page's "I opened the newest backup with
+    the kept private key" (and ``pk-admin integration backup-key
+    confirm-opened``) records a ``backup_key_opened`` audit event whose
+    subject is that newest backup's row (#2637). It covers every change
+    whose backup completed no later than the opened backup, whatever key
+    each change switched to: the key in use then opens with the kept key,
+    so an earlier, intermediate key (A to X to P, confirmed at P) no longer
+    matters. A later change, to any key or back to an older one, completed
+    after every backup that was newest when it was confirmed, so it is
+    never covered. One small read, made only when a change is seen.
+    """
+    from parishkit.stewardship.audit.models import AuditEvent
+    from parishkit.stewardship.audit.schemas import Action
+
+    opened = AuditEvent.objects.filter(event_type=Action.BACKUP_KEY_OPENED).values(
+        "subject_id"
+    )
+    return BackupRun.objects.filter(id__in=opened, completed_at__gte=since).exists()
+
+
 def key_changed(instant=None):
     """True when a backup in the last ``KEY_CHANGE_WINDOW`` changed the key."""
     return key_change(instant) is not None
@@ -140,10 +163,15 @@ def key_change(instant=None, *, after=None):
     window after a change and is not missed when later backups used the new
     key before this check ran. Resolving says only that no backup in the
     window changed the key, not that anyone confirmed the kept key opens
-    them. A few small row reads, and one more per change. With ``after``,
-    only changes whose backup completed later than it count:
-    ``observe_backup_health`` asks for the changes made since the open
-    episode was announced.
+    them. A few small row reads, and a few more per change.
+
+    A change an Administrator has confirmed (``key_opened``: a backup made
+    at or after the change was opened with the kept private key) no longer
+    counts, so the incident resolves at the next collection instead of at
+    the window's end, and is not opened again for that change (#2637).
+    With ``after``, only changes whose backup
+    completed later than it count: ``observe_backup_health`` asks for the
+    changes made since the open episode was announced.
     """
     instant = database_now() if instant is None else instant
     since = instant - KEY_CHANGE_WINDOW
@@ -166,7 +194,9 @@ def key_change(instant=None, *, after=None):
     changes = [
         newer[0] in configured_keys(newer[1])
         for newer, older in zip(keys, keys[1:], strict=False)
-        if newer[0] != older[0] and (after is None or newer[1] > after)
+        if newer[0] != older[0]
+        and (after is None or newer[1] > after)
+        and not key_opened(newer[1])
     ]
     if not changes:
         return None
@@ -304,7 +334,7 @@ def observe_backup_health():
         # new one that announces the new change. The new episode opens at
         # the level every change still counting calls for, the level each
         # later collection observes, so it is not escalated minutes later:
-        # an earlier unexpected change still in the window keeps it CRITICAL.
+        # an earlier unexpected change nobody confirmed keeps it CRITICAL.
         # This relies on the change that opened the episode having
         # completed no later than its first_seen. It holds: completed_at is
         # the backup's insert transaction's start, and first_seen is taken

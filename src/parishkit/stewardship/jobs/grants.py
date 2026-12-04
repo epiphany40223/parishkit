@@ -98,10 +98,20 @@ def task_runtime_grants(role):
     columns["stewardship_secret_request"] = {"UPDATE": {"id"}}
     # Django INSERT RETURNING needs the declared database-default columns, not
     # read authority over unrelated historical audit or diagnostic payloads.
+    # The backup key-change check (jobs.backup_health.key_opened, #2637), run
+    # by the scheduler's wake check and the worker's collection, also reads
+    # which backup an Administrator confirmed opening: an event's type and
+    # subject, never its context.
     columns.update(
         {
             "stewardship_audit_event": {
-                "SELECT": {"created_at", "ownership_scope", "parish_id"}
+                "SELECT": {
+                    "created_at",
+                    "ownership_scope",
+                    "parish_id",
+                    "event_type",
+                    "subject_id",
+                }
             },
             "stewardship_audit_context": {"SELECT": {"created_at"}},
             "stewardship_operational_log": {"SELECT": {"created_at"}},
