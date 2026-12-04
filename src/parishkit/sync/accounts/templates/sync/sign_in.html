@@ -19,7 +19,7 @@ sign-in there is no account to follow (UI-V-002).
     <h1>Sign in to ParishKit Sync</h1>
     {% if notice %}
     <div class="notice notice-{{ notice.kind }}">
-      <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ notice.icon }}"/></svg>
+      <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ notice.icon }}"/></svg>
       <div class="notice-body"><p class="notice-title">{{ notice.title }}</p><p>{{ notice.body }}</p></div>
     </div>
     {% elif provider and reauth %}
@@ -40,7 +40,7 @@ sign-in there is no account to follow (UI-V-002).
     {% if not notice %}<p class="signin-help">Need access? Ask a Sync administrator to add your address.</p>{% endif %}
     {% elif unavailable %}
     <div class="notice notice-warning">
-      <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>
+      <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
       <div class="notice-body"><p class="notice-title">Sign-in is unavailable</p><p>Sync cannot read its sign-in settings right now. Whoever runs this server can find why in Sync's log and fix it there.</p></div>
     </div>
     {% else %}

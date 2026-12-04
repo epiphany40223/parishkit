@@ -7,7 +7,7 @@ finished. It says why and what to do next.
 {% endcomment %}
 {% block page %}
 <section class="wizard-done is-ended" aria-labelledby="ended-title">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-lock"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-lock"/></svg>
   <h1 id="ended-title">{{ title }}</h1>
   {% if reason == "used" %}
   <p>It was already entered in another browser, and each code works in one browser only. Carry on in that browser, or ask someone with access to the server to run <code>{{ recover }}</code> for a new code.</p>

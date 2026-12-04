@@ -8,7 +8,7 @@ data-logs-state element holds the address logs.js writes back
 (history.replaceState) and the numbers Newer records updates.
 {% endcomment %}<div hidden data-logs-state data-query="{{ address }}" data-start="{{ page.start }}" data-end="{{ page.end }}" data-count="{{ page.count }}"></div>
 <form class="panel logs-filters" id="lf-form" method="get" action="{{ page_url }}" novalidate autocomplete="off" data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…" data-inplace-hold-fields aria-labelledby="lf-h">
-  <div class="panel-header"><h2 id="lf-h"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-filter"/></svg> Filters</h2></div>
+  <div class="panel-header"><h2 id="lf-h"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-filter"/></svg> Filters</h2></div>
   <div class="panel-body">
     <div class="logs-filter-grid">
       <div class="field">
@@ -87,7 +87,7 @@ data-logs-state element holds the address logs.js writes back
     <div class="field field-wide logs-search-field">
       <label class="label" for="lf-q">Search</label>
       <p class="help" id="lf-q-help">Finds records containing every word. Use "quotes" for a phrase, and end a word with * to match its start. OR, AND, NOT and minus signs have no special meaning.</p>
-      <div class="search"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-search"/></svg><input class="input" id="lf-q" name="q" type="search" placeholder="{% if kind == "logs" %}Group, member or message{% else %}Action, item or address{% endif %}" value="{{ form.q }}" data-default="" aria-describedby="lf-q-help lf-q-error"{% if errors.q %} aria-invalid="true"{% endif %}></div>
+      <div class="search"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-search"/></svg><input class="input" id="lf-q" name="q" type="search" placeholder="{% if kind == "logs" %}Group, member or message{% else %}Action, item or address{% endif %}" value="{{ form.q }}" data-default="" aria-describedby="lf-q-help lf-q-error"{% if errors.q %} aria-invalid="true"{% endif %}></div>
       {% include "sync/logs_field_error.html" with id="lf-q" message=errors.q %}
     </div>
     {% if size != 50 %}<input type="hidden" name="size" value="{{ size }}">{% endif %}
@@ -112,7 +112,7 @@ data-logs-state element holds the address logs.js writes back
     moves only the results below it.{% endcomment %}
     {% if summary %}
     <div class="notice notice-danger error-summary" tabindex="-1">
-      <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+      <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
       <div class="notice-body">
         <p class="notice-title">The filters weren't applied</p>
         <ul class="logs-summary-list">{% for entry in summary %}<li><a href="#{{ entry.id }}" data-error-for="{{ entry.id }}">{{ entry.text }}</a></li>{% endfor %}</ul>
@@ -135,7 +135,7 @@ when more are newer than one answer holds (logs.js).{% endcomment %}
     {% if kind == "logs" %}
     {% comment %}Newer records: only on the first page, newest first; elsewhere
     unavailable with its reason (UI-R-013). Live refresh waits for #2460.{% endcomment %}
-    <button class="btn btn-sm" id="logs-newer" type="button" data-newer-url="{{ newer_url }}" data-newest="{{ newest }}" data-reason-busy="Loading newer records…" aria-describedby="logs-newer-status-reason"{% if not first_page %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-history"/></svg>Show newer records</button>
+    <button class="btn btn-sm" id="logs-newer" type="button" data-newer-url="{{ newer_url }}" data-newest="{{ newest }}" data-reason-busy="Loading newer records…" aria-describedby="logs-newer-status-reason"{% if not first_page %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-history"/></svg>Show newer records</button>
     {% endif %}
   </div>
   {% comment %}Newer records' line, then a slot beside it, outside the live
@@ -172,12 +172,12 @@ when more are newer than one answer holds (logs.js).{% endcomment %}
       <form method="get" action="{{ page_url }}" data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…">
         {% for name, value in pairs %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
         {% if page.has_previous %}<input type="hidden" name="after" value="{{ page.previous_after }}">{% endif %}
-        <button class="btn btn-sm" id="logs-prev" type="submit" data-inplace-status="logs-page-status"{% if not page.has_previous %} aria-disabled="true" aria-describedby="logs-prev-reason"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-chevron-left"/></svg>Previous</button>
+        <button class="btn btn-sm" id="logs-prev" type="submit" data-inplace-status="logs-page-status"{% if not page.has_previous %} aria-disabled="true" aria-describedby="logs-prev-reason"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-left"/></svg>Previous</button>
       </form>
       <form method="get" action="{{ page_url }}" data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…">
         {% for name, value in pairs %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
         {% if page.has_next %}<input type="hidden" name="before" value="{{ page.next_before }}">{% endif %}
-        <button class="btn btn-sm" id="logs-next" type="submit" data-inplace-status="logs-page-status"{% if not page.has_next %} aria-disabled="true" aria-describedby="logs-next-reason"{% endif %}>Next<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-chevron-right"/></svg></button>
+        <button class="btn btn-sm" id="logs-next" type="submit" data-inplace-status="logs-page-status"{% if not page.has_next %} aria-disabled="true" aria-describedby="logs-next-reason"{% endif %}>Next<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-right"/></svg></button>
       </form>
       <span class="visually-hidden" id="logs-prev-reason">This is the first page.</span>
       <span class="visually-hidden" id="logs-next-reason">This is the last page.</span>
@@ -186,7 +186,7 @@ when more are newer than one answer holds (logs.js).{% endcomment %}
   <p class="status-line" id="logs-page-status" data-line-parts><span class="status-words"><span id="logs-page-status-outcome" data-line-part="outcome" role="status"></span><span id="logs-page-status-reason" data-line-part="reason"></span></span></p>
   <div class="logs-export">
     <span class="logs-export-label" data-export-count>{{ export_words }}</span>
-    {% for fmt, label, url in exports %}<button class="btn btn-sm" id="logs-export-{{ fmt }}" type="button" data-export-url="{{ url }}" data-reason-busy="Preparing export…" aria-describedby="logs-export-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-download"/></svg>{{ label }}</button>{% endfor %}
+    {% for fmt, label, url in exports %}<button class="btn btn-sm" id="logs-export-{{ fmt }}" type="button" data-export-url="{{ url }}" data-reason-busy="Preparing export…" aria-describedby="logs-export-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-download"/></svg>{{ label }}</button>{% endfor %}
   </div>
   <p class="status-line" id="logs-export-status" data-line-parts><span class="status-words"><span id="logs-export-status-outcome" data-line-part="outcome" role="status"></span><span id="logs-export-status-reason" data-line-part="reason"></span></span></p>
 </section>

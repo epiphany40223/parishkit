@@ -55,9 +55,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2] / "src" / "parishkit" / "sync"
+# The shared family layer's scripts; Sync's pages load theme.js.
+FAMILY = ROOT.parent / "ui" / "static"
 SCRIPTS = sorted(
     path
-    for path in ROOT.glob("**/static/**/*.js")
+    for path in [*ROOT.glob("**/static/**/*.js"), *FAMILY.rglob("*.js")]
     if path.name != "sync.js" and "node_modules" not in path.parts
 )
 
@@ -174,6 +176,7 @@ def test_the_rule_finds_the_lines():
     assert not ids.match("f-retries-error")
     assert not ids.match("s-kind-help")
     assert SCRIPTS, "no Sync scripts found"
+    assert FAMILY / "parishkit" / "theme.js" in SCRIPTS
 
 
 CAUGHT = [

@@ -11,7 +11,7 @@ the form with an error summary (UI-R-015), or a short notice that takes
 focus (data-inplace-focus) once nothing is left to confirm.
 {% endcomment %}{% if escrow_keys %}
 <div class="notice notice-warning escrow-notice" role="region" aria-labelledby="escrow-title">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
   <div class="notice-body">
     <p class="notice-title" id="escrow-title">{% if escrow_keys|length > 1 %}Save the master keys in the password manager{% else %}Save the master key in the password manager{% endif %}</p>
     <p>A backup of Sync's database is useless without {% if escrow_keys|length > 1 %}these keys{% else %}this key{% endif %}. Print {% if escrow_keys|length > 1 %}each one{% else %}it{% endif %} on the server with the command below, save it in the parish password manager, then confirm here. This notice stays on every page until someone does.</p>
@@ -30,18 +30,18 @@ focus (data-inplace-focus) once nothing is left to confirm.
       {% for key in escrow_keys %}<input type="hidden" name="key" value="{{ key.key_id }}/{{ key.fingerprint }}">{% endfor %}
       {% if escrow_stale %}
       <div class="notice notice-danger error-summary" tabindex="-1">
-        <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+        <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
         <div class="notice-body"><p class="notice-title">This page is out of date</p><p>Nothing was recorded: the master keys changed after you opened this page. The keys above are current; check them, then confirm again.</p></div>
       </div>
       {% elif escrow_errors %}
       <div class="notice notice-danger error-summary" tabindex="-1">
-        <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+        <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
         <div class="notice-body"><p class="notice-title">Fix this to confirm</p><ul><li><a href="#escrow-saved" data-error-for="escrow-saved">{{ escrow_errors.key_saved }}</a></li></ul></div>
       </div>
       {% endif %}
       <div class="field">
         <label class="check"><input type="checkbox" id="escrow-saved" name="key_saved" value="yes" autocomplete="off" aria-describedby="escrow-saved-error"{% if escrow_errors.key_saved %} aria-invalid="true"{% endif %} data-gates="escrow-confirm">{% if escrow_keys|length > 1 %}I saved these keys in our password manager{% else %}I saved this key in our password manager{% endif %}</label>
-        <p class="field-error" id="escrow-saved-error">{% if escrow_errors.key_saved %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ escrow_errors.key_saved }}{% endif %}</p>
+        <p class="field-error" id="escrow-saved-error">{% if escrow_errors.key_saved %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ escrow_errors.key_saved }}{% endif %}</p>
       </div>
       <button class="btn btn-primary" id="escrow-confirm" type="submit" aria-describedby="escrow-status-reason" data-unavailable="prerequisite" data-reason-prerequisite="Tick “{% if escrow_keys|length > 1 %}I saved these keys in our password manager{% else %}I saved this key in our password manager{% endif %}” to confirm.">{% if escrow_keys|length > 1 %}Confirm keys saved{% else %}Confirm key saved{% endif %}</button>
       <p class="status-line" id="escrow-status" data-line-parts><span class="status-words"><span id="escrow-status-outcome" data-line-part="outcome" role="status"></span><span id="escrow-status-reason" data-line-part="reason"></span></span></p>
@@ -50,12 +50,12 @@ focus (data-inplace-focus) once nothing is left to confirm.
 </div>
 {% elif escrow_confirmed %}
 <div class="notice notice-success escrow-done" tabindex="-1" data-inplace-focus>
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-ok"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-ok"/></svg>
   <div class="notice-body"><p class="notice-title">Confirmed</p><p>Sync recorded that {% if escrow_confirmed > 1 %}the master keys are{% else %}the master key is{% endif %} saved in the password manager. This notice won't ask about {% if escrow_confirmed > 1 %}them{% else %}it{% endif %} again.</p></div>
 </div>
 {% elif escrow_stale %}
 <div class="notice notice-info escrow-done" tabindex="-1" data-inplace-focus>
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-info"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg>
   <div class="notice-body"><p class="notice-title">Nothing to confirm</p><p>Nothing was recorded: the master keys changed, or someone confirmed them, after you opened this page. No master key needs saving now.</p></div>
 </div>
 {% endif %}

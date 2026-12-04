@@ -75,6 +75,8 @@ INSTALLED_APPS = [
     "allauth.account",
     "allauth.socialaccount",
     "allauth.socialaccount.providers.openid_connect",
+    # The ParishKit family layer's static files (shared code).
+    "parishkit.ui",
     "parishkit.sync.core",
     "parishkit.sync.accounts",
     "parishkit.sync.audit",
@@ -142,11 +144,13 @@ LOGIN_URL = "sync:sign-in"
 # never Django's default 403 page (UI-R-003).
 CSRF_FAILURE_VIEW = "parishkit.sync.core.views.csrf_failure"
 
-# Static assets: the family layer, Sync's layer, the icon sprite and the
-# page script live under parishkit/sync/core/static/sync/. In production
-# Caddy serves STATIC_ROOT (packaging work, see the deployment spec), which
-# ``parishkit-sync collectstatic`` fills from the bootstrap's ``static_root``
-# (default ``<data_dir>/static``); the production profile sets it.
+# Static assets: Sync's layer and the page script live under
+# parishkit/sync/core/static/sync/; the family layer, the icon sprite and
+# theme.js are the shared app's, under parishkit/ui/static/parishkit/. In
+# production Caddy serves STATIC_ROOT (packaging work, see the deployment
+# spec), which ``parishkit-sync collectstatic`` fills from the bootstrap's
+# ``static_root`` (default ``<data_dir>/static``); the production profile
+# sets it.
 STATIC_URL = "/static/"
 STATIC_ROOT: Path | None = None
 

@@ -12,7 +12,7 @@ flashes. The colour scheme needs no script at all: data-theme above is the
 account's saved appearance (UI-V-002), supplied by sign-in; no attribute means
 Match this device.
 {% endcomment %}
-<script src="{% static 'sync/theme.js' %}"></script>
+<script src="{% static 'parishkit/theme.js' %}"></script>
 <link rel="stylesheet" href="{% static 'sync/sync.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/shell.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/states.css' %}">
@@ -23,7 +23,7 @@ Match this device.
 only for a signed-in administrator, so a signed-out page never asks about a
 session it does not have. A setup page, which has no session to ask about,
 re-checks the barrier through its own passive read (state_url).{% endcomment %}
-<body{% block body_class %}{% endblock %} data-icons="{% static 'sync/icons.svg' %}" data-sign-in-url="{{ sign_in_url }}"{% if signed_in %} data-csrf-url="{% url 'sync:csrf-token' %}" data-state-url="{% url 'sync:state' %}"{% elif state_url %} data-state-url="{{ state_url }}"{% endif %}{% if maintenance %} data-maintenance="{{ maintenance.refusal }}"{% endif %}>
+<body{% block body_class %}{% endblock %} data-icons="{% static 'parishkit/icons.svg' %}" data-sign-in-url="{{ sign_in_url }}"{% if signed_in %} data-csrf-url="{% url 'sync:csrf-token' %}" data-state-url="{% url 'sync:state' %}"{% elif state_url %} data-state-url="{{ state_url }}"{% endif %}{% if maintenance %} data-maintenance="{{ maintenance.refusal }}"{% endif %}>
 <div class="panel no-js-panel">
   <h1>Sync needs JavaScript</h1>
   <p>Turn it on in your browser settings, then reload this page.</p>
@@ -34,7 +34,7 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
 {% if nav_groups %}
   <header class="topbar">
     <button class="btn btn-icon" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar">
-      <svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-menu"/></svg>
+      <svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-menu"/></svg>
       <span class="visually-hidden">Menu</span>
     </button>
     <span class="brand-name">{% firstof parish_name "ParishKit Sync" %}</span>
@@ -55,7 +55,7 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
         {% if group.heading %}<h2 class="nav-heading">{{ group.heading }}</h2>{% endif %}
         <ul>
           {% for entry in group.entries %}
-          <li><a href="{{ entry.url }}"{% if entry.key == current %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-{{ entry.icon }}"/></svg>{{ entry.title }}</a></li>
+          <li><a href="{{ entry.url }}"{% if entry.key == current %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ entry.icon }}"/></svg>{{ entry.title }}</a></li>
           {% endfor %}
         </ul>
       </div>
@@ -74,9 +74,9 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
       <fieldset>
         <legend>Appearance</legend>
         <div class="segmented">
-          <label title="Light"><input type="radio" name="appearance" value="light"{% if appearance == "light" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-sun"/></svg><span class="visually-hidden">Light</span></label>
-          <label title="Dark"><input type="radio" name="appearance" value="dark"{% if appearance == "dark" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
-          <label title="Match this device"><input type="radio" name="appearance" value="device"{% if appearance == "device" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
+          <label title="Light"><input type="radio" name="appearance" value="light"{% if appearance == "light" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-sun"/></svg><span class="visually-hidden">Light</span></label>
+          <label title="Dark"><input type="radio" name="appearance" value="dark"{% if appearance == "dark" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-moon"/></svg><span class="visually-hidden">Dark</span></label>
+          <label title="Match this device"><input type="radio" name="appearance" value="device"{% if appearance == "device" %} checked{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-monitor"/></svg><span class="visually-hidden">Match this device</span></label>
         </div>
       </fieldset>
       <p class="status-line" id="appearance-status" data-appearance-status data-line-parts><span class="status-words"><span id="appearance-status-outcome" data-line-part="outcome" role="status"></span><span id="appearance-status-reason" data-line-part="reason"></span></span></p>
@@ -84,7 +84,7 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
     <div class="account">
       <span class="avatar" aria-hidden="true">{{ account|slice:":1"|upper }}</span>
       <span><span class="account-name">{{ account }}</span></span>
-      <form class="account-signout" method="post" action="{% url 'sync:sign-out' %}" data-maintenance-exempt data-fresh-csrf>{% csrf_token %}<button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-signout"/></svg>Sign out</button></form>
+      <form class="account-signout" method="post" action="{% url 'sync:sign-out' %}" data-maintenance-exempt data-fresh-csrf>{% csrf_token %}<button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-signout"/></svg>Sign out</button></form>
     </div>
     {% endblock %}
   </aside>

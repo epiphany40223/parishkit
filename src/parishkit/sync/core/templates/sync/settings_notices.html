@@ -12,13 +12,13 @@ Each is an error summary the helper focuses after the swap; only one that
 applies is rendered, so the helper never focuses an empty one.
 {% endcomment %}{% if form.stale %}
 <div class="notice notice-danger error-summary" tabindex="-1">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
   <div class="notice-body"><p class="notice-title">This page is out of date</p><p>Nothing was saved: someone changed {{ what }} after you opened this page. {% if reload %}Your edits are still below. Reload the page, then make your change again.{% else %}The list below is current now; check it, then try again.{% endif %}</p></div>
-  {% if reload %}<a class="notice-action" href="{% url 'sync:settings' %}" target="_blank" rel="noopener">See the current settings (opens a new tab)<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-external"/></svg></a>{% endif %}
+  {% if reload %}<a class="notice-action" href="{% url 'sync:settings' %}" target="_blank" rel="noopener">See the current settings (opens a new tab)<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-external"/></svg></a>{% endif %}
 </div>
 {% elif form.summary or form.general %}
 <div class="notice notice-danger error-summary" tabindex="-1">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
   <div class="notice-body">
     <p class="notice-title">{% if form.general %}Nothing was changed{% elif form.summary|length > 1 %}Fix {{ form.summary|length }} problems to save{% else %}Fix this to save{% endif %}</p>
     <ul>{% for entry in form.summary %}<li><a href="{{ entry.href }}" data-error-for="{{ entry.id }}">{{ entry.text }}</a></li>{% endfor %}{% for text in form.general %}<li>{{ text }}</li>{% endfor %}</ul>
@@ -26,7 +26,7 @@ applies is rendered, so the helper never focuses an empty one.
 </div>
 {% elif form.signed_out %}
 <div class="notice notice-warning error-summary" tabindex="-1">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-lock"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-lock"/></svg>
   <div class="notice-body"><p class="notice-title">You are signed out</p><p>Your change was saved, and it ended your own session. Sign in again to go on.</p></div>
   <a class="notice-action" href="{% url 'sync:sign-in' %}">Sign in again</a>
 </div>

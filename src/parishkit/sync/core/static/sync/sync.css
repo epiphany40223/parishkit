@@ -5,16 +5,12 @@
  * focus ring and text selection, which follow the accent) and its admin
  * shell (sidebar, brand, navigation, account and Appearance switch, and
  * the narrow-screen top bar). Everything else is the product-neutral
- * family layer in parishkit.css, imported here so a page links one file.
+ * family layer in the shared parishkit.ui app's parishkit.css, imported
+ * here so a page links one file.
  * Specification: docs/specs/sync/ui/spec.md.
- *
- * parishkit.css is kept beside this file for now; #2420 moves the family
- * layer into shared code under src/parishkit/ so Stewardship can import
- * the same file. Until then docs/specs/sync/ui/prototypes/static/ holds
- * the reference copy that this directory adopts.
  */
 
-@import url("parishkit.css");
+@import url("../parishkit/parishkit.css");
 
 /* ---- Accent: Sync blue ------------------------------------------------- */
 

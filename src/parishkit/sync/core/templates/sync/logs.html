@@ -13,6 +13,6 @@ No inline script or style (UI-S-001).
 <script src="{% static 'sync/components/logs.js' %}" defer></script>{% endblock %}
 {% block data_line %}<p class="data-line">{{ intro }}</p>{% endblock %}
 {% block content %}
-<p class="logs-retention"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-history"/></svg><span>{{ retention }}{% if kind == "logs" %} <a href="{% url 'sync:settings' %}#logs-h">Change this in Settings</a>{% endif %}</span></p>
+<p class="logs-retention"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-history"/></svg><span>{{ retention }}{% if kind == "logs" %} <a href="{% url 'sync:settings' %}#logs-h">Change this in Settings</a>{% endif %}</span></p>
 <div class="logs-viewer" id="logs-viewer">{% include "sync/logs_viewer.html" %}</div>
 {% endblock %}

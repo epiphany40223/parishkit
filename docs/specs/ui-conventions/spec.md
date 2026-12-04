@@ -376,10 +376,12 @@ everything except a product's accent and shell. Its values live only in
 the file; this spec names the tokens and their roles, so the two cannot
 disagree on a number.
 
-- **Source of values:** `parishkit.css`, kept for now with Sync's assets
-  at [`docs/specs/sync/ui/prototypes/static/parishkit.css`](../sync/ui/prototypes/static/parishkit.css)
-  and moved into shared code under `src/parishkit/` by
-  [#2420](https://github.com/epiphany40223/parishkit/issues/2420).
+- **Source of values:** `parishkit.css`, in the shared `parishkit.ui` app at
+  [`src/parishkit/ui/static/parishkit/parishkit.css`](../../../src/parishkit/ui/static/parishkit/parishkit.css),
+  beside the icon sprite (`icons.svg`) and the JavaScript-is-on marker
+  (`theme.js`). No product ships a copy. The approved reference,
+  [`docs/specs/sync/ui/prototypes/static/parishkit.css`](../sync/ui/prototypes/static/parishkit.css),
+  has the same bytes; a test keeps them equal.
 - **Behaviour:** A family component's behaviour ships in the family script
   beside the family stylesheet, so every product gets it. The prototype's
   is [`parishkit.js`](../sync/ui/prototypes/static/parishkit.js); a

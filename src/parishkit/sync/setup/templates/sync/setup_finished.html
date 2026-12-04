@@ -4,7 +4,7 @@
 wizard.html, "Finished").{% endcomment %}
 {% block page %}
 <section class="wizard-done" aria-labelledby="done-title">
-  <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-ok"/></svg>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-ok"/></svg>
   <h1 id="done-title">{{ title }}</h1>
   <p>Sign in with {{ provider_name }} to continue. The setup code no longer works; change these settings later in Settings.</p>
   <a class="btn btn-primary" href="{% url 'sync:sign-in' %}">Sign in with {{ provider_name }}</a>

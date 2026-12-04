@@ -11,12 +11,15 @@ from django.test import Client
 
 import parishkit.sync as sync
 import parishkit.sync.core as core
+import parishkit.ui as ui
 from parishkit.sync import csp
 from parishkit.sync.core import shell
 
 # Resolved from the package, so the checks hold from any working directory.
 CORE = Path(core.__file__).parent
+# Sync's static files, and the shared family layer's, which its pages load.
 STATIC = CORE / "static" / "sync"
+FAMILY = Path(ui.__file__).parent / "static" / "parishkit"
 
 
 def templates():
@@ -173,9 +176,13 @@ def test_template_sources_have_no_inline_script_or_style():
 def test_static_files_load_nothing_from_another_site():
     """UI-S-002: no script, font or style from another origin, no CDN."""
     assets = [
-        p for p in sorted(STATIC.rglob("*")) if p.suffix in (".css", ".js", ".svg")
+        p
+        for directory in (STATIC, FAMILY)
+        for p in sorted(directory.rglob("*"))
+        if p.suffix in (".css", ".js", ".svg")
     ]
     assert len(assets) >= 7, STATIC
+    assert FAMILY / "parishkit.css" in assets
     for path in assets:
         text = path.read_text()
         assert "url(http" not in text and 'import url("http' not in text, path

@@ -36,7 +36,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
 
     <div class="wizard-content">
       <details class="wizard-steps-narrow">
-        <summary><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-chevron-down"/></svg>All steps <span class="muted">{{ done_count }} of {{ count }} completed</span></summary>
+        <summary><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-down"/></svg>All steps <span class="muted">{{ done_count }} of {{ count }} completed</span></summary>
         <nav aria-label="Setup steps">{% include "sync/setup_steplist.html" %}</nav>
       </details>
 
@@ -50,7 +50,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
         wizard.js focuses it. The person's entries stay in the fields (a
         secret is never sent back, UI-R-017).{% endcomment %}
         <div class="notice notice-warning" tabindex="-1" data-stale-notice>
-          <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-warning"/></svg>
+          <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
           <div class="notice-body">
             <p class="notice-title">This page is out of date</p>
             {% if step == "finish" %}
@@ -73,14 +73,14 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
             <label><input type="radio" id="w-kind-entra" name="kind" value="{{ entra }}"{% if kind == entra %} checked{% endif %} data-provider-choice>Microsoft Entra</label>
           </div>
           <p class="help">Choose the one your parish uses for staff email.</p>
-          <p class="field-error" id="w-kind-error">{% if errors.kind %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.kind }}{% endif %}</p>
+          <p class="field-error" id="w-kind-error">{% if errors.kind %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.kind }}{% endif %}</p>
         </fieldset>
         <div class="field">
           <label class="label" for="w-redirect">Redirect URI</label>
           <p class="help" id="w-redirect-help">Paste this into the OAuth client when you create it. It tells your provider where to send people after they sign in.</p>
           <div class="wizard-inline">
             <input class="input input-mono" id="w-redirect" type="text" readonly value="{{ redirect_uri }}" data-redirect-google="{{ redirect_uris.google }}" data-redirect-entra="{{ redirect_uris.entra }}" aria-describedby="w-redirect-help">
-            <button class="btn" type="button" data-copy="w-redirect" aria-describedby="w-redirect-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy<span class="visually-hidden"> redirect URI</span></button>
+            <button class="btn" type="button" data-copy="w-redirect" aria-describedby="w-redirect-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-copy"/></svg>Copy<span class="visually-hidden"> redirect URI</span></button>
           </div>
           <p class="status-line" id="w-redirect-status" data-line-parts><span class="status-words"><span id="w-redirect-status-outcome" data-line-part="outcome" role="status"></span><span id="w-redirect-status-reason" data-line-part="reason"></span></span></p>
         </div>
@@ -88,23 +88,23 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
           <label class="label" for="w-client-id"><span data-provider="{{ google }}"{% if kind != google %} hidden{% endif %}>Client ID</span><span data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>Application (client) ID</span></label>
           <p class="help" id="w-client-id-help"><span data-provider="{{ google }}"{% if kind != google %} hidden{% endif %}>In Google Cloud console, under APIs &amp; Services, then Credentials. It ends in .apps.googleusercontent.com.</span><span data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>On the app registration's Overview page in the Microsoft Entra admin center.</span></p>
           <input class="input input-mono" id="w-client-id" name="client_id" type="text" spellcheck="false" autocomplete="off" value="{{ client_id }}" aria-describedby="w-client-id-help w-client-id-error"{% if errors.client_id %} aria-invalid="true"{% endif %}>
-          <p class="field-error" id="w-client-id-error">{% if errors.client_id %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.client_id }}{% endif %}</p>
+          <p class="field-error" id="w-client-id-error">{% if errors.client_id %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.client_id }}{% endif %}</p>
         </div>
         <div class="field">
           <label class="label" for="w-secret">Client secret</label>
           <p class="help" id="w-secret-help">{% if secret_set %}A client secret is saved; it is never shown again. Enter a new one only to replace it.{% else %}No client secret is saved yet. <span data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>Paste the secret's Value, not its Secret ID. </span>It is never shown again.{% endif %}</p>
           <div class="wizard-inline">
             <input class="input input-mono" id="w-secret" name="client_secret" type="password" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"{% if secret_set %} placeholder="Saved"{% endif %} aria-describedby="w-secret-help w-secret-error"{% if errors.client_secret %} aria-invalid="true"{% endif %}>
-            <button class="btn" type="button" data-reveal="w-secret" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-eye"/></svg><span data-reveal-word>Show</span><span class="visually-hidden"> client secret</span></button>
+            <button class="btn" type="button" data-reveal="w-secret" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-eye"/></svg><span data-reveal-word>Show</span><span class="visually-hidden"> client secret</span></button>
           </div>
-          <p class="field-error" id="w-secret-error">{% if errors.client_secret %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.client_secret }}{% endif %}</p>
+          <p class="field-error" id="w-secret-error">{% if errors.client_secret %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.client_secret }}{% endif %}</p>
         </div>
         {% comment %}UI-R-014: shown, and sent, only for Microsoft Entra.{% endcomment %}
         <div class="field" data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>
           <label class="label" for="w-tenant">Directory (tenant) ID</label>
           <p class="help" id="w-tenant-help">Also on the Overview page. Sync accepts sign-ins from this tenant only, so an account from another organization can never get in.</p>
           <input class="input input-mono" id="w-tenant" name="tenant_id" type="text" spellcheck="false" autocomplete="off" value="{{ tenant_id }}" aria-describedby="w-tenant-help w-tenant-error"{% if errors.tenant_id %} aria-invalid="true"{% endif %}{% if kind != entra %} disabled{% endif %}>
-          <p class="field-error" id="w-tenant-error">{% if errors.tenant_id %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.tenant_id }}{% endif %}</p>
+          <p class="field-error" id="w-tenant-error">{% if errors.tenant_id %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.tenant_id }}{% endif %}</p>
         </div>
         {% comment %}Entra sends auth_time only when the app registration asks for it, and Reveal on the Credentials page needs it (credential-store spec, "Display and reveal"); Settings shows the same step.{% endcomment %}
         <p class="help" id="w-claim-help" data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>Also in the app registration: under Token configuration, select Add optional claim, choose ID, and tick <code>auth_time</code>. Revealing a credential needs it, to confirm a fresh sign-in.</p>
@@ -115,7 +115,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
           <label class="label" for="w-admin">First administrator's email address</label>
           <p class="help" id="w-admin-help">{% if entries|length > 1 %}On the list now: {% for entry in entries %}{{ entry.address }}{% if not forloop.last %}, {% endif %}{% endfor %}. {% endif %}Their own parish staff account, the one they sign in with. Only exact addresses on Sync's list can sign in.</p>
           <input class="input" id="w-admin" name="address" type="text" inputmode="email" autocomplete="off" spellcheck="false" value="{{ address }}" aria-describedby="w-admin-help w-admin-error"{% if errors.address %} aria-invalid="true"{% endif %}>
-          <p class="field-error" id="w-admin-error">{% if errors.address %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.address }}{% endif %}</p>
+          <p class="field-error" id="w-admin-error">{% if errors.address %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.address }}{% endif %}</p>
         </div>
 
         {% elif step == "escrow" %}
@@ -125,7 +125,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
         that creates one) and Continue waits.{% endcomment %}
         {% if keyring_problem %}
         <div class="notice notice-danger" id="w-keyring" tabindex="-1">
-          <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>
+          <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
           <div class="notice-body"><p class="notice-title">{% if no_key %}There is no master key yet{% else %}Sync cannot use its master keys{% endif %}</p><p>{{ keyring_problem }}</p><p>Fix this on the server, then reload this page.</p></div>
         </div>
         {% elif keys %}
@@ -142,14 +142,14 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
           <p class="small muted" id="w-cmd-help-{{ forloop.counter }}">Print the key on the server with this command, then paste it into your password manager. This page never shows the key itself.</p>
           <div class="wizard-command">
             <code id="w-cmd-{{ forloop.counter }}">{{ key.command }}</code>
-            <button class="btn" type="button" data-copy="w-cmd-{{ forloop.counter }}" aria-describedby="w-cmd-help-{{ forloop.counter }} w-cmd-status-{{ forloop.counter }}-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-copy"/></svg>Copy command<span class="visually-hidden"> for key {{ key.key_id }}</span></button>
+            <button class="btn" type="button" data-copy="w-cmd-{{ forloop.counter }}" aria-describedby="w-cmd-help-{{ forloop.counter }} w-cmd-status-{{ forloop.counter }}-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-copy"/></svg>Copy command<span class="visually-hidden"> for key {{ key.key_id }}</span></button>
           </div>
           <p class="status-line" id="w-cmd-status-{{ forloop.counter }}" data-line-parts><span class="status-words"><span id="w-cmd-status-{{ forloop.counter }}-outcome" data-line-part="outcome" role="status"></span><span id="w-cmd-status-{{ forloop.counter }}-reason" data-line-part="reason"></span></span></p>
         </div>
         {% endfor %}
         <div class="field">
           <label class="check"><input type="checkbox" id="w-key-saved" name="key_saved" value="yes" autocomplete="off"{% if key_saved %} checked{% endif %} aria-describedby="w-key-saved-error"{% if errors.key_saved %} aria-invalid="true"{% endif %} data-key-saved>{{ key_saved_label }}</label>
-          <p class="field-error" id="w-key-saved-error">{% if errors.key_saved %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.key_saved }}{% endif %}</p>
+          <p class="field-error" id="w-key-saved-error">{% if errors.key_saved %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.key_saved }}{% endif %}</p>
         </div>
         {% endif %}
 
@@ -164,7 +164,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
             </optgroup>
             {% endfor %}
           </select>
-          <p class="field-error" id="w-tz-error">{% if errors.timezone %}<svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.timezone }}{% endif %}</p>
+          <p class="field-error" id="w-tz-error">{% if errors.timezone %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.timezone }}{% endif %}</p>
         </div>
         <h2>ParishSoft connection</h2>
         {% comment %}The API key is a credential slot (#2213) and Check
@@ -172,7 +172,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
         "Back-end behaviour the designs assume"); until then the step says
         so instead of offering fields that cannot work.{% endcomment %}
         <div class="notice notice-info">
-          <svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-info"/></svg>
+          <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg>
           <div class="notice-body"><p class="notice-title">Not available in this version</p><p>Connecting ParishSoft, with Check connection, arrives with Sync's ParishSoft module. Nothing is needed here now.</p></div>
         </div>
 
@@ -181,7 +181,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
         <dl class="wizard-review">
           <div class="wizard-review-group">
             <dt>Sign-in provider</dt>
-            <dd><p>{{ provider_name }}</p><p class="small muted mono">{{ provider.client_id }}</p>{% if provider.kind == entra %}<p class="small muted mono">Tenant {{ provider.tenant_id }}</p>{% endif %}{% if errors.provider_secret %}<p class="field-error" id="w-provider-secret" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{{ errors.provider_secret }}</p>{% else %}<p class="small muted">{% if secret_set %}Client secret saved{% else %}No client secret saved{% endif %}</p>{% endif %}</dd>
+            <dd><p>{{ provider_name }}</p><p class="small muted mono">{{ provider.client_id }}</p>{% if provider.kind == entra %}<p class="small muted mono">Tenant {{ provider.tenant_id }}</p>{% endif %}{% if errors.provider_secret %}<p class="field-error" id="w-provider-secret" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.provider_secret }}</p>{% else %}<p class="small muted">{% if secret_set %}Client secret saved{% else %}No client secret saved{% endif %}</p>{% endif %}</dd>
             <dd class="wizard-review-change"><a class="small" href="{{ change.provider }}" data-step-link="Sign-in provider">Change<span class="visually-hidden"> sign-in provider</span></a></dd>
           </div>
           {% if scope != "identity" %}
@@ -192,7 +192,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
           </div>
           <div class="wizard-review-group">
             <dt>Master key</dt>
-            <dd>{% if keyring_problem %}<p class="field-error" id="w-keyring" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="{% static 'sync/icons.svg' %}#i-error"/></svg>{% if not no_key %}Sync cannot use its master keys: {% endif %}{{ keyring_problem }}</p>{% else %}{% for key in keys %}<p>Key <code>{{ key.key_id }}</code>, copy saved in the password manager</p>{% endfor %}{% endif %}</dd>
+            <dd>{% if keyring_problem %}<p class="field-error" id="w-keyring" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{% if not no_key %}Sync cannot use its master keys: {% endif %}{{ keyring_problem }}</p>{% else %}{% for key in keys %}<p>Key <code>{{ key.key_id }}</code>, copy saved in the password manager</p>{% endfor %}{% endif %}</dd>
             <dd class="wizard-review-change"><a class="small" href="{{ change.escrow }}" data-step-link="Save the master key">Change<span class="visually-hidden"> master key</span></a></dd>
           </div>
           <div class="wizard-review-group">

@@ -276,7 +276,7 @@ def info_notice(page: str, title: str) -> str:
     and words); fails if the page has no such notice."""
     start = page.rindex('<div class="notice notice-info">', 0, page.index(title))
     notice = page[start : page.index("</div>\n", page.index(title))]
-    assert 'href="/static/sync/icons.svg#i-info"' in notice
+    assert 'href="/static/parishkit/icons.svg#i-info"' in notice
     assert f'<p class="notice-title">{title}</p>' in notice
     return notice
 

@@ -10,12 +10,13 @@ from pathlib import Path
 import pytest
 
 import parishkit.sync.core as core
+import parishkit.ui as ui
 from parishkit.sync.core import shell, views
 
 # Resolved from the package, so the checks hold from any working directory.
 CORE = Path(core.__file__).parent
 BASE = CORE / "templates" / "sync" / "base.html"
-ICONS = CORE / "static" / "sync" / "icons.svg"
+ICONS = Path(ui.__file__).parent / "static" / "parishkit" / "icons.svg"
 
 
 class Outline(HTMLParser):
@@ -116,7 +117,7 @@ def test_the_sidebar_lists_the_groups_with_icons_and_the_current_page(signed_in)
     ]
     assert [href for _, href, current, _, _ in links if current == "page"] == ["/logs/"]
     icons = [icon for _, _, _, icon, _ in links]
-    assert all(icon.startswith("/static/sync/icons.svg#i-") for icon in icons)
+    assert all(icon.startswith("/static/parishkit/icons.svg#i-") for icon in icons)
     assert icons[0].endswith("#i-dashboard") and icons[-1].endswith("#i-info")
     assert '<svg class="icon" aria-hidden="true">' in body
 
@@ -165,7 +166,7 @@ def test_pages_wait_for_javascript(signed_in, url):
     assert '<div class="js-required">' in body
     assert body.index("no-js-panel") < body.index("js-required")
     # The marker script is a same-origin file loaded before the stylesheet.
-    assert body.index('src="/static/sync/theme.js"') < body.index(
+    assert body.index('src="/static/parishkit/theme.js"') < body.index(
         'href="/static/sync/sync.css"'
     )
 
@@ -185,7 +186,7 @@ def test_the_body_carries_what_the_script_needs(signed_in):
     addresses are data attributes the helper reads."""
     body = signed_in.get("/").content.decode()
     assert re.search(
-        r'<body data-icons="/static/sync/icons\.svg" data-sign-in-url="/sign-in/" '
+        r'<body data-icons="/static/parishkit/icons\.svg" data-sign-in-url="/sign-in/" '
         r'data-csrf-url="/session/csrf-token" data-state-url="/session/state">',
         body,
     )
