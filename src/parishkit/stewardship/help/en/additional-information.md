@@ -1,0 +1,39 @@
+---
+title: Additional information
+audience: staff
+summary: Follow up what Families wrote when they asked for more information.
+pages: [information_queue, information_item]
+roles: [administrator, staff]
+phase: during
+---
+
+Each row is what one Family wrote on its form, with its
+[stage](help:glossary#stage). Deciding never changes what the Family wrote.
+
+## Decide a request {#decide}
+
+1. Leave **Stage** on **To review**.
+2. Read what the Family wrote. Choose the start of it in the row to see it
+   all.
+3. Choose an icon in the row: **Accept** it if the parish will follow it up,
+   or **Ignore** it if nothing needs doing.
+
+The note you add becomes the request's Staff notes.
+[Using the review lists](help:review-lists) has undoing and deciding several.
+
+## Follow it up {#handle}
+
+1. Set **Stage** to **To handle**, and choose **Apply filters**.
+2. Choose the start of what the Family wrote, which opens the request's own
+   page. Use the contact details there to answer the Family.
+3. Back on the list, choose **Handled** on its row.
+
+The request's own page also lists each earlier decision.
+
+## Download the requests {#download}
+
+Choose an export button below the table. To review and Ignored are exported
+together. To add every Staff decision, tick
+**Include complete Staff workflow history**.
+
+[Stages, in short](help:review-work#stages) explains the stages.

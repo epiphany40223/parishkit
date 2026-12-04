@@ -76,7 +76,8 @@ def test_each_role_has_its_parts():
         ADMINISTRATOR: (["before", "during", "after"], ["staff", "it"]),
         STAFF: (["during", "after"], ["staff"]),
         LEADER: ([], ["staff"]),
-        LEADS_NOTHING: ([], []),
+        # Their start page is the one page they open.
+        LEADS_NOTHING: ([], ["staff"]),
     }
     for actor in EVERYONE:
         assert centre.centre(actor).start and centre.centre(actor).leaders
@@ -247,7 +248,17 @@ def test_glossary_terms_say_which_topics_use_them():
 
     everything = used(ADMINISTRATOR)
     assert everything["Commitment period"] == ("Ministry requests",)
-    assert everything["Stage"] == ("Ministry requests",)
+    assert everything["Stage"] == (
+        "Additional information",
+        "Census changes",
+        "Limitations",
+        "Ministry requests",
+        "Pledges",
+        "Review one at a time",
+        "Review work overview",
+        "Using the review lists",
+        "Your start page",
+    )
     assert everything["Testing recipient"] == (
         "Before the campaign",
         "How Stewardship works",
