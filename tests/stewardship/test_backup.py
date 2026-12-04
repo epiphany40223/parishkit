@@ -5,7 +5,6 @@ stand-in that streams known bytes; the sealing, the archive, the manifest, the
 record, the retention and every refusal are the real code.
 """
 
-import base64
 import io
 import json
 import shutil
@@ -25,6 +24,15 @@ from parishkit.stewardship.deployment import ServiceRole, load_deployment
 from parishkit.stewardship.runtime_paths import RuntimeLayout, private_directory
 from parishkit.stewardship.runtime_topology import _service_config
 
+from .backup_keys import (
+    OLD_STORED_KEY,
+    private_key,
+    private_pem,
+    proof_code,
+    public_pem,
+    stored,
+)
+
 DUMP = b"PGDMP" + bytes(range(256)) * 40
 # The applied set the backup command reads in its session, as Django's
 # recorder returns it (keys are (app, name)).
@@ -41,11 +49,13 @@ def deployment(tmp_path, monkeypatch):
     provisioning.provision_runtime(
         configuration, image="parishkit-stewardship:development"
     )
-    private, public = backup_sealing.generate_keypair()
-    (tmp_path / "private").write_text(private)
+    # A throwaway ML-KEM-1024 pair: the private key as genpkey writes it, the
+    # public key installed as the backup_data file, as the making command
+    # writes it (#2548).
+    (tmp_path / "private").write_text(private_pem(private_key()))
     layout = RuntimeLayout(configuration)
     private_directory(layout.credential_directory("backup_data"), create=True)
-    write_private(layout.credential("backup_data"), public.encode())
+    write_private(layout.credential("backup_data"), public_pem(private_key()).encode())
     monkeypatch.setattr(
         backup,
         "dump_database",
@@ -711,73 +721,179 @@ def test_the_backup_command_refuses_grants_beyond_its_own(
         backup_commands._admit_backup_identity()
 
 
-def test_keygen_and_open_commands_roundtrip_and_refuse_generically(
-    tmp_path, capsys, monkeypatch
-):
-    """The console makes a key, opens a set with it and never echoes inputs."""
+def quiet_logging(monkeypatch):
+    """CLI unit tests keep no handler bound to a finished capture stream."""
     from parishkit.stewardship import backup_commands
 
-    # CLI unit tests must not retain handlers bound to a finished capture
-    # stream, or later tests' stderr carries a logging error.
     monkeypatch.setattr(backup_commands, "configure_logging", lambda: None)
-    key = tmp_path / "operator.key"
-    assert main(["backup-keygen", "--destination", str(key)]) == 0
-    made = json.loads(capsys.readouterr().out)
-    public = made["public_key"]
-    assert key.stat().st_mode & 0o777 == 0o600
-    assert main(["backup-keygen", "--destination", str(key)]) == 2
-    assert "refused" in capsys.readouterr().err
-    (tmp_path / "public").write_text(public + "\n")
-    recipient = backup_sealing.Recipient.load(tmp_path / "public")
-    # Keygen prints the fingerprint every backup sealed to this key reports.
-    assert made["recipient_fingerprint"] == recipient.fingerprint
+
+
+def sealed_set(tmp_path, recipient, data=DUMP):
+    """One sealed file of ``data`` for ``recipient``."""
     sealed = tmp_path / "set.sealed"
     with sealed.open("wb") as sink:
         backup_sealing.seal(
-            io.BytesIO(DUMP), sink, recipient=recipient, kind="database"
+            io.BytesIO(data), sink, recipient=recipient, kind="database"
         )
+    return sealed
+
+
+def open_command(key, sealed, out, *extra):
+    """Run backup-open; return its exit code."""
+    argv = ["backup-open", "--key", str(key), "--input", str(sealed)]
+    return main([*argv, "--destination", str(out), *extra])
+
+
+def test_the_open_command_roundtrips_and_refuses_with_one_sentence(
+    tmp_path, capsys, monkeypatch
+):
+    """backup-open opens a set with its key and never echoes inputs (#2548)."""
+    quiet_logging(monkeypatch)
+    key = tmp_path / "stewardship-backup.key"
+    key.write_text(private_pem(private_key()))
+    recipient = backup_sealing.parse_public_key(public_pem(private_key()))
+    sealed = sealed_set(tmp_path, recipient)
     out = tmp_path / "set.pgdump"
-    assert (
-        main(
-            [
-                "backup-open",
-                "--key",
-                str(key),
-                "--input",
-                str(sealed),
-                "--destination",
-                str(out),
-            ]
-        )
-        == 0
-    )
+    assert open_command(key, sealed, out) == 0
     opened_set = json.loads(capsys.readouterr().out)
     assert opened_set["kind"] == "database"
     # A successful open names the key, which the drill records as proof.
     assert opened_set["recipient_fingerprint"] == recipient.fingerprint
     assert out.read_bytes() == DUMP
     other = tmp_path / "other.key"
-    other.write_text(backup_sealing.generate_keypair()[0])
+    other.write_text(private_pem(private_key(1)))
     bad = tmp_path / "bad.pgdump"
-    assert (
-        main(
-            [
-                "backup-open",
-                "--key",
-                str(other),
-                "--input",
-                str(sealed),
-                "--destination",
-                str(bad),
-            ]
-        )
-        == 2
-    )
+    assert open_command(other, sealed, bad) == 2
     captured = capsys.readouterr()
-    assert "could not be opened" in captured.err and str(tmp_path) not in captured.err
-    assert not bad.exists()
+    assert captured.err == (
+        "ERROR: The sealed backup is for the key with fingerprint "
+        f"{recipient.fingerprint}, not this one.\n"
+    )
+    assert str(tmp_path) not in captured.err and not bad.exists()
+    # A tampered set leaves no partial output either.
+    data = bytearray(sealed.read_bytes())
+    data[-3] ^= 1
+    sealed.write_bytes(bytes(data))
+    assert open_command(key, sealed, bad) == 2
+    assert "failed authentication" in capsys.readouterr().err and not bad.exists()
     assert main(["backup", "--config", str(tmp_path / "private-config")]) == 2
     assert "private-config" not in capsys.readouterr().err
+
+
+def test_the_open_command_reads_a_passphrase_only_from_a_file_or_prompt(
+    tmp_path, capsys, monkeypatch
+):
+    """--passphrase-file's first line, or a prompt on a terminal; never echoed."""
+    quiet_logging(monkeypatch)
+    secret = b"correct horse battery staple"
+    key = tmp_path / "stewardship-backup.key"
+    key.write_text(private_pem(private_key(), secret))
+    recipient = backup_sealing.parse_public_key(public_pem(private_key()))
+    sealed = sealed_set(tmp_path, recipient)
+    folder = tmp_path / "pass"
+    folder.mkdir(mode=0o700)
+    passphrase = folder / "passphrase"
+    passphrase.write_bytes(secret + b"\r\nignored second line\n")
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    # No terminal and no file: the sentence, and nothing made.
+    assert open_command(key, sealed, tmp_path / "a") == 2
+    err = capsys.readouterr().err
+    assert err == (
+        "ERROR: This private key has a passphrase: run with -it to be asked "
+        "for it, or give --passphrase-file.\n"
+    )
+    assert not (tmp_path / "a").exists()
+    assert (
+        open_command(key, sealed, tmp_path / "b", "--passphrase-file", str(passphrase))
+        == 0
+    )
+    assert (tmp_path / "b").read_bytes() == DUMP
+    captured = capsys.readouterr()
+    assert secret.decode() not in captured.out + captured.err
+    passphrase.write_bytes(b"wrong\n")
+    assert (
+        open_command(key, sealed, tmp_path / "c", "--passphrase-file", str(passphrase))
+        == 2
+    )
+    assert capsys.readouterr().err == (
+        "ERROR: The passphrase does not open this private key.\n"
+    )
+    # A terminal prompts without echo.
+    from parishkit.stewardship import backup_commands
+
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+
+    asked = []
+    monkeypatch.setattr("sys.stdin", Terminal(""))
+    monkeypatch.setattr(
+        backup_commands.getpass,
+        "getpass",
+        lambda prompt: asked.append(prompt) or secret.decode(),
+    )
+    assert open_command(key, sealed, tmp_path / "d") == 0
+    assert asked == ["Passphrase for the private key: "]
+    # A passphrase that is no text of the terminal's encoding is a wrong one,
+    # and no error object that holds it goes any further.
+    unreadable = "correct horse\udcff"
+    monkeypatch.setattr(backup_commands.getpass, "getpass", lambda prompt: unreadable)
+    with pytest.raises(backup_sealing.SealError) as caught:
+        backup_commands._passphrase(None)()
+    assert str(caught.value) == backup_sealing.WRONG_PASSPHRASE
+    assert caught.value.__context__ is None and caught.value.__cause__ is None
+    assert open_command(key, sealed, tmp_path / "e") == 2
+    captured = capsys.readouterr()
+    assert captured.err == "ERROR: The passphrase does not open this private key.\n"
+    assert "correct horse" not in captured.out
+    assert not (tmp_path / "e").exists()
+    # The command has no option that takes the passphrase itself.
+    with pytest.raises(SystemExit):
+        main(["backup-open", "--passphrase", "x"])
+
+
+def test_the_key_check_command_admits_with_the_one_parser(
+    tmp_path, capsys, monkeypatch
+):
+    """backup-key-check prints the fingerprint, or the list's message."""
+    quiet_logging(monkeypatch)
+    public = tmp_path / "stewardship-backup.pub"
+    public.write_text(public_pem(private_key()))
+    assert main(["backup-key-check", "--public-key", str(public)]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "recipient_fingerprint": backup_sealing.parse_public_key(
+            public_pem(private_key())
+        ).fingerprint
+    }
+    for text, sentence in (
+        (private_pem(private_key()), "This is a PRIVATE key."),
+        (OLD_STORED_KEY + "\n", "This is a key in the old format"),
+        ("junk", "This is not one whole public key."),
+    ):
+        public.write_text(text)
+        assert main(["backup-key-check", "--public-key", str(public)]) == 2
+        captured = capsys.readouterr()
+        assert captured.out == "" and captured.err.startswith("ERROR: " + sentence)
+        assert text.strip() not in captured.err
+    # A file that cannot be read gets this sentence exactly: the switch's
+    # host half tells it from a key that is not admitted by it (#2548).
+    for unreadable in (tmp_path / "none", tmp_path):
+        assert main(["backup-key-check", "--public-key", str(unreadable)]) == 2
+        assert (
+            capsys.readouterr().err
+            == "ERROR: The backup public key file cannot be read.\n"
+        )
+    # It needs no configuration and takes no other option.
+    with pytest.raises(SystemExit):
+        main(["backup-key-check", "--config", str(public)])
+
+
+def test_the_keygen_and_prove_commands_are_gone(capsys):
+    """The pair is made and proved with openssl, never the image (#2548)."""
+    for command in ("backup-keygen", "backup-prove"):
+        with pytest.raises(SystemExit):
+            main([command])
+    capsys.readouterr()
 
 
 def test_backups_include_hosted_files(deployment):
@@ -794,98 +910,16 @@ def test_backups_include_hosted_files(deployment):
     assert backup.MAX_FILES_BYTES == 512 * 1024 * 1024
 
 
-def test_a_pasted_public_key_must_be_one_canonical_usable_key():
-    """Only a key some private key opens, in the form backup-keygen prints."""
-    private, public = backup_sealing.generate_keypair()
-    recipient = backup_sealing.parse_public_key(" " + public)
-    assert backup_sealing.public_text(recipient) == public.strip()
-    for text in (
-        "",
-        public.strip().rstrip("="),
-        json.dumps({"public_key": public.strip()}),
-        "A" * 43 + "=",  # the all-zero point
-        "AQ" + "A" * 41 + "=",  # a low-order point
-        "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA=",  # top bit set
-        "9v///////////////////////////////////////38=",  # p + 9
-        None,
-    ):
-        with pytest.raises(backup_sealing.SealError):
-            backup_sealing.parse_public_key(text)
-
-
-def test_about_half_of_private_keys_are_recognized_and_no_public_key_is():
-    """A private key with the top bit set can never be a public key."""
-    pairs = [backup_sealing.generate_keypair() for _ in range(64)]
-    assert not any(backup_sealing.looks_private(public) for _, public in pairs)
-    flagged = [private for private, _ in pairs if backup_sealing.looks_private(private)]
-    assert 0 < len(flagged) < 64
-    for private in flagged:
-        with pytest.raises(backup_sealing.SealError):
-            backup_sealing.parse_public_key(private)
-
-
-def test_a_proof_opens_only_with_the_matching_private_key():
-    """The sealed code comes back only from the key's own private half."""
-    private, public = backup_sealing.generate_keypair()
-    recipient = backup_sealing.parse_public_key(public)
-    challenge, code = backup_sealing.seal_proof(recipient)
-    assert challenge.startswith(backup_sealing.PROOF_PREFIX) and code not in challenge
-    assert len(challenge) <= backup_sealing.MAX_PROOF_TEXT
-    key = backup_sealing.PrivateKey(base64.b64decode(private))
-    assert backup_sealing.open_proof(challenge + "\n", key) == code
-    other = backup_sealing.PrivateKey.generate()
-    for text, private_key in ((challenge, other), ("PKBKP1:AAAA", key), ("x", key)):
-        with pytest.raises(backup_sealing.SealError):
-            backup_sealing.open_proof(text, private_key)
-    shown = backup_sealing.display_code(code)
-    assert len(shown) == 14 and shown.replace("-", "") == code
-    typed = " " + shown.lower().replace("0", "o").replace("1", "l") + " "
-    assert backup_sealing.normalize_code(typed) == code
-
-
-def test_the_prove_command_prints_the_code_and_refuses_generically(
-    tmp_path, capsys, monkeypatch
-):
-    """backup-prove reads the challenge from a file or standard input."""
-    from parishkit.stewardship import backup_commands
-
-    monkeypatch.setattr(backup_commands, "configure_logging", lambda: None)
-    key = tmp_path / "operator.key"
-    assert main(["backup-keygen", "--destination", str(key)]) == 0
-    public = json.loads(capsys.readouterr().out)["public_key"]
-    challenge, code = backup_sealing.seal_proof(backup_sealing.parse_public_key(public))
-    (tmp_path / "challenge").write_text(challenge + "\n")
-    assert (
-        main(
-            ["backup-prove", "--key", str(key), "--input", str(tmp_path / "challenge")]
-        )
-        == 0
-    )
-    printed = json.loads(capsys.readouterr().out)
-    assert printed["code"] == backup_sealing.display_code(code)
-    monkeypatch.setattr("sys.stdin", io.StringIO(challenge + "\n"))
-    assert main(["backup-prove", "--key", str(key)]) == 0
-    assert json.loads(capsys.readouterr().out)["code"] == printed["code"]
-    other = tmp_path / "other.key"
-    other.write_text(backup_sealing.generate_keypair()[0])
-    monkeypatch.setattr("sys.stdin", io.StringIO(challenge + "\n"))
-    assert main(["backup-prove", "--key", str(other)]) == 2
-    captured = capsys.readouterr()
-    assert "could not be opened" in captured.err and challenge not in captured.err
-    assert code not in captured.out + captured.err
-
-
 def test_a_configured_key_replaces_the_installed_file(deployment, tmp_path):
     """A set is sealed to the key an Administrator configured, when there is one."""
-    private, public = backup_sealing.generate_keypair()
-    (tmp_path / "configured").write_text(private)
+    (tmp_path / "configured").write_text(private_pem(private_key(1)))
     document = {
         "sections": {
             "integrations": [
                 {
                     "values": {
                         "kind": "backup_key",
-                        "settings": {"public_key": public.strip()},
+                        "settings": {"public_key": stored(private_key(1))},
                         "credential_fingerprint": None,
                     }
                 }
@@ -905,9 +939,13 @@ def test_a_configured_key_replaces_the_installed_file(deployment, tmp_path):
     assert opened(directory / backup.DUMP, tmp_path / "configured")[3] == DUMP
     with pytest.raises(backup_sealing.SealError):
         opened(directory / backup.DUMP, tmp_path / "private")
-    document["sections"]["integrations"][0]["values"]["settings"]["public_key"] = "x"
-    with pytest.raises(ConfigError):
-        backup.recipient_from(document)
+    # No older form is admitted (#2548, "No older configured key"): an
+    # X25519 line, or anything else, refuses the backup for its key.
+    settings = document["sections"]["integrations"][0]["values"]["settings"]
+    for damaged in (OLD_STORED_KEY, "x", stored(private_key(1))[:-4]):
+        settings["public_key"] = damaged
+        with pytest.raises(backup.BackupKeyUnusable):
+            backup.recipient_from(document)
 
 
 def _failed_open(tmp_path, capsys, monkeypatch, manifest):
@@ -915,24 +953,34 @@ def _failed_open(tmp_path, capsys, monkeypatch, manifest):
     from parishkit.stewardship import backup_commands
 
     monkeypatch.setattr(backup_commands, "configure_logging", lambda: None)
-    sealed = tmp_path / "set.sealed"
-    sealed.write_bytes(b"not a sealed file")
+    sealed = sealed_set(
+        tmp_path, backup_sealing.parse_public_key(public_pem(private_key()))
+    )
     if manifest is not None:
         (tmp_path / "manifest.json").write_text(manifest)
     key = tmp_path / "operator.key"
-    key.write_text(backup_sealing.generate_keypair()[0])
+    key.write_text(private_pem(private_key()))
+    # A destination that exists already: not a refusal of the set itself, so
+    # the generic line (with the release hint) is what the command prints.
+    destination = tmp_path / "out"
+    destination.write_bytes(b"")
     argv = ["backup-open", "--key", str(key), "--input", str(sealed)]
-    assert main([*argv, "--destination", str(tmp_path / "out")]) == 2
+    assert main([*argv, "--destination", str(destination)]) == 2
     return capsys.readouterr().err
 
 
 def test_open_refusal_names_the_sets_own_release_image(tmp_path, capsys, monkeypatch):
-    """A set from another release is opened with that release's image (#1580)."""
+    """A set from another release is opened with that release's image (#1580).
+
+    The hint goes with the generic refusal only: a set refused for its
+    format gets its sentence and nothing more (#2548), since there is no
+    backward compatibility.
+    """
     manifest = json.dumps(
         {"application_version": "0.0.1", "image": "registry.example/app@sha256:ab12"}
     )
     err = _failed_open(tmp_path, capsys, monkeypatch, manifest)
-    assert "could not be opened" in err
+    assert err.startswith("ERROR: the sealed backup could not be opened")
     assert "set's own release image" in err
     assert "release 0.0.1" in err and "registry.example/app@sha256:ab12" in err
     assert str(tmp_path) not in err
@@ -945,7 +993,9 @@ def test_open_refusal_without_a_usable_manifest_stays_generic(
     from parishkit import __version__
 
     err = _failed_open(tmp_path, capsys, monkeypatch, None)
-    assert "could not be opened" in err and "set's own release image" in err
+    assert err.endswith(
+        "use a new destination. A set is opened with that set's own release image.\n"
+    )
     assert "taken by release" not in err
     same = json.dumps({"application_version": __version__, "image": "x@sha256:1"})
     assert "taken by release" not in _failed_open(tmp_path, capsys, monkeypatch, same)
@@ -962,3 +1012,148 @@ def test_open_refusal_without_a_usable_manifest_stays_generic(
     deep = "[" * 200000 + "]" * 200000
     err = _failed_open(tmp_path, capsys, monkeypatch, deep)
     assert "could not be opened" in err and "taken by release" not in err
+
+
+def test_an_older_format_set_gets_one_sentence_even_beside_its_manifest(
+    tmp_path, capsys, monkeypatch
+):
+    """PKBK1, and the unreleased RSA format: no hint, whatever the manifest."""
+    quiet_logging(monkeypatch)
+    key = tmp_path / "operator.key"
+    key.write_text(private_pem(private_key()))
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"application_version": "0.0.1", "image": "x@sha256:ab12"})
+    )
+    for magic, sentence in (
+        (
+            b"PKBK1\n",
+            "This backup was sealed in the older format, which this "
+            "release cannot open.",
+        ),
+        (b"PKBK2\n", "This is not a sealed backup."),
+    ):
+        sealed = tmp_path / "set.sealed"
+        sealed.write_bytes(magic + b"{}\n")
+        assert open_command(key, sealed, tmp_path / "out") == 2
+        assert capsys.readouterr().err == f"ERROR: {sentence}\n"
+        assert not (tmp_path / "out").exists()
+
+
+def test_a_file_that_is_no_sealed_backup_gets_its_own_sentence(
+    tmp_path, capsys, monkeypatch
+):
+    """Not the magic: one sentence, no release hint (it quotes no data)."""
+    quiet_logging(monkeypatch)
+    key = tmp_path / "operator.key"
+    key.write_text(private_pem(private_key()))
+    sealed = tmp_path / "set.sealed"
+    sealed.write_bytes(b"not a sealed file")
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"application_version": "0.0.1"})
+    )
+    assert open_command(key, sealed, tmp_path / "out") == 2
+    assert capsys.readouterr().err == "ERROR: This is not a sealed backup.\n"
+
+
+def test_the_manifest_carries_a_key_check_the_fixed_command_reads(deployment, tmp_path):
+    """Decapsulating key_check with the kept private key gives key_check_code.
+
+    The manifest keeps version 1, and its key_check line is the one the
+    fixed sed expression extracts (operations "Manifest key check").
+    """
+    import re
+
+    manifest = backup.run_backup(
+        deployment, migrations=MIGRATIONS, record=lambda **facts: None
+    )
+    assert manifest["version"] == 1
+    assert re.fullmatch(r"[A-Za-z0-9+/=]{2092}", manifest["key_check"])
+    assert (
+        proof_code(manifest["key_check"], private_key()) == manifest["key_check_code"]
+    )
+    (directory,) = deployment.paths["backups"].iterdir()
+    text = (directory / backup.MANIFEST).read_text()
+    # The command's sed expression, as a Python pattern, on each line.
+    pattern = re.compile(r'^ *"key_check": "([A-Za-z0-9+/=]*)",*$')
+    found = [m[1] for line in text.splitlines() if (m := pattern.match(line))]
+    assert found == [manifest["key_check"]]
+    assert len(text.encode()) < 64 * 1024
+
+
+@pytest.mark.parametrize(
+    "content",
+    [None, OLD_STORED_KEY + "\n", "junk\n", "PRIVATE"],
+)
+def test_an_unusable_installed_key_refuses_before_writing_anything(deployment, content):
+    """A missing file, an X25519 key or a damaged one: no set, no record."""
+    key = RuntimeLayout(deployment).credential("backup_data")
+    if content is None:
+        key.unlink()
+    else:
+        key.write_text(content if content != "PRIVATE" else private_pem(private_key()))
+    records = []
+    with pytest.raises(backup.BackupKeyUnusable) as caught:
+        backup.run_backup(
+            deployment,
+            migrations=MIGRATIONS,
+            record=lambda **facts: records.append(facts),
+        )
+    assert caught.value.failure_kind == "backup_key_unusable"
+    assert records == [] and list(deployment.paths["backups"].iterdir()) == []
+
+
+def test_the_backup_command_prints_the_switch_line_for_an_unusable_key(
+    tmp_path, capsys, monkeypatch, caplog
+):
+    """Exit 2 with the fixed line, the category logged, the entry tried."""
+    import logging
+
+    from parishkit.stewardship import backup_commands
+
+    quiet_logging(monkeypatch)
+    tried = []
+
+    def refuse(config, **options):
+        raise backup.BackupKeyUnusable("no admitted key")
+
+    monkeypatch.setattr(backup_commands, "_backup", refuse)
+    monkeypatch.setattr(
+        backup_commands, "record_key_unusable", lambda: tried.append(True)
+    )
+    with caplog.at_level(logging.ERROR):
+        assert main(["backup", "--config", str(tmp_path / "x.json")]) == 2
+    assert capsys.readouterr().err == backup_commands.KEY_UNUSABLE + "\n"
+    assert backup_commands.KEY_UNUSABLE == (
+        "ERROR: backup refused: the backup encryption key is missing or in the "
+        "old format; install a new key as the backup runbook's switch steps say"
+    )
+    assert tried == [True]
+    assert any(
+        getattr(record, "extra", {}).get("failure_kind") == "backup_key_unusable"
+        for record in caplog.records
+    )
+
+
+def test_the_unusable_key_entry_is_best_effort(monkeypatch, caplog):
+    """A refused or impossible write is logged and never raises."""
+    import logging
+
+    import django.db
+
+    from parishkit.stewardship import backup_commands
+
+    class Refusing:
+        def cursor(self):
+            raise django.db.DatabaseError("refused")
+
+    monkeypatch.setattr(django.db, "connection", Refusing())
+    monkeypatch.setattr(django.db.transaction, "atomic", lambda: _null())
+    with caplog.at_level(logging.WARNING):
+        assert backup_commands.record_key_unusable() is False
+
+
+def _null():
+    """A do-nothing context manager standing in for a transaction."""
+    from contextlib import nullcontext
+
+    return nullcontext()

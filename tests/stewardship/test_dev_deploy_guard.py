@@ -56,9 +56,10 @@ def test_the_family_login_check_runs_before_anything_changes():
 # A stand-in for docker (and for the root-only `install -o`) that records
 # every call and answers as a healthy, set-up deployment would. FAKE_NOOP is
 # what the upgrade-check query answers; FAKE_RENDER_FAIL makes rendering
-# it fail, FAKE_WEB_FAIL makes web never turn healthy, and FAKE_STOP_FAIL
-# makes every `compose stop` fail. FAKE_DIGESTS, when set, is what a
-# RepoDigests inspect answers (a released image's pull check).
+# it fail, FAKE_KEY_REFUSED makes it refuse the backup key (#2548),
+# FAKE_WEB_FAIL makes web never turn healthy, and FAKE_STOP_FAIL makes
+# every `compose stop` fail. FAKE_DIGESTS, when set, is what a RepoDigests
+# inspect answers (a released image's pull check).
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 echo "$*" >>"$FAKE_LOG"
 if [ -n "$FAKE_STOP_FAIL" ] && [[ "$*" == *" stop "* ]]; then
@@ -66,6 +67,12 @@ if [ -n "$FAKE_STOP_FAIL" ] && [[ "$*" == *" stop "* ]]; then
     exit 1
 fi
 if [ -n "$FAKE_RENDER_FAIL" ] && [[ "$*" == *" upgrade-check "* ]]; then
+    echo "ERROR: upgrade check unavailable; run migration and grants" >&2
+    exit 2
+fi
+if [ -n "$FAKE_KEY_REFUSED" ] && [[ "$*" == *" upgrade-check "* ]]; then
+    echo "ERROR: upgrade refused: the installed backup_data file holds no" \
+        "usable backup encryption key" >&2
     exit 2
 fi
 if [ -n "$FAKE_WEB_FAIL" ]; then
@@ -244,6 +251,23 @@ def test_a_failed_render_runs_both_commands(tmp_path):
     assert migration < first(calls, "database-grants --config")
     assert "upgrade check could not be rendered" in output
     assert "answered: no query (the render failed)" in output
+    # The check's own line stays visible; only a key refusal adds the hint.
+    assert "ERROR: upgrade check unavailable" in output
+    assert "backups will refuse" not in output
+
+
+def test_a_refused_backup_key_names_what_backups_need(tmp_path):
+    """A dev deployment with no openssl backup key deploys as on a failed
+    render, and is told why its backups will refuse (#2548)."""
+    calls, output = run_remote(tmp_path, "t", key_refused=True)
+    assert not any("PGOPTIONS" in call for call in calls)
+    assert first(calls, "run --rm -T migration") < first(
+        calls, "database-grants --config"
+    )
+    assert "ERROR: upgrade refused: the installed backup_data file" in output
+    hint = output.index("backups will refuse (CRITICAL) until the backup_data")
+    assert output.index("upgrade check could not be rendered") < hint
+    assert "ML-KEM-1024 public key made with openssl" in output[hint:]
 
 
 def test_web_that_never_turns_healthy_fails_the_deploy(tmp_path):

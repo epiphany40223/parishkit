@@ -1,21 +1,22 @@
 """Set or replace the public key backups are sealed to, from the Admin portal.
 
-Backups are sealed to an X25519 public key whose private half the parish
-keeps off the server (see ``backup_sealing``). The operator installs the
-first public key by hand as the ``backup_data`` file; this page lets an
-Administrator store a replacement as the one setting of the key-less
+Backups are sealed to an ML-KEM-1024 public key whose private key the parish
+keeps on its own computer (#2548; see ``backup_sealing``). The operator
+installs the first public key as the ``backup_data`` file; this page lets
+an Administrator store a replacement as the one setting of the key-less
 ``backup_key`` integration, which every later backup seals to (#198).
 
-A pasted key is admitted only after the Administrator proves they hold its
-private key: the page seals a short random code to it, and they type back
-the code ``pk-stewardship backup-prove`` prints on their key machine. The
-code's keyed hash and the pasted text, encrypted under a server key, travel
-in the page's signed intent, so nothing unproved is stored here and nothing
-pasted is ever shown back: a private key pasted by mistake cannot pass the
-proof and never reaches the page source. The change itself is an ordinary
-configuration request: its intake audit is written in the same transaction,
-the configuration installer applies it, and the activation records a
-security event that every Administrator is told about.
+A pasted key is admitted by the one parser (operations specification,
+"Admitted public keys"), which refuses a private key first, and then only
+after the Administrator proves they hold its private key: the page
+encapsulates a fresh secret to it, and they paste back the short code of
+that secret which the fixed ``openssl`` command prints on their own
+computer. The code's keyed hash and the pasted key's stored form, encrypted
+under a server key, travel in the page's signed intent, so nothing unproved
+is stored here and nothing pasted is ever shown back. The change itself
+is an ordinary configuration request: its intake audit is written in the
+same transaction, the configuration installer applies it, and the
+activation records a security event that every Administrator is told about.
 """
 
 import base64
@@ -31,17 +32,23 @@ from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_variables
 from nacl.exceptions import CryptoError
-from nacl.public import PrivateKey
 from nacl.secret import SecretBox
 
 from parishkit.stewardship.backup_sealing import (
+    KEY_REFUSALS,
+    CodeRefused,
+    KeyRefused,
     SealError,
-    fingerprint,
-    looks_private,
-    normalize_code,
     parse_public_key,
+    parse_stored_key,
     public_text,
+    read_code,
     seal_proof,
+)
+from parishkit.stewardship.backup_sealing import (
+    # Re-exported (the redundant alias says so): the page's key limit, read
+    # from this module beside MAX_FIELD and MAX_KEY_TEXT.
+    MAX_PUBLIC_KEY as MAX_PUBLIC_KEY,
 )
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.refusals import (
@@ -62,21 +69,42 @@ PROOF_SALT = "stewardship-backup-key-proof-v1"
 PROOF_SECONDS = 900
 
 WRONG_CODE = _(
-    "That code does not match. Check that you used the private key that "
-    "belongs to this public key, and type the code exactly as backup-prove "
-    "printed it."
+    "That code does not match. Either the private key you used is not the "
+    "pair of the public key you pasted (openssl prints no error for a wrong "
+    "key), or the challenge changed while it was copied. Check that you ran "
+    "the command in the new key folder, with its stewardship-backup.key, and "
+    "copy the challenge again with Copy challenge; or choose Start over and "
+    "paste that folder's public key."
+)
+CODE_FORMAT = _(
+    "Paste the 16-character code the command printed: digits 0 to 9 and letters a to f."
+)
+CODE_OPENSSL_FAILED = _(
+    "openssl did not open the challenge: this is the code the command prints "
+    "after an error. Look at the error above the code in the terminal (a "
+    "wrong passphrase, a challenge that was not copied, or a terminal outside "
+    "the key folder), then try again from step 2."
 )
 # PROOF_SECONDS, in the reader's words.
 EXPIRED = _(
     "This code has expired: a code works for 15 minutes after Continue. "
-    "Choose Start over and paste the public key again, then run "
-    "backup-prove on the new line."
+    "Choose Start over and paste the public key again, then copy the new "
+    "challenge."
 )
 
-# A pasted key or typed code is short, and a signed intent a few hundred
-# characters; anything longer is not one.
+# A typed code is short; anything longer is not one. A pasted public key has
+# its own limit (``MAX_PUBLIC_KEY``, from the operations specification),
+# checked by the parser after it has looked for a private key in the whole
+# text, which only the request's own size limit bounds. pk-admin reads at
+# most ``MAX_KEY_TEXT`` bytes of a public key file plus one (its wrapper's
+# PUBLIC_KEY_LIMIT): far more than any private key's base64 (an ML-KEM-1024
+# key OpenSSL wrote in its default form is about 6,500 characters), so the
+# parser still names a pasted private key, PEM or bare base64, before the
+# length (#2548). A signed intent carries the key's encrypted stored form
+# (about 2,900 characters) and the challenge (2,092).
 MAX_FIELD = 200
-MAX_INTENT = 2000
+MAX_KEY_TEXT = 16384
+MAX_INTENT = 8192
 
 
 @dataclass(frozen=True)
@@ -110,7 +138,7 @@ def key_status(configuration):
     if record is not None:
         text = record["values"]["settings"]["public_key"]
         return KeyStatus(
-            "configured", parse_public_key(text).fingerprint, public_key=text
+            "configured", parse_stored_key(text).fingerprint, public_key=text
         )
     from parishkit.stewardship.jobs.backup_models import BackupRun
 
@@ -126,7 +154,7 @@ def key_status(configuration):
 
 def _proof(nonce, code):
     """The code's keyed hash; the server key keeps it from being guessed offline."""
-    return salted_hmac(PROOF_SALT, f"{nonce}:{code}").hexdigest()
+    return salted_hmac(PROOF_SALT, f"{nonce}:{code}", algorithm="sha256").hexdigest()
 
 
 def _box():
@@ -135,52 +163,39 @@ def _box():
     return SecretBox(key)
 
 
-@sensitive_variables("text", "raw")
+class KeyChangeRefused(ValueError):
+    """A pasted key the page refuses: ``args`` are (message, error code)."""
+
+    @property
+    def code(self):
+        return self.args[1]
+
+
+@sensitive_variables("text")
 def check_new_key(text, status):
     """Admit a pasted public key for proof; return its Recipient.
 
-    Refuses anything that is not one usable public key, the key already in
-    use, and (the one mistake that can be caught) the current key's private
-    half: a private key's text looks like a public key, and pasting it here
-    would put it on the server.
+    The one parser's refusals, in the operations specification's order
+    ("Admitted public keys", a private key first, whatever its length),
+    then, on the page and in ``pk-admin`` only, the key already in use
+    (``key_in_use``). Each is a ``KeyChangeRefused`` with the list's words
+    and stable error code, which never quote the text.
     """
-    if looks_private(text):
-        raise ValueError(
-            _(
-                "This is a PRIVATE key, not a public key. Never paste a private "
-                "key into any web page. It was not saved, but treat it as "
-                "exposed: make a new key pair and paste only its public_key."
-            )
-        )
     try:
         recipient = parse_public_key(text)
-    except SealError:
-        raise ValueError(
-            _(
-                "This is not a backup public key. Paste only the public_key "
-                "value backup-keygen printed: one line of 44 characters "
-                "ending in =."
-            )
-        ) from None
-    raw = bytes(recipient.public)
-    if status.fingerprint is not None and (
-        fingerprint(PrivateKey(raw).public_key) == status.fingerprint
-    ):
-        raise ValueError(
-            _(
-                "This is the PRIVATE key for the current backup key, not a "
-                "public key. Never paste a private key into any web page. It "
-                "was not saved, but treat it as exposed: make a new key pair "
-                "and replace the key."
-            )
-        )
+    except KeyRefused as error:
+        raise KeyChangeRefused(str(error), error.code) from None
     if recipient.fingerprint == status.fingerprint:
-        raise ValueError(_("This key is already the backup encryption key."))
+        raise KeyChangeRefused(KEY_REFUSALS["key_in_use"], "key_in_use")
     return recipient
 
 
 def start_proof(actor, configuration, recipient):
-    """Seal a new code to the key; return (challenge, signed intent)."""
+    """Encapsulate a new secret to the key; return (challenge, signed intent).
+
+    The secret's code is kept only as a keyed hash, in the intent; the
+    secret itself is dropped at once.
+    """
     challenge, code = seal_proof(recipient)
     nonce = secrets.token_hex(16)
     sealed = _box().encrypt(public_text(recipient).encode("ascii"))
@@ -188,13 +203,13 @@ def start_proof(actor, configuration, recipient):
         {
             "actor": str(actor.identity),
             "base": configuration.active_configuration.digest,
-            # Encrypted: until the proof passes it may be a private key.
+            # Encrypted: nothing unproved leaves this intent readable.
             "key": base64.b64encode(sealed).decode("ascii"),
             "fingerprint": recipient.fingerprint,
             "nonce": nonce,
             "proof": _proof(nonce, code),
             # Kept so a mistyped code can be tried again against the same
-            # challenge; it is sealed, so it reveals nothing.
+            # challenge; only the private key opens it.
             "challenge": challenge,
         },
         salt=PROOF_SALT,
@@ -220,16 +235,17 @@ def load_intent(actor, configuration, intent, *, expiring=True):
 
 
 def finish_proof(actor, configuration, intent, code):
-    """Check the typed code; return the proved key text, or None.
+    """Check the pasted code; return the proved key text.
 
-    The key is decrypted only once the code matches, so an unproved paste
-    never leaves the intent's ciphertext.
+    Raises ``CodeRefused`` with ``code_format``, ``code_openssl_failed``
+    (the code the fixed commands print when openssl failed) or
+    ``code_mismatch``. The key is decrypted only once the code matches, so
+    an unproved paste never leaves the intent's ciphertext.
     """
     value = load_intent(actor, configuration, intent)
-    if not constant_time_compare(
-        _proof(value["nonce"], normalize_code(code)), value["proof"]
-    ):
-        return None
+    typed = read_code(code)
+    if not constant_time_compare(_proof(value["nonce"], typed), value["proof"]):
+        raise CodeRefused("code_mismatch")
     return proved_key(value)
 
 
@@ -238,10 +254,10 @@ def proved_key(value):
     try:
         sealed = base64.b64decode(value["key"], validate=True)
         text = _box().decrypt(sealed).decode("ascii")
-    except (ValueError, CryptoError):
+        if parse_stored_key(text).fingerprint != value["fingerprint"]:
+            raise ValueError
+    except (ValueError, CryptoError, SealError):
         raise ValueError("Invalid key change intent.") from None
-    if parse_public_key(text).fingerprint != value["fingerprint"]:
-        raise ValueError("Invalid key change intent.")
     return text
 
 
@@ -342,7 +358,7 @@ def review_change(service, configuration, actor, text):
     )
     return (
         key_status(configuration).fingerprint,
-        parse_public_key(text).fingerprint,
+        parse_stored_key(text).fingerprint,
         token,
     )
 
@@ -403,9 +419,18 @@ def backup_key_page(request, service, actor):
             raise unexpected_fields(request.POST, allowed=allowed)
         status = key_status(configuration)
         try:
-            recipient = check_new_key(_field(request, "public_key"), status)
-        except ValueError as error:
-            return _render(request, configuration, status=400, key_error=error.args[0])
+            # No field limit of its own: the parser looks for a private key
+            # in the whole text (the request's size limit bounds it) before
+            # it checks MAX_PUBLIC_KEY.
+            recipient = check_new_key(request.POST.get("public_key", ""), status)
+        except KeyChangeRefused as error:
+            return _render(
+                request,
+                configuration,
+                status=400,
+                codes=(error.code,),
+                key_error=error.args[0],
+            )
         challenge, intent = start_proof(actor, configuration, recipient)
         return _render(
             request,
@@ -425,14 +450,19 @@ def backup_key_page(request, service, actor):
         return _refuse_code(
             request, configuration, actor, intent, "code_expired", expiring=False
         )
-    if text is None:
+    except CodeRefused as error:
         # Show the same challenge again: its code is still the right one.
-        return _refuse_code(request, configuration, actor, intent, "code_mismatch")
+        return _refuse_code(request, configuration, actor, intent, error.code)
     return _review(request, service, configuration, actor, text)
 
 
-# Each refusal of a typed code: its closed error code and its words.
-CODE_REFUSALS = {"code_mismatch": WRONG_CODE, "code_expired": EXPIRED}
+# Each refusal of a pasted code: its closed error code and its words.
+CODE_REFUSALS = {
+    "code_format": CODE_FORMAT,
+    "code_openssl_failed": CODE_OPENSSL_FAILED,
+    "code_mismatch": WRONG_CODE,
+    "code_expired": EXPIRED,
+}
 
 
 def _refuse_code(request, configuration, actor, intent, code, *, expiring=True):

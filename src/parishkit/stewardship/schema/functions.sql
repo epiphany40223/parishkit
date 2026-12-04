@@ -4059,7 +4059,12 @@ BEGIN
         -- it.
         OR (current_user='pk_stewardship_mail_dispatch' AND
             (NEW.schema,NEW.event,NEW.level) IN (
-                ('failure','retry_refusal_unrecorded','CRITICAL')))) THEN
+                ('failure','retry_refusal_unrecorded','CRITICAL')))
+        -- Backup: a backup refused because no usable backup encryption key
+        -- is installed (#2548), CRITICAL so an incident opens at once.
+        OR (current_user='pk_stewardship_backup_worker' AND
+            (NEW.schema,NEW.event,NEW.level) IN (
+                ('failure','backup_key_unusable','CRITICAL')))) THEN
         RAISE EXCEPTION 'This login may not record this operational entry'
             USING ERRCODE = '42501';
     END IF;

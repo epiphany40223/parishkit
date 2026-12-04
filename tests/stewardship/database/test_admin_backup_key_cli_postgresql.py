@@ -26,11 +26,12 @@ from parishkit.stewardship.accounts.policy_models import PolicySecurityEvent
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent, OperationalLog
 
+from ..backup_keys import proof_code, stored
 from .automation_builders import as_staff, paired
 from .campaign_builders import change
 from .test_admin_report_email_cli_postgresql import revoke
 from .test_admin_test_sample_cli_postgresql import runner
-from .test_backup_key_postgresql import configured, keypair, private_key_text
+from .test_backup_key_postgresql import configured, keypair, private_texts
 from .test_backup_postgresql import recorded
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -48,9 +49,17 @@ def line(tag, value):
     return tag + b" " + base64.b64encode(value) + b"\n"
 
 
-def challenge(admin, secret, public):
-    """Run ``integration backup-key challenge`` with ``public`` as its line."""
-    body = b"" if public is None else line(b"pk-admin-public-key/1", public.encode())
+def challenge(admin, secret, public, *, wrapper=True):
+    """Run ``integration backup-key challenge`` with ``public`` as its line.
+
+    As the host wrapper sends it: at most ``MAX_KEY_TEXT`` plus one byte
+    (its ``head -c``), which carries any private key whole;
+    ``wrapper=False`` sends it all.
+    """
+    value = None if public is None else public.encode()
+    if value is not None and wrapper:
+        value = value[: backup_key.MAX_KEY_TEXT + 1]
+    body = b"" if value is None else line(b"pk-admin-public-key/1", value)
     return admin(
         "integration",
         "backup-key",
@@ -96,10 +105,8 @@ def proved(admin, secret, private, public):
     code, document, _ = challenge(admin, secret, public)
     assert code == 0, document
     result = document["result"]
-    answer = backup_sealing.open_proof(result["challenge"], private)
-    code, review, _ = preview(
-        admin, secret, result["intent"], backup_sealing.display_code(answer).lower()
-    )
+    answer = proof_code(result["challenge"], private)
+    code, review, _ = preview(admin, secret, result["intent"], answer)
     assert code == 0, review
     return result, review["result"]
 
@@ -154,19 +161,27 @@ def test_a_key_is_proved_reviewed_confirmed_and_announced(admin, caplog):
     assert result["current"]["fingerprint"] == "d" * 16
     assert result["current"]["backup_at"] is not None
     assert result["fingerprint"] == fingerprint
-    assert result["challenge"].startswith("PKBKP1:")
-    proof = backup_sealing.open_proof(result["challenge"], private)
+    # The challenge is the bare base64 line the fixed openssl command reads.
+    assert len(result["challenge"]) == backup_sealing.CHALLENGE_LENGTH
+    proof = proof_code(result["challenge"], private)
     # The intent hides the pasted key, as the page's hidden field does.
     assert public not in json.dumps(
         signing.loads(result["intent"], salt=backup_key.PROOF_SALT)
     )
 
-    code, document, errors = preview(admin, secret, result["intent"], "0000-0000-0000")
-    outputs += [json.dumps(document), errors]
-    assert code == 1 and refused(document, "invalid") == ["code"]
-    assert "does not match" in document["error"]["fields"][0]["message"]
+    # A code that is not one, the code a failed openssl prints and a wrong
+    # one are each ``invalid`` at ``code``, in the page's words.
+    for typed, words in (
+        ("0000-0000-0000", "16-character code"),
+        (backup_sealing.FAILED_CODE, "openssl did not open the challenge"),
+        ("0000-0000-0000-0000", "does not match"),
+    ):
+        code, document, errors = preview(admin, secret, result["intent"], typed)
+        outputs += [json.dumps(document), errors]
+        assert code == 1 and refused(document, "invalid") == ["code"]
+        assert words in document["error"]["fields"][0]["message"]
     # The same intent can be answered again; the code is read leniently.
-    typed = backup_sealing.display_code(proof).lower()
+    typed = "-".join(proof[i : i + 4] for i in range(0, 16, 4)).upper()
     code, document, errors = preview(admin, secret, result["intent"], f" {typed}\n")
     outputs += [json.dumps(document), errors]
     assert code == 0, document
@@ -195,7 +210,7 @@ def test_a_key_is_proved_reviewed_confirmed_and_announced(admin, caplog):
         event_type="config_request_staged", subject_id=request.pk
     ).exists()
     install_request(admin.service.store, request_id=request_id, correlation_id=uuid4())
-    assert configured(admin.service.store) == [{"public_key": public}]
+    assert configured(admin.service.store) == [{"public_key": stored(private)}]
     [event] = PolicySecurityEvent.objects.filter(kind="backup_key_replaced")
     assert (event.before_roles, event.after_roles) == (["d" * 16], [fingerprint])
     # A repeat returns the original request and records nothing new.
@@ -204,9 +219,7 @@ def test_a_key_is_proved_reviewed_confirmed_and_announced(admin, caplog):
     assert again["result"]["request"]["request_id"] == str(request_id)
     assert trail() == (1, 1, 1, 1)
     secret_values = (
-        base64.b64encode(bytes(private)).decode(),
         proof,
-        backup_sealing.display_code(proof),
         typed,
     )
     nowhere(outputs, *secret_values)
@@ -218,15 +231,21 @@ def test_challenge_refusals_never_echo_the_paste(admin):
     """Not a key, a private key and the key already in use are refused at
     ``public_key`` in the page's words, never quoting the paste."""
     _, secret, _ = paired(admin.service)
-    flagged = private_key_text(top_bit=True)
     for text, words in (
-        ("{not a key}", "not a backup public key"),
-        (flagged, "PRIVATE key"),
+        ("{not a key}", "not one whole public key"),
+        *((text, "PRIVATE key") for text in private_texts()),
+        # Over the limit, a private key (above) still gets its own words
+        # first; anything else is too long, even cut to what the wrapper
+        # sends.
+        ("k" * 4097, "too long to be a backup public key"),
+        ("k" * (backup_key.MAX_KEY_TEXT * 2), "too long to be a backup public key"),
     ):
         code, document, errors = challenge(admin, secret, text)
         assert code == 1 and refused(document, "invalid") == ["public_key"]
         assert words in document["error"]["fields"][0]["message"]
-        nowhere([json.dumps(document), errors], text)
+        for line in text.splitlines():
+            if "PRIVATE KEY" not in line:
+                nowhere([json.dumps(document), errors], line[:40])
     private, public = keypair()
     _, review = proved(admin, secret, private, public)
     _, document, _ = confirm(admin, secret, review["preview"]["token"])
@@ -238,12 +257,11 @@ def test_challenge_refusals_never_echo_the_paste(admin):
     code, document, _ = challenge(admin, secret, public)
     assert code == 1 and refused(document, "invalid") == ["public_key"]
     assert "already the backup" in document["error"]["fields"][0]["message"]
-    leaked = base64.b64encode(bytes(private)).decode()
-    code, document, errors = challenge(admin, secret, leaked)
-    assert code == 1 and refused(document, "invalid") == ["public_key"]
-    nowhere([json.dumps(document), errors], leaked)
-    code, document, _ = challenge(admin, secret, "k" * 201)
-    assert code == 1 and refused(document, "invalid") == ["public_key"]
+    # More than the wrapper ever sends (the limit plus one byte), by more
+    # than base64's three-byte padding, is a usage error that names nothing.
+    too_much = "k" * (backup_key.MAX_KEY_TEXT + 4)
+    code, document, errors = challenge(admin, secret, too_much, wrapper=False)
+    assert code == 2 and "k" * 40 not in json.dumps(document) + errors
 
 
 def test_intent_and_token_refusals(admin, monkeypatch):
@@ -255,7 +273,7 @@ def test_intent_and_token_refusals(admin, monkeypatch):
     private, public = keypair()
     code, document, _ = challenge(admin, secret, public)
     intent = document["result"]["intent"]
-    answer = backup_sealing.open_proof(document["result"]["challenge"], private)
+    answer = proof_code(document["result"]["challenge"], private)
     code, document, _ = preview(admin, secret, intent + "x", answer)
     assert code == 1 and refused(document, "invalid") == ["intent"]
     monkeypatch.setattr(backup_key, "PROOF_SECONDS", -1)
@@ -320,7 +338,7 @@ def test_refused_sessions(admin, monkeypatch):
     private, public = keypair()
     result, review = proved(admin, secret, private, public)
     token = review["preview"]["token"]
-    answer = backup_sealing.open_proof(result["challenge"], private)
+    answer = proof_code(result["challenge"], private)
     _, reader, _ = paired(admin.service, scope="read-only")
     for code, document, _ in (
         challenge(admin, reader, public),

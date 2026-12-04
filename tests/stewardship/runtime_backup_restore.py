@@ -86,32 +86,40 @@ def bind(source, target, *, readonly=True):
 
 
 def install_backup_key(image, keys, root, configuration, *, recorded_image):
-    """Make the kept key pair with ``backup-keygen`` and install its public half.
+    """Make the kept key pair and install its public half, checked by the image.
 
-    As at install time (the runbook's "The key"): the private key stays in
-    ``keys``, outside the runtime, and only the bare public key is written
-    as the ``backup_data`` credential in the seed tree ``root``, before the
-    scenario copies that tree into its volume. The seed has no
-    ``provision-runtime`` run, so the provisioning record it would leave
-    (which every set archives and whose image its manifest names) is written
-    here in that command's shape. Returns the key's fingerprint.
+    As at install time (the runbook's "The key"): the pair is an ML-KEM-1024
+    key the key machine makes with openssl (here a throwaway one made in
+    the test's own directory, never a real key), the private key stays in
+    ``keys``, outside the runtime, and the public key is checked with the
+    image's ``backup-key-check`` and written as the ``backup_data``
+    credential in the seed tree ``root``, before the scenario copies that
+    tree into its volume. The seed has no ``provision-runtime`` run, so the
+    provisioning record it would leave (which every set archives and whose
+    image its manifest names) is written here in that command's shape.
+    Returns the key's fingerprint.
     """
+    from .backup_keys import private_key, private_pem, public_pem
+
     keys.mkdir(mode=0o700)
-    made = docker(
+    private = private_key()
+    (keys / "stewardship-backup.key").write_text(private_pem(private))
+    (keys / "stewardship-backup.pub").write_text(public_pem(private))
+    checked = docker(
         "run",
         *OFFLINE,
         *as_me(),
-        *bind(keys, "/keys", readonly=False),
+        *bind(keys, "/keys"),
         image,
-        "backup-keygen",
-        "--destination",
-        "/keys/stewardship-backup.key",
+        "backup-key-check",
+        "--public-key",
+        "/keys/stewardship-backup.pub",
     )
-    printed = json.loads(made.stdout)
+    fingerprint = json.loads(checked.stdout)["recipient_fingerprint"]
     credential = RuntimeLayout(configuration).credential("backup_data")
     staged = root / credential.relative_to(configuration.paths.root)
     staged.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    write_private(staged, (printed["public_key"] + "\n").encode())
+    write_private(staged, public_pem(private).encode())
     record = {
         "version": 1,
         "deployment": deployment_document(configuration, switches=False),
@@ -122,7 +130,7 @@ def install_backup_key(image, keys, root, configuration, *, recorded_image):
     # The seed root itself is not owner-only; the scenario's volume copy
     # makes every file 0600 and owned by the service user.
     (root / PROVISIONING_RECORD).write_text(json.dumps(record))
-    return printed["recipient_fingerprint"]
+    return fingerprint
 
 
 def operator_sql(file, project, configuration, query):
@@ -191,7 +199,7 @@ def open_set(image, keys, backup_set, output, fingerprint):
     """Restore step 2: ``backup-open`` both sealed files with the kept key.
 
     Each opened file's size and digest must be the manifest's, and the key's
-    fingerprint the one ``backup-keygen`` printed.
+    fingerprint the one ``backup-key-check`` printed.
     """
     output.mkdir(mode=0o700)
     manifest = json.loads((backup_set / "manifest.json").read_text())

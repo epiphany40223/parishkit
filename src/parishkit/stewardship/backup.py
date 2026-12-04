@@ -41,7 +41,13 @@ from parishkit.config import ConfigError
 
 from .accounts.authority import _sync_directory
 from .accounts.key_files import read_private
-from .backup_sealing import Recipient, parse_public_key, seal
+from .backup_sealing import (
+    Recipient,
+    SealError,
+    key_check,
+    parse_stored_key,
+    seal,
+)
 from .observability import Event, FailureKind, emit
 from .runtime_paths import (
     PROVISIONING_RECORD,
@@ -390,18 +396,46 @@ def _prune_locked(backups, now, *, free):
             shutil.rmtree(path)
 
 
+class BackupKeyUnusable(ConfigError):
+    """The key a backup would seal to is not an admitted key (#2548).
+
+    A missing ``backup_data`` file, a one-line X25519 key, a key of another
+    algorithm or a damaged configured value: the backup refuses before it
+    writes anything, with its own process-log category and best-effort
+    CRITICAL entry (``backup_commands.record_key_unusable``).
+    """
+
+    failure_kind = FailureKind.BACKUP_KEY_UNUSABLE
+
+
 def recipient_from(document):
     """The backup key configured in one canonical configuration document, or None.
 
     An Administrator sets it on the portal's **Backup encryption key** page
     (#198) as the only setting of the key-less ``backup_key`` integration.
-    A stored key that no longer parses refuses the backup rather than
-    silently falling back to the installed file.
+    A stored key that is not an admitted one refuses the backup rather
+    than silently falling back to the installed file (no older form is
+    admitted, #2548).
     """
     for record in document["sections"].get("integrations", []):
         if record["values"]["kind"] == "backup_key":
-            return parse_public_key(record["values"]["settings"]["public_key"])
+            try:
+                return parse_stored_key(record["values"]["settings"]["public_key"])
+            except SealError:
+                raise BackupKeyUnusable(
+                    "The configured backup key is not an admitted key."
+                ) from None
     return None
+
+
+def installed_recipient(configuration):
+    """The installed ``backup_data`` file's key, admitted by the one parser."""
+    try:
+        return Recipient.load(RuntimeLayout(configuration).credential("backup_data"))
+    except SealError:
+        raise BackupKeyUnusable(
+            "The installed backup key is missing or not an admitted key."
+        ) from None
 
 
 def configured_recipient():
@@ -446,12 +480,13 @@ def run_backup(configuration, *, record, migrations, recipient=None):
     session) and runs only after every output is durable, so a row never
     names a set that does not exist. Retention runs after the record.
     `recipient` is the Administrator-configured key, when there is one;
-    otherwise the set is sealed to the installed ``backup_data`` file.
+    otherwise the set is sealed to the installed ``backup_data`` file, and
+    a file without an admitted key refuses (``BackupKeyUnusable``) before
+    anything is written.
     `migrations` is the database's applied ``(app, name)`` set, which the
     caller reads in the backup's session; the shared startup lease keeps
     ``migrate`` from changing it during the dump.
     """
-    layout = RuntimeLayout(configuration)
     # An authority moved outside the archived trees would be silently left out
     # of every set. Refuse here, at run time, not when topologies render: the
     # override stays a supported deployment, it just cannot be backed up.
@@ -462,7 +497,7 @@ def run_backup(configuration, *, record, migrations, recipient=None):
     ):
         raise ConfigError("The authority store must live inside an archived tree.")
     if recipient is None:
-        recipient = Recipient.load(layout.credential("backup_data"))
+        recipient = installed_recipient(configuration)
     image = recorded_image(configuration)
     applied = sorted([str(app), str(name)] for app, name in migrations)
     if not applied:
@@ -491,6 +526,7 @@ def run_backup(configuration, *, record, migrations, recipient=None):
             )
             _finish(sink)
     files_seconds = round(time.monotonic() - clock, 3)
+    check, check_code = key_check(recipient)
     manifest = {
         "version": 1,
         "application_version": __version__,
@@ -502,6 +538,14 @@ def run_backup(configuration, *, record, migrations, recipient=None):
         "started_at": started.isoformat(),
         "completed_at": datetime.now(UTC).isoformat(),
         "recipient_fingerprint": recipient.fingerprint,
+        # Decapsulating ``key_check`` with a kept private key prints
+        # ``key_check_code``, so any kept copy of the key can be checked
+        # against this set without Docker (operations "Manifest key check").
+        # The documented command reads one member per line, as this
+        # manifest is written. The manifest keeps version 1: its readers
+        # ignore members they do not use.
+        "key_check": check,
+        "key_check_code": check_code,
         "database": {
             "file": DUMP,
             "plaintext_bytes": database_bytes,

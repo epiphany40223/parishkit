@@ -126,6 +126,13 @@ SAMPLES = {
             "outcome": Outcome.FAILED,
         },
     ),
+    Event.BACKUP_KEY_UNUSABLE: (
+        ContextKind.FAILURE,
+        {
+            "failure_kind": FailureKind.BACKUP_KEY_UNUSABLE,
+            "outcome": Outcome.FAILED,
+        },
+    ),
     Event.ADMIN_INPUT_REFUSED: (
         ContextKind.REFUSAL,
         {

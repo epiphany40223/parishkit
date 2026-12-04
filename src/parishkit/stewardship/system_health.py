@@ -1938,13 +1938,13 @@ def configured_fingerprint(configuration):
     from parishkit.config import ConfigError
 
     from .accounts.backup_key import configured_key
-    from .backup_sealing import SealError, parse_public_key
+    from .backup_sealing import SealError, parse_stored_key
 
     record = configured_key(configuration)
     if record is None:
         return None
     try:
-        return parse_public_key(record["values"]["settings"]["public_key"]).fingerprint
+        return parse_stored_key(record["values"]["settings"]["public_key"]).fingerprint
     except (SealError, KeyError, TypeError):
         # The applied configuration was validated when it was saved, so a key
         # that cannot be read is a damaged configuration: the page answers

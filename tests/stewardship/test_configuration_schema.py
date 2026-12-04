@@ -1,8 +1,11 @@
 """Pure non-secret schema validation, including hostile types and private errors."""
 
+import base64
 from uuid import uuid4
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.authority import ConfigurationVersion, parse_version
@@ -11,10 +14,20 @@ from parishkit.stewardship.accounts.configuration_schema import (
 )
 from parishkit.stewardship.accounts.configuration_snapshots import prepare_snapshot
 
+from .backup_keys import OLD_STORED_KEY, private_key, public_pem, stored
 from .configuration_factory import configuration_document, configuration_version
 
-# A usable X25519 public key (the base point), as backup-keygen prints one.
-PUBLIC_KEY = "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+# The stored form of a throwaway ML-KEM-1024 key (2,120 characters).
+PUBLIC_KEY = stored(private_key())
+# A stored-form RSA key, as the unreleased RSA design wrote it: no longer
+# admitted. A fixed throwaway public key, so its test ID is stable.
+RSA_STORED = base64.b64encode(
+    rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    .public_key()
+    .public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+).decode("ascii")
 
 
 @pytest.mark.parametrize("kind,fields", INTEGRATION_FIELDS.items())
@@ -27,7 +40,8 @@ def test_supported_integration_shapes(kind, fields):
             name: {
                 "email": "staff@example.org",
                 "url": "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMn",
-                "text": PUBLIC_KEY if kind == "backup_key" else "example-id",
+                "text": "example-id",
+                "backup_public_key": PUBLIC_KEY,
             }[value_type]
             for name, value_type in fields.items()
         },
@@ -57,34 +71,70 @@ def test_backup_target_must_be_a_canonical_drive_folder_link(target):
         configuration_version(document)
 
 
-@pytest.mark.parametrize(
-    "key,fingerprint",
-    [
-        ("example-id", None),
-        (PUBLIC_KEY.rstrip("="), None),
-        ("A" * 43 + "=", None),  # the all-zero point no private key opens
-        # The same point with the top bit set: a non-canonical encoding.
-        ("CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA=", None),
-        # 2^255 - 19 + 9: at least the field prime, so non-canonical.
-        ("9v///////////////////////////////////////38=", None),
-        # Surrounding whitespace the parser would strip, Unicode or not.
-        (PUBLIC_KEY + "\u00a0", None),
-        (PUBLIC_KEY + "\n", None),
-        ('{"public_key": "' + PUBLIC_KEY + '"}', None),
-        (PUBLIC_KEY, "a" * 64),
-        (7, None),
-    ],
-)
-def test_backup_key_must_be_one_canonical_usable_public_key(key, fingerprint):
-    """The stored backup key is a usable public key and nothing else (#198)."""
+def backup_key_document(key, fingerprint=None):
+    """A document whose one integration is the backup key ``key``."""
     document = configuration_document()
     document["sections"]["integrations"][0]["values"] = {
         "kind": "backup_key",
         "settings": {"public_key": key},
         "credential_fingerprint": fingerprint,
     }
+    return document
+
+
+def test_the_stored_backup_key_form_validates():
+    """The stored ML-KEM-1024 form, and nothing older, is admitted (#2548)."""
+    assert len(PUBLIC_KEY) == 2120
+    document = backup_key_document(PUBLIC_KEY)
+    assert configuration_version(document).document() == document
+
+
+@pytest.mark.parametrize(
+    "key,fingerprint",
+    [
+        ("example-id", None),
+        # No older form (no backward compatibility, #2548): an X25519 line,
+        # padded or not, or the unreleased RSA design's stored form.
+        (OLD_STORED_KEY, None),
+        (OLD_STORED_KEY.rstrip("="), None),
+        (RSA_STORED, None),
+        # Surrounding whitespace, Unicode or not.
+        (PUBLIC_KEY + "\u00a0", None),
+        (PUBLIC_KEY + "\n", None),
+        (" " + PUBLIC_KEY, None),
+        # The PEM itself, or a damaged stored form, is not the stored form.
+        (public_pem(private_key()), None),
+        (PUBLIC_KEY[:-8], None),
+        ("A" * 2121, None),
+        ('{"public_key": "' + PUBLIC_KEY + '"}', None),
+        (PUBLIC_KEY, "a" * 64),
+        (OLD_STORED_KEY, "a" * 64),
+        (7, None),
+    ],
+    # Fixed IDs: several keys are generated per process, so IDs taken from
+    # the values would differ between the host's and the image's collection
+    # (test_compose's parity check) and between runs.
+    ids=[
+        "not-base64",
+        "x25519",
+        "x25519-unpadded",
+        "rsa",
+        "nbsp",
+        "trailing-newline",
+        "leading-space",
+        "pem",
+        "truncated",
+        "too-long",
+        "json",
+        "with-fingerprint",
+        "x25519-with-fingerprint",
+        "not-a-string",
+    ],
+)
+def test_backup_key_must_be_one_canonical_usable_public_key(key, fingerprint):
+    """The stored backup key is an admitted public key and nothing else."""
     with pytest.raises(ConfigError):
-        configuration_version(document)
+        configuration_version(backup_key_document(key, fingerprint))
 
 
 @pytest.mark.parametrize(

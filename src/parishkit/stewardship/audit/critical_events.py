@@ -54,6 +54,9 @@ LABELS = {
     Event.RETRY_REFUSAL_UNRECORDED.value: (
         "A refused email address could not be set aside"
     ),
+    # The Backups tile's words for the same problem (admin-portal spec,
+    # banner events, #2548).
+    Event.BACKUP_KEY_UNUSABLE.value: "Backup refused: no usable backup encryption key",
 }
 
 

@@ -113,6 +113,11 @@ class Event(StrEnum):
     # email and how many addresses. The critical-problems banner and System
     # health show it until an Administrator acknowledges it.
     RETRY_REFUSAL_UNRECORDED = "retry_refusal_unrecorded"
+    # A backup refused because no admitted backup encryption key is
+    # installed (#2548; operations "Sealed backup files"): one durable
+    # CRITICAL entry, written best-effort by the backup worker, so an
+    # incident opens at once rather than a day later as overdue.
+    BACKUP_KEY_UNUSABLE = "backup_key_unusable"
     # An Admin page request or pk-admin command whose input was refused
     # (#1403): one process-log line for every refusal, and a durable entry
     # at INFO or WARNING naming the signed-in user, under a per-actor cap
@@ -167,6 +172,9 @@ class FailureKind(StrEnum):
     BACKUP_OFFSITE_FUTURE_COPY = "backup_offsite_future_copy"
     # A backup sealed to a different public key than the previous run did.
     BACKUP_RECIPIENT_CHANGED = "backup_recipient_changed"
+    # A backup refused before writing anything: the configured key, or the
+    # installed backup_data file, holds no admitted ML-KEM-1024 key (#2548).
+    BACKUP_KEY_UNUSABLE = "backup_key_unusable"
     # A local set's sealed file no longer matches the SHA-256 its manifest
     # recorded, so it is not copied off-site.
     BACKUP_SET_MISMATCH = "backup_set_mismatch"
