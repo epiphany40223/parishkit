@@ -39,7 +39,8 @@ OLD_NAMES = {"brand", "skip-link"}
 # (signin.css), and the setup wizard's column and header (wizard.css). A new
 # one is added here, in review.
 SYNC_OWN = re.compile(
-    r"\.nav-count|^\.signin-body \.page$|"
+    r"^(?:\.nav )?\.nav-count(?:-danger|-warning)?(?: \.icon)?$|"
+    r"^\.signin-body \.page$|"
     r"^\.wizard-body \.(?:shell|page)$|^\.wizard-top \.brand-mark$"
 )
 # The shell's hooks, which name a part of it as surely as a class does: the
