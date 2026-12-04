@@ -286,6 +286,31 @@ def test_a_refused_export_is_said_in_place_and_a_new_key_is_sent(
     assert keys[0] != keys[1]
 
 
+def test_an_admin_error_page_says_its_own_reason(page, component_origin):
+    """The refusal is the real error page as an Administrator gets it
+    (report-export-error.html in the Admin shell, #2662), whose counts at
+    the top and session dialog hold a role="status" and a hidden
+    role="alert" ahead of the page's own notice: the line says the page's
+    notice, never the chrome's."""
+    from playwright.sync_api import expect
+
+    page.goto(component_origin + "/financial-report")
+    button = _button(page, "Export complete results", "Export XLSX")
+    visible(button)
+    refusal = page.request.get(component_origin + "/report-export-busy").text()
+    # The chrome's own status and alert really come first on the page.
+    counts = refusal.index('class="admin-status"')
+    assert refusal.index('role="status"', counts) < refusal.index("<h1>")
+    assert refusal.index('role="alert"', counts) < refusal.index("<h1>")
+    _answer_export(
+        page, component_origin, _action(button), queued=True, status=503, body=refusal
+    )
+    button.click()
+    expect(page.locator("#financial-export-status")).to_have_text(
+        "Downloads are temporarily busy. Your generated export has not been discarded."
+    )
+
+
 @pytest.mark.parametrize(
     ("states", "busy"), [(["unavailable", "unavailable", "ready"], 0), (["ready"], 2)]
 )

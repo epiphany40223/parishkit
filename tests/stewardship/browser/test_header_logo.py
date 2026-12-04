@@ -1,12 +1,13 @@
-"""The header reserves the parish logo's box before the image loads (#638).
+"""The brand reserves the parish logo's box before the image loads (#638).
 
 The logo is a stored menu variant: the square 128-pixel one
 (``menu_components.LOGO``) or a 4:1 wordmark at the widest stored menu size,
 512 x 128 (``WIDE_LOGO``, #1062). Its request is held until the page has
 laid out, so the page is first drawn without the image, as on a slow
-connection. Releasing it must not move the page: the header's bottom edge,
-the heading, a menu entry and the logo's own box (so the parish name beside
-it) stay where they were.
+connection. Releasing it must not move the page: the bottom edge of the
+header (the Family portal's) or of the sidebar's brand (an Admin page's, in
+the shell since #2662), the heading, a menu entry and the logo's own box (so
+the parish name beside it) stay where they were.
 """
 
 import pytest
@@ -25,22 +26,28 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
-# The page-relative positions of the header's bottom edge, the heading, the
-# logo's box and, on a wide Admin window, one menu entry (the phone's menu is
-# collapsed, and the Family portal has none).
-POSITIONS = """() => {
+# The page-relative positions of the header's (or brand's) bottom edge, the
+# heading, the logo's box and, on a wide Admin window, one menu entry (the
+# phone's menu is the closed drawer, and the Family portal has none).
+IMG = ".brand img, .sidebar-brand img"
+POSITIONS = (
+    """() => {
   const top = (node) => node.getBoundingClientRect().top + window.scrollY;
-  const entry = [...document.querySelectorAll("nav.admin-sidebar a")].find(
+  const entry = [...document.querySelectorAll("#sidebar nav a")].find(
     (node) => node.textContent.trim() === "System logs");
-  const logo = document.querySelector(".brand img").getBoundingClientRect();
+  const logo = document.querySelector('"""
+    + IMG
+    + """').getBoundingClientRect();
+  const header = document.querySelector(".site-header, .sidebar-brand");
   return {
-    header: document.querySelector(".site-header").getBoundingClientRect().bottom
-      + window.scrollY,
+    header: header.getBoundingClientRect().bottom + window.scrollY,
     heading: top(document.querySelector("main h1")),
     logo: [logo.left, logo.top + window.scrollY, logo.width, logo.height],
-    entry: entry && entry.checkVisibility() ? top(entry) : null,
+    entry: entry && entry.checkVisibility({visibilityProperty: true})
+      ? top(entry) : null,
   };
 }"""
+)
 
 PAGES = {
     "admin": (LOGO_PATH, LOGO),
@@ -60,17 +67,22 @@ def test_a_late_logo_does_not_shift_the_page(page, component_origin, page_name, 
     page.set_viewport_size({"width": width, "height": 800})
     page.goto(component_origin + path, wait_until="domcontentloaded")
     eventually(page, "() => document.fonts.status === 'loaded'")
-    eventually(page, "() => !document.querySelector('.brand img').complete")
+    eventually(page, f"() => !document.querySelector('{IMG}').complete")
     assert len(held) == 1
     before = page.evaluate(POSITIONS)
     held[0].continue_()
-    eventually(page, "() => document.querySelector('.brand img').naturalWidth > 0")
+    eventually(page, f"() => document.querySelector('{IMG}').naturalWidth > 0")
     after = page.evaluate(POSITIONS)
     assert after == before, (before, after)
     admin = not page_name.startswith("family")
     assert (after["entry"] is not None) == (admin and width > 1000)
     _left, _top, drawn_width, drawn_height = after["logo"]
-    if logo == LOGO:
+    if admin:
+        # The shell's logo box is as tall as the initials (2.25rem) and at
+        # most twice as wide; a wordmark is scaled down inside it, keeping
+        # its shape (object-fit: contain).
+        assert (drawn_width, drawn_height) == ((36, 36) if logo == LOGO else (72, 36))
+    elif logo == LOGO:
         # The square menu variant fills the reserved 4rem, at its own shape,
         # not squeezed into a smaller strip.
         assert (drawn_width, drawn_height) == (64, 64)

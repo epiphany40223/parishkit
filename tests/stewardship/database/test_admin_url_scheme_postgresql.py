@@ -368,7 +368,7 @@ def test_unknown_address_shows_the_signed_in_admin_chrome(auth_service, google):
     body = response.content.decode()
     assert response.status_code == 404
     assert "<h1>Page not found</h1>" in body
-    assert 'class="admin-sidebar"' in body
+    assert 'id="sidebar"' in body
     assert "no-such-page" not in body
     after = PortalSession.objects.values_list("last_activity_at", "version").get(
         revoked_at__isnull=True
@@ -377,7 +377,7 @@ def test_unknown_address_shows_the_signed_in_admin_chrome(auth_service, google):
     signed_out = Client().get("/admin/no-such-page", **page)
     assert signed_out.status_code == 404
     assert b"<h1>Page not found</h1>" in signed_out.content
-    assert b"admin-sidebar" not in signed_out.content
+    assert b'id="sidebar"' not in signed_out.content
     script = browser.get("/admin/no-such-page", HTTP_ACCEPT="application/json")
     assert script.status_code == 404
     assert script.json()["refusal"]["message"] == "There is no page at this address."
@@ -401,13 +401,13 @@ def test_unknown_address_leaves_an_ended_session_alone(auth_service, google):
     # A first page sets the CSRF cookie. Every page re-sends that unchanged
     # token, so the only Set-Cookie allowed is that same value: no session
     # cookie is cleared or rotated.
-    assert b"admin-sidebar" in browser.get("/admin/no-such-page", **page).content
+    assert b'id="sidebar"' in browser.get("/admin/no-such-page", **page).content
     csrf = browser.cookies["pk_admin_csrf"].value
     row = backdate(ADMIN_IDLE + timedelta(seconds=1))
     response = browser.get("/admin/no-such-page", **page)
     assert response.status_code == 404
     assert b"<h1>Page not found</h1>" in response.content
-    assert b"admin-sidebar" not in response.content
+    assert b'id="sidebar"' not in response.content
     assert list(response.cookies) == ["pk_admin_csrf"]
     assert response.cookies["pk_admin_csrf"].value == csrf
     after = PortalSession.objects.get(pk=row.pk)
@@ -428,11 +428,11 @@ def test_unknown_address_during_restore_review_shows_no_menu(auth_service, googl
 
     browser, _ = signed_in()
     page = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
-    assert b"admin-sidebar" in browser.get("/admin/no-such-page", **page).content
+    assert b'id="sidebar"' in browser.get("/admin/no-such-page", **page).content
     with unguarded():
         SystemConfiguration.objects.update(restore_review_required=True)
     assert browser.get(reverse("admin:reports"))["Location"] == "/admin/maintenance"
     response = browser.get("/admin/no-such-page", **page)
     assert response.status_code == 404
     assert b"<h1>Page not found</h1>" in response.content
-    assert b"admin-sidebar" not in response.content
+    assert b'id="sidebar"' not in response.content

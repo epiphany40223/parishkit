@@ -1,7 +1,7 @@
 "use strict";
 
-// The header's Find a Family box (#561; admin-portal spec, "Admin
-// navigation"). The markup is find-family.html, rendered only for viewers
+// The sidebar's Find a Family box (#561; admin-portal spec, "Admin
+// navigation"). The markup is in admin-shell.html, rendered only for viewers
 // who may use it; the answer is find-family-results.html.
 //
 // Load: no request per keystroke. A search starts after a pause in typing

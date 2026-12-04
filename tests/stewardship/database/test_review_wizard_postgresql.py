@@ -306,7 +306,7 @@ def test_my_review_work_card_leads_to_the_wizard(response_service, google):
         assert ">Review one at a time</a>" in card and "Continue" not in card
         # For Staff the menu lists My review work, then Review one at a
         # time, first in Review work (#2391).
-        group = re.search(r'data-menu-group="review".*?</ul>', page, re.S).group(0)
+        group = re.search(r'id="nav-review".*?</ul>', page, re.S).group(0)
         assert re.findall(r"<li><a [^>]*>([^<]*)</a>", group)[:2] == [
             "My review work",
             "Review one at a time",

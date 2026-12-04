@@ -199,6 +199,12 @@ a:hover { text-decoration-thickness: .15em; }
    only when its notice is shown, and adds no height while empty. */
 .site-header > [role=status] { order: 11; flex: 1 0 100%; }
 .site-header > [role=status] .notice { margin-block: .75rem 0; }
+/* The same counts at the top of a classic page in the shell (#2662), until
+   they become compact notices (A1b): the pills on one row, the warning on a
+   row of its own below them. */
+.admin-status { display: flex; flex-wrap: wrap; align-items: center; column-gap: .75rem; }
+.admin-status > [role=status] { order: 1; flex: 1 0 100%; }
+.admin-status > [role=status] .notice { margin-block: .25rem .75rem; }
 .site-header > .help { font-size: .875rem; }
 [data-background-indicator], [data-presence-indicator] { display: inline-block; min-height: 44px; margin-block: .25rem; padding: .6rem .9rem; line-height: 1.4; border: 1px solid var(--border); border-radius: 999px; background: var(--paper-soft); color: var(--ink); font-size: .875rem; font-weight: 550; text-decoration: none; }
 [data-background-indicator]:hover, [data-presence-indicator]:hover { border-color: var(--accent); color: var(--accent-strong); }
@@ -2054,7 +2060,9 @@ main:has(> #family-actions > .family-nav) > .flow::after { content: ""; display:
 /* Pages whose button row is pinned to the screen's bottom (the Family
    form's steps, #2063, and the Admin review wizard) have no site footer
    (ui-conventions "Site footer"): the row must end at the screen's bottom
-   at the page's end too, and a footer below it would lift it there. */
+   at the page's end too, and a footer below it would lift it there. In the
+   Admin shell (#2662) the footer is the page's foot, not the body's child,
+   so stewardship-admin.css hides it there. */
 body:has(.family-nav, .review-wizard-nav-bottom) > .site-footer { display: none; }
 #family-actions > .family-nav { margin: 0 auto; width: 100%; max-width: 42rem; }
 /* Step bars (ui-conventions "Step bars", #1402): the Family step bar and the
