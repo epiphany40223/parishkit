@@ -1020,6 +1020,47 @@ def test_a_failed_stop_is_reported(container):
     assert not container.marker.exists() or container.marker.read_text() != "SIGINT"
 
 
+@pytest.mark.parametrize("where", ["default", "option", "environment"])
+def test_a_stop_given_up_at_its_limit_is_kept_in_the_log(host, container, where):
+    """PS-R-014 (proposed, #2670): a stop command that has not finished
+    after 10 seconds is given up, and that is kept in the wrapper's own log
+    (SESSION_DIR/pk-admin.log, or --log-file, or PK_ADMIN_LOG_FILE), owner
+    only, with what was waited for, the limit and the elapsed seconds, as
+    well as said on standard error. The stop command is then stopped."""
+    needs_linux_signals()
+    log = host.directory / "pk-admin.log"
+    options, extra = [], {"FAKE_STOP_DELAY": "30"}
+    if where != "default":
+        log = host.root / "elsewhere.log"
+        if where == "option":
+            options = ["--log-file", str(log)]
+        else:
+            extra["PK_ADMIN_LOG_FILE"] = str(log)
+    process = container.start(*options, "task", "show", "t-1", "--watch", "5", **extra)
+    _, err, seconds = container.end(process, "SIGINT", True)
+    assert process.returncode == 130, err
+    assert 10 <= seconds < 16, err
+    [line] = log.read_text().splitlines()
+    said = re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ pk-admin\[\d+\]: (the stop command did "
+        r"not finish within 10 seconds \((\d+) s elapsed\); the watch ends at its "
+        r"timeout, or revoke the session in Automation access)",
+        line,
+    )
+    assert said and 10 <= int(said.group(2)) <= 12, line
+    assert f"pk-admin: {said.group(1)}".encode() in err
+    assert log.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_run_with_nothing_to_record_writes_no_log(host):
+    """The log holds only what an interruption gave up or refused: a run
+    that ends by itself leaves no log file."""
+    host.answer({"ok": True})
+    host.session()
+    assert host.run("whoami").returncode == 0
+    assert not (host.directory / "pk-admin.log").exists()
+
+
 def test_an_interrupted_command_that_is_not_a_watch_is_not_signalled(container):
     """Ctrl-C on any other command ends the wrapper at once (130) and sends
     no stop into the container: an interrupted write must run to its end."""

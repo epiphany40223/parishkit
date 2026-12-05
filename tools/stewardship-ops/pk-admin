@@ -1,6 +1,6 @@
 #!/bin/sh
 # Usage: tools/stewardship-ops/pk-admin [--session NAME] [--session-dir DIR]
-#        [--export-dir DIR] COMMAND...
+#        [--export-dir DIR] [--log-file FILE] COMMAND...
 #
 # The host wrapper of the Admin automation command line (ADM-11): it runs
 # `pk-stewardship admin COMMAND...` inside the web container as the
@@ -60,11 +60,20 @@
 # $PK_ADMIN_EXPORT_DIR, else the session directory's `exports`, which the
 # wrapper creates owned by you with mode 0700. Delete them once used.
 #
+# The wrapper's own log: --log-file, else $PK_ADMIN_LOG_FILE, else
+# SESSION_DIR/pk-admin.log, created owner-only and appended to. It keeps,
+# with the time and the wrapper's process ID, each wait the wrapper gave up
+# at its limit after an interruption and each value it refused to signal;
+# both are on standard error too. A log that cannot be written changes
+# nothing else.
+#
 # Environment:
 #   PARISHKIT_ROOT          the deployment root (default /opt/parishkit)
 #   PK_ADMIN_SESSION        the session to use when --session is not given
 #   PK_ADMIN_EXPORT_DIR     where `export fetch` writes (default
 #                           SESSION_DIR/exports)
+#   PK_ADMIN_LOG_FILE       the wrapper's own log (default
+#                           SESSION_DIR/pk-admin.log)
 #   PK_ADMIN_COMPOSE_FILE   the rendered Compose file
 #                           (default ROOT/config/services/compose.json)
 #   PK_ADMIN_PROJECT        the Compose project name (default stewardship)
@@ -152,16 +161,39 @@ valid_name() {
     [ "${#1}" -le 32 ]
 }
 
-# Report a refused value ($1, from $2; see refused_line) on standard error;
-# this script keeps no log of its own. It never fails the cleanup or changes
-# an exit status; the subshell takes the SIGPIPE of a standard error nobody
-# reads any more.
+# Append $1 to the wrapper's own log, $log_file, with the time and this
+# shell's process ID: the persistent record of an abandoned wait (PS-R-014,
+# proposed, #2670) or a refused value (PS-R-007), which standard error alone
+# loses with the terminal. The file is created owner-only. A log that cannot
+# be written (a missing directory, a full disk) is passed over: it never
+# fails the caller or changes an exit status.
+# shellcheck disable=SC2317,SC2329
+log_line() {
+    [ -n "${log_file-}" ] || return 0
+    (
+        umask 077
+        printf '%s pk-admin[%s]: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "$1" \
+            >>"$log_file"
+    ) 2>/dev/null || :
+    return 0
+}
+
+# Say $1 on standard error as `pk-admin: $1` and keep it in the log
+# (log_line). Neither write ends the wrapper or changes its exit status: the
+# subshell takes the SIGPIPE of a standard error nobody reads any more
+# (PS-R-005, proposed, #2670).
+# shellcheck disable=SC2317,SC2329
+notice() {
+    log_line "$1"
+    (printf 'pk-admin: %s\n' "$1" >&2) || :
+    return 0
+}
+
+# Report a refused value ($1, from $2; see refused_line) on standard error
+# and in the log. It never fails the cleanup or changes an exit status.
 # shellcheck disable=SC2317,SC2329
 refused_pid() {
-    (
-        line=$(refused_line "$1" "$2") || :
-        printf 'pk-admin: %s\n' "$line" >&2
-    ) || :
+    notice "$(refused_line "$1" "$2" || :)"
     return 0
 }
 
@@ -328,6 +360,7 @@ stop_job() {
 session_dir=""
 session=""
 export_dir=""
+log_file=""
 while [ "$#" -gt 0 ]; do
     case $1 in
         --session)
@@ -343,6 +376,11 @@ while [ "$#" -gt 0 ]; do
         --export-dir)
             [ "$#" -ge 2 ] || refuse "--export-dir needs a directory"
             export_dir=$2
+            shift 2
+            ;;
+        --log-file)
+            [ "$#" -ge 2 ] || refuse "--log-file needs a file"
+            log_file=$2
             shift 2
             ;;
         -h | --help) usage ;;
@@ -363,6 +401,7 @@ if ! { [ -d "$session_dir" ] && [ ! -L "$session_dir" ]; }; then
 fi
 require_private "$session_dir"
 export_dir=${export_dir:-${PK_ADMIN_EXPORT_DIR:-$session_dir/exports}}
+log_file=${log_file:-${PK_ADMIN_LOG_FILE:-$session_dir/pk-admin.log}}
 
 # The run's private work directory, made before anything starts a job: under
 # dash, stopping a job lists the shell's jobs into it (job_running).
@@ -461,9 +500,9 @@ if [ "$1" = export ] && [ "${2:-}" = fetch ]; then
     valid_uuid "$id" || refuse "EXPORT_ID must be an export's id (a lowercase UUID)"
     private_export_dir
     if [ -n "$session" ]; then
-        set -- --session-dir "$session_dir" --session "$session"
+        set -- --session-dir "$session_dir" --log-file "$log_file" --session "$session"
     else
-        set -- --session-dir "$session_dir"
+        set -- --session-dir "$session_dir" --log-file "$log_file"
     fi
     status=0
     document=$(sh "$0" "$@" export status "$id") || status=$?
@@ -680,6 +719,21 @@ await() {
     done
 }
 
+# The whole seconds since $1, a `date +%s` reading, for the record of a wait
+# given up at its limit; "?" when either reading failed. Called only from the
+# traps, so shellcheck sees it as unused or unreachable.
+# shellcheck disable=SC2317,SC2329
+since() {
+    now=$(date +%s 2>/dev/null) || now=""
+    case $1 in
+        '' | *[!0123456789]*) echo "?" ;;
+        *) case $now in
+            '' | *[!0123456789]*) echo "?" ;;
+            *) echo "$((now - $1))" ;;
+        esac ;;
+    esac
+}
+
 # Ctrl-C, TERM, or a closed terminal or SSH session (HUP): exit 130, 143 or
 # 129 at once. `docker exec` forwards no signal, so for a watch the stop
 # command is started first, before anything that could fail (a write to a
@@ -689,8 +743,9 @@ await() {
 # logged). Its outcome is reported, waiting at most 10 seconds for it; then,
 # after Ctrl-C (INT) only, at most 5 seconds for the watch's last document,
 # so it is shown: after HUP there is no terminal to show it on, and TERM to
-# the whole process group has already ended the processes relaying it.
-# Other commands run on in the container, as an interrupted write would
+# the whole process group has already ended the processes relaying it. A
+# wait given up at its limit, and each value the stop refused, also goes to
+# the wrapper's log (notice, log_line). Other commands run on in the container, as an interrupted write would
 # leave an unknown outcome. Then each of this run's jobs still running (the
 # run with its docker client, the input writer with its key reader, the stop
 # command) is stopped with every process under it (stop_job): a writer left
@@ -737,11 +792,22 @@ interrupted() {
     if [ -n "$stopper" ]; then
         printf 'pk-admin: interrupted; stopping the watch in the web container\n' >&2 || :
         stop=none
+        waited_from=$(date +%s 2>/dev/null) || waited_from=""
         if await "$work/stop-status" 100; then
             stop=$(cat "$work/stop-status")
         fi
-        # What the stop refused to signal: the last case below shows the
-        # whole output, this included, so it is shown here in the others.
+        # What the stop refused to signal, kept in the log whatever became
+        # of the stop (PS-R-007, proposed, #2670); in a subshell, so a
+        # missing output file cannot end the handler. The last case below
+        # shows the whole output, these lines included, so they are shown
+        # here in the others.
+        (
+            while IFS= read -r said; do
+                case $said in
+                    "not a process ID: "*) log_line "the watch's stop in the web container: $said" ;;
+                esac
+            done <"$work/stop"
+        ) 2>/dev/null || :
         case $stop in
             0 | none)
                 sed -n 's/^not a process ID: /pk-admin:   &/p' "$work/stop" >&2 2>/dev/null || :
@@ -753,7 +819,8 @@ interrupted() {
                 printf 'pk-admin: no running watch was found in the web container (it had ended, or had not yet started)\n' >&2 || :
                 ;;
             none)
-                printf 'pk-admin: the stop command did not finish within 10 seconds; the watch ends at its timeout, or revoke the session in Automation access\n' >&2 || :
+                elapsed=$(since "$waited_from")
+                notice "the stop command did not finish within 10 seconds ($elapsed s elapsed); the watch ends at its timeout, or revoke the session in Automation access"
                 ;;
             *)
                 printf 'pk-admin: the watch could not be stopped (exit %s); it ends at its timeout, or revoke the session in Automation access:\n' "$stop" >&2 || :
@@ -764,12 +831,14 @@ interrupted() {
             # The status file appears once the docker client has ended (a
             # finished background process can linger unreaped, so it is
             # not polled); tee then ends once it has shown what was left.
+            waited_from=$(date +%s 2>/dev/null) || waited_from=""
             if await "$work/status" 50; then
                 # Reaped: never signalled again.
                 wait "$running" || :
                 running=""
             else
-                printf "pk-admin: the watch's last document did not arrive within 5 seconds\n" >&2 || :
+                elapsed=$(since "$waited_from")
+                notice "the watch's last document did not arrive within 5 seconds ($elapsed s elapsed)"
             fi
         fi
     fi

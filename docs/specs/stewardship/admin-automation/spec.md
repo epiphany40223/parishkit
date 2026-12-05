@@ -1262,7 +1262,14 @@ when:
   that token. It starts that stop before anything else, reports its
   failure (waiting at most 10 seconds), and, after INT only, waits at most
   5 seconds for the final document (after HUP no terminal shows it, and
-  TERM to the process group has ended what relays it). The watch's docker
+  TERM to the process group has ended what relays it). A wait given up at
+  its limit, with what was waited for, the limit and the elapsed seconds,
+  and every value the stop or the wrapper refused to signal, go to
+  standard error and to the wrapper's own log (`SESSION_DIR/pk-admin.log`,
+  owner-only, appended; `--log-file` or `PK_ADMIN_LOG_FILE` overrides it),
+  as PS-R-014 and PS-R-007 of the proposed
+  [process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
+  ask; a log that cannot be written changes nothing else. The watch's docker
   client and the stop command run in their own sessions (`setsid -w`, where
   it works), so the terminal's SIGINT, on which `docker compose` exits at
   once, cannot cut that document or a second Ctrl-C the stop off. It then
