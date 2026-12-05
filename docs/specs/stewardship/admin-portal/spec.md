@@ -1471,9 +1471,10 @@ classic body), on every Admin page
 ([#2663](https://github.com/epiphany40223/parishkit/issues/2663)). Each
 banner is the family's compact notice
 ([family components](../../ui-conventions/spec.md#family-components)): an
-icon, its title, its line and at most one link, in the warning style for
-what was a warning and the danger style for what was an error; a short one
-reads as one line. Each stays a labelled landmark, never an alert, so it is
+icon and its title; a short banner reads as one line with at most one
+action at its end, and a longer one keeps its paragraphs, list, links and
+forms in its body, in the warning style for
+what was a warning and the danger style for what was an error. Each stays a labelled landmark, never an alert, so it is
 not announced again on every page. The two counts are small links on one
 line, and the "Not sure it arrived" warning is a compact notice inside its
 polite live region. Their wording, conditions, links and forms are

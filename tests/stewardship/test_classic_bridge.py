@@ -786,7 +786,9 @@ def outranking(sheets, parts):
     for name, css in sheets.items():
         for selectors, body in RULE.findall(css):
             for selector in top_level(selectors):
-                if "!important" not in body and not outweighs_the_guard(selector):
+                if not re.search(
+                    r"!\s*important", body, re.I
+                ) and not outweighs_the_guard(selector):
                     continue
                 tag, classes, own = compound(selector)
                 if any(

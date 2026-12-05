@@ -58,9 +58,16 @@
 /* A slim notice's body is a paragraph; a longer notice's holds paragraphs,
    a list and the critical problems' forms. */
 .page-notices .notice-body { margin: 0; }
-.page-notices .notice-body > * + * { margin-top: var(--s2); }
+/* Only a block body spaces its children; the slim delivery warning's body is
+   a paragraph of two inline links that must share a top. */
+.page-notices div.notice-body > * + * { margin-top: var(--s2); }
+/* A slim notice's one line is not held to a paragraph's measure. */
+.page-notices .notice-slim .notice-body { max-width: none; }
 .page-notices .notice-body ul { margin-bottom: 0; padding-inline-start: var(--s5); }
 .page-notices .notice-body form { margin: 0; }
+/* The critical problems' buttons wrap at 320 px rather than run past the
+   notice (the family's .btn is nowrap). */
+.page-notices .notice-body .btn { white-space: normal; max-width: 100%; text-align: start; }
 /* An action keeps to one line beside the text or on its own line below it;
    only one longer than the notice ("Review held message types and delivery
    controls" at 320 px) wraps, where the family's nowrap would overflow. */

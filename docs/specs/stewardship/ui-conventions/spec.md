@@ -1329,7 +1329,7 @@ fields](#conditional-fields)); each Admin status count at the top of the page
 link since [#2663](https://github.com/epiphany40223/parishkit/issues/2663)) always
 reserves the size of its short failure text ("Background work:
 unavailable", "Families on the form: unavailable"), so a failed poll swaps
-the pill's text for it without moving the page; the "Open the list to
+the count's text for it without moving the page; the "Open the list to
 retry." hint is visually
 hidden at the end of the link, so its accessible name starts with the
 visible words, and is also in the tooltip (#1643).

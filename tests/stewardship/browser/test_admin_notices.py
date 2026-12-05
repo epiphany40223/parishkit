@@ -48,6 +48,10 @@ PLACES = """() => [...document.querySelectorAll('.page-notices .notice')]
       beside: icon.right <= body.left
         && icon.top < body.bottom && body.top < icon.bottom,
       inside: box.left >= 0 && box.right <= document.documentElement.clientWidth,
+      // Every link, button and paragraph ends within the notice itself.
+      within: [...notice.querySelectorAll('*')]
+        .filter((el) => el.checkVisibility())
+        .every((el) => el.getBoundingClientRect().right <= box.right + 0.5),
     };
   })"""
 
@@ -107,10 +111,20 @@ def test_every_notice_fits_and_is_accessible(
     region = notices.locator("[role=status]")
     assert region.get_attribute("aria-live") == "polite"
     visible(region.locator("[data-delivery-warning]"))
+    # The two delivery links share a top (no stray margin on the second).
+    tops = page.evaluate(
+        "() => [...document.querySelectorAll('[data-delivery-warning] a')]"
+        ".filter((a) => a.checkVisibility()).map((a) => a.getBoundingClientRect())"
+    )
+    assert len(tops) == 2
+    if width > 600:
+        assert tops[0]["top"] == pytest.approx(tops[1]["top"], abs=0.5)
     places = page.evaluate(PLACES)
     assert len(places) == 9
     assert [
-        place for place in places if not (place["beside"] and place["inside"])
+        place
+        for place in places
+        if not (place["beside"] and place["inside"] and place["within"])
     ] == []
     assert axe_violations(page, axe_source) == []
     assert problems == []
