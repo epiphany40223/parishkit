@@ -2,13 +2,11 @@
 
 import ast
 import json
-import os
 import re
 import shutil
 import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import ANY, Mock
@@ -1240,35 +1238,24 @@ def test_real_ini_discovery_override_rejected(probe, name):
     assert "complete opted-in browser suite" in result.stderr
 
 
-def test_kill_group_reaches_grandchildren():
-    """A budget kill also ends processes the child started, like browsers."""
-    process = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            "import subprocess, sys, time\n"
-            "child = subprocess.Popen([sys.executable, '-c', "
-            "'import time; time.sleep(60)'])\n"
-            "print(child.pid, flush=True)\n"
-            "time.sleep(60)\n",
-        ],
-        stdout=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
+def test_kill_group_reaches_grandchildren(monkeypatch):
+    """A budget kill goes to the child's whole group, so it also ends the
+    processes the child started, like browsers, then reaps the child.
+
+    Stubbed (PS-R-017, #2671): this file runs on developer machines, so
+    killpg is a recorder and the child is a fake whose PID is above every
+    system's PID limit. run_engine starts pytest in a session of its own,
+    so its PID is its group (see the start_new_session check above).
+    """
+    events = []
+    monkeypatch.setattr(
+        quality_browser.os, "killpg", lambda pid, sig: events.append((pid, sig))
     )
-    grandchild = int(process.stdout.readline())
+    monkeypatch.setattr(quality_browser.os, "kill", Mock(side_effect=AssertionError))
+    process = Mock(pid=999_999_999)
+    process.wait.side_effect = lambda: events.append("reaped")
     quality_browser.kill_group(process)
-    process.stdout.close()
-    assert process.returncode == -signal.SIGKILL
-    # The orphaned grandchild is reaped by init once killed; wait briefly.
-    for _ in range(100):
-        try:
-            os.kill(grandchild, 0)
-        except ProcessLookupError:
-            break
-        time.sleep(0.05)
-    else:
-        pytest.fail("grandchild survived the process-group kill")
+    assert events == [(999_999_999, signal.SIGKILL), "reaped"]
 
 
 def test_kill_group_tolerates_an_exited_group(monkeypatch):
