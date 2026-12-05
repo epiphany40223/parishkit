@@ -128,7 +128,8 @@ PAGES = {
         "<p>Please check this person’s information and correct anything that "
         "has changed.</p>"
     ),
-    # Short for phones (#292). The bold labels match the Family form's Ministry
+    # Short for phones (#292); drawn just above the first Member's Ministry
+    # participation panel (#2680). The bold labels match the Family form's Ministry
     # controls exactly (static family-v1.js): each current ministry's "Continue
     # in this ministry" / "Stop participating in this ministry" choice; "here to
     # join more ministries" names the "Join more ministries" disclosure (#2668),

@@ -38,6 +38,13 @@
   // "cannot contribute" is checked, restored when it is unchecked again.
   const setAside = new Map();
   const conflicts = new Map();
+  // Per existing Member (#2668): the summary card's answer ("ok" for All
+  // correct, "edit" for Change details) and whether More name fields is
+  // open, kept outside the markup so a rebuilt form draws them the same.
+  // Neither is ever sent: they only show or hide fields.
+  const cardChoices = new Map(), moreOpen = new Map();
+  // The cards drawn by the last edit(), by Member id ({choose, paint}).
+  const cards = new Map();
   // The editor is one form split into pages. `currentPage` names the visible
   // page across rebuilds; `pages` is rebuilt by every edit() call.
   let currentPage = null, pages = [];
@@ -296,6 +303,9 @@
     addressDrafts = {};
     requests = initialRequests = {};
     conflicts.clear();
+    cardChoices.clear();
+    moreOpen.clear();
+    cards.clear();
     // The expired screen empties the form without heading(); drop any height
     // an anchored edit() kept (#384 L5).
     root.style.minHeight = "";
@@ -491,6 +501,15 @@
     }
     if (preserve) enforceLimitations(keptAside, true, before, previousFinancial);
     if (preserve) carryFinancial(openFinancial);
+    // A fresh form starts with no card answered and More name fields at its
+    // default. After a refresh, All correct stands only for a Member whose
+    // parish values did not change meanwhile: it confirmed other values.
+    if (!preserve) { cardChoices.clear(); moreOpen.clear(); }
+    cardChoices.forEach((choice, id) => {
+      if (choice === "ok" && canonical(before?.members[id], "member") !== canonical(initial.members[id], "member")) {
+        cardChoices.delete(id);
+      }
+    });
     edit();
     // A refreshed form opens on the first page that needs the Family's choice.
     const conflict = preserve ? unresolvedConflict(root) : null;
@@ -574,8 +593,8 @@
       const item = node("li", null, list);
       if (input) {
         first ||= input;
-        // A refused field inside a closed disclosure (More name fields)
-        // opens, whichever page the Family reaches it from.
+        // A refused field is shown, never left inside a closed disclosure or
+        // a card's hidden details (#2668).
         reveal(input);
         input.setCustomValidity(text);
         input.setAttribute("aria-invalid", "true");
@@ -943,15 +962,20 @@
     }
     // The census fields fall into the family's panels (#2668): Name, About
     // and Contact, then Ministry participation. A Member with a household
-    // request shows only the household question (and the death date).
+    // request shows only the household question (and the death date). An
+    // existing Member's Name, About and Contact sit under the summary card,
+    // shown by its Change details; Ministry participation always shows
+    // (Administrator, decision 5 on #2420).
     if (form.household) {
       const terminal = !member.proposed && requests[member.id];
+      const card = member.proposed || terminal ? null : memberCard(member, group);
+      const holder = card ? card.details : group;
       const panels = {};
-      if (!terminal) panels.name = memberPanel(group, member, "name", "Name");
-      panels.about = memberPanel(group, member, "about", aboutTitle(member));
+      if (!terminal) panels.name = memberPanel(holder, member, "name", "Name");
+      panels.about = memberPanel(holder, member, "about", aboutTitle(member));
       if (!member.proposed) terminalEditor(member, index, panels.about, fields);
-      if (terminal) { ministryEditor(member, group); return; }
-      panels.contact = memberPanel(group, member, "contact", "Contact");
+      if (terminal) { ministryEditor(member, group, index === 0); return; }
+      panels.contact = memberPanel(holder, member, "contact", "Contact");
       const byName = new Map(member.fields.map((definition) => [definition.name, definition]));
       let more = null;
       MEMBER_GROUPS.forEach(([key, names]) => names.forEach((name) => {
@@ -959,13 +983,14 @@
         if (!definition) return;
         byName.delete(name);
         if (key === "more") more ||= moreNames(member, panels.name, names.map((other) =>
-          member.fields.find((field) => field.name === other)).filter(Boolean));
+          member.fields.find((field) => field.name === other)).filter(Boolean), Boolean(card));
         memberField(member, index, definition, key === "more" ? more : panels[key], fields, deferValidation);
       }));
       // A field this list does not name yet still shows, under About.
       byName.forEach((definition) => memberField(member, index, definition, panels.about, fields, deferValidation));
+      card?.settle();
     }
-    ministryEditor(member, group);
+    ministryEditor(member, group, index === 0);
   }
   // The Member page's groups (#2668), in the approved mockup's order. "more"
   // is the More name fields disclosure at the end of the Name panel.
@@ -983,35 +1008,224 @@
     node("h2", title, panel, {id: id + "-heading"});
     return panel;
   }
+  // What a summary card's answers say on its status line (#2668); "fix" is
+  // All correct while a field in the hidden panels shows an error.
+  const CARD_STATUS = {ok: "Marked correct. Choose Next to continue.",
+    edit: "Change what is different below, then choose Next.",
+    fix: "A detail above needs a fix. Choose Change details to fix it."};
+  // The facts every card lists (the mockup's); any other field is listed
+  // when it carries a mark. Short names for the two long labels.
+  const CARD_FACTS = ["birth_date", "marital_status", "language", "email", "mobile_phone"];
+  const CARD_LABELS = {email: "Email", language: "Language"};
+  const AWAITING = "Your requested change is awaiting parish review.";
+  function memberCard(member, group) {
+    // An existing Member's summary card (#2668): what the form holds for
+    // them, then "Are these details right?" answered All correct or Change
+    // details. Change details shows the Name, About and Contact panels
+    // (``details``) directly after the card, so nothing above moves; All
+    // correct hides them again and keeps any edit made meanwhile, which the
+    // card then lists as Updated (decision 6 on #2420). Neither answer is
+    // sent or required: every field sends its value either way, so All
+    // correct changes no answer. The card lists the usual facts and every
+    // other field the form marks (Updated, awaiting review, added by the
+    // parish), so a Family never confirms unseen a value that differs from
+    // parish records, such as a reviewed form's shown value (review-pipeline
+    // spec, "Shown items"). Returns {details, settle}; settle() runs once the
+    // fields are drawn.
+    const key = String(member.id), id = "member-" + key;
+    const panel = node("section", null, group, {class: "panel member-card", id: id + "-card",
+      "aria-labelledby": id + "-card-heading"});
+    node("h2", "What the parish has", panel, {id: id + "-card-heading"});
+    const facts = node("dl", null, panel, {class: "member-facts"});
+    const choice = node("fieldset", null, panel, {class: "card-choice"});
+    node("legend", "Are these details right?", choice);
+    const options = node("div", null, choice, {class: "card-options"});
+    const radios = {};
+    [["ok", "All correct"], ["edit", "Change details"]].forEach(([value, words]) => {
+      const label = node("label", null, options, {class: "card-option"});
+      radios[value] = node("input", null, label, {type: "radio", name: id + "-card", value, id: id + "-card-" + value});
+      label.append(" " + words);
+      radios[value].addEventListener("change", () => choose(value, label));
+    });
+    radios.edit.setAttribute("aria-controls", id + "-details");
+    // The status line keeps room for either answer's words (invisible
+    // copies in one grid cell), so choosing moves nothing (UI-R-011).
+    const line = node("div", null, choice, {class: "card-status-line"});
+    Object.keys(CARD_STATUS).forEach((value) => statusWords(node("p", null, line,
+      {class: "card-status card-status-size", "aria-hidden": "true"}), value));
+    const status = node("p", null, null, {id: id + "-card-status", class: "card-status", role: "status"});
+    const details = node("div", null, group, {id: id + "-details", class: "member-details",
+      "data-member-details": key});
+    function statusWords(element, value) {
+      element.replaceChildren();
+      if (value === "ok") icon("ok", element);
+      if (value) node("span", CARD_STATUS[value], element);
+    }
+    function paint() {
+      // The facts as the fields hold them now, in the page's order: the
+      // household answer, every usual fact, and every marked field, and
+      // every field showing an error, with that error, so All correct never
+      // hides one unsaid. Returns whether any fact shows an error.
+      facts.replaceChildren();
+      let errors = false;
+      const byName = new Map(member.fields.map((definition) => [definition.name, definition]));
+      const names = MEMBER_GROUPS.flatMap(([, list]) => list);
+      member.fields.forEach(({name}) => { if (!names.includes(name)) names.push(name); });
+      const about = names.indexOf("birth_date");
+      names.splice(about < 0 ? names.length : about, 0, "household");
+      names.forEach((name) => {
+        if (name === "household") {
+          node("dt", "Household", facts);
+          node("dd", "Lives in this household", facts);
+          return;
+        }
+        const definition = byName.get(name), value = memberValues(member)[name];
+        const mark = definition && fieldMark(member, definition, value);
+        const error = definition && shownError(id + "-" + name);
+        if (!definition || (!CARD_FACTS.includes(name) && !mark && !definition.added && !error)) return;
+        node("dt", CARD_LABELS[name] || definition.label, facts);
+        const fact = node("dd", null, facts);
+        // A phone number breaks only at its spaces, never inside "555-0100";
+        // an email address may break before its @ (a 320 px phone's column).
+        const words = node("span", null, fact), text = cardValue(definition, value);
+        if (definition.kind === "phone") {
+          text.split(" ").forEach((part, at) => {
+            if (at) words.append(" ");
+            node("span", part, words, {class: "nowrap"});
+          });
+        } else text.split(/(?=@)/).forEach((part, at) => {
+          if (at) node("wbr", null, words);
+          words.append(part);
+        });
+        if (mark === "review") node("span", AWAITING, fact, {class: "card-mark muted"});
+        if (mark === "updated") updated(fact);
+        if (definition.added) node("span", "Added by the parish", fact, {class: "badge badge-info"});
+        if (error) node("span", error, fact, {class: "family-error card-error"});
+        errors ||= Boolean(error);
+      });
+      return errors;
+    }
+    function refresh() {
+      // Repaint the facts, and say so when All correct now stands over an
+      // error (a page shown again after a refusal, for example).
+      const errors = paint(), value = cardChoices.get(key);
+      if (value === "ok") statusWords(status, errors ? "fix" : "ok");
+      return errors;
+    }
+    function choose(value, anchor = null) {
+      // Show an answer: the chosen option, the details shown or hidden, and
+      // its words. ``anchor`` (the option the Family chose) stays where it is
+      // on screen while the facts above it redraw and the details below it
+      // close; the form keeps its height until the next page (as edit()).
+      const top = anchor?.getBoundingClientRect().top;
+      if (anchor && !details.hidden) {
+        // Only the height the window's place needs, so closing the details
+        // never caps the scroll (the answer stays put) and leaves no blank
+        // page below the form.
+        const rootTop = root.getBoundingClientRect().top + scrollY;
+        root.style.minHeight = Math.max(0, scrollY + innerHeight - rootTop) + "px";
+      }
+      cardChoices.set(key, value);
+      radios[value].checked = true;
+      Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
+      details.hidden = value !== "edit";
+      // All correct over a field that shows an error lists that error and
+      // says so, rather than "Marked correct" (Next would stop on it anyway).
+      statusWords(status, value === "ok" && paint() ? "fix" : value);
+      if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+    }
+    cards.set(key, {choose, paint: refresh});
+    return {details, settle() {
+      // The first answer: the Family's earlier one, else Change details while
+      // a field needs the Family (a competing-value choice, or a required
+      // value the parish record lacks), else none, with the details hidden.
+      // The status joins the page already filled, so a rebuild says nothing.
+      const needed = unresolvedConflict(details) || details.querySelector(":is(input, select, textarea):invalid");
+      const value = cardChoices.get(key) || (needed ? "edit" : "");
+      if (value) choose(value);
+      else { details.hidden = true; paint(); }
+      line.append(status);
+    }};
+  }
+  function fieldMark(member, definition, value) {
+    // A Member field's mark (#2668): "review" while a change the Family
+    // asked for awaits the parish, "updated" when its value differs from
+    // parish records (never for a proposed Member, who has none), else "".
+    if (definition.conflict) return "review";
+    if (member.proposed) return "";
+    const original = initialMember(member)[definition.name];
+    return definition.changed || (definition.kind === "phone" ? !Phone.same(value, original) :
+      canonical(value, definition.name) !== canonical(original, definition.name)) ? "updated" : "";
+  }
+  function cardValue(definition, value) {
+    // A value as a summary card shows it: a date in the parish format, a
+    // phone number formatted, an empty one "Not given".
+    if (definition.kind === "date" && value === "unknown") return "Unknown";
+    if (!String(value ?? "").trim()) {
+      // An empty choice reads as its drop-down's blank option ("Unknown").
+      return !definition.available ? "Not available in parish records." :
+        (definition.choices || []).includes("") ? "Unknown" : "Not given";
+    }
+    if (definition.kind === "date") return calendarDate(value);
+    return definition.kind === "phone" ? Phone.format(value) : String(value);
+  }
+  function shownError(fieldId) {
+    // The error a Member field shows now: a server refusal's, else its own
+    // check's (the language's on its drop-down), or "".
+    return ["-error", "-inline-error", "-choice-error", "-choice-inline-error"].map((end) =>
+      document.getElementById(fieldId + end)).find((line) => line && !line.hidden &&
+      line.textContent.trim())?.textContent.trim() || "";
+  }
   function aboutTitle(member) {
     // "About Francis", following the first name as it is typed.
     const first = String(memberValues(member).first_name || "").trim();
     return first ? "About " + first : "About this person";
   }
-  function moreNames(member, parent, definitions) {
+  function moreNames(member, parent, definitions, withCard) {
     // Prefix, suffix, nickname and maiden name behind one disclosure (#2668).
-    // It starts open whenever one of them holds a value, differs from parish
-    // records or carries a mark or a choice, so nothing the parish holds is
-    // hidden; it starts closed only when all are empty. Anything that focuses
-    // a field inside opens it first (reveal()). Returns its body.
-    const details = node("details", null, parent, {class: "more-names", id: "member-" + member.id + "-more-names"});
+    // Beside a summary card, which lists every one of them that is marked,
+    // it starts closed; without one (a proposed Member) it starts open
+    // whenever one of them holds a value, differs from parish records or
+    // carries a mark, so nothing the parish holds is hidden. Either way a
+    // competing-value choice inside opens it, and so does anything that
+    // focuses a field inside (reveal(): Next, Review, a refusal). Once the
+    // Family opens or closes it (its summary), or reveal() opens it, a
+    // rebuilt form keeps that; an opening by default is not recorded, so it
+    // lasts only while its reason does. Returns its body.
+    const key = String(member.id);
+    const path = (name) => (member.proposed ? "proposed_members." : "members.") + member.id + "." + name;
+    const details = node("details", null, parent, {class: "more-names", id: "member-" + member.id + "-more-names",
+      "data-member": key});
     const summary = node("summary", null, details);
     icon("chevron-right", summary);
     const words = node("span", "More name fields", summary);
     node("span", "Prefix, suffix, nickname, maiden name", words, {class: "more-names-hint"});
-    details.open = definitions.some((definition) => {
+    const choosing = definitions.some((definition) => {
+      const conflict = conflicts.get(path(definition.name));
+      return conflict && conflict.choice === undefined;
+    });
+    details.open = choosing || (moreOpen.get(key) ?? (!withCard && definitions.some((definition) => {
       const value = memberValues(member)[definition.name];
       return String(value ?? "").trim() || definition.changed || definition.conflict || definition.added ||
-        conflicts.has((member.proposed ? "proposed_members." : "members.") + member.id + "." + definition.name) ||
+        conflicts.has(path(definition.name)) ||
         canonical(value, definition.name) !== canonical(initialMember(member)[definition.name], definition.name);
-    });
+    })));
+    // A click (or Enter or Space) on the summary toggles it after this runs.
+    summary.addEventListener("click", () => moreOpen.set(key, !details.open));
     return node("div", null, details, {class: "more-names-body"});
   }
   function reveal(element) {
-    // Open every closed disclosure around ``element`` (More name fields), so
-    // it can be seen and take focus. Returns the element.
-    for (let closed = element?.closest("details:not([open])"); closed;
-      closed = closed.parentElement?.closest("details:not([open])")) closed.open = true;
+    // Show ``element`` so it can be seen and take focus: open every closed
+    // disclosure around it (More name fields) and answer its Member's card
+    // Change details. Returns the element.
+    const closed = "details:not([open]), [data-member-details][hidden]";
+    for (let around = element?.closest(closed); around; around = around.parentElement?.closest(closed)) {
+      if (around.tagName === "DETAILS") {
+        around.open = true;
+        if (around.dataset.member) moreOpen.set(around.dataset.member, true);
+      }
+      else cards.get(around.dataset.memberDetails)?.choose("edit");
+    }
     return element;
   }
   function memberField(member, index, definition, group, fields, deferValidation) {
@@ -1069,7 +1283,7 @@
       required: definition.required || definition.kind === "date"}))).parentElement;
     statusLine ||= line;
     const status = node("p", "", statusLine, {id: id + "-status", class: "muted family-status"});
-    reserveError(statusLine, [definition.conflict ? "Your requested change is awaiting parish review." : "",
+    reserveError(statusLine, [definition.conflict ? AWAITING : "",
       member.proposed || definition.available ? "" : "Not available in parish records."].filter(Boolean));
     addedBadge(definition, id, group);
     if (other) group.append(other);
@@ -1146,13 +1360,12 @@
       if (["first_name", "last_name"].includes(definition.name)) retitle("member-" + member.id, memberName(member, index));
       const about = document.getElementById("member-" + member.id + "-about-heading");
       if (definition.name === "first_name" && about) about.textContent = aboutTitle(member);
-      const changed = definition.changed || (definition.kind === "phone" ? !Phone.same(value, original) :
-        canonical(value, definition.name) !== canonical(original, definition.name));
       // A proposed Member has no parish record, so comparing with one only
       // marks every field (#1675); the empty line keeps its place.
-      status.textContent = definition.conflict ? "Your requested change is awaiting parish review." :
-        member.proposed || changed ? "" : !definition.available ? "Not available in parish records." : "";
-      if (changed && !member.proposed && !definition.conflict) updated(status);
+      const mark = fieldMark(member, definition, value);
+      status.textContent = mark === "review" ? AWAITING :
+        mark || member.proposed || definition.available ? "" : "Not available in parish records.";
+      if (mark === "updated") updated(status);
     }
     input.addEventListener("input", () => { update(); input.setCustomValidity(""); });
     const validate = () => validateField(input, {...definition, required: input.required});
@@ -1412,7 +1625,14 @@
       edit(lockId, {anchor: lockId});
     });
   }
-  function ministryEditor(member, parent) {
+  function ministryEditor(member, parent, intro) {
+    // ``intro`` (the first Member's page) draws the parish's Ministry text
+    // first, just above the panel it describes, once in the whole form. It
+    // used to open that page and pushed the summary card's answers below a
+    // phone's first screen (#292; option (a), Administrator, 2026-12-05,
+    // on #2680). A first Member without the panel (a household request)
+    // keeps the text where the panel would be.
+    if (intro) block("ministry", parent);
     if (!form.ministries) return;
     const path = "ministries." + (member.proposed ? "proposed_members." : "members.") + member.id;
     const conflict = conflicts.get(path);
@@ -2457,6 +2677,9 @@
     const index = pages.indexOf(page);
     session.dataset.presenceSection = page.presence;
     visited.add(page.key);
+    // A Member's card shows the fields as they are now (#2668); nothing is
+    // under the pointer on a page just shown.
+    cards.get(page.key.replace(/^member-/, ""))?.paint();
     stepText(root.querySelector("[data-family-step]"), index + 1, pages.length + 1, page.title);
     paintTrack(page.key);
     actions.querySelector("[data-page-back]").hidden = index === 0;
@@ -2579,7 +2802,7 @@
     // still validates every page, so skipping ahead cannot bypass a check.
     const conflict = unresolvedConflict(page.element);
     if (conflict) {
-      const control = conflict.querySelector("input, button");
+      const control = reveal(conflict.querySelector("input, button"));
       navNote("Please choose a value for each changed record.", control);
       control?.focus();
       return false;
@@ -2618,6 +2841,7 @@
     const lastSubmitted = submittedBanner(root);
     if (lastSubmitted) root.prepend(lastSubmitted);
     pages = [];
+    cards.clear();
     stepHeader(root);
     const editor = node("form", null, root, {id: "family-editor", autocomplete: "off", novalidate: ""});
     let reviewPointerDown = false;
@@ -2668,10 +2892,9 @@
       members.forEach((member, index) => {
         const page = addPage(editor, "member-" + member.id, memberName(member, index),
           form.household ? "census" : "ministry", "member");
-        if (index === 0) {
-          if (form.household) block("member_census", page.element);
-          block("ministry", page.element);
-        }
+        // The parish's Ministry text is drawn by ministryEditor, just above
+        // the first Member's Ministry participation panel (#292).
+        if (index === 0 && form.household) block("member_census", page.element);
         const start = fields.length;
         memberEditor(member, index, page.element, fields, () => reviewPointerDown);
         page.validators.push(...fields.slice(start));
@@ -2768,7 +2991,7 @@
       const conflict = unresolvedConflict(editor);
       if (conflict) {
         showPage(pageOf(conflict), {focus: false});
-        const control = conflict.querySelector("input, button");
+        const control = reveal(conflict.querySelector("input, button"));
         navNote("Please choose a value for each changed record.", control);
         control?.focus();
         return;
