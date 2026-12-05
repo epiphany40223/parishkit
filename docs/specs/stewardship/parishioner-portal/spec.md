@@ -425,7 +425,11 @@ heading follows the first name as it is typed, on one line that ends in an
 ellipsis for a long name, so typing moves nothing; then the
 household question below, birth date, gender, marital status and language),
 **Contact** (email, then mobile, home and work phone) and
-[Ministry participation](#ministry-stewardship).
+[Ministry participation](#ministry-stewardship). The page's own heading,
+the Member's name, follows the first and last name the same way: one line
+that ends in an ellipsis for a long name, its text still the whole name for
+screen readers, so typing never moves the field being typed in
+([#2679](https://github.com/epiphany40223/parishkit/issues/2679)).
 
 An existing Member's page starts with a summary card, "What the parish has"
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)): the
