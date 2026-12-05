@@ -170,6 +170,12 @@ services:
         source: ../../tools/ci/affected.py
         target: /app/tools/ci/affected.py
       - <<: *test-bind
+        source: ../../tools/stewardship-grype-review-dates.py
+        target: /app/tools/stewardship-grype-review-dates.py
+      - <<: *test-bind
+        source: ../../.grype.yaml
+        target: /app/.grype.yaml
+      - <<: *test-bind
         source: ../../tools/stewardship-dev-deploy.sh
         target: /app/tools/stewardship-dev-deploy.sh
       - <<: *test-bind

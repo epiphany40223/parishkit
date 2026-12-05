@@ -33,6 +33,7 @@ on:
       - ".dockerignore"
       - "deploy/stewardship/Dockerfile"
       - "deploy/stewardship/Dockerfile.dockerignore"
+      - "deploy/stewardship/grype-*.yaml"
       - "deploy/sync/Dockerfile"
       - "deploy/sync/Dockerfile.dockerignore"
       - "deploy/sync/caddy-image"
@@ -47,6 +48,7 @@ on:
       - "tests/stewardship/browser/package-lock.json"
       - "tools/ci-docker-mirror.sh"
       - "tools/ci-pip-install.sh"
+      - "tools/stewardship-grype-review-dates.py"
 
 permissions:
   contents: read
@@ -104,6 +106,29 @@ jobs:
         working-directory: tests/stewardship/browser
         run: npm audit --package-lock-only
 
+  # Stewardship's grype ignore entries are temporary: each group's comment
+  # and each entry's reason carry a "review by" date. Once one has passed
+  # (UTC), this job fails and names the group and its owner issue, so an
+  # exception cannot outlive its review unnoticed (#2692). A date is valid
+  # through its own day: the first Monday run after it fails. Sync's grype
+  # file ignores nothing; its acceptances' review_by dates are enforced by
+  # release_check.py scan in the Sync entries below.
+  review-dates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The check is stdlib-only, so it runs on the runner image's own
+      # python3 (3.12 on ubuntu-latest) with no setup-python step.
+      - name: Check the grype ignore entries' review-by dates
+        run: |
+          python3 tools/stewardship-grype-review-dates.py \
+            .grype.yaml deploy/stewardship/grype-*.yaml
+
   # The application image as the Dockerfile builds it, and the PostgreSQL,
   # Valkey and Caddy images exactly as production pins them in
   # runtime_topology.py (deploy/stewardship/compose.yaml is the development
@@ -116,8 +141,11 @@ jobs:
   # not fail, since no pin can clear them yet. For Stewardship's images
   # both grype calls read .grype.yaml, whose dated, per-package ignore
   # entries cover only findings that cannot be reached in the way
-  # Stewardship runs the image (#2450); the summary still lists them,
-  # marked suppressed. Sync's two entries read deploy/sync/grype.yaml
+  # Stewardship runs the image (#2450), and the postgres entry also reads
+  # deploy/stewardship/grype-postgres.yaml, whose entries only that image's
+  # scan may apply (#2692); the summary still lists them, marked
+  # suppressed. The review-dates job fails once any of their review-by
+  # dates has passed. Sync's two entries read deploy/sync/grype.yaml
   # instead, which ignores nothing, and gate exactly as Sync's release does
   # (#2516): deploy/sync/release_check.py scan fails the job on a fixable
   # High or Critical finding that deploy/sync/scan-accepted.json does not
@@ -236,8 +264,16 @@ jobs:
           # .grype.yaml (its dated, justified ignores, #2450), and Sync's
           # deploy/sync/grype.yaml, which ignores nothing (#2209), since no
           # risk accepted for one product may apply to the other's images.
+          # The postgres image adds its own file: grype appends a second
+          # --config's ignore list, and grype cannot scope an entry to one
+          # image, so its Debian OpenSSL entries would otherwise also hide
+          # the application image's (#2692).
           case "${IMAGE}" in
             sync | sync-caddy) config=(--config deploy/sync/grype.yaml) ;;
+            postgres)
+              config=(--config .grype.yaml
+                --config deploy/stewardship/grype-postgres.yaml)
+              ;;
             *) config=(--config .grype.yaml) ;;
           esac
           # One full report for the summary, then the gate on fixable High

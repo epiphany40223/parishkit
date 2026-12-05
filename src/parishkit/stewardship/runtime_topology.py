@@ -31,6 +31,9 @@ from .runtime_paths import APPLICATION_GID, APPLICATION_UID, RuntimeLayout
 from .service_boundaries import ALLOWED_SECRETS, rotating_directories
 from .source.loading import DROP_OVERRIDE_VARIABLE
 
+# The Security scan ignores this digest's Debian OpenSSL findings
+# (deploy/stewardship/grype-postgres.yaml, #2692); a re-pin that ships
+# OpenSSL 3.5.10 or newer removes that group.
 POSTGRES_IMAGE = (
     "postgres:18.7-trixie@sha256:"
     "c699303802144847d238196173655dbbecf7a96aeca1565f2b02eb671a1f0b6b"

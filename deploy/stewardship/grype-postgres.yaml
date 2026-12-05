@@ -1,0 +1,255 @@
+# grype configuration for the PostgreSQL image only: the Security scan
+# (.github/workflows/security-scan.yml) passes it as a second --config after
+# .grype.yaml for its postgres entry, and grype appends its ignore list to
+# that file's. grype cannot scope an ignore rule to an image, and these
+# packages, versions and dpkg location also occur in Debian-based images
+# Stewardship builds itself (the application image), where a fix is
+# reachable by upgrading; so these entries live here, where no other image's
+# scan reads them. .grype.yaml's header rules apply: one advisory, one
+# package, one installed version per entry, a reason, include-aliases, and
+# never a blanket rule. tools/stewardship-grype-review-dates.py fails the
+# scan once a group's or reason's review date below has passed; a date is
+# valid through its own day (UTC), so the first Monday run after it fails.
+
+ignore:
+  # --- PostgreSQL image (postgres:18.7-trixie): Debian OpenSSL ----------
+  #
+  # The pinned digest ships libssl3t64, openssl and openssl-provider-legacy
+  # 3.5.9-1~deb13u1; Debian fixed these High advisories in 3.5.10-1~deb13u1
+  # (trixie-security), and upstream had not rebuilt the image yet. The
+  # Administrator accepted them for 30 days on 2026-12-05.
+  # Unreachable as Stewardship runs this image. PostgreSQL is built with
+  # OpenSSL, and libcrypto still does some work with TLS off: SCRAM-SHA-256
+  # password login on every pg_hba host line (SHA-256, HMAC, random
+  # nonces), the schema's sha256() calls and gen_random_uuid() (random
+  # numbers). Nothing else of OpenSSL is reached: no TLS (every production
+  # client connects with sslmode=disable: runtime_database.py, and
+  # web_supervisor.py through its settings, database_sources.py,
+  # database_provisioning.py, backup.py's PGSSLMODE, restore_compare.py; the
+  # server runs with the image's default ssl=off, as runtime_topology.py
+  # passes no ssl setting; pg_hba.conf has only local and host lines, never
+  # hostssl, tests/stewardship/fixtures/production-pg_hba.golden), so no
+  # X.509, ASN.1, CMS or PKCS parsing; no pgcrypto extension; and nothing
+  # runs the openssl command or loads openssl-provider-legacy in this
+  # container. It publishes no port and joins only internal Docker
+  # networks; local docker exec sessions use the Unix socket.
+  # tests/stewardship/test_local_topology.py fails if the TLS, port,
+  # network or pgcrypto setup changes; re-check these entries before
+  # changing that test.
+  #
+  # Each advisory's affected component, from Debian's security tracker
+  # (DSA-6682-1; all fixed in 3.5.10-1~deb13u1), checked 2026-12-05. None
+  # is in SHA-256, HMAC, the random number generator or SCRAM:
+  #
+  #   CVE-2026-107493  PEM_X509_INFO_read_bio_ex() reading PEM certificates
+  #                    into a caller's existing stack (no TLS, no PEM here)
+  #   CVE-2026-107494  QUIC: unbounded RETIRE_CONNECTION_ID frames
+  #   CVE-2026-107496  CMS_encrypt() to an EC certificate of group order 1
+  #   CVE-2026-121482  CMS / PKCS#7 SignedData verification with CRL checks
+  #   CVE-2026-124709  QUIC server: rejected streams never freed
+  #   CVE-2026-84786   DANE-enabled TLS client with mixed TLSA records
+  #   CVE-2026-88823   AES-GCM-SIV: an empty AAD update resets the AAD
+  #   CVE-2026-95691   QUIC client: retransmitted CRYPTO frame use after free
+  #   CVE-2026-95692   AES-GCM-SIV: IV of the wrong length
+  #
+  # Remove this group when upstream ships a postgres:18.7-trixie digest with
+  # openssl 3.5.10 or newer, and re-pin POSTGRES_IMAGE instead. Accepted for
+  # 30 days: the date below is good through Sunday 2027-01-03, so the first
+  # scheduled run that fails is Monday 2027-01-04, 30 days on.
+  # Added 2026-12-05; review by 2027-01-03;
+  # https://github.com/epiphany40223/parishkit/issues/2692
+
+  - vulnerability: CVE-2026-107493
+    reason: &postgres-no-tls >-
+      Unreachable: no TLS (ssl off, no hostssl, sslmode=disable), so no
+      X.509/ASN.1/CMS/PKCS parsing; no QUIC, DANE, AES-GCM-SIV, pgcrypto,
+      legacy provider or openssl command; libcrypto only does SHA-256, HMAC
+      and random numbers (SCRAM, sha256(), gen_random_uuid()); internal
+      networks only. Review by 2027-01-03 (#2692).
+    include-aliases: true
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-107493
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-107493
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl-provider-legacy
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-107494
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-107494
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-107494
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl-provider-legacy
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-107496
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-107496
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-107496
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl-provider-legacy
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-121482
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-121482
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-121482
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl-provider-legacy
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-124709
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-124709
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-124709
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl-provider-legacy
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-84786
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-84786
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-84786
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl-provider-legacy
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-88823
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-88823
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-88823
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl-provider-legacy
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-95691
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-95691
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-95691
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl-provider-legacy
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-95692
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-95692
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl
+      version: 3.5.9-1~deb13u1
+      type: deb
+  - vulnerability: CVE-2026-95692
+    reason: *postgres-no-tls
+    include-aliases: true
+    package:
+      name: openssl-provider-legacy
+      version: 3.5.9-1~deb13u1
+      type: deb
