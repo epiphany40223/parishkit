@@ -113,7 +113,8 @@ lock.
 The Security scan workflow (`.github/workflows/security-scan.yml`, #2427)
 checks these pins for published vulnerabilities every Monday, on demand, and
 on pull requests that change a lock, the Dockerfile, the production image
-pins, the Caddyfile renderer or `.grype.yaml`, or Sync's image files
+pins, the Caddyfile renderer, `.grype.yaml`, a per-image grype file or the
+review-date check, or Sync's image files
 (`deploy/sync/Dockerfile`, its `Dockerfile.dockerignore`,
 `deploy/sync/caddy-image`, `deploy/sync/grype.yaml`,
 `deploy/sync/scan-accepted.json` and `deploy/sync/release_check.py`). It runs
@@ -147,7 +148,14 @@ Stewardship's images read: one advisory, one package name and installed
 version, with its reason in grype's `reason` field and, in its group's
 comment, the date added, a review-by date and the issue that owns it (#2497
 for the Caddy entries, #2535 for the temporary Alpine OpenSSL and busybox
-group; the analysis is in #2450). Never add a blanket rule.
+group; the analysis is in #2450). Never add a blanket rule. An entry whose
+package and version also occur in another image goes in that image's own
+file instead, which only its scan reads, since grype cannot scope a rule to
+an image: `deploy/stewardship/grype-postgres.yaml` holds the PostgreSQL
+image's temporary Debian OpenSSL entries (#2692). The workflow's
+`review-dates` job (`tools/stewardship-grype-review-dates.py`) fails once a
+review-by date in these files has passed, naming the group and its owner
+issue.
 The run summary still lists suppressed findings. Dependabot alerts stay
 empty because the repository's dependency graph lists no manifests, so this
 workflow is the alert.

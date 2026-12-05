@@ -770,10 +770,11 @@ def test_syncs_scans_read_only_syncs_grype_configuration():
     """Every matrix entry passes its product's grype configuration
     explicitly: Sync's two entries deploy/sync/grype.yaml, which ignores
     nothing, and every Stewardship entry .grype.yaml, its own justified
-    ignores (#2450). Without --config grype reads any .grype.yaml in the
-    checkout root, so Stewardship's accepted risks would apply to Sync; a
-    Sync acceptance is the Administrator's, in scan-accepted.json, which
-    the Sync entries' acceptance check reads (#2516; tested below)."""
+    ignores (#2450), plus the postgres entry's own file (#2692). Without
+    --config grype reads any .grype.yaml in the checkout root, so
+    Stewardship's accepted risks would apply to Sync; a Sync acceptance is
+    the Administrator's, in scan-accepted.json, which the Sync entries'
+    acceptance check reads (#2516; tested below)."""
     assert yaml.safe_load((ROOT / GRYPE_CONFIG).read_text()) == {"ignore": []}
     job = yaml.safe_load(SCAN.read_text())["jobs"]["images"]
     entries = job["strategy"]["matrix"]["image"]
@@ -783,7 +784,7 @@ def test_syncs_scans_read_only_syncs_grype_configuration():
     for image in ("sync", "sync-caddy"):
         assert scan_configuration(script, image) == ["--config", GRYPE_CONFIG]
     for image in set(entries) - {"sync", "sync-caddy"}:
-        assert scan_configuration(script, image) == ["--config", ".grype.yaml"]
+        assert scan_configuration(script, image) == stewardship_config(image)
     scans = [
         line.strip()
         for line in script.splitlines()
@@ -800,15 +801,30 @@ def test_syncs_scans_read_only_syncs_grype_configuration():
 # The Security scan's step, run as GitHub runs it, against a fake grype (#2516).
 
 REFERENCE = "registry.test/image@sha256:" + "0" * 64
-# What a Stewardship entry's step runs, unchanged by #2516: the summary's
-# full report, then grype's own gate on fixable High and Critical findings,
-# both with Stewardship's .grype.yaml.
-STEWARDSHIP_CALLS = [
-    "grype db update",
-    f"grype docker:{REFERENCE} --config .grype.yaml --show-suppressed --output table",
-    f"grype docker:{REFERENCE} --config .grype.yaml --only-fixed --fail-on high "
-    "--output table",
-]
+# Stewardship's per-image grype files, read after .grype.yaml by that image's
+# entry alone (#2692).
+STEWARDSHIP_IMAGE_CONFIG = {"postgres": "deploy/stewardship/grype-postgres.yaml"}
+
+
+def stewardship_config(image):
+    """The grype options a Stewardship entry passes: .grype.yaml, then the
+    image's own file if it has one."""
+    extra = STEWARDSHIP_IMAGE_CONFIG.get(image)
+    return ["--config", ".grype.yaml", *(["--config", extra] if extra else [])]
+
+
+def stewardship_calls(image):
+    """What a Stewardship entry's step runs, unchanged by #2516: the
+    summary's full report, then grype's own gate on fixable High and
+    Critical findings, both with Stewardship's configuration."""
+    config = " ".join(stewardship_config(image))
+    return [
+        "grype db update",
+        f"grype docker:{REFERENCE} {config} --show-suppressed --output table",
+        f"grype docker:{REFERENCE} {config} --only-fixed --fail-on high --output table",
+    ]
+
+
 FAKE_GRYPE = """#!/bin/sh
 # Records each call, then answers as grype would: the JSON report for
 # --output json, a table otherwise, and FAKE_GATE_STATUS for a --fail-on gate.
@@ -960,7 +976,7 @@ def test_stewardships_scan_entries_are_unchanged(tmp_path):
                 tmp_path / f"{image}-{gate_status}", image, gate_status=gate_status
             )
             assert done.returncode == gate_status, done.stderr
-            assert calls == STEWARDSHIP_CALLS
+            assert calls == stewardship_calls(image)
             assert summary.startswith(f"### {image}: `{REFERENCE}`")
             assert "Acceptance check" not in summary
 

@@ -13,11 +13,23 @@
 # Every entry records why it is unreachable (its reason field, which grype
 # shows beside the suppressed finding); each group's comment records when
 # its entries were added, the date by which someone must re-check them and
-# the issue that owns them. When the review-by date passes, re-check
+# the issue that owns them. When that review date passes, re-check
 # upstream: drop the entry if a fixed image has shipped (move the pin
 # instead), otherwise re-confirm the reasoning and move the date. The run
 # summary still lists suppressed findings (--show-suppressed), so none of
-# them disappears from view.
+# them disappears from view. The Security scan's review-dates job
+# (tools/stewardship-grype-review-dates.py) fails once any review date in
+# these files has passed (#2692). A date is valid through its own day
+# (UTC); the first Monday run after it fails. The check reads the phrase "review" "by"
+# (spaced or hyphenated, with an optional colon; the date may wrap onto
+# the next comment line) and fails on any such phrase not followed by a
+# YYYY-MM-DD date, so prose here says "review date" instead.
+#
+# grype cannot scope an ignore rule to one image, and every Stewardship
+# image's scan reads this file. An entry whose package and version also
+# occur in another image, where it may be reachable, goes instead in that
+# image's own file, which the workflow passes after this one for that image
+# alone: deploy/stewardship/grype-postgres.yaml (Debian OpenSSL, #2692).
 #
 # The Caddy entries depend on how Stewardship configures and runs Caddy:
 # the Caddyfile that runtime_ingress.py renders (no encode, tracing,
@@ -33,7 +45,7 @@
 # with Go 1.27.4 or newer ships (#2497).
 #
 # Analysis: https://github.com/epiphany40223/parishkit/issues/2450
-# Owner of these entries and their review-by date:
+# Owner of these entries and their review date:
 # https://github.com/epiphany40223/parishkit/issues/2497
 # Owner of the 2026-12-02 Alpine OpenSSL and busybox group (temporary, until
 # upstream rebuilds the image):
