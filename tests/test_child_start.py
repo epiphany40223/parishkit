@@ -1,0 +1,210 @@
+"""A child starts with every signal at its default and an empty mask.
+
+PS-R-003 (a known signal mask), proposed in #2638, for the shared
+``parishkit.child_start.start_child`` (#2671, H10). The end-to-end cases
+change signal state only inside a driver process the test starts, never in
+pytest's own process (PS-R-017); nothing is signalled. The rest stub the
+signal state the helper reads.
+"""
+
+import json
+import signal
+import subprocess
+import sys
+
+import pytest
+
+from parishkit import child_start
+
+# The driver stands in for a tool that inherited a bad signal state: INT and
+# HUP ignored, SIGCHLD ignored, TERM and USR1 blocked. It starts a reporter
+# through plain Popen (the control, which must show the leak) and through
+# start_child, and prints what each reporter saw. On Linux the reporter is
+# ``cat /proc/self/status``, which reads the kernel's own record; elsewhere
+# it is an isolated Python that reports its mask and Python's record of
+# its dispositions, less SIGPIPE and SIGXFSZ, which Python ignores itself.
+DRIVER = r"""
+import json, signal, subprocess, sys, threading
+from parishkit.child_start import start_child
+
+PYTHON_REPORT = '''
+import json, signal
+own = {signal.SIGPIPE, signal.SIGXFSZ}
+print(json.dumps({
+    "blocked": sorted(signal.pthread_sigmask(signal.SIG_BLOCK, ())),
+    "ignored": sorted(
+        n for n in signal.valid_signals()
+        if n not in own and signal.getsignal(n) == signal.SIG_IGN
+    ),
+}))
+'''
+
+
+def numbers(mask):
+    return sorted(n for n in range(1, 65) if int(mask, 16) >> (n - 1) & 1)
+
+
+def report(start):
+    if sys.platform.startswith("linux"):
+        command = ["cat", "/proc/self/status"]
+    else:
+        command = [sys.executable, "-I", "-S", "-c", PYTHON_REPORT]
+    process = start(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    output = process.communicate(timeout=60)[0].decode()
+    if not sys.platform.startswith("linux"):
+        return json.loads(output)
+    fields = dict(line.split(":\t", 1) for line in output.splitlines())
+    return {
+        "blocked": numbers(fields["SigBlk"]),
+        "ignored": numbers(fields["SigIgn"]),
+    }
+
+
+def in_thread(work):
+    result = {}
+
+    def run():
+        try:
+            result["value"] = work()
+        except Exception as error:
+            result["value"] = type(error).__name__
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join(60)
+    return result["value"]
+
+
+for number in (signal.SIGINT, signal.SIGHUP, signal.SIGCHLD):
+    signal.signal(number, signal.SIG_IGN)
+signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGUSR1})
+result = {"control": report(subprocess.Popen)}
+if sys.argv[1] == "thread":
+    # Off the main thread an ignored SIGCHLD cannot be reset: refused.
+    result["refused"] = in_thread(lambda: report(start_child))
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    result["child"] = in_thread(lambda: report(start_child))
+else:
+    result["child"] = report(start_child)
+    result["sigchld"] = signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL
+    # With SIGCHLD back at its default the real exit status is seen.
+    exit3 = [sys.executable, "-I", "-S", "-c", "raise SystemExit(3)"]
+    result["status"] = start_child(exit3).wait(timeout=60)
+print(json.dumps(result))
+"""
+
+
+def drive(mode):
+    """Run the driver in ``mode`` ("main" or "thread"); return its report."""
+    completed = subprocess.run(
+        [sys.executable, "-c", DRIVER, mode],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
+
+
+LEAKED_BLOCKED = {signal.SIGTERM, signal.SIGUSR1}
+LEAKED_IGNORED = {signal.SIGINT, signal.SIGHUP, signal.SIGCHLD}
+
+
+@pytest.mark.parametrize("mode", ["main", "thread"])
+def test_child_starts_with_defaults_and_an_empty_mask(mode):
+    """A child sees no blocked or ignored signal though its parent had them."""
+    result = drive(mode)
+    # The control proves the check would see a leak.
+    assert set(result["control"]["blocked"]) >= LEAKED_BLOCKED
+    assert set(result["control"]["ignored"]) >= LEAKED_IGNORED
+    assert result["child"] == {"blocked": [], "ignored": []}
+    if mode == "main":
+        assert result["sigchld"] is True
+        assert result["status"] == 3
+    else:
+        assert result["refused"] == "ChildProcessError"
+
+
+class Started(Exception):
+    """Raised by the stand-in Popen to hand back what it was given."""
+
+
+@pytest.fixture
+def state(monkeypatch):
+    """Stub the signal state the helper reads and the Popen it calls.
+
+    Returns a dict: put signal numbers in ``blocked`` and ``ignored``; a
+    start raises :class:`Started` with the arguments and options given.
+    """
+    current = {"blocked": set(), "ignored": set()}
+
+    def popen(args, **options):
+        raise Started(args, options)
+
+    monkeypatch.setattr(
+        child_start.signal,
+        "pthread_sigmask",
+        lambda how, numbers: set(current["blocked"]),
+    )
+    monkeypatch.setattr(
+        child_start.signal,
+        "getsignal",
+        lambda number: (
+            signal.SIG_IGN if number in current["ignored"] else signal.SIG_DFL
+        ),
+    )
+    monkeypatch.setattr(child_start.subprocess, "Popen", popen)
+    return current
+
+
+def started(*args, **options):
+    """Call start_child and return what reached Popen."""
+    with pytest.raises(Started) as caught:
+        child_start.start_child(*args, **options)
+    return caught.value.args
+
+
+def wrapped(args):
+    """The wrapper command ``start_child`` builds around ``args``."""
+    return [sys.executable, "-I", "-S", "-c", child_start._RESET, *args]
+
+
+def test_clean_state_starts_the_command_as_given(state):
+    """Nothing blocked, only Python's own two ignored: no wrapper."""
+    state["ignored"] = {signal.SIGPIPE, signal.SIGXFSZ}
+    assert started(("prog", "-x"), cwd="/") == (["prog", "-x"], {"cwd": "/"})
+    assert started("prog") == (["prog"], {})
+
+
+@pytest.mark.parametrize(
+    ("blocked", "ignored", "options"),
+    [
+        ({signal.SIGTERM}, set(), {}),
+        (set(), {signal.SIGINT}, {}),
+        (set(), {signal.SIGPIPE}, {"restore_signals": False}),
+    ],
+)
+def test_a_leak_starts_the_command_through_the_wrapper(
+    state, blocked, ignored, options
+):
+    """A blocked signal or an ignored one Popen would not reset is wrapped."""
+    state["blocked"], state["ignored"] = blocked, ignored
+    assert started(["prog", "-x"], **options) == (wrapped(["prog", "-x"]), options)
+
+
+@pytest.mark.parametrize("options", [{"shell": True}, {"executable": "/bin/sh"}])
+def test_shell_and_executable_are_refused(state, options):
+    """The wrapper cannot carry them, so they are refused before any start."""
+    with pytest.raises(ValueError):
+        child_start.start_child(["prog"], **options)
+
+
+def test_wrapper_ends_with_127_when_the_command_cannot_run(monkeypatch):
+    """A real wrapper run: the exec failure is status 127, not an OSError."""
+    monkeypatch.setattr(child_start, "_leaks", lambda restore_signals: True)
+    process = child_start.start_child(
+        ["/nonexistent/parishkit-child-start"], stderr=subprocess.DEVNULL
+    )
+    assert process.args[:4] == [sys.executable, "-I", "-S", "-c"]
+    assert process.wait(timeout=60) == 127
