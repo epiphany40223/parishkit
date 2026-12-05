@@ -155,6 +155,13 @@ def problems(source, name="<test>", allowed=frozenset()):
 
     ``allowed`` holds the exact source text of calls that may stay code-less.
     """
+    # Every finding is a call naming ValidationError, bare, dotted or by an
+    # alias that an import or assignment in this same source spells out, or
+    # an add_error call. A source that spells neither word has none, so it
+    # is not parsed: only about 2% of the files do, and parsing and walking
+    # every file took most of the guard's time (#2733).
+    if "ValidationError" not in source and "add_error" not in source:
+        return []
     tree = ast.parse(source, name)
     aliases = _aliases(tree)
     caught = _caught(tree, aliases)
