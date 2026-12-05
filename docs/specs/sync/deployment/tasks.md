@@ -258,13 +258,22 @@ CI pin tests updated.
 
 ### Phase 5: the host package (`Refs #2225`)
 
-- [ ] 5.1 **Skeleton** (about 1,000; needs nothing): `runtime` and the
-  zipapp's `__main__.py`, `paths`, `output`, the build tool and its
-  reproducibility test, the import rules (a test under `tests/sync/`), the
-  structural-test harness with its allowlists, the audit-hook guard for
-  tier 1 with its own failing examples, the explicit list of tier-1/3 files, and the collection gate
-  that skips tiers 2 and 4 off their jobs with a summary line. R-REF-9,
-  R-PROC-17, R-OTH-3 (the scrubbing itself). Tiers L, S.
+- 5.1 **Skeleton**, in three pull requests, in this order:
+  - [ ] 5.1a **The guard and the tier gate** (about 850; needs nothing):
+    the audit-hook guard for tiers L and S with its own failing examples,
+    the explicit list of tier L and S files, and the collection gate that
+    leaves tiers P and E out off their jobs with a summary line, each
+    proved by nested pytest runs. R-PROC-17. Tiers L, S. The
+    maintainer's decision on running tiers L and S on a developer's Mac
+    waits for this one to merge with its failing examples shown to fail.
+  - [ ] 5.1b **Runtime, paths, output and the build** (about 900; needs
+    5.1a): `runtime` and the zipapp's `__main__.py`, `paths`, `output`,
+    the build tool and its reproducibility test, and the import rules (a
+    test under `tests/sync/`). R-REF-9, R-OTH-3 (the scrubbing itself).
+    Tier L.
+  - [ ] 5.1c **The structural tests** (about 650; needs 5.1b): the
+    structural-test harness with its allowlists and failing examples, and
+    the old-syntax check of `runtime` and `__main__.py`. Tier S.
 - [ ] 5.2 **Process decisions** (about 1,200; needs 5.1): `supervise` with
   a recording `Syscalls`: the group-target rules, the TERM, grace, KILL
   and reap schedule, the bounded reap and its report, counting handlers,
@@ -272,13 +281,14 @@ CI pin tests updated.
 - [ ] 5.3 **Process syscalls** (about 1,400; needs 5.2; shared paths:
   `ci.yml`): `syscalls` (`posix_spawn` with its mask, defaults and output
   files, pidfds, `waitid`, `killpg`, the wakeup descriptor, the
-  environment, terminal calls), the signals at start, and the
-  process-test job (in a PID namespace of its own, its harness refusing
-  unrecorded targets). It does not merge until each fact the design rests
-  on is proved by test: `posix_spawn`'s mask and defaults as the child
-  sees them on Python 3.12.3 (a tool started with `SIGCHLD` ignored
-  included), Podman's helpers leaving the client's group, and the audit
-  events the tier-1 guard relies on.
+  environment, terminal calls), the signals at start, and the process-test
+  job (in a PID namespace of its own, its harness refusing unrecorded
+  targets; every module of the process tests' directory, `__init__.py` and
+  `conftest.py` included, calls `tiers.require` first). It does not merge
+  until each fact the design rests on is proved by test: `posix_spawn`'s
+  mask and defaults as the child sees them on Python 3.12.3 (a tool
+  started with `SIGCHLD` ignored included), Podman's helpers leaving the
+  client's group, and the audit events the tier L guard relies on.
   R-PROC-1, 2, 7, 13, 14, 16, 18, 21, R-PROC-3 to 6, 8, 19 (in real
   processes). Tiers P, S.
 - [ ] 5.4 **Durability** (about 1,400; needs 5.3, whose job runs its
@@ -371,8 +381,8 @@ CI pin tests updated.
   again, backup (the data volume, every key in escrow and `state.json`),
   recovery (`--rollback`) and the key commands.
 
-That is eighteen pull requests after the design: 5.1 to 5.6, 6.1 and
-6.2, 7.1 to 7.6, 8.1 and 8.2, 9.1 and 10.1.
+That is twenty pull requests after the design: 5.1a to 5.1c, 5.2 to
+5.6, 6.1 and 6.2, 7.1 to 7.6, 8.1 and 8.2, 9.1 and 10.1.
 
 ### Follow-ups this plan changes
 
