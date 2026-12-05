@@ -113,7 +113,10 @@ rule exactly, where a clause here relaxes it, is written in Python.
     inherits, the caller's environment less what the tool removes plus what
     it sets.
 - **PS-R-003 A known signal mask.** Children start with an empty signal
-  mask and every catchable signal at its default. A tool sets `SIGCHLD` to
+  mask and every catchable signal at its default, except the C library's
+  internal signals: glibc's `posix_spawn` leaves 32 and 33 (SIGCANCEL and
+  SIGSETXID on Linux) ignored, and Python cannot name them
+  (`signal.valid_signals()` omits them). A tool sets `SIGCHLD` to
   its default before it starts any child, whatever it inherited. A handler
   never sets a signal to "ignore". A shell script follows
   [shell scripts](#shell-scripts) (job control on, and a refusal when a
@@ -124,7 +127,8 @@ rule exactly, where a clause here relaxes it, is written in Python.
   - *Test:* the tool, started (isolated, [PS-R-017](#tests)) with signals
     blocked and ignored, `SIGCHLD` among them, starts a child that reports
     an empty mask and default dispositions (on Linux, `SigBlk` and
-    `SigIgn` in `/proc/self/status`); a shell tool refuses instead.
+    `SigIgn` in `/proc/self/status`), allowing only glibc's 32 and 33
+    in `SigIgn`; a shell tool refuses instead.
 - **PS-R-004 A group of its own.** A child the tool may have to stop runs
   in a process group (or session) of its own, which it leads, so its whole
   tree can be stopped together. The tool records the group when it starts
