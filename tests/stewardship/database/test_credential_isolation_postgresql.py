@@ -588,9 +588,17 @@ def test_cancelled_request_is_never_tested_or_installed(installer):
     assert read_private(installer.files.path) == b"synthetic-prior"
 
 
+# The expiry the two deadline tests give their request. Staging, the first
+# installer run and the acknowledgement must finish before it, which takes
+# about 0.1 s in CI; a deadline that came too soon could only fail the
+# tests, never pass them wrongly. It was 20 s, nearly all of it waiting
+# (#2736).
+EXPIRY = timedelta(seconds=5)
+
+
 def test_installed_request_expiry_restores_prior_before_terminal_receipt(installer):
     """A missing consumer never strands the new working credential after expiry."""
-    deadline = database_now() + timedelta(seconds=20)
+    deadline = database_now() + EXPIRY
     stage_for(installer, expires_at=deadline)
     assert run(installer).state == "awaiting_ack"
     wait_for_database_deadline(deadline)
@@ -637,7 +645,7 @@ def test_crash_after_rename_reconciles_without_retesting_or_double_history(
 
 def test_crash_after_ack_decision_completes_even_after_deadline(installer, monkeypatch):
     """Committed consumer approval cannot turn into a rollback on a delayed retry."""
-    deadline = database_now() + timedelta(seconds=20)
+    deadline = database_now() + EXPIRY
     identifier = stage_for(installer, expires_at=deadline)
     assert run(installer).state == "awaiting_ack"
     acknowledge(identifier)
@@ -657,7 +665,7 @@ def test_crash_after_ack_decision_completes_even_after_deadline(installer, monke
 
 def wait_for_database_deadline(deadline):
     """Wait on the authoritative clock, with a bounded host-side test deadline."""
-    stop = monotonic() + 25
+    stop = monotonic() + EXPIRY.total_seconds() + 5
     while database_now() <= deadline:
         if monotonic() >= stop:
             pytest.fail("Disposable database clock did not reach the test deadline")
