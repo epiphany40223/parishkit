@@ -859,6 +859,8 @@ def test_release_refuses_bad_arguments_before_anything(tmp_path):
         ("STEWARDSHIP_FIND_MINUTES", "1441"),
         ("STEWARDSHIP_POLL_SECONDS", "0"),
         ("STEWARDSHIP_POLL_SECONDS", "3601"),
+        ("STEWARDSHIP_CONFIRM_MINUTES", "0"),
+        ("STEWARDSHIP_CONFIRM_MINUTES", "1441"),
         # Checked at startup: the first gh call is captured with its stderr,
         # so a refusal there would vanish with the capture's file.
         ("STEWARDSHIP_GH_SECONDS", "0"),
@@ -1037,6 +1039,98 @@ def test_release_refuses_a_failed_mismatched_or_superseded_run(tmp_path):
         result.stderr
     )
     assert remote_tag(remote, "stewardship-v1.2.3") == ""
+
+
+def confirmation_block():
+    """release.sh's step 4 prompt, the block that waits for the tag name."""
+    script = (OPS / "release.sh").read_text()
+    (block,) = re.findall(
+        r'^if \[ "\$yes" != 1 \]; then\n.*?^fi\n', script, re.M | re.S
+    )
+    assert 'read -r -t "$confirm_seconds" answer' in block
+    assert "confirm_seconds=$((confirm_minutes * 60))\n" in script
+    return block
+
+
+def run_confirmation(tmp_path, shell, setup, stdin, **env):
+    """Run the confirmation block in ``shell`` after lib.sh and ``setup``."""
+    body = (
+        f'. "{OPS / "lib.sh"}"\n'
+        "yes=0 tag=stewardship-v1.2.3 sha=abc confirm_minutes=7\n"
+        + setup
+        + confirmation_block()
+    )
+    return subprocess.run(
+        [shell, "-c", body, "release.sh"],
+        env=clean_env(tmp_path, tmp_path, FAKE_DIR=str(tmp_path), **env),
+        stdin=stdin,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize(
+    "status,advance,needle",
+    [(142, 0, "timed out"), (1, 420, "timed out"), (1, 0, "not confirmed")],
+    ids=["past-limit-bash4", "past-limit-bash32", "end-of-input"],
+)
+def test_release_waits_for_the_confirmation_within_its_limit(
+    tmp_path, status, advance, needle
+):
+    """The tag name is waited for STEWARDSHIP_CONFIRM_MINUTES (#2671 B3,
+    PS-R-012). Here `read` is a stub that answers as a read past its -t
+    limit would (above 128 in bash 4 and newer; 1, as at end of input, in
+    bash 3.2, once the limit's time has passed) or as end of input would:
+    a timeout is recorded with what, the limit and the elapsed time, and
+    exits 3; end of input is a refusal. Nothing is tagged either way."""
+    setup = (
+        "confirm_seconds=420\n"
+        'read() { printf "%s\\n" "$*" >"$FAKE_DIR/read.args"\n'
+        "    SECONDS=$((SECONDS + FAKE_ADVANCE))\n"
+        '    return "$FAKE_STATUS"; }\n'
+    )
+    result = run_confirmation(
+        tmp_path,
+        "bash",
+        setup,
+        subprocess.DEVNULL,
+        FAKE_STATUS=str(status),
+        FAKE_ADVANCE=str(advance),
+    )
+    assert (tmp_path / "read.args").read_text() == "-r -t 420 answer\n"
+    assert needle in result.stderr
+    if needle == "not confirmed":
+        assert result.returncode == 1
+        return
+    assert result.returncode == 3
+    record = (tmp_path / "ops.log").read_text()
+    assert "timed out waiting for the tag stewardship-v1.2.3 to be confirmed" in record
+    assert re.search(rf"limit 7 minutes, elapsed ({advance}|{advance + 1}) s", record)
+
+
+# The shells the real read below runs under: bash on the PATH, and a
+# Mac's /bin/bash 3.2 where there is one (its read returns 1 past -t's
+# limit, not a status above 128).
+CONFIRM_SHELLS = ["/bin/bash", "bash"] if Path("/bin/bash").exists() else ["bash"]
+
+
+@pytest.mark.parametrize("shell", CONFIRM_SHELLS)
+def test_a_real_read_past_its_limit_is_a_timeout(tmp_path, shell):
+    """bash's own read -t, on a pipe that is held open and never written,
+    is recorded as a timeout and exits 3 under every bash, with a one
+    second limit standing in for the minutes."""
+    reader, writer = os.pipe()
+    try:
+        result = run_confirmation(tmp_path, shell, "confirm_seconds=1\n", reader)
+    finally:
+        os.close(reader)
+        os.close(writer)
+    assert result.returncode == 3, result.stderr
+    assert "not confirmed" not in result.stderr
+    record = (tmp_path / "ops.log").read_text()
+    assert "timed out waiting for the tag stewardship-v1.2.3 to be confirmed" in record
+    assert re.search(r"limit 7 minutes, elapsed [12] s", record)
 
 
 def test_release_with_a_named_run_tags_and_prints_the_digest(tmp_path):

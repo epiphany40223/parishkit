@@ -60,7 +60,8 @@
 #      on the release commit in a temporary worktree. Only another
 #      product's failed fast tests let the release go ahead, with a
 #      WARNING line.
-#   4. Ask for the tag name to be typed (skipped with --yes), check once
+#   4. Ask for the tag name to be typed (skipped with --yes; waited for
+#      STEWARDSHIP_CONFIRM_MINUTES, then recorded as a timeout), check once
 #      more that the run still decides and passed, create the annotated
 #      tag stewardship-vVERSION at the release commit and push it; a failed
 #      push deletes the local tag again. Pushing a release tag needs a
@@ -95,6 +96,8 @@
 #   STEWARDSHIP_WATCH_MINUTES  ci-watch.sh's limit per run (default 120, 1
 #                              to 1440)
 #   STEWARDSHIP_POLL_SECONDS   pause between checks (default 60, 1 to 3600)
+#   STEWARDSHIP_CONFIRM_MINUTES  how long step 4 waits for the tag name to be
+#                              typed (default 60, 1 to 1440)
 
 set -euo pipefail
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
@@ -155,6 +158,9 @@ poll=${STEWARDSHIP_POLL_SECONDS:-60}
 ops_require_bounded STEWARDSHIP_FIND_MINUTES "$find_minutes" 1 1440
 ops_require_bounded STEWARDSHIP_POLL_SECONDS "$poll" 1 3600
 ops_require_gh_seconds
+confirm_minutes=${STEWARDSHIP_CONFIRM_MINUTES:-60}
+ops_require_bounded STEWARDSHIP_CONFIRM_MINUTES "$confirm_minutes" 1 1440
+confirm_seconds=$((confirm_minutes * 60))
 checkout=$(CDPATH='' cd "$here/../.." && pwd)
 git=(git -C "$checkout")
 
@@ -549,10 +555,21 @@ fi
 
 # 4. Confirm; then, immediately before tagging, check that no newer run
 # took its place as the one release.yml will check; tag and push.
+# The answer is waited for STEWARDSHIP_CONFIRM_MINUTES (PS-R-012): past
+# that, the wait is recorded as a timeout and nothing is tagged; a re-run
+# finds the same passing run at once. bash's read takes a signal at once.
 if [ "$yes" != 1 ]; then
-    printf 'Type %s to create and push the annotated tag %s at %s: ' "$tag" "$tag" "$sha" >&2
-    answer=""
-    read -r answer || true
+    (printf 'Type %s to create and push the annotated tag %s at %s: ' "$tag" "$tag" "$sha" >&2) ||
+        true
+    answer="" asked=$SECONDS read_status=0
+    read -r -t "$confirm_seconds" answer || read_status=$?
+    # Past -t's limit bash 4 and newer return above 128, but bash 3.2 (a
+    # Mac's /bin/bash) returns 1, as at end of input; the clock tells the
+    # two apart there.
+    if [ "$read_status" -gt 128 ] ||
+        { [ "$read_status" != 0 ] && [ $((SECONDS - asked)) -ge "$confirm_seconds" ]; }; then
+        ops_timeout "the tag $tag to be confirmed" "$confirm_minutes minutes" "$asked"
+    fi
     if [ "$answer" != "$tag" ]; then
         ops_refuse "The tag was not confirmed"
     fi
