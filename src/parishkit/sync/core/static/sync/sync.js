@@ -2685,13 +2685,12 @@
 
   /**
    * The credential page's Reveal panel (data-reveal-secret). Its steps
-   * (data-reveal-step: signin, ready, shown) are all in the page; one is
-   * shown. "Reveal" POSTs in place (data-reveal-form, one request at a
-   * time); only that answer, JSON with no-store, carries the value, which
-   * goes into the read-only password field's value (never an attribute,
-   * so the page's HTML never holds it) and shows the "shown" step. A
-   * refusal for a sign-in that is not fresh shows the "Sign in again to
-   * reveal" step, a link to the sign-in page.
+   * (data-reveal-step: ready, shown) are both in the page; one is shown.
+   * "Reveal" POSTs in place (data-reveal-form, one request at a time);
+   * only that answer, JSON with no-store, carries the value, which goes
+   * into the read-only password field's value (never an attribute, so the
+   * page's HTML never holds it) and shows the "shown" step. There is no
+   * fresh sign-in step (SEC-R-001, docs/specs/security/spec.md).
    *
    * Delegated from the document, with the panel found from the form, so a
    * panel swapped in later (a refused Delete re-renders the credential
@@ -2738,8 +2737,8 @@
       }
       /**
        * The Reveal POST, built from the form as it is now: sendFresh may
-       * have refreshed its CSRF token (a sign-in in another tab, such as
-       * the step-up itself, rotates it) before sending it again.
+       * have refreshed its CSRF token (a sign-in in another tab rotates
+       * it) before sending it again.
        */
       var request = live(function () {
         return fetch(form.getAttribute("action"), { method: "POST", body: new FormData(form), headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store", signal: controller ? controller.signal : undefined });
@@ -2765,12 +2764,6 @@
               reveal.timer = window.setTimeout(function () {
                 hideRevealed("Hidden again after " + seconds + " seconds. Select Reveal to see it again.");
               }, seconds * 1000);
-              return;
-            }
-            if (response.status === 403 && data && data.error === "not_recent") {
-              revealStep(panel, "signin");
-              say(line, data.message, "error");
-              panel.querySelector('[data-reveal-step="signin"] a').focus();
               return;
             }
             var words = data ? refusalWords(response.status, data, false) : { text: UNEXPECTED, kind: "error" };

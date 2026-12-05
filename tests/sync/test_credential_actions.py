@@ -14,7 +14,6 @@ import logging
 import re
 import time
 from datetime import UTC, datetime
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -60,10 +59,8 @@ REFRESH = "refresh-token-abcdef"
 
 @pytest.fixture
 def page(signed_in, settings):
-    """A signed-in administrator with the made-up slot modules installed,
-    fresh from a step-up sign-in, so Reveal is open."""
+    """A signed-in administrator with the made-up slot modules installed."""
     settings.SYNC_MODULES = PATHS
-    reauth_age(signed_in, 0)
     return signed_in
 
 
@@ -105,14 +102,6 @@ def delete(client, name, *, version=None, headers=STORED):
 def reveal(client, name, headers=INPLACE):
     """Post Reveal as the page's script does."""
     return client.post(url(name, "reveal"), headers=headers)
-
-
-def reauth_age(client, seconds: float) -> None:
-    """Make the session's step-up authentication ``seconds`` old, as a
-    step-up sign-in records it (``sessions.step_up``)."""
-    session = client.session
-    session[sessions.REAUTH_AT] = time.time() - seconds
-    session.save()
 
 
 def audits(action: str) -> list[AuditRecord]:
@@ -490,42 +479,24 @@ def test_the_credential_page_shows_facts_slots_and_actions(page):
     assert leaked(KEY_BODY.encode(), body) == []
 
 
-def test_reveal_waits_for_a_fresh_authentication(page):
-    """Within 5 minutes of a step-up's fresh authentication: "Reveal"
-    first. Older: "Sign in again to reveal" first, a link to the sign-in
-    page's step-up that comes back to this page."""
+def test_reveal_is_offered_straight_from_a_signed_in_session(page):
+    """SEC-R-001: the page offers Reveal first, with no "Sign in again"
+    step, however long ago the session signed in (within its limits)."""
+    session = page.session
+    session[sessions.SIGNED_IN_AT] = time.time() - 3 * 3600
+    session.save()
     name = api_key()
     body = text(page.get(url(name)))
     assert re.search(r'<div data-reveal-step="ready">', body)
-    assert re.search(r'<div data-reveal-step="signin" hidden>', body)
-    assert "Reveal API key" in body
-    reauth_age(page, 6 * 60)
-    body = text(page.get(url(name)))
-    assert re.search(r'<div data-reveal-step="signin">', body)
-    assert re.search(r'<div data-reveal-step="ready" hidden>', body)
-    step = body.split('<div data-reveal-step="signin">')[1].split("</div>")[0]
-    assert "<form" not in step
-    link = re.search(r'<a class="btn" href="([^"]+)" id="reveal-sign-in">', step)
-    target = urlsplit(html.unescape(link[1]))
-    assert target.path == "/sign-in/"
-    assert parse_qs(target.query) == {"next": [url(name)], "reauth": ["1"]}
-
-
-def test_an_ordinary_sign_in_does_not_open_reveal(page):
-    """Reveal never rests on the session's sign-in time: a session just
-    signed in, with no step-up, is offered "Sign in again to reveal"."""
-    session = page.session
-    del session[sessions.REAUTH_AT]
-    session[sessions.SIGNED_IN_AT] = time.time()
-    session.save()
-    name = api_key()
-    assert re.search(r'<div data-reveal-step="signin">', text(page.get(url(name))))
-    assert reveal(page, name).status_code == 403
+    assert "Reveal API key" in body and "Revealing it is recorded in Audit." in body
+    assert 'data-reveal-step="signin"' not in body
+    assert "Sign in again" not in body and 'id="reveal-sign-in"' not in body
+    assert reveal(page, name).json() == {"value": API_KEY}
 
 
 def test_the_credential_page_keeps_form_action_self(page):
-    """UI-S-001: Sign in again is a link, so the credential page, unlike
-    the sign-in page, allows forms to submit to this site only."""
+    """UI-S-001: the credential page, unlike the sign-in page, allows forms
+    to submit to this site only."""
     IdentityProvider(kind="google", client_id="client-id").save()
     name = api_key()
     policy = page.get(url(name))["Content-Security-Policy"]
@@ -558,102 +529,27 @@ def test_an_oauth_client_and_an_unreadable_record_never_reveal(page):
     assert html.escape(credentials.UNREADABLE) in body
 
 
-def test_a_signed_in_administrator_steps_up_and_comes_back(client, network, idp):
-    """The Sign in again link: the sign-in page's step-up from a signed-in
-    browser asks for a fresh authentication, and a fresh ``auth_time``
-    opens Reveal, back on the credential's page."""
+def test_an_ordinary_sign_in_reveals_and_is_audited(client, network, idp):
+    """SEC-R-001: after a normal sign-in through the provider, with no
+    step-up, Reveal answers the value and records its audit event."""
     from .oidc import google_claims
     from .test_signin import allow, configure, finish
 
     configure()
     allow()
-    finish(client, network, idp, google_claims())
+    assert finish(client, network, idp, google_claims()).status_code == 302
     name = api_key()
-    assert 'id="reveal-sign-in"' in text(client.get(url(name)))
-    query = step_up(client, network, idp, url(name), int(time.time()))
-    assert (query["max_age"], query["prompt"]) == ("0", "select_account")
-    body = text(client.get(url(name)))
-    assert re.search(r'<div data-reveal-step="ready">', body)
-    assert "You confirmed who you are at" in body
     assert reveal(client, name).json() == {"value": API_KEY}
-
-
-def step_up(client, network, idp, back, auth_time):
-    """Follow "Sign in again to reveal" to the provider and back with a
-    token carrying ``auth_time``; return the query sent to the provider."""
-    from .oidc import google_claims
-
-    page = text(client.get("/sign-in/", {"next": back, "reauth": "1"}))
-    assert 'name="reauth" value="1"' in page and f'name="next" value="{back}"' in page
-    response = client.post("/sign-in/start/", {"next": back, "reauth": "1"})
-    query = {k: v[0] for k, v in parse_qs(urlsplit(response["Location"]).query).items()}
-    claims = google_claims(nonce=query["nonce"], auth_time=auth_time)
-    network.response = {"access_token": "access", "id_token": idp.token(claims)}
-    response = client.get(
-        "/sign-in/google/callback/", {"code": "c", "state": query["state"]}
-    )
-    assert (response.status_code, response["Location"]) == (302, back)
-    return query
-
-
-def test_a_step_up_with_no_fresh_auth_time_says_why(client, network, idp):
-    """The provider gave no fresh ``auth_time``: signed in, back on the
-    page, Reveal still closed, and the page and a Reveal attempt say why."""
-    from .test_signin import allow, configure
-
-    configure()
-    allow()
-    name = api_key()
-    step_up(client, network, idp, url(name), int(time.time()) - 3600)
-    body = text(client.get(url(name)))
-    assert re.search(r'<div data-reveal-step="signin">', body)
-    assert html.escape(credential_actions.UNCONFIRMED) in body
-    response = reveal(client, name)
-    assert response.status_code == 403
-    assert response.json()["message"] == credential_actions.UNCONFIRMED
-
-
-@pytest.mark.parametrize("kind", ["google", "entra"])
-def test_the_entra_hint_follows_the_unconfirmed_sentence_on_entra_only(page, kind):
-    """Entra sends ``auth_time`` only when the app registration enables
-    that optional claim: on an Entra install, the page and a refused
-    Reveal follow the PM's sentence, unchanged and first, with the hint;
-    on Google, neither has it."""
-    from .test_signin import configure
-
-    configure(kind)
-    name = api_key()
-    session = page.session
-    session.pop(sessions.REAUTH_AT, None)
-    session[sessions.REAUTH_UNCONFIRMED] = True
-    session.save()
-    body = text(page.get(url(name)))
-    unconfirmed = html.escape(credential_actions.UNCONFIRMED)
-    hint = html.escape(credential_actions.ENTRA_HINT)
-    message = reveal(page, name).json()["message"]
-    if kind == "entra":
-        assert re.search(
-            rf"{re.escape(unconfirmed)}</span>"
-            rf'<span id="reveal-unconfirmed-reason" data-line-part="reason"></span>'
-            rf'</span></p><p class="help" id="reveal-hint">{re.escape(hint)}</p>',
-            body,
-        )
-        assert (
-            message
-            == f"{credential_actions.UNCONFIRMED} {credential_actions.ENTRA_HINT}"
-        )
-    else:
-        assert unconfirmed in body
-        assert hint not in body and 'id="reveal-hint"' not in body
-        assert message == credential_actions.UNCONFIRMED
+    (record,) = audits("credential.revealed")
+    assert (record.target, record.outcome) == (name, "ok")
 
 
 # ---- Reveal ------------------------------------------------------------------------
 
 
 def test_reveal_answers_the_value_once_audited_and_not_stored(page):
-    """A recent sign-in: the value, in JSON, marked no-store; audited with
-    the label only."""
+    """A signed-in session: the value, in JSON, marked no-store; audited
+    with the label only."""
     name = api_key()
     response = reveal(page, name)
     assert response.status_code == 200
@@ -663,19 +559,6 @@ def test_reveal_answers_the_value_once_audited_and_not_stored(page):
     assert (record.actor, record.target, record.outcome) == (ME, name, "ok")
     assert record.details == {"label": "ParishSoft key"}
     assert leaked(API_KEY.encode(), json.dumps(record.details), record.target) == []
-
-
-def test_reveal_after_an_old_sign_in_is_refused_and_audited(page):
-    """403 not_recent, no value, no-store; audited as refused."""
-    name = api_key()
-    reauth_age(page, 6 * 60)
-    response = reveal(page, name)
-    assert response.status_code == 403
-    assert response.json()["error"] == "not_recent"
-    assert "no-store" in response["Cache-Control"]
-    assert leaked(API_KEY.encode(), text(response)) == []
-    (record,) = audits("credential.revealed")
-    assert record.outcome == "refused" and record.details["reason"] == "not_recent"
 
 
 def test_reveal_never_shows_oauth_tokens(page):
@@ -718,8 +601,7 @@ def test_reveal_logs_nothing_of_the_request_or_answer(page, caplog):
     name = api_key()
     with caplog.at_level(logging.DEBUG):
         reveal(page, name)
-        reauth_age(page, 600)
-        reveal(page, name)
+        reveal(page, oauth())
     assert leaked(API_KEY.encode(), caplog.text) == []
 
 
@@ -1030,12 +912,9 @@ def test_no_action_answer_holds_a_secret_but_the_reveal(page, monkeypatch):
     pages.append(text(delete(page, contact)))
     # Reveal: refused answers hold nothing.
     pages.append(text(reveal(page, contact)))
-    reauth_age(page, 600)
-    pages.append(text(reveal(page, key)))
     for secret in [*values, *secrets]:
         assert leaked(secret.encode(), *pages) == [], secret[:8]
 
-    reauth_age(page, 0)
     answer = reveal(page, key)
     assert answer.json() == {"value": API_KEY}
     assert "no-store" in answer["Cache-Control"]

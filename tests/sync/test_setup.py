@@ -14,7 +14,6 @@ import pytest
 
 from parishkit.sync import secrets
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
-from parishkit.sync.accounts.providers import ENTRA
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.secrets import keyring
@@ -998,22 +997,16 @@ def test_the_pages_call_it_a_setup_code(client):
     pages += [client.get(f"/setup/{name}/") for name in ("provider", "finish")]
     pages += [client.get("/setup/left/"), WizardClient().get("/runs/")]
     for response in pages:
-        # Microsoft's own menu name (the Entra auth_time step) is not the
-        # setup code.
-        words = visible_words(response).replace("token configuration", "")
+        words = visible_words(response)
         assert "token" not in words and "setup link" not in words, words
 
 
-def test_the_entra_provider_step_asks_for_the_auth_time_claim(client):
-    """Reveal needs Entra's optional auth_time claim, so the wizard says how
-    to add it, for Microsoft Entra only (UI-R-014)."""
+def test_the_entra_provider_step_no_longer_asks_for_the_auth_time_claim(client):
+    """Reveal needs no fresh sign-in (SEC-R-001), so the wizard no longer
+    asks for Entra's optional auth_time claim."""
     claim(client, tokens.issue(SETUP))
     page = text(client.get("/setup/provider/"))
-    help_text = re.search(
-        r'<p class="help" id="w-claim-help"[^>]*>.*?</p>', page, re.S
-    ).group(0)
-    assert f'data-provider="{ENTRA}"' in help_text and "hidden" in help_text
-    assert "Token configuration" in help_text and "<code>auth_time</code>" in help_text
+    assert "auth_time" not in page and 'id="w-claim-help"' not in page
 
 
 def test_a_replaced_code_says_it_no_longer_works(client):

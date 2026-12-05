@@ -19,8 +19,6 @@ def sign_in(request):
 
     Signing out and an expired session leave a one-shot flag in the
     session; the page shows that outcome once (Sync UI spec, "Sign-in").
-    ``reauth=1`` (the credential page's "Sign in again to reveal") makes
-    its button start a step-up (``signin.start``).
     """
     current = signin.configured_provider()
     flag = request.session.pop(outcomes.SESSION_KEY, None)
@@ -30,7 +28,6 @@ def sign_in(request):
         next_url=signin.safe_next(request.GET.get("next")),
         provider=current[0] if current else None,
         unavailable=signin.unavailable(current),
-        reauth=signin.wants_reauth(request.GET),
     )
 
 

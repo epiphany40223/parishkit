@@ -51,7 +51,6 @@ except on a refused form, which shows what was submitted.
     <input class="input input-mono" id="s-tenant" name="tenant_id" type="text" spellcheck="false" autocomplete="off" value="{{ tenant_id }}" aria-describedby="s-tenant-help s-tenant-error"{% if form.errors.tenant_id %} aria-invalid="true"{% endif %}{% if kind != entra %} disabled{% endif %}>
     <p class="field-error" id="s-tenant-error">{% if form.errors.tenant_id %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ form.errors.tenant_id }}{% endif %}</p>
   </div>
-  <p class="help" id="s-claim-help" data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>Also in the app registration: under Token configuration, select Add optional claim, choose ID, and tick <code>auth_time</code>. Revealing a credential needs it, to confirm a fresh sign-in.</p>
   <div class="notice notice-warning settings-warning">
     <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
     <div class="notice-body"><p class="notice-title">A new provider, client ID or tenant signs everyone out</p><p>Every administrator, you included, signs in again with the new app. A new client secret alone keeps everyone signed in. If the new app doesn't work, someone with access to the Sync server can run <code>parishkit-sync recover setup-token</code>.</p></div>

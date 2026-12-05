@@ -630,12 +630,8 @@ def test_the_tenant_shows_only_for_microsoft(configured):
     page = configured.get("/settings/").content.decode()
     assert re.search(r'id="s-tenant"[^>]*disabled', page)
     assert '<div class="field" data-provider="entra" hidden>' in page
-    # Entra's auth_time optional claim, which Reveal needs: Entra only.
-    assert re.search(
-        r'<p class="help" id="s-claim-help" data-provider="entra" hidden>[^<]*'
-        r"Token configuration[^<]*<code>auth_time</code>",
-        page,
-    )
+    # Reveal needs no fresh sign-in (SEC-R-001), so no auth_time step.
+    assert "auth_time" not in page and 'id="s-claim-help"' not in page
 
 
 def test_provider_check_runs_in_the_save_transaction(configured, monkeypatch):

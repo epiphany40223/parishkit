@@ -106,8 +106,6 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
           <input class="input input-mono" id="w-tenant" name="tenant_id" type="text" spellcheck="false" autocomplete="off" value="{{ tenant_id }}" aria-describedby="w-tenant-help w-tenant-error"{% if errors.tenant_id %} aria-invalid="true"{% endif %}{% if kind != entra %} disabled{% endif %}>
           <p class="field-error" id="w-tenant-error">{% if errors.tenant_id %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.tenant_id }}{% endif %}</p>
         </div>
-        {% comment %}Entra sends auth_time only when the app registration asks for it, and Reveal on the Credentials page needs it (credential-store spec, "Display and reveal"); Settings shows the same step.{% endcomment %}
-        <p class="help" id="w-claim-help" data-provider="{{ entra }}"{% if kind != entra %} hidden{% endif %}>Also in the app registration: under Token configuration, select Add optional claim, choose ID, and tick <code>auth_time</code>. Revealing a credential needs it, to confirm a fresh sign-in.</p>
 
         {% elif step == "administrator" %}
         <p class="wizard-intro">This person signs in first. They can add other administrators later in Settings.</p>

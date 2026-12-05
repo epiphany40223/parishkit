@@ -27,12 +27,10 @@ itself) has no page and no action here, ever.
   date (409) when the credential or its slots changed since the dialog
   was drawn; either way the dialog comes back open saying so.
 * **Reveal** (a POST from the credential's page only) answers the helper
-  with JSON holding the value, ``no-store``, and only within 5 minutes of
-  a fresh authentication at the provider
-  (``sessions.reauthenticated_recently``); otherwise the page offers
-  "Sign in again to reveal", a link to the sign-in page that starts a
-  step-up (``reauth=1``, ``signin.auth_params``) and comes back here.
-  Never for an OAuth client: its tokens are never shown.
+  with JSON holding the value, ``no-store``, for any signed-in
+  administrator: there is no fresh sign-in step (SEC-R-001,
+  ``docs/specs/security/spec.md``). Never for an OAuth client: its tokens
+  are never shown.
 
 Every action is audited without a value (``credentials``), and changes are
 refused during an update by the maintenance barrier (503).
@@ -40,7 +38,6 @@ refused during an update by the maintenance barrier (503).
 
 from django.http import Http404, HttpResponseRedirect, JsonResponse
 from django.urls import reverse
-from django.utils.http import urlencode
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import (
     require_http_methods,
@@ -49,9 +46,6 @@ from django.views.decorators.http import (
 )
 
 from parishkit.sync import inplace
-from parishkit.sync.accounts import sessions
-from parishkit.sync.accounts.models import IdentityProvider
-from parishkit.sync.accounts.providers import ENTRA
 from parishkit.sync.secrets import credentials, slots
 from parishkit.sync.secrets.kinds import KINDS
 
@@ -64,20 +58,6 @@ PAGE_TEMPLATE = "sync/credential.html"
 PAGE_REGIONS = {"credential-region": "sync/credential_region.html"}
 # How long a revealed value stays on the page before sync.js hides it.
 REVEAL_SECONDS = 60
-# Why Reveal stays closed after a step-up whose provider gave no fresh
-# ``auth_time`` (``sessions.step_up``); the sign-in itself went through.
-UNCONFIRMED = (
-    "Your sign-in provider didn't confirm a fresh sign-in, so Reveal is "
-    "unavailable. Use Replace to set a new value."
-)
-# Said after UNCONFIRMED on a Microsoft Entra install: Entra puts
-# ``auth_time`` in the ID token only when the app registration asks for
-# that optional claim (Settings' sign-in provider section says how).
-ENTRA_HINT = (
-    "On Microsoft Entra, the app registration may need the auth_time "
-    "optional claim: in the Microsoft Entra admin center, under Token "
-    "configuration, add the ID token's auth_time claim, then sign in again."
-)
 # One short help line per field that needs one (UI-R-005).
 HELP = {
     "key_json": "Paste the whole JSON key file you downloaded from Google Cloud.",
@@ -284,23 +264,13 @@ def replace(request, name):
     return form_answer(request, KINDS[item.kind], item)
 
 
-def unconfirmed_hint() -> str:
-    """ENTRA_HINT when the sign-in provider is Microsoft Entra, else nothing."""
-    provider = IdentityProvider.current()
-    return ENTRA_HINT if provider is not None and provider.kind == ENTRA else ""
-
-
-def reveal_state(request, item: credentials.Stored) -> dict:
-    """The credential page's Reveal panel: which step, and why not.
+def reveal_state(item: credentials.Stored) -> dict:
+    """The credential page's Reveal panel: whether it is offered, and why not.
 
     ``reason`` is set when Reveal is unavailable for good (UI-R-013): an
     OAuth client (its tokens are never shown) or an unreadable record.
-    Otherwise ``recent`` picks the first step: "Reveal" within 5 minutes of
-    a step-up's fresh authentication, else "Sign in again to reveal", a
-    link to the sign-in page (``sign_in``) with ``unconfirmed`` saying why
-    when the last step-up's provider confirmed no fresh sign-in (and,
-    on Microsoft Entra, ``hint`` saying what the app registration may
-    need).
+    Otherwise the panel offers Reveal straight away: a signed-in session is
+    all it needs (SEC-R-001, ``docs/specs/security/spec.md``).
     """
     kind = KINDS[item.kind]
     reason = ""
@@ -311,16 +281,8 @@ def reveal_state(request, item: credentials.Stored) -> dict:
         )
     elif item.fingerprint is None:
         reason = credentials.UNREADABLE
-    back = {"next": reverse("sync:credential", args=[item.name]), "reauth": "1"}
-    unconfirmed = sessions.reauth_unconfirmed(request)
     return {
         "reason": reason,
-        "recent": sessions.reauthenticated_recently(request),
-        "reauthenticated_at": sessions.reauthenticated_at(request),
-        "unconfirmed": UNCONFIRMED if unconfirmed else "",
-        "hint": unconfirmed_hint() if unconfirmed else "",
-        # The sign-in page checks next again (``signin.safe_next``).
-        "sign_in": f"{reverse('sync:sign-in')}?{urlencode(back)}",
         "what": kind.label,
         "seconds": REVEAL_SECONDS,
     }
@@ -345,7 +307,7 @@ def credential_context(request, item, outcome: dict | None = None) -> dict:
         ],
         "delete": credentials_page.delete_state(item, used, outcome),
         "connect": credentials.connect_url(item.name),
-        "reveal": reveal_state(request, item),
+        "reveal": reveal_state(item),
         "region": "credential-region",
     }
 
@@ -354,8 +316,6 @@ def credential_context(request, item, outcome: dict | None = None) -> dict:
 def credential(request, name):
     """The credential's own page (or, for the helper, its region)."""
     item = module_credential(name)
-    # "Sign in again to reveal" is a link to the sign-in page, so this page
-    # keeps ``form-action 'self'`` (UI-S-001; ``parishkit.sync.csp``).
     return inplace.respond(
         request, PAGE_TEMPLATE, credential_context(request, item), regions=PAGE_REGIONS
     )
@@ -490,13 +450,7 @@ def reveal(request, name):
     if mine is None or not mine.bound:
         return signed_out(request, back)
     try:
-        value = credentials.reveal(
-            name, actor=mine.address, recent=sessions.reauthenticated_recently(request)
-        )
+        value = credentials.reveal(name, actor=mine.address)
     except credentials.RevealRefused as exc:
-        status = 403 if exc.code == "not_recent" else 400
-        words = str(exc)
-        if exc.code == "not_recent" and sessions.reauth_unconfirmed(request):
-            words = " ".join(filter(None, [UNCONFIRMED, unconfirmed_hint()]))
-        return inplace.refuse(request, status, exc.code, words)
+        return inplace.refuse(request, 400, exc.code, str(exc))
     return JsonResponse({"value": value})

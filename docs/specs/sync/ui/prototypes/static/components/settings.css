@@ -31,7 +31,6 @@
 .settings-inline .btn { flex: none; min-width: 5.5rem; }
 
 .settings-warning { margin-bottom: var(--s4); }
-.settings-claim { margin: 0 0 var(--s5); }
 .settings-number { max-width: 10rem; }
 
 /* Save, above its reserved status line, under a rule (as config-form). */

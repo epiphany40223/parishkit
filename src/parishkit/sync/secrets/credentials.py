@@ -403,10 +403,6 @@ class RevealRefused(Exception):
         self.code = code
 
 
-NOT_RECENT = (
-    "Sign in again to reveal it: revealing needs you to confirm who you are "
-    "at sign-in within the last 5 minutes."
-)
 NOT_REVEALABLE = "This credential can't be revealed."
 UNREADABLE = (
     "This credential can't be read: its master key is missing or it was "
@@ -414,16 +410,15 @@ UNREADABLE = (
 )
 
 
-def reveal(name: str, *, actor: str, recent: bool) -> str:
+def reveal(name: str, *, actor: str) -> str:
     """Return credential ``name``'s value for its own page; audited.
 
-    ``recent`` is whether the administrator authenticated afresh at the
-    provider within the last 5 minutes
-    (``accounts.sessions.reauthenticated_recently``): the store knows
-    nothing of sessions, so the page says. Refused with ``RevealRefused``
-    when it is not recent, when the credential is not a module credential
-    or its kind is not revealable (an OAuth client: its tokens are never
-    shown), or when it cannot be read. Every attempt is audited as
+    The caller has checked that ``actor`` is a signed-in administrator;
+    no fresh sign-in is asked for (SEC-R-001,
+    ``docs/specs/security/spec.md``). Refused with ``RevealRefused`` when
+    the credential is not a module credential or its kind is not
+    revealable (an OAuth client: its tokens are never shown), or when it
+    cannot be read. Every attempt is audited as
     ``credential.revealed`` with the label only (a refusal with its reason
     code), never the value. Reading it is not a use: ``last_used_at`` stays.
     """
@@ -434,8 +429,6 @@ def reveal(name: str, *, actor: str, recent: bool) -> str:
     value = refusal = None
     if kind is None or not kind.revealable:
         refusal = RevealRefused("not_revealable", NOT_REVEALABLE)
-    elif not recent:
-        refusal = RevealRefused("not_recent", NOT_RECENT)
     else:
         try:
             value = get(name)

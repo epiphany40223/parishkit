@@ -114,7 +114,6 @@ def page(
     next_url: str,
     provider,
     unavailable: bool = False,
-    reauth: bool = False,
 ):
     """Render the sign-in page, plainly or reporting ``reason``.
 
@@ -125,9 +124,6 @@ def page(
     ``unavailable`` says sign-in is set up but cannot work right now (its
     stored client secret cannot be read), so the card says that instead,
     in place of any refusal's notice (the status stays the refusal's).
-    ``reauth`` makes it a step-up (``signin.start``; the credential page's
-    "Sign in again to reveal"): the form carries it, and the introduction
-    says the provider asks the person to confirm who they are.
     """
     name = NAMES[provider.kind] if provider else NO_PROVIDER
     context = {
@@ -141,7 +137,6 @@ def page(
         "notice": None,
         "next": next_url,
         "unavailable": unavailable,
-        "reauth": reauth,
     }
     status = 200
     if reason and unavailable:
