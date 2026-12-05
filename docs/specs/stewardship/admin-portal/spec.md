@@ -1482,6 +1482,18 @@ line, and the "Not sure it arrived" warning is a compact notice inside its
 polite live region. Their wording, conditions, links and forms are
 unchanged, and Acknowledge still acts in place.
 
+The critical-problems banner is the compact notices' one recorded
+[exception](../ui/spec.md#exceptions) to their single action
+(Administrator, 2026-12-05,
+[#2678](https://github.com/epiphany40223/parishkit/pull/2678)): it keeps
+two buttons, View these events in System logs and Acknowledge, each
+problem's "See *tile* in System health" link
+([banner events and problems](#health-problems-on-home-and-in-the-banner))
+and its help line. Its general "See what needs attention now in System
+health" link is left out when every listed problem links its own tile,
+and shown when any does not, so the banner always offers a way to System
+health.
+
 ### JavaScript requirement
 
 This general rule lives in the [UX conventions](../ui-conventions/spec.md#javascript-requirement),
