@@ -637,8 +637,11 @@ configuration refusal, for most causes). When the database dump itself
 failed or produced nothing, a `startup_rejected` line with
 `backup_dump_failed` comes first, followed by the command's general
 configuration refusal. `pg_dump`'s own text is never logged, since it can
-name hosts, roles and paths. A dump that never finishes has no time limit
-of its own; the overdue alert below is what reports it. Keep the printed
+name hosts, roles and paths. A dump still running after two hours is
+stopped: a `task_timed_out` line naming `backup_dump`, the limit and the
+elapsed time comes before the `backup_dump_failed` line, and the run exits
+`2`. That line is in the process log only, so keep the cron job's output,
+as below; the overdue alert also reports the missed backup. Keep the printed
 manifest digest off the host: the sealed files prove that they were not
 altered, not who made them, and the digest is how a restore proves it is
 restoring the set the deployment recorded. The database records it too
