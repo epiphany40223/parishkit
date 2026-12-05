@@ -9,6 +9,7 @@ from contextlib import suppress
 from threading import Event as StopEvent
 from time import monotonic
 
+from parishkit.child_start import start_child
 from parishkit.config import ConfigError
 
 from .consumer_runtime import (
@@ -766,10 +767,9 @@ class SiblingConsumer:
         # processes it started in that group. The ParishSoft transport's
         # helper leads a group of its own and is not reached: it exits
         # through its parent watch (parishsoft_http_worker.watch_parent)
-        # within about half a second of the sibling's death.
-        self.process = subprocess.Popen(
-            sibling_command(self.QUEUE, argv), process_group=0
-        )
+        # within about half a second of the sibling's death. It starts with
+        # every signal at its default and an empty mask (PS-R-003).
+        self.process = start_child(sibling_command(self.QUEUE, argv), process_group=0)
         self.group = self.process.pid
 
     @staticmethod
