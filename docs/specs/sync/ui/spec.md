@@ -54,7 +54,13 @@ copies. The portal ships its own layer from its static assets
 ([#2212](https://github.com/epiphany40223/parishkit/issues/2212)) and the
 family layer from the
 [shared app](../../ui-conventions/spec.md#visual-foundation-the-family-layer),
-which its `sync.css` imports. Stewardship, the Family portal (yearly,
+which its `sync.css` imports. Right after it, `sync.css` imports the
+family's `fallback-light.css` and gives its own `light-dark()` values their
+light values, as the [Tokens](../../ui-conventions/spec.md#tokens) rule
+asks, so Sync keeps its colours and focus ring in browsers without
+`light-dark()`
+([#2691](https://github.com/epiphany40223/parishkit/issues/2691)).
+Stewardship, the Family portal (yearly,
 phones, no JavaScript) included, will use the same family layer with
 [#2420](https://github.com/epiphany40223/parishkit/issues/2420), but not
 Sync's sidebar shell.
