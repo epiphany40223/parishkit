@@ -448,10 +448,10 @@ def test_baseline_parts_balance_the_slow_baseline_cases():
     """The slowest baseline cases land in different parts, and the ordinary
     cases fill the others up to the same estimated seconds (#2508)."""
     slow = [
-        "tests/stewardship/test_task_creators.py::"
-        "test_each_site_lists_exactly_its_importers",
         "tests/stewardship/test_participation_rendering.py::"
         "test_annual_and_multi_year_documents_render_all_observations[3653]",
+        "tests/stewardship/test_admin_error_codes.py::"
+        "test_every_validation_error_the_tests_draw_has_a_code",
     ]
     nodes = slow + [f"tests/test_{n % 7}.py::test_{n}" for n in range(8000)]
     shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]
@@ -582,12 +582,15 @@ def test_failed_shard_never_publishes_receipt(
 def test_stack_dump_keeps_headroom_from_slow_tests_and_the_deadline():
     """A dump near a slow legitimate test kills passing shards; one near the
     deadline rarely fires before it. Every hint map counts, because an exact
-    case hint overrides its test's. Hints come from completed runs, so this is
-    a floor on real durations, not a measured ceiling."""
+    case hint overrides its test's, and so do the baseline parts' hints: their
+    children share the threshold, and a 155 s baseline case crossed it on a
+    loaded runner (#2675). Hints come from completed runs, so this is a floor
+    on real durations, not a measured ceiling."""
     slowest = max(
         *sharding.SLOW_TEST_SECONDS.values(),
         *sharding.CASE_SECONDS.values(),
         *sharding.MODULE_SECONDS.values(),
+        *sharding.BASELINE_CASE_SECONDS.values(),
     )
     assert 2 * slowest <= ci.STACK_DUMP_SECONDS <= ci.SHARD_TIMEOUT // 2, (
         f"slowest hint {slowest}s needs STACK_DUMP_SECONDS reconsidered"
