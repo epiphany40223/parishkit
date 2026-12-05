@@ -2,17 +2,55 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from . import quality_process
 from .arguments import StewardshipArgumentParser
 
 PACKAGE = "src/parishkit/stewardship"
 FLOOR = 80
+# Each coverage pytest run's limit (PS-R-012, #2671 I5). Far above a whole
+# serial run: CI's 28 database partitions take under 30 minutes each, so
+# even all of them one after another on a slow machine stay well inside
+# it. It only stops a run that hangs and would otherwise never end.
+COVERAGE_SECONDS = 24 * 60 * 60
+# How long a stopped run has between its SIGINT (pytest's own Ctrl-C, so it
+# tears down as usual) and KILL to its group.
+COVERAGE_GRACE_SECONDS = 10
+
+
+def run_pytest(arguments, what, **options):
+    """Run one coverage pytest run under COVERAGE_SECONDS; log a stop.
+
+    The run gets a session of its own (quality_process.run). Past its limit,
+    or on Ctrl-C here, its group gets SIGINT, COVERAGE_GRACE_SECONDS, then
+    KILL. A stop at the limit is reported with what, the limit and the
+    elapsed time, then ``TimeoutExpired`` is raised again. This developer
+    tool keeps no log file, so the terminal holds that record.
+    """
+    started = time.monotonic()
+    try:
+        return quality_process.run(
+            arguments,
+            timeout=COVERAGE_SECONDS,
+            grace=COVERAGE_GRACE_SECONDS,
+            first=signal.SIGINT,
+            **options,
+        )
+    except subprocess.TimeoutExpired:
+        print(
+            f"ERROR: stopped the {what} coverage pytest run after "
+            f"{time.monotonic() - started:.0f}s (limit {COVERAGE_SECONDS}s)",
+            file=sys.stderr,
+        )
+        raise
 
 
 @dataclass(frozen=True)
@@ -191,17 +229,17 @@ def main(argv=None) -> int:
             "-p",
             "no:cacheprovider",
         ]
-        result = subprocess.run(
+        result = run_pytest(
             [*arguments, "--ds=parishkit.stewardship.settings.test"],
+            "baseline",
             cwd=root,
             env=environment,
-            check=False,
         )
         if result.returncode == 0 and args.postgresql:
             # One fresh coverage database accumulates both suites. The explicit
             # profile and no-skip gate reject absent/misconfigured DB evidence;
             # a failed second suite can never fall back to the baseline report.
-            result = subprocess.run(
+            result = run_pytest(
                 [
                     *arguments,
                     "--cov-append",
@@ -209,12 +247,14 @@ def main(argv=None) -> int:
                     "--require-postgresql-tests",
                     "tests/stewardship/database",
                 ],
+                "database",
                 cwd=root,
                 env=environment,
-                check=False,
             )
     except OSError:
         print("ERROR: could not launch coverage tests", file=sys.stderr)
+        return 2
+    except subprocess.TimeoutExpired:
         return 2
     if result.returncode:
         return result.returncode
