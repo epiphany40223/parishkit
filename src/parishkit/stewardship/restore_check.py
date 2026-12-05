@@ -31,12 +31,12 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 from parishkit import __version__
 from parishkit.config import ConfigError
 
+from .child_stop import LimitReached, run_limited
 from .observability import Event, configure_logging, emit, emit_failure
 
 # A manifest is a few kilobytes; the migration list adds a few more.
@@ -83,6 +83,10 @@ ADVICE = {
         "run the check in the release image, which ships pg_restore"
     ),
     "Reading the dump took too long.": _DUMP,
+    "pg_restore did not end after it was killed.": (
+        "the stopped pg_restore is still running; restart the container "
+        "before you try again"
+    ),
     "The dump could not be read.": _DUMP,
     "The dump holds no migration records.": _DUMP,
     "The dump's migration records are malformed.": _DUMP,
@@ -161,9 +165,12 @@ def dump_migrations(path, *, seconds=DUMP_READ_SECONDS):
 
     ``pg_restore`` writes that one table's data as SQL to its standard
     output, with no database; the rows are read from its ``COPY`` block.
-    It is killed at ``seconds``, and the kill is logged with that limit and
-    the time it ran (the timeout rule). Its own messages are discarded:
-    they can quote the dump.
+    At ``seconds`` it is stopped (TERM, a grace, then KILL: PS-R-013, see
+    ``child_stop``), and the stop is logged with that limit and the time it
+    ran (the timeout rule, PS-R-014). This command has no database, so that
+    line on standard error is the record, kept by its caller's log
+    (``pk-restore``'s run log). Its own messages are discarded: they can
+    quote the dump.
     """
     binary = shutil.which("pg_restore")
     if binary is None:
@@ -175,26 +182,35 @@ def dump_migrations(path, *, seconds=DUMP_READ_SECONDS):
         "--file=-",
         str(Path(path)),
     ]
-    started = time.monotonic()
-    try:
-        completed = subprocess.run(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=seconds,
-            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        # subprocess.run has killed and reaped pg_restore by now.
+
+    def timed_out(elapsed):
+        """Log the stop with its limit and the time it ran (PS-R-014)."""
         emit(
             Event.TASK_TIMED_OUT,
             level=logging.WARNING,
             timeout=DUMP_READ,
             limit_seconds=int(seconds),
-            elapsed_seconds=int(time.monotonic() - started),
+            elapsed_seconds=int(elapsed),
         )
+
+    try:
+        completed = run_limited(
+            command,
+            seconds=seconds,
+            record=timed_out,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+        )
+    except LimitReached as stopped:
+        # pg_restore has been stopped (and reaped, unless ``ended`` is
+        # False) and the stop logged.
+        if not stopped.ended:
+            # Left unreaped, stuck in the kernel (PS-R-015): say so.
+            raise RestoreCheckRefused(
+                "pg_restore did not end after it was killed."
+            ) from None
         raise RestoreCheckRefused("Reading the dump took too long.") from None
     if completed.returncode != 0:
         raise RestoreCheckRefused("The dump could not be read.")

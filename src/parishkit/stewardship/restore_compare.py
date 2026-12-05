@@ -48,6 +48,7 @@ from pathlib import Path
 
 from parishkit.config import ConfigError
 
+from .child_stop import LimitReached, run_limited, stop_children
 from .observability import Event, configure_logging, emit, emit_failure
 
 BACKUP_DATABASE = "pk_restore_backup"
@@ -433,39 +434,56 @@ def _restore_command(database, *, host, port, source=None):
     return command if source is None else [*command, str(Path(source))]
 
 
-def _timed_out(seconds, started):
-    """Log a load stopped at its limit (the timeout rule), then refuse."""
+def _log_timeout(seconds, elapsed):
+    """Log a load stopped at its limit ``seconds`` (the timeout rule).
+
+    This command never connects to the deployment's database, so the line
+    on standard error is the record (PS-R-014): the runbook keeps it as
+    ``compare-log.jsonl`` with the restore notes. It is written inside the
+    stop's hold of Ctrl-C (``child_stop``).
+    """
     emit(
         Event.TASK_TIMED_OUT,
         level=logging.WARNING,
         timeout=LOAD,
         limit_seconds=int(seconds),
-        elapsed_seconds=int(time.monotonic() - started),
+        elapsed_seconds=int(elapsed),
     )
+
+
+def _too_long(ended):
+    """Refuse a load stopped (and logged) at its limit.
+
+    ``ended`` is False when a child could not be reaped even after KILL.
+    """
+    if not ended:
+        # Left unreaped, stuck in the kernel (PS-R-015): say so.
+        raise RestoreCompareRefused(
+            "Loading the dump took too long, and a stopped child did not end."
+        ) from None
     raise RestoreCompareRefused("Loading the dump took too long.") from None
 
 
 def load_dump(dump, *, host, port, password, seconds=LOAD_SECONDS):
     """Load the decrypted dump into :data:`BACKUP_DATABASE` with pg_restore.
 
-    Killed at ``seconds``, the kill logged with that limit and the time it
-    ran. Its messages are discarded: they can quote the dump.
+    Stopped at ``seconds`` (TERM, a grace, then KILL: PS-R-013, see
+    ``child_stop``), the stop logged with that limit and the time it ran.
+    Its messages are discarded: they can quote the dump.
     """
     command = _restore_command(BACKUP_DATABASE, host=host, port=port, source=dump)
-    started = time.monotonic()
     try:
-        completed = subprocess.run(
+        completed = run_limited(
             command,
+            seconds=seconds,
+            record=lambda elapsed: _log_timeout(seconds, elapsed),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=seconds,
             env=_environment(password),
-            check=False,
         )
-    except subprocess.TimeoutExpired:
-        # subprocess.run has killed and reaped pg_restore by now.
-        _timed_out(seconds, started)
+    except LimitReached as stopped:
+        _too_long(stopped.ended)
     if completed.returncode != 0:
         raise RestoreCompareRefused("The dump could not be loaded.")
 
@@ -474,8 +492,9 @@ def copy_migrated(*, host, port, password, seconds=LOAD_SECONDS):
     """Copy :data:`MIGRATED_DATABASE` into :data:`IMAGE_DATABASE` through
     pg_dump piped into pg_restore, as the set itself was dumped and loaded.
 
-    Both are killed at ``seconds`` together and the kill is logged; neither
-    one's messages are kept. Either one failing refuses the comparison.
+    Both are stopped at ``seconds`` together (TERM, a grace, then KILL:
+    PS-R-013, see ``child_stop``) and the stop is logged; neither one's
+    messages are kept. Either one failing refuses the comparison.
     """
     binary = shutil.which("pg_dump")
     if binary is None:
@@ -495,32 +514,49 @@ def copy_migrated(*, host, port, password, seconds=LOAD_SECONDS):
     restore = _restore_command(IMAGE_DATABASE, host=host, port=port)
     environment = _environment(password)
     started = time.monotonic()
-    with (
-        subprocess.Popen(
-            dump,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env=environment,
-        ) as producer,
-        subprocess.Popen(
-            restore,
-            stdin=producer.stdout,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=environment,
-        ) as consumer,
-    ):
+    # Plain Popen objects, not context managers: their exit waits for the
+    # child with no limit, and a child stuck in the kernel after KILL is
+    # left unreaped and reported instead (PS-R-015).
+    producer = subprocess.Popen(
+        dump,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=environment,
+    )
+    children = [producer]
+    try:
+        children.append(
+            subprocess.Popen(
+                restore,
+                stdin=producer.stdout,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=environment,
+            )
+        )
+        consumer = children[1]
         # Only the consumer reads the pipe now.
         producer.stdout.close()
-        try:
-            consumer.wait(timeout=seconds)
-            producer.wait(timeout=max(1, seconds - (time.monotonic() - started)))
-        except subprocess.TimeoutExpired:
-            for process in (producer, consumer):
-                process.kill()
-                process.wait()
-            _timed_out(seconds, started)
+        consumer.wait(timeout=seconds)
+        producer.wait(timeout=max(1, seconds - (time.monotonic() - started)))
+    except BaseException as error:
+        # The limit, a failed start or an interrupt: stop what was started,
+        # and log a stop at the limit.
+        timed_out = isinstance(error, subprocess.TimeoutExpired)
+        ended = stop_children(
+            children,
+            then=(
+                (lambda: _log_timeout(seconds, time.monotonic() - started))
+                if timed_out
+                else None
+            ),
+        )
+        if timed_out:
+            _too_long(ended)
+        raise
+    finally:
+        producer.stdout.close()
     if producer.returncode != 0 or consumer.returncode != 0:
         raise RestoreCompareRefused("The migrated schema could not be copied.")
 
