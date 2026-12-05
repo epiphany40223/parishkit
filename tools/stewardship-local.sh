@@ -81,9 +81,15 @@
 #   PARISHKIT_LOCAL_ROOT           runtime root in the VM (default /opt/parishkit)
 #   PARISHKIT_LOCAL_SNAPSHOT_LIMIT how many snapshots a save allows (default 8)
 #   LIMA_HOME                      where Lima keeps its instances (default ~/.lima)
+#   PARISHKIT_LOCAL_REMOTE_TIMEOUT seconds one VM-half command may take (default 57600:
+#                                  a send-only rehearsal may wait about 14 hours)
+#   PARISHKIT_LOCAL_UPLOAD_TIMEOUT seconds an upload to the VM may take (default 900)
+#   PARISHKIT_LOCAL_VM_TIMEOUT     seconds `limactl start` or `stop` may take
+#                                  (default 3600; creating the VM installs Docker Engine)
 #
 # This half runs under macOS's own bash 3.2; it needs only Lima
-# (brew install lima), git, tar, ssh and df. The script never targets a host
+# (brew install lima), git, tar, ssh, df and a timeout command (macOS's
+# own, or coreutils' timeout or gtimeout). The script never targets a host
 # other than the Lima instance's ssh alias. It packs the checkout that
 # contains the current directory, so a pull request is tested by running it
 # from that pull request's checkout.
@@ -97,6 +103,9 @@ debug=${PARISHKIT_LOCAL_DEBUG_LOGGING:-1}
 root=${PARISHKIT_LOCAL_ROOT:-/opt/parishkit}
 snapshot_limit=${PARISHKIT_LOCAL_SNAPSHOT_LIMIT:-8}
 lima_home=${LIMA_HOME:-$HOME/.lima}
+remote_limit=${PARISHKIT_LOCAL_REMOTE_TIMEOUT:-57600}
+upload_limit=${PARISHKIT_LOCAL_UPLOAD_TIMEOUT:-900}
+vm_limit=${PARISHKIT_LOCAL_VM_TIMEOUT:-3600}
 project=parishkit-local
 yaml=/etc/parishkit/stewardship-deployment.yaml
 envfile=/etc/parishkit/stewardship-local.env
@@ -123,6 +132,40 @@ refuse() {
 need() {
     command -v "$1" >/dev/null 2>&1 || refuse "$1 is required: $2"
 }
+check_limit() {
+    # check_limit NAME VALUE: a limit setting is 1 to 172800 seconds (PS-R-012).
+    if ! [[ $2 =~ ^[1-9][0-9]{0,5}$ ]] || [ "$2" -gt 172800 ]; then
+        refuse "$1 must be a whole number of seconds from 1 to 172800: '$2'."
+    fi
+}
+check_limit PARISHKIT_LOCAL_REMOTE_TIMEOUT "$remote_limit"
+check_limit PARISHKIT_LOCAL_UPLOAD_TIMEOUT "$upload_limit"
+check_limit PARISHKIT_LOCAL_VM_TIMEOUT "$vm_limit"
+
+# The original stderr, for a TIMEOUT line that a caller's 2>/dev/null must
+# not hide; closed for the limited command itself.
+exec 3>&2
+timeout_cmd=""
+limited() {
+    # limited LIMIT WHAT COMMAND...: run one ssh or limactl call under a
+    # time limit (PS-R-012): TERM at the limit, KILL 30 s later (PS-R-013).
+    # A kill is reported with what, the limit and the elapsed time, on
+    # stderr and in $state/timeouts.log (PS-R-014). --foreground keeps the
+    # command in the terminal's foreground group, so Ctrl-C still reaches
+    # it; it then stops the command alone, not anything it started (Lima's
+    # host agent is meant to outlive limactl). A killed ssh leaves the VM
+    # half to sshd: 'status' shows what still runs.
+    local limit=$1 what=$2 started rc=0 line
+    shift 2
+    started=$(date -u +%s)
+    "$timeout_cmd" --foreground --kill-after=30 "$limit" "$@" 3>&- || rc=$?
+    if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $(( $(date -u +%s) - started )) -ge "$limit" ]; }; then
+        line="TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)"
+        echo "$line" >&3
+        { mkdir -p "$state" && echo "$(date -u +%FT%TZ) $line" >>"$state/timeouts.log"; } 2>/dev/null || true
+    fi
+    return "$rc"
+}
 
 # The runtime root is deleted by `wipe`, so it must be a real path: absolute,
 # at least two components (never / or /opt) and without any `..`.
@@ -134,7 +177,7 @@ esac
 
 vm_status() {
     # Running, Stopped, or empty when there is no such instance.
-    limactl list "$vm" --format '{{.Status}}' 2>/dev/null || true
+    limited 120 "limactl list $vm" limactl list "$vm" --format '{{.Status}}' 2>/dev/null || true
 }
 require_running() {
     case "$(vm_status)" in
@@ -145,9 +188,13 @@ require_running() {
     esac
 }
 ssh_vm() {
-    # Lima's generated ssh configuration, without its connection multiplexing
-    # (a shared master would outlive this run).
-    ssh -F "$lima_home/$vm/ssh.config" -o ControlPath=none "lima-$vm" "$@"
+    # ssh_vm LIMIT WHAT ARGS...: Lima's generated ssh configuration, without
+    # its connection multiplexing (a shared master would outlive this run),
+    # under a time limit. ssh joins ARGS into one string for the VM's shell,
+    # so every value in them is %q-quoted (PS-R-001).
+    local limit=$1 what=$2
+    shift 2
+    limited "$limit" "$what" ssh -F "$lima_home/$vm/ssh.config" -o ControlPath=none "lima-$vm" "$@"
 }
 run_remote() {
     # Upload the VM half to a file and run it there as root. It is uploaded
@@ -157,7 +204,8 @@ run_remote() {
     # (the users upgrade's inputs on a deploy); sudo passes it to the VM half.
     local args
     args=$(printf '%q ' "$root" "$project" "$yaml" "$envfile" "$build" "$snapshots" "$@")
-    ssh_vm "f=\$(mktemp) && cat > \"\$f\" && sudo ${remote_env-}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$remote"
+    ssh_vm "$remote_limit" "the VM half's $1 command" \
+        "f=\$(mktemp) && cat > \"\$f\" && sudo ${remote_env-}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$remote"
 }
 
 pack_checkout() {
@@ -165,7 +213,7 @@ pack_checkout() {
     # directory, as they are on disk now (including uncommitted edits; a
     # deleted tracked file is simply absent, an untracked one is not sent),
     # to the VM's build directory, and set `tag` to the LOCAL image tag.
-    local top dirty branch
+    local top dirty branch qbuild
     top=$(git rev-parse --show-toplevel 2>/dev/null || true)
     [ -n "$top" ] || refuse "Not inside a git work tree; run this from the checkout to build."
     cd "$top"
@@ -180,17 +228,20 @@ pack_checkout() {
     if [ "$(uname -s)" = Darwin ]; then
         tar_options=(--no-mac-metadata --no-xattrs)
     fi
+    qbuild=$(printf '%q' "$build")
     git ls-files -z | while IFS= read -r -d '' path; do
         if [ -e "$path" ]; then printf '%s\0' "$path"; fi
     done | COPYFILE_DISABLE=1 tar "${tar_options[@]+"${tar_options[@]}"}" --null -T - -czf - |
-        ssh_vm "sudo rm -rf '$build' && sudo mkdir -p '$build' && sudo tar -xzf - -C '$build'"
+        ssh_vm "$upload_limit" "the checkout upload to $vm" \
+            "sudo rm -rf $qbuild && sudo mkdir -p $qbuild && sudo tar -xzf - -C $qbuild"
 }
 
 upload_host_script() {
     # Put the scripted upgrade's host half where the VM half's deploy and
     # rollback commands run it (rewritten on every call, so the VM never
     # keeps a stale copy).
-    ssh_vm "sudo install -m 0644 /dev/stdin '$host_remote'" <"$host_script"
+    ssh_vm "$upload_limit" "the host half upload to $vm" \
+        "sudo install -m 0644 /dev/stdin $(printf '%q' "$host_remote")" <"$host_script"
 }
 
 confirm_instance_name() {
@@ -299,6 +350,13 @@ case "${1-}" in -h|--help|help) usage 0 ;; esac
 
 need limactl "brew install lima"
 need git "install Xcode's command-line tools"
+for t in timeout gtimeout; do
+    if command -v "$t" >/dev/null 2>&1; then
+        timeout_cmd=$t
+        break
+    fi
+done
+[ -n "$timeout_cmd" ] || refuse "A timeout command is required: brew install coreutils"
 [ -f "$remote" ] || refuse "Missing $remote"
 [ -f "$host_script" ] || refuse "Missing $host_script"
 
@@ -311,9 +369,10 @@ case "$command" in
                 [ -z "$(vm_status)" ] || refuse "Lima instance '$vm' already exists."
                 [ -f "$vm_yaml" ] || refuse "Missing $vm_yaml"
                 echo "==> Creating and starting the Lima instance $vm (this installs Docker Engine)"
-                limactl start --name="$vm" --tty=false "$vm_yaml" ;;
-            1:start) limactl start "$vm" ;;
-            1:stop) limactl stop "$vm" ;;
+                limited "$vm_limit" "creating the Lima instance $vm" \
+                    limactl start --name="$vm" --tty=false "$vm_yaml" ;;
+            1:start) limited "$vm_limit" "starting the Lima instance $vm" limactl start "$vm" ;;
+            1:stop) limited "$vm_limit" "stopping the Lima instance $vm" limactl stop "$vm" ;;
             *) usage ;;
         esac ;;
     up)
@@ -534,7 +593,7 @@ case "$command" in
         run_remote finish-setup ;;
     status)
         [ $# -eq 0 ] || usage
-        limactl list "$vm" 2>/dev/null || echo "No Lima instance '$vm'."
+        limited 120 "limactl list $vm" limactl list "$vm" 2>/dev/null || echo "No Lima instance '$vm'."
         if [ "$(vm_status)" = Running ]; then
             # status still reports without the Mac's figure.
             run_remote status "$(mac_free_kb 2>/dev/null || true)"

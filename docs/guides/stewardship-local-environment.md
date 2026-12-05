@@ -114,7 +114,15 @@ Environment variables: `PARISHKIT_LOCAL_VM` (instance name),
 did; 0 for production-like logging), `PARISHKIT_LOCAL_ROOT` (default
 `/opt/parishkit`; must be an absolute path of at least two components),
 `PARISHKIT_LOCAL_SNAPSHOT_LIMIT` (default 8) and `LIMA_HOME` (default
-`~/.lima`).
+`~/.lima`). Every ssh and `limactl` call has a time limit, in seconds:
+`PARISHKIT_LOCAL_REMOTE_TIMEOUT` for one command in the VM (default 57600,
+16 hours), `PARISHKIT_LOCAL_UPLOAD_TIMEOUT` for an upload (default 900) and
+`PARISHKIT_LOCAL_VM_TIMEOUT` for `vm create`, `vm start` and `vm stop`
+(default 3600). A call killed at its limit prints a `TIMEOUT:` line with
+what, the limit and the elapsed time, also kept in
+`~/.parishkit-local/timeouts.log`; the command in the VM may still be
+running, so check `status`. The script needs a `timeout` command (macOS has
+one; otherwise `brew install coreutils`).
 
 ## First bring-up
 

@@ -2108,8 +2108,9 @@ is the how-to. The contract:
   grants cover the outcome evidence the web login may not read) in a READ
   ONLY snapshot;
 - whenever a `--send-only` run stopped `mail-dispatch`, its exit trap
-  restarts it before any output (without errexit, ignoring SIGPIPE, writing
-  its messages to the run's log file), and every wait or kill logs what,
+  restarts it before any output (without errexit, writing its messages to
+  the run's log file, never ignoring SIGPIPE, which the restarted service
+  would inherit), and every wait or kill logs what,
   the limit and the time taken;
 - it exits non-zero unless the report's correctness check passed and the
   send settled within `--timeout`.
@@ -2152,9 +2153,10 @@ is the how-to. The contract:
   mail already in Mailpit.
 - It starts `--sources` one-off containers (default 8) on the `ingress`
   network, each its own source address, as Families on different networks
-  are, so the per-source limiter applies to each as in Production. The
-  containers carry the run's label, and the script removes any left over
-  when it ends or is interrupted.
+  are, so the per-source limiter applies to each as in Production. Each
+  container has a name of its own (and the run's label); when the run ends
+  or is interrupted, the script removes any left over by exact name, never
+  by a filter, and waits for each shard's job.
 - The containers share one count without talking to each other: every one
   reads the same Mailpit (sending a Host its `MP_ALLOWED_HOSTS` admits),
   takes the distinct Families (by link token) in the order their mail
