@@ -7,6 +7,7 @@ import pytest
 from django.apps import apps
 from django.conf import settings
 from django.contrib.staticfiles import finders
+from test_ui_family_layer import light_half, rules, strip_comments
 
 import parishkit.sync as sync
 import parishkit.ui as ui
@@ -20,6 +21,7 @@ ASSETS = (
     "parishkit/parishkit.css",
     "parishkit/icons.svg",
     "parishkit/theme.js",
+    "parishkit/fallback-light.css",
     "sync/sync.css",
     "sync/sync.js",
     "sync/components/shell.css",
@@ -68,15 +70,24 @@ def test_sync_layer_imports_the_shared_family_layer():
     and only that copy ships: Sync keeps none of the family files (#2600)."""
     text = Path(finders.find("sync/sync.css")).read_text()
     assert '@import url("../parishkit/parishkit.css");' in text
-    for name in ("parishkit.css", "icons.svg", "theme.js"):
+    for name in ("parishkit.css", "fallback-light.css", "icons.svg", "theme.js"):
         (found,) = finders.find(f"parishkit/{name}", find_all=True)
         assert Path(found).parent == FAMILY, name
         assert list(SYNC.rglob(name)) == [], name
 
 
-def test_sync_loads_neither_optional_family_sheet():
+def test_sync_loads_the_light_fallback_and_not_the_comfortable_size():
     """The shared app also holds two sheets for products that choose them
-    (#2607); none of Sync's files, nor the family files they load, name them."""
+    (#2607). Sync takes ``fallback-light.css`` for the browser floor (#2691),
+    by ``@import`` straight after the family layer, so it comes after
+    ``parishkit.css`` and before Sync's accent as on Stewardship's pages; no
+    other file of Sync's names it. Sync keeps the default density: none of
+    its files, nor the family files they load, name ``comfortable.css``."""
+    text = Path(finders.find("sync/sync.css")).read_text()
+    assert re.findall(r"@import[^;]*;", strip_comments(text)) == [
+        '@import url("../parishkit/parishkit.css");',
+        '@import url("../parishkit/fallback-light.css");',
+    ]
     loaded = [
         path
         for path in sorted(SYNC.rglob("*"))
@@ -84,11 +95,126 @@ def test_sync_loads_neither_optional_family_sheet():
     ]
     loaded += [FAMILY / "parishkit.css", FAMILY / "theme.js"]
     assert SYNC / "core" / "templates" / "sync" / "base.html" in loaded
-    for name in ("comfortable.css", "fallback-light.css"):
-        # Found, so a renamed sheet fails here instead of passing unseen.
-        assert finders.find(f"parishkit/{name}"), name
-        assert [path for path in loaded if name in path.read_text()] == [], name
+    sync_css = SYNC / "core" / "static" / "sync" / "sync.css"
+    naming = {
+        name: [path for path in loaded if name in path.read_text()]
+        for name in ("comfortable.css", "fallback-light.css")
+    }
+    # Found, so a renamed sheet fails here instead of passing unseen.
+    assert all(finders.find(f"parishkit/{name}") for name in naming)
+    assert naming == {"comfortable.css": [], "fallback-light.css": [sync_css]}
     assert [path for path in loaded if "data-density" in path.read_text()] == []
+
+
+# Sync's sheets that use light-dark(), and the @supports test that gives
+# browsers without it the light values (UI-B-001, #2691). The test names
+# currentcolor, not a literal colour, so it reads as no colour of its own.
+LIGHT_DARK_SHEETS = ("sync/sync.css", "sync/components/signin.css")
+LIGHT_FALLBACK = "@supports not (color: light-dark(currentcolor, currentcolor))"
+
+
+def keyed_declarations(css):
+    """List ``((selector, property), value)`` for each innermost rule's
+    declarations, once per selector in its list."""
+    return [
+        ((selector, name), value)
+        for selectors, pairs in rules(css)
+        for selector in selectors
+        for name, value in pairs
+    ]
+
+
+def light_fallback_mismatches(css):
+    """Name each light-dark() value in ``css`` whose light half its fallback
+    blocks lack, repeat or change, and each fallback entry with no such value.
+
+    Values are keyed by selector and property, so a token a component sets on
+    its own element (``--logo-plate``) needs its fallback on that selector.
+    """
+    # Without comments or @import statements, which would read as part of
+    # the next rule's selector.
+    css = re.sub(r"@import[^;]*;", "", strip_comments(css))
+    blocks, rest, start = [], "", 0
+    # Each fallback block, found by brace depth; the rest is everything else.
+    for match in re.finditer(re.escape(LIGHT_FALLBACK) + r"\s*\{", css):
+        depth, end = 1, match.end()
+        while depth:
+            depth += {"{": 1, "}": -1}.get(css[end], 0)
+            end += 1
+        blocks.append(css[match.end() : end - 1])
+        rest += css[start : match.start()]
+        start = end
+    rest += css[start:]
+    assert "light-dark(" not in "".join(blocks), "a fallback uses light-dark()"
+    # Every light-dark() outside the blocks is in a rule the parser saw.
+    uses = sum(
+        value.count("light-dark(") for _, pairs in rules(rest) for _, value in pairs
+    )
+    assert uses == rest.count("light-dark(")
+    wanted = {
+        key: light_half(value)
+        for key, value in keyed_declarations(rest)
+        if "light-dark(" in value
+    }
+    entries = [entry for block in blocks for entry in keyed_declarations(block)]
+    problems = []
+    for key, want in wanted.items():
+        got = [value for entry, value in entries if entry == key]
+        if got != [want]:
+            problems.append(f"{key}: fallback has {got}, light half is {want!r}")
+    for key, _ in entries:
+        if key not in wanted:
+            problems.append(f"{key}: not a light-dark() value outside the fallback")
+    return problems
+
+
+@pytest.mark.parametrize("name", LIGHT_DARK_SHEETS)
+def test_sync_light_dark_values_have_their_light_values(name):
+    """Each light-dark() value in Sync's sheets has exactly one fallback
+    entry, on the same selector, equal to its light half (the ui-conventions
+    Tokens rule for a product that loads fallback-light.css)."""
+    css = Path(finders.find(name)).read_text()
+    assert light_fallback_mismatches(css) == []
+    assert LIGHT_FALLBACK in css
+
+
+def test_every_sync_sheet_with_light_dark_is_checked():
+    """No Sync sheet beyond ``LIGHT_DARK_SHEETS`` uses light-dark(), so the
+    check above cannot miss a new one; the counts keep the parser honest."""
+    static = SYNC / "core" / "static"
+    using = sorted(
+        path.relative_to(static).as_posix()
+        for path in static.rglob("*.css")
+        if "light-dark(" in strip_comments(path.read_text())
+    )
+    assert using == sorted(LIGHT_DARK_SHEETS)
+    sync_css = Path(finders.find("sync/sync.css")).read_text()
+    assert strip_comments(sync_css).count("light-dark(") >= 9
+
+
+def test_a_drifted_sync_fallback_is_named():
+    """Mutation check: each kind of drift fails and names its token."""
+    css = Path(finders.find("sync/sync.css")).read_text()
+    (problem,) = light_fallback_mismatches(
+        css.replace("--focus: #2563eb;", "--focus: #1d4ed8;")
+    )
+    assert problem.startswith("(':root', '--focus'): fallback has ['#1d4ed8']")
+    (problem,) = light_fallback_mismatches(css.replace("--selection: #cddffd;", ""))
+    assert problem.startswith("(':root', '--selection'): fallback has []")
+    (problem,) = light_fallback_mismatches(
+        css.replace("--focus: #2563eb;", "--focus: #2563eb; --x: #fff;")
+    )
+    assert problem.startswith("(':root', '--x'): not a light-dark() value")
+    (problem,) = light_fallback_mismatches(
+        css.replace(".brand-logo { --logo-plate: transparent; }", "")
+    )
+    assert problem.startswith("('.brand-logo', '--logo-plate'): fallback has []")
+    # The same token on another selector does not stand in for it.
+    (first, second) = light_fallback_mismatches(
+        css.replace(".brand-logo { --logo-plate", ".brand-mark { --logo-plate")
+    )
+    assert first.startswith("('.brand-logo', '--logo-plate'): fallback has []")
+    assert second.startswith("('.brand-mark', '--logo-plate'): not a light-dark()")
 
 
 def test_the_shared_app_holds_only_the_family_layer():
@@ -158,11 +284,15 @@ def test_production_collects_hashed_names_and_rewrites_the_import(tmp_path):
         call_command("collectstatic", interactive=False, verbosity=0)
         storage = ManifestStaticFilesStorage()
         hashed = storage.stored_name("sync/sync.css")
-        family = storage.stored_name("parishkit/parishkit.css")
+        imported = {
+            name: storage.stored_name(f"parishkit/{name}")
+            for name in ("parishkit.css", "fallback-light.css")
+        }
     assert hashed != "sync/sync.css"
-    assert family != "parishkit/parishkit.css"
-    # The rewritten import is the hashed file's address from sync/.
     text = (tmp_path / hashed).read_text()
-    assert f'@import url("../{family}");' in text
-    assert '@import url("../parishkit/parishkit.css")' not in text
-    assert (tmp_path / family).is_file()
+    for name, stored in imported.items():
+        assert stored != f"parishkit/{name}"
+        # The rewritten import is the hashed file's address from sync/.
+        assert f'@import url("../{stored}");' in text
+        assert f'@import url("../parishkit/{name}")' not in text
+        assert (tmp_path / stored).is_file()
