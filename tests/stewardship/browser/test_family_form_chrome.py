@@ -264,10 +264,17 @@ def test_declining_to_restore_the_mailing_draft_keeps_the_address(
     expect(page.locator("#family-dialog")).to_be_hidden()
     expect(restore).to_be_focused()
     expect(line1).to_have_value("123 Sample Street")
-    # The offer was real: yes brings the separate draft back.
+    # The offer was real: yes brings the separate draft back. The used button
+    # leaves its room behind, so the Parish email panel below it never moves
+    # up under the pointer (#2690, UI-R-011).
+    below = page.locator("#family-email_opt_out-panel")
+    where = "e => e.getBoundingClientRect().top + scrollY"
+    before = below.evaluate(where)
     restore.click()
     answer(page)
     expect(line1).to_have_value("456 Separate Street")
+    expect(restore).to_have_count(0)
+    assert abs(below.evaluate(where) - before) < 1
 
 
 def test_cancel_and_sign_out_is_busy_and_takes_one_press(page, component_origin):

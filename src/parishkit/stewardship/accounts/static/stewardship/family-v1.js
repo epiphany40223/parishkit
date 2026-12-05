@@ -2290,7 +2290,23 @@
     return [value.line1, value.line2, value.city, value.region, value.postal_code,
       value.country].filter(Boolean).join(", ") || "Not provided";
   }
+  // The Family information page's panel headings (#2690): an address's is
+  // its label; the opt-out's names its subject, since the box's own words
+  // already ask the question.
+  const HOUSEHOLD_PANELS = {email_opt_out: "Parish email"};
+  function householdPanel(parent, name, title) {
+    // One of the Family information page's family panels, named by its h2.
+    const id = "family-" + name;
+    const panel = node("section", null, parent, {class: "panel household-panel", id: id + "-panel",
+      "aria-labelledby": id + "-heading"});
+    node("h2", title, panel, {id: id + "-heading"});
+    return panel;
+  }
   function householdEditor(editor) {
+    // The Family information page's fields (#2690): one family panel each
+    // for the home address, the mailing address (with "same as home" and
+    // its choices) and the parish email opt-out, inside the census section
+    // that Next, Review and server refusals find by its id.
     const section = node("section", null, editor, {id: "household-section", tabindex: "-1", "aria-label": "Family census"});
     const controls = new Map(), validators = [];
     let reviewRequested = false;
@@ -2344,9 +2360,18 @@
     }
     form.household.fields.forEach((definition) => {
       const name = definition.name, path = "family." + name;
-      const group = node("fieldset", null, section);
-      node("legend", definition.label, group);
-      const output = node("p", "", group, {id: "family-" + name + "-status", class: "muted"});
+      const panel = householdPanel(section, name, HOUSEHOLD_PANELS[name] || definition.label);
+      // The status (Updated, not available, awaiting review) keeps a line's
+      // room whether or not it says anything, so the Updated mark that
+      // typing brings moves nothing below (UI-R-011). An address's names the
+      // whole address and sits under the heading; the opt-out's follows its
+      // box (placed below).
+      const output = node("p", "", name === "email_opt_out" ? null : panel,
+        {id: "family-" + name + "-status", class: "muted household-status"});
+      const group = node("fieldset", null, panel);
+      // The heading shows the group's name; the legend keeps it for screen
+      // readers, naming the group as before.
+      node("legend", definition.label, group, {class: "visually-hidden"});
       const inputs = {};
       const touched = new Set();
       // An address's region has two controls for one place: the US State
@@ -2445,12 +2470,10 @@
         label.textContent = "";
         label.classList.replace("label", "check");
         label.append(box, " Opt out of all parish emails");
-        // The box's own words name it; the group's legend is for screen
-        // readers. Its own error line, keeping room for the server's only
-        // refusal of it (responses/census.py), and then its status line
-        // follow the box's row, so a
-        // refusal never lands inside the label and its name.
-        group.querySelector("legend").classList.add("visually-hidden");
+        // The box's own words name it. Its own error line, keeping room for
+        // the server's only refusal of it (responses/census.py), and then
+        // its status line follow the box's row, so a refusal never lands
+        // inside the label and its name.
         const error = errorLine(group, id + "-inline-error", ["Review the parish email preference."]);
         row.after(error.parentElement, output);
         inputs.value = box;
@@ -2534,12 +2557,12 @@
         });
       }
       validators.push(validate);
-      controls.set(name, {group, repaint});
+      controls.set(name, {group, panel, repaint});
       repaint();
       const conflict = conflicts.get(path);
       if (conflict) {
         group.disabled = conflict.choice === undefined;
-        const choices = node("fieldset", null, section, {"data-conflict": path});
+        const choices = node("fieldset", null, panel, {"data-conflict": path});
         node("legend", definition.label + ": choose which value to keep", choices);
         [["Use my edit", conflict.edited], ["Use updated records", conflict.refreshed]].forEach(([label, value], index) => {
           const wrapper = node("label", null, choices);
@@ -2566,8 +2589,11 @@
         });
       }
     });
-    const wrapper = node("label", null, section);
-    section.insertBefore(wrapper, controls.get("mailing_address").group);
+    // "Same as home" leads the Mailing address panel, under its status and
+    // before the address it copies into.
+    const mailingPanel = controls.get("mailing_address").panel;
+    const wrapper = node("label", null, null);
+    controls.get("mailing_address").group.before(wrapper);
     const same = node("input", null, wrapper, {type: "checkbox", id: "family-mailing_same_as_home"});
     const sameMessage = "Provide a home address before selecting same as home.";
     const sameError = errorLine(null, "family-mailing_same_as_home-constraint", [sameMessage]);
@@ -2608,7 +2634,7 @@
     same.addEventListener("change", applySame);
     const sameConflict = conflicts.get("family.mailing_same_as_home");
     if (sameConflict) {
-      const choices = node("fieldset", null, section, {"data-conflict": "family.mailing_same_as_home"});
+      const choices = node("fieldset", null, mailingPanel, {"data-conflict": "family.mailing_same_as_home"});
       node("legend", "Addresses changed: choose how to use the mailing address", choices);
       node("p", "Keeping addresses separate restores the separate mailing value you last entered or selected.", choices);
       ["Keep addresses separate", "Copy home to mailing"].forEach((label, index) => {
@@ -2636,7 +2662,11 @@
     }
     if (separateMailing && !same.checked && !same.disabled &&
         canonical(separateMailing, "address") !== canonical(answers.family.mailing_address, "address")) {
-      const restore = node("button", "Restore separate mailing draft", section, {type: "button"});
+      // The button ends the Mailing address panel, in a slot that keeps its
+      // room once it is used and goes, so the Parish email panel below never
+      // moves up under the pointer (UI-R-011).
+      const slot = node("div", null, mailingPanel, {class: "restore-slot"});
+      const restore = node("button", "Restore separate mailing draft", slot, {type: "button"});
       restore.addEventListener("click", async () => {
         const replace = await ask({title: "Replace the displayed mailing address with your separate mailing draft?",
           yes: "Replace it", no: "Keep it", from: restore});
@@ -2650,6 +2680,7 @@
         }
         answers.family.mailing_address = structuredClone(separateMailing);
         controls.get("mailing_address").repaint();
+        slot.style.minHeight = slot.offsetHeight + "px";
         restore.remove();
       });
     }
