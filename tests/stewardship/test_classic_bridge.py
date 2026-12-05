@@ -600,7 +600,7 @@ CHROME = dict.fromkeys(("server_now", "idle_deadline", "absolute_deadline"), NOW
     "home_url": "/admin/",
     "find_family": {"url": "/admin/find-family/"},
     "help_url": "/admin/help/",
-    "account": {"name": "morgan", "role": "Administrator"},
+    "account": {"name": "morgan", "initial": "M", "role": "Administrator"},
     "sections": [
         {
             "key": "one",

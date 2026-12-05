@@ -29,6 +29,7 @@ This module stays free of view imports so pages in any app can use it.
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -105,6 +106,90 @@ def from_parts(email, user_id, name, fallback=FORMER):
     if not email:
         return gone(fallback)
     return Actor((name or "").strip() or email, email, user_id)
+
+
+# Code points that attach to the one before them in what a reader sees as
+# one character: variation selectors, emoji skin-tone modifiers and the
+# supplementary variation selectors (combining marks go by category).
+ATTACHED = ((0xFE00, 0xFE0F), (0x1F3FB, 0x1F3FF), (0xE0100, 0xE01EF))
+ZERO_WIDTH_JOINER = "\N{ZERO WIDTH JOINER}"
+# Two regional indicator letters make one flag.
+REGIONAL = (0x1F1E6, 0x1F1FF)
+
+
+def _attached(char):
+    """Whether ``char`` joins the character before it (``first_grapheme``)."""
+    point = ord(char)
+    return unicodedata.category(char) in ("Mn", "Mc", "Me") or any(
+        low <= point <= high for low, high in ATTACHED
+    )
+
+
+def first_grapheme(text):
+    """The first character of ``text`` as a reader sees it, for an initial.
+
+    Python has no grapheme segmentation, so this is a close approximation:
+    the text is first composed (NFC, so a decomposed "É" is one code point),
+    then the first code point keeps what attaches to it: combining marks,
+    variation selectors, emoji skin-tone modifiers, a zero-width joiner with
+    the code point it joins, and a second regional indicator (a flag).
+    Leading punctuation (a quote or a parenthesis) is skipped when anything
+    else follows, so the initial is the name's, not the mark's. Empty text
+    gives "".
+    """
+    text = unicodedata.normalize("NFC", text)
+    start = next(
+        (i for i, char in enumerate(text) if unicodedata.category(char)[0] not in "PZ"),
+        0,
+    )
+    end = start + 1
+    pair = text[start : start + 2]
+    if len(pair) == 2 and all(REGIONAL[0] <= ord(c) <= REGIONAL[1] for c in pair):
+        end += 1
+    while end < len(text):
+        if text[end] == ZERO_WIDTH_JOINER:
+            end += 2
+        elif _attached(text[end]):
+            end += 1
+        else:
+            break
+    return text[start:end]
+
+
+def initial(text):
+    """``first_grapheme`` in capitals, unless capitals change its length.
+
+    "ß" stays "ß" rather than becoming "SS", so an initial is always one
+    character as the reader sees it.
+    """
+    char = first_grapheme(text)
+    upper = char.upper()
+    return upper if len(upper) == len(char) else char
+
+
+def account_name(name, email):
+    """How the sidebar's foot names the signed-in person (#2663, #2678).
+
+    The Administrator's decision of 2026-12-05: "Last, First MI." (the
+    middle name's initial and a period), "Last, First" with no middle name,
+    and the email address when the person has no Name. A user record holds
+    one free-text Name, which the Users page asks for in "Last, First" form
+    ("Smith, Ann"), not separate name fields, so the parts come from it:
+    the text before the first comma is the surname, the first word after it
+    the first name, and the second word the middle name, whose initial is
+    shown. Later words, and anything after a second comma (a suffix such as
+    "Jr."), are left out. A partial name keeps what it has ("Smith," reads
+    "Smith"; ", Ann Marie" reads "Ann M."). A Name with no comma cannot
+    tell the surname apart, so it is shown as entered, its spacing tidied.
+    """
+    name = " ".join((name or "").split())
+    if "," not in name:
+        return name or email
+    last, given = name.split(",", 2)[:2]
+    words = given.split()
+    if len(words) > 1:
+        words = [words[0], initial(words[1]) + "."]
+    return ", ".join(part for part in (last.strip(), " ".join(words)) if part) or email
 
 
 def actor_names(identities, *, fallback=FORMER):

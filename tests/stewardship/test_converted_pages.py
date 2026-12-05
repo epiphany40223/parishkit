@@ -246,11 +246,13 @@ def test_the_shell_draws_each_kind_of_entry():
     assert html.count('name="pk-appearance"') == 3 and "data-nav-toggle" in html
     more = chrome | {
         "help_url": "/admin/help/",
-        "account": {"name": "morgan", "role": "Administrator"},
+        "account": {"name": "morgan", "initial": "M", "role": "Administrator"},
     }
     html = render_to_string("stewardship/admin-shell.html", {"admin_chrome": more})
     assert '<a href="/admin/help/">Help</a>' in html
     assert '<span class="account-name">morgan</span>' in html
+    # The avatar shows the initial _account works out (#2678), as given.
+    assert '<span class="avatar" aria-hidden="true">M</span>' in html
 
 
 @pytest.mark.parametrize("page", [PAGE, CLASSIC_PAGE], ids=["converted", "classic"])

@@ -75,11 +75,11 @@ def components(context, admin, now):
     staff = admin | {
         "admin": False,
         "family_closed": True,
-        "account": {"name": "Example, Sam", "role": "Staff"},
+        "account": {"name": "Example, Sam", "initial": "E", "role": "Staff"},
     }
     long = admin | {
         "testing": False,
-        "account": {"name": LONG_NAME, "role": "Administrator"},
+        "account": {"name": LONG_NAME, "initial": "A", "role": "Administrator"},
     }
     return {
         PATH: (
