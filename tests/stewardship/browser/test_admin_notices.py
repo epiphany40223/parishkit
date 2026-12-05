@@ -107,6 +107,19 @@ def test_every_notice_fits_and_is_accessible(
     assert names == LANDMARKS
     for name in LANDMARKS:
         visible(page.get_by_role("complementary", name=name))
+    # The critical-problems notice, the recorded two-action exception
+    # (#2678): both buttons and the help line; no problem here links a tile
+    # of its own, so the general System health link stays.
+    critical = page.get_by_role("complementary", name=LANDMARKS[-1])
+    assert [
+        text.strip() for text in critical.get_by_role("button").all_inner_texts()
+    ] == ["View these events in System logs", "Acknowledge"]
+    visible(critical.locator(".help"))
+    visible(
+        critical.get_by_role(
+            "link", name="See what needs attention now in System health"
+        )
+    )
     # The delivery warning keeps its live region.
     region = notices.locator("[role=status]")
     assert region.get_attribute("aria-live") == "polite"

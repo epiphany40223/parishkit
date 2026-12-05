@@ -13,6 +13,7 @@ from django.urls import reverse
 from parishkit.config import ConfigError
 from parishkit.stewardship.audit.critical_events import ACKNOWLEDGE_LIMIT
 from parishkit.stewardship.audit.critical_events import WINDOW as CRITICAL_WINDOW
+from parishkit.stewardship.audit.critical_events import all_tiled as critical_all_tiled
 from parishkit.stewardship.audit.critical_events import sign as critical_sign
 from parishkit.stewardship.audit.critical_events import summary as critical_summary
 from parishkit.stewardship.campaigns.credential_models import CampaignCredentialState
@@ -80,6 +81,7 @@ def portal_chrome(request):
         if admin
         else ({}, [], None, {})
     )
+    critical_groups = critical_summary(critical, critical_ended)
     go_live = bool(
         campaign
         and CampaignCredentialState.objects.filter(
@@ -170,7 +172,11 @@ def portal_chrome(request):
             "family_closed": family_maintenance.current_state().closed,
             "family_portal_url": reverse("admin:family_portal"),
             "critical_count": sum(critical.values()),
-            "critical_events": critical_summary(critical, critical_ended),
+            "critical_events": critical_groups,
+            # Every listed group links its own System health tile, so the
+            # banner leaves out its general System health link (#2678).
+            # Unset (False) keeps that link: the notice never has no route.
+            "critical_tiled": critical_all_tiled(critical_groups),
             # Every listed problem has ended (#633): the banner says so
             # instead of reading as an outage still going on.
             "critical_all_ended": bool(critical)

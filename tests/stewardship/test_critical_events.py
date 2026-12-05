@@ -1,5 +1,6 @@
 """Plain-language grouping for the critical-events banner."""
 
+import re
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from django.template.loader import render_to_string
 from parishkit.stewardship.audit.critical_events import (
     ACKNOWLEDGE_LIMIT,
     SALT,
+    all_tiled,
     label,
     shown,
     sign,
@@ -149,6 +151,97 @@ def test_standing_banners_are_labelled_not_announced_on_every_page():
     # Both standing problem banners lead to System health (ADM-13).
     assert 'href="/admin/system/health/"' in html
     assert 'href="/admin/system/health/#health-debug"' in html
+
+
+GENERAL = "See what needs attention now in System health"
+TILED_GROUP = {
+    "label": "ParishSoft refresh failed",
+    "count": 1,
+    "tile": "source",
+    "tile_name": "ParishSoft refresh",
+}
+UNTILED_GROUP = {"label": "Background task failed", "count": 2, "tile": None}
+
+
+def critical_banner(groups, **chrome):
+    """The critical-problems notice for ``groups``, as an Administrator sees it."""
+    return render_to_string(
+        "stewardship/admin-banners.html",
+        {
+            "admin_chrome": {
+                "admin": True,
+                "critical_count": sum(group["count"] for group in groups),
+                "critical_limit": 50,
+                "critical_shown": "shown",
+                "critical_events": groups,
+                "critical_tiled": all_tiled(groups),
+            }
+            | chrome,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("groups", "tiled"),
+    [
+        ([], False),
+        ([TILED_GROUP], True),
+        ([TILED_GROUP, TILED_GROUP | {"tile": "mail", "tile_name": "Mail"}], True),
+        ([TILED_GROUP, UNTILED_GROUP], False),
+        ([UNTILED_GROUP], False),
+        # A hand-built group with no tile key at all links none.
+        ([{"label": "A backup failed", "count": 1}], False),
+    ],
+)
+def test_all_tiled_only_when_every_group_links_its_tile(groups, tiled):
+    """``all_tiled`` is what lets the banner drop its general link (#2678)."""
+    assert all_tiled(groups) is tiled
+
+
+@pytest.mark.parametrize(
+    ("groups", "general"),
+    [
+        ([TILED_GROUP], False),
+        ([TILED_GROUP, UNTILED_GROUP], True),
+        ([UNTILED_GROUP], True),
+    ],
+    ids=["every-group-tiled", "one-group-untiled", "no-group-tiled"],
+)
+def test_the_critical_notice_is_the_recorded_two_action_exception(groups, general):
+    """The Administrator's decision of 2026-12-05 (#2678; stewardship/ui
+    spec, "Exceptions"): the critical-problems notice keeps two buttons,
+    View these events in System logs and Acknowledge, each group's tile
+    link and the help line. Its general System health link shows only when
+    a listed group links no tile of its own, so it always has a route to
+    System health."""
+    html = critical_banner(groups)
+    buttons = re.findall(r"<button[^>]*>(.*?)</button>", html, re.S)
+    assert [re.sub(r"<[^>]+>", "", text).strip() for text in buttons] == [
+        "View these events in System logs",
+        "Acknowledge",
+    ]
+    tiled = [group for group in groups if group.get("tile")]
+    for group in tiled:
+        assert (
+            f'href="/admin/system/health/#health-{group["tile"]}">'
+            f"See {group['tile_name']} in System health</a>"
+        ) in html
+    assert html.count('href="/admin/system/health/#health-') == len(tiled)
+    assert 'class="help"' in html and "Acknowledging hides the problems" in html
+    assert (GENERAL in html) is general
+    assert ('href="/admin/system/health/"' in html) is general
+    # Acknowledge still acts in place, from any page (#519).
+    form = re.search(r"<form [^>]*critical-events/acknowledge[^>]*>", html).group(0)
+    assert 'data-in-place="critical-acknowledge"' in form
+    assert "data-in-place-anywhere" in form
+
+
+def test_without_the_flag_the_general_link_stays():
+    """A chrome that does not say every group is tiled keeps the general
+    link (fail-safe): the notice is never left with no route to System
+    health."""
+    html = critical_banner([TILED_GROUP], critical_tiled=None)
+    assert GENERAL in html
 
 
 def test_every_mapped_banner_event_is_critical_and_names_a_registry_kind():
