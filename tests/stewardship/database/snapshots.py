@@ -1,0 +1,694 @@
+"""Give a test its own copy of a prepared PostgreSQL test database (#2742).
+
+Some fixtures spend 12 to 22 s in CI building the same state (a fully
+confirmed campaign) for every test that uses them. Sharing those rows
+between tests is ruled out: every such test commits and changes them. This
+helper instead copies the database. The first test to need a state builds
+it as today, then ``freeze`` snapshots the test database with
+``CREATE DATABASE ... TEMPLATE``. A later test's ``restore`` replaces the
+test database with a fresh copy of that snapshot under the same name, so
+Django's settings never change and each test still owns every row it sees.
+A copy takes about 0.05 s against a 38 MB database.
+
+The rules, from the design study on #2742:
+
+* **Nothing ever connects to a snapshot.** PostgreSQL refuses to copy a
+  database while another session uses it, and to drop one with sessions
+  unless forced. Before each copy this closes Django's connections and
+  requires zero other backends on the test database. When any remain, the
+  caller builds normally and one ``Test database:`` line says why. No drop
+  here is ever forced: a lingering connection is a bug to report, not a
+  session to kill.
+* **A snapshot carries no test-role grants.** Roles are cluster-wide, so a
+  grant inside a snapshot would tie it to one test's role. Fixtures that
+  create a live role record its grants in ``LIVE_ROLES``; ``freeze``
+  revokes them before the copy and grants them back after it, and
+  ``restore`` grants them to the current test's own fresh role. A dry run
+  in a rolled-back transaction first proves the re-grant gives back exactly
+  what each role held. Any other non-superuser role the database refers to
+  (``pg_shdepend``: grants, ownership, policies, default privileges, large
+  objects, the database's own access list) means no snapshot.
+* **Database-level state is not copied.** ``CREATE DATABASE ... TEMPLATE``
+  does not copy the database's access list, comment or ``ALTER DATABASE
+  ... SET`` settings, and a restore's swap loses them. A database with any
+  of those, or with default privileges, builds normally, as does a session
+  under SET ROLE or SET SESSION AUTHORIZATION, which closing Django's
+  connections would silently drop.
+* **A snapshot has an age limit** (``TTL_ENV``, default ten minutes), well
+  under the 30 min stale-refresh and 60 min Admin idle limits, so copied
+  timestamps never look stale. An older snapshot is dropped and rebuilt.
+* **Keys are explicit.** A key names one build with fixed inputs. A build
+  input that a wrapper fixture patched (a ``Pin`` that no longer holds its
+  module original) means a normal build, never a snapshot.
+* **One switch turns it off.** ``PARISHKIT_DB_SNAPSHOTS=0`` always builds,
+  as an escape hatch and for comparing results with and without copies.
+
+Every failure before the test database is replaced falls back to a normal
+build. A failure after it (granting roles back, copying files) fails the
+test instead, because the database then holds the snapshot's rows and a
+normal build on top of them would not be a normal build.
+"""
+
+import copy
+import hashlib
+import os
+import secrets
+import shutil
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from psycopg import sql
+
+from parishkit.stewardship.quality_template import connect
+
+from .role_grants import grant_runtime
+
+SWITCH_ENV = "PARISHKIT_DB_SNAPSHOTS"
+TTL_ENV = "PARISHKIT_DB_SNAPSHOT_TTL"
+DEFAULT_TTL = 600.0
+PREFIX = "pkt_snap_"
+# Django connects to this database for CREATE/DROP DATABASE too
+# (DatabaseCreation._nodb_cursor); it exists in every initdb cluster.
+MAINTENANCE = "postgres"
+# A closed client connection's server backend exits a moment later, so a
+# check right after closing can still see it. Wait this long for it to go.
+SETTLE_SECONDS = 2.0
+SETTLE_POLL = 0.02
+
+# Other sessions on a database. PostgreSQL itself waits out and signals
+# autovacuum workers when copying a database, so they are not counted.
+OTHER_BACKENDS = """
+SELECT coalesce(nullif(application_name, ''), backend_type)
+  FROM pg_stat_activity
+ WHERE datname = %s AND pid <> pg_backend_pid()
+   AND backend_type <> 'autovacuum worker'
+"""
+
+# Every non-superuser role the current (test) database refers to, from
+# pg_shdepend: grants, ownership, policies, default privileges and large
+# objects inside it (its dbid), plus grants on and ownership of the database
+# itself (dbid 0). ``shared`` marks the latter, which live on the database's
+# own row and so are lost when a copy replaces it. Superusers are left out:
+# the settings user owns the schema and creates every copy.
+ROLE_REFERENCES = """
+SELECT DISTINCT r.rolname, d.dbid = 0
+  FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid
+ WHERE d.refclassid = 'pg_authid'::regclass AND NOT r.rolsuper
+   AND (d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+        OR (d.dbid = 0 AND d.classid = 'pg_database'::regclass
+            AND d.objid = (SELECT oid FROM pg_database
+                            WHERE datname = current_database())))
+"""
+
+# Database-level state that CREATE DATABASE ... TEMPLATE does not copy (it
+# belongs to the database's own row, or to shared catalogs keyed by its
+# OID), plus default privileges, which no fixture should snapshot. Each
+# column is a reason to build normally. An access list equal to the default
+# (as a fixture leaves it after REVOKE ALL ... FROM PUBLIC and granting the
+# defaults back) is not a difference.
+DATABASE_STATE = """
+SELECT
+  (SELECT array_agg(a::text ORDER BY a::text)
+     FROM unnest(coalesce(d.datacl, acldefault('d', d.datdba))) a)
+  IS DISTINCT FROM
+  (SELECT array_agg(a::text ORDER BY a::text)
+     FROM unnest(acldefault('d', d.datdba)) a),
+  d.datdba <> (SELECT oid FROM pg_roles WHERE rolname = current_user),
+  EXISTS (SELECT 1 FROM pg_db_role_setting s WHERE s.setdatabase = d.oid),
+  EXISTS (SELECT 1 FROM pg_shdescription c
+           WHERE c.classoid = 'pg_database'::regclass AND c.objoid = d.oid),
+  EXISTS (SELECT 1 FROM pg_default_acl)
+  FROM pg_database d WHERE d.datname = current_database()
+"""
+DATABASE_STATE_REASONS = (
+    "the database's access list is not the default",
+    "the database is owned by another role",
+    "the database has ALTER DATABASE/ROLE ... SET settings",
+    "the database has a comment",
+    "the database has default privileges",
+)
+
+# Every privilege one role holds in the current database, by object name
+# (not OID), so the same grants compare equal across copies and re-creates.
+PRIVILEGES = """
+WITH acl (kind, object, acl) AS (
+  SELECT 'relation', c.oid::regclass::text, c.relacl FROM pg_class c
+   WHERE c.relacl IS NOT NULL
+  UNION ALL SELECT 'column', a.attrelid::regclass::text || '.' || a.attname,
+                   a.attacl
+    FROM pg_attribute a WHERE a.attacl IS NOT NULL
+  UNION ALL SELECT 'routine', p.oid::regprocedure::text, p.proacl FROM pg_proc p
+   WHERE p.proacl IS NOT NULL
+  UNION ALL SELECT 'type', t.oid::regtype::text, t.typacl FROM pg_type t
+   WHERE t.typacl IS NOT NULL
+  UNION ALL SELECT 'schema', n.nspname::text, n.nspacl FROM pg_namespace n
+   WHERE n.nspacl IS NOT NULL
+  UNION ALL SELECT 'database', d.datname::text, d.datacl FROM pg_database d
+   WHERE d.datname = current_database() AND d.datacl IS NOT NULL
+)
+SELECT kind, object, e.privilege_type, e.is_grantable
+  FROM acl CROSS JOIN LATERAL aclexplode(acl.acl) e
+ WHERE e.grantee = (SELECT oid FROM pg_roles WHERE rolname = %s)
+ ORDER BY 1, 2, 3, 4
+"""
+
+# Everything role_grants.grant_runtime can grant, revoked. REVOKE on a
+# table also revokes the matching privileges on each of its columns.
+REVOKE = (
+    "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}",
+    "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {}",
+    "REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {}",
+    "REVOKE ALL ON SCHEMA public FROM {}",
+)
+
+
+class Fallback(Exception):
+    """A reason to build normally instead of using a snapshot."""
+
+
+@dataclass(frozen=True)
+class Pin:
+    """A build input a key assumes is the module original.
+
+    ``expected`` is captured at import time, before any test patches
+    ``owner.name``. A wrapper fixture that patches the input changes what
+    the build produces, so the key no longer describes it.
+    """
+
+    owner: object
+    name: str
+    expected: object
+
+    def patched(self):
+        """Whether ``owner.name`` is no longer the expected object."""
+        return getattr(self.owner, self.name) is not self.expected
+
+
+class LiveRoles:
+    """The live test roles and the grants each fixture gave them.
+
+    A fixture that creates a role and grants it runtime privileges records
+    the same arguments it passed to ``grant_runtime`` and forgets the role
+    when it drops it, so a snapshot can be taken without them and a restore
+    can grant them to the test's own role again.
+    """
+
+    def __init__(self):
+        """Start with no live roles."""
+        self.grants = {}
+
+    def record(self, role, tables, columns, functions=()):
+        """Remember ``role``'s ``grant_runtime`` arguments."""
+        self.grants[role] = (tables, columns, tuple(functions))
+
+    def forget(self, role):
+        """Drop ``role`` from the registry, if it is there."""
+        self.grants.pop(role, None)
+
+
+LIVE_ROLES = LiveRoles()
+
+
+@dataclass
+class Snapshot:
+    """One frozen state: its database, when it was taken and what it holds.
+
+    ``recipe`` is whatever the builder needs to rebuild its Python objects
+    (IDs, session keys, tokens); ``files`` is a copy of the files the build
+    wrote, or None.
+    """
+
+    key: str
+    database: str
+    created: float
+    recipe: object = None
+    files: Path | None = None
+
+
+def _identifier(name):
+    """Quote one database name for DDL."""
+    return sql.Identifier(name)
+
+
+class Snapshots:
+    """The snapshots of one pytest session, by key.
+
+    ``say`` reports one line per build, restore or fallback. ``directory``
+    holds copies of built files. ``environ``, ``clock`` and ``pause`` are
+    injectable so the switch, the age limit and the settle wait are testable.
+    """
+
+    # The tags of every instance in this process that has not swept, which
+    # a leftover sweep must not drop.
+    tags = set()
+
+    def __init__(
+        self,
+        say,
+        directory=None,
+        *,
+        environ=None,
+        clock=time.monotonic,
+        pause=time.sleep,
+        roles=LIVE_ROLES,
+    ):
+        """Read the switch and the age limit; name this session's snapshots."""
+        environ = os.environ if environ is None else environ
+        self.enabled = environ.get(SWITCH_ENV, "1") != "0"
+        self.ttl = float(environ.get(TTL_ENV, DEFAULT_TTL))
+        self.say = say
+        self.directory = None if directory is None else Path(directory)
+        self.clock = clock
+        self.pause = pause
+        self.roles = roles
+        # Session-unique, so a session never drops another's snapshots.
+        self.tag = secrets.token_hex(4)
+        self.tags.add(self.tag)
+        self.snapshots = {}
+
+    # -- names and connections ------------------------------------------------
+
+    def name(self, key):
+        """The snapshot database for ``key``: short, unique, always quoted."""
+        if not isinstance(key, str) or not key:
+            raise TypeError("A snapshot key is a non-empty string")
+        digest = hashlib.sha256(key.encode()).hexdigest()[:16]
+        return f"{PREFIX}{self.tag}_{digest}"
+
+    def _settings(self):
+        """Django's settings for the database the tests use now."""
+        from django.db import connections
+
+        return connections["default"].settings_dict
+
+    def _database(self):
+        """The test database's name, refusing anything not Django's test copy.
+
+        ``restore`` drops this database, so it must be the disposable one
+        pytest-django created, never the configured database itself.
+        """
+        settings = self._settings()
+        name = settings["NAME"]
+        if name != settings["TEST"]["NAME"] or not name.startswith("test_"):
+            raise Fallback(f"{name!r} is not the disposable test database")
+        return name
+
+    def _maintenance(self):
+        """An autocommit connection to the maintenance database."""
+        return connect(dict(self._settings(), NAME=MAINTENANCE))
+
+    def _quiet(self, maintenance, database):
+        """Close Django's connections and wait for no other backend on ``database``.
+
+        Gives up after ``SETTLE_SECONDS`` with the remaining sessions'
+        names. Never terminates a session.
+        """
+        from django.db import connections
+
+        if any(connection.in_atomic_block for connection in connections.all()):
+            raise Fallback("a transaction is open on the test database")
+        connections.close_all()
+        deadline = self.clock() + SETTLE_SECONDS
+        while True:
+            rows = maintenance.execute(OTHER_BACKENDS, [database]).fetchall()
+            if not rows:
+                return
+            if self.clock() >= deadline:
+                names = ", ".join(sorted({row[0] for row in rows}))
+                raise Fallback(
+                    f"{len(rows)} other connection(s) to {database} after "
+                    f"{SETTLE_SECONDS:.0f}s ({names})"
+                )
+            self.pause(SETTLE_POLL)
+
+    # -- checks ---------------------------------------------------------------
+
+    def _check_session(self):
+        """Refuse unless the session is plainly the settings user.
+
+        Every copy closes Django's connections, which would silently drop a
+        SET ROLE or SET SESSION AUTHORIZATION the test is relying on.
+        """
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT session_user, current_user")
+            session, current = cursor.fetchone()
+        expected = self._settings()["USER"]
+        if session != expected or current != expected:
+            raise Fallback(
+                f"the session runs as {session!r}/{current!r}, not {expected!r}"
+            )
+
+    def _check_database(self, allowed):
+        """Refuse database state a copy would lose or must not carry.
+
+        ``allowed`` are the roles whose references inside the database the
+        caller handles itself (the registered live roles). A reference to
+        any other non-superuser role, or any role reference on the database
+        itself, is refused: a snapshot would tie it to a role that a later
+        test drops, or a replacing copy would silently lose it.
+        """
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            cursor.execute(DATABASE_STATE)
+            found = cursor.fetchone()
+            cursor.execute(ROLE_REFERENCES)
+            others = sorted(
+                {
+                    name
+                    for name, shared in cursor.fetchall()
+                    if shared or name not in allowed
+                }
+            )
+        reasons = [
+            text for text, hit in zip(DATABASE_STATE_REASONS, found, strict=True) if hit
+        ]
+        if others:
+            reasons.append(f"other role(s) in the database: {', '.join(others)}")
+        if reasons:
+            raise Fallback("; ".join(reasons))
+
+    # -- roles ----------------------------------------------------------------
+
+    def _privileges(self, roles):
+        """Every privilege each role in ``roles`` holds, by object name."""
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            held = {}
+            for role in roles:
+                cursor.execute(PRIVILEGES, [role])
+                held[role] = cursor.fetchall()
+        return held
+
+    def _revoke(self, roles):
+        """Revoke everything ``grant_runtime`` can grant from each of ``roles``."""
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            for role in roles:
+                for statement in REVOKE:
+                    cursor.execute(sql.SQL(statement).format(_identifier(role)))
+
+    def _try_roles(self):
+        """Prove, then roll back, that revoking and re-granting is exact.
+
+        In one rolled-back transaction this revokes every live role's
+        grants, requires that the database then refers to no non-superuser
+        role at all, grants the recorded privileges back and requires each
+        role to hold exactly what it held before. A fixture that granted
+        more than it recorded, or a live role that owns an object, therefore
+        means a normal build before anything is committed. Returns the privileges
+        each role holds now, for the check after the real re-grant.
+        """
+        from django.db import transaction
+
+        before = self._privileges(self.roles.grants)
+        if not before:
+            return before
+        with transaction.atomic():
+            self._revoke(self.roles.grants)
+            self._check_database(allowed=set())
+            self._grant(self.roles.grants)
+            after = self._privileges(self.roles.grants)
+            transaction.set_rollback(True)
+        changed = sorted(role for role in before if before[role] != after[role])
+        if changed:
+            raise Fallback(f"re-granting changes the grants of {', '.join(changed)}")
+        return before
+
+    def _granted_back(self, before):
+        """Fail the test unless every live role holds what it held ``before``.
+
+        Runs after the real re-grant, when falling back is no longer
+        possible; ``_try_roles`` makes this a should-never-happen check.
+        """
+        after = self._privileges(before)
+        changed = sorted(role for role in before if before[role] != after[role])
+        if changed:
+            raise AssertionError(
+                f"Test database: snapshot re-grant changed {', '.join(changed)}"
+            )
+
+    def _grant(self, roles):
+        """Grant each role in ``roles`` its recorded privileges."""
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            for role, (tables, columns, functions) in roles.items():
+                grant_runtime(cursor, role, tables, columns, functions)
+
+    # -- files ----------------------------------------------------------------
+
+    @staticmethod
+    def _check_files(snapshot, files):
+        """Refuse a restore whose files cannot replace the target exactly.
+
+        The snapshot and the test must agree on whether there are files,
+        and the target must be absent or empty, so restoring copies exactly
+        the build's files and nothing a test left there before.
+        """
+        if (snapshot.files is None) != (files is None):
+            raise Fallback(
+                "the snapshot has files and this test has none"
+                if files is None
+                else "this test has files and the snapshot has none"
+            )
+        if files is not None and Path(files).exists() and any(Path(files).iterdir()):
+            raise Fallback(f"{files} is not empty")
+
+    def _keep(self, key, files):
+        """Copy the build's files beside the snapshot; None when there are none."""
+        if files is None:
+            return None
+        if self.directory is None:
+            raise Fallback("files to keep, but no snapshot directory")
+        target = self.directory / self.name(key)
+        shutil.rmtree(target, ignore_errors=True)
+        shutil.copytree(files, target, symlinks=True)
+        return target
+
+    # -- the operations -------------------------------------------------------
+
+    def freeze(self, key, *, recipe=None, files=None):
+        """Snapshot the test database as ``key``; None (and a line) if not.
+
+        Run right after a build, on the test database the build left. The
+        live roles' grants are revoked for the copy and always granted back,
+        so the building test continues exactly as it would have. ``recipe``
+        is stored as a deep copy, so the building test may change its own.
+        """
+        if not self.enabled:
+            return None
+        started = self.clock()
+        revoked = {}
+        before = {}
+        snapshot = None
+        try:
+            self.discard(key)
+            database = self._database()
+            self._check_session()
+            self._check_database(set(self.roles.grants))
+            before = self._try_roles()
+            # Recorded before revoking, so a partial revoke is granted back.
+            revoked = dict(self.roles.grants)
+            self._revoke(revoked)
+            name = self.name(key)
+            with self._maintenance() as maintenance:
+                self._quiet(maintenance, database)
+                # A failed _keep below may have left a copy under this name.
+                maintenance.execute(
+                    sql.SQL("DROP DATABASE IF EXISTS {}").format(_identifier(name))
+                )
+                maintenance.execute(
+                    sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                        _identifier(name), _identifier(database)
+                    )
+                )
+            snapshot = Snapshot(
+                key, name, self.clock(), copy.deepcopy(recipe), self._keep(key, files)
+            )
+        except Exception as error:  # noqa: BLE001 - every failure builds instead
+            self._fell_back(key, error)
+        # Outside the handler: the building test needs its grants back, and
+        # if they cannot be restored it must fail, not continue without them.
+        self._grant(revoked)
+        if revoked:
+            self._granted_back(before)
+        if snapshot is not None:
+            self.snapshots[key] = snapshot
+            self.say(f"snapshot {key}: built in {self.clock() - started:.2f}s")
+        return snapshot
+
+    def restore(self, key, *, files=None):
+        """Replace the test database with a copy of ``key``; None if not.
+
+        None without a line when there is no snapshot yet. An expired
+        snapshot is dropped. The copy is made under a spare name first and
+        swapped in, so a failed copy leaves the test database untouched.
+        ``files``, the directory the build's files belong in, must be
+        absent or empty: a restore replaces its contents, never merges.
+        """
+        if not self.enabled or key not in self.snapshots:
+            return None
+        snapshot = self.snapshots[key]
+        started = self.clock()
+        spare = f"{PREFIX}{self.tag}_spare"
+        try:
+            age = self.clock() - snapshot.created
+            if age > self.ttl:
+                self.discard(key)
+                raise Fallback(f"older than {self.ttl:.0f}s ({age:.0f}s); rebuilding")
+            database = self._database()
+            self._check_session()
+            self._check_files(snapshot, files)
+            self._check_database(set(self.roles.grants))
+            before = self._try_roles()
+            with self._maintenance() as maintenance:
+                self._quiet(maintenance, database)
+                # A spare left by an interrupted swap is never in use.
+                maintenance.execute(
+                    sql.SQL("DROP DATABASE IF EXISTS {}").format(_identifier(spare))
+                )
+                maintenance.execute(
+                    sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                        _identifier(spare), _identifier(snapshot.database)
+                    )
+                )
+                try:
+                    maintenance.execute(
+                        sql.SQL("DROP DATABASE {}").format(_identifier(database))
+                    )
+                except Exception:
+                    maintenance.execute(
+                        sql.SQL("DROP DATABASE {}").format(_identifier(spare))
+                    )
+                    raise
+                maintenance.execute(
+                    sql.SQL("ALTER DATABASE {} RENAME TO {}").format(
+                        _identifier(spare), _identifier(database)
+                    )
+                )
+        except Exception as error:  # noqa: BLE001 - every failure builds instead
+            self._fell_back(key, error)
+            return None
+        # The test database now holds the snapshot: failing here fails the
+        # test rather than letting a normal build run on top of its rows.
+        self._grant(self.roles.grants)
+        self._granted_back(before)
+        # Content type IDs are cached per process. A copy keeps the IDs the
+        # snapshot was built with, but a cache filled since may not match.
+        from django.contrib.contenttypes.models import ContentType
+
+        ContentType.objects.clear_cache()
+        if files is not None:
+            # Empty or absent (checked above), so this replaces, not merges.
+            shutil.copytree(snapshot.files, files, symlinks=True, dirs_exist_ok=True)
+        self.say(f"snapshot {key}: restored in {self.clock() - started:.2f}s")
+        return snapshot
+
+    def prepare(self, key, build, *, pins=(), files=None):
+        """Restore ``key``, or run ``build()`` and freeze its result.
+
+        Returns ``(recipe, how)``: ``build()``'s return value, from this
+        build or the snapshot's, and ``"restored"`` or ``"built"``. A
+        restored recipe is a deep copy, so no test changes another's. A
+        patched pin builds without touching any snapshot.
+        """
+        patched = [pin.name for pin in pins if pin.patched()]
+        if patched and self.enabled:
+            self.say(f"snapshot {key}: building, {', '.join(patched)} patched")
+            return build(), "built"
+        snapshot = self.restore(key, files=files)
+        if snapshot is not None:
+            return copy.deepcopy(snapshot.recipe), "restored"
+        recipe = build()
+        self.freeze(key, recipe=recipe, files=files)
+        return recipe, "built"
+
+    def discard(self, key):
+        """Drop ``key``'s snapshot and its files, if it has one."""
+        snapshot = self.snapshots.pop(key, None)
+        if snapshot is None:
+            return
+        with self._maintenance() as maintenance:
+            maintenance.execute(
+                sql.SQL("DROP DATABASE IF EXISTS {}").format(
+                    _identifier(snapshot.database)
+                )
+            )
+        if snapshot.files is not None:
+            shutil.rmtree(snapshot.files, ignore_errors=True)
+
+    def sweep(self, *, leftovers=False):
+        """Drop this session's snapshot databases.
+
+        Run at session end. With ``leftovers`` (at session start) it also
+        drops the snapshots an interrupted session left on a reused
+        cluster, sparing those of other live instances in this process. A
+        database still in use is reported and left alone.
+        """
+        if not leftovers:
+            self.tags.discard(self.tag)
+        self.snapshots.clear()
+        spared = self.tags - {self.tag}
+        try:
+            with self._maintenance() as maintenance:
+                names = maintenance.execute(
+                    "SELECT datname FROM pg_database WHERE starts_with(datname, %s)",
+                    [PREFIX if leftovers else f"{PREFIX}{self.tag}_"],
+                ).fetchall()
+                for (name,) in names:
+                    if name.removeprefix(PREFIX).split("_")[0] in spared:
+                        continue
+                    try:
+                        maintenance.execute(
+                            sql.SQL("DROP DATABASE {}").format(_identifier(name))
+                        )
+                    except Exception as error:  # noqa: BLE001 - report, keep going
+                        self.say(f"cannot drop snapshot {name}: {error}")
+        except Exception as error:  # noqa: BLE001 - cleanup never fails a session
+            self.say(f"cannot sweep snapshots: {type(error).__name__}: {error}")
+
+    def _fell_back(self, key, error):
+        """Report why ``key`` builds normally this time."""
+        reason = str(error) if isinstance(error, Fallback) else repr(error)
+        self.say(f"snapshot {key}: building normally: {reason}")
+
+
+def reporter(config):
+    """A ``say`` that writes ``Test database:`` lines to the session's terminal.
+
+    Like the database conftest's ``_say``: fixture setup runs with output
+    captured, so this writes past the capture into the job log.
+    """
+
+    def say(text):
+        """Write one line, when a terminal reporter is present."""
+        plugins = config.pluginmanager
+        terminal = plugins.get_plugin("terminalreporter")
+        if terminal is not None:
+            with plugins.get_plugin("capturemanager").global_and_fixture_disabled():
+                terminal.write_line(f"Test database: {text}")
+
+    return say
+
+
+@pytest.fixture(scope="session")
+def db_snapshots(request, tmp_path_factory, django_db_setup):
+    """This session's snapshots; drops leftovers first and its own at the end.
+
+    Converted fixtures import and request this. It depends on
+    ``django_db_setup`` so the test database exists before any snapshot
+    and the snapshots are dropped before pytest-django drops it.
+    """
+    snapshots = Snapshots(
+        reporter(request.config), tmp_path_factory.mktemp("db-snapshots")
+    )
+    snapshots.sweep(leftovers=True)
+    yield snapshots
+    snapshots.sweep()
