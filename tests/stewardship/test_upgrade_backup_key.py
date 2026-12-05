@@ -33,6 +33,7 @@ from .test_upgrade_script import (
     UUID,
     executable_stub,
     first,
+    interrupted_run,
     run_host,
     run_local,
 )
@@ -1352,3 +1353,35 @@ def test_the_laptop_half_refuses_bad_key_inputs_before_ssh(
     assert result.returncode == 1
     assert message in result.stderr
     assert calls == []
+
+
+def test_every_docker_call_of_the_switch_runs_under_a_time_limit(tmp_path):
+    """PS-R-012 (#2671): the key checks and the closing backup are limited too."""
+    keys = switch(tmp_path)
+    calls, output, _ = run_switch(tmp_path, keys, **STEP_4)
+    assert "6. Closing backup with the new key" in output
+    assert any(call.endswith("-closing-backup --rm -T backup-worker") for call in calls)
+    unlimited = tmp_path / "state" / "unlimited"
+    assert not unlimited.exists(), unlimited.read_text()
+
+
+def test_a_signal_during_the_key_check_acts_at_once(tmp_path):
+    """PS-R-016 (#2671): the check no longer runs inside $(...).
+
+    A signal there used to act only once the check ended; now its trap runs
+    at once and removes the named container.
+    """
+    keys = switch(tmp_path)
+    calls, log = interrupted_run(
+        tmp_path,
+        signal.SIGINT,
+        "INT",
+        # Not the container's name, which the kill and removal carry.
+        "backup-key-check --public-key",
+        "prepare",
+        run=lambda path, **kw: run_switch(path, keys, **STEP_4, **kw),
+    )
+    name = next(c for c in calls if "backup-key-check" in c).split("--name ")[1]
+    name = name.split()[0]
+    assert f"one-off container {name} killed and removed (SIGINT)" in log
+    assert keys.credential.read_text() == OLD_KEY
