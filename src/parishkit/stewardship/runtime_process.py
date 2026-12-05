@@ -748,6 +748,8 @@ class SiblingConsumer:
     # The sibling is killed this long before Docker's kill of the whole
     # container, so its durable timeout entry is written first.
     KILL_MARGIN = STOP_MARGIN_SECONDS
+    # How long the reap after that kill may take; well under KILL_MARGIN.
+    REAP_SECONDS = 5
 
     def __init__(self, *, drain_seconds, argv=None):
         self.drain_seconds = drain_seconds
@@ -756,8 +758,13 @@ class SiblingConsumer:
         # When the first stop request reached this sibling (see terminate).
         self.stop_requested = None
         # Same interpreter, environment and entry point; output joins the
-        # container's log.
-        self.process = subprocess.Popen(sibling_command(self.QUEUE, argv))
+        # container's log. It leads a process group of its own, recorded
+        # here (PS-R-004), so a kill past the grace also reaches the helper
+        # processes it started.
+        self.process = subprocess.Popen(
+            sibling_command(self.QUEUE, argv), process_group=0
+        )
+        self.group = self.process.pid
 
     @staticmethod
     def heartbeat_path():
@@ -812,7 +819,11 @@ class SiblingConsumer:
 
         The first call notes when the stop began: under ``docker stop`` that
         is Docker's SIGTERM, forwarded here at once, and Docker's kill of the
-        whole container follows ``drain_seconds`` later.
+        whole container follows ``drain_seconds`` later. The TERM goes to
+        the sibling alone, not its group: it asks for a drain, and the
+        sibling stops its own helpers as it drains, where a TERM to them
+        would cut off a send in progress (the operations spec's
+        process-safety exception).
         """
         if self.stop_requested is None:
             self.stop_requested = monotonic()
@@ -827,8 +838,9 @@ class SiblingConsumer:
         what is left of the grace period since the first stop request, less
         KILL_MARGIN. A sibling still running then is logged durably (that
         deadline, the grace less KILL_MARGIN, as the limit, and the time
-        since the stop request as elapsed) and only then killed, all before
-        Docker's own kill could arrive.
+        since the stop request as elapsed) and only then killed, with its
+        whole process group, all before Docker's own kill could arrive. The
+        reap after that kill waits at most REAP_SECONDS.
         """
         self.terminate()
         left = self.stop_requested + self.drain_seconds - self.KILL_MARGIN
@@ -840,8 +852,45 @@ class SiblingConsumer:
                 max(0, self.drain_seconds - self.KILL_MARGIN),
                 monotonic() - self.stop_requested,
             )
-            self.process.kill()
-            self.process.wait()
+            # The timed-out wait has not reaped the leader, so its group
+            # number still belongs to this sibling.
+            if not kill_group(self.process, self.group):
+                return
+            # A bounded reap, well inside the kill margin (PS-R-015). A
+            # sibling still there is stuck in the kernel: it is reported and
+            # left unreaped, so its number cannot be reused, and never
+            # signalled again; Docker's kill of the container follows.
+            try:
+                self.process.wait(timeout=self.REAP_SECONDS)
+            except subprocess.TimeoutExpired:
+                emit_failure(
+                    ConfigError(
+                        f"The {self.QUEUE} consumer did not end after its "
+                        "group was killed."
+                    )
+                )
+
+
+def kill_group(process, group):
+    """KILL ``group``, the one ``process`` leads, while it is still unreaped.
+
+    Returns True when the signal was sent. Refused, sending nothing (PS-R-008,
+    PS-R-009), once ``process`` has been reaped (its number may be reused),
+    and for a group that is not a recorded number above 1 or that is this
+    process's own PID or group. A refusal is logged; Docker's kill of the
+    container, due within the kill margin, still ends the sibling.
+    """
+    if (
+        process.returncode is not None
+        or type(group) is not int
+        or group <= 1
+        or group in (os.getpid(), os.getpgrp())
+    ):
+        emit_failure(ConfigError("The sibling's process group was not signalled."))
+        return False
+    with suppress(ProcessLookupError):
+        os.killpg(group, signal.SIGKILL)
+    return True
 
 
 class SourceConsumer(SiblingConsumer):
