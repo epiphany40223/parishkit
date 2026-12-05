@@ -359,7 +359,7 @@ decided the points below on 2026-12-03 (#2599 and
   ([#2660](https://github.com/epiphany40223/parishkit/issues/2660)).
   - **At the floor, used freely:** range syntax in `@media` and
     `@container` queries, `@container`, `color-mix()`, `:has()`, the `dvh`,
-    `svh` and `lvh` units and the `lh` unit.
+    `svh` and `lvh` units, the `lh` unit and `scroll-padding`.
   - **Above the floor, only with a fallback:** a feature some floor
     browser lacks is used only where that browser still gets a working
     page, such as inside an `@supports` test for it. `light-dark()`
@@ -613,6 +613,11 @@ column alone.
 and the parish name, cut short with "…" when long, and the sidebar becomes
 a drawer. The sheet and the script use the one query
 `(max-width: 59.99rem)`, not range syntax, which iOS before 16.4 ignores.
+The top bar stays at the top as the page scrolls, so the page keeps a
+scroll padding a little taller than the bar: an in-page link's target, a
+control reached by Tab and one a script scrolls into view stop below the
+bar, never under it ([UI-A-005](#accessibility)). The bare shell, which
+has no bar, keeps the padding too: it costs nothing there.
 
 - The drawer opens below the top bar, over a scrim, so the menu button
   stays in view; focus moves to the drawer's first control.

@@ -109,6 +109,13 @@ FEATURES = [
         versions("15.4", "108", "101"),
     ),
     Feature("lh unit", "declaration", r"\dlh\b", versions("16.4", "109", "120")),
+    # The shell keeps scrolled-to targets below its sticky top bar (#2708).
+    Feature(
+        "scroll-padding",
+        "declaration",
+        r"^scroll-padding(?:-[a-z-]+)?\s*:",
+        versions("14.1", "69", "68"),
+    ),
     # Above the floor.
     Feature(
         "light-dark()",
@@ -513,6 +520,7 @@ DETAILS = "a::details-content { grid-area: x; }"
         pytest.param("a { b: color-mix(in srgb, red 20%, blue); }", id="color-mix"),
         pytest.param("a:has(> img) { display: block; }", id="has"),
         pytest.param("a { min-height: 100dvh; max-height: 12lh; }", id="units"),
+        pytest.param("html { scroll-padding-top: 3rem; }", id="scroll-padding"),
         pytest.param(
             "a { text-wrap: balance; scrollbar-gutter: stable;"
             " field-sizing: content; }",

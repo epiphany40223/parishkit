@@ -365,6 +365,28 @@ def check_the_skip_link(browser):
             assert page.evaluate("location.hash") == "#main", width
 
 
+def check_scrolled_to_targets_clear_the_top_bar(browser):
+    """Below 60rem the sticky top bar never covers what the page scrolls to:
+    an in-page link's target, a control focused above the view, or one a
+    script scrolls into view stops just below the bar. At a laptop's width,
+    with no top bar, each reaches the top. (A focused control may be
+    centred instead, as Chromium does, but never under the bar.)"""
+    top = "(s) => document.querySelector(s).getBoundingClientRect().top"
+    for width in WIDTHS:
+        with opened(browser, path="/#further", width=width) as page:
+            bar = 52 if width in NARROW else 0
+            until(page, "window.scrollY > 0")
+            landed = [page.evaluate(top, "#further")]
+            page.evaluate("document.getElementById('further').scrollIntoView()")
+            landed.append(page.evaluate(top, "#further"))
+            # Within a pixel: a heading's box can sit half a pixel off.
+            for each in landed:
+                assert bar - 1 <= each <= bar + 16, (width, landed)
+            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            page.locator("#further-link").focus()
+            assert page.evaluate(top, "#further-link") >= bar - 1, width
+
+
 def check_reduced_motion(browser):
     """UI-A-007: under the reduced-motion preference the drawer does not
     slide: open, it is in place at once; closed, it is gone at once.
@@ -540,6 +562,7 @@ CHECKS = (
     check_the_button_and_the_scrim_close,
     check_widening_closes_without_moving_focus,
     check_the_skip_link,
+    check_scrolled_to_targets_clear_the_top_bar,
     check_reduced_motion,
     check_light_and_dark,
     check_a_long_parish_name,
