@@ -264,7 +264,7 @@ def test_ministry_rows_state_each_choice_once(page, component_origin):
     body = page.locator("main").inner_text()
     assert "These are requests" not in body and "wishes to stop" not in body
     choir.get_by_label("Stop participating in this ministry").check()
-    page.get_by_text("Click here to join more ministries", exact=True).click()
+    page.get_by_text("Join more ministries", exact=True).click()
     page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     expect(
         page.locator(".ministry-joining li", has_text="Food pantry").first

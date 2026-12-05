@@ -130,9 +130,9 @@ PAGES = {
     ),
     # Short for phones (#292). The bold labels match the Family form's Ministry
     # controls exactly (static family-v1.js): each current ministry's "Continue
-    # in this ministry" / "Stop participating in this ministry" choice, and the
-    # "Tap (or Click) here to join more ministries" disclosure, whose verb
-    # follows the device. Leaving is always honored.
+    # in this ministry" / "Stop participating in this ministry" choice; "here to
+    # join more ministries" names the "Join more ministries" disclosure (#2668),
+    # as stored copies of this text already say. Leaving is always honored.
     "ministry": (
         "<p>Every talent is a gift from God. For each ministry, keep "
         "<strong>Continue in this ministry</strong>, or choose <strong>Stop "
