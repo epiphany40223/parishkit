@@ -276,10 +276,9 @@ class BrowserSelection:
                     "markers",
                 )
             )
-            or any(
-                override != "faulthandler_timeout=120"
-                for override in config.getoption("override_ini", default=[]) or []
-            )
+            # No -o overrides at all: the stack dump is --ci-stack-dump now,
+            # not faulthandler_timeout (#2697).
+            or config.getoption("override_ini", default=None)
             or any(
                 config.getini(name) != expected
                 for name, expected in BROWSER_DISCOVERY.items()
