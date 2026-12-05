@@ -62,17 +62,18 @@ HELP = (
 # FAKE_BACKUP a running backup-worker's id, FAKE_PS_FAIL a failed listing,
 # FAKE_LOAD_STATUS the load's exit status after it committed,
 # FAKE_HEALTH_FAILS how many health tries fail first, FAKE_HANG a
-# pattern whose call records its pid and sleeps, FAKE_FAIL a pattern whose
-# call exits 1. An `exec` into the postgres container runs its command here
-# (psql is emulated, pg_restore is a stand-in), with paths inside the container
-# mapped to FAKE_STORE. retarget-image rewrites the record; collect-static
-# writes a file into its destination.
+# pattern whose call records its pid and sleeps (FAKE_HANG_SECONDS, 30 by
+# default), FAKE_FAIL a pattern whose call exits 1. An `exec` into the
+# postgres container runs its command here (psql is emulated, pg_restore is a
+# stand-in), with paths inside the container mapped to FAKE_STORE.
+# retarget-image rewrites the record; collect-static writes a file into its
+# destination.
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 echo "$*" >>"$FAKE_LOG"
 if [ -n "${FAKE_FAIL:-}" ] && [[ "$*" == *"$FAKE_FAIL"* ]]; then exit 1; fi
 if [ -n "${FAKE_HANG:-}" ] && [[ "$*" == *"$FAKE_HANG"* ]]; then
     echo $$ >"$FAKE_STATE/hang.pid"
-    exec /bin/sleep 30
+    exec /bin/sleep "${FAKE_HANG_SECONDS:-30}"
 fi
 last=${*: -1}
 host() { echo "${1//\/var\/lib\/postgresql/$FAKE_STORE}"; }
@@ -1102,6 +1103,55 @@ def test_from_seven_refuses_another_sets_marker(host, comment):
     assert not stopped(calls)
 
 
+@pytest.mark.parametrize(("name", "number"), [("INT", 2), ("TERM", 15), ("HUP", 1)])
+def test_a_signal_at_the_typed_uuid_prompt_ends_the_run_at_once(host, name, number):
+    """A signal while no step runs, here at the typed-UUID prompt: no $! is
+    taken for a step (the run log's tee, a process substitution, would be
+    $!, and a wait for it never returned; #2689's review), so the run ends
+    at once with 128 plus the signal's number, finish runs, and the work
+    directory is gone."""
+    work = Path(host["env"]["TMPDIR"])
+    read_end, write_end = os.pipe()
+    try:
+        process = subprocess.Popen(
+            ["bash", str(SCRIPT), "run", *arguments(host)],
+            stdin=read_end,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=host["env"],
+            text=True,
+        )
+    finally:
+        os.close(read_end)
+    try:
+        log_dir = host["root"] / "logs"
+        deadline = time.monotonic() + 30
+        while True:
+            logs = sorted(log_dir.glob("restore-*.log")) if log_dir.exists() else []
+            if logs and "Type the deployment UUID" in logs[0].read_text():
+                break
+            assert time.monotonic() < deadline, "the run never reached the prompt"
+            time.sleep(0.05)
+        assert list(work.iterdir()), "the run's work directory is there"
+        started = time.monotonic()
+        process.send_signal(getattr(signal, "SIG" + name))
+        try:
+            text, _ = process.communicate(timeout=20)
+        except subprocess.TimeoutExpired:
+            # Only the test's own, still unreaped, child is stopped.
+            process.kill()
+            process.communicate()
+            pytest.fail(f"pk-restore (process {process.pid}) hung after SIG{name}")
+    finally:
+        os.close(write_end)
+    assert time.monotonic() - started < 5, "the signal waited"
+    assert process.returncode == 128 + number, text[-800:]
+    assert f"INTERRUPTED: SIG{name}" in text
+    # finish ran: its account of the refusal, and the work directory removed.
+    assert "==> Refused before anything stopped" in text
+    assert list(work.iterdir()) == []
+
+
 def test_a_stale_marker_with_later_backups_is_not_a_fresh_load(host):
     """The marker survives into later backups; their rows give it away."""
     fake = {"FAKE_COMMENT": loaded_marker(host), "FAKE_LATER_ROWS": "1"}
@@ -1209,6 +1259,101 @@ def test_a_signal_stops_step_six_at_once(host, name, number, hang):
             break
         assert time.monotonic() < deadline, "the load's client is still running"
         time.sleep(0.05)
+
+
+@pytest.mark.parametrize(("name", "number"), [("INT", 2), ("TERM", 15), ("HUP", 1)])
+@pytest.mark.parametrize(
+    ("hang", "step", "said"),
+    [
+        # `limited ... docker pull ... >/dev/null`, before anything stopped.
+        (
+            "pull --quiet ghcr",
+            1,
+            "==> Refused before anything stopped; nothing changed.",
+        ),
+        # Step 8's `limited ... >/dev/null 2>"$work/health.err"`.
+        (
+            "pk-stewardship health",
+            8,
+            "==> Stopped in step 8 with the online services stopped. "
+            "Fix the cause, then run again with --from 7.",
+        ),
+    ],
+    ids=["pull", "health check"],
+)
+def test_a_signal_during_a_redirected_call_ends_the_run(
+    host, name, number, hang, step, said
+):
+    """bash runs a trap inside the call it interrupted, with that call's
+    redirections in place: here a foreground `limited` call whose output
+    goes to /dev/null (and, for the health check, whose errors go to a file
+    the work directory holds). The signal reaches the script alone, so its
+    trap runs once the call has ended. The handlers' lines still reach the
+    terminal and the run's log, and the run ends with 128 plus the signal's
+    number rather than wait for ever for the log's tee, which the copy of
+    the pipe that bash keeps for the call holds open (#2689's review)."""
+    work = Path(host["env"]["TMPDIR"])
+    state = host["tmp"] / "state"
+    typed = host["tmp"] / "typed"
+    typed.write_text(UUID + "\n")
+    fake = {"FAKE_HANG": hang, "FAKE_HANG_SECONDS": "2"}
+    with typed.open() as typed_in:
+        process = subprocess.Popen(
+            ["bash", str(SCRIPT), "run", *arguments(host)],
+            stdin=typed_in,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env={**host["env"], **fake},
+            text=True,
+        )
+    try:
+        deadline = time.monotonic() + 30
+        while not (state / "hang.pid").exists():
+            assert process.poll() is None, "the run ended before the call"
+            assert time.monotonic() < deadline, "the call never started"
+            time.sleep(0.05)
+        started = time.monotonic()
+        process.send_signal(getattr(signal, "SIG" + name))
+        text, _ = process.communicate(timeout=20)
+    except subprocess.TimeoutExpired:
+        # Only the test's own, still unreaped, child is stopped; its tee
+        # then ends too.
+        process.kill()
+        process.communicate()
+        pytest.fail(f"pk-restore (process {process.pid}) hung after SIG{name}")
+    assert time.monotonic() - started < 12, "the run waited after the call"
+    assert process.returncode == 128 + number, text[-1500:]
+    log = next((host["root"] / "logs").glob("restore-*.log")).read_text()
+    for where in (text, log):
+        assert f"INTERRUPTED: SIG{name} in step {step}\n" in where, where[-1500:]
+        assert said in where, where[-1500:]
+    assert list(work.iterdir()) == []
+
+
+def test_a_host_without_pgrep_is_refused_before_anything_runs(host, tmp_path):
+    """An interrupted step's timeout and docker client are found, and
+    stopped, only by walking its tree with pgrep (stop_job). So without
+    pgrep (procps) the run is refused before it calls docker, as pk-admin
+    refuses."""
+    directory = tmp_path / "no-pgrep"
+    directory.mkdir()
+    # The stand-ins first, then a link to every other program on the
+    # system's PATH (the first of each name), as on a host without procps.
+    stand_ins, *system = host["env"]["PATH"].split(os.pathsep)
+    for folder in system:
+        for program in sorted(Path(folder).glob("*")) if Path(folder).is_dir() else ():
+            link = directory / program.name
+            if program.name != "pgrep" and not link.exists() and not link.is_symlink():
+                link.symlink_to(program)
+    result, calls = restore(host, PATH=f"{stand_ins}{os.pathsep}{directory}")
+    assert result.returncode == 1, output(result)
+    assert (
+        "pk-restore: pgrep is not installed (procps); it stops what this script "
+        "starts\n" in output(result)
+    )
+    assert "==> Refused before anything stopped; nothing changed." in output(result)
+    assert calls == []
+    assert list(Path(host["env"]["TMPDIR"]).iterdir()) == []
 
 
 def test_an_image_without_automation_sessions_skips_revoking(host):

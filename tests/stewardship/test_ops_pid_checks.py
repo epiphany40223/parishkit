@@ -23,6 +23,11 @@ What is pinned: the refused values at each place a PID is read, that a refusal
 is reported (its one line, naming the source and showing only digits) and the
 rest still goes on with the same exit status, the order the process tree is
 walked, the copies of the check being identical, and the list of every kill.
+A job of the script's own shell is signalled, and its tree walked, only while
+the shell still lists it as running (an exact, whole-line match), TERM before
+KILL (PS-R-009, PS-R-013, PS-R-015, proposed, #2670; #2671). The stub ``jobs``
+answers from a file of running jobs, and the stub ``kill`` ends a job there
+unless it is listed as ignoring TERM.
 """
 
 import ast
@@ -67,7 +72,7 @@ DEADLINE = 60
 CPU_LIMIT = "ulimit -t 20\n"
 # Shells that outlived their deadline; kept so that nothing is done to them.
 LEFT = []
-A, B, C, D, E = (str(900000000 + n) for n in range(1, 6))
+A, B, C, D, E, F = (str(900000000 + n) for n in range(1, 7))
 # SELF stands for the shell's own $$.
 BAD = {
     "one": "1",
@@ -92,21 +97,58 @@ BAD = {
 }
 bad_values = pytest.mark.parametrize("bad", BAD.values(), ids=BAD.keys())
 
-# kill and pgrep record what they are asked. pgrep answers from the directory
-# $CHILDREN, a file per parent (SELF in it is the shell's own $$), and stops
-# answering after 40 calls, so a walk that loops still ends by itself.
+# kill, pgrep, jobs, sleep and wait record what they are asked. pgrep answers
+# from the directory $CHILDREN, a file per parent (SELF in it is the shell's
+# own $$), and stops answering after 40 calls, so a walk that loops still ends
+# by itself. jobs lists the running jobs in $CHILDREN/running: bash asks for
+# -rp, one per line; dash for -l, in dash's form ("[N]", a mark of three
+# characters, the process, "Running", padding), or $CHILDREN/lines as it is
+# when that file exists. `kill -s TERM` takes a job off the running list
+# unless $CHILDREN/stubborn lists it, `kill -s KILL` always does.
 STUBS = (
     CPU_LIMIT
     + """
-kill() { printf 'kill %s\\n' "$*" >>"$CALLS"; }
+kill() {
+    printf 'kill %s\\n' "$*" >>"$CALLS"
+    if [ "${1-}" = -s ] && [ -f "$CHILDREN/running" ]; then
+        if [ "$2" = KILL ] || ! grep -qxF -- "$3" "$CHILDREN/stubborn" 2>/dev/null; then
+            grep -vxF -- "$3" "$CHILDREN/running" >"$CHILDREN/left" || :
+            cat "$CHILDREN/left" >"$CHILDREN/running"
+        fi
+    fi
+}
+jobs() {
+    printf 'jobs %s\\n' "$*" >>"$CALLS"
+    if [ "${1-}" = -l ] && [ -f "$CHILDREN/lines" ]; then
+        cat "$CHILDREN/lines"
+        return 0
+    fi
+    [ -f "$CHILDREN/running" ] || return 0
+    case ${1-} in
+        -rp) cat "$CHILDREN/running" ;;
+        -l)
+            stub_number=0
+            while IFS= read -r stub_job; do
+                stub_number=$((stub_number + 1))
+                case $stub_number in
+                    1) stub_mark=+ ;;
+                    2) stub_mark=- ;;
+                    *) stub_mark=' ' ;;
+                esac
+                printf '[%s] %s %s Running                 \\n' \\
+                    "$stub_number" "$stub_mark" "$stub_job"
+            done <"$CHILDREN/running"
+            ;;
+    esac
+}
 pgrep() {
     printf 'pgrep %s\\n' "$*" >>"$CALLS"
     [ "$(grep -c '^pgrep' "$CALLS")" -le 40 ] || return 1
     [ -f "$CHILDREN/$2" ] || return 1
     sed "s/SELF/$$/" "$CHILDREN/$2"
 }
-sleep() { :; }
-wait() { :; }
+sleep() { printf 'sleep %s\\n' "$*" >>"$CALLS"; }
+wait() { printf 'wait %s\\n' "$*" >>"$CALLS"; }
 docker() { return 98; }
 case $(type kill) in *function*) ;; *) exit 99 ;; esac
 [ "$BAD" != SELF ] || BAD=$$
@@ -160,8 +202,13 @@ def code(text):
 
 # Every kill in the directory's shell files, on a list that must be kept by
 # hand: a new or changed one fails every test here until it is looked at. A
-# file not named has none. `kill "$1"` is stop_tree's; the others not in
-# DIRECT are tested below.
+# file not named has none. `kill -s "$3" "$1"` is stop_tree's, the TERM and
+# KILL to "$1" stop_job's; the others not in DIRECT are tested below.
+TREE_KILLS = [
+    'kill -s "$3" "$1" 2>/dev/null || :',
+    'kill -s TERM "$1" 2>/dev/null || :',
+    'kill -s KILL "$1" 2>/dev/null || :',
+]
 KILLS = {
     "lib.sh": [
         'kill -TERM "$pid"',
@@ -171,35 +218,51 @@ KILLS = {
         'kill "$sleeper" 2>/dev/null || true',
     ],
     "pk-admin": [
-        'kill "$1" 2>/dev/null || :',
-        'kill "$key_reader" 2>/dev/null || :',
+        *TREE_KILLS,
         'kill -INT "$pid" 2>/dev/null && found=0',
-        'kill "$running" 2>/dev/null || :',
-        'kill "$writer" 2>/dev/null || :',
     ],
     "pk-restore": [
-        'kill "$1" 2>/dev/null || :',
+        'while kill -0 "$tee_pid" 2>/dev/null; do',
+        *TREE_KILLS,
         'kill \\"\\$p\\" 2>/dev/null || true',
     ],
 }
-CHILD = 'stop_tree "${1%%"$NEWLINE"*}" "pgrep\'s list of process $2\'s children"'
+WALK = 'set -- "$(pgrep -P "$1" 2>/dev/null)" "$1" "$2"'
+CHILD = 'stop_tree "${1%%"$NEWLINE"*}" "pgrep\'s list of process $2\'s children" "$3"'
 PGREPS = {
     "pk-admin": [
-        'set -- "$(pgrep -P "$1" 2>/dev/null)" "$1"',
+        WALK,
         CHILD,
         "command -v pgrep >/dev/null 2>&1 || "
-        'refuse "export fetch needs pgrep (procps)"',
-        'if [ -n "$token" ] && [ "$documents" = output ] '
-        "&& command -v pgrep >/dev/null 2>&1 "
-        "&& setsid -w true </dev/null >/dev/null 2>&1; then",
+        'refuse "pgrep is not installed (procps); it stops what this wrapper starts"',
     ],
-    "pk-restore": ['set -- "$(pgrep -P "$1" 2>/dev/null)" "$1"', CHILD],
+    "pk-restore": [
+        WALK,
+        CHILD,
+        "command -v pgrep >/dev/null || "
+        'refuse "pgrep is not installed (procps); it stops what this script starts"',
+    ],
 }
 # Variables passed to kill unchecked: set only straight from $! (or emptied).
-DIRECT = {"lib.sh": ["pid", "watcher"], "pk-admin": ["running", "writer"]}
+# pk-restore's tee_pid gets only `kill -0`, which sends no signal: finish asks
+# whether the run log's tee has ended before it waits for it.
+DIRECT = {"lib.sh": ["pid", "watcher"], "pk-restore": ["tee_pid"]}
+# Variables passed to stop_job, which signals only a running job of the shell:
+# also set only straight from $! (or emptied).
+JOBS = {
+    "pk-admin": ["download", "running", "writer", "stopper", "latest"],
+    "pk-restore": ["job"],
+}
 OTHER_WAYS = re.compile(
     r"\b(pkill|killall|pidof|fuser|xargs|eval)\b|(?<![\w,])jobs\s+-"
 )
+# The only `jobs -…` lines: job_running's lists of the shell's running jobs,
+# only ever compared with a $!, never used as a process ID (PS-R-006, the
+# spec's shell reaping clause, proposed, #2670).
+JOB_LISTS = [
+    'set -- "$1" "$(jobs -rp)"',
+    'jobs -l >"$work/jobs" 2>/dev/null || return 1',
+]
 
 
 def shell_files(directory=OPS):
@@ -221,16 +284,18 @@ def check_kills(name, text):
     assert kills == KILLS.get(name, []), name
     pgreps = [x for x in lines if re.search(r"\bpgrep\b", x)]
     assert pgreps == PGREPS.get(name, []), name
-    assert [x for x in lines if OTHER_WAYS.search(x)] == [], name
+    others = [x for x in lines if OTHER_WAYS.search(x)]
+    assert others == (JOB_LISTS if name in JOBS else []), name
 
 
 def check_direct(name, text, variable):
-    """Every assignment of an unchecked variable is `$!`, or empties it."""
+    """Every assignment of an unchecked variable is `$!` (`${!-}` where none
+    may have started yet), or empties it."""
     lines = code(text)
     assignment = rf"(?<![\w-]){variable}((?:\[[^]]*\])?[+:]?=)(\S*)"
     found = {pair for x in lines for pair in re.findall(assignment, x)}
-    assert ("=", "$!") in found, (name, variable)
-    assert found <= {("=", "$!"), ("=", '""')}, (name, variable)
+    assert found & {("=", "$!"), ("=", "${!-}")}, (name, variable)
+    assert found <= {("=", "$!"), ("=", "${!-}"), ("=", '""')}, (name, variable)
     others = r"for|read|getopts|printf\s+-v|mapfile|readarray|(local|declare)\s+-\w*n"
     others = rf"\b({others})\b[^;|]*\b{variable}\b"
     assert [x for x in lines if re.search(others, x)] == [], (name, variable)
@@ -243,7 +308,7 @@ def known_kills():
     assert set(KILLS) <= set(files) and len(files) > len(KILLS)
     for name, text in files.items():
         check_kills(name, text)
-    for name, variables in DIRECT.items():
+    for name, variables in (*DIRECT.items(), *JOBS.items()):
         for variable in variables:
             check_direct(name, files[name], variable)
 
@@ -531,11 +596,19 @@ def test_text_around_the_stubs_is_refused(tmp_path, text):
         "killall x\n",
         "x=$(jobs -p)\n",
         "pidof x\n",
+        # A job list used as process IDs, or taken anywhere but job_running.
+        'for p in $(jobs -rp); do stop_tree "$p" x TERM; done\n',
+        'stop_job "$(jobs -p)" x\n',
+        'set -- "$1" "$(jobs -rp)"\n',
+        'jobs -p >"$work/jobs" 2>/dev/null || return 1\n',
     ],
 )
-@pytest.mark.parametrize("name", ["lib.sh", "pk-restore", "ci-watch.sh", "pk-inspect"])
+@pytest.mark.parametrize(
+    "name", ["lib.sh", "pk-admin", "pk-restore", "ci-watch.sh", "pk-inspect"]
+)
 def test_a_kill_not_on_the_list_is_found(name, addition):
-    """In any shell file of the directory, the named and the others."""
+    """In any shell file of the directory, the named and the others; a job
+    list only where job_running takes it, once in each script."""
     text = (OPS / name).read_text()
     check_kills(name, text)
     with pytest.raises(AssertionError):
@@ -610,10 +683,11 @@ walkers = pytest.mark.parametrize("name,shell", WALKERS)
 
 
 def walker(name):
-    """The functions that stop a process tree, under the script's options."""
+    """The functions that stop a process tree, under the script's options,
+    with the test's directory as the work directory dash's job list needs."""
     text = TEXTS[name]
     options = "set -eu\n" if name == "pk-admin" else "set -euo pipefail\n"
-    return options + function(text, "refused_pid") + block(text)
+    return options + "work=$TMPDIR\n" + function(text, "refused_pid") + block(text)
 
 
 @pytest.mark.parametrize("shell", SH)
@@ -676,10 +750,10 @@ def test_a_refused_value_shows_only_its_digits(tmp_path, shell, value, shown):
 def test_the_whole_tree_is_stopped_deepest_first(tmp_path, name, shell):
     """Children first, in pgrep's order, then the process itself."""
     children = {A: f"{B}\n{C}\n", B: f"{D}\n", C: f"{E}\n"}
-    body = walker(name) + f"stop_tree {A} here\n"
+    body = walker(name) + f"stop_tree {A} here TERM\n"
     outcome = run(tmp_path, shell, body, children=children)
     assert outcome.result.returncode == 0
-    assert outcome.kills == [f"kill {pid}" for pid in (D, B, E, C, A)]
+    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (D, B, E, C, A)]
     assert outcome.result.stderr == ""
 
 
@@ -691,7 +765,7 @@ def test_the_whole_tree_is_stopped_deepest_first(tmp_path, name, shell):
 )
 def test_a_bad_process_is_never_walked_or_stopped(tmp_path, name, shell, bad):
     """stop_tree checks its own argument, one value: no pgrep, no kill, one line."""
-    body = walker(name) + 'stop_tree "$BAD" "its own job"\n'
+    body = walker(name) + 'stop_tree "$BAD" "its own job" TERM\n'
     outcome = run(tmp_path, shell, body, bad=bad)
     assert_refused(outcome, (bad, "its own job"), prefix=f"{name}: ")
     assert outcome.calls == []
@@ -704,12 +778,12 @@ def test_a_bad_child_is_skipped_and_the_rest_stopped(tmp_path, name, shell, bad)
 
     The line names the process whose children pgrep listed, below the top too.
     """
-    body = walker(name) + f"stop_tree {A} here\n"
+    body = walker(name) + f"stop_tree {A} here TERM\n"
     children = {A: f"{B}\n{bad}\n{C}\n", C: f"{D}\n{bad}\n"}
     outcome = run(tmp_path, shell, body, children=children)
     sources = [f"pgrep's list of process {parent}'s children" for parent in (A, C)]
     assert_refused(outcome, *((bad, s) for s in sources), prefix=f"{name}: ")
-    assert outcome.kills == [f"kill {pid}" for pid in (B, D, C, A)]
+    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (B, D, C, A)]
     walked = [c for c in outcome.calls if c.startswith("pgrep")]
     assert walked == [f"pgrep -P {pid}" for pid in (A, B, C, D)]
 
@@ -717,7 +791,7 @@ def test_a_bad_child_is_skipped_and_the_rest_stopped(tmp_path, name, shell, bad)
 @walkers
 def test_no_children_is_not_reported(tmp_path, name, shell):
     """An empty pgrep answer, or no pgrep at all, is normal."""
-    stop = f"stop_tree {A} here\n"
+    stop = f"stop_tree {A} here TERM\n"
     for body, children in (
         (stop, {}),
         (stop, {A: "\n\n"}),
@@ -726,7 +800,7 @@ def test_no_children_is_not_reported(tmp_path, name, shell):
         (tmp_path / "calls").unlink(missing_ok=True)
         outcome = run(tmp_path, shell, walker(name) + body, children=children)
         assert outcome.result.returncode == 0
-        assert outcome.kills == [f"kill {A}"]
+        assert outcome.kills == [f"kill -s TERM {A}"]
         assert outcome.result.stderr == ""
 
 
@@ -739,47 +813,257 @@ def test_a_gone_reader_does_not_end_the_walk(tmp_path, name, shell):
         outcome = run(
             tmp_path,
             shell,
-            walker(name) + f"stop_tree {A} here\n",
+            walker(name) + f"stop_tree {A} here TERM\n",
             children={A: f"-1\n{B}\n"},
             stderr=writer,
         )
     finally:
         os.close(writer)
     assert outcome.result.returncode == 0
-    assert outcome.kills == [f"kill {B}", f"kill {A}"]
+    assert outcome.kills == [f"kill -s TERM {B}", f"kill -s TERM {A}"]
 
 
 @walkers
 def test_a_closed_stderr_does_not_end_the_walk(tmp_path, name, shell):
     """Nor does a standard error that is closed."""
-    body = walker(name) + f"stop_tree {A} here 2>&-\n"
+    body = walker(name) + f"stop_tree {A} here TERM 2>&-\n"
     outcome = run(tmp_path, shell, body, children={A: f"-1\n{B}\n"})
     assert outcome.result.returncode == 0
-    assert outcome.kills == [f"kill {B}", f"kill {A}"]
+    assert outcome.kills == [f"kill -s TERM {B}", f"kill -s TERM {A}"]
 
 
 @walkers
 def test_a_report_never_joins_captured_output(tmp_path, name, shell):
     """Inside $(...), a refusal leaves the captured text alone."""
-    body = walker(name) + '[ -z "$(stop_tree -1 here)" ]\n'
+    body = walker(name) + '[ -z "$(stop_tree -1 here TERM)" ]\n'
     assert_refused(run(tmp_path, shell, body), ("-1", "here"), prefix=f"{name}: ")
 
 
-def test_every_caller_of_stop_tree_names_a_source():
-    """The five calls, each with where its PID came from."""
-    calls = [
-        x
-        for text in (ADMIN, RESTORE)
-        for x in code(text)
-        if re.search(r"\bstop_tree\s", x) and "stop_tree()" not in x
+def test_every_caller_names_a_source():
+    """stop_tree is only the walk's; each stop_job names where its PID came
+    from, a variable set only from $! (JOBS)."""
+    calls = {"stop_tree": [], "stop_job": []}
+    for text in (ADMIN, RESTORE):
+        for x in code(text):
+            for name, found in calls.items():
+                if re.search(rf"\b{name}\s", x) and f"{name}()" not in x:
+                    found.append(x)
+    assert calls["stop_tree"] == [CHILD, CHILD]
+    assert calls["stop_job"] == [
+        'stop_job "$download" "the download\'s own job"',
+        'stop_job "$running" "the run\'s own job"',
+        'stop_job "$writer" "the input writer\'s own job"',
+        'stop_job "$stopper" "the watch stopper\'s own job"',
+        'stop_job "$latest" "the last job started"',
+        'stop_job "$writer" "the input writer\'s own job"',
+        '[ -z "$job" ] || stop_job "$job" "the running step\'s own job"',
     ]
-    assert calls == [
-        CHILD,
-        'stop_tree "$download" "the download\'s own job"',
-        'stop_tree "$writer" "the input writer\'s own job"',
-        CHILD,
-        '[ -z "$running" ] || stop_tree "$running" "the running step\'s own job"',
+    # pk-restore's step is its recorded job, or the last one started while a
+    # step starts, never the run log's tee.
+    handler = code(function(RESTORE, "interrupted"))
+    taken = handler.index("job=${!-}")
+    assert handler[taken - 1 : taken + 3] == [
+        'if [ -z "$job" ] && [ "$starting" = yes ]; then',
+        "job=${!-}",
+        "fi",
+        '[ "$job" != "$tee_pid" ] || job=""',
     ]
+    started = code(function(RESTORE, "background"))
+    taken = started.index('limited "$@" <&0 &')
+    assert started[taken - 1 : taken + 3] == [
+        "starting=yes",
+        'limited "$@" <&0 &',
+        "job=$!",
+        "starting=no",
+    ]
+
+
+# A job of the shell's own: signalled, and its tree walked, only while the
+# shell lists it as running (PS-R-009, proposed, #2670), TERM, a grace, then
+# KILL, then a wait (PS-R-013, PS-R-015, proposed, #2670).
+
+
+def is_bash(shell):
+    """Whether the shell is bash (sh may be either)."""
+    return shell == BASH or "bash" in os.path.realpath(shell)
+
+
+def jobs_asked(outcome, shell):
+    """The job list each shell asks for: bash `jobs -rp`; dash, which has no
+    -r, `jobs -l` (each job's process and state)."""
+    asked = [c for c in outcome.calls if c.startswith("jobs")]
+    return asked, ["jobs -rp"] if is_bash(shell) else ["jobs -l"]
+
+
+def stop_a(tmp_path, name, shell, children):
+    """Run the script's stop_job on job A, with these children and jobs."""
+    return run(tmp_path, shell, walker(name) + f"stop_job {A} its\n", children=children)
+
+
+@walkers
+@pytest.mark.parametrize(
+    "listed",
+    [
+        "",
+        f"{A}0\n",
+        f"1{A}\n",
+        f" {A}\n",
+        f"{A} \n",
+        f"{A}\t\n",
+        f"{C}\n{A}{D}\n",
+        f"{C} {A}\n",
+        "%1\n",
+    ],
+    ids=[
+        *("none", "suffix", "prefix", "space", "trailing"),
+        *("tab", "joined", "words", "job"),
+    ],
+)
+def test_a_job_runs_only_as_a_whole_line_of_the_list(tmp_path, name, shell, listed):
+    """No substring, word or other form matches; nothing is signalled."""
+    body = walker(name) + f"if job_running {A}; then exit 7; fi\n"
+    outcome = run(tmp_path, shell, body, children={"running": listed})
+    assert outcome.result.returncode == 0
+    asked, expected = jobs_asked(outcome, shell)
+    assert asked == expected and outcome.kills == []
+
+
+@walkers
+def test_a_running_job_is_found_among_others(tmp_path, name, shell):
+    """Its own line, wherever it is in the list; another number is not."""
+    body = walker(name) + (
+        f"job_running {A} || exit 7\njob_running {D} || exit 7\n"
+        f"if job_running {B}; then exit 8; fi\n"
+    )
+    outcome = run(tmp_path, shell, body, children={"running": f"{C}\n{A}\n{D}\n"})
+    assert outcome.result.returncode == 0
+    asked, expected = jobs_asked(outcome, shell)
+    assert asked == expected * 3 and outcome.kills == []
+
+
+# Lines of dash's `jobs -l`, each with whether it says job A runs. Only the
+# state "Running" counts: dash's `jobs -p` also lists a job that ended,
+# though it may already have been reaped (#2689's review measured it).
+DASH_LINES = {
+    "running": (f"[1] + {A} Running                 \n", True),
+    "with a command": (f"[12]   {A} Running                 sleep 5\n", True),
+    "no padding": (f"[1] - {A} Running\n", True),
+    "among others": (f"[2] + {C} Running \n[1] - {A} Running \n", True),
+    "done": (f"[1] + {A} Done                    \n", False),
+    "done with a status": (f"[1] + {A} Done(1)                 \n", False),
+    "stopped": (f"[1] + {A} Stopped (SIGTSTP)       \n", False),
+    "longer state": (f"[1] + {A} RunningX\n", False),
+    "longer number": (f"[1] + {A}0 Running \n", False),
+    "number prefix": (f"[1] + 1{A} Running \n", False),
+    "two spaces": (f"[1] +  {A} Running \n", False),
+    "short mark": (f"[1] {A} Running \n", False),
+    "other mark": (f"[1] * {A} Running \n", False),
+    "no job number": (f"[] + {A} Running \n", False),
+    "job letters": (f"[x] + {A} Running \n", False),
+    "indented": (f" [1] + {A} Running \n", False),
+    "a pipeline's later process": (
+        f"[1] + {C} Running                 |\n      {A} Running \n",
+        False,
+    ),
+    "in a command": (f"[1] + {C} Running    echo ] + {A} Running \n", False),
+}
+
+
+@pytest.mark.parametrize("shell", [x for x in SH if not is_bash(x.values[0])])
+@pytest.mark.parametrize("lines", DASH_LINES.values(), ids=DASH_LINES.keys())
+def test_under_dash_a_job_runs_only_as_its_own_running_line(tmp_path, shell, lines):
+    """dash's job list: the job's own line, its process exactly A and its
+    state "Running"; nothing else counts (PS-R-009, proposed, #2670)."""
+    listing, running = lines
+    body = walker("pk-admin") + f"if job_running {A}; then exit 7; fi\n"
+    outcome = run(tmp_path, shell, body, children={"lines": listing})
+    assert outcome.result.returncode == (7 if running else 0)
+    assert jobs_asked(outcome, shell)[0] == ["jobs -l"]
+
+
+@walkers
+def test_under_dash_the_list_needs_the_work_directory(tmp_path, name, shell):
+    """Without $work (or where its file cannot be written) dash cannot list
+    the jobs, so a job counts as ended: nothing is signalled, or even waited
+    for. bash needs no file."""
+    for work in ("", f"{tmp_path}/absent"):
+        body = walker(name) + f"work={work}\nstop_job {A} its\n"
+        outcome = run(tmp_path, shell, body, children={"running": f"{A}\n"})
+        assert outcome.result.returncode == 0
+        if is_bash(shell):
+            assert outcome.kills
+        else:
+            assert outcome.calls == []
+        (tmp_path / "calls").unlink(missing_ok=True)
+
+
+@walkers
+@bad_values
+def test_a_bad_job_is_never_checked_walked_or_stopped(tmp_path, name, shell, bad):
+    """stop_job checks its own argument: one line, and nothing called."""
+    body = walker(name) + 'stop_job "$BAD" "its own job"\n'
+    outcome = run(tmp_path, shell, body, bad=bad, children={"running": f"{A}\n"})
+    assert_refused(outcome, (bad, "its own job"), prefix=f"{name}: ")
+    assert outcome.calls == []
+
+
+@walkers
+def test_a_job_that_ended_is_never_walked_or_signalled(tmp_path, name, shell):
+    """Once it is off the list it may have been reaped and its number reused:
+    one look at the list, then no pgrep, no kill and no wait (PS-R-009). A $!
+    that is no job (a process substitution's, such as pk-restore's tee) is
+    off the list too, and a wait for it would last until it ends."""
+    children = {A: f"{B}\n", "running": f"{C}\n"}
+    outcome = stop_a(tmp_path, name, shell, children)
+    assert outcome.result.returncode == 0 and outcome.result.stderr == ""
+    asked, expected = jobs_asked(outcome, shell)
+    assert outcome.calls == asked == expected
+
+
+@walkers
+def test_a_job_that_ends_on_term_gets_no_kill(tmp_path, name, shell):
+    """Its tree deepest first, then the job, TERM only; no grace is waited,
+    another running job is left alone, and the job is waited for."""
+    children = {A: f"{B}\n", B: f"{D}\n", "running": f"{C}\n{A}\n"}
+    outcome = stop_a(tmp_path, name, shell, children)
+    assert outcome.result.returncode == 0 and outcome.result.stderr == ""
+    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (D, B, A)]
+    assert not [c for c in outcome.calls if c.startswith("sleep")]
+    assert outcome.calls[-1] == f"wait {A}"
+
+
+@walkers
+def test_a_job_that_ignores_term_gets_kill_after_the_grace(tmp_path, name, shell):
+    """TERM to the tree and the job; the whole grace (STOP_GRACE tenths of a
+    second); KILL to the tree, walked again, and the job; then the wait."""
+    children = {A: f"{B}\n", "running": f"{A}\n", "stubborn": f"{A}\n"}
+    outcome = stop_a(tmp_path, name, shell, children)
+    assert outcome.result.returncode == 0 and outcome.result.stderr == ""
+    signals = [f"kill -s {s} {pid}" for s in ("TERM", "KILL") for pid in (B, A)]
+    assert outcome.kills == signals
+    first_kill = outcome.calls.index(f"kill -s KILL {B}")
+    sleeps = [c for c in outcome.calls[:first_kill] if c.startswith("sleep")]
+    [grace] = re.findall(r"^STOP_GRACE=(\d+)$", block(TEXTS[name]), re.M)
+    assert sleeps == ["sleep 0.1"] * int(grace)
+    assert not [c for c in outcome.calls[first_kill:] if c.startswith("sleep")]
+    assert outcome.calls[-1] == f"wait {A}"
+
+
+@walkers
+def test_a_job_that_ends_before_its_kill_is_not_signalled_again(tmp_path, name, shell):
+    """Each signal to the job is checked just before it: here the job ends
+    while its tree is walked, so it gets nothing at all."""
+    children = {A: f"{B}\n", "running": f"{A}\n"}
+    # The walk's pgrep ends the job (as a child's TERM might).
+    body = walker(name) + (
+        'pgrep() { printf \'pgrep %s\\n\' "$*" >>"$CALLS"; '
+        f': >"$CHILDREN/running"; [ "$2" != {A} ] || echo {B}; }}\n'
+        f"stop_job {A} its\n"
+    )
+    outcome = run(tmp_path, shell, body, children=children)
+    assert outcome.result.returncode == 0
+    assert outcome.kills == [f"kill -s TERM {B}"]
+    assert outcome.calls[-1] == f"wait {A}"
 
 
 # The interrupt handlers, cut out and called; neither is ever signalled.
@@ -795,7 +1079,8 @@ def admin_interrupt(number, **variables):
     handler = function(ADMIN, "interrupted")
     for old, new in (
         ("        {\n            # Its own", "        (\n            # Its own"),
-        ("        } &\n        stopper=$!\n", "        ) || :\n        stopper=job\n"),
+        # A job number that is no running job: never signalled.
+        ("        } &\n        stopper=$!\n", f"        ) || :\n        stopper={F}\n"),
     ):
         assert handler.count(old) == 1
         handler = handler.replace(old, new)
@@ -815,12 +1100,10 @@ def admin_interrupt(number, **variables):
     }
     return (
         walker("pk-admin")
-        + function(ADMIN, "stop_key_reader")
         + function(ADMIN, "await")
         + handler
         + "STOP_WATCH=stop\n"
         + "".join(f"{name}={value}\n" for name, value in state.items())
-        + 'if [ -f "$CHILDREN/mine" ]; then cp "$CHILDREN/mine" "$CHILDREN/$$"; fi\n'
         + f"interrupted {number}\n"
     )
 
@@ -829,38 +1112,106 @@ def admin_interrupt(number, **variables):
 @pytest.mark.parametrize("number", [129, 130, 131, 143])
 @pytest.mark.parametrize("refusing", [True, False])
 def test_the_admin_interrupt_stops_only_process_ids(tmp_path, shell, number, refusing):
-    """Its children, the run, the writer and the key reader, as ever; the
-    signal's status, whether or not anything was refused."""
+    """The run and the input writer, each with its tree (the writer's holds
+    the key reader), while each is a running job; the stop command, no
+    longer running, is left alone; the signal's status, whether or not
+    anything was refused. Nothing is found by listing the shell's own
+    children, which it may already have reaped."""
     secret = "AGE-SECRET-KEY-1ABC"
-    children = {"mine": f"{D}\n{B}\n", "key-reader": f"{E}\n"}
+    children = {B: f"{D}\n", C: f"{E}\n", "running": f"{B}\n{C}\n"}
     if refusing:
-        children = {
-            "mine": f"0\n{D}\n{A} {B}\n-1\n{B}\n{secret}\n",
-            "key-reader": f"{secret}\n",
-        }
+        children[B] = f"0\n{D}\n{A} {B}\n-1\n{secret}\n"
     body = admin_interrupt(number, running=B, writer=C)
     outcome = run(tmp_path, shell, body, children=children)
     assert outcome.result.returncode == number
-    reader = [] if refusing else [E]
-    assert outcome.kills == [f"kill {pid}" for pid in (D, B, B, C, *reader)]
+    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (D, B, E, C)]
+    walked = [c for c in outcome.calls if c.startswith("pgrep")]
+    assert walked == [f"pgrep -P {pid}" for pid in (B, D, C, E)]
+    waited = [c for c in outcome.calls if c.startswith("wait")]
+    assert waited == [f"wait {B}", f"wait {C}"]
     said = outcome.refusals
     if not refusing:
         assert said == []
         return
     listed = re.compile(
         r"pk-admin: not a process ID: (\S+) \(length (\d+)\), from pgrep's list of "
-        r"process \d+'s children; not stopped: a process may have been left running"
+        rf"process {B}'s children; not stopped: a process may have been left running"
     )
-    assert [listed.fullmatch(x).groups() for x in said[:4]] == [
+    assert [listed.fullmatch(x).groups() for x in said] == [
         ("0", "1"),
         (f"{A}?{B}", "19"),
         ("?1", "2"),
         ("???????????????1???", "19"),
     ]
-    assert said[4:] == [
-        "pk-admin: not a process ID: ???????????????1??? (length 19), from the "
-        "key-reader file; not stopped: a process may have been left running"
-    ]
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize("latest", ["none", "the run"])
+def test_the_admin_interrupt_never_signals_the_run_it_waited_for(
+    tmp_path, shell, latest
+):
+    """After Ctrl-C the handler waits for the stopped watch's run to end;
+    that wait reaps it, so the run is never signalled afterwards, even were
+    the shell still to list it, nor when it is also the last job started
+    (PS-R-009, proposed, #2670)."""
+    body = admin_interrupt(130, started="yes", token="abc", running=B, writer=C)
+    if latest == "the run":
+        # $! as it is once the run has started: the run itself.
+        assert body.count("    latest=${!-}\n") == 1
+        body = body.replace("    latest=${!-}\n", f"    latest={B}\n")
+    body = body.replace(
+        "STOP_WATCH=stop\n",
+        "STOP_WATCH=stop\n"
+        "docker() { printf 'docker\\n' >>\"$CALLS\"; "
+        "printf '%s\\n' 0 >\"$work/status\"; return 0; }\n",
+    )
+    children = {"running": f"{B}\n{C}\n"}
+    outcome = run(tmp_path, shell, body, children=children)
+    assert outcome.result.returncode == 130
+    assert outcome.kills == [f"kill -s TERM {C}"]
+    assert f"wait {B}" in outcome.calls
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize("number", [129, 130, 131, 143])
+@pytest.mark.parametrize("before", ["no job", "an ended job"])
+def test_the_admin_interrupt_with_no_job_running_ends_at_once(
+    tmp_path, shell, number, before
+):
+    """A signal before the input writer and the run start: nothing is
+    walked, signalled or waited for, and the handler ends with the signal's
+    status. The last job started, when there is one that is no longer
+    running, gets one look at the job list and nothing more."""
+    body = admin_interrupt(number)
+    if before == "an ended job":
+        body = body.replace(f"interrupted {number}\n", f": &\ninterrupted {number}\n")
+    outcome = run(tmp_path, shell, body)
+    assert outcome.result.returncode == number
+    expected = [] if before == "no job" else jobs_asked(outcome, shell)[1]
+    assert outcome.calls == expected
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize("recorded", ["none", "writer"])
+def test_the_admin_interrupt_stops_a_job_it_had_not_yet_recorded(
+    tmp_path, shell, recorded
+):
+    """A signal just after a job started, before its $! was kept: the last
+    job started is stopped too, while it runs. Its number comes straight
+    from $! (the job here is a real one that ends at once; kill is the
+    stub)."""
+    body = admin_interrupt(143, writer=C if recorded == "writer" else '""')
+    body = body.replace(
+        "interrupted 143\n",
+        ': &\nprintf \'%s\\n\' "$!" >"$CHILDREN/latest"\n'
+        "printf '%s\\n%s\\n' \"$!\" " + C + ' >"$CHILDREN/running"\n'
+        "interrupted 143\n",
+    )
+    outcome = run(tmp_path, shell, body)
+    assert outcome.result.returncode == 143
+    latest = (tmp_path / "children" / "latest").read_text().strip()
+    stopped = [C, latest] if recorded == "writer" else [latest]
+    assert outcome.kills == [f"kill -s TERM {pid}" for pid in stopped]
 
 
 WATCH_REFUSED = (
@@ -901,37 +1252,115 @@ def test_a_watch_s_refusals_are_shown(tmp_path, shell, number, stop, refused):
     assert ("no running watch was found" in err) == (stop == 3)
 
 
+# What pk-restore's interrupt handler calls besides the walk: its messages
+# (echo, and back_to_log, which points them at the run's log) are dropped, and
+# the one-off's removal is recorded.
+RESTORE_HANDLER_STUBS = (
+    "echo() { :; }\nback_to_log() { :; }\n"
+    "stop_oneoff() { printf 'oneoff\\n' >>\"$CALLS\"; }\n"
+)
+
+
 @pytest.mark.parametrize("number", [2, 15, 1])
 @pytest.mark.parametrize("bad", ["", "-1\n"])
-def test_the_restore_interrupt_stops_only_process_ids(tmp_path, number, bad):
-    """The job's tree, then the one-off; the signal's status either way."""
+@pytest.mark.parametrize("ended", [False, True])
+def test_the_restore_interrupt_stops_only_process_ids(tmp_path, number, bad, ended):
+    """The job's tree, while the job runs, then the one-off; the signal's
+    status either way. A job that has ended is never walked or signalled."""
     body = (
         walker("pk-restore")
         + function(RESTORE, "interrupted")
-        + "echo() { :; }\nstop_oneoff() { printf 'oneoff\\n' >>\"$CALLS\"; }\n"
-        f"job={A} current=6\ninterrupted NAME {number}\n"
+        + RESTORE_HANDLER_STUBS
+        + f"job={A} starting=no tee_pid={F} current=6\ninterrupted NAME {number}\n"
     )
-    outcome = run(tmp_path, BASH, body, children={A: f"{bad}{B}\n"})
+    children = {A: f"{bad}{B}\n", "running": "" if ended else f"{A}\n"}
+    outcome = run(tmp_path, BASH, body, children=children)
     assert outcome.result.returncode == 128 + number
-    assert outcome.calls[-3:] == [f"kill {B}", f"kill {A}", "oneoff"]
+    signals = [] if ended else [f"kill -s TERM {B}", f"kill -s TERM {A}"]
+    assert outcome.kills == signals
+    if ended:
+        assert outcome.calls == ["jobs -rp", "oneoff"]
+    else:
+        assert outcome.calls[-2:] == [f"wait {A}", "oneoff"]
     source = f"pgrep's list of process {A}'s children"
     said = [x.removeprefix("pk-restore: ") for x in outcome.refusals]
-    assert len(said) == (1 if bad else 0)
+    assert len(said) == (1 if bad and not ended else 0)
     assert all(line("-1", source).fullmatch(x) for x in said)
+
+
+def test_the_restore_interrupt_stops_a_step_it_had_not_yet_recorded(tmp_path):
+    """A signal just after the step's job started, before `job=$!`: the last
+    job started is stopped, while it runs (a real job that ends at once;
+    kill is the stub)."""
+    body = (
+        walker("pk-restore")
+        + function(RESTORE, "interrupted")
+        + RESTORE_HANDLER_STUBS
+        + ': &\nprintf \'%s\\n\' "$!" >"$CHILDREN/running"\n'
+        'cp "$CHILDREN/running" "$CHILDREN/latest"\n'
+        f'job="" starting=yes tee_pid={F} current=6\ninterrupted NAME 15\n'
+    )
+    outcome = run(tmp_path, BASH, body)
+    assert outcome.result.returncode == 143
+    latest = (tmp_path / "children" / "latest").read_text().strip()
+    assert outcome.kills == [f"kill -s TERM {latest}"]
+    assert outcome.calls[-2:] == [f"wait {latest}", "oneoff"]
+
+
+def test_a_signal_as_a_step_starts_stops_that_step(tmp_path):
+    """pk-restore's own `background`, signalled in the instant after its job
+    started and before `job=$!`: it has marked the step as starting, so the
+    handler takes the last job started and stops it. A DEBUG trap stands in
+    for the signal, calling the handler just before that assignment runs,
+    as bash runs a signal's trap between commands; the job is real (a stub
+    `limited` that ends at once), kill the stub."""
+    body = (
+        walker("pk-restore")
+        + function(RESTORE, "interrupted")
+        + function(RESTORE, "background")
+        + RESTORE_HANDLER_STUBS
+        + "limited() { :; }\n"
+        + f'job="" starting=no tee_pid={F} current=6\n'
+        + "set -o functrace\n"
+        + 'trap \'if [ "$BASH_COMMAND" = "job=\\$!" ]; then '
+        + 'printf "%s\\n" "$!" >"$CHILDREN/running"; '
+        + 'cp "$CHILDREN/running" "$CHILDREN/latest"; '
+        + "interrupted TERM 15; fi' DEBUG\n"
+        + 'background 60 "a step" step\n'
+    )
+    outcome = run(tmp_path, BASH, body)
+    assert outcome.result.returncode == 143, outcome.result.stderr
+    latest = (tmp_path / "children" / "latest").read_text().strip()
+    assert outcome.kills == [f"kill -s TERM {latest}"]
+    assert outcome.calls[-2:] == [f"wait {latest}", "oneoff"]
+
+
+@pytest.mark.parametrize("when", ["no step starting", "the tee"])
+def test_the_restore_interrupt_never_takes_the_tee_or_a_stale_job(tmp_path, when):
+    """$! is taken for the step only while one starts, and never when it is
+    the run log's tee (here a real job, listed as running so that only the
+    handler's own rule keeps it out): nothing is looked up, walked,
+    signalled or waited for, and the one-off is still removed (#2689's
+    review: a wait for the tee never returned)."""
+    # Each case keeps the job out by one rule alone.
+    starting, tee = ("no", F) if when == "no step starting" else ("yes", "$!")
+    body = (
+        walker("pk-restore")
+        + function(RESTORE, "interrupted")
+        + RESTORE_HANDLER_STUBS
+        + ': &\nprintf \'%s\\n\' "$!" >"$CHILDREN/running"\n'
+        f'tee_pid={tee} job="" starting={starting} current=1\n'
+        "interrupted NAME 2\n"
+    )
+    outcome = run(tmp_path, BASH, body)
+    assert outcome.result.returncode == 130
+    assert outcome.calls == ["oneoff"]
 
 
 # The PID files. Each holds one value, the whole file.
 
 FILE_BAD = {**BAD, "two lines": f"{A}\n{B}", "late": f"\n{A}"}
 bad_files = pytest.mark.parametrize("bad", FILE_BAD.values(), ids=FILE_BAD.keys())
-
-
-def key_reader(content):
-    """Run pk-admin's stop_key_reader on a file holding ``content``."""
-    body = walker("pk-admin") + function(ADMIN, "stop_key_reader") + "work=$CHILDREN\n"
-    if content is not None:
-        body += 'printf \'%s\' "$BAD" >"$work/key-reader"\n'
-    return body + "stop_key_reader\n"
 
 
 def limit_sleep(content):
@@ -945,10 +1374,9 @@ def limit_sleep(content):
     return body + 'ops_stop_sleep "$flag"\n[ ! -e "$flag.sleep" ]\n'
 
 
-FILES = [
-    *(pytest.param(key_reader, *x.values, id=f"pk-admin-{x.id}") for x in SH),
-    pytest.param(limit_sleep, BASH, id="lib-bash"),
-]
+# pk-admin's key reader is no longer stopped by a PID kept in a file (#2671):
+# only lib.sh's sleep is.
+FILES = [pytest.param(limit_sleep, BASH, id="lib-bash")]
 pid_files = pytest.mark.parametrize("reader,shell", FILES)
 STAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ release\.sh: "
 
@@ -959,14 +1387,21 @@ def test_a_bad_pid_file_is_refused(tmp_path, reader, shell, bad):
     """Nothing is stopped, and the refusal is reported, in lib.sh's log too."""
     outcome = run(tmp_path, shell, reader(bad), bad=bad)
     assert outcome.kills == []
-    if reader is key_reader:
-        assert_refused(outcome, (bad, "the key-reader file"), prefix="pk-admin: ")
-        return
     said = outcome.refusals
     prefix = re.match(STAMP, said[0]).group(0)
     source = f"{tmp_path}/children/flag.sleep"
     assert_refused(outcome, (bad, source), prefix=prefix)
     assert (tmp_path / "log" / "ops.log").read_text().splitlines() == said
+
+
+def test_no_pid_is_kept_in_a_file():
+    """pk-admin writes no $! or $$ to a file for a later kill to read back: a
+    process found that way may have been reaped, its number reused (PS-R-009,
+    PS-R-011, proposed, #2670; #2671)."""
+    for text in (ADMIN,):
+        kept = [x for x in code(text) if re.search(r'(\$!|\\?\$\\?\$)"?\s*>', x)]
+        assert kept == []
+    assert "key-reader" not in ADMIN
 
 
 # Bytes a shell variable cannot hold, or that a locale may refuse. Dropped, the
@@ -992,13 +1427,11 @@ def test_a_pid_file_of_other_bytes_is_refused(tmp_path, reader, shell, raw, loca
     """Every byte counts, NULs included: nothing is stopped, and the one line
     has the whole length and is all that is said."""
     body = reader(None)
-    children = {"key-reader": raw, "flag.sleep": raw}
+    children = {"flag.sleep": raw}
     outcome = run(tmp_path, shell, body, children=children, LC_ALL=locale)
     assert outcome.kills == []
-    source, prefix = "the key-reader file", "pk-admin: "
-    if reader is limit_sleep:
-        source = f"{tmp_path}/children/flag.sleep"
-        prefix = re.match(STAMP, outcome.refusals[0]).group(0)
+    source = f"{tmp_path}/children/flag.sleep"
+    prefix = re.match(STAMP, outcome.refusals[0]).group(0)
     assert_refused(outcome, (raw.removesuffix(b"\n"), source), prefix=prefix)
     said = outcome.result.stderr.splitlines()
     assert [x for x in said if "setlocale" not in x] == outcome.refusals

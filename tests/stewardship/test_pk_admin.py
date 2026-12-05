@@ -1546,6 +1546,55 @@ def test_a_key_file_is_sent_after_the_preamble_and_never_as_an_argument(host, tm
     assert no_work_left(host)
 
 
+def path_without_pgrep(host, tmp_path):
+    """The test's PATH with no pgrep on it: the stand-ins first, then a link
+    to every other program the system's PATH holds (the first of each name),
+    as on a host without procps."""
+    directory = tmp_path / "no-pgrep"
+    directory.mkdir()
+    stand_ins, *system = host.environment["PATH"].split(os.pathsep)
+    for folder in system:
+        for program in sorted(Path(folder).glob("*")) if Path(folder).is_dir() else ():
+            link = directory / program.name
+            if program.name != "pgrep" and not link.exists() and not link.is_symlink():
+                link.symlink_to(program)
+    return f"{stand_ins}{os.pathsep}{directory}"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("whoami",),
+        (*REPLACE, "--secret-stdin", "--yes"),
+        (*REPLACE, "--secret-file", "KEY_FILE", "--yes"),
+        ("export", "fetch", EXPORT_ID),
+        ("exports", "clean"),
+    ],
+    ids=["command", "key from standard input", "key file", "fetch", "clean"],
+)
+def test_every_command_that_starts_a_job_needs_pgrep(host, tmp_path, arguments):
+    """A stop finds what runs under a job (the docker client, tee, the key's
+    reader, the nested wrapper) only by walking its tree with pgrep; no PID
+    is kept in a file (#2671). So without pgrep every command but
+    ``exports clean``, which starts none, is refused before anything runs,
+    rather than leave those running after an interruption."""
+    host.answer({"ok": True})
+    host.session()
+    path = path_without_pgrep(host, tmp_path)
+    arguments = [str(key_file(tmp_path)) if x == "KEY_FILE" else x for x in arguments]
+    result = host.run(*arguments, stdin=KEY, PATH=path)
+    if arguments[0] == "exports":
+        assert result.returncode == 0, result.stderr
+        return
+    assert result.returncode == 2
+    assert result.stderr == (
+        b"pk-admin: pgrep is not installed (procps); "
+        b"it stops what this wrapper starts\n"
+    )
+    assert host.calls() is None
+    assert no_work_left(host)
+
+
 def test_the_wrappers_key_limit_is_the_pages():
     """KEY_LIMIT is the key field's limit, MAX_FILE_BYTES."""
     from parishkit.stewardship.accounts.key_files import MAX_FILE_BYTES
@@ -1696,23 +1745,18 @@ def read_terminal_until(controller, needle, timeout=20):
 
 
 @contextlib.contextmanager
-def interactive_shell(host, tmp_path, pgrep="present"):
+def interactive_shell(host, tmp_path):
     """An interactive bash (job control on) whose controlling terminal is a
     fresh pty; yields the pty's controller once the first prompt shows.
 
-    ``pgrep="missing"`` puts a pgrep that finds nothing first on PATH. The
-    shell is the test's own and is always ended, so nothing it started is
-    left behind.
+    The shell is the test's own and is always ended, so nothing it started
+    is left behind.
     """
     import fcntl
     import termios
 
     if shutil.which("bash") is None:
         pytest.skip("bash is not installed")
-    if pgrep == "missing":
-        stub = tmp_path / "bin" / "pgrep"
-        stub.write_text("#!/bin/sh\nexit 1\n")
-        stub.chmod(0o755)
 
     def controlling():
         """Make the pty the shell's controlling terminal (job control)."""
@@ -1757,24 +1801,21 @@ def shell_after_the_run(controller):
     return read_terminal_until(controller, b"DONE-42")
 
 
-@pytest.mark.parametrize("pgrep", ["present", "missing"])
-def test_a_key_pasted_after_the_command_ended_never_reaches_the_shell(
-    host, tmp_path, pgrep
-):
+def test_a_key_pasted_after_the_command_ended_never_reaches_the_shell(host, tmp_path):
     """A refusal before the key is read (here Staff, ``denied``) ends the
     command at once, long before a person pastes. Run from an interactive
     shell, the wrapper keeps echo off and the terminal until the key is read
     to Ctrl-D and discarded, so a key pasted only after the command ended is
     not shown, not run as a command and not in the shell's history, and no
-    key reader is left behind to swallow the next line (with pgrep or, by
-    its PID, without)."""
+    key reader is left behind to swallow the next line (found by the walk of
+    the input writer's tree, test_every_command_that_starts_a_job_needs_pgrep)."""
     import time
 
     host.answer({"error": {"code": "denied"}}, status=1)
     host.session()
     # The command reads only the preamble, then refuses.
     host.environment["FAKE_DOCKER_LINES"] = "1"
-    with interactive_shell(host, tmp_path, pgrep) as controller:
+    with interactive_shell(host, tmp_path) as controller:
         command = " ".join([str(WRAPPER), *REPLACE, "--secret-stdin"])
         os.write(controller, command.encode() + b"\n")
         shown = read_terminal_until(controller, b"the key is discarded")
@@ -1814,8 +1855,7 @@ def paste(controller, lines):
     return thread
 
 
-@pytest.mark.parametrize("pgrep", ["present", "missing"])
-def test_a_paste_over_the_limit_never_reaches_the_shell(host, tmp_path, pgrep):
+def test_a_paste_over_the_limit_never_reaches_the_shell(host, tmp_path):
     """The key reader stops one byte past 128 KiB, mid-paste. The rest of a
     larger paste (200 lines of 720 bytes) is read to Ctrl-D with echo off
     and discarded, so none of it is shown, run or kept in history; the
@@ -1839,7 +1879,7 @@ def test_a_paste_over_the_limit_never_reaches_the_shell(host, tmp_path, pgrep):
     line = b"OVERSIZEPASTE-" + b"k" * 705 + b"\n"
     pasted = line * 200
     assert len(line) == 720 and len(pasted) > MAX_FILE_BYTES + 1
-    with interactive_shell(host, tmp_path, pgrep) as controller:
+    with interactive_shell(host, tmp_path) as controller:
         command = " ".join([str(WRAPPER), *REPLACE, "--secret-stdin"])
         os.write(controller, command.encode() + b"\n")
         shown = read_terminal_until(controller, b"it is not shown")
