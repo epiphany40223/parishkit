@@ -9,7 +9,8 @@ posting to itself, with Remove available and the campaign banner box; its
 dialog's Apply returns to Pages and emails (``content_catalog_components``'
 ``CATALOG``). A test answers Preview changes with ``REVIEW`` (the full
 review: a fictional sample of the current and proposed email, the
-schedule the new text switches and one that already sent), ``REFUSED``
+schedule the new text switches and one that already sent), ``STOPPED``
+(the same with a stopped send listed under Stays stopped, #2553), ``REFUSED``
 (the editor drawn again with an HTML source error, status 400) or
 ``UNCHANGED`` (the server's refusal of a Preview that changes nothing, for
 the dialog). Apply is redirected by the fixture server (``POSTS``) to the
@@ -24,6 +25,7 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.content_forms import ContentForm
+from parishkit.stewardship.accounts.content_views import StoppedRow
 from parishkit.stewardship.accounts.schedule_table import ScheduleRow
 from parishkit.stewardship.web.content import sanitize_html
 
@@ -31,6 +33,10 @@ from .content_catalog_components import APPLIED, CATALOG
 
 EDITOR = "/content-review-editor"
 REVIEW = "/content-review-answer"
+# The review of a change to a stopped send's email (#2553): the invitation
+# stays stopped, with what Send to the rest would do, beside a reminder the
+# text switches.
+STOPPED = "/content-review-stopped"
 REFUSED = "/content-review-refused"
 UNCHANGED = "/content-review-unchanged"
 POSTS = {EDITOR: (303, APPLIED, "")}
@@ -113,6 +119,43 @@ def components(context, admin):
                             subject="Please respond",
                             status="sent",
                             due=SENT,
+                        )
+                    ],
+                    "preview": "synthetic-signed-preview",
+                },
+            ),
+        ),
+        STOPPED: (
+            "text/html",
+            render_to_string(
+                "stewardship/content-review.html",
+                {
+                    "label": "Reminder",
+                    "before": sample,
+                    "after": sample | {"html": "<p>Please respond by Monday.</p>"},
+                    "affected": [
+                        ScheduleRow(
+                            id="b",
+                            label="Reminder 2",
+                            kind="reminder",
+                            subject="Please respond",
+                            status="upcoming",
+                            due=DUE,
+                        )
+                    ],
+                    "already_sent": [],
+                    "stays_stopped": [
+                        StoppedRow(
+                            row=ScheduleRow(
+                                id="a",
+                                label="Reminder 1",
+                                kind="reminder",
+                                subject="Please respond to your parish's stewardship "
+                                "invitation before the end of the month",
+                                status="sent",
+                                due=SENT,
+                            ),
+                            families=1590,
                         )
                     ],
                     "preview": "synthetic-signed-preview",

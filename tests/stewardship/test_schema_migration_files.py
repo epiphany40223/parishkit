@@ -680,6 +680,9 @@ FROZEN = {
     "0215_testing_credentials.sql": (
         "2b7dfe4f7aa2dfc6ac564fd81be7d8dd789c99f54a9ee63a02d6cade99d96e9f"
     ),
+    "0216_carry_send_stop.sql": (
+        "281baed057e555ef978f76a65ce6b08805af4eb18bcdbe7ee5c7517564a83b2a"
+    ),
 }
 
 

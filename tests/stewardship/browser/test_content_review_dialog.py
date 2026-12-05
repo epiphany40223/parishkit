@@ -6,7 +6,8 @@ the new text switches); Apply returns to Pages and emails, whose status
 line says what was applied and when. A refusal of the values stays on the
 form, with an HTML source error shown at the visual editor too; any other
 refusal shows in the dialog. Ticking "Remove this selected content" greys
-the content in place (#563 item 6). Pages and answers are
+the content in place (#563 item 6). A stopped send's schedule is listed
+under Stays stopped (#2553). Pages and answers are
 ``content_review_components``'.
 """
 
@@ -15,7 +16,7 @@ import re
 import pytest
 
 from .content_catalog_components import CATALOG
-from .content_review_components import EDITOR, REFUSED, REVIEW, UNCHANGED
+from .content_review_components import EDITOR, REFUSED, REVIEW, STOPPED, UNCHANGED
 from .review_helpers import answer_reviews
 from .test_components import axe_violations
 from .test_in_place import MARK, MARKED
@@ -102,6 +103,48 @@ def test_preview_changes_reviews_in_the_dialog_and_returns_to_the_list(
         r"^Reminder changed\. Applied at \d{1,2}:\d{2}\s?[AP]M\.$", line.inner_text()
     ), line.inner_text()
     assert page.evaluate(FOCUSED) == "content-outcome"
+
+
+@pytest.mark.parametrize("width", [1280, 320])
+def test_a_stopped_send_is_listed_as_staying_stopped(
+    page, component_origin, axe_source, width
+):
+    """A change to a stopped send's email (#2553): the review lists that
+    schedule under its own Stays stopped heading, after the ones the text
+    switches, with what Send to the rest would do on a line of its own. At a
+    phone's width the long subject and that line wrap inside the dialog
+    (nothing wider than the window), and the review stays axe-clean."""
+    answer_reviews(page, component_origin, STOPPED, address=EDITOR)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + EDITOR)
+    failures = watch(page)
+    edit(page)
+    page.get_by_role("button", name="Preview changes").click()
+    dialog = page.get_by_role("dialog", name=TITLE)
+    visible(dialog)
+    heading = dialog.get_by_role("heading", name="Stays stopped")
+    visible(heading)
+    assert dialog.get_by_role("heading", name="Already sent").count() == 0
+    assert "stay stopped: applying this change sends them to no Family" in (
+        dialog.inner_text()
+    )
+    lists = dialog.locator("#content-review-schedules ~ ul")
+    assert lists.nth(0).inner_text().startswith("Reminder 2 — ")
+    stopped = dialog.locator("li[data-stays-stopped]")
+    assert stopped.count() == 1
+    text = stopped.inner_text()
+    assert text.startswith("Reminder 1 — ")
+    # The next step is a line of its own, below the name, time and subject.
+    assert text.splitlines()[-1] == (
+        "Use Send to the rest on the Mail queue to email the 1,590 Families "
+        "the stop skipped."
+    )
+    box = stopped.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= width + 1
+    assert page.evaluate("document.documentElement.scrollWidth") <= width + 1
+    assert axe_violations(page, axe_source) == []
+    assert page.evaluate(MARKED) == "kept"
+    assert not failures
 
 
 def test_cancel_changes_nothing_and_returns_focus(page, component_origin):

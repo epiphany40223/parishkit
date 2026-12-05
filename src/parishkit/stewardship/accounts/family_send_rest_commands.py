@@ -79,12 +79,13 @@ NOT_SETTLED = _(
     "Review it again once they are settled."
 )
 # Another unfinished change names the schedule. A Pages and emails change
-# to the email it sends is, once applied, itself a new send of the email
-# (background-processing spec, "Stopping a Family send"); any other is
-# worded neutrally, since it may move or remove the schedule.
+# to the email it sends keeps the send stopped once applied, and Send to
+# the rest then sends the new text (#2553; background-processing spec,
+# "Keeping a stop across an email change"); any other is worded
+# neutrally, since it may move or remove the schedule.
 CHANGE_WAITING = _(
-    "A change to this email is waiting to be applied. Applying it makes a new "
-    "send of this email, owed to the Families the stop skipped."
+    "A change to this email is waiting to be applied. The send stays "
+    "stopped; Send to the rest then sends the new text."
 )
 SCHEDULE_CHANGE_WAITING = _(
     "A change to this send's schedule is waiting to be applied."
@@ -434,15 +435,29 @@ def preview(caller, service):
         if context is not None:
             blocking = max(blocking, context["blocking"])
         families = offer.families
+        # Who got the stopped send, and whose email of it failed, is the
+        # revision first stopped: a stop carried across a change to its
+        # email (#2553) names a revision nothing was sent from.
+        first = counts
+        if offer.stopped_revision not in (None, offer.revision_id):
+            first = count_send(
+                campaign.pk,
+                offer.definition_id,
+                offer.stopped_revision,
+                offer.kind,
+                offer.mode,
+                offer.cycle,
+                now,
+            )
         failed = 0
-        if families and counts.failed:
+        if families and first.failed:
             failed = owed_afresh(
                 campaign.pk,
                 offer.definition_id,
                 offer.kind,
                 offer.mode,
                 offer.cycle,
-                failed_of=offer.revision_id,
+                failed_of=offer.stopped_revision or offer.revision_id,
             )
         send_at = instant(day, clock, zone, now)
         token = None
@@ -475,7 +490,7 @@ def preview(caller, service):
             stopped_at=offer.stopped_at,
             stopped_by=actor_of(names, offer.stopped_by),
             send_at=send_at,
-            sent=counts.sent,
+            sent=first.sent,
             families=families,
             failed=failed or 0,
             blocking=blocking if reason in ("sending", "unknown") else 0,

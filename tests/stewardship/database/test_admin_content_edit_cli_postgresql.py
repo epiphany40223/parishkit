@@ -188,7 +188,7 @@ def test_an_email_lists_the_schedules_it_switches(admin, emails):
     [row] = change["schedules"]
     assert row["id"] == schedule["id"] and row["kind"] == "initial"
     assert row["name"] == "Initial invitation" and row["due_at"]
-    assert row["sent"] is False
+    assert row["sent"] is False and row["stopped"] is False
     code, confirmed, _ = confirm(
         admin, secret, edit, document["result"]["preview"]["token"]
     )

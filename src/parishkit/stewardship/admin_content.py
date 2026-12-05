@@ -768,6 +768,7 @@ def edit_model(campaign, version, kind, slot, revision_id, label, result):
             return None
         return {key: rendered.get(key) for key in ("subject", "html", "text")}
 
+    stopped = [item.row for item in result["stays_stopped"]]
     return ContentPreview(
         action="edit",
         version=version,
@@ -782,8 +783,9 @@ def edit_model(campaign, version, kind, slot, revision_id, label, result):
             "name": str(label),
             "before": sample(result["before"]),
             "after": sample(result["after"]),
-            # Both lists in one, in sending order, as the dialog names them;
-            # ``sent`` marks the ones the dialog lists under Already sent.
+            # The three lists in one, in sending order, as the dialog names
+            # them; ``sent`` marks the ones the dialog lists under Already
+            # sent, and ``stopped`` those under Stays stopped (#2553).
             "schedules": [
                 {
                     "id": row.id,
@@ -792,9 +794,10 @@ def edit_model(campaign, version, kind, slot, revision_id, label, result):
                     "subject": row.subject,
                     "due_at": row.due,
                     "sent": row in result["already_sent"],
+                    "stopped": row in stopped,
                 }
                 for row in sorted(
-                    result["affected"] + result["already_sent"],
+                    result["affected"] + result["already_sent"] + stopped,
                     key=lambda row: row.position,
                 )
             ],
