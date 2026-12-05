@@ -2654,8 +2654,11 @@ def component_origin(component_responses):
 # sheet that imports it, so on a classic Admin page (classic-bridge.css
 # imports the family layer and the shell, #2662) it fetches addresses that
 # answer 404 and injects an inline <style> that the CSP refuses: errors the
-# tests' error checks would blame on the page. Only axe's
-# css-orientation-lock rule reads the preloaded sheets.
+# tests' error checks would blame on the page. Two axe rules use the
+# preload: css-orientation-lock (the CSSOM) and no-autoplay-audio (media).
+# The first is experimental, so it never runs under the tests' tags, and the
+# app has no audio or video, so turning the preload off loses no rule the
+# suite runs.
 AXE_WITHOUT_PRELOAD = """
 ;(() => {
   const run = axe.run.bind(axe);

@@ -311,6 +311,27 @@ def test_an_admin_error_page_says_its_own_reason(page, component_origin):
     )
 
 
+def test_an_admin_banner_is_not_the_refusal(page, component_origin):
+    """The real error page with the critical-problems banner showing ahead
+    of its content (admin-banners.html, P3-A): the banner is marked
+    data-admin-chrome, so the line still says the page's own reason."""
+    from playwright.sync_api import expect
+
+    page.goto(component_origin + "/financial-report")
+    button = _button(page, "Export complete results", "Export XLSX")
+    visible(button)
+    refusal = page.request.get(component_origin + "/report-export-busy-critical").text()
+    # The banner really is a notice-error ahead of the page's own notice.
+    assert refusal.index("Mail delivery failed") < refusal.index("<h1>")
+    _answer_export(
+        page, component_origin, _action(button), queued=True, status=503, body=refusal
+    )
+    button.click()
+    expect(page.locator("#financial-export-status")).to_have_text(
+        "Downloads are temporarily busy. Your generated export has not been discarded."
+    )
+
+
 @pytest.mark.parametrize(
     ("states", "busy"), [(["unavailable", "unavailable", "ready"], 0), (["ready"], 2)]
 )
