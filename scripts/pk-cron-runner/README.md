@@ -7,6 +7,8 @@ safety features that bare cron does not give you:
 - **Lock files**, so two runs cannot overlap and step on each other.
 - **Stale-lock recovery**, so a crashed run does not block future runs forever.
 - **Per-job timeouts**, so a hung job is cleaned up instead of running forever.
+  Every job has one: a job without `timeout` gets one hour, and a configured
+  `timeout` must be from `1s` to `1d`.
 - **Captured logs** in JSON Lines format.
 - **Optional Slack summaries** on failure (or on success, if you want them).
 
@@ -58,6 +60,11 @@ Disabled jobs (`enabled: false`) are skipped even when named explicitly; use
 `--include-disabled` only for deliberate manual testing. If `PARISHKIT_ROOT` is
 set, the default runner config and lock paths move under it; explicit `--config`,
 `--lock-file`, and YAML paths are always used as written.
+
+The runner stops its running job and exits when it gets a hangup (`SIGHUP`),
+an interrupt (`SIGINT`, Ctrl-C) or `SIGTERM`, even when started under `nohup`.
+So a long manual run over SSH stops if the connection drops. To keep one going,
+run it inside `tmux` or `screen`, or detach it from the terminal with `setsid`.
 
 ## Schedule it with cron
 

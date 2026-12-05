@@ -1,6 +1,7 @@
 import json
 import logging
 import multiprocessing
+import os
 import stat
 import sys
 import time
@@ -10,10 +11,13 @@ from pathlib import Path
 import pytest
 
 from parishkit import pk_cron_runner as runner
+from parishkit.config import ConfigError
 from parishkit.pk_cron_runner import (
+    DEFAULT_JOB_TIMEOUT,
+    EXIT_CONFIG_ERROR,
     EXIT_JOB_FAILED,
     EXIT_SUCCESS,
-    EXIT_TIMEOUT,
+    MAX_JOB_TIMEOUT,
     JobConfig,
     LockConfig,
     LockFile,
@@ -24,11 +28,28 @@ from parishkit.pk_cron_runner import (
     is_lock_stale,
     main,
     parse_duration,
+    parse_job_timeout,
     parse_runner_config,
     run_job,
     run_jobs,
     select_jobs,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_real_signals(monkeypatch):
+    """Fail any real signal from these tests (PS-R-017).
+
+    Tests here start real children only for jobs that end on their own; the
+    stop sequence is tested with fake processes in
+    ``test_runner_process_safety.py``.
+    """
+
+    def refuse(*args):
+        raise AssertionError(f"unexpected real signal: {args}")
+
+    monkeypatch.setattr(os, "kill", refuse)
+    monkeypatch.setattr(os, "killpg", refuse)
 
 
 def _acquire_stale_lock_for_test(lock_path: str, queue: multiprocessing.Queue) -> None:
@@ -292,7 +313,7 @@ def test_run_job_success():
         command=[sys.executable, "-c", "print('ok')"],
     )
 
-    result = run_job(job)
+    result = run_job(job, base_env=os.environ)
 
     assert result.ok
     assert result.stdout.strip() == "ok"
@@ -306,7 +327,7 @@ def test_run_job_bounds_captured_output(monkeypatch):
         command=[sys.executable, "-c", "print('0123456789abcdef')"],
     )
 
-    result = run_job(job)
+    result = run_job(job, base_env=os.environ)
 
     assert result.ok
     assert result.stdout.startswith("... output truncated ...")
@@ -380,26 +401,26 @@ def test_run_jobs_logs_redacted_command_arguments(caplog):
     logger = logging.getLogger("test.runner.redaction")
 
     with caplog.at_level(logging.INFO, logger=logger.name):
-        exit_code, _results = run_jobs(config, logger=logger)
+        exit_code, _results = run_jobs(config, base_env=os.environ, logger=logger)
 
     assert exit_code == EXIT_SUCCESS
     assert "--token '[redacted]'" in caplog.text
     assert "secret" not in caplog.text
 
 
-def test_run_job_timeout():
-    """A job that exceeds its timeout is flagged timed_out with the timeout
-    exit code."""
+def test_run_job_gives_the_child_empty_stdin():
+    """PS-R-005 (#2671 G7): a job reading standard input sees end of file at
+    once instead of waiting on the terminal or cron's input."""
     job = JobConfig(
-        name="slow",
-        command=[sys.executable, "-c", "import time; time.sleep(2)"],
-        timeout=0.1,
+        name="reader",
+        command=[sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"],
+        timeout=30,
     )
 
-    result = run_job(job)
+    result = run_job(job, base_env=os.environ)
 
-    assert result.timed_out
-    assert result.returncode == EXIT_TIMEOUT
+    assert result.ok
+    assert result.stdout.strip() == "''"
 
 
 def test_run_job_reports_startup_failure(tmp_path):
@@ -411,11 +432,13 @@ def test_run_job_reports_startup_failure(tmp_path):
         cwd=tmp_path / "missing",
     )
 
-    result = run_job(job)
+    result = run_job(job, base_env=os.environ)
 
     assert not result.ok
+    assert not result.started
     assert result.returncode == EXIT_JOB_FAILED
     assert "No such file" in result.stderr or "cannot find" in result.stderr
+    assert result.problems == (f"job bad-cwd did not start: {result.stderr}",)
 
 
 def test_run_jobs_continue_and_summarize():
@@ -429,7 +452,9 @@ def test_run_jobs_continue_and_summarize():
         stop_on_first_failure=False,
     )
 
-    exit_code, results = run_jobs(config, logger=logging.getLogger("test.runner"))
+    exit_code, results = run_jobs(
+        config, base_env=os.environ, logger=logging.getLogger("test.runner")
+    )
 
     assert exit_code == EXIT_JOB_FAILED
     assert [result.name for result in results] == ["bad", "ok"]
@@ -460,7 +485,7 @@ def test_run_jobs_captures_output_without_logging_it(caplog):
     logger = logging.getLogger("test.runner.output")
 
     with caplog.at_level(logging.INFO, logger=logger.name):
-        exit_code, results = run_jobs(config, logger=logger)
+        exit_code, results = run_jobs(config, base_env=os.environ, logger=logger)
 
     assert exit_code == EXIT_SUCCESS
     assert results[0].stdout.strip() == "child stdout"
@@ -468,27 +493,6 @@ def test_run_jobs_captures_output_without_logging_it(caplog):
     assert "running job chatty" in caplog.text
     assert "child stdout" not in caplog.text
     assert "child stderr" not in caplog.text
-
-
-def test_run_jobs_preserves_timeout_exit_code_when_continuing():
-    """When continuing past failures, an earlier timeout's exit code wins over a
-    later ordinary failure in the aggregate result."""
-    config = RunnerConfig(
-        jobs=[
-            JobConfig(
-                "slow",
-                [sys.executable, "-c", "import time; time.sleep(2)"],
-                timeout=0.1,
-            ),
-            JobConfig("bad", [sys.executable, "-c", "raise SystemExit(7)"]),
-        ],
-        stop_on_first_failure=False,
-    )
-
-    exit_code, results = run_jobs(config, logger=logging.getLogger("test.runner"))
-
-    assert exit_code == EXIT_TIMEOUT
-    assert [result.name for result in results] == ["slow", "bad"]
 
 
 def test_select_jobs_skips_disabled_explicitly_by_default():
@@ -564,6 +568,72 @@ def test_parse_duration_rejects_bool():
     """A boolean is not accepted as a duration (bool is a subclass of int)."""
     with pytest.raises(Exception, match="duration"):
         parse_duration(True)
+
+
+@pytest.mark.parametrize(
+    ("value", "seconds"),
+    [(None, DEFAULT_JOB_TIMEOUT), ("", DEFAULT_JOB_TIMEOUT), ("15m", 900), (1, 1)],
+)
+def test_parse_job_timeout_accepts_bounded_whole_seconds(value, seconds):
+    """PS-R-012: an unset job limit gets the default; a set one is whole
+    seconds within bounds, the upper bound itself included."""
+    assert parse_job_timeout(value) == seconds
+    assert parse_job_timeout(int(MAX_JOB_TIMEOUT)) == MAX_JOB_TIMEOUT
+    assert parse_job_timeout("1d") == MAX_JOB_TIMEOUT
+
+
+@pytest.mark.parametrize("value", [0, "0s", "0", 1.5, "2d", "90000s", True, "abc"])
+def test_parse_job_timeout_refuses_zero_fractions_and_over_bound(value):
+    """PS-R-012: zero, fractions, values above the bound and non-numbers are
+    refused, naming the setting."""
+    with pytest.raises(ConfigError):
+        parse_job_timeout(value, "job slow.timeout")
+
+
+@pytest.mark.parametrize("value", [None, 0, -1, MAX_JOB_TIMEOUT + 1, True, "60"])
+def test_job_config_requires_a_bounded_timeout(value):
+    """PS-R-012: JobConfig itself refuses a missing or unbounded limit, so no
+    library caller can start a job that may wait forever."""
+    with pytest.raises(ConfigError, match="timeout"):
+        JobConfig("slow", ["true"], timeout=value)
+
+
+def test_job_config_and_parsed_jobs_default_to_bounded_timeout():
+    """PS-R-012: a job with no configured timeout gets the default limit."""
+    config = parse_runner_config({"jobs": [{"name": "job", "command": ["true"]}]})
+
+    assert JobConfig("job", ["true"]).timeout == DEFAULT_JOB_TIMEOUT
+    assert config.jobs[0].timeout == DEFAULT_JOB_TIMEOUT
+
+
+def test_parse_runner_config_refuses_unbounded_job_timeout():
+    """PS-R-012: a configured job timeout above the bound is a config error
+    that names the job."""
+    with pytest.raises(ConfigError, match="job slow.timeout"):
+        parse_runner_config(
+            {"jobs": [{"name": "slow", "command": ["true"], "timeout": "2d"}]}
+        )
+
+
+@pytest.mark.parametrize("value", ["0", "2d", "1.5m"])
+def test_main_refuses_unbounded_cli_timeout(tmp_path, value):
+    """PS-R-012: a --timeout outside the bounds exits 2 before any job runs."""
+    marker = tmp_path / "ran"
+    exit_code = main(
+        [
+            "--lock-file",
+            str(tmp_path / "runner.lock"),
+            "--timeout",
+            value,
+            "--command",
+            sys.executable,
+            "-c",
+            f"open({str(marker)!r}, 'w').close()",
+        ]
+    )
+
+    assert exit_code == EXIT_CONFIG_ERROR
+    assert not marker.exists()
 
 
 def test_parse_runner_config_rejects_shell_string_command():
@@ -703,50 +773,6 @@ def test_main_returns_config_error_for_logging_setup_failure(tmp_path):
         )
         == 2
     )
-
-
-def test_main_applies_lock_and_timeout_overrides_to_configured_run(tmp_path):
-    """CLI lock/stale/timeout flags override the YAML config: the override lock
-    is used (configured one untouched) and the short timeout fires.
-
-    The setup stays local to this test so fixtures remain easy to understand
-    and change.
-    """
-    config_file = tmp_path / "runner.yaml"
-    configured_lock = tmp_path / "configured.lock"
-    override_lock = tmp_path / "override.lock"
-    config_file.write_text(
-        f"""
-lock:
-  path: {configured_lock}
-jobs:
-  - name: slow
-    command:
-      - {sys.executable}
-      - -c
-      - "import time; time.sleep(2)"
-""",
-        encoding="utf-8",
-    )
-
-    exit_code = main(
-        [
-            "--config",
-            str(config_file),
-            "--lock-file",
-            str(override_lock),
-            "--stale-after",
-            "1s",
-            "--stale-action",
-            "fail-closed",
-            "--timeout",
-            "1s",
-        ]
-    )
-
-    assert exit_code == EXIT_TIMEOUT
-    assert not configured_lock.exists()
-    assert not override_lock.exists()
 
 
 def test_main_runs_selected_yaml_job(tmp_path):

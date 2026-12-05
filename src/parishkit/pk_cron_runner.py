@@ -14,9 +14,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import version
@@ -42,6 +43,12 @@ EXIT_JOB_FAILED = 1
 EXIT_CONFIG_ERROR = 2
 EXIT_LOCKED = 3
 EXIT_TIMEOUT = 4
+
+# Every job has a time limit (PS-R-012). A job without a configured
+# ``timeout`` gets the default; a configured one must be a whole number of
+# seconds between 1 and the upper bound.
+DEFAULT_JOB_TIMEOUT = 3600.0
+MAX_JOB_TIMEOUT = 86400.0
 
 DEFAULT_RUNNER_CONFIG = default_config_dir() / "runner.yaml"
 _IMPORTED_DEFAULT_RUNNER_CONFIG = DEFAULT_RUNNER_CONFIG
@@ -73,9 +80,10 @@ class LockConfig:
 class JobConfig:
     """A single command the runner can execute.
 
-    ``command`` is an argv list (never a shell string). ``timeout`` is in
-    seconds; ``None`` means wait indefinitely. Disabled jobs are skipped unless
-    explicitly requested.
+    ``command`` is an argv list (never a shell string). ``timeout`` is the
+    job's time limit in seconds; it is required to be positive and at most
+    ``MAX_JOB_TIMEOUT`` (PS-R-012), and defaults to ``DEFAULT_JOB_TIMEOUT``.
+    Disabled jobs are skipped unless explicitly requested.
     """
 
     name: str
@@ -83,7 +91,24 @@ class JobConfig:
     enabled: bool = True
     cwd: Path | None = None
     env: dict[str, str] = field(default_factory=dict)
-    timeout: float | None = None
+    timeout: float = DEFAULT_JOB_TIMEOUT
+
+    def __post_init__(self) -> None:
+        """Refuse a missing, non-positive or over-long time limit (PS-R-012).
+
+        Library callers may pass fractional seconds; configuration and CLI
+        values are checked more strictly by ``parse_job_timeout``.
+        """
+        timeout = self.timeout
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, int | float)
+            or not 0 < timeout <= MAX_JOB_TIMEOUT
+        ):
+            raise ConfigError(
+                f"job {self.name} timeout must be a number of seconds above 0 "
+                f"and at most {int(MAX_JOB_TIMEOUT)}"
+            )
 
 
 @dataclass(frozen=True)
@@ -109,7 +134,10 @@ class JobResult:
 
     ``timed_out`` distinguishes a job killed for exceeding its timeout from one
     that merely returned a non-zero exit code, since the two are reported and
-    exit-coded differently.
+    exit-coded differently. ``finished`` is False when the runner cannot
+    vouch that a stopped job's group ended. ``started`` is False when the job
+    never ran. ``problems`` carries the stop and start reports a caller must
+    keep, since the module logger may not reach the caller's own log.
     """
 
     name: str
@@ -117,11 +145,35 @@ class JobResult:
     stdout: str
     stderr: str
     timed_out: bool = False
+    # False when a stopped job's group may still be running: it survived KILL
+    # and its leader was left unreaped, or the leader was reaped outside the
+    # runner, so its group could not be signalled again (PS-R-009, PS-R-015).
+    finished: bool = True
+    # Seconds from just before the job started until its result was known.
+    elapsed: float = 0.0
+    # False when the job never ran: it could not be spawned, or run_job
+    # refused to start it (``stderr`` and ``problems`` say why).
+    started: bool = True
+    # Reports from starting or stopping the job, in order, as also logged: a
+    # refused or failed group signal, a leader reaped outside the runner, a
+    # group that survived KILL, or why the job did not start (PS-R-015).
+    problems: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
         """Return True only if the job exited 0 and did not time out."""
         return self.returncode == 0 and not self.timed_out
+
+    @property
+    def end_signal(self) -> int | None:
+        """Return the signal that ended the job's leader, if one did.
+
+        None for an exit status, and for a timeout, whose stop signals are
+        the runner's own (``timed_out`` says so).
+        """
+        if self.timed_out or self.returncode >= 0:
+            return None
+        return -self.returncode
 
 
 def redacted_runner_config(config: RunnerConfig) -> dict[str, Any]:
@@ -230,6 +282,25 @@ def parse_duration(value: str | int | float | None) -> float | None:
     if unit not in multipliers or not number.isdigit() or int(number) < 1:
         raise ConfigError(f"invalid duration: {value}")
     return float(int(number) * multipliers[unit])
+
+
+def parse_job_timeout(value: str | int | float | None, key: str = "timeout") -> float:
+    """Parse a job time limit, applying the default and the bounds (PS-R-012).
+
+    ``None`` or empty means "not set" and yields ``DEFAULT_JOB_TIMEOUT``. Any
+    other value goes through ``parse_duration`` and must then be a whole
+    number of seconds from 1 to ``MAX_JOB_TIMEOUT``; ``0``, fractions and
+    values above the bound raise ``ConfigError`` naming ``key``.
+    """
+    seconds = parse_duration(value)
+    if seconds is None:
+        return DEFAULT_JOB_TIMEOUT
+    if not seconds.is_integer() or not 1 <= seconds <= MAX_JOB_TIMEOUT:
+        raise ConfigError(
+            f"{key} must be a whole number of seconds from 1 to "
+            f"{int(MAX_JOB_TIMEOUT)} (for example 15m or 2h)"
+        )
+    return seconds
 
 
 def _path(value: Any, key: str) -> Path | None:
@@ -402,7 +473,7 @@ def _parse_job(raw: Any, *, base_dir: Path | None) -> JobConfig:
         enabled=_bool_value(raw.get("enabled"), f"job {name}.enabled", default=True),
         cwd=cwd,
         env=env,
-        timeout=parse_duration(raw.get("timeout")),
+        timeout=parse_job_timeout(raw.get("timeout"), f"job {name}.timeout"),
     )
 
 
@@ -615,74 +686,190 @@ def is_lock_stale(metadata: dict[str, Any], stale_after: timedelta | None) -> bo
     return datetime.now(UTC) - start > stale_after
 
 
-def run_job(job: JobConfig) -> JobResult:
+@dataclass(frozen=True)
+class TimeoutRecord:
+    """What a job's time limit stopped, for the timeout record (PS-R-014).
+
+    ``limit`` and ``elapsed`` are in seconds; ``elapsed`` is measured from
+    just before the job started to the moment its limit was found passed.
+    ``pgid`` is the job's process group, which is stopped next.
+    """
+
+    job: str
+    limit: float
+    elapsed: float
+    pgid: int
+
+
+TimeoutRecorder = Callable[[TimeoutRecord], None]
+
+
+def log_timeout(record: TimeoutRecord, logger: logging.Logger | None = None) -> None:
+    """Write the default timeout record: one ERROR line in the runner's log.
+
+    The CLI's logger writes it to the persistent JSONL log file and, at
+    ERROR, to standard error (PS-R-014).
+    """
+    (logger or logging.getLogger(_LOGGER_NAME)).error(
+        "job %s timed out: limit %ss, elapsed %.1fs; stopping its process group %s",
+        record.job,
+        f"{record.limit:g}",
+        record.elapsed,
+        record.pgid,
+    )
+
+
+def _record_timeout(on_timeout: TimeoutRecorder | None, record: TimeoutRecord) -> None:
+    """Hand a timeout record to the caller's recorder, never failing the job.
+
+    A recorder that raises does not change the job's outcome; the timeout is
+    then still reported on standard error (PS-R-014).
+    """
+    try:
+        (on_timeout or log_timeout)(record)
+    except Exception as exc:  # any failure: the record must not mask the timeout
+        with suppress(OSError, ValueError):
+            print(
+                f"pk-cron-runner: job {record.job} timed out: limit "
+                f"{record.limit:g}s, elapsed {record.elapsed:.1f}s "
+                f"(timeout record failed: {exc})",
+                file=sys.stderr,
+            )
+
+
+def run_job(
+    job: JobConfig,
+    *,
+    base_env: Mapping[str, str],
+    on_timeout: TimeoutRecorder | None = None,
+) -> JobResult:
     """Run one job to completion and capture its result.
 
-    The job's ``env`` is layered on top of the current environment, output is
-    spooled to temporary files and read back with a size limit, and the child
-    runs in its own session/process group (``start_new_session=True``) so a
-    timeout can signal the whole group rather than orphaning grandchildren. The
-    steps are kept explicit so operational behavior stays easy to audit and
-    test. Returns a ``JobResult`` for every outcome: a failed spawn yields
-    ``EXIT_JOB_FAILED`` and a timeout yields ``EXIT_TIMEOUT`` with
-    ``timed_out=True``; no exception escapes.
+    This is the library entry point. The child's environment is exactly
+    ``base_env`` with the job's ``env`` layered on top: the caller chooses
+    the base (the CLI passes its own environment; PS-R-002), and nothing is
+    inherited here. Standard input is ``/dev/null`` (PS-R-005); output is
+    spooled to temporary files and read back with a size limit; and the
+    child runs in its own session/process group (``start_new_session=True``)
+    so a timeout can signal the whole group rather than orphaning
+    grandchildren. The steps are kept explicit so operational behavior stays
+    easy to audit and test.
+
+    The job is refused (``started=False``) unless ``SIGCHLD`` is at its
+    default: with it ignored the kernel reaps the job itself and ``Popen``
+    reports exit 0 for a job that failed. Nothing else in the process may
+    reap the job either (``waitpid(-1)``, ``os.wait``, a reaping handler).
+
+    This call blocks until the job's result is known. A job's ``Popen`` must
+    be stopped only by the thread running ``run_job``; another thread's stop
+    would race this one's reap.
+
+    Returns a ``JobResult`` for every outcome of the job, with ``elapsed``
+    set: a refused or failed spawn yields ``EXIT_JOB_FAILED`` with
+    ``started=False``; a job ended by a signal has a negative ``returncode``
+    and ``end_signal`` set; a timeout yields ``EXIT_TIMEOUT`` with
+    ``timed_out=True``, after ``on_timeout`` (default ``log_timeout``) is
+    given a ``TimeoutRecord`` and the group is stopped. Stop reports are in
+    ``problems``. An exception raised into the runner itself while the job
+    runs (``KeyboardInterrupt``, a caller's handler raising ``SystemExit``,
+    ``MemoryError``) first stops and reaps the job's group, then propagates,
+    so the job never outlives its supervisor (PS-R-013).
     """
-    env = os.environ.copy()
-    env.update(job.env)
-    with (
-        tempfile.TemporaryFile() as stdout_file,
-        tempfile.TemporaryFile() as stderr_file,
-    ):
+    if signal.getsignal(signal.SIGCHLD) is not signal.SIG_DFL:
+        return _not_started(
+            job,
+            "SIGCHLD is not at its default, so the job's exit status could be "
+            "lost; refusing to start it",
+            0.0,
+        )
+    env = {**base_env, **job.env}
+    with ExitStack() as stack:
+        started = _now()
         try:
+            stdout_file = stack.enter_context(tempfile.TemporaryFile())
+            stderr_file = stack.enter_context(tempfile.TemporaryFile())
             process = subprocess.Popen(
                 job.command,
                 cwd=job.cwd,
                 env=env,
+                stdin=subprocess.DEVNULL,
                 stdout=stdout_file,
                 stderr=stderr_file,
                 start_new_session=True,
             )
         except OSError as exc:
-            # Command could not be launched at all (e.g. missing executable).
-            return JobResult(
-                name=job.name,
-                returncode=EXIT_JOB_FAILED,
-                stdout="",
-                stderr=str(exc),
-            )
+            # No output file, or the command could not be launched at all
+            # (e.g. missing executable or cwd).
+            return _not_started(job, str(exc), _now() - started)
         # Track the live process so signal handlers can tear it down on shutdown.
         _ACTIVE_PROCESSES.append(process)
+        problems: list[str] = []
+        timed_out = False
+        finished = True
         try:
-            process.wait(timeout=job.timeout)
-        except subprocess.TimeoutExpired:
+            try:
+                process.wait(timeout=job.timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                # Record the timeout before stopping anything, so the record
+                # exists even if the runner is stopped meanwhile (PS-R-014).
+                _record_timeout(
+                    on_timeout,
+                    TimeoutRecord(job.name, job.timeout, _now() - started, process.pid),
+                )
+                # Stop the whole group: TERM, grace, KILL, then a bounded
+                # reap (PS-R-013, PS-R-015).
+                finished = _terminate_process(process, problems)
+        except BaseException:
+            # Anything else leaving the wait or the stop: stop and reap the
+            # group before it propagates, so the job does not outlive its
+            # supervisor (PS-R-013). A no-op once the leader is reaped, as it
+            # is when the CLI's signal handler has already stopped the job.
             _terminate_process(process)
-            process.wait()
-            return JobResult(
-                name=job.name,
-                returncode=EXIT_TIMEOUT,
-                stdout=_read_captured_output(stdout_file),
-                stderr=_read_captured_output(stderr_file),
-                timed_out=True,
-            )
+            raise
         finally:
             if process in _ACTIVE_PROCESSES:
                 _ACTIVE_PROCESSES.remove(process)
         return JobResult(
             name=job.name,
-            returncode=process.returncode,
+            returncode=EXIT_TIMEOUT if timed_out else process.returncode,
             stdout=_read_captured_output(stdout_file),
             stderr=_read_captured_output(stderr_file),
+            timed_out=timed_out,
+            finished=finished,
+            elapsed=_now() - started,
+            problems=tuple(problems),
         )
 
 
+def _not_started(job: JobConfig, reason: str, elapsed: float) -> JobResult:
+    """Return the result of a job that never ran, saying why."""
+    return JobResult(
+        name=job.name,
+        returncode=EXIT_JOB_FAILED,
+        stdout="",
+        stderr=reason,
+        elapsed=elapsed,
+        started=False,
+        problems=(f"job {job.name} did not start: {reason}",),
+    )
+
+
 def _read_captured_output(output_file: Any) -> str:
-    """Read a bounded tail of child output from a temporary file."""
-    output_file.flush()
-    output_file.seek(0, os.SEEK_END)
-    size = output_file.tell()
-    start = max(0, size - MAX_CAPTURED_OUTPUT_BYTES)
-    output_file.seek(start)
-    data = output_file.read()
+    """Read a bounded tail of child output from a temporary file.
+
+    A read error yields a short note instead of the output, so the job's
+    result is still returned.
+    """
+    try:
+        output_file.flush()
+        output_file.seek(0, os.SEEK_END)
+        size = output_file.tell()
+        start = max(0, size - MAX_CAPTURED_OUTPUT_BYTES)
+        output_file.seek(start)
+        data = output_file.read()
+    except OSError as exc:
+        return f"... output could not be read: {exc} ..."
     text = data.decode("utf-8", errors="replace")
     if start:
         return "... output truncated ...\n" + text
@@ -694,10 +881,25 @@ def run_jobs(
     *,
     selected_jobs: list[str] | None = None,
     include_disabled: bool = False,
+    base_env: Mapping[str, str],
     logger: logging.Logger | None = None,
+    on_timeout: TimeoutRecorder | None = None,
 ) -> tuple[int, list[JobResult]]:
-    """Run selected cron jobs and collect their results."""
-    logger = logger or logging.getLogger("parishkit.pk_cron_runner")
+    """Run selected cron jobs and collect their results.
+
+    Each job's environment is ``base_env`` plus its own ``env`` (see
+    ``run_job``).
+
+    A job that reaches its limit is recorded through ``on_timeout``; by
+    default that is ``log_timeout`` on ``logger`` (PS-R-014).
+    """
+    logger = logger or logging.getLogger(_LOGGER_NAME)
+    if on_timeout is None:
+
+        def on_timeout(record: TimeoutRecord) -> None:
+            """Write the timeout record to this run's logger."""
+            log_timeout(record, logger)
+
     jobs = select_jobs(config.jobs, selected_jobs, include_disabled=include_disabled)
     if not jobs:
         raise RunnerConfigError("no jobs selected")
@@ -708,13 +910,35 @@ def run_jobs(
             job.name,
             shlex.join(_redacted_command(job.command)),
         )
-        result = run_job(job)
+        result = run_job(job, base_env=base_env, on_timeout=on_timeout)
         results.append(result)
         if not result.ok:
-            logger.error("job %s failed with exit code %s", job.name, result.returncode)
+            _log_job_failure(logger, job, result)
             if config.stop_on_first_failure:
                 break
     return _results_exit_code(results), results
+
+
+def _log_job_failure(logger: logging.Logger, job: JobConfig, result: JobResult) -> None:
+    """Log why a job failed: not started, a timeout, a signal or an exit status.
+
+    The stop reports themselves were logged when they happened; the failure
+    line only says whether the job finished.
+    """
+    if not result.started:
+        logger.error("job %s did not start: %s", job.name, result.stderr)
+    elif result.timed_out:
+        logger.error(
+            "job %s timed out: limit %ss, elapsed %.1fs%s",
+            job.name,
+            f"{job.timeout:g}",
+            result.elapsed,
+            "" if result.finished else "; the job did not finish",
+        )
+    elif result.end_signal is not None:
+        logger.error("job %s was ended by signal %s", job.name, result.end_signal)
+    else:
+        logger.error("job %s failed with exit code %s", job.name, result.returncode)
 
 
 def _results_exit_code(results: list[JobResult]) -> int:
@@ -777,7 +1001,7 @@ def _single_command_config(args: argparse.Namespace) -> RunnerConfig:
             JobConfig(
                 name="command",
                 command=args.command,
-                timeout=parse_duration(args.timeout),
+                timeout=parse_job_timeout(args.timeout, "--timeout"),
             )
         ],
         stop_on_first_failure=True,
@@ -802,7 +1026,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--stale-action",
         choices=["exit-and-alert", "remove-and-continue", "fail-closed"],
     )
-    parser.add_argument("--timeout")
+    parser.add_argument(
+        "--timeout",
+        help="time limit for every job this run, from 1s to 1d (default 1h)",
+    )
     parser.add_argument(
         "--command",
         nargs=argparse.REMAINDER,
@@ -878,8 +1105,11 @@ def main(argv: list[str] | None = None) -> int:
                 command=sys.argv if argv is None else argv,
             ),
         ):
+            # The CLI deliberately passes its own environment (from cron)
+            # on to every job; see the spec's child environment (PS-R-002).
             exit_code, results = run_jobs(
                 runner_config,
+                base_env=os.environ,
                 selected_jobs=args.jobs or None,
                 include_disabled=args.include_disabled,
                 logger=logger,
@@ -928,7 +1158,7 @@ def _apply_cli_overrides(
         else config.lock.stale_after
     )
     stale_action = args.stale_action or config.lock.stale_action
-    timeout = parse_duration(args.timeout) if args.timeout else None
+    timeout = parse_job_timeout(args.timeout, "--timeout") if args.timeout else None
     # A CLI timeout is a blanket override applied uniformly to all jobs.
     jobs = (
         [replace(job, timeout=timeout) for job in config.jobs]
@@ -995,8 +1225,17 @@ def _failure_summary(
     failed = [result for result in results if not result.ok]
     lines = [f"runner failed ({len(results)} job(s), exit {exit_code})"]
     for result in failed:
-        status = "timeout" if result.timed_out else f"exit {result.returncode}"
+        if not result.started:
+            status = "did not start"
+        elif result.timed_out:
+            status = "timeout"
+        else:
+            status = f"exit {result.returncode}"
+        if not result.finished:
+            status += "; did not finish"
         lines.append(f"- {result.name}: {status}")
+        # Stop and start reports name processes and groups, never output.
+        lines.extend(f"  {problem}" for problem in result.problems)
         if config.include_output_in_slack:
             output = _bounded_output(result)
             if output:
@@ -1026,63 +1265,257 @@ def _redacted_output(output: str) -> str:
 
 
 _ACTIVE_LOCKS: list[LockFile] = []
-_ACTIVE_PROCESSES: list[subprocess.Popen[str]] = []
+_ACTIVE_PROCESSES: list[subprocess.Popen[bytes]] = []
+
+# A stopped job's group gets STOP_GRACE_SECONDS between TERM and KILL; the
+# runner then waits at most REAP_LIMIT_SECONDS to reap its leader (PS-R-013,
+# PS-R-015). Read at call time, so tests may shorten them.
+STOP_GRACE_SECONDS = 5.0
+REAP_LIMIT_SECONDS = 5.0
+_POLL_SECONDS = 0.05
+_LOGGER_NAME = "parishkit.pk_cron_runner"
 
 
-def _terminate_process(process: subprocess.Popen[str]) -> None:
-    """Stop a child process and its descendants, escalating if needed.
+def _now() -> float:
+    """Return a monotonic clock reading (a seam the tests replace)."""
+    return time.monotonic()
 
-    Sends ``SIGTERM`` to the child's process group (so grandchildren spawned by
-    the job are also signalled), waits up to five seconds, then escalates to
-    ``SIGKILL`` if it is still alive. ``killpg`` is preferred but falls back to
-    signalling just the child if the group call fails. Already-exited processes
-    and lost PIDs are handled quietly so this is safe to call unconditionally.
+
+def _sleep(seconds: float) -> None:
+    """Sleep between polls (a seam the tests replace)."""
+    time.sleep(seconds)
+
+
+def _may_signal_group(process: subprocess.Popen[bytes]) -> bool:
+    """Return whether the job's process group may be signalled (PS-R-008).
+
+    ``run_job`` starts every job with ``start_new_session``, so the job leads
+    a group whose number is the PID its spawn returned: that is the group
+    recorded at start. It is signalled only while the leader is unreaped
+    (PS-R-009), and never when it is 1 or less or is the runner's own PID or
+    group.
     """
-    if process.poll() is not None:
-        return
+    pgid = process.pid
+    return (
+        process.returncode is None
+        and type(pgid) is int
+        and pgid > 1
+        and pgid != os.getpid()
+        and pgid != os.getpgrp()
+    )
+
+
+def _report(problems: list[str] | None, level: int, message: str) -> None:
+    """Log a stop report and keep it in ``problems`` for the job's result.
+
+    The module logger may not reach a library caller's log, so ``run_job``
+    also returns each report in ``JobResult.problems`` (PS-R-015).
+    """
+    logging.getLogger(_LOGGER_NAME).log(level, "%s", message)
+    if problems is not None:
+        problems.append(message)
+
+
+def _signal_group(
+    process: subprocess.Popen[bytes],
+    signum: int,
+    problems: list[str] | None = None,
+) -> bool:
+    """Send ``signum`` to the job's process group; return whether it was sent.
+
+    There is no fallback to the leader's bare PID (PS-R-015): a group that
+    refuses the signal is reported, and the bounded reap that follows
+    decides whether the job finished.
+    """
+    name = signal.Signals(signum).name
+    if not _may_signal_group(process):
+        if process.returncode is None:
+            _report(
+                problems,
+                logging.ERROR,
+                f"refusing to send {name} to process group {process.pid!r}: not "
+                "a group this runner may signal; a process may have been left "
+                "running",
+            )
+        return False
     try:
-        os.killpg(process.pid, signal.SIGTERM)
+        os.killpg(process.pid, signum)
     except ProcessLookupError:
-        return
-    except OSError:
-        process.terminate()
-    try:
-        process.wait(timeout=5)
-    except subprocess.TimeoutExpired:
+        return False
+    except OSError as exc:
+        _report(
+            problems,
+            logging.WARNING,
+            f"sending {name} to process group {process.pid} failed: {exc}",
+        )
+        return False
+    return True
+
+
+def _leader_exited(pid: int) -> bool:
+    """Return whether a job's leader has exited, without reaping it.
+
+    Uses ``os.waitid`` with ``WNOWAIT`` where Python has it (Linux, and
+    macOS from Python 3.13), so the leader stays a zombie and its group
+    number cannot be reused while the group may still have members (PS-R-009,
+    PS-R-013). Without ``waitid`` it returns False, and the caller waits out
+    the whole grace instead. Raises ``ChildProcessError`` when the leader was
+    already reaped elsewhere (for example with ``SIGCHLD`` ignored).
+    """
+    waitid = getattr(os, "waitid", None)
+    if waitid is None:
+        return False
+    flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+    return waitid(os.P_PID, pid, flags) is not None
+
+
+def _group_has_members(pgid: int) -> bool:
+    """Return whether any live process other than a zombie is in ``pgid``.
+
+    Reads ``/proc/<pid>/stat`` (Linux) and only reads: nothing is signalled.
+    ``killpg(pgid, 0)`` cannot answer this, because the unreaped leader is a
+    zombie that still belongs to the group. Where ``/proc`` is missing (macOS)
+    it cannot tell and returns True, so the caller waits out the grace.
+    """
+    proc = Path("/proc")
+    if not (proc / "self" / "stat").exists():
+        return True
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            return
+            stat = (entry / "stat").read_text(encoding="ascii", errors="replace")
         except OSError:
-            process.kill()
-        process.wait()
+            continue  # the process ended while we looked
+        # Fields after "(comm) " are: state, ppid, pgrp, ... The command name
+        # may itself hold spaces or ")", so split at the last ")".
+        fields = stat[stat.rfind(")") + 2 :].split()
+        if len(fields) > 2 and fields[2] == str(pgid) and fields[0] not in "ZX":
+            return True
+    return False
+
+
+def _terminate_process(
+    process: subprocess.Popen[bytes], problems: list[str] | None = None
+) -> bool:
+    """Stop a job's whole process group and reap its leader (PS-R-013).
+
+    Sends TERM to the group, then gives the group up to ``STOP_GRACE_SECONDS``
+    to end, watching the leader *without reaping it*, so the group stays this
+    job's and a member that ignores TERM can still be reached. The grace ends
+    early only when the leader has exited and no other live process is left
+    in the group (where that can be told); a member still cleaning up after
+    TERM gets the whole grace even when the leader is already gone. Then it
+    sends KILL to the group, which reaches nothing when the group has
+    emptied. Finally it waits at most ``REAP_LIMIT_SECONDS`` to reap the
+    leader (PS-R-015).
+
+    Returns True once the runner has reaped the leader (or it was already).
+    Returns False when the group may still be running: the leader is still
+    running after KILL and the reap limit (stuck in the kernel, for example),
+    so it is left unreaped and its PID and group cannot be reused; or the
+    leader was reaped outside the runner, so its group is not signalled
+    again. Its bare PID is never signalled. Every report is logged and, when
+    ``problems`` is given, appended to it.
+    """
+    if process.returncode is not None:
+        return True
+    _signal_group(process, signal.SIGTERM, problems)
+    deadline = _now() + STOP_GRACE_SECONDS
+    leader_exited = False
+    try:
+        while True:
+            leader_exited = leader_exited or _leader_exited(process.pid)
+            if leader_exited and not _group_has_members(process.pid):
+                break
+            remaining = deadline - _now()
+            if remaining <= 0:
+                break
+            _sleep(min(_POLL_SECONDS, remaining))
+    except ChildProcessError:
+        # Something else reaped the leader (PS-R-009): its PID and group may
+        # already belong to another process, so nothing more is sent, and a
+        # member that ignored TERM may still be running.
+        _report(
+            problems,
+            logging.ERROR,
+            f"job process {process.pid} was reaped outside the runner; its "
+            "group is not signalled again and may still be running",
+        )
+        process.poll()
+        return False
+    _signal_group(process, signal.SIGKILL, problems)
+    try:
+        process.wait(timeout=REAP_LIMIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        _report(
+            problems,
+            logging.ERROR,
+            f"process group {process.pid} is still running "
+            f"{REAP_LIMIT_SECONDS:.0f}s after SIGKILL; its leader is left "
+            "unreaped and the job did not finish",
+        )
+        return False
+    return True
+
+
+# The signals that stop a run (PS-R-016).
+STOP_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
 
 
 @contextmanager
 def _signal_handlers() -> Iterator[None]:
-    """Install SIGTERM/SIGINT handlers that clean up before exiting.
+    """Install SIGHUP/SIGINT/SIGTERM handlers that clean up before exiting.
 
-    While active, a delivered signal terminates every tracked child process and
-    releases every held lock, then raises ``SystemExit(128 + signum)`` (the
-    shell convention for signal-caused exits). The previous handlers are
-    restored on exit so the override is scoped to the runner invocation.
+    While active, the first of these signals stops every tracked job's
+    process group (PS-R-013) and releases every held lock, trying each step
+    even if an earlier one fails, then raises ``SystemExit(128 + signum)``
+    (the shell convention for signal-caused exits, PS-R-016). A later signal
+    during that cleanup is caught and ignored by the handler, never set to
+    "ignore", so it cannot cut the cleanup short.
+
+    ``SIGCHLD`` is set to its default for the same span, whatever the runner
+    inherited: an ignored ``SIGCHLD`` would let the kernel reap jobs by
+    itself, so a recorded group number could be reused (PS-R-003, PS-R-009).
+
+    Nothing is installed at import: the handlers and ``SIGCHLD`` change only
+    while the context is active, and the previous handlers are restored on
+    exit, so the override is scoped to the runner invocation.
     """
-    previous_handlers = {
-        signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGINT)
-    }
+    logger = logging.getLogger(_LOGGER_NAME)
+    managed = (*STOP_SIGNALS, signal.SIGCHLD)
+    previous_handlers = {signum: signal.getsignal(signum) for signum in managed}
+    stopping = False
 
     def handle_signal(signum: int, _frame: object) -> None:
-        """Handle a shutdown signal for a child process."""
+        """Stop running jobs and release locks, then exit 128 + signum."""
+        nonlocal stopping
+        if stopping:
+            return
+        stopping = True
+        logger.warning(
+            "received %s; stopping running jobs", signal.Signals(signum).name
+        )
         for process in list(_ACTIVE_PROCESSES):
-            _terminate_process(process)
+            try:
+                _terminate_process(process)
+            except Exception:  # any failure: still stop the rest
+                logger.exception("stopping process group %s failed", process.pid)
         for lock in list(_ACTIVE_LOCKS):
-            lock.release()
+            try:
+                lock.release()
+            except Exception:  # any failure: still release the rest
+                logger.exception("releasing runner lock %s failed", lock.path)
         raise SystemExit(128 + signum)
 
-    for signum in (signal.SIGTERM, signal.SIGINT):
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    for signum in STOP_SIGNALS:
         signal.signal(signum, handle_signal)
     try:
         yield
     finally:
         for signum, handler in previous_handlers.items():
-            signal.signal(signum, handler)
+            # getsignal() returns None for a handler not set from Python,
+            # which signal() cannot reinstall; leave that signal as it is.
+            if handler is not None:
+                signal.signal(signum, handler)
