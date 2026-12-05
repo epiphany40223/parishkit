@@ -1213,10 +1213,16 @@ it is killed, and the log records a `TIMEOUT:` line naming it with its
 limit and elapsed time; the script then kills and removes that container by
 name (`docker kill`, `docker rm --force`) and logs it, since stopping the
 `docker compose run` client alone leaves the container running. The run
-stops with the maintenance page up. Ctrl-C or a kill of the host half does
-the same with an `INTERRUPTED:` line in the log. A dropped ssh session
-delivers no signal: the running command finishes or reaches its limit, and
-the run ends at its next output. Before repeating a run that ended any
+stops with the maintenance page up. Ctrl-C or a kill (INT, TERM or HUP) of
+the host half does the same at once, also during the release pull or the
+off-site copy (one of step 1's two-minute checks ends first), with an
+`INTERRUPTED:` line in the log, and it ends with 128 plus the signal's
+number. The host half refuses to start (exit 2) when one
+of HUP, INT, TERM or CHLD was ignored when it started (under `nohup`, for
+example), since an interrupt could then not stop it cleanly. A dropped ssh
+session delivers no signal: the running command finishes or reaches its
+limit, and the run ends at its next output, writing the rest of its log
+straight to the file. Before repeating a run that ended any
 other way, check that no one-off container is left (`docker ps`). A step-4
 command that fails has all of its output printed and logged after a
 `FAILED:` line, not only its last line, less what may carry database

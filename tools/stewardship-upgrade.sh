@@ -199,8 +199,10 @@ prune_script=${host_script%/*}/stewardship-prune-images.sh
 transcript=$(mktemp)
 trap 'rm -f "$transcript"' EXIT
 set +e
+# `--`: a destination that starts with `-` is never read as an ssh option
+# (PS-R-001).
 # shellcheck disable=SC2029 # $args is meant to expand here, %q-quoted for the host
-ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}${host_env}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$host_script" |
+ssh -- "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}${host_env}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$host_script" |
     tee "$transcript"
 rc=${PIPESTATUS[0]}
 set -e
@@ -250,7 +252,7 @@ done
 started=$(date -u +%s)
 prune_rc=0
 # shellcheck disable=SC2029 # as above
-"${limiter[@]}" ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$prune_script" || prune_rc=$?
+"${limiter[@]}" ssh -- "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$prune_script" || prune_rc=$?
 if [ "$prune_rc" -eq 124 ] || [ "$prune_rc" -eq 137 ]; then
     echo "TIMEOUT: the pruning ssh to $host killed after $(( $(date -u +%s) - started ))s (limit ${prune_timeout}s)" >&2
     echo "WARNING: pruning old release images timed out; the $mode itself succeeded." >&2
