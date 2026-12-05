@@ -49,7 +49,9 @@ rule exactly, where a clause here relaxes it, is written in Python.
   of `SIGCHLD` and PS-R-016's handling of an ignored signal.
 - **Its own group.** A script that starts a call it may have to stop
   should start it with job control on (`set -m`, which works in a
-  non-interactive shell): a simple command, or a `( … )` or `{ …; }`
+  non-interactive bash; dash refuses it without a terminal, saying "can't
+  access tty; job control turned off", so a script that needs it runs
+  under bash): a simple command, or a `( … )` or `{ …; }`
   group, then gets a process group of its own whose number is `$!`
   (PS-R-004), and default INT and QUIT (PS-R-003). A bare pipeline's `$!`
   is its last process, not its group, so a pipeline is started inside a
@@ -206,9 +208,6 @@ rule exactly, where a clause here relaxes it, is written in Python.
       that the leader still leads that group, are re-proved just before
       the call;
     - a group that cannot be re-proved is reported, not signalled.
-  - *Pending:* Sync's job runner's fencing on restart and its cancel are
-    such an exception, not yet recorded, tracked by
-    [#2672](https://github.com/epiphany40223/parishkit/issues/2672).
   - *Why:* `kill(-1)` signals every process the caller may signal,
     `killpg(1)` is the same call, and `kill(0)` or the caller's own group
     stops the tool and the shell that started it.
@@ -456,9 +455,12 @@ audits the rest.
   in the [host-tooling spec](../sync/host-tooling/spec.md#process-and-signal-safety),
   which are stricter (pidfds, `posix_spawn`, constructed environments), and
   the job runner's [job control](../sync/jobs/spec.md#job-control). Sync's
-  citing of these IDs, its naming of R-PROC-19 as PS-R-015's exception,
-  and the job runner's pending PS-R-008 exception (PS-R-009, PS-R-011) are
-  tracked by [#2672](https://github.com/epiphany40223/parishkit/issues/2672).
+  citing of these IDs and its naming of R-PROC-19 as PS-R-015's exception
+  are tracked by [#2672](https://github.com/epiphany40223/parishkit/issues/2672).
+  That issue's outcome is that the job runner records no exception: jobs
+  die with their supervisor, so a restart never signals a process it did
+  not start, and only the process that started a job signals it
+  (PS-R-006, PS-R-008, PS-R-009, PS-R-011).
 
 ## Changing this spec
 
