@@ -61,6 +61,11 @@ Disabled jobs (`enabled: false`) are skipped even when named explicitly; use
 set, the default runner config and lock paths move under it; explicit `--config`,
 `--lock-file`, and YAML paths are always used as written.
 
+The runner stops its running job and exits when it gets a hangup (`SIGHUP`),
+an interrupt (`SIGINT`, Ctrl-C) or `SIGTERM`, even when started under `nohup`.
+So a long manual run over SSH stops if the connection drops. To keep one going,
+run it inside `tmux` or `screen`, or detach it from the terminal with `setsid`.
+
 ## Schedule it with cron
 
 Add a cron entry that calls the runner on the interval you want. Use absolute

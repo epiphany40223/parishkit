@@ -1387,31 +1387,63 @@ def _terminate_process(
     return True
 
 
+# The signals that stop a run (PS-R-016).
+STOP_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+
+
 @contextmanager
 def _signal_handlers() -> Iterator[None]:
-    """Install SIGTERM/SIGINT handlers that clean up before exiting.
+    """Install SIGHUP/SIGINT/SIGTERM handlers that clean up before exiting.
 
-    While active, a delivered signal terminates every tracked child process and
-    releases every held lock, then raises ``SystemExit(128 + signum)`` (the
-    shell convention for signal-caused exits). The previous handlers are
-    restored on exit so the override is scoped to the runner invocation.
+    While active, the first of these signals stops every tracked job's
+    process group (PS-R-013) and releases every held lock, trying each step
+    even if an earlier one fails, then raises ``SystemExit(128 + signum)``
+    (the shell convention for signal-caused exits, PS-R-016). A later signal
+    during that cleanup is caught and ignored by the handler, never set to
+    "ignore", so it cannot cut the cleanup short.
+
+    ``SIGCHLD`` is set to its default for the same span, whatever the runner
+    inherited: an ignored ``SIGCHLD`` would let the kernel reap jobs by
+    itself, so a recorded group number could be reused (PS-R-003, PS-R-009).
+
+    Nothing is installed at import: the handlers and ``SIGCHLD`` change only
+    while the context is active, and the previous handlers are restored on
+    exit, so the override is scoped to the runner invocation.
     """
-    previous_handlers = {
-        signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGINT)
-    }
+    logger = logging.getLogger(_LOGGER_NAME)
+    managed = (*STOP_SIGNALS, signal.SIGCHLD)
+    previous_handlers = {signum: signal.getsignal(signum) for signum in managed}
+    stopping = False
 
     def handle_signal(signum: int, _frame: object) -> None:
-        """Handle a shutdown signal for a child process."""
+        """Stop running jobs and release locks, then exit 128 + signum."""
+        nonlocal stopping
+        if stopping:
+            return
+        stopping = True
+        logger.warning(
+            "received %s; stopping running jobs", signal.Signals(signum).name
+        )
         for process in list(_ACTIVE_PROCESSES):
-            _terminate_process(process)
+            try:
+                _terminate_process(process)
+            except Exception:  # any failure: still stop the rest
+                logger.exception("stopping process group %s failed", process.pid)
         for lock in list(_ACTIVE_LOCKS):
-            lock.release()
+            try:
+                lock.release()
+            except Exception:  # any failure: still release the rest
+                logger.exception("releasing runner lock %s failed", lock.path)
         raise SystemExit(128 + signum)
 
-    for signum in (signal.SIGTERM, signal.SIGINT):
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    for signum in STOP_SIGNALS:
         signal.signal(signum, handle_signal)
     try:
         yield
     finally:
         for signum, handler in previous_handlers.items():
-            signal.signal(signum, handler)
+            # getsignal() returns None for a handler not set from Python,
+            # which signal() cannot reinstall; leave that signal as it is.
+            if handler is not None:
+                signal.signal(signum, handler)

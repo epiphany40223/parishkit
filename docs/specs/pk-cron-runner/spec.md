@@ -337,10 +337,25 @@ as an error saying a process may have been left running. A `killpg` that fails
 (`ProcessLookupError` or another `OSError`) is never followed by a signal to the
 leader's bare PID; the bounded reap decides the outcome.
 
-`_signal_handlers` is a context manager that installs SIGTERM/SIGINT handlers for
-the runner's lifetime. On a signal it terminates every tracked child, releases
-every held lock (`_ACTIVE_LOCKS`), then raises `SystemExit(128 + signum)`
-(shell convention). Previous handlers are restored on exit.
+`_signal_handlers` is a context manager that installs handlers for
+`STOP_SIGNALS` (`SIGHUP`, `SIGINT`, `SIGTERM`) for the runner's lifetime
+([PS-R-016](../process-safety/spec.md#limits-stopping-and-reaping)), including a
+signal that was ignored when the runner started. On the first such signal it
+stops every tracked job's group with `_terminate_process`, releases every held
+lock (`_ACTIVE_LOCKS`), trying each step even when an earlier one raises, then
+raises `SystemExit(128 + signum)` (129, 130 or 143). A later signal during that
+cleanup reaches the same handler, which returns at once, so it cannot cut the
+cleanup short; no signal is ever set to "ignore". For the same span it sets
+`SIGCHLD` to its default whatever the runner inherited, so the kernel never
+reaps a job on its own and a recorded group number cannot be reused
+([PS-R-003](../process-safety/spec.md#starting-programs)). Nothing is installed
+at import; previous handlers (and `SIGCHLD`) are restored on exit.
+
+A library caller that uses `run_job` without `_signal_handlers` (Sync's job
+runner, for example) must keep `SIGCHLD` at its default itself. With `SIGCHLD`
+ignored, the kernel reaps a job's leader on its own, `_leader_exited` raises
+`ChildProcessError`, and the stop sends no `SIGKILL` (its group number may
+already be reused), so a member that ignores `SIGTERM` is left running.
 
 ### Lock acquisition & stale-lock recovery (`LockFile`)
 
@@ -483,8 +498,9 @@ job non-zero exit (1); job timeout (4); job spawn failure (contributes
   ignore `SIGTERM` are not left running; the run's aggregate code becomes 4. A
   group that survives `SIGKILL` leaves its leader unreaped and is reported as
   not finished.
-- **Signal during a run:** SIGTERM/SIGINT tears down children and releases locks,
-  then exits `128+signum`.
+- **Signal during a run:** `SIGHUP`, `SIGINT` or `SIGTERM` stops the running
+  job's group and releases locks, then exits `128+signum`; a second signal
+  during that cleanup is ignored by the handler.
 - **Disabled jobs:** skipped even when named explicitly; only `--include-disabled`
   runs them.
 - **`--command` ignores the default config:** in command mode the default
@@ -534,7 +550,11 @@ Locked-down behavior and the injection seams used:
   `run_job`, `run_jobs` and `main` (CLI `--timeout` override) reports code 4;
   the timeout record comes before any signal and carries the job, limit and
   elapsed time; a failing recorder leaves the outcome unchanged and the timeout
-  on standard error.
+  on standard error. Signals: HUP, INT and TERM are handled even when ignored at
+  start, `SIGCHLD` is at its default during the run and everything is restored
+  afterwards; each stop signal stops the job's group, releases the lock and exits
+  129, 130 or 143 (the handler is called directly, so no real signal is sent); a
+  second signal and a failing step do not cut the cleanup short.
 - **Redaction:** `redacted_runner_config` hides env + CLI secret args; lock
   metadata redacts secret command args; the start-of-job log line shows
   `--token '[redacted]'` and never the secret.
@@ -592,7 +612,8 @@ and `MAX_CAPTURED_OUTPUT_BYTES`, and `_log_summary` with a fake logger.
 8. Implement `select_jobs`, `run_jobs`, `_results_exit_code`.
 9. Implement `_terminate_process` (group SIGTERM → grace without reaping →
    group SIGKILL → bounded reap, `_signal_group` checks, no bare-PID fallback) and
-   `_signal_handlers` (SIGTERM/SIGINT cleanup → `SystemExit(128+signum)`).
+   `_signal_handlers` (SIGHUP/SIGINT/SIGTERM cleanup → `SystemExit(128+signum)`,
+   later signals caught, `SIGCHLD` default).
 10. Implement `build_parser` (shared + tool-specific flags, `--version`),
     `_single_command_config`, `_effective_config_path`,
     `_default_runner_config_path`, `_load_or_build_config`,

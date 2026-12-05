@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -538,3 +539,100 @@ def test_job_result_tells_exit_status_from_signal(returncode, end_signal):
     assert (
         runner.JobResult("job", EXIT_TIMEOUT, "", "", timed_out=True).end_signal is None
     )
+
+
+class FakeLock:
+    """A stand-in runner lock that records its release."""
+
+    def __init__(self, fail=False):
+        """Start held; ``fail`` makes release raise."""
+        self.path = "fake.lock"
+        self.released = False
+        self.fail = fail
+
+    def release(self):
+        """Record the release, or fail like a broken filesystem."""
+        if self.fail:
+            raise OSError("cannot release")
+        self.released = True
+
+
+@pytest.fixture
+def saved_signals():
+    """Restore the stop signals' and SIGCHLD's handlers after a test."""
+    managed = (*runner.STOP_SIGNALS, signal.SIGCHLD)
+    saved = {signum: signal.getsignal(signum) for signum in managed}
+    yield
+    for signum, handler in saved.items():
+        signal.signal(signum, handler)
+
+
+def test_signal_handlers_cover_hup_and_reset_ignored_signals(saved_signals):
+    """PS-R-016 (#2671 G5), PS-R-003: HUP, INT and TERM are handled even when
+    ignored at start; SIGCHLD is at its default during the run; everything
+    is restored afterwards, and nothing is installed before the run."""
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+
+    with runner._signal_handlers():
+        handlers = {signum: signal.getsignal(signum) for signum in runner.STOP_SIGNALS}
+        assert signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL
+
+    assert len(set(handlers.values())) == 1
+    assert callable(handlers[signal.SIGHUP])
+    assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    assert signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN
+
+
+@pytest.mark.parametrize(
+    ("signum", "status"),
+    [(signal.SIGHUP, 129), (signal.SIGINT, 130), (signal.SIGTERM, 143)],
+)
+def test_stop_signal_stops_jobs_releases_locks_and_exits(
+    harness, monkeypatch, saved_signals, signum, status
+):
+    """PS-R-016, PS-R-013: a stop signal stops the running job's group
+    (TERM, grace, KILL, reap), releases the lock and exits 128 + signal."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    lock = FakeLock()
+    monkeypatch.setattr(runner, "_ACTIVE_PROCESSES", [job])
+    monkeypatch.setattr(runner, "_ACTIVE_LOCKS", [lock])
+
+    with runner._signal_handlers():
+        handler = signal.getsignal(signum)
+        with pytest.raises(SystemExit) as raised:
+            handler(signum, None)
+
+    assert raised.value.code == status
+    assert _signals(job) == ["SIGTERM", "SIGKILL"]
+    assert job.returncode == -KILL
+    assert lock.released
+
+
+def test_second_signal_does_not_cut_cleanup_short(monkeypatch, saved_signals):
+    """PS-R-016: a signal that arrives during cleanup is caught and ignored,
+    and a failing step does not stop the others."""
+    first, second = SimpleNamespace(pid=FAKE_PID), SimpleNamespace(pid=FAKE_PID + 1)
+    good_lock, bad_lock = FakeLock(), FakeLock(fail=True)
+    stopped = []
+
+    def fake_terminate(process):
+        """Record each stop; the first meets a second signal and fails."""
+        if process is first:
+            # A second signal arrives mid-cleanup, then this stop fails.
+            assert signal.getsignal(signal.SIGINT)(signal.SIGINT, None) is None
+            stopped.append("first")
+            raise RuntimeError("stop failed")
+        stopped.append("second")
+        return True
+
+    monkeypatch.setattr(runner, "_terminate_process", fake_terminate)
+    monkeypatch.setattr(runner, "_ACTIVE_PROCESSES", [first, second])
+    monkeypatch.setattr(runner, "_ACTIVE_LOCKS", [bad_lock, good_lock])
+
+    with runner._signal_handlers(), pytest.raises(SystemExit) as raised:
+        signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+
+    assert raised.value.code == 143
+    assert stopped == ["first", "second"]
+    assert good_lock.released
