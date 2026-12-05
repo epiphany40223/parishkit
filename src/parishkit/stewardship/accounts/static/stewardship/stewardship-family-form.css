@@ -120,6 +120,27 @@
 .fam-form .check input { margin-top: .05rem; }
 .fam-form fieldset { margin: var(--s4) 0; }
 .fam-form fieldset.member-section { margin: 0; }
+
+/* ---- Member pages (#2668) ----------------------------------------------- */
+
+/* Name, About, Contact and Ministry participation: one family panel each.
+   The first label sits under the panel's heading, not a field's gap below. */
+.fam-form .member-panel > h2 + :is(.label, .tip-line, fieldset) { margin-top: var(--s2); }
+/* "About Francis" follows the first name as it is typed: one line, a long
+   name ending in an ellipsis (its accessible name keeps it whole), so typing
+   never re-wraps it or moves the panel below. */
+.fam-form .member-panel > h2[id$="-about-heading"] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fam-form fieldset.household-choice { margin: var(--s2) 0 0; }
+/* More name fields: a disclosure at the end of the Name panel; what it opens
+   comes after it, so opening it moves nothing above. */
+.more-names { margin: var(--s4) 0 0; border-top: 1px solid var(--border); }
+.more-names > summary { display: flex; align-items: flex-start; gap: var(--s2); min-height: var(--control-h); padding-block: var(--s1); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }
+.more-names > summary::-webkit-details-marker { display: none; }
+.more-names > summary .icon { flex: none; margin-top: .3rem; transition: transform .15s; }
+.more-names[open] > summary .icon { transform: rotate(90deg); }
+.more-names-hint { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); }
+.more-names-body > :first-child { margin-top: var(--s2); }
+@media (prefers-reduced-motion: reduce) { .more-names > summary .icon { transition: none; } }
 .fam-form legend { font-size: var(--text-md); }
 .fam-form .flow .btn { margin-block: var(--s2); }
 /* A status line is a whole number of pixels tall (24 px a line), so the
@@ -157,6 +178,10 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 .family-error:not([hidden]) { display: flex; align-items: flex-start; gap: var(--s2); }
 .family-error::before { content: "\00d7"; content: "\00d7" / ""; display: grid; flex: none; place-items: center; width: 1.125rem; height: 1.125rem; margin-top: .1rem; border: 2px solid currentColor; border-radius: 50%; font-weight: 700; line-height: 1; }
 .family-error-line + p.muted { margin-top: 0; }
+/* A Member field's status (Updated, not available, awaiting review) shares
+   its error line (#2668, the UI-R-015 exception): it gives way while an
+   error shows. */
+.family-error-line.is-error > .family-status { visibility: hidden; }
 
 /* The Updated mark: the family's info badge with its icon. */
 /* It fits inside its status line's height, aligned to the line's top, so
@@ -182,17 +207,23 @@ label.limitation { margin-block: var(--s4); font-weight: 600; }
 .ministry-joining ul, .stopping > ul, .ministry-continuing > ul { margin: 0; padding-inline-start: var(--s5); }
 
 /* Ministries: one row per Ministry, its choices beside (or under) it. */
-.ministry-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s5); margin: var(--s2) 0; padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); }
+/* Ministries (#2668): the current ones one divided list inside the panel
+   (no box in a box), each row its name and its two choices beside (or
+   under) it; a stop keeps the attention colour. Every row has the stop's
+   box already (its padding, a full but transparent border and its margin),
+   so choosing Stop changes only colours and moves nothing under the
+   pointer (#736). */
+.ministry-notice { margin-bottom: var(--s3); }
+.fam-form .ministry-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s5); margin: 2px 0; padding: var(--s2) var(--s3); border: 1px solid transparent; border-bottom-color: var(--border); border-radius: 0; }
+.ministry-choices > h3 + .ministry-row, .ministry-choices > .ministry-row:first-of-type { border-top-color: var(--border); }
 .ministry-row > legend { float: left; flex: 1 1 100%; margin: 0; padding: 0; font-weight: 600; }
 .ministry-row > .check { margin: 0; }
-.ministry-row.stopping { border-color: var(--warning-border); }
+.fam-form .ministry-choices > .ministry-row.stopping { border-color: var(--warning-border); border-radius: var(--radius); }
 .ministry-choices.is-locked { color: var(--text-muted); }
 .ministry-choices.is-locked :is(label, .ministry-join > summary) { cursor: not-allowed; }
 .ministry-join { margin-block: var(--s3); }
 .ministry-join > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--control-h); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }
 .ministry-join > summary::-webkit-details-marker { display: none; }
-.ministry-join > summary::before { content: ""; width: .5rem; height: .5rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-.ministry-join[open] > summary::before { transform: rotate(45deg); }
 
 /* ---- The sticky button row --------------------------------------------- */
 

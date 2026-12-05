@@ -9,6 +9,7 @@ from .test_family_response import (
     answer,
     expect,
     form_payload,
+    household,
     member_field,
     review,
     show,
@@ -81,10 +82,10 @@ def test_terminal_confirmation_skips_ordinary_fields_review_back_and_submit(
     page.on("pageerror", lambda error: errors.append(str(error)))
     start(page, component_origin, submit=capture(submitted))
     show(page, page.locator("#member-3-email")).fill("invalid and discarded")
-    show(page, page.get_by_label("Household status")).select_option("moved_household")
+    household(page, "moved_household")
     answer(page, yes=False)
-    expect(page.get_by_label("Household status")).to_have_value("current")
-    show(page, page.get_by_label("Household status")).select_option("deceased_status")
+    expect(page.locator("#member-3-confirmed-current")).to_be_checked()
+    household(page, "deceased_status")
     answer(page)
     expect(page.locator("#member-3-email")).to_have_count(0)
     show(page, page.get_by_label("Death date (optional)")).fill("2026-01-01")
@@ -163,7 +164,7 @@ def test_terminal_request_stale_competition_requires_choice(page, component_orig
         ) if len(submitted) == 1 else route.fulfill(json={"accepted": True})
 
     start(page, component_origin, submit=submit)
-    show(page, page.get_by_label("Household status")).select_option("moved_household")
+    household(page, "moved_household")
     answer(page)
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
@@ -174,7 +175,7 @@ def test_terminal_request_stale_competition_requires_choice(page, component_orig
     review(page)
     assert len(submitted) == 1
     group.get_by_role("button", name="Use the updated response", exact=False).click()
-    expect(page.get_by_label("Household status")).to_have_value("deceased_status")
+    expect(page.locator("#member-3-confirmed-deceased_status")).to_be_checked()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(
@@ -229,7 +230,7 @@ def test_death_date_error_maps_to_control_and_future_is_inline(page, component_o
         )
 
     start(page, component_origin, submit=submit)
-    show(page, page.get_by_label("Household status")).select_option("deceased_status")
+    household(page, "deceased_status")
     answer(page)
     show(page, page.get_by_label("Death date (optional)")).fill("2026-09-14")
     assert not review(page)
@@ -311,14 +312,14 @@ def test_terminal_toggle_and_review_back_preserve_hidden_field_conflict(
     expect(
         show(page, page.locator('[data-conflict="members.3.first_name"]'))
     ).to_be_visible()
-    show(page, page.get_by_label("Household status")).select_option("moved_household")
+    household(page, "moved_household")
     answer(page)
     review(page)
     expect(
         show(page, page.locator(".family-step", has_text="Review and submit"))
     ).to_be_visible()
     page.get_by_role("button", name="Back to edit").click()
-    show(page, page.get_by_label("Household status")).select_option("current")
+    household(page, "current")
     group = page.locator('[data-conflict="members.3.first_name"]')
     expect(group).to_be_visible()
     expect(page.locator("#member-3-first_name")).to_be_disabled()
@@ -344,13 +345,13 @@ def test_proposed_member_shows_no_parish_record_taglines(
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(color_scheme=scheme)
     start(page, component_origin)
-    show(page, page.locator("#member-3-nickname")).fill("Al")
+    show(page, page.locator("#member-3-middle_name")).fill("Al")
     identity = fill_new(page)
     show(page, page.locator(f"#member-{identity}-email")).fill("new@example.org")
     section = page.locator(f"#member-section-{identity}")
     expect(section.get_by_text("Not available in parish records")).to_have_count(0)
     expect(section.locator(".family-updated")).to_have_count(0)
-    expect(page.locator("#member-3-nickname-status")).to_have_text(
+    expect(page.locator("#member-3-middle_name-status")).to_have_text(
         "Updated from parish records"
     )
     review(page)

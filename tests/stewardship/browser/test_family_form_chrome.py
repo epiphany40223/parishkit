@@ -17,6 +17,7 @@ from .test_family_response import (
     answer,
     expect,
     form_payload,
+    household,
     prepare,
     review,
     show,
@@ -123,7 +124,7 @@ def test_an_open_question_closes_when_the_session_ends(page, component_origin):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     begin(page, component_origin, paged_form(), None)
-    show(page, page.get_by_label("Household status")).select_option("moved_household")
+    household(page, "moved_household")
     dialog = page.locator("#family-dialog")
     expect(dialog).to_be_visible()
     page.clock.fast_forward(3_700_000)
@@ -164,20 +165,20 @@ def test_cancel_with_changes_asks_in_a_dialog(page, component_origin):
 
 
 def test_a_household_change_asks_and_escape_keeps_the_status(page, component_origin):
-    """The status menu returns to what it was, with focus, when not confirmed."""
+    """The earlier answer comes back, with focus, when not confirmed (#2668)."""
     begin(page, component_origin, paged_form(), None)
-    status = show(page, page.get_by_label("Household status"))
-    status.select_option("moved_household")
-    dialog = page.get_by_role("dialog", name="Confirm this household change?")
+    current = show(page, page.locator("#member-3-confirmed-current"))
+    household(page, "moved_household")
+    dialog = page.get_by_role("dialog", name="Mark Alex Sample as moved out?")
     expect(dialog).to_be_visible()
-    expect(dialog).to_contain_text("Parish staff will review the request.")
+    expect(dialog).to_contain_text("The parish office reviews the change")
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
-    expect(status).to_have_value("current")
-    expect(status).to_be_focused()
-    status.select_option("moved_household")
+    expect(current).to_be_checked()
+    expect(current).to_be_focused()
+    household(page, "moved_household")
     answer(page)
-    expect(page.get_by_label("Household status")).to_have_value("moved_household")
+    expect(page.locator("#member-3-confirmed-moved_household")).to_be_checked()
 
 
 def test_a_changed_value_is_marked_updated(page, component_origin):

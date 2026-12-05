@@ -234,6 +234,13 @@
     const shown = error.parentElement.querySelector(".family-server-error") ? "" : text;
     error.textContent = shown;
     error.hidden = !shown;
+    markLine(error.parentElement);
+  }
+  function markLine(line) {
+    // A Member field's one line holds its error or its status (#2668): while
+    // an error shows, the status (Updated, not available, awaiting review)
+    // gives way to it in the same reserved room, and comes back after.
+    line?.classList.toggle("is-error", Boolean(line.querySelector(".family-error[id]:not([hidden]):not(:empty)")));
   }
   function errorLineOf(input) {
     // The reserved line the control's description names, or null.
@@ -552,8 +559,13 @@
         financial ? "financial-" + (financial[2] ? "shares-" + financial[2] : financial[1]) :
         path === "additional_information" ? "additional-information" : null;
       // A missing share method has no single field; point at the first choice.
-      const input = id ? document.getElementById(id) :
+      let input = id ? document.getElementById(id) :
         path === "financial.shares" ? root.querySelector('input[id^="financial-option-"]') : null;
+      // A language the Family did not choose to type ("Which language?" is
+      // off and hidden) is answered by its drop-down (#2668).
+      if (input?.disabled && document.getElementById(input.id + "-choice")) {
+        input = document.getElementById(input.id + "-choice");
+      }
       // Otherwise, an error for one Member (members.<id>, proposed_members.<id>,
       // or that Member's ministries.* or service.* answers) belongs to their section.
       const owner = input ? null :
@@ -562,16 +574,24 @@
       const item = node("li", null, list);
       if (input) {
         first ||= input;
+        // A refused field inside a closed disclosure (More name fields)
+        // opens, whichever page the Family reaches it from.
+        reveal(input);
         input.setCustomValidity(text);
         input.setAttribute("aria-invalid", "true");
-        const errorId = (id || input.id) + "-error";
-        const label = document.querySelector('label[for="' + (id || input.id) + '"]');
-        const link = node("a", (shownText(label) || "Field") + ": " + text, item, {href: "#" + (id || input.id)});
+        const errorId = input.id + "-error";
+        // A group (the household question's fieldset) is named by its
+        // legend, and its checked radio (else its first) takes focus.
+        const group = input.matches("fieldset");
+        const label = group ? input.querySelector(":scope > legend") :
+          document.querySelector('label[for="' + input.id + '"]');
+        const link = node("a", (shownText(label) || "Field") + ": " + text, item, {href: "#" + input.id});
         link.addEventListener("click", (event) => {
           // Look the field up again: an address region's id moves to the
           // control for the country now chosen (#1777).
-          const target = document.getElementById(id || input.id) || input;
-          event.preventDefault(); showPage(pageOf(target), {focus: false}); target.focus();
+          const target = document.getElementById(input.id) || input;
+          event.preventDefault(); showPage(pageOf(target), {focus: false});
+          reveal(group ? target.querySelector("input:checked") || target.querySelector("input") : target).focus();
         });
         // The server's words take the field's own error line, in place of
         // the browser's, or a new line under a field that has none. The line
@@ -583,11 +603,12 @@
         line.append(error);
         const own = line.querySelector(".family-error[id]:not(.family-server-error)");
         if (own) showError(own, "");
+        markLine(line);
         input.setAttribute("aria-describedby", [input.getAttribute("aria-describedby"), errorId].filter(Boolean).join(" "));
         // Before the field's own checks of the same keystroke (capture), so
         // a message of theirs is not emptied for a refusal already gone.
         input.addEventListener("input", () => {
-          input.setCustomValidity(""); error.remove();
+          input.setCustomValidity(""); error.remove(); markLine(line);
           input.setAttribute("aria-describedby", input.getAttribute("aria-describedby").split(" ").filter(
             (reference) => reference !== errorId).join(" "));
         }, {once: true, capture: true});
@@ -629,6 +650,7 @@
       } else item.textContent = text;
     });
     if (first) showPage(pageOf(first), {focus: false});
+    reveal(first);
     message.focus();
   }
   function familyTitle() {
@@ -823,28 +845,41 @@
         id, relationship: "Proposed household member", fields: form.new_member_fields}), proposed: true
     }))];
   }
-  function terminalEditor(member, group, fields) {
+  function terminalEditor(member, index, group, fields) {
+    // The household question (#2668): three plain answers as radio buttons
+    // in a group whose id was the old drop-down's. Moved out or died asks
+    // first, in the family dialog, and then makes the same request as before;
+    // the safe answer (or Escape) puts the earlier answer back.
     const id = "member-" + member.id + "-confirmed";
-    node("label", "Household status", group, {for: id});
-    const choice = node("select", null, group, {id});
-    [["current", "Still a member of this household"], ["moved_household", "No longer a member of this household"],
-      ["deceased_status", "This person is deceased"]].forEach(([value, label]) => node("option", label, choice, {value}));
+    const choice = node("fieldset", null, group, {id, class: "household-choice"});
+    node("legend", "Household", choice);
     const request = requests[member.id];
-    choice.value = request?.moved_household ? "moved_household" : request?.deceased_status ? "deceased_status" : "current";
-    choice.addEventListener("change", async () => {
-      const selected = choice.value;
-      const confirmed = selected === "current" || await ask({title: "Confirm this household change?",
-        body: "Other edits for this person will not be submitted. Parish staff will review the request.",
-        yes: "Confirm the change", no: "Keep as it was", from: choice});
-      // The session may have ended while the question was open (clear()).
-      if (finished || !form) return;
-      if (!confirmed) {
-        choice.value = request?.moved_household ? "moved_household" : request?.deceased_status ? "deceased_status" : "current";
-        return;
-      }
-      requests[member.id] = selected === "current" ? null : {[selected]: true, confirmed: true,
-        ...(selected === "deceased_status" ? {death_date: ""} : {})};
-      edit(id, {anchor: id});
+    const now = request?.moved_household ? "moved_household" : request?.deceased_status ? "deceased_status" : "current";
+    const name = memberName(member, index), radios = {};
+    [["current", "Lives in this household"], ["moved_household", "Has moved out of this household"],
+      ["deceased_status", "Has died"]].forEach(([value, label]) => {
+      const radio = radios[value] = node("input", null, node("label", null, choice),
+        {type: "radio", name: id, value, id: id + "-" + value});
+      radio.checked = value === now;
+      radio.after(" " + label);
+      radio.addEventListener("change", async () => {
+        const moving = value === "moved_household";
+        const confirmed = value === "current" || await ask({
+          title: moving ? "Mark " + name + " as moved out?" : "Record that " + name + " has died?",
+          body: "Other changes for " + name + " will not be sent. The parish office reviews the change " +
+            "before it updates its records.",
+          yes: moving ? "Yes, " + name + " moved out" : "Yes, record it", no: "Keep as it was",
+          danger: true, from: radios[now]});
+        // The session may have ended while the question was open (clear()).
+        if (finished || !form) return;
+        if (!confirmed) {
+          radios[now].checked = true;
+          return;
+        }
+        requests[member.id] = value === "current" ? null : {[value]: true, confirmed: true,
+          ...(value === "deceased_status" ? {death_date: ""} : {})};
+        edit(radio.id, {anchor: radio.id});
+      });
     });
     if (request) node("p", "Your household change will be sent for parish review. Other census edits for this person will not be submitted.", group, {class: "changed"});
     if (request?.deceased_status) {
@@ -905,134 +940,240 @@
         if (finished || !form) return;
         if (removing) { delete answers.proposed_members[member.id]; edit(); }
       });
-    } else if (form.household) {
-      terminalEditor(member, group, fields);
-      if (requests[member.id]) { ministryEditor(member, group); return; }
     }
-    member.fields.forEach((definition) => {
-      const id = "member-" + member.id + "-" + definition.name;
-      const path = (member.proposed ? "proposed_members." : "members.") + member.id + "." + definition.name;
-      const choices = definition.choices || [];
-      const labelText = definition.label + (definition.required ? " (required)" : " (optional)");
-      if (definition.kind === "phone") {
-        tipLabel(labelText, id, "Use a US number, or + and the country code for an international " +
-          "number. You can add an extension.", group);
-      } else node("label", labelText, group, {for: id});
-      const input = node(choices.length ? "select" : "input", null, group, {id,
-        autocomplete: "off", "aria-describedby": id + "-inline-error " + id + "-status" +
-          (definition.added ? " " + id + "-added" : "")});
-      if (choices.length) {
-        if (!choices.includes("")) node("option", "Choose an option", input, {value: ""});
-        choices.forEach((value) => node("option", value || "Unknown", input, {value}));
-        if (definition.value && !choices.includes(definition.value)) {
-          node("option", "Current record: " + definition.value, input, {value: definition.value});
-        }
-      } else {
-        input.type = definition.kind === "date" ? "date" : "text";
-        input.maxLength = definition.max_length;
-      }
-      if (definition.kind === "date") input.max = form.today;
-      input.required = definition.required;
-      if (definition.name === "email") input.inputMode = "email";
-      if (definition.kind === "phone") input.inputMode = "tel";
-      // Directly under the field, above its status line.
-      errorLine(group, id + "-inline-error", Object.values(fieldMessages({...definition,
-        required: definition.required || definition.kind === "date"})));
-      let unknown = null, language = null;
-      if (definition.kind === "date") {
-        const label = node("label", null, group);
-        unknown = node("input", null, label, {type: "checkbox", id: id + "-unknown"});
-        label.append(document.createTextNode(" Birth date is unknown"));
-        // Always shown, so ticking the box moves nothing (#1674). It is also
-        // the visible reason the greyed birth-date field names.
-        node("p", "Choosing Unknown clears and turns off the birth date field. " +
-          "It requests removal of any recorded birth date, subject to parish review.", group,
-          {id: id + "-unknown-help", class: "muted"});
-        unknown.setAttribute("aria-describedby", id + "-unknown-help");
-        input.setAttribute("aria-describedby", input.getAttribute("aria-describedby") + " " + id + "-unknown-help");
-        unknown.disabled = conflicts.has(path);
-        unknown.addEventListener("change", () => {
-          input.value = "";
-          unknownState();
-          input.dispatchEvent(new Event("input"));
-          validateField(input, {...definition, required: !unknown.checked});
-        });
-      }
-      if (definition.name === "language") {
-        node("label", "Language choice", group, {for: id + "-choice"});
-        language = node("select", null, group, {id: id + "-choice"});
-        [["", "Choose an option"], ["English", "English"], ["Spanish", "Spanish"], ["other", "Other"]].forEach(
-          ([value, label]) => node("option", label, language, {value}));
-        language.disabled = conflicts.has(path);
-        language.addEventListener("change", () => {
-          input.value = language.value === "other" ? "" : language.value;
-          input.readOnly = ["English", "Spanish"].includes(language.value);
-          input.placeholder = language.value === "other" ? "Enter other language" : "";
-          input.dispatchEvent(new Event("input"));
-          if (language.value === "other") input.focus();
-        });
-      }
-      function unknownState() {
-        // A ticked Unknown greys the empty birth-date field (disabled, so it
-        // is neither typed in nor validated); unticked, it is required again.
-        input.disabled = unknown.checked;
-        input.required = !unknown.checked;
-      }
-      function setValue(value) {
-        if (unknown) {
-          unknown.checked = value === "unknown";
-          unknownState();
-          input.value = unknown.checked ? "" : value;
-        } else input.value = definition.kind === "phone" ? Phone.format(value) : value;
-        if (language) {
-          language.value = ["", "English", "Spanish"].includes(value) ? value : "other";
-          input.readOnly = ["English", "Spanish"].includes(language.value);
-          input.placeholder = language.value === "other" ? "Enter other language" : "";
-        }
-      }
-      setValue(memberValues(member)[definition.name]);
-      const status = node("p", "", group, {id: id + "-status", class: "muted"});
-      addedBadge(definition, id, group);
-      function update() {
-        // A reformatted but unchanged phone keeps the parish record's exact
-        // value; a real change is sent as typed and normalized by the server.
-        const original = initialMember(member)[definition.name];
-        // A newly added person has no record to keep, so only a stored value
-        // (never undefined) can replace what was typed.
-        const value = unknown?.checked ? "unknown" :
-          definition.kind === "phone" && original !== undefined && Phone.same(input.value, original) ?
-            original : input.value;
-        memberValues(member)[definition.name] = value;
-        if (["first_name", "last_name"].includes(definition.name)) retitle("member-" + member.id, memberName(member, index));
-        const changed = definition.changed || (definition.kind === "phone" ? !Phone.same(value, original) :
-          canonical(value, definition.name) !== canonical(original, definition.name));
-        // A proposed Member has no parish record, so comparing with one only
-        // marks every field (#1675); the empty line keeps its place.
-        status.textContent = definition.conflict ? "Your requested change is awaiting parish review." :
-          member.proposed || changed ? "" : !definition.available ? "Not available in parish records." : "";
-        if (changed && !member.proposed && !definition.conflict) updated(status);
-      }
-      input.addEventListener("input", () => { update(); input.setCustomValidity(""); });
-      const validate = () => validateField(input, {...definition, required: input.required});
-      // Reformat a recognized phone number once the Family leaves the field.
-      if (definition.kind === "phone") input.addEventListener("blur", () => {
-        if (Phone.parse(input.value) !== null) input.value = Phone.format(input.value);
-      });
-      input.addEventListener("blur", (event) => {
-        // Revealing an error during a button's mousedown can move that button
-        // before mouseup, swallowing the click. Review validates after click.
-        if (!deferValidation() && !event.relatedTarget?.closest?.(".family-nav")) validate();
-      });
-      if (input.tagName === "SELECT") input.addEventListener("change", validate);
-      update();
-      fields.push(validate);
-      conflictChoice(path, input, group, (value) => {
-        setValue(value);
-        if (unknown) unknown.disabled = false;
-        if (language) language.disabled = false;
-      });
-    });
+    // The census fields fall into the family's panels (#2668): Name, About
+    // and Contact, then Ministry participation. A Member with a household
+    // request shows only the household question (and the death date).
+    if (form.household) {
+      const terminal = !member.proposed && requests[member.id];
+      const panels = {};
+      if (!terminal) panels.name = memberPanel(group, member, "name", "Name");
+      panels.about = memberPanel(group, member, "about", aboutTitle(member));
+      if (!member.proposed) terminalEditor(member, index, panels.about, fields);
+      if (terminal) { ministryEditor(member, group); return; }
+      panels.contact = memberPanel(group, member, "contact", "Contact");
+      const byName = new Map(member.fields.map((definition) => [definition.name, definition]));
+      let more = null;
+      MEMBER_GROUPS.forEach(([key, names]) => names.forEach((name) => {
+        const definition = byName.get(name);
+        if (!definition) return;
+        byName.delete(name);
+        if (key === "more") more ||= moreNames(member, panels.name, names.map((other) =>
+          member.fields.find((field) => field.name === other)).filter(Boolean));
+        memberField(member, index, definition, key === "more" ? more : panels[key], fields, deferValidation);
+      }));
+      // A field this list does not name yet still shows, under About.
+      byName.forEach((definition) => memberField(member, index, definition, panels.about, fields, deferValidation));
+    }
     ministryEditor(member, group);
+  }
+  // The Member page's groups (#2668), in the approved mockup's order. "more"
+  // is the More name fields disclosure at the end of the Name panel.
+  const MEMBER_GROUPS = [
+    ["name", ["first_name", "middle_name", "last_name"]],
+    ["more", ["prefix", "suffix", "nickname", "maiden_name"]],
+    ["about", ["birth_date", "gender", "marital_status", "language"]],
+    ["contact", ["email", "mobile_phone", "home_phone", "work_phone"]],
+  ];
+  function memberPanel(parent, member, key, title) {
+    // One of a Member's family panels, named by its h2.
+    const id = "member-" + member.id + "-" + key;
+    const panel = node("section", null, parent, {class: "panel member-panel", id: id + "-panel",
+      "aria-labelledby": id + "-heading"});
+    node("h2", title, panel, {id: id + "-heading"});
+    return panel;
+  }
+  function aboutTitle(member) {
+    // "About Francis", following the first name as it is typed.
+    const first = String(memberValues(member).first_name || "").trim();
+    return first ? "About " + first : "About this person";
+  }
+  function moreNames(member, parent, definitions) {
+    // Prefix, suffix, nickname and maiden name behind one disclosure (#2668).
+    // It starts open whenever one of them holds a value, differs from parish
+    // records or carries a mark or a choice, so nothing the parish holds is
+    // hidden; it starts closed only when all are empty. Anything that focuses
+    // a field inside opens it first (reveal()). Returns its body.
+    const details = node("details", null, parent, {class: "more-names", id: "member-" + member.id + "-more-names"});
+    const summary = node("summary", null, details);
+    icon("chevron-right", summary);
+    const words = node("span", "More name fields", summary);
+    node("span", "Prefix, suffix, nickname, maiden name", words, {class: "more-names-hint"});
+    details.open = definitions.some((definition) => {
+      const value = memberValues(member)[definition.name];
+      return String(value ?? "").trim() || definition.changed || definition.conflict || definition.added ||
+        conflicts.has((member.proposed ? "proposed_members." : "members.") + member.id + "." + definition.name) ||
+        canonical(value, definition.name) !== canonical(initialMember(member)[definition.name], definition.name);
+    });
+    return node("div", null, details, {class: "more-names-body"});
+  }
+  function reveal(element) {
+    // Open every closed disclosure around ``element`` (More name fields), so
+    // it can be seen and take focus. Returns the element.
+    for (let closed = element?.closest("details:not([open])"); closed;
+      closed = closed.parentElement?.closest("details:not([open])")) closed.open = true;
+    return element;
+  }
+  function memberField(member, index, definition, group, fields, deferValidation) {
+    // One census field of a Member: its label, control and one shared line
+    // under it for its error or its status (#2668, the UI-R-015 exception),
+    // plus the birth date's Unknown and the language's "Which language?".
+    const id = "member-" + member.id + "-" + definition.name;
+    const path = (member.proposed ? "proposed_members." : "members.") + member.id + "." + definition.name;
+    const choices = definition.choices || [];
+    const labelText = definition.label + (definition.required ? " (required)" : " (optional)");
+    let language = null, other = null, statusLine = null;
+    if (definition.name === "language") {
+      // One language control (#2668): English, Spanish or Another language,
+      // which shows "Which language?" directly under it (appearing below the
+      // control, it moves nothing above). The answer stays the text box's
+      // value (member-<id>-language); it is turned off and hidden, holding
+      // the chosen language, unless Another language is chosen.
+      node("label", labelText, group, {for: id + "-choice"});
+      language = node("select", null, group, {id: id + "-choice",
+        "aria-describedby": id + "-choice-inline-error " + id + "-status"});
+      [["", "Choose an option"], ["English", "English"], ["Spanish", "Spanish"], ["other", "Another language"]].forEach(
+        ([value, label]) => node("option", label, language, {value}));
+      language.required = definition.required;
+      language.disabled = conflicts.has(path);
+      statusLine = errorLine(group, id + "-choice-inline-error", Object.values(fieldMessages(
+        {...definition, choices: ["English"]}))).parentElement;
+      other = node("div", null, group, {id: id + "-other", class: "language-other"});
+    }
+    const parent = other || group;
+    if (definition.kind === "phone") {
+      tipLabel(labelText, id, "Use a US number, or + and the country code for an international " +
+        "number. You can add an extension.", parent);
+    } else node("label", language ? "Which language? (required)" : labelText, parent, {for: id});
+    const input = node(choices.length ? "select" : "input", null, parent, {id,
+      autocomplete: "off", "aria-describedby": id + "-inline-error " + id + "-status" +
+        (definition.added ? " " + id + "-added" : "")});
+    if (choices.length) {
+      if (!choices.includes("")) node("option", "Choose an option", input, {value: ""});
+      choices.forEach((value) => node("option", value || "Unknown", input, {value}));
+      if (definition.value && !choices.includes(definition.value)) {
+        node("option", "Current record: " + definition.value, input, {value: definition.value});
+      }
+    } else {
+      input.type = definition.kind === "date" ? "date" : "text";
+      input.maxLength = definition.max_length;
+    }
+    if (definition.kind === "date") input.max = form.today;
+    input.required = definition.required;
+    if (definition.name === "email") input.inputMode = "email";
+    if (definition.kind === "phone") input.inputMode = "tel";
+    // Directly under the field. Its status shares this line (the language's
+    // shares the drop-down's), so the line keeps room for every message and
+    // status the field can show, and neither coming nor going moves anything.
+    const line = errorLine(parent, id + "-inline-error", Object.values(fieldMessages({...definition,
+      required: definition.required || definition.kind === "date"}))).parentElement;
+    statusLine ||= line;
+    const status = node("p", "", statusLine, {id: id + "-status", class: "muted family-status"});
+    reserveError(statusLine, [definition.conflict ? "Your requested change is awaiting parish review." : "",
+      member.proposed || definition.available ? "" : "Not available in parish records."].filter(Boolean));
+    addedBadge(definition, id, group);
+    if (other) group.append(other);
+    let unknown = null;
+    if (definition.kind === "date") {
+      const label = node("label", null, group);
+      unknown = node("input", null, label, {type: "checkbox", id: id + "-unknown"});
+      label.append(document.createTextNode(" Birth date is unknown"));
+      // Always shown, so ticking the box moves nothing (#1674). It is also
+      // the visible reason the greyed birth-date field names.
+      node("p", "Choosing Unknown clears and turns off the birth date field. " +
+        "It requests removal of any recorded birth date, subject to parish review.", group,
+        {id: id + "-unknown-help", class: "muted"});
+      unknown.setAttribute("aria-describedby", id + "-unknown-help");
+      input.setAttribute("aria-describedby", input.getAttribute("aria-describedby") + " " + id + "-unknown-help");
+      unknown.disabled = conflicts.has(path);
+      unknown.addEventListener("change", () => {
+        input.value = "";
+        unknownState();
+        input.dispatchEvent(new Event("input"));
+        validateField(input, {...definition, required: !unknown.checked});
+      });
+    }
+    // The language drop-down's own check: a choice is required.
+    const choiceDefinition = {...definition, choices: ["English"]};
+    const validateChoice = () => validateField(language, choiceDefinition);
+    if (language) {
+      language.addEventListener("change", () => {
+        input.value = language.value === "other" ? "" : language.value;
+        languageState();
+        input.dispatchEvent(new Event("input"));
+        validateChoice();
+        validate();
+        if (language.value === "other") input.focus();
+      });
+      language.addEventListener("blur", (event) => {
+        if (!deferValidation() && !event.relatedTarget?.closest?.(".family-nav")) validateChoice();
+      });
+    }
+    function languageState() {
+      // "Which language?" shows, and is asked, only for Another language.
+      other.hidden = language.value !== "other";
+      input.disabled = language.value !== "other";
+      input.required = definition.required && !input.disabled;
+    }
+    function unknownState() {
+      // A ticked Unknown greys the empty birth-date field (disabled, so it
+      // is neither typed in nor validated); unticked, it is required again.
+      input.disabled = unknown.checked;
+      input.required = !unknown.checked;
+    }
+    function setValue(value) {
+      if (unknown) {
+        unknown.checked = value === "unknown";
+        unknownState();
+        input.value = unknown.checked ? "" : value;
+      } else input.value = definition.kind === "phone" ? Phone.format(value) : value;
+      if (language) {
+        language.value = ["", "English", "Spanish"].includes(value) ? value : "other";
+        languageState();
+      }
+    }
+    setValue(memberValues(member)[definition.name]);
+    function update() {
+      // A reformatted but unchanged phone keeps the parish record's exact
+      // value; a real change is sent as typed and normalized by the server.
+      const original = initialMember(member)[definition.name];
+      // A newly added person has no record to keep, so only a stored value
+      // (never undefined) can replace what was typed.
+      const value = unknown?.checked ? "unknown" :
+        definition.kind === "phone" && original !== undefined && Phone.same(input.value, original) ?
+          original : input.value;
+      memberValues(member)[definition.name] = value;
+      if (["first_name", "last_name"].includes(definition.name)) retitle("member-" + member.id, memberName(member, index));
+      const about = document.getElementById("member-" + member.id + "-about-heading");
+      if (definition.name === "first_name" && about) about.textContent = aboutTitle(member);
+      const changed = definition.changed || (definition.kind === "phone" ? !Phone.same(value, original) :
+        canonical(value, definition.name) !== canonical(original, definition.name));
+      // A proposed Member has no parish record, so comparing with one only
+      // marks every field (#1675); the empty line keeps its place.
+      status.textContent = definition.conflict ? "Your requested change is awaiting parish review." :
+        member.proposed || changed ? "" : !definition.available ? "Not available in parish records." : "";
+      if (changed && !member.proposed && !definition.conflict) updated(status);
+    }
+    input.addEventListener("input", () => { update(); input.setCustomValidity(""); });
+    const validate = () => validateField(input, {...definition, required: input.required});
+    // Reformat a recognized phone number once the Family leaves the field.
+    if (definition.kind === "phone") input.addEventListener("blur", () => {
+      if (Phone.parse(input.value) !== null) input.value = Phone.format(input.value);
+    });
+    input.addEventListener("blur", (event) => {
+      // Revealing an error during a button's mousedown can move that button
+      // before mouseup, swallowing the click. Review validates after click.
+      if (!deferValidation() && !event.relatedTarget?.closest?.(".family-nav")) validate();
+    });
+    if (input.tagName === "SELECT") input.addEventListener("change", validate);
+    update();
+    if (language) fields.push(validateChoice);
+    fields.push(validate);
+    conflictChoice(path, input, group, (value) => {
+      setValue(value);
+      if (unknown) unknown.disabled = false;
+      if (language) language.disabled = false;
+    });
   }
   function ministryChoices(member) {
     const group = member.proposed ? "proposed_members" : "members";
@@ -1295,8 +1436,12 @@
     // none of the Member's requests share, earlier ones included
     // (Administrator, 2026-10-18, #1591). The notice says so, but only
     // when that box is drawn (the service module is on).
+    // A family info notice (#2668), the same words.
+    const notice = node("div", null, panel, {class: "notice notice-info ministry-notice"});
+    icon("info", notice);
     node("p", "If you choose to join a ministry or stop participating in one, that ministry's leaders will see this person's email address and phone numbers so they can follow up." +
-      (form.service ? " If the physical limitations box below is checked, they are not shared." : ""), panel);
+      (form.service ? " If the physical limitations box below is checked, they are not shared." : ""),
+    node("div", null, notice, {class: "notice-body"}));
     limitationEditor(member, panel);
     const choices = ministryChoices(member), current = ministryCurrent(member);
     const locked = Boolean(form.service && serviceEntry(member).cannot_serve);
@@ -1347,7 +1492,12 @@
       row.classList.toggle("stopping", choices.leave.includes(option.id));
     });
     const details = node("details", null, choicesBox, {class: "ministry-join"});
-    const summary = node("summary", joinLabel(), details);
+    // "Join more ministries" on every device (#2668): the parish's default
+    // Ministry text ("tap or click here to join more ministries") still
+    // names it.
+    const summary = node("summary", null, details);
+    icon("plus", summary);
+    summary.append("Join more ministries");
     if (locked) {
       // A <summary> cannot be disabled natively: mark it disabled for
       // assistive technology, take it out of the tab order, and refuse to open.
@@ -1397,12 +1547,6 @@
     node("p", heading, parent);
     const list = node("ul", null, parent);
     names.forEach((name) => node("li", name, list));
-  }
-  function joinLabel() {
-    // "Tap" on a touch-only device (a phone or tablet), "Click" everywhere else.
-    const touch = window.matchMedia("(pointer: coarse)").matches &&
-      !window.matchMedia("(any-pointer: fine)").matches;
-    return (touch ? "Tap" : "Click") + " here to join more ministries";
   }
   function ministryReview(member, parent) {
     if (!ministryEligible(member)) return;
@@ -2028,7 +2172,7 @@
         }
         Object.entries(inputs).forEach(([component, input]) => {
           const value = answers.family[name];
-          if (name === "email_opt_out") input.value = value === null ? "" : String(value);
+          if (name === "email_opt_out") input.checked = value === true;
           else if (!["country", "region"].includes(component)) input.value = value[component];
           input.setCustomValidity("");
           const explanation = document.getElementById(input.id + "-constraint");
@@ -2041,13 +2185,28 @@
         const id = "family-" + name;
         tipLabel("Opt out of all parish emails", id, "The parish will follow up on this request. " +
           "It does not change emails about this campaign.", group);
-        const input = node("select", null, group, {id, "aria-describedby": output.id});
-        if (initial.family[name] === null) node("option", "Not provided", input, {value: ""});
-        node("option", "No", input, {value: "false"});
-        node("option", "Yes", input, {value: "true"});
-        inputs.value = input;
-        input.addEventListener("change", () => {
-          answers.family[name] = input.value === "" ? null : input.value === "true";
+        // A checkbox (#2668), the toggletip's words its reason. Checked sends
+        // true. Unchecked sends false, except that a parish record with no
+        // answer (null) stays null, as the old "Not provided" choice did, so
+        // an untouched or re-unchecked box changes nothing.
+        const box = node("input", null, null, {type: "checkbox", id,
+          "aria-describedby": id + "-inline-error " + output.id});
+        const row = group.querySelector(".tip-line");
+        const label = row.querySelector("label");
+        label.textContent = "";
+        label.classList.replace("label", "check");
+        label.append(box, " Opt out of all parish emails");
+        // The box's own words name it; the group's legend is for screen
+        // readers. Its own error line, keeping room for the server's only
+        // refusal of it (responses/census.py), and then its status line
+        // follow the box's row, so a
+        // refusal never lands inside the label and its name.
+        group.querySelector("legend").classList.add("visually-hidden");
+        const error = errorLine(group, id + "-inline-error", ["Review the parish email preference."]);
+        row.after(error.parentElement, output);
+        inputs.value = box;
+        box.addEventListener("change", () => {
+          answers.family[name] = box.checked ? true : initial.family[name] === null ? null : false;
           status(definition, output);
         });
       } else {
@@ -2429,6 +2588,7 @@
     const invalid = [...page.element.querySelectorAll("input, select, textarea")].find(
       (input) => !input.disabled && !input.checkValidity());
     if (invalid) {
+      reveal(invalid);
       navNote(inlineError(invalid) ? "" : "Please check " + questionName(invalid) + ".", invalid);
       invalid.focus();
       return false;
@@ -2629,6 +2789,7 @@
       } else {
         const invalid = editor.querySelector("input:invalid, select:invalid, textarea:invalid");
         showPage(pageOf(invalid), {focus: false});
+        reveal(invalid);
         // Review may have moved to another page, so the note always names
         // the question and its page. Checked after showPage, so the invalid
         // control's own error line is on screen: then the note is quiet (for
@@ -2641,7 +2802,7 @@
         invalid?.focus();
       }
     });
-    const targetElement = target ? document.getElementById(target) : null;
+    const targetElement = reveal(target ? document.getElementById(target) : null);
     showPage(pageOf(targetElement) || currentPage || "intro", {focus: !targetElement});
     if (!anchored) { targetElement?.focus(); return; }
     targetElement?.focus({preventScroll: true});
