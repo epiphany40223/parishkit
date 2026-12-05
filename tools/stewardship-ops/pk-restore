@@ -105,8 +105,9 @@
 # retarget-image and pull, runs database-grants --after-restore SET when the
 # image has the off-site uploader (below), moves cache/static aside and
 # cache/static.next in, runs revoke-automation-sessions when the image has
-# it, and restore-begin; 8 starts web and caddy only and waits for web's
-# health.
+# it, and restore-begin; 8 recreates valkey, which reads the restored
+# credentials/valkey/server.acl only when it starts (#2631), then starts web
+# and caddy only and waits for web's health.
 # The scheduler, worker, mail-dispatch and installers stay stopped until
 # the Restore review is released.
 #
@@ -407,7 +408,7 @@ EOF
     [ "$from" -gt 5 ] || echo "5. Start postgres and valkey; database-roles --confirm-deployment $uuid; the database marker must then be $uuid."
     [ "$from" -gt 6 ] || echo "6. Copy the dump into the PostgreSQL store, convert it with pg_restore, delete the dump copy, then replace the public schema in one psql transaction that marks the schema as set $set_name; delete the SQL."
     echo "7. retarget-image to $image, $pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static.next in, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
-    echo "8. Start $start and wait for web's health."
+    echo "8. Recreate valkey (it reads the restored password list only when it starts); start $start and wait for web's health."
     echo "Log: $log_dir/restore-STAMP.log"
     exit 0
 fi
@@ -458,7 +459,7 @@ EOF
     [ "$from" -gt 4 ] || echo "4. Move config, credentials, media and the provisioning record aside as NAME.pre-restore-STAMP; put the set's in place, owned by $owner, keeping the host's off-site uploader password file when the set has none."
     [ "$from" -gt 6 ] || echo "6. Copy the dump into the PostgreSQL store, convert it with pg_restore, delete the dump copy, then replace the public schema in one psql transaction that marks the schema as set $set_name; delete the SQL."
     echo "7. retarget-image to $image, pull, database-grants --after-restore $set_name (when the image has the off-site uploader), move cache/static aside and cache/static.next in, revoke-automation-sessions (when the image has it), restore-begin --backup-at $set_name."
-    echo "8. Start web and caddy only and wait for web's health; then the Restore review."
+    echo "8. Recreate valkey (it reads the restored password list only when it starts); start web and caddy only and wait for web's health; then the Restore review."
     echo "Log: $log_dir/restore-STAMP.log"
     exit 0
 fi
@@ -1984,6 +1985,23 @@ oneoff "restore-begin" admin-recovery restore-begin \
     --config "$services/admin-recovery.yaml" --backup-at "$set_name"
 
 current=8
+# Valkey reads its password list (credentials/valkey/server.acl, a bind
+# mount) only when it starts (#2631). On the deployment's own host, step 1
+# left it running on the list from before step 4 replaced the file, and
+# `up web caddy` does not recreate a service whose mounted file changed
+# only its contents, so a set whose passwords differ would leave web and
+# the background services refused by it. Recreating it here is safe: the
+# only services that sign in to it (web, worker, scheduler, mail-dispatch)
+# have been stopped since step 1 (backup-worker has a valkey identity but
+# no route to valkey), and step 7's one-offs never use it, so no client
+# holds a connection; its data is a bind-mounted append-only
+# file the recreate keeps. postgres is left alone: it reads its password
+# file only when it first initializes an empty store. A replacement or
+# drill host's step 5 started valkey after step 4 already; recreating it
+# there too costs seconds and covers a resume whose valkey an earlier run
+# started. A failure here resumes at step 7, which is safe to repeat.
+step "8. Recreating valkey so it reads the restored password list"
+limited "$LIMIT_START" "recreating valkey" "${dc[@]}" up --detach --wait --force-recreate --no-deps valkey
 if [ "$drill" -eq 1 ]; then
     step "8. Starting web alone, with no route out (drill)"
     # Created, cut off from every network that is not internal, checked,
