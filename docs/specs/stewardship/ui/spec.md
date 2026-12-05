@@ -93,8 +93,8 @@ audiences under [help](#help).
   the review entries, and Help and the person's name and role in the
   sidebar's foot. The name reads "Last, First MI." (the middle name's
   initial and a period), or "Last, First" with no middle name, taken from
-  the user's one Name on the Users page, which is entered in "Last, First"
-  form; a Name with no comma is shown as entered, and with no Name the
+  the user's one Name on the Users page, whose help line asks for "Last,
+  First" (for example, Smith, Ann M.); a Name with no comma is shown as entered, and with no Name the
   person's email address is shown (Administrator, 2026-12-05,
   [#2678](https://github.com/epiphany40223/parishkit/pull/2678)). It costs
   one read per page. Its page-wide notices, the standing banners and the
