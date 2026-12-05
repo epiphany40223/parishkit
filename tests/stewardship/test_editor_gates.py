@@ -292,6 +292,19 @@ def test_user_review_waits_for_its_fields(new):
         assert "data-missing-hint=" in email
 
 
+@pytest.mark.parametrize("new", [True, False])
+def test_user_name_asks_for_last_first(new):
+    """The Name field's help line asks for "Last, First" (the sidebar splits
+    on the first comma) and the Name input is described by it."""
+    html = user_entry(new)
+    assert (
+        '<p class="help" id="id_name_format">'
+        "Last, First (for example, Smith, Ann M.)</p>"
+    ) in html
+    name = tag(html, r'<input[^>]*name="name"[^>]*>')
+    assert "id_name_format" in re.search(r'aria-describedby="([^"]*)"', name).group(1)
+
+
 def test_leader_roles_need_one_ticked_while_shown():
     """The leader roles are a data-require-one group with the server's words."""
     source = (TEMPLATES / "campaign-fields.html").read_text(encoding="utf-8")

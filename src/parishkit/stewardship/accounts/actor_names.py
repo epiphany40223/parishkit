@@ -2,9 +2,10 @@
 
 Every staff-facing Admin page that names the Admin user who acted (a
 reviewer's decision, a follow-up's revision, a System log's actor, an
-Home's security events) shows the user's Users-page Name, in its "Last, first"
-form ("Administrator, IT"), or the account's address when the user has no
-Name, drawn by the shared ``{% actor_link %}`` tag
+Home's security events) shows the user's Users-page Name as typed
+there (the Users page asks for "Last, First", as in "Administrator, IT"), or
+the account's address when the user has no Name, drawn by the shared
+``{% actor_link %}`` tag
 (``accounts/templatetags/stewardship.py``). The tag links it to that user's
 Timeline (``admin:user_timeline``) for a reader who may open it
 (``MANAGE_USERS``, Administrators only), so a page never offers a link that
