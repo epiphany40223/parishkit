@@ -507,6 +507,15 @@ CHROME_QUERIES = {
 # integration key change holds the settings queue (one small indexed query),
 # for the banner that says other changes wait.
 BANNER_QUERIES = {"administrator": 1}
+# Not menu cost either: since #2663 every role's chrome reads the signed-in
+# person's Name for the sidebar's foot (actor_names: one query, its user row
+# a subquery); the role comes from the principal, with no read.
+ACCOUNT_QUERIES = 1
+ROLE_WORDS = {
+    "administrator": "Administrator",
+    "staff": "Staff",
+    "ministry_leader": "Ministry leader",
+}
 OPEN_COUNTS = {("administrator", True), ("staff", True)}
 DOWNLOADED = {("administrator", False), ("administrator", True), ("staff", True)}
 
@@ -595,11 +604,15 @@ def test_building_the_menu_adds_only_the_open_counts_query(
     response, content = read(browser, reverse(f"admin:{page}"))
     assert response.status_code == 200
     assert b'aria-label="Administration"' in content
+    # The read pays for the person at the sidebar's foot: a name, and the
+    # role the principal holds.
+    assert b'<span class="account-name">' in content
+    assert f'<span class="account-role">{ROLE_WORDS[role]}</span>'.encode() in content
     before, now = CHROME_QUERIES[(role, draft)]
     if page == "index":
         # Home hands the chrome the instant it read in its own snapshot
         # (``_stewardship_display_now``), so its chrome reads no clock.
         before, now = before - 1, now - 1
-    assert counts == [now + BANNER_QUERIES.get(role, 0)], counts
+    assert counts == [now + BANNER_QUERIES.get(role, 0) + ACCOUNT_QUERIES], counts
     allowed = ((role, draft) in OPEN_COUNTS) + ((role, draft) in DOWNLOADED)
     assert now <= before + allowed, counts

@@ -310,7 +310,9 @@ def test_the_bridge_keeps_a_classic_pages_layout(page, component_origin, path, w
     open_classic(page, component_origin, path, width)
     page.evaluate(PIN)
     after = page.evaluate(BODY_LAYOUT)
-    assert len(after) > 40 and page.locator("main .classic-body .btn").count() > 0
+    # Home's classic body is the smallest sample, since its Testing banner
+    # stands among the page-wide notices outside it (#2663).
+    assert len(after) > 30 and page.locator("main .classic-body .btn").count() > 0
     assert style(page.locator("html"), "backgroundColor") == FAMILY_SURFACE["light"]
     page.evaluate(UNBRIDGE)
     before = page.evaluate(BODY_LAYOUT)
@@ -332,7 +334,8 @@ SHELL_LOOK = (
     + """.concat(['color', 'backgroundColor', 'fontFamily', 'listStyleType',
       'float', 'clear', 'width', 'height', 'opacity', 'visibility', 'transform']);
   const parts = ['html', 'body', '.pk-skip-link', '.shell', 'main', '.page',
-    '.page-foot', '.page-foot *', '.topbar', '.topbar *', '.sidebar', '.sidebar *'];
+    '.page-foot', '.page-foot *', '.topbar', '.topbar *', '.sidebar', '.sidebar *',
+    '.page-notices', '.page-notices *'];
   return [...document.querySelectorAll(parts.join(', '))].map((el) => {
     const style = getComputedStyle(el);
     const fixed = el.closest('.topbar, .sidebar, .pk-skip-link');

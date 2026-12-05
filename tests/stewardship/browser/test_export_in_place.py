@@ -299,7 +299,7 @@ def test_an_admin_error_page_says_its_own_reason(page, component_origin):
     visible(button)
     refusal = page.request.get(component_origin + "/report-export-busy").text()
     # The chrome's own status and alert really come first on the page.
-    counts = refusal.index('class="admin-status"')
+    counts = refusal.index('class="page-notices"')
     assert refusal.index('role="status"', counts) < refusal.index("<h1>")
     assert refusal.index('role="alert"', counts) < refusal.index("<h1>")
     _answer_export(
