@@ -392,8 +392,113 @@ def test_run_job_reports_a_group_that_did_not_finish(harness, monkeypatch):
 
     assert result.timed_out
     assert not result.finished
+    [problem] = result.problems
+    assert f"process group {FAKE_PID} is still running" in problem
     summary = runner._failure_summary(EXIT_TIMEOUT, [result], RunnerConfig())
     assert "stuck: timeout; did not finish" in summary
+    assert problem in summary
+
+
+def test_run_job_leader_reaped_elsewhere_is_not_finished(harness, monkeypatch):
+    """PS-R-015: a timed-out job whose leader was reaped elsewhere is not
+    reported as finished, and the result and summary carry the report."""
+    harness.make_job(leader_exits_on=(), members_exit_on=())
+    monkeypatch.setattr(runner, "_leader_exited", _reaped_elsewhere)
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+    harness.job.poll = lambda: 0
+
+    result = run_job(JobConfig("lost", ["lost-job"], timeout=30), base_env={})
+
+    assert result.timed_out
+    assert not result.finished
+    [problem] = result.problems
+    assert "was reaped outside the runner" in problem
+    summary = runner._failure_summary(EXIT_TIMEOUT, [result], RunnerConfig())
+    assert "lost: timeout; did not finish" in summary
+    assert problem in summary
+
+
+def test_run_job_result_carries_refused_signals(harness, monkeypatch, caplog):
+    """PS-R-008, PS-R-015: a refused group signal reaches the caller in the
+    result, not only in the module logger."""
+    job = harness.make_job(stuck=True)
+    job.pid = 1
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+
+    with caplog.at_level(logging.ERROR, logger="parishkit.pk_cron_runner"):
+        result = run_job(JobConfig("odd", ["odd-job"], timeout=30), base_env={})
+
+    assert not result.finished
+    assert result.problems[0].startswith("refusing to send SIGTERM to process group 1")
+    assert result.problems[1].startswith("refusing to send SIGKILL to process group 1")
+    assert "is still running" in result.problems[2]
+    assert all(problem in caplog.text for problem in result.problems)
+    assert _signals(job) == []
+
+
+@pytest.mark.parametrize(
+    "error", [KeyboardInterrupt, SystemExit, MemoryError, OSError("wait failed")]
+)
+def test_exception_out_of_the_wait_stops_and_reaps_the_group(
+    harness, monkeypatch, error
+):
+    """PS-R-013: any other exception leaving the wait first stops the
+    group (TERM, grace, KILL) and reaps the leader, then propagates, so the
+    job does not outlive its supervisor."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+    fake_wait = job.wait
+    calls = []
+
+    def interrupted_wait(timeout=None):
+        calls.append(timeout)
+        if len(calls) == 1:
+            raise error
+        return fake_wait(timeout)
+
+    job.wait = interrupted_wait
+    expected = error if isinstance(error, type) else type(error)
+
+    with pytest.raises(expected):
+        run_job(JobConfig("busy", ["busy-job"], timeout=30), base_env={})
+
+    assert [event for event, _when in job.events] == ["SIGTERM", "SIGKILL", "reap"]
+    assert job.events[1][1] == pytest.approx(runner.STOP_GRACE_SECONDS)
+    assert job.returncode == -KILL
+    assert runner._ACTIVE_PROCESSES == []
+
+
+@pytest.mark.parametrize("disposition", [signal.SIG_IGN, lambda *_args: None])
+def test_run_job_refuses_unless_sigchld_is_default(
+    harness, monkeypatch, caplog, disposition
+):
+    """PS-R-003, PS-R-009: with SIGCHLD ignored the kernel reaps the job and
+    Popen reports exit 0 for a failure, so run_job refuses to start a job
+    unless SIGCHLD is at its default. Only getsignal is patched; the real
+    disposition is untouched."""
+    real_getsignal = signal.getsignal
+
+    def getsignal(signum):
+        return disposition if signum == signal.SIGCHLD else real_getsignal(signum)
+
+    monkeypatch.setattr(runner.signal, "getsignal", getsignal)
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+    config = RunnerConfig(jobs=[JobConfig("job", ["some-job"])])
+    logger = logging.getLogger("test.runner.sigchld")
+
+    with caplog.at_level(logging.ERROR, logger=logger.name):
+        exit_code, [result] = run_jobs(config, base_env={}, logger=logger)
+
+    assert harness.spawned == []
+    assert not result.started
+    assert not result.ok
+    assert result.returncode == runner.EXIT_JOB_FAILED
+    assert exit_code == runner.EXIT_JOB_FAILED
+    [problem] = result.problems
+    assert "SIGCHLD is not at its default" in problem
+    assert "job job did not start: SIGCHLD" in caplog.text
+    summary = runner._failure_summary(exit_code, [result], config)
+    assert "- job: did not start" in summary
 
 
 def test_run_jobs_timeout_code_wins_when_continuing(harness, monkeypatch):

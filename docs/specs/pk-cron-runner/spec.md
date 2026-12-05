@@ -239,18 +239,27 @@ default `run/runner.lock`), `stale_after`/`stale_action` from CLI (default actio
 
 For each selected job, `run_jobs` logs `running job <name>: <redacted argv>`
 (info), runs it, appends the `JobResult`, and on failure logs why (error,
-`_log_job_failure`): `job <name> timed out: limit <n>s, elapsed <n>s` (adding
-that the job did not finish when its group survived `SIGKILL`), `job <name> was
-ended by signal <n>`, or `job <name> failed with exit code <rc>`; if
+`_log_job_failure`): `job <name> did not start: <reason>`, `job <name> timed
+out: limit <n>s, elapsed <n>s` (adding that the job did not finish when
+`finished` is false), `job <name> was ended by signal <n>`, or `job <name>
+failed with exit code <rc>`; if
 `stop_on_first_failure` it breaks. The captured
 child stdout/stderr is kept in the result. It is not logged by `run_jobs`, but if
 `slack.include_output` / `RunnerConfig.include_output_in_slack` is true, the
 bounded redacted output is embedded in the CRITICAL failure summary, which goes
 to both Slack (when configured) and the runner's normal log handlers.
 
-`run_job(job, *, base_env, on_timeout=None)` is the library entry point (no exception
-escapes — every outcome is a `JobResult`):
+`run_job(job, *, base_env, on_timeout=None)` is the library entry point. Every
+outcome of the job is a `JobResult`; the call blocks until that result is known:
 
+- **`SIGCHLD` check:** unless `signal.getsignal(SIGCHLD)` is `SIG_DFL`, the job
+  is not started and the result has `started=False`, `returncode=EXIT_JOB_FAILED`
+  and the reason in `stderr` and `problems`. With `SIGCHLD` ignored the kernel
+  reaps the job itself and `Popen` reports exit 0 for a job that failed. The
+  check cannot see the rest of the condition: nothing else in the process may
+  reap the runner's children (`waitpid(-1)`, `os.wait()`, a `SIGCHLD` handler
+  that reaps), or `Popen` reports exit 0 for them too and the stop cannot reach
+  their groups ([PS-R-009](../process-safety/spec.md#signalling)).
 - `env = {**base_env, **job.env}`: exactly the caller's `base_env` with the
   job's `env` on top; the library inherits nothing itself
   ([child environment](#child-environment)).
@@ -262,18 +271,39 @@ escapes — every outcome is a `JobResult`):
   group so a timeout can signal the whole group, not orphan grandchildren.
 - **Elapsed time** is measured with a monotonic clock from just before the
   spawn and stored in `JobResult.elapsed` for every outcome.
-- **Spawn failure** (`OSError`, e.g. missing executable or missing `cwd`):
-  `JobResult(returncode=EXIT_JOB_FAILED, stdout="", stderr=str(exc))`.
+- **Spawn failure** (`OSError`, e.g. missing executable or missing `cwd`, or no
+  temporary output file): `JobResult(returncode=EXIT_JOB_FAILED, stdout="",
+  stderr=str(exc), started=False)`, with the reason also in `problems`.
 - The live process is tracked in `_ACTIVE_PROCESSES` (for signal cleanup).
 - `process.wait(timeout=job.timeout)`. On `TimeoutExpired`: `_terminate_process`
   stops the group ([process teardown](#process-teardown-_terminate_process-_signal_handlers)),
   and `run_job` returns `JobResult(returncode=EXIT_TIMEOUT, ..., timed_out=True,
-  finished=...)` with captured output. Otherwise it returns a `JobResult` with
-  the real `returncode`. `finally` removes the process from `_ACTIVE_PROCESSES`.
+  finished=..., problems=...)` with captured output. Otherwise it returns a
+  `JobResult` with the real `returncode`. `finally` removes the process from
+  `_ACTIVE_PROCESSES`.
+- **Any other exception** leaving the wait or the stop (`KeyboardInterrupt`, a
+  caller's handler raising `SystemExit`, `MemoryError`, an unexpected `OSError`)
+  first runs `_terminate_process` on the job, so its group is stopped and its
+  leader reaped, and then propagates: a job does not outlive its supervisor
+  ([PS-R-013](../process-safety/spec.md#limits-stopping-and-reaping)). Under the
+  CLI the signal handler has already stopped the job, so this does nothing more.
+- A job's `Popen` must be stopped only by the thread running `run_job`: a stop
+  from another thread races that thread's reap. A cancellable API for Sync's
+  job runner is follow-up work
+  ([#2672](https://github.com/epiphany40223/parishkit/issues/2672)).
+- A captured-output read that fails yields a short note in place of the output.
 - `JobResult.ok` ⇔ `returncode == 0 and not timed_out`. A result tells apart an
   exit status (`returncode` ≥ 0), the signal that ended the leader
   (`end_signal`, from a negative `returncode`; `None` otherwise) and a timeout
   (`timed_out`, with `returncode == EXIT_TIMEOUT` and `end_signal` `None`).
+- `JobResult.finished` is false when the group may still be running (it
+  survived `SIGKILL`, or its leader was reaped outside the runner);
+  `JobResult.started` is false when the job never ran; and `JobResult.problems`
+  lists, in order, every start and stop report (a refused or failed group
+  signal, a leader reaped elsewhere, a group that survived `SIGKILL`, why the
+  job did not start). They are also logged to `parishkit.pk_cron_runner`, but a
+  library caller keeps them from the result. The failure summary prints each
+  under its job.
 
 **Timeout record**
 ([PS-R-014](../process-safety/spec.md#limits-stopping-and-reaping)). When a
@@ -356,6 +386,9 @@ its own ([#2672](https://github.com/epiphany40223/parishkit/issues/2672)).
    `False`; `run_job` then sets `JobResult.finished=False` and the failure
    summary says the job did not finish.
 
+Each report from the stop is logged and, through `_terminate_process(process,
+problems)`, appended to the list `run_job` returns as `JobResult.problems`.
+
 Every group signal goes through `_signal_group`, which sends it only when
 [PS-R-008](../process-safety/spec.md#signalling) allows (`_may_signal_group`):
 the group is the job's own (`start_new_session`, so its number is the PID the
@@ -380,10 +413,14 @@ reaps a job on its own and a recorded group number cannot be reused
 at import; previous handlers (and `SIGCHLD`) are restored on exit.
 
 A library caller that uses `run_job` without `_signal_handlers` (Sync's job
-runner, for example) must keep `SIGCHLD` at its default itself. With `SIGCHLD`
-ignored, the kernel reaps a job's leader on its own, `_leader_exited` raises
-`ChildProcessError`, and the stop sends no `SIGKILL` (its group number may
-already be reused), so a member that ignores `SIGTERM` is left running.
+runner, for example) must keep `SIGCHLD` at its default itself, and nothing else
+in its process may reap the runner's children: no `waitpid(-1)`, no `os.wait()`,
+no `SIGCHLD` handler that reaps. `run_job` refuses to start a job unless
+`SIGCHLD` is at its default, but it cannot detect a foreign reaper. A child
+reaped elsewhere is reported by `Popen` as exit 0 whatever its real status; if
+it is found reaped during a stop, `_leader_exited` raises `ChildProcessError`
+and no `SIGKILL` follows (its group number may already be reused), so a member
+that ignores `SIGTERM` is left running and the job is reported not finished.
 
 ### Lock acquisition & stale-lock recovery (`LockFile`)
 
@@ -577,6 +614,12 @@ Locked-down behavior and the injection seams used:
   never signalled by bare PID; a failed `killpg` has no bare-PID fallback; a
   reaped leader gets nothing; forbidden groups are refused; a timeout through
   `run_job`, `run_jobs` and `main` (CLI `--timeout` override) reports code 4;
+  a stop report (refused signal, leader reaped elsewhere, group surviving
+  `SIGKILL`) is in `JobResult.problems` and the failure summary, and a leader
+  reaped elsewhere is not finished; any other exception out of the wait sends
+  `SIGTERM`, then `SIGKILL` after the grace, reaps, then propagates; a job is
+  refused, unspawned, when `SIGCHLD` is ignored or has a handler (only
+  `signal.getsignal` is patched);
   the timeout record comes before any signal and carries the job, limit and
   elapsed time; a failing recorder leaves the outcome unchanged and the timeout
   on standard error. Signals: HUP, INT and TERM are handled even when ignored at

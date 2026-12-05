@@ -435,8 +435,10 @@ def test_run_job_reports_startup_failure(tmp_path):
     result = run_job(job, base_env=os.environ)
 
     assert not result.ok
+    assert not result.started
     assert result.returncode == EXIT_JOB_FAILED
     assert "No such file" in result.stderr or "cannot find" in result.stderr
+    assert result.problems == (f"job bad-cwd did not start: {result.stderr}",)
 
 
 def test_run_jobs_continue_and_summarize():
