@@ -37,9 +37,11 @@ decides by a page's base template:
   that is gone, and About this site, Privacy policy and Terms of use
   ([#2633](https://github.com/epiphany40223/parishkit/issues/2633)), and the
   Family form, whose chrome, fields and confirmations are the family's
-  ([#2648](https://github.com/epiphany40223/parishkit/issues/2648)); its
-  Member pages (F3) and its Financial and Review pages (F4) are rebuilt on
-  them next. Until a page converts, it is classic.
+  ([#2648](https://github.com/epiphany40223/parishkit/issues/2648)), with
+  its Member pages grouped in family panels
+  ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)); a Member
+  summary card and its Financial and Review pages (F4) are rebuilt on them
+  next. Until a page converts, it is classic.
 - **The Admin shell is one shell.** Once the [new shell](#shells) ships, it
   frames every Admin page, and this spec governs it around a classic body
   too. The [UX conventions](../ui-conventions/spec.md) still govern the
@@ -264,7 +266,7 @@ it has a row here.
 | Departs from | Exception | Reason | Decision |
 |---|---|---|---|
 | [UI-R-032](../../ui-conventions/spec.md#tables) | Review decisions (Accept, Edit, Ignore) are labelled buttons, not icon buttons; each is still named for its row | As icons they needed a paragraph of help | Approved with the mockups, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
-| [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | In the Family form, a Member's field has one reserved line for its error or its Updated mark | Nothing moves as either appears | Approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)) |
+| [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | In the Family form, a Member's field has one reserved line for its error or its status (Updated, not available, awaiting review) | Nothing moves as either appears, and each field takes one line less | Updated approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); the Not available and awaiting-review lines approved, 2026-12-05 ([#2677](https://github.com/epiphany40223/parishkit/pull/2677)); built in [#2668](https://github.com/epiphany40223/parishkit/issues/2668) |
 | [UI-R-001](../../ui-conventions/spec.md#pages-and-navigation) | Family sign-in and status pages work without script; the Family form shows a notice | Families use whatever device they have, and an emailed link cannot be re-sent | Existing rule ([Family portal](../ui-conventions/spec.md#family-portal)) |
 | [UI-V-001 to UI-V-003](../../ui-conventions/spec.md#appearance) | Family pages follow the device, with no switch; until their dark scheme ships they stay light | A Family has no account to keep a choice | Approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)) |
 | [UI-V-002, UI-V-003](../../ui-conventions/spec.md#appearance) | The Admin portal's Appearance choice is kept per browser, as in [colour scheme](../ui-conventions/spec.md#colour-scheme) | Keeping it on the account needs a schema change | Kept for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
