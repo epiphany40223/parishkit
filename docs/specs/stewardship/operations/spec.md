@@ -3334,7 +3334,10 @@ ParishSoft load stopped at its own time bound is a WARNING too
 (`source_load_budget`), since the refresh retries it as a
 [slow provider](../background-processing/spec.md#full-cycle). A helper entry is
 written right after the kill and names the helper (a mail, ParishSoft or provider
-check helper) and the task it served, when a worker runs it. A web worker
+check helper) and the task it served, when a worker runs it. The go-live
+public web address check's DNS helper, killed at five seconds, is
+`origin_check` with the helper `origin_check_worker`
+([#2671](https://github.com/epiphany40223/parishkit/issues/2671)). A web worker
 killed by Gunicorn's master is a `helper_timed_out` ERROR as well, which the
 master writes just before the kill on the web login's own connection, without
 loading Django. It is `web_drain` when a worker is still serving at the end of

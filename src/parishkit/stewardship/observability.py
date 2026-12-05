@@ -346,6 +346,10 @@ TIMEOUT_LIMITS = frozenset(
         # while drawing a daily digest's comparison charts (#1018 slice 7):
         # a durable timeout kind (audit.schemas.TIMEOUT_KINDS).
         "digest_chart",
+        # The go-live public web address check's DNS helper was killed at
+        # its five-second limit (#2671 H2, origin_check): a durable timeout
+        # kind (audit.schemas.TIMEOUT_KINDS).
+        "origin_check",
         # The scheduler's web liveness probe (#392 L1, jobs.web_health): one
         # request's socket timeout, or a probe thread still running past
         # its limit.

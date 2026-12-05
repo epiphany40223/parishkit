@@ -664,8 +664,8 @@ def origin_check_doubles(monkeypatch):
     """Stub the helper subprocess and the resolver so neither can be reached."""
     from parishkit.stewardship import origin_check, origin_check_worker
 
-    run = Mock(return_value=SimpleNamespace(returncode=0, stdout=b"ready\n"))
-    monkeypatch.setattr(origin_check.subprocess, "run", run)
+    run = Mock(return_value=(0, b"ready\n"))
+    monkeypatch.setattr(origin_check, "_run_helper", run)
     lookup = Mock(return_value=[("stub",)])
     monkeypatch.setattr(origin_check_worker.socket, "getaddrinfo", lookup)
     return run, lookup
@@ -720,7 +720,7 @@ def test_go_live_origin_check_is_unchanged_outside_local(monkeypatch):
     ]
     for origin, profile in expected:
         assert origin_check.check_public_origin(origin, profile) is True
-    assert [json.loads(call.kwargs["input"]) for call in run.call_args_list] == [
+    assert [json.loads(call.args[0]) for call in run.call_args_list] == [
         {"origin": origin, "profile": profile.value} for origin, profile in expected
     ]
     # The helper's verdict is still the resolver's, including for localhost.
