@@ -26,6 +26,15 @@ import pytest
 
 from parishkit.parishsoft import DEFAULT_API_BASE_URL
 
+from .test_ops_ssh_kex import (
+    NO_PQ,
+    SSH_OPTIONS,
+    SSH_OPTIONS_OLD,
+    SSH_Q,
+    SSH_Q_NONE,
+    SSH_Q_OLD,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "stewardship-local.sh"
 VM_SCRIPT = ROOT / "tools" / "stewardship-local-vm.sh"
@@ -174,7 +183,9 @@ esac
 exit 0
 """
 
-FAKE_SSH = r"""
+FAKE_SSH = (
+    SSH_Q
+    + r"""
 n=$(ls "$FAKE_STDIN_DIR" | wc -l | tr -d ' ')
 echo "ssh $*" >>"$FAKE_LOG"
 cat >"$FAKE_STDIN_DIR/$n"
@@ -184,6 +195,7 @@ case "$*" in
     *) exit 0 ;;
 esac
 """
+)
 
 FAKE_GIT = r"""
 case "$*" in
@@ -208,7 +220,7 @@ echo "fake 1 1 ${FAKE_MAC_FREE_KB-104857600} 1% /"
 MAC_FREE = "104857600"
 
 
-def run_local(tmp_path, *args, status="Running", env=None, stdin=""):
+def run_local(tmp_path, *args, status="Running", env=None, stdin="", fake_ssh=FAKE_SSH):
     """Run the laptop half with the stand-ins; return (result, calls, stdins)."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     bin_dir = tmp_path / "bin"
@@ -221,7 +233,7 @@ def run_local(tmp_path, *args, status="Running", env=None, stdin=""):
     (checkout / "README.md").write_text("readme\n")
     (checkout / "deploy" / "stewardship" / "Dockerfile").write_text("FROM x\n")
     executable_stub(bin_dir, "limactl", FAKE_LIMACTL)
-    executable_stub(bin_dir, "ssh", FAKE_SSH)
+    executable_stub(bin_dir, "ssh", fake_ssh)
     executable_stub(bin_dir, "git", FAKE_GIT)
     executable_stub(bin_dir, "df", FAKE_MAC_DF)
     home = tmp_path / "home"
@@ -390,6 +402,22 @@ def test_up_outside_a_checkout_is_refused_before_ssh(tmp_path):
     assert ssh_calls(calls) == []
 
 
+def test_the_post_quantum_exchange_this_ssh_knows_is_required(tmp_path):
+    """An older ssh offers the name it knows; one that knows none is refused
+    before any connection (#2594)."""
+    result, calls, _ = run_local(
+        tmp_path / "old", "up", fake_ssh=FAKE_SSH.replace(SSH_Q, SSH_Q_OLD)
+    )
+    assert result.returncode == 0, result.stderr
+    assert len(ssh_calls(calls)) == 2
+    assert all(c.startswith(f"ssh {SSH_OPTIONS_OLD} -F ") for c in ssh_calls(calls))
+    result, calls, _ = run_local(
+        tmp_path / "none", "up", fake_ssh=FAKE_SSH.replace(SSH_Q, SSH_Q_NONE)
+    )
+    assert result.returncode == 1 and NO_PQ in result.stderr
+    assert ssh_calls(calls) == []
+
+
 def test_up_takes_the_options_and_marks_a_dirty_checkout(tmp_path):
     """--families and the environment reach the VM half; -dirty when edited."""
     result, calls, _ = run_local(
@@ -415,7 +443,7 @@ def test_up_takes_the_options_and_marks_a_dirty_checkout(tmp_path):
     # moves the configuration directory.
     assert "lima-pk-local" in ssh_calls(calls)[1]
     assert "-F /lima/elsewhere/pk-local/ssh.config" in ssh_calls(calls)[1]
-    assert "-o ControlPath=none" in ssh_calls(calls)[1]
+    assert ssh_calls(calls)[1].startswith(f"ssh {SSH_OPTIONS} -F ")
     result, calls, _ = run_local(tmp_path / "bad", "up", "--families", "0")
     assert result.returncode == 1 and "positive integer" in result.stderr
     assert ssh_calls(calls) == []

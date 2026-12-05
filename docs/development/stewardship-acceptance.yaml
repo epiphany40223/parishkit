@@ -341,6 +341,7 @@ sections:
     "Pre-production development policy": [OPS-04, DAT-01]
     "Post-launch schema policy": [OPS-04, DAT-01]
     "Production upgrades": [OPS-04]
+    "Operator ssh key exchange": [OPS-04]
     "Users upgrade from sign-in rules": [OPS-04, ADM-07]
     "Report email conversion": [OPS-04, DAT-02]
     "Offline bootstrap profile": [OPS-04]

@@ -25,6 +25,14 @@ import pytest
 from parishkit.parishsoft import DEFAULT_API_BASE_URL
 
 from .host_stubs import install_gnu_tools
+from .test_ops_ssh_kex import (
+    NO_PQ,
+    SSH_OPTIONS,
+    SSH_OPTIONS_OLD,
+    SSH_Q,
+    SSH_Q_NONE,
+    SSH_Q_OLD,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "stewardship-upgrade.sh"
@@ -93,13 +101,13 @@ def test_shellcheck_is_clean():
 # The local half: validation before ssh.
 
 
-def run_local(tmp_path, *args, env=None, unset=()):
+def run_local(tmp_path, *args, env=None, unset=(), ssh_q=SSH_Q):
     """Run the local half with a recording ssh; return (result, calls, stdin)."""
     bin_dir = tmp_path / "bin"
     calls = tmp_path / "ssh.calls"
     stdin = tmp_path / "ssh.stdin"
     executable_stub(
-        bin_dir, "ssh", f'echo "ssh $*" >>"{calls}"; cat >>"{stdin}"; exit 0'
+        bin_dir, "ssh", f'{ssh_q}echo "ssh $*" >>"{calls}"; cat >>"{stdin}"; exit 0'
     )
     base = {k: v for k, v in os.environ.items() if not k.startswith("STEWARDSHIP_")}
     full = {
@@ -167,6 +175,24 @@ def test_an_unknown_option_is_refused_before_ssh(tmp_path):
         assert calls == []
 
 
+def test_the_post_quantum_exchange_this_ssh_knows_is_required(tmp_path):
+    """An older ssh offers the name it knows (an upgrade or a rollback); one
+    that knows none is refused before any connection (#2594)."""
+    result, calls, _ = run_local(
+        tmp_path / "old",
+        "--rollback",
+        env={"STEWARDSHIP_PRUNE": "off"},
+        ssh_q=SSH_Q_OLD,
+    )
+    assert result.returncode == 0, result.stderr
+    assert len(calls) == 1
+    assert calls[0].startswith(f"ssh {SSH_OPTIONS_OLD} host.invalid ")
+    result, calls, _ = run_local(tmp_path / "none", ssh_q=SSH_Q_NONE)
+    assert result.returncode == 1
+    assert NO_PQ in result.stderr and "refusing" in result.stderr
+    assert calls == []
+
+
 def test_a_rollback_refuses_the_schema_change_override(tmp_path):
     """A rollback never migrates, so the override is refused, not ignored."""
     result, calls, _ = run_local(
@@ -198,8 +224,11 @@ def test_a_valid_digest_uploads_the_host_script_once(tmp_path):
     # (repo image root project yaml uuid schema_change mode) and no profile,
     # so the host half runs in production mode exactly as before the local
     # mode existed (#476: Production output byte-identical).
+    # Every ssh requires a post-quantum key exchange and its own connection
+    # (#2594).
     assert calls == [
-        'ssh host.invalid f=$(mktemp) && cat > "$f" && bash "$f" '
+        f"ssh {SSH_OPTIONS} "
+        'host.invalid f=$(mktemp) && cat > "$f" && bash "$f" '
         f"{OFFICIAL_REPO} {image} /opt/parishkit stewardship "
         f"/etc/parishkit/stewardship-deployment.yaml {UUID} 0 upgrade ; "
         'rc=$?; rm -f "$f"; exit $rc'
