@@ -1182,11 +1182,11 @@ def test_an_expired_closing_backup_is_logged_and_fails_the_run(tmp_path):
     """The closing backup runs under a limit; a kill is logged, and web serves on."""
     keys = switch(tmp_path)
     calls, output, _ = run_switch(
-        tmp_path, keys, status=1, timeout="-closing-backup", **STEP_4
+        tmp_path, keys, status=1, timeout="-closing-backup --rm", **STEP_4
     )
     assert re.search(
         r"TIMEOUT: the closing backup with the new key killed after \d+s "
-        r"\(limit 3600s\)\. Web keeps serving\.",
+        r"\(limit 9675s\)\. Web keeps serving\.",
         output,
     )
     log = next((tmp_path / "logs").glob("stewardship-upgrade-*.log")).read_text()

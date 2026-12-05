@@ -283,6 +283,14 @@ stop_job() {
     fi
     wait "$pid" 2>/dev/null || true
 }
+# A backup run, the pre-upgrade backup and the key switch's closing one. It
+# must outlast backup.BACKUP_RUN_MIN_OUTER_SECONDS (9075 s: the scheduled
+# backup lock wait 1800, DUMP_SECONDS 7200, the dump's stop grace 10 and
+# reap 5, and two stream waits of 30; #2671 step 7), so that the backup's
+# own stop and its record come first (PS-R-013), plus 600 s for its files
+# step and manifest. This file is shipped alone and cannot read that
+# constant: keep the two in step.
+backup_limit=$((9075 + 600))
 # A signal (Ctrl-C or kill on the host; SIGPIPE once a dropped ssh session
 # has taken tee's output away) ends the run like a failure, but first kills
 # and removes the one-off container a step-4 command left running (`oneoff`
@@ -452,7 +460,9 @@ oneoff() {
     job=""
     elapsed=$(( $(date -u +%s) - started ))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
-        if [ "$phase" = online ]; then
+        # Before web stops (step 1's backup and off-site copy) and once it
+        # serves again, the site stays up.
+        if [ "$phase" = online ] || [ "$phase" = prepare ] || [ "$phase" = background ]; then
             echo "TIMEOUT: $what killed after ${elapsed}s (limit ${limit}s). Web keeps serving." >&3
         else
             echo "TIMEOUT: $what killed after ${elapsed}s (limit ${limit}s). The maintenance page" >&3
@@ -2169,8 +2179,12 @@ backup_args=()
 if [ "$users_upgrade" = 1 ] && [ "$resumed" = 1 ] && [ "$previous" = "$image" ]; then
     backup_args=(backup --config "$services/backup-worker.yaml" --users-upgrade-resume)
 fi
-backup=$("${dc[@]}" run --rm -T backup-worker ${backup_args[@]+"${backup_args[@]}"} 2>&1 |
-    grep -v '"DEBUG"' | tail -1 || true)
+# Through `oneoff`, named, limited (backup_limit) and logged, so a hung
+# backup is killed and its container removed by name, as is one a signal
+# interrupts; its result line is the last one that is not a debug log line.
+oneoff "$backup_limit" "the pre-upgrade backup" backup backup-worker \
+    ${backup_args[@]+"${backup_args[@]}"} >/dev/null || true
+backup=$(grep -v '"DEBUG"' "$work/oneoff.out" | tail -1 || true)
 echo "    $backup"
 echo "$(date -u +%FT%TZ) $backup" >>"$logdir/stewardship-backup.log"
 # LOCAL refuses every off-host target, so its backup reports the copy as
@@ -2723,7 +2737,7 @@ if [ -n "$key_installed" ]; then
     # copy lock, is killed at a limit and the kill logged; its result line
     # is the last one that is not a debug log line.
     step "6. Closing backup with the new key"
-    oneoff 3600 "the closing backup with the new key" closing-backup backup-worker >/dev/null || true
+    oneoff "$backup_limit" "the closing backup with the new key" closing-backup backup-worker >/dev/null || true
     backup=$(grep -v '"DEBUG"' "$work/oneoff.out" | tail -1 || true)
     echo "    $backup"
     echo "$(date -u +%FT%TZ) $backup" >>"$logdir/stewardship-backup.log"

@@ -574,7 +574,7 @@ case "$*" in
         then echo "$FAKE_NOOP_LATER"; else echo "$FAKE_NOOP"; fi ;;
     # Step 1's backup, and the key switch's closing one, a named one-off
     # (#2548), whose call ends the same way.
-    *" --rm -T backup-worker"|*" run --rm -T backup-worker backup --config "*)
+    *" --rm -T backup-worker"|*" --rm -T backup-worker backup --config "*)
         echo '{"level":"DEBUG"}'
         if [ -n "$FAKE_BACKUP_GARBAGE" ]; then echo "ERROR: backup refused; no JSON"
         elif [ -n "$FAKE_BACKUP_FAIL" ]; then json failed
@@ -907,7 +907,8 @@ def run_host(
     signals the script starts with ignored, as under nohup. `drop_output`
     closes the script's output pipes just before the interrupt's signal
     (the returned output is then empty). `real_timeout` leaves out the
-    `timeout` stand-in, so the host's GNU `timeout` runs (Linux only).
+    `timeout` stand-in, so the host's GNU `timeout` runs (Linux only),
+    with a call containing FAKE_SHORTEN (`shorten=`) cut to a 2 s limit.
     """
     if shutil.which("jq") is None or shutil.which("sha256sum") is None:
         # The runner has both; only the in-image run (which does not see
@@ -1030,6 +1031,22 @@ def run_host(
             'if [ -n "$FAKE_TIMEOUT" ] && [[ "$*" == *"$FAKE_TIMEOUT"* ]]; then '
             'echo "timeout $*" >>"$FAKE_LOG"; exit 124; fi; '
             'while [[ $1 == -* ]]; do shift; done; shift; exec "$@"',
+        )
+    else:
+        # The host's GNU timeout, through a shim that shortens a call
+        # containing FAKE_SHORTEN to a 2 s limit and a 1 s --kill-after, so
+        # a test sees the real TERM, KILL and process group at its limit
+        # without waiting for it; every other call is passed on unchanged.
+        real = shutil.which("timeout")
+        executable_stub(
+            bin_dir,
+            "timeout",
+            'if [ -n "$FAKE_SHORTEN" ] && [[ "$*" == *"$FAKE_SHORTEN"* ]]; then '
+            "options=(); while [[ $1 == -* ]]; do "
+            "case $1 in --kill-after=*) options+=(--kill-after=1) ;; "
+            '*) options+=("$1") ;; esac; shift; done; shift; '
+            f'exec {real} "${{options[@]}}" 2 "$@"; fi; '
+            f'exec {real} "$@"',
         )
     state = tmp_path / "state"
     logs = tmp_path / "logs"
@@ -2978,14 +2995,19 @@ def test_each_step_4_one_off_container_has_its_own_name(tmp_path):
     """Named after the project, mode, run and step; no two alike."""
     calls, _, _ = run_host(tmp_path, "upgrade", noop="f", schema_change="1", env=USERS)
     names = [one_off_name(call) for call in calls if " run --name " in call]
-    # The connection limits first (#2333); the seventh and eighth: the
-    # grants, then the report email conversion (#1786).
-    assert len(names) == 8 == len(set(names))
+    # Step 1's backup (#2671), then step 4: the connection limits first
+    # (#2333); the eighth and ninth: the grants, then the report email
+    # conversion (#1786).
+    assert len(names) == 9 == len(set(names))
     assert names[-1].endswith("-reports-upgrade")
     assert all(
         re.fullmatch(r"stewardship-upgrade-\d{8}T\d{6}Z-\d+-[a-z-]+", n) for n in names
     )
-    assert [name.rsplit("-", 1)[-1] for name in names[:2]] == ["limits", "migration"]
+    assert [name.rsplit("-", 1)[-1] for name in names[:3]] == [
+        "backup",
+        "limits",
+        "migration",
+    ]
 
 
 INTERRUPTS = pytest.mark.parametrize(
@@ -3249,7 +3271,7 @@ def test_a_repeat_finishes_after_the_base_migration_or_its_grants_failed(
         calls, output, _ = run_host(
             tmp_path, "upgrade", noop="f", status=1, schema_change="1", again=True
         )
-        assert any(call.endswith(" run --rm -T backup-worker") for call in calls)
+        assert any(call.endswith("-backup --rm -T backup-worker") for call in calls)
         assert "repeat it with the" in output and "STEWARDSHIP_USERS_*" in output
         assert not any(" up --detach " in call for call in calls)
     calls, output, _ = run_host(
@@ -3257,7 +3279,7 @@ def test_a_repeat_finishes_after_the_base_migration_or_its_grants_failed(
     )
     backup = first(calls, "backup-worker")
     assert calls[backup].endswith(
-        f"run --rm -T backup-worker backup --config "
+        f"-backup --rm -T backup-worker backup --config "
         f"{tmp_path}/root/config/services/backup-worker.yaml --users-upgrade-resume"
     )
     assert ("REUSED BACKUP" in output) is reused
@@ -3290,7 +3312,7 @@ def test_a_resumed_run_refused_by_the_go_live_recheck_starts_nothing(tmp_path):
 def test_a_first_run_never_asks_the_backup_to_resume(tmp_path):
     """The resume option is only for a repeat whose documents name this image."""
     calls, _, _ = run_host(tmp_path, "upgrade", noop="f", schema_change="1", env=USERS)
-    assert any(call.endswith(" run --rm -T backup-worker") for call in calls)
+    assert any(call.endswith("-backup --rm -T backup-worker") for call in calls)
     assert not any("--users-upgrade-resume" in call for call in calls)
 
 
@@ -4665,3 +4687,94 @@ def test_the_contract_accepts_the_uploader_line_and_logs_it(tmp_path, where, for
     assert "this host's cron runs the off-site uploader:" in output
     assert f"    | {line}" in output
     assert f"Upgraded to {TARGET} in" in output
+
+
+# ---------------------------------------------------------------------------
+# The pre-upgrade backup through `oneoff` (#2671, step 6: E4; PS-R-012,
+# PS-R-013, PS-R-014).
+
+
+def test_the_pre_upgrade_backup_is_a_named_limited_one_off(tmp_path):
+    """E4: the backup runs through `oneoff`, above the backup's own limit.
+
+    Its limit is backup.BACKUP_RUN_MIN_OUTER_SECONDS (9075 s) plus 600 s, so
+    the backup's own stop of its dump, and its record, come first. A kill is
+    logged, the container removed by name, web keeps serving, and the run
+    abandons and restarts the background services.
+    """
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", status=1, timeout="-T backup-worker"
+    )
+    killed = next(call for call in calls if call.startswith("timeout "))
+    assert killed.startswith("timeout --kill-after=30 9675 docker compose ")
+    name = one_off_name(killed)
+    assert name.endswith("-backup")
+    assert re.search(
+        r"TIMEOUT: the pre-upgrade backup killed after \d+s \(limit 9675s\)\. "
+        r"Web keeps serving\.",
+        output,
+    )
+    assert calls.index(f"kill {name}") < calls.index(f"rm --force {name}")
+    assert "did not complete with its off-host copy; abandoning the upgrade" in output
+    assert calls[-1].endswith("up --detach --wait worker scheduler mail-dispatch")
+    assert not any(" stop web" in call for call in calls)
+
+
+def test_the_backup_limit_outlasts_the_backups_own():
+    """The host half cannot import backup.py; its copy of the floor must hold.
+
+    backup_limit is backup.BACKUP_RUN_MIN_OUTER_SECONDS plus a margin for
+    the files step and the manifest (PS-R-013: the backup's own stop and
+    record come first).
+    """
+    text = HOST.read_text()
+    pattern = r"^backup_limit=\$\(\((\d+) \+ (\d+)\)\)$"
+    ((floor, margin),) = re.findall(pattern, text, re.M)
+    from parishkit.stewardship import backup
+
+    minimum = getattr(backup, "BACKUP_RUN_MIN_OUTER_SECONDS", None)
+    if minimum is None:
+        pytest.skip("backup.BACKUP_RUN_MIN_OUTER_SECONDS is not on this branch yet")
+    assert int(floor) == minimum and int(margin) >= 300
+
+
+def limit_reached(tmp_path, fragment, status, **kwargs):
+    """Run with the host's GNU timeout, the call containing `fragment` hung.
+
+    The shim cuts that call's limit to 2 s (and its --kill-after to 1 s), so
+    the real TERM, and KILL if needed, reach it at its limit. The run must
+    end within 20 s of its start, leaving no process of its own behind.
+    Returns the calls, the output and the run's log.
+    """
+    if shutil.which("timeout") is None or not Path("/proc/self/environ").exists():
+        pytest.skip("needs GNU timeout and /proc (the Linux test container)")
+    mark = os.urandom(16).hex()
+    kwargs["env"] = {**kwargs.get("env", {}), "PK_UPGRADE_TEST_MARK": mark}
+    started = time.monotonic()
+    calls, output, _ = run_host(
+        tmp_path,
+        "upgrade",
+        status=status,
+        hang=fragment,
+        shorten=fragment,
+        real_timeout=True,
+        **kwargs,
+    )
+    assert time.monotonic() - started < 20
+    assert left_running(mark) == []
+    log = next((tmp_path / "logs").glob("stewardship-upgrade-*.log")).read_text()
+    return calls, output, log
+
+
+def test_a_hung_pre_upgrade_backup_ends_at_its_limit(tmp_path):
+    """E4: the backup's one-off is killed at its limit and removed by name."""
+    calls, output, log = limit_reached(tmp_path, "-T backup-worker", 1)
+    name = one_off_name(calls[first(calls, "-T backup-worker")])
+    assert re.search(
+        r"TIMEOUT: the pre-upgrade backup killed after \d+s \(limit 9675s\)\. "
+        r"Web keeps serving\.",
+        log,
+    )
+    assert f"one-off container {name} killed and removed (time limit)" in log
+    assert "Failed before web stopped; restarting the background services." in log
+    assert calls[-1].endswith("up --detach --wait worker scheduler mail-dispatch")
