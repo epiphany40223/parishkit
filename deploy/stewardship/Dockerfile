@@ -16,7 +16,15 @@ WORKDIR /app
 # CI runners occasionally fail to resolve www.postgresql.org or reach the pgdg
 # mirror, so the key download and the pgdg apt calls retry transient errors;
 # the digest check still verifies whatever download finally succeeds.
-RUN apt-get update \
+# The base image is pinned by digest, but Debian publishes security fixes
+# days before the official image is rebuilt (openssl 3.5.10 for
+# CVE-2026-107493 was the first), and the
+# security scan fails on any fixed High finding. So the build first takes the
+# published updates of the packages the base already has (no new packages),
+# before the pgdg repository is added (#2692). Released images are built once
+# and pinned by digest, so what ships stays traceable.
+RUN apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && curl --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 \
         -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/keyrings/pgdg.asc \

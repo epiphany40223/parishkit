@@ -37,7 +37,7 @@ POSTGRES_IMAGE = (
 )
 VALKEY_IMAGE = (
     "valkey/valkey:9.2.1@sha256:"
-    "169567d6288e5f08aa141847c0c3e0864a32e727682ca6f052a20567c7103ef8"
+    "1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70"
 )
 # PostgreSQL's shared lock table holds max_locks_per_transaction times its
 # backend slots (max_connections plus the autovacuum, worker and WAL sender

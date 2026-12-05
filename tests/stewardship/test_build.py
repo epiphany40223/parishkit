@@ -1080,6 +1080,33 @@ def test_postgresql_repository_fetches_retry_and_stay_verified():
     assert "apt-get -o Acquire::Retries=5 install" in pgdg
 
 
+def test_the_image_takes_debian_security_updates_before_pgdg():
+    """The build upgrades the base's Debian packages (#2692).
+
+    The pinned base digest lags Debian's security fixes, and the scan fails
+    on a fixed High finding, so the first apt step upgrades what the base
+    has. It runs before the pgdg repository is added, so it can only move
+    Debian's own packages.
+    """
+    text = (ROOT / "deploy/stewardship/Dockerfile").read_text()
+    # Whole instructions, comments dropped, continuation lines joined.
+    joined = re.sub(r"\\\n", " ", text)
+    runs = [
+        " ".join(line.split())
+        for line in joined.splitlines()
+        if line.strip().startswith("RUN ") and "apt-get" in line
+    ]
+    assert len(runs) == 1, runs
+    run = runs[0]
+    assert run.startswith(
+        "RUN apt-get -o Acquire::Retries=5 update"
+        " && apt-get -o Acquire::Retries=5 upgrade -y --no-install-recommends && "
+    ), run
+    assert run.index("upgrade -y") < run.index("/etc/apt/sources.list.d/pgdg.list")
+    assert run.endswith("&& rm -rf /var/lib/apt/lists/*"), run
+    assert "dist-upgrade" not in text
+
+
 def test_root_and_stewardship_build_exclusions_stay_synchronized():
     """Specialized ignore support cannot change the default-deny context policy."""
     fallback = (ROOT / ".dockerignore").read_text()
