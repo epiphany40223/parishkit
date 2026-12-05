@@ -1,13 +1,30 @@
 /* Old-browser notice for the Family form (#384 L1).
 
-   family-v1.js needs a browser from roughly 2022 or later (Safari 15.4,
-   Chrome 98, Firefox 104). On anything older it either fails to parse or
-   throws at "Begin", so the Family sees a form that silently does nothing.
-   This script only reveals the hidden, server-translated notice in
-   family.html when a required feature is missing. It never touches the form.
+   The Family form needs a browser at the ParishKit browser floor (UI-B-001,
+   #2660): Safari 16.4 (iOS 16.4), Chrome and Edge 111, Firefox 121. Below
+   it, family-v1.js either fails to parse or throws at "Begin", so the Family
+   sees a form that silently does nothing, or the stylesheets' phone layout
+   partly never applies. This script only reveals the hidden,
+   server-translated notice in family.html when a required feature is
+   missing. It never touches the form.
 
    It must stay ES5 (var, function, no arrows, no template strings) so that
    the very browsers it warns about can parse and run it.
+
+   The first three checks pin the floor itself, one engine each, with CSS
+   features the stylesheets rely on (first versions from MDN):
+   - range syntax in media queries, through matchMedia: a browser without
+     it reads "(width >= 0px)" as "not all", which never matches. Safari
+     16.4, Chrome 104, Firefox 63.
+   - color-mix() with currentcolor, through CSS.supports: Safari 16.4,
+     Chrome 111, Firefox 113. Safari has color-mix() itself from 16.2, but
+     currentcolor inside it only from 16.4 (WebKit, "WebKit Features in
+     Safari 16.4": "Safari 16.4 adds support for using currentColor with
+     color-mix()"), so this probe matches the floor exactly. It must not
+     name plain colours instead: the literal-colour guard refuses them.
+   - :has(), through CSS.supports("selector(...)"): Safari 15.4, Chrome 105,
+     Firefox 121.
+   CSS.supports itself (and its selector() form) is far older than all three.
 
    Syntax such as optional chaining (?.), ?? and ||= cannot be tested by
    running it: a script that uses it fails to parse as a whole, and compiling
@@ -25,11 +42,17 @@
     var notice = document.getElementById("browser-unsupported");
     if (!notice) return;
     var element = window.Element && window.Element.prototype;
+    var css = window.CSS && typeof window.CSS.supports === "function" && window.CSS;
     // Everything family-v1.js calls that an older supported-looking browser
     // might lack. crypto.randomUUID also needs a secure context; production
     // forces HTTPS (and 127.0.0.1 counts as secure in tests), so on a plain
     // HTTP host the notice is correct: Add member would fail there anyway.
     var required = [
+      // The browser floor (UI-B-001), as the header comment explains.
+      typeof window.matchMedia === "function" &&
+        window.matchMedia("(width >= 0px)").matches,
+      !!css && css.supports("color", "color-mix(in srgb, currentcolor, transparent)"),
+      !!css && css.supports("selector(:has(a))"),
       typeof window.structuredClone === "function",
       typeof Object.hasOwn === "function",
       typeof Object.fromEntries === "function",

@@ -20,6 +20,11 @@ COMFORTABLE = (STATIC / "comfortable.css").read_text(encoding="utf-8")
 FALLBACK = (STATIC / "fallback-light.css").read_text(encoding="utf-8")
 
 SWITCH = '[data-density="comfortable"]'
+# Where parishkit.css may declare a light-dark() token, and so where
+# fallback-light.css gives its light value: :root, and :root with ::backdrop
+# for the scrim, which a backdrop does not inherit in every floor browser
+# (UI-B-001).
+PLACES = (":root", ":root, ::backdrop")
 # The tokens only a product layer may set (the product layer contract).
 PRODUCT_TOKEN = re.compile(r"--(accent[\w-]*|focus|selection)\b")
 
@@ -112,54 +117,73 @@ def light_half(value):
 
 
 def light_dark_tokens(css):
-    """List ``(token, value)`` for each declaration that uses ``light-dark()``.
+    """List ``(place, token, value)`` for each declaration that uses
+    ``light-dark()``, ``place`` being its rule's selector list.
 
-    Each must be a token on ``:root`` and none may be missed, since the
-    fallback can only stand in for those.
+    Each must be a token in one of ``PLACES`` and none may be missed, since
+    the fallback can only stand in for those.
     """
     found = [
-        (selectors, name, value)
+        (", ".join(selectors), name, value)
         for selectors, pairs in rules(css)
         for name, value in pairs
         if "light-dark(" in value
     ]
-    for selectors, name, _ in found:
-        assert selectors == [":root"], name
+    for place, name, _ in found:
+        assert place in PLACES, name
         assert name.startswith("--"), name
     uses = sum(value.count("light-dark(") for _, _, value in found)
     assert uses == strip_comments(css).count("light-dark(")
-    return [(name, value) for _, name, value in found]
+    return found
 
 
 def fallback_tokens(css):
-    """The fallback's tokens; the sheet holds one block of exactly two rules.
+    """The fallback's tokens as ``(place, token, value)``; the sheet holds
+    one block of exactly three rules, one per place and the scheme.
 
-    The second makes ``color-scheme`` light, pinned choices included, so
+    The last makes ``color-scheme`` light, pinned choices included, so
     native parts match the light tokens.
     """
     block = re.fullmatch(
         r"\s*@supports not \(color: light-dark\(#000, #fff\)\) \{"
         r"\s*:root \{([^{}]*)\}"
+        r"\s*:root, ::backdrop \{([^{}]*)\}"
         r"\s*:root, :root\[data-theme\] \{ color-scheme: light; \}\s*\}\s*",
         strip_comments(css),
     )
-    assert block, "fallback-light.css is not its one @supports block of two rules"
-    return declarations(block[1])
+    assert block, "fallback-light.css is not its one @supports block of three rules"
+    return [
+        (place, name, value)
+        for place, body in zip(PLACES, block.groups(), strict=True)
+        for name, value in declarations(body)
+    ]
 
 
 def mismatches(family, fallback):
-    """Name each token the fallback lacks, repeats, adds or gives another value."""
-    tokens = dict(light_dark_tokens(family))
+    """Name each token the fallback lacks, repeats, adds, gives another
+    value or declares in another place (a token not on ``:root`` alone is
+    named with its place)."""
+    tokens = {(place, name): value for place, name, value in light_dark_tokens(family)}
     entries = fallback_tokens(fallback)
+
+    def label(place, name):
+        return name if place == ":root" else f"{name} on {place}"
+
     problems = []
-    for name, value in tokens.items():
+    for (place, name), value in tokens.items():
         want = light_half(value)
-        got = [entry for token, entry in entries if token == name]
+        got = [
+            entry for where, token, entry in entries if (where, token) == (place, name)
+        ]
         if got != [want]:
-            problems.append(f"{name}: fallback has {got}, light half is {want!r}")
-    for name, _ in entries:
-        if name not in tokens:
-            problems.append(f"{name}: not a light-dark() token in parishkit.css")
+            problems.append(
+                f"{label(place, name)}: fallback has {got}, light half is {want!r}"
+            )
+    for place, name, _ in entries:
+        if (place, name) not in tokens:
+            problems.append(
+                f"{label(place, name)}: not a light-dark() token there in parishkit.css"
+            )
     return problems
 
 
@@ -191,6 +215,24 @@ def test_a_drifted_fallback_is_named_token_by_token():
     assert problem.startswith("--x: not a light-dark() token")
 
 
+def test_the_scrim_falls_back_on_the_backdrop_too():
+    """Mutation check: the scrim's light value must stand on ::backdrop as
+    parishkit.css declares it, or a dialog below ::backdrop inheritance
+    opens over an undimmed page."""
+    assert (":root, ::backdrop", "--scrim") in {
+        (place, name) for place, name, _ in light_dark_tokens(FAMILY)
+    }
+    scrim = "--scrim: rgb(15 18 24 / 45%);"
+    moved = FALLBACK.replace(f"::backdrop {{ {scrim} }}", "::backdrop { }").replace(
+        "--danger-on: #ffffff;", "--danger-on: #ffffff;" + scrim
+    )
+    assert mismatches(FAMILY, moved) == [
+        "--scrim on :root, ::backdrop: fallback has [], light half is "
+        "'rgb(15 18 24 / 45%)'",
+        "--scrim: not a light-dark() token there in parishkit.css",
+    ]
+
+
 @pytest.mark.parametrize(
     "scheme",
     [
@@ -205,7 +247,7 @@ def test_the_fallback_sets_the_light_scheme_and_nothing_else(scheme):
     """Mutation check: the scheme rule is required exactly as it stands."""
     rule = ":root, :root[data-theme] { color-scheme: light; }"
     assert FALLBACK.count(rule) == 1
-    with pytest.raises(AssertionError, match="two rules"):
+    with pytest.raises(AssertionError, match="three rules"):
         fallback_tokens(FALLBACK.replace(rule, scheme))
 
 
