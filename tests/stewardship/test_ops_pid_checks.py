@@ -23,6 +23,9 @@ What is pinned: the refused values at each place a PID is read, that a refusal
 is reported (its one line, naming the source and showing only digits) and the
 rest still goes on with the same exit status, the order the process tree is
 walked, the copies of the check being identical, and the list of every kill.
+The host tools, ``tools/stewardship-*.sh``, are only scanned: each of their
+kills is on a list of its own, and an unchecked PID is set only from ``$!``
+(#2564).
 """
 
 import ast
@@ -197,6 +200,17 @@ PGREPS = {
 }
 # Variables passed to kill unchecked: set only straight from $! (or emptied).
 DIRECT = {"lib.sh": ["pid", "watcher"], "pk-admin": ["running", "writer"]}
+# The host tools beside the directory, tools/stewardship-*.sh, held to the
+# same list (#2564). Only the upgrade's host half kills: the one-off client
+# it started itself (from $!), and that one-off's container by name.
+HOST_TOOLS = ROOT / "tools"
+HOST_KILLS = {
+    "stewardship-upgrade-host.sh": [
+        '[ -z "$oneoff_pid" ] || kill "$oneoff_pid" 2>/dev/null || true',
+        'docker kill "$name" >/dev/null 2>&1 || true',
+    ],
+}
+HOST_DIRECT = {"stewardship-upgrade-host.sh": ["oneoff_pid"]}
 OTHER_WAYS = re.compile(
     r"\b(pkill|killall|pidof|fuser|xargs|eval)\b|(?<![\w,])jobs\s+-"
 )
@@ -214,13 +228,13 @@ def shell_files(directory=OPS):
     return found
 
 
-def check_kills(name, text):
+def check_kills(name, text, known=KILLS, pgrep=PGREPS):
     """Each kill is on the list, and so is each way of finding processes."""
     lines = code(text)
     kills = [x for x in lines if re.search(r"(?<![\w-])kill(?![\w-])", x)]
-    assert kills == KILLS.get(name, []), name
+    assert kills == known.get(name, []), name
     pgreps = [x for x in lines if re.search(r"\bpgrep\b", x)]
-    assert pgreps == PGREPS.get(name, []), name
+    assert pgreps == pgrep.get(name, []), name
     assert [x for x in lines if OTHER_WAYS.search(x)] == [], name
 
 
@@ -246,6 +260,16 @@ def known_kills():
     for name, variables in DIRECT.items():
         for variable in variables:
             check_direct(name, files[name], variable)
+    hosts = {
+        path.name: path.read_text()
+        for path in sorted(HOST_TOOLS.glob("stewardship-*.sh"))
+    }
+    assert set(HOST_KILLS) <= set(hosts) and len(hosts) > len(HOST_KILLS)
+    for name, text in hosts.items():
+        check_kills(name, text, HOST_KILLS, {})
+    for name, variables in HOST_DIRECT.items():
+        for variable in variables:
+            check_direct(name, hosts[name], variable)
 
 
 # The known ways to reach a program or a builtin around the stub functions (a
