@@ -1,13 +1,27 @@
-{% load i18n stewardship %}
-{% comment %}Status indicators, at the top of a classic page in the shell (admin-base.html, #2662); the sidebar is admin-shell.html.{% endcomment %}
-{% if admin_chrome.background %}
-<a href="{% url 'admin:background' %}" data-background-indicator data-background-url="{% url 'admin:background_counts' %}"><span>{% translate "Background work:" %} <span data-background-total>{{ admin_chrome.background.total|number }}</span> ({% translate "running:" %} <span data-background-running>{{ admin_chrome.background.running|number }}</span>)</span>{% translate "Background work: unavailable" as background_unavailable %}{% translate "Open the list to retry." as background_retry %}<span class="pill-size" aria-hidden="true">{{ background_unavailable }}</span><span data-background-unavailable title="{{ background_unavailable }}. {{ background_retry }}" hidden>{{ background_unavailable }}<span class="visually-hidden">{{ background_retry }}</span></span></a>
-{% endif %}
+{% load i18n static stewardship %}{% comment %}
+  The status at the top of every Admin page, in the page-wide notices
+  (admin-base.html and admin-page.html; #2663, step A1 of #2420): the
+  Background work and Families on the form now counts as small links on one
+  line, then the "Not sure it arrived" warning as a compact notice in its
+  live region. ui-v1.js polls both counts and keeps the warning current
+  through the data- hooks below.
+
+  Each count holds its numbers, its "unavailable" sentence and an invisible
+  copy of that sentence (data-count-size) in one grid cell
+  (stewardship-admin.css), so a failed poll swaps the text without moving
+  anything (#1643). The retry hint is visually hidden at the end of the
+  link, so its name starts with the visible words; the tooltip carries it
+  too.
+{% endcomment %}
+{% if admin_chrome.background or admin_chrome.admin %}<p class="page-status">
+{% if admin_chrome.background %}<a href="{% url 'admin:background' %}" data-background-indicator data-background-url="{% url 'admin:background_counts' %}"><span>{% translate "Background work:" %} <span data-background-total>{{ admin_chrome.background.total|number }}</span> ({% translate "running:" %} <span data-background-running>{{ admin_chrome.background.running|number }}</span>)</span>{% translate "Background work: unavailable" as background_unavailable %}{% translate "Open the list to retry." as background_retry %}<span data-count-size aria-hidden="true">{{ background_unavailable }}</span><span data-background-unavailable title="{{ background_unavailable }}. {{ background_retry }}" hidden>{{ background_unavailable }}<span class="visually-hidden">{{ background_retry }}</span></span></a>{% endif %}
+{% if admin_chrome.admin %}<a href="{% url 'admin:presence' %}" data-presence-indicator data-presence-url="{% url 'admin:presence_count' %}?format=count" title="{% translate 'Families with the Family form open in their browser within the last 90 seconds' %}"><span>{% translate "Families on the form now:" %} <span data-presence-count>{% if admin_chrome.presence_count is not None %}{{ admin_chrome.presence_count|number }}{% else %}—{% endif %}</span></span>{% translate "Families on the form: unavailable" as presence_unavailable %}{% translate "Open the list to retry." as presence_retry %}<span data-count-size aria-hidden="true">{{ presence_unavailable }}</span><span data-presence-unavailable title="{{ presence_unavailable }}. {{ presence_retry }}" hidden>{{ presence_unavailable }}<span class="visually-hidden">{{ presence_retry }}</span></span></a>{% endif %}
+</p>{% endif %}
 {% if admin_chrome.admin %}
-{% comment %}The operating mode's count links Sent mail in that mode, which lists exactly what it counts; the other mode's has its own link and is never added in (#1576). Both count only emails an Administrator can resolve (needs_review). The other mode's link comes first, so the operating mode's, the one an Administrator usually clears, disappears without moving the other under the pointer. ui-v1.js keeps both current.{% endcomment %}{% with unknown=admin_chrome.delivery_unknown %}
-<div role="status" aria-live="polite" aria-atomic="true"><p class="notice" data-delivery-warning{% if not unknown.count and not unknown.other %} hidden{% endif %}>
-  <a href="{% url 'admin:deliveries' %}?state=needs_review&amp;mode={{ unknown.other_mode }}" data-delivery-other{% if not unknown.other %} hidden{% endif %}>{% if unknown.other_mode == "testing" %}{% translate "Not sure it arrived in Testing:" %}{% else %}{% translate "Not sure it arrived in Production:" %}{% endif %} <span data-delivery-unknown-other>{{ unknown.other|default:0|number }}</span></a>
-  <a href="{% url 'admin:deliveries' %}?state=needs_review&amp;mode={{ unknown.mode }}" data-delivery-here{% if not unknown.count %} hidden{% endif %}>{% translate "Not sure it arrived — review needed:" %} <span data-delivery-unknown>{{ unknown.count|default:0|number }}</span></a>
-</p></div>{% endwith %}
-<a href="{% url 'admin:presence' %}" data-presence-indicator data-presence-url="{% url 'admin:presence_count' %}?format=count" title="{% translate 'Families with the Family form open in their browser within the last 90 seconds' %}"><span>{% translate "Families on the form now:" %} <span data-presence-count>{% if admin_chrome.presence_count is not None %}{{ admin_chrome.presence_count|number }}{% else %}—{% endif %}</span></span>{% translate "Families on the form: unavailable" as presence_unavailable %}{% translate "Open the list to retry." as presence_retry %}<span class="pill-size" aria-hidden="true">{{ presence_unavailable }}</span><span data-presence-unavailable title="{{ presence_unavailable }}. {{ presence_retry }}" hidden>{{ presence_unavailable }}<span class="visually-hidden">{{ presence_retry }}</span></span></a>
+{% comment %}The operating mode's count links Sent mail in that mode, which lists exactly what it counts; the other mode's has its own link and is never added in (#1576). Both count only emails an Administrator can resolve (needs_review). The other mode's link comes first, so the operating mode's, the one an Administrator usually clears, disappears without moving the other under the pointer. ui-v1.js keeps both current; the live region stays in the page, empty and with no height while the warning is hidden.{% endcomment %}{% with unknown=admin_chrome.delivery_unknown %}
+<div role="status" aria-live="polite" aria-atomic="true"><div class="notice notice-warning notice-slim page-notice" data-delivery-warning{% if not unknown.count and not unknown.other %} hidden{% endif %}>
+  <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
+  <p class="notice-body"><a href="{% url 'admin:deliveries' %}?state=needs_review&amp;mode={{ unknown.other_mode }}" data-delivery-other{% if not unknown.other %} hidden{% endif %}>{% if unknown.other_mode == "testing" %}{% translate "Not sure it arrived in Testing:" %}{% else %}{% translate "Not sure it arrived in Production:" %}{% endif %} <span data-delivery-unknown-other>{{ unknown.other|default:0|number }}</span></a>
+  <a href="{% url 'admin:deliveries' %}?state=needs_review&amp;mode={{ unknown.mode }}" data-delivery-here{% if not unknown.count %} hidden{% endif %}>{% translate "Not sure it arrived — review needed:" %} <span data-delivery-unknown>{{ unknown.count|default:0|number }}</span></a></p>
+</div></div>{% endwith %}
 {% endif %}

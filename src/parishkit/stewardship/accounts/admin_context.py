@@ -198,6 +198,8 @@ def portal_chrome(request):
             # Presence has its own passive endpoint. Do not repeat its current
             # epoch/population/session reads on every ordinary Admin page.
             "presence_count": None,
+            # The person's name and role at the sidebar's foot (#2663).
+            "account": _account(actor),
             "server_now": now,
             "absolute_deadline": session.expires_at,
             "idle_deadline": min(
@@ -1045,6 +1047,35 @@ def _setup_pending():
         return True
 
 
+def _account(actor):
+    """The signed-in person at the sidebar's foot (#2663): ``{name, role}``.
+
+    The name is their Users-page Name, else their address, as every page
+    that names an Admin user shows it (``actor_names``); the role is the
+    highest one they hold now, from the principal, with no read. One query
+    per page by primary key (the account and its user row's Name as a
+    subquery), inside the pages' query budgets; a page's own actor reads
+    by id set stay its own. None when the portal no longer has the account
+    (the sidebar then shows Sign out alone).
+    """
+    from django.db.models import OuterRef
+
+    from .actor_names import from_parts, user_annotations
+    from .policy_models import PortalUser
+    from .user_rows import role_labels
+
+    # A slice, not first(): one row by its key needs no ORDER BY.
+    rows = list(
+        PortalUser.objects.filter(pk=actor.identity)
+        .annotate(**user_annotations(OuterRef("email")))
+        .values_list("email", "actor_user_id", "actor_user_name")[:1]
+    )
+    if not rows:
+        return None
+    roles = role_labels(actor.roles)
+    return {"name": from_parts(*rows[0]).label, "role": roles[0] if roles else ""}
+
+
 def _background_counts(actor, now):
     """Nonterminal task counts for the header, when the actor may see them."""
     if not allows(actor, Capability.BACKGROUND_WORK):
@@ -1104,6 +1135,7 @@ def _setup_chrome(actor, configuration, session):
         "background": _background_counts(actor, now),
         "delivery_unknown": None,
         "presence_count": None,
+        "account": _account(actor),
         "server_now": now,
         "absolute_deadline": session.expires_at,
         "idle_deadline": min(session.expires_at, session.last_activity_at + ADMIN_IDLE),

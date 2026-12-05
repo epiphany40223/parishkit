@@ -10,7 +10,8 @@ the reader's pointer, which the UI conventions forbid (ui-conventions spec,
 "No layout shift"). Each pill now holds both its counts and its unavailable
 sentence in one grid cell, so a failure swaps the text without changing the
 header's size. Since #2662 the pills stand in a row at the top of the page,
-in the shell, and the same holds there.
+in the shell, and since #2663 they are small links on one line in the
+page-wide notices; the same holds there.
 
 The page is the Find a Family page (``find_family_components``) with the
 long parish name, with both pills.
@@ -35,7 +36,7 @@ POSITIONS = """() => {
     return [rect.left, rect.top, rect.width, rect.height];
   };
   return {
-    status: box(".admin-status"),
+    status: box(".page-status"),
     main: box("main h1"),
     background: box("[data-background-indicator]"),
     presence: box("[data-presence-indicator]"),
