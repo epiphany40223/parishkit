@@ -3518,11 +3518,17 @@ window at every width. The bubble floats over the page, so opening it never
 moves a label or control, never changes the size or scroll of a table's box
 and never scrolls the page ([no layout shift](#no-layout-shift)). It may cover
 the field while open, since a second click on the button, Escape, a click
-elsewhere or a click or tap on the bubble itself closes it (unless the reader
-is selecting its text). Escape returns focus to the button; the other ways
-leave focus where it is. Help that expands inline and pushes
-the page down is reserved for text-labelled disclosures, such as About this
-page, never an "i" (#1289).
+or tap elsewhere or a click or tap on the bubble itself closes it (unless the
+reader is selecting its text). A tap elsewhere closes it on plain text and
+the page's background too, as the shared toggletip's press outside does
+([toggletip](../../ui-conventions/spec.md#family-components),
+[#2706](https://github.com/epiphany40223/parishkit/issues/2706)), and a tap
+on the bubble closes it on phones and tablets as with a mouse. Escape
+returns focus to the button when focus was on the button or in the bubble,
+and otherwise leaves it where it is; the other ways always leave focus where
+it is. Help
+that expands inline and pushes the page down is reserved for text-labelled
+disclosures, such as About this page, never an "i" (#1289).
 
 Internal identifiers and bookkeeping fields that matter only for
 troubleshooting (delivery, refusal and test references, a retained
