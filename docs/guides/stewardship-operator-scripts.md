@@ -36,16 +36,25 @@ also runs under a `statement_timeout`. The shared settings, such as the
 Compose project and database names, are listed in
 [`lib.sh`](../../tools/stewardship-ops/lib.sh).
 
-Every wait, and every ssh, gh and networked git call, has a limit. When
-one passes, the script says what it was waiting for, the limit and the
-time elapsed, appends that line to `STEWARDSHIP_OPS_LOG` (default
-`~/.local/state/parishkit/stewardship-ops.log`) and exits with status 3.
-A refusal or failure exits with 1, a usage error with 2, and Ctrl-C with
-130 at once, even during a limited call.
+The scripts follow the ParishKit
+[process-safety rules](../specs/process-safety/spec.md); `lib.sh`'s
+`ops_limited`, `ops_timeout` and `is_pid` are how they meet them. Every
+wait, and every ssh, gh and networked git call, has a limit
+([PS-R-012](../specs/process-safety/spec.md#limits-stopping-and-reaping)).
+A timeout's record
+([PS-R-014](../specs/process-safety/spec.md#limits-stopping-and-reaping))
+is printed on standard error and appended to `STEWARDSHIP_OPS_LOG` (default
+`~/.local/state/parishkit/stewardship-ops.log`), and the script exits with
+status 3. A refusal or failure exits with 1, a usage error with 2, and
+Ctrl-C with 130 at once, even during a limited call.
 
-A value that is not a process ID is never signalled. The script says where
-the value came from and that a process may have been left running, shows
-only the value's digits, and goes on with its usual exit status. The scripts
+Every process ID that does not come straight from `$!` is checked before
+it is signalled
+([PS-R-006, PS-R-007](../specs/process-safety/spec.md#signalling)), and a
+refused value is reported as the rule says. The scripts' known departures
+from the rules are listed in the
+[process-safety spec](../specs/process-safety/spec.md#how-the-products-meet-these-rules).
+The scripts
 that use `lib.sh` print that line on standard error and append it to
 `STEWARDSHIP_OPS_LOG`; the log is skipped when it exists and is not a
 regular file. Where a script captures a call's standard error (`release.sh`

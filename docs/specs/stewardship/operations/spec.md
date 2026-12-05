@@ -430,8 +430,8 @@ until `pg_conf_load_time()` is later than that moment, for at most 30
 seconds. Both times come from PostgreSQL's clock, with microsecond
 precision, so LOCAL's fake clock shifts them alike; the file's
 `pg_stat_file` modification time would come from the writer's clock and has
-whole-second precision, so it is not used. A timeout stops the run (see the hba check below) and, per the
-timeout-logging rule, writes one persistent line to the upgrade log with
+whole-second precision, so it is not used. A timeout stops the run (see the hba check below) and, per
+[PS-R-014](../../process-safety/spec.md#limits-stopping-and-reaping), writes one persistent line to the upgrade log with
 what timed out (the wait for the hba reload), the limit (30 seconds) and the
 elapsed seconds; a wait that succeeds logs its elapsed seconds too. Both
 conditions are needed: `pg_conf_load_time()` advances even when the hba part
@@ -3316,9 +3316,10 @@ and Administrators see backup age, ParishSoft data age and the mail
 sender's state on [System health](../admin-portal/spec.md#system-health)
 instead.
 
-Every time limit that stops work leaves an operational log entry that says
-what was stopped, which limit stopped it and after how long, using the
-`timeout` context (task id, type and attempt when known, limit and elapsed
+Stewardship's services meet the ParishKit-wide timeout rule,
+[PS-R-014](../../process-safety/spec.md#limits-stopping-and-reaping),
+this way. Every time limit that stops work leaves an operational log entry,
+using the `timeout` context (task id, type and attempt when known, limit and elapsed
 seconds, a reviewed name for the limit, and an occurrence count when one
 entry summarizes several). A read deadline, a PostgreSQL
 statement, lock or transaction timeout (including the lease renewal's own
@@ -3843,6 +3844,12 @@ data as of Tue 8:00 AM. Connection: working (last answered 10:15 AM)." and
 Normal CI requires no real ParishSoft, Google, email, Slack, backup, or other
 external credential and makes no live network calls. Dependencies are injected
 and external responses use fakes/redacted fixtures.
+
+Code that starts, limits or signals processes, the operator scripts
+included, follows the ParishKit
+[process-safety rules](../../process-safety/spec.md), and a test that can
+reach a kill path stubs it or runs isolated
+([PS-R-017](../../process-safety/spec.md#tests)).
 
 `pytest-cov` always measures `src/parishkit/stewardship` plus the exact shared
 `src/parishkit` module paths listed in the checked-in
