@@ -30,6 +30,10 @@ one place and is linked rather than duplicated. Each specification file is named
   [precedence section](ui-conventions/spec.md#scope-and-precedence) says
   which spec governs which Stewardship page.
 
+- **[security/spec.md](security/spec.md)** — ParishKit security
+  conventions: the product-neutral security rules (each with an ID such as
+  `SEC-R-001`) that every product's specs link to rather than restate.
+
 - **[sync/spec.md](sync/spec.md)** — ParishKit Sync, the small web portal
   that runs the periodic integrations (ParishSoft to Google Groups and
   Constant Contact, ministry rosters, calendar reservation checks) as

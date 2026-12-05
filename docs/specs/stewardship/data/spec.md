@@ -2166,7 +2166,7 @@ post-quiescence inventory and completion/expiry times, purge-triggered backup
 task and immutable verified-backup reference, original backup completion time,
 current backup-verification reference/version and expiry,
 recovery-evidence reference/version and invalidation reason,
-re-authentication time, typed-confirmation digest, estimated counts, gate-
+confirming session, typed-confirmation digest, estimated counts, gate-
 acquisition/quiescence times, state, batch checkpoints, progress,
 reader-drain start/deadline/completion and sanitized timeout evidence, and final
 non-sensitive tombstone. A request in any state other than
@@ -2178,8 +2178,10 @@ a state machine separate from the associated
   refreshed;
 - `ready_for_confirmation`: inventory and recovery evidence are current, the backup is verified, and
   the irreversible effects have been acknowledged;
-- `queued`: fresh re-authentication and both typed confirmations succeeded and
-  the idempotent worker task exists, but no worker has claimed it;
+- `queued`: both typed confirmations succeeded from the initiating Admin's
+  signed-in session, with no fresh sign-in
+  ([SEC-R-001](../../security/spec.md#authentication)), and the idempotent
+  worker task exists, but no worker has claimed it;
 - `running`: the worker claimed the request and atomically moved the Campaign
   from `archived` to `purging`;
 - `failed_pre_delete`: execution failed before any deletion batch committed and

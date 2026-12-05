@@ -476,7 +476,7 @@ Production in either direction.
   - sign-in goes through the same `complete_identity` core as in Production,
     so only the deployment's
     [Admin portal users](../admin-portal/spec.md#portal-user-management) get
-    in, with their roles and the same step-up rules.
+    in, with their roles and the same session rules.
 
   A real client needs the normal [clock](#fake-clock). Google sign-in checks
   the ID token's `iat` and `exp` and Google's TLS certificates against the
