@@ -198,6 +198,9 @@
 # containers (default 10001:10001); PK_RESTORE_CRON_DIR (default
 # /etc/cron.d) and PK_RESTORE_CRONTAB (default /etc/crontab).
 #
+# `run` refuses when HUP, INT, TERM or CHLD was ignored at its start (under
+# nohup, or as another script's background job): start it from a terminal.
+#
 # Exit status: 0 when web is up for the Restore review; 1 for a refusal or
 # a failed step (the message says what state remains and how to resume);
 # 2 for a usage error; 128+N when interrupted by signal N.
@@ -798,6 +801,25 @@ interrupted() {
 trap 'interrupted INT 2' INT
 trap 'interrupted TERM 15' TERM
 trap 'interrupted HUP 1' HUP
+# A signal ignored when this script started (under nohup, or as another
+# script's background job) cannot be trapped: bash keeps it ignored and
+# `trap -p` shows it as '' rather than the trap just set. An interrupt could
+# then not stop a step, and every program started here would inherit it;
+# an ignored CHLD would let the kernel reap children by itself. So the run
+# refuses before any check (PS-R-003, PS-R-016 and the shell scripts
+# section of the process-safety spec, proposed, #2670). The traps go
+# through a file: not every bash shows the parent's traps in a $(...). In
+# POSIX mode `trap -p` names a signal INT, not SIGINT, so both are accepted.
+trap -p HUP INT TERM CHLD >"$work/traps"
+ignored=""
+for name in HUP INT TERM; do
+    if ! grep -Eq "^trap -- 'interrupted $name [0-9]*' (SIG)?$name\$" "$work/traps"; then
+        ignored="$ignored SIG$name"
+    fi
+done
+if grep -Eq "^trap -- '' (SIG)?CHLD\$" "$work/traps"; then ignored="$ignored SIGCHLD"; fi
+[ -z "$ignored" ] ||
+    refuse "started with a signal ignored (${ignored# }; under nohup, or as another script's background job?), so an interrupt could not stop a step; start it with that signal at its default, from a terminal or a terminal multiplexer such as tmux"
 
 last=$(date -u +%s)
 step() {

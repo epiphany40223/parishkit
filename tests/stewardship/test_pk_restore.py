@@ -1576,6 +1576,93 @@ def test_a_store_path_with_shell_characters_reaches_each_call_unchanged(host):
     assert "INJxED" not in output(result) + "\n".join(calls)
 
 
+@pytest.mark.parametrize(
+    "names", [["HUP"], ["INT"], ["TERM"], ["CHLD"], ["HUP", "INT"]]
+)
+def test_a_signal_ignored_at_start_is_refused_before_anything_runs(host, names):
+    """bash cannot trap a signal that was ignored when it started, so the
+    run refuses, saying which, before any check or Docker call (PS-R-003,
+    PS-R-016 and the shell scripts section of the process-safety spec,
+    proposed, #2670). The test's own child starts with the signals
+    ignored; nothing is signalled."""
+    log = host["tmp"] / "docker.log"
+
+    def ignore():
+        for name in names:
+            signal.signal(getattr(signal, "SIG" + name), signal.SIG_IGN)
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "run", *arguments(host)],
+        input=f"{UUID}\n",
+        env=host["env"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        preexec_fn=ignore,
+    )
+    listed = " ".join("SIG" + n for n in names)
+    assert result.returncode == 1, output(result)
+    assert (
+        f"pk-restore: started with a signal ignored ({listed}; under nohup"
+        in output(result)
+    )
+    assert "==> Refused before anything stopped; nothing changed." in output(result)
+    assert not log.exists() or log.read_text() == ""
+    assert list(Path(host["env"]["TMPDIR"]).iterdir()) == []
+
+
+def posix_run(host, preexec=None):
+    """Run pk-restore under `bash -o posix`, where `trap -p` prints INT,
+    not SIGINT; ``preexec`` runs in the child before bash starts."""
+    return subprocess.run(
+        ["bash", "-o", "posix", str(SCRIPT), "run", *arguments(host)],
+        input=f"{UUID}\n",
+        env=host["env"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        preexec_fn=preexec,
+    )
+
+
+def test_posix_mode_is_not_refused_for_its_trap_names(host):
+    """bash -o posix lists traps as INT, not SIGINT; the ignored-signal
+    check accepts both, so a normal run is not refused."""
+    result = posix_run(host)
+    assert result.returncode == 0, output(result)
+    assert "started with a signal ignored" not in output(result)
+
+
+def test_chld_ignored_is_still_refused_in_posix_mode(host):
+    """The CHLD check also accepts either name for the trap."""
+
+    def ignore():
+        signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+
+    result = posix_run(host, ignore)
+    assert result.returncode == 1, output(result)
+    assert "started with a signal ignored (SIGCHLD;" in output(result)
+
+
+def test_pipe_ignored_at_start_is_not_refused(host):
+    """PIPE is not checked: ignored, a write to a closed pipe fails instead
+    of ending the writer, which stops nothing."""
+
+    def ignore():
+        signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "run", *arguments(host)],
+        input=f"{UUID}\n",
+        env=host["env"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        preexec_fn=ignore,
+    )
+    assert result.returncode == 0, output(result)
+
+
 def test_a_host_without_pgrep_is_refused_before_anything_runs(host, tmp_path):
     """An interrupted step's timeout and docker client are found, and
     stopped, only by walking its tree with pgrep (stop_job). So without
