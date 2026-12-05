@@ -300,9 +300,14 @@ previously provided update remains pending and may be edited.
 
 Client validation runs on blur/change and at step navigation. Invalid fields
 show an accessible inline message and error style: a line directly under the
-field, above any status line such as the Updated mark, in the
-error color with a circled mark (never color alone). The line always keeps
-room for the longest message its field can show
+field, above the field's status line (a Member field shares one line,
+below), in the error color with a circled mark (never color alone). A
+Member's field has one line for both: its status (Updated, "Not available in parish records." or
+"Your requested change is awaiting parish review.") gives way to an error and
+returns when the error clears, the
+[recorded exception](../ui/spec.md#exceptions) to UI-R-015
+([#2668](https://github.com/epiphany40223/parishkit/issues/2668)). The line always keeps
+room for the longest message or status its field can show
 ([no layout shift](../ui-conventions/spec.md#no-layout-shift)), and the
 browser's message names the field ("Enter a first name.", "Choose a
 country."), except one short line for a pasted tab or other control character
@@ -373,6 +378,11 @@ other parts but no country shows no country selected, and its check asks for
 one. The US rule is the parish's, not ParishSoft's (which stores any text);
 the server and database apply the same checks whatever the browser shows.
 
+"Opt out of all parish emails" is a checkbox. Checked sends yes; unchecked
+sends no, except that when the parish record has no answer, an unchecked box
+sends no answer, as before, so leaving it alone changes nothing
+([#2668](https://github.com/epiphany40223/parishkit/issues/2668)). Its error
+line follows the box's row, outside its label.
 The email-opt-out answer becomes a manual census proposal for the parish's
 source systems. It does not alter mail from this campaign. Because reminders go
 only to Families without any live submission, a submitted Family receives no
@@ -393,7 +403,25 @@ shown to Families. For a non-terminal Member, census fields are:
 - home, mobile, and work phone, individually optional;
 - marital status: blank/Unknown, Annulled, Divorced, Married, Single,
   Separated, or Widowed; and
-- primary spoken language: English, Spanish, or Other with required text.
+- primary spoken language: English, Spanish, or Another language with
+  required text.
+
+A Member's page groups these fields in panels, each with its heading
+([#2668](https://github.com/epiphany40223/parishkit/issues/2668)):
+**Name** (first, middle and last name, then a "More name fields" disclosure
+holding prefix, suffix, nickname and maiden name), **About** the person (the
+heading follows the first name as it is typed, on one line that ends in an
+ellipsis for a long name, so typing moves nothing; then the
+household question below, birth date, gender, marital status and language),
+**Contact** (email, then mobile, home and work phone) and
+[Ministry participation](#ministry-stewardship). "More name fields" starts
+open whenever one of its fields has a value, differs from parish records,
+carries a mark or awaits a choice, and closed only when all four are empty;
+whatever moves focus to a field inside it (Next, Review, a refusal's link)
+opens it first. The language is one drop-down (English, Spanish, Another
+language); "Which language?" appears directly under it, required, only
+while Another language is chosen, and a recorded language that is neither
+English nor Spanish shows as Another language with its text.
 
 ParishSoft reads a Member's gender as a one-character code. The form shows `M`,
 `F` and `U` (any case, outer spaces ignored) as Male, Female and Unspecified,
@@ -425,13 +453,16 @@ and required ([conditional fields](../ui-conventions/spec.md#conditional-fields)
 [#1674](https://github.com/epiphany40223/parishkit/issues/1674)). The answer is
 one value, a date or Unknown, so a date is never sent with Unknown.
 
-Two mutually exclusive terminal choices precede the remaining fields:
+Two mutually exclusive terminal choices precede the remaining fields, as the
+"Household" question at the top of About, answered with three radio buttons
+("Lives in this household", "Has moved out of this household", "Has died"):
 
 - this person is no longer a member of this Family household; or
 - this person is deceased, with optional death date.
 
-Selecting either requires confirmation in a dialog (Escape keeps the earlier
-status), disables/skips all other census and
+Selecting either requires confirmation in a dialog ("Mark *name* as moved
+out?" or "Record that *name* has died?"; "Keep as it was" or Escape keeps
+the earlier answer), disables/skips all other census and
 Ministry inputs for that Member, and creates a manual semantic request. Prior
 in-step edits are ignored on final payload. A Family may mark every current
 Member terminal and still submit so Staff can resolve the household.
@@ -465,7 +496,7 @@ linked stale-form reconfirmation requirement.
 
 Directly under each Member's "Ministry participation" heading, before the
 "cannot participate" checkbox and the continue, stop and join choices, a short
-plain notice that is always shown says: "If you choose to join a ministry
+information notice that is always shown says: "If you choose to join a ministry
 or stop participating in one, that ministry's leaders will see this person's
 email address and phone numbers so they can follow up." When the campaign
 includes the service module, so the "cannot participate" checkbox is drawn,
@@ -486,11 +517,13 @@ standing request
 
 Current memberships appear first (with no visible heading; screen readers get
 a "Current ministries" heading), each stating its choice once as "Continue in
-this ministry" (the default) or "Stop participating in this ministry". Leaving
+this ministry" (the default) or "Stop participating in this ministry", one
+row per Ministry in a divided list inside the panel. Leaving
 is always honored; the form does not describe it as a request that may be
 declined. A Ministry set to "Stop participating in this ministry" is
 highlighted in the attention (amber) colour. Existing memberships are excluded from join choices.
-"Click here to join more ministries" ("Tap here…" on a touch-only device)
+"Join more ministries", on every device (the parish's default Ministry text,
+"tap or click here to join more ministries", still names it),
 expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
 "Joining:", one per line, while it is collapsed. Selecting and then
