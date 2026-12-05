@@ -153,7 +153,7 @@ Cross-section resolution in `parse_runner_config`:
 | `command` | list[str] | required | Non-empty list of strings (`_string_list`); an argv list, never a shell string. |
 | `enabled` | bool | `true` | Strict bool; disabled jobs are skipped unless explicitly included. |
 | `cwd` | string path | `None` | `~` expanded; relative resolved against config dir; passed to the child as its working directory. |
-| `env` | map[str,str] | `{}` | Must be a mapping of string→string; layered over the inherited environment. |
+| `env` | map[str,str] | `{}` | Must be a mapping of string→string; layered over the runner's environment ([child environment](#child-environment)). |
 | `timeout` | duration | `1h` | `parse_job_timeout` (see below); every job has a limit. |
 
 ### `parse_duration` (used by `lock.stale_after`, `job.timeout`, `--stale-after`, `--timeout`)
@@ -248,14 +248,18 @@ child stdout/stderr is kept in the result. It is not logged by `run_jobs`, but i
 bounded redacted output is embedded in the CRITICAL failure summary, which goes
 to both Slack (when configured) and the runner's normal log handlers.
 
-`run_job(job, *, on_timeout=None)` is the library entry point (no exception
+`run_job(job, *, base_env, on_timeout=None)` is the library entry point (no exception
 escapes — every outcome is a `JobResult`):
 
-- `env = os.environ.copy()` then `update(job.env)` (job env layered on top).
-- stdout/stderr spooled to `tempfile.TemporaryFile()`s.
-- `subprocess.Popen(command, cwd=job.cwd, env=env, stdout, stderr,
-  start_new_session=True)` — the child gets its own session/process group so a
-  timeout can signal the whole group, not orphan grandchildren.
+- `env = {**base_env, **job.env}`: exactly the caller's `base_env` with the
+  job's `env` on top; the library inherits nothing itself
+  ([child environment](#child-environment)).
+- stdin is `/dev/null`
+  ([PS-R-005](../process-safety/spec.md#starting-programs)); stdout/stderr are
+  spooled to `tempfile.TemporaryFile()`s.
+- `subprocess.Popen(command, cwd=job.cwd, env=env, stdin=DEVNULL, stdout,
+  stderr, start_new_session=True)` — the child gets its own session/process
+  group so a timeout can signal the whole group, not orphan grandchildren.
 - **Elapsed time** is measured with a monotonic clock from just before the
   spawn and stored in `JobResult.elapsed` for every outcome.
 - **Spawn failure** (`OSError`, e.g. missing executable or missing `cwd`):
@@ -294,6 +298,30 @@ is prefixed with `"... output truncated ...\n"`. Decoded as UTF-8 with
 **Aggregate exit code** (`_results_exit_code`): any timed-out job → `EXIT_TIMEOUT`
 (4); else any non-ok job → `EXIT_JOB_FAILED` (1); else `EXIT_SUCCESS` (0). A
 timeout therefore *wins* over an ordinary non-zero exit in the aggregate.
+
+### Child environment
+
+The CLI deliberately passes its own environment on to every job
+(`run_jobs(..., base_env=os.environ)`), so a job sees what cron (or the
+operator's shell) gave the runner, plus the job's `env`, as
+[PS-R-002](../process-safety/spec.md#starting-programs) allows for a tool that
+inherits. The runner removes nothing; the crontab is where the parish IT
+administrator sets the variables jobs depend on:
+
+- `PATH`, which finds a job's command when `command[0]` is not an absolute path
+  (cron's default `PATH` is minimal; absolute paths are recommended);
+- `PARISHKIT_ROOT`, which roots the jobs' default config, credential, cache, log
+  and report paths;
+- `HOME`, `TZ` and the locale (`LANG`, `LC_*`), which the jobs' libraries read;
+- proxy and certificate variables (`HTTPS_PROXY`, `SSL_CERT_FILE`,
+  `REQUESTS_CA_BUNDLE`) and `PYTHON*`, which change how a Python job connects
+  or starts, so they should be unset in the crontab unless intended.
+
+Secrets do not belong in the crontab's environment: every job would see them. A
+value one job needs goes in that job's `env` (redacted in logs when its name
+looks sensitive) or, better, in a credential file the job reads. Library callers
+pass `base_env` explicitly to `run_job` and `run_jobs`; Sync's job runner builds
+its own ([#2672](https://github.com/epiphany40223/parishkit/issues/2672)).
 
 ### Process teardown (`_terminate_process`, `_signal_handlers`)
 
@@ -442,8 +470,9 @@ Likely secrets are scrubbed in three places:
   CRITICAL failure summary when `include_output` is enabled.
 - **Slack notifications**: failure summary at CRITICAL; success summary at
   CRITICAL only if `notify_success`.
-- **Child processes**: each job runs in its own session/process group, inheriting
-  the environment plus `job.env`, in `job.cwd` if set. Their effects (Google
+- **Child processes**: each job runs in its own session/process group, with the
+  runner's environment plus `job.env` and stdin from `/dev/null`, in `job.cwd`
+  if set. Their effects (Google
   Group changes, etc.) are the responsibility of the invoked tools.
 - **No external-service writes** by the runner itself.
 
@@ -554,7 +583,11 @@ Locked-down behavior and the injection seams used:
   start, `SIGCHLD` is at its default during the run and everything is restored
   afterwards; each stop signal stops the job's group, releases the lock and exits
   129, 130 or 143 (the handler is called directly, so no real signal is sent); a
-  second signal and a failing step do not cut the cleanup short.
+  second signal and a failing step do not cut the cleanup short. The child gets
+  exactly `base_env` plus `job.env` (a hostile variable in the test's own
+  environment does not reach it) and stdin from `/dev/null`; the CLI passes
+  `os.environ`. `tests/test_runner.py` also checks a real child reading stdin
+  sees end of file.
 - **Redaction:** `redacted_runner_config` hides env + CLI secret args; lock
   metadata redacts secret command args; the start-of-job log line shows
   `--token '[redacted]'` and never the secret.

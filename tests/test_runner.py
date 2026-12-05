@@ -313,7 +313,7 @@ def test_run_job_success():
         command=[sys.executable, "-c", "print('ok')"],
     )
 
-    result = run_job(job)
+    result = run_job(job, base_env=os.environ)
 
     assert result.ok
     assert result.stdout.strip() == "ok"
@@ -327,7 +327,7 @@ def test_run_job_bounds_captured_output(monkeypatch):
         command=[sys.executable, "-c", "print('0123456789abcdef')"],
     )
 
-    result = run_job(job)
+    result = run_job(job, base_env=os.environ)
 
     assert result.ok
     assert result.stdout.startswith("... output truncated ...")
@@ -401,11 +401,26 @@ def test_run_jobs_logs_redacted_command_arguments(caplog):
     logger = logging.getLogger("test.runner.redaction")
 
     with caplog.at_level(logging.INFO, logger=logger.name):
-        exit_code, _results = run_jobs(config, logger=logger)
+        exit_code, _results = run_jobs(config, base_env=os.environ, logger=logger)
 
     assert exit_code == EXIT_SUCCESS
     assert "--token '[redacted]'" in caplog.text
     assert "secret" not in caplog.text
+
+
+def test_run_job_gives_the_child_empty_stdin():
+    """PS-R-005 (#2671 G7): a job reading standard input sees end of file at
+    once instead of waiting on the terminal or cron's input."""
+    job = JobConfig(
+        name="reader",
+        command=[sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"],
+        timeout=30,
+    )
+
+    result = run_job(job, base_env=os.environ)
+
+    assert result.ok
+    assert result.stdout.strip() == "''"
 
 
 def test_run_job_reports_startup_failure(tmp_path):
@@ -417,7 +432,7 @@ def test_run_job_reports_startup_failure(tmp_path):
         cwd=tmp_path / "missing",
     )
 
-    result = run_job(job)
+    result = run_job(job, base_env=os.environ)
 
     assert not result.ok
     assert result.returncode == EXIT_JOB_FAILED
@@ -435,7 +450,9 @@ def test_run_jobs_continue_and_summarize():
         stop_on_first_failure=False,
     )
 
-    exit_code, results = run_jobs(config, logger=logging.getLogger("test.runner"))
+    exit_code, results = run_jobs(
+        config, base_env=os.environ, logger=logging.getLogger("test.runner")
+    )
 
     assert exit_code == EXIT_JOB_FAILED
     assert [result.name for result in results] == ["bad", "ok"]
@@ -466,7 +483,7 @@ def test_run_jobs_captures_output_without_logging_it(caplog):
     logger = logging.getLogger("test.runner.output")
 
     with caplog.at_level(logging.INFO, logger=logger.name):
-        exit_code, results = run_jobs(config, logger=logger)
+        exit_code, results = run_jobs(config, base_env=os.environ, logger=logger)
 
     assert exit_code == EXIT_SUCCESS
     assert results[0].stdout.strip() == "child stdout"

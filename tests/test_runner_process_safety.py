@@ -372,7 +372,7 @@ def test_run_job_timeout_stops_group_and_reports_timeout(harness, monkeypatch):
     job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
     monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
 
-    result = run_job(JobConfig("slow", ["slow-job"], timeout=30))
+    result = run_job(JobConfig("slow", ["slow-job"], timeout=30), base_env={})
 
     assert result.timed_out
     assert result.finished
@@ -388,7 +388,7 @@ def test_run_job_reports_a_group_that_did_not_finish(harness, monkeypatch):
     harness.make_job(stuck=True)
     monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
 
-    result = run_job(JobConfig("stuck", ["stuck-job"], timeout=30))
+    result = run_job(JobConfig("stuck", ["stuck-job"], timeout=30), base_env={})
 
     assert result.timed_out
     assert not result.finished
@@ -416,7 +416,9 @@ def test_run_jobs_timeout_code_wins_when_continuing(harness, monkeypatch):
         stop_on_first_failure=False,
     )
 
-    exit_code, results = run_jobs(config, logger=logging.getLogger("test.runner"))
+    exit_code, results = run_jobs(
+        config, base_env={}, logger=logging.getLogger("test.runner")
+    )
 
     assert exit_code == EXIT_TIMEOUT
     assert [result.name for result in results] == ["slow", "bad"]
@@ -476,7 +478,9 @@ def test_timeout_is_recorded_before_the_group_is_stopped(harness, monkeypatch):
     def recorder(record):
         records.append((record, list(job.events)))
 
-    result = run_job(JobConfig("slow", ["slow-job"], timeout=30), on_timeout=recorder)
+    result = run_job(
+        JobConfig("slow", ["slow-job"], timeout=30), base_env={}, on_timeout=recorder
+    )
 
     [(record, events_then)] = records
     assert record == runner.TimeoutRecord("slow", 30, 30.0, FAKE_PID)
@@ -495,7 +499,7 @@ def test_run_jobs_logs_the_timeout_record_and_failure(harness, monkeypatch, capl
     logger = logging.getLogger("test.runner.timeout")
 
     with caplog.at_level(logging.ERROR, logger=logger.name):
-        exit_code, _results = run_jobs(config, logger=logger)
+        exit_code, _results = run_jobs(config, base_env={}, logger=logger)
 
     assert exit_code == EXIT_TIMEOUT
     assert (
@@ -517,7 +521,9 @@ def test_failing_timeout_recorder_keeps_outcome_and_reports_on_stderr(
     def broken(_record):
         raise OSError("log is not writable")
 
-    result = run_job(JobConfig("slow", ["slow-job"], timeout=30), on_timeout=broken)
+    result = run_job(
+        JobConfig("slow", ["slow-job"], timeout=30), base_env={}, on_timeout=broken
+    )
 
     assert result.timed_out
     assert result.returncode == EXIT_TIMEOUT
@@ -636,3 +642,41 @@ def test_second_signal_does_not_cut_cleanup_short(monkeypatch, saved_signals):
     assert raised.value.code == 143
     assert stopped == ["first", "second"]
     assert good_lock.released
+
+
+def test_child_env_is_exactly_base_env_plus_job_env(harness, monkeypatch):
+    """PS-R-002 (#2671 G6), PS-R-005 (G7): the library passes the child
+    exactly the caller's base environment plus the job's own variables,
+    nothing inherited, with standard input from /dev/null."""
+    job = harness.make_job()
+    job.leader_running, job.status = False, 0
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+    monkeypatch.setenv("PK_RUNNER_HOSTILE", "inherited")
+
+    result = run_job(
+        JobConfig("job", ["job"], env={"B": "job", "C": "3"}),
+        base_env={"A": "1", "B": "base"},
+    )
+
+    assert result.ok
+    [(_argv, kwargs)] = harness.spawned
+    assert kwargs["env"] == {"A": "1", "B": "job", "C": "3"}
+    assert kwargs["stdin"] is subprocess.DEVNULL
+
+
+def test_cli_passes_its_own_environment_to_jobs(harness, monkeypatch, tmp_path):
+    """PS-R-002: inheritance is the CLI's documented choice: a job started by
+    pk-cron-runner sees the runner's environment (cron's) plus its env."""
+    job = harness.make_job()
+    job.leader_running, job.status = False, 0
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+    monkeypatch.setenv("PK_RUNNER_FROM_CRON", "yes")
+
+    exit_code = runner.main(
+        ["--lock-file", str(tmp_path / "runner.lock"), "--command", "job"]
+    )
+
+    assert exit_code == 0
+    [(_argv, kwargs)] = harness.spawned
+    assert kwargs["env"]["PK_RUNNER_FROM_CRON"] == "yes"
+    assert kwargs["env"] == dict(os.environ)

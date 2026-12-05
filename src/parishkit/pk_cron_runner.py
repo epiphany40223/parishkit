@@ -730,16 +730,20 @@ def _record_timeout(on_timeout: TimeoutRecorder | None, record: TimeoutRecord) -
 def run_job(
     job: JobConfig,
     *,
+    base_env: Mapping[str, str],
     on_timeout: TimeoutRecorder | None = None,
 ) -> JobResult:
     """Run one job to completion and capture its result.
 
-    This is the library entry point. The job's ``env`` is layered on top of
-    the current environment, output is spooled to temporary files and read
-    back with a size limit, and the child runs in its own session/process
-    group (``start_new_session=True``) so a timeout can signal the whole group
-    rather than orphaning grandchildren. The steps are kept explicit so
-    operational behavior stays easy to audit and test.
+    This is the library entry point. The child's environment is exactly
+    ``base_env`` with the job's ``env`` layered on top: the caller chooses
+    the base (the CLI passes its own environment; PS-R-002), and nothing is
+    inherited here. Standard input is ``/dev/null`` (PS-R-005); output is
+    spooled to temporary files and read back with a size limit; and the
+    child runs in its own session/process group (``start_new_session=True``)
+    so a timeout can signal the whole group rather than orphaning
+    grandchildren. The steps are kept explicit so operational behavior stays
+    easy to audit and test.
 
     Returns a ``JobResult`` for every outcome, with ``elapsed`` set: a failed
     spawn yields ``EXIT_JOB_FAILED``; a job ended by a signal has a negative
@@ -748,8 +752,7 @@ def run_job(
     is given a ``TimeoutRecord`` and the group is stopped. No exception
     escapes.
     """
-    env = os.environ.copy()
-    env.update(job.env)
+    env = {**base_env, **job.env}
     with (
         tempfile.TemporaryFile() as stdout_file,
         tempfile.TemporaryFile() as stderr_file,
@@ -760,6 +763,7 @@ def run_job(
                 job.command,
                 cwd=job.cwd,
                 env=env,
+                stdin=subprocess.DEVNULL,
                 stdout=stdout_file,
                 stderr=stderr_file,
                 start_new_session=True,
@@ -827,10 +831,14 @@ def run_jobs(
     *,
     selected_jobs: list[str] | None = None,
     include_disabled: bool = False,
+    base_env: Mapping[str, str],
     logger: logging.Logger | None = None,
     on_timeout: TimeoutRecorder | None = None,
 ) -> tuple[int, list[JobResult]]:
     """Run selected cron jobs and collect their results.
+
+    Each job's environment is ``base_env`` plus its own ``env`` (see
+    ``run_job``).
 
     A job that reaches its limit is recorded through ``on_timeout``; by
     default that is ``log_timeout`` on ``logger`` (PS-R-014).
@@ -852,7 +860,7 @@ def run_jobs(
             job.name,
             shlex.join(_redacted_command(job.command)),
         )
-        result = run_job(job, on_timeout=on_timeout)
+        result = run_job(job, base_env=base_env, on_timeout=on_timeout)
         results.append(result)
         if not result.ok:
             _log_job_failure(logger, job, result)
@@ -1043,8 +1051,11 @@ def main(argv: list[str] | None = None) -> int:
                 command=sys.argv if argv is None else argv,
             ),
         ):
+            # The CLI deliberately passes its own environment (from cron)
+            # on to every job; see the spec's child environment (PS-R-002).
             exit_code, results = run_jobs(
                 runner_config,
+                base_env=os.environ,
                 selected_jobs=args.jobs or None,
                 include_disabled=args.include_disabled,
                 logger=logger,
