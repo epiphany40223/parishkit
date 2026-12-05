@@ -169,8 +169,9 @@ every 2 ms ran the full 20 seconds three times, about 1,000 dumps each, with no
   thread keeps running Python, that dump can crash as the old one did. A
   test that ran past the timer already has the safe dump by then.
 
-The threshold and its headroom contract are unchanged. Browser jobs still use
-`faulthandler_timeout=120`.
+The threshold and its headroom contract are unchanged. Browser jobs use the
+same dump at 120 seconds (`quality_browser.STACK_DUMP_SECONDS`), with their own
+headroom contract against the browser hints (#2697).
 
 ### Tests
 

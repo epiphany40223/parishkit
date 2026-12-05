@@ -42,6 +42,13 @@ JOB_STARTED_ENV = "BROWSER_JOB_STARTED"
 PROGRESS_DIR_ENV = "BROWSER_PROGRESS_DIR"
 # How many of the latest completed tests a kill report lists.
 RECENT_TESTS = 10
+# A browser test still running after this many seconds (setup, call and
+# teardown together) gets quality_pytest.StackDump's safe stack dump in the
+# log. It only diagnoses a hang; the partition budget is what fails one. It
+# was faulthandler_timeout=120 until #2697; that watchdog-thread dump can
+# itself crash (#2675, #2688). The headroom test in test_browser_ci.py keeps
+# it well above the slowest per-test hint and below any partition's share.
+STACK_DUMP_SECONDS = 120
 
 
 class BudgetExhausted(ValueError):
@@ -250,8 +257,7 @@ def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
                 "--require-no-skips",
                 "--ci-progress",
                 "--collection-manifest",
-                "-o",
-                "faulthandler_timeout=120",
+                f"--ci-stack-dump={STACK_DUMP_SECONDS}",
                 "--durations=10",
                 "-q",
             ],
