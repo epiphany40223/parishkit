@@ -34,6 +34,12 @@ one place and is linked rather than duplicated. Each specification file is named
   conventions: the product-neutral security rules (each with an ID such as
   `SEC-R-001`) that every product's specs link to rather than restate.
 
+- **[process-safety/spec.md](process-safety/spec.md)** — ParishKit process
+  safety: the product-neutral rules (each with an ID such as `PS-R-006`)
+  for starting, limiting, signalling and reaping programs, and for tests
+  that reach a kill. Product specs link to these rules rather than restate
+  them.
+
 - **[sync/spec.md](sync/spec.md)** — ParishKit Sync, the small web portal
   that runs the periodic integrations (ParishSoft to Google Groups and
   Constant Contact, ministry rosters, calendar reservation checks) as
