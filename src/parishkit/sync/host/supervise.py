@@ -1,0 +1,431 @@
+"""What to start, signal, wait for and reap, and when.
+
+The host-tooling spec's Processes and signals: ``supervise`` decides and
+``syscalls`` acts. Everything here is pure logic over an injected
+``Syscalls`` (the real one arrives with ``syscalls``; the tests use a
+recording fake), so the decisions are tested without a process or a
+signal. This module never imports a real ``Syscalls``: each tool's entry
+point builds one and passes it in.
+
+The decisions:
+
+- **Who may be signalled** (R-PROC-4, R-PROC-5, R-PROC-6; PS-R-008,
+  PS-R-009): only the process group of a child this supervisor spawned,
+  in a group of its own, and has not reaped or abandoned; never a group
+  of 1 or less, never the tool's own PID or group, and only while the
+  child still leads that group. Nothing is ever signalled alone, by PID.
+- **Stopping** (R-PROC-3; PS-R-013): TERM to the group, then a grace
+  while anything in it runs, then KILL to the group, on every path that
+  stops a call; the leader is reaped only once nothing in its group runs.
+- **The bounded reap** (R-PROC-19; PS-R-015): a group that KILL and a
+  grace do not empty is reported (what, the limit, the elapsed time), its
+  leader left unreaped so its number can't be reused, and never signalled
+  again; the run then fails with status 1, naming the call. So is a group
+  the rules refuse to signal mid-stop (its leader joined another group):
+  reported, not signalled (PS-R-008).
+- **Reports never cost a stop** (PS-R-014): a message that fails to be
+  written (a full disk under the log) is kept in ``report_failures`` for
+  the caller, and the stop goes on.
+- **Interrupts** (R-PROC-2, R-PROC-9; PS-R-016): the handlers only count
+  (``Interrupts``). The first HUP, INT or TERM stops the call in hand and
+  ends the run with 128 plus its number; later ones are counted, and
+  cleanup runs to its end, every step tried.
+- **The launch order** (R-PROC-8): the handlers are installed before the
+  first child starts; a child is recorded the moment its start returns,
+  and only then is a signal that arrived meanwhile acted on, so it stops
+  that child; a run already interrupted starts nothing more.
+"""
+
+import math
+import signal
+from dataclasses import dataclass
+
+# The signals a tool handles by counting them (R-PROC-2).
+INTERRUPTS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+
+# How often to look again at a group whose leader has ended: its other
+# members' ends wake no wait, so the group is polled meanwhile.
+POLL = 0.1
+
+# The exit status of a run that left a group it could not empty
+# (R-PROC-19).
+UNFINISHED_STATUS = 1
+
+
+class Refused(Exception):
+    """A signal that the group-target rules forbid, refused before sending."""
+
+
+class Interrupted(Exception):
+    """The run was interrupted: its call is stopped, and cleanup comes next."""
+
+    def __init__(self, signum):
+        super().__init__(f"interrupted by signal {signum}")
+        self.signum = signum
+
+
+class Unfinished(Exception):
+    """A call's group would not empty after KILL and a grace (R-PROC-19)."""
+
+    def __init__(self, what):
+        super().__init__(f"the run did not finish: {what} could not be stopped")
+        self.what = what
+
+
+@dataclass(frozen=True)
+class Call:
+    """One program to run: how messages name it, its arguments, its limit
+    and the grace between TERM and KILL, in seconds (R-PROC-1).
+
+    How it is started (its environment, standard streams and terminal)
+    is ``syscalls``' to decide.
+    """
+
+    what: str
+    argv: tuple
+    limit: float
+    grace: float
+
+    def __post_init__(self):
+        if not self.what:
+            raise ValueError("a call needs a name for its messages")
+        if not (
+            isinstance(self.argv, tuple)
+            and self.argv
+            and all(isinstance(arg, str) and arg for arg in self.argv)
+        ):
+            raise ValueError(f"{self.what}: arguments must be a non-empty tuple")
+        for name, value in (("limit", self.limit), ("grace", self.grace)):
+            if not (
+                isinstance(value, int | float)
+                and not isinstance(value, bool)
+                and math.isfinite(value)
+                and value > 0
+            ):
+                raise ValueError(f"{self.what}: {name} must be a positive number")
+
+
+@dataclass(eq=False)
+class Child:
+    """A child this supervisor spawned, in a process group it leads.
+
+    ``handle`` is ``syscalls``' own (its pidfd). ``state`` is "running"
+    until the child is reaped ("reaped") or left unreaped because its
+    group would not empty ("abandoned"); in either case it is never
+    signalled again.
+    """
+
+    pid: int
+    handle: object
+    call: Call
+    started: float
+    state: str = "running"
+
+
+@dataclass(frozen=True)
+class Ended:
+    """How a call ended: its status as ``syscalls`` read it, the seconds it
+    took, and whether it was stopped at its limit."""
+
+    status: object
+    elapsed: float
+    timed_out: bool = False
+
+
+class Syscalls:
+    """What ``supervise`` asks of the machine. ``syscalls`` implements it,
+    checking the group-target rules again before every ``killpg``
+    (R-PROC-4); the tests implement it by recording.
+    """
+
+    def prepare(self, handler):
+        """Make the process ready to start children (R-PROC-14, R-PROC-18):
+        ``SIGCHLD`` at its default, ``handler`` installed for each of
+        ``INTERRUPTS`` with a wakeup descriptor, before any child starts."""
+        raise NotImplementedError
+
+    def spawn(self, call):
+        """Start ``call`` in a process group of its own that it leads, and
+        return ``(pid, handle)``."""
+        raise NotImplementedError
+
+    def wait(self, children, deadline):
+        """Return when a child's leader may have ended, a signal arrived or
+        the clock reached ``deadline``, whichever is first.
+
+        ``children`` never holds a leader that has ended: its pidfd stays
+        readable, so a wait on it would return at once, every time."""
+        raise NotImplementedError
+
+    def ended(self, child):
+        """Return the leader's status if it has ended, without reaping it,
+        else None."""
+        raise NotImplementedError
+
+    def running(self, child):
+        """Whether anything in the child's group still runs (its leader, or
+        any member; a zombie does not run)."""
+        raise NotImplementedError
+
+    def reap(self, child):
+        """Reap the child's leader and return its status. It is called only
+        once the leader has ended and nothing in its group runs, and never
+        blocks."""
+        raise NotImplementedError
+
+    def killpg(self, pgid, signum):
+        """Send ``signum`` to process group ``pgid``."""
+        raise NotImplementedError
+
+    def getpid(self):
+        """Return this process's PID."""
+        raise NotImplementedError
+
+    def getpgrp(self):
+        """Return this process's group."""
+        raise NotImplementedError
+
+    def getpgid(self, pid):
+        """Return the group process ``pid`` is in now."""
+        raise NotImplementedError
+
+    def now(self):
+        """Return a monotonic clock's reading, in seconds."""
+        raise NotImplementedError
+
+
+@dataclass
+class Interrupts:
+    """Counts HUP, INT and TERM: the handler ``syscalls`` installs.
+
+    The handler only records (R-PROC-9): it never raises, never sets a
+    disposition, and keeps the first signal, which decides the exit
+    status. The wakeup descriptor, written by Python itself, is what wakes
+    a wait. A handler interrupted by another may lose a count, never the
+    first signal's number.
+    """
+
+    first: int | None = None
+    count: int = 0
+
+    def handle(self, signum, frame=None):
+        """Record one signal."""
+        if self.first is None:
+            self.first = signum
+        self.count += 1
+
+
+class Supervisor:
+    """Runs calls one at a time under the decisions above.
+
+    ``report`` receives each message to show and log (a timeout, a group
+    stopped, a group left as it was); the caller passes ``output``'s. A
+    message it fails to write is kept, with the error, in
+    ``report_failures``, for the caller to deal with once the stop is done.
+    """
+
+    def __init__(self, syscalls, report):
+        self.syscalls = syscalls
+        self.report = report
+        self.interrupts = Interrupts()
+        self.children = []
+        self.unfinished = []
+        self.report_failures = []
+        self._prepared = False
+        self._cleaning = False
+
+    def prepare(self):
+        """Install the counting handlers; nothing starts before (R-PROC-8)."""
+        self.syscalls.prepare(self.interrupts.handle)
+        self._prepared = True
+
+    def _acts_on_interrupts(self):
+        """Whether a signal now stops the call in hand: after the first one
+        and during cleanup, signals are only counted (R-PROC-9)."""
+        return self.interrupts.first is not None and not self._cleaning
+
+    def run(self, call):
+        """Run one call to its end, its limit or an interrupt.
+
+        Returns ``Ended``. Raises ``Interrupted`` once the call is stopped
+        after a signal, and ``Unfinished`` if its group would not empty.
+        """
+        if not self._prepared:
+            raise RuntimeError("prepare() must come before the first call")
+        if self._acts_on_interrupts():
+            # Interrupted already: start nothing more (R-PROC-8).
+            raise Interrupted(self.interrupts.first)
+        pid, handle = self.syscalls.spawn(call)
+        # Recorded at once, before anything can act on a signal that came
+        # during the start, so the stop below reaches this child (R-PROC-8).
+        child = Child(pid, handle, call, self.syscalls.now())
+        self.children.append(child)
+        ended = self._follow(child)
+        if self._acts_on_interrupts():
+            raise Interrupted(self.interrupts.first)
+        return ended
+
+    def _follow(self, child):
+        """Wait for a child's end, stopping it at its limit or an interrupt."""
+        call = child.call
+        deadline = child.started + call.limit
+        while True:
+            if self._acts_on_interrupts():
+                status = self._stop(child)
+                return Ended(status, self._elapsed(child))
+            if self.syscalls.ended(child) is not None:
+                if self.syscalls.running(child):
+                    # Its leader ended, but something it started still runs
+                    # in its group: stopped now, not left to run to the limit.
+                    self._say(
+                        f"{call.what} ended, but left processes running; stopping them"
+                    )
+                    status = self._stop(child)
+                else:
+                    status = self._reap(child)
+                return Ended(status, self._elapsed(child))
+            if self.syscalls.now() >= deadline:
+                # Reported before the stop, so the record comes first
+                # (R-PROC-1; PS-R-014).
+                self._say(
+                    f"{call.what} did not finish within its limit "
+                    f"({_seconds(call.limit)}); stopping it after "
+                    f"{_seconds(self._elapsed(child))}"
+                )
+                status = self._stop(child)
+                return Ended(status, self._elapsed(child), timed_out=True)
+            self.syscalls.wait([child], deadline)
+
+    def _stop(self, child):
+        """Stop a child's group: TERM, a grace while anything in it runs,
+        KILL, then reap once nothing runs (R-PROC-3, R-PROC-6).
+
+        KILL is sent on every path, also when TERM emptied the group (it
+        then reaches nothing), so no member that ignored TERM, and no
+        program under a lock holder, outlives the stop.
+        """
+        grace = child.call.grace
+        try:
+            self.signal_group(child, signal.SIGTERM)
+            self._wait_while_running(child, self.syscalls.now() + grace)
+            self.signal_group(child, signal.SIGKILL)
+        except Refused as refusal:
+            # Its group can no longer be proved its own: reported, never
+            # signalled again (PS-R-008), and the run does not finish.
+            self._abandon(child, f"it may not be signalled ({refusal})", refusal)
+        if not self._wait_while_running(child, self.syscalls.now() + grace):
+            self._abandon(child, "it did not end after KILL")
+        return self._reap(child)
+
+    def _wait_while_running(self, child, end):
+        """Wait until nothing in the child's group runs or ``end`` comes.
+
+        Returns whether the group emptied. Signals that wake the wait don't
+        end it early: the schedule keeps its grace (R-PROC-9).
+        """
+        while self.syscalls.running(child):
+            now = self.syscalls.now()
+            if now >= end:
+                return False
+            if self.syscalls.ended(child) is not None:
+                # Its pidfd is readable for good: wait for a signal or the
+                # next look at the group only.
+                self.syscalls.wait([], min(end, now + POLL))
+            else:
+                self.syscalls.wait([child], end)
+        return True
+
+    def _abandon(self, child, why, cause=None):
+        """Leave a group that could not be stopped, saying ``why``
+        (R-PROC-19).
+
+        Its leader stays unreaped, so the group's number can't be reused
+        while a member is left, and nothing signals it again.
+        """
+        child.state = "abandoned"
+        self.unfinished.append(child.call.what)
+        self._say(
+            f"{child.call.what} could not be stopped: {why}. It started "
+            f"{_seconds(self._elapsed(child))} ago, with a limit of "
+            f"{_seconds(child.call.limit)}; its processes are left as they are"
+        )
+        raise Unfinished(child.call.what) from cause
+
+    def _reap(self, child):
+        """Reap a child whose group has nothing running.
+
+        It counts as reaped first, so nothing signals it even if the reap
+        itself fails after the kernel did it (R-PROC-5).
+        """
+        child.state = "reaped"
+        return self.syscalls.reap(child)
+
+    def _say(self, text):
+        """Report a message, keeping a failure to write it rather than
+        letting it cost the stop that follows (PS-R-014)."""
+        try:
+            self.report(text)
+        except Exception as error:
+            self.report_failures.append((text, error))
+
+    def signal_group(self, child, signum):
+        """Send ``signum`` to a child's group, if the rules allow it.
+
+        Raises ``Refused``, sending nothing, unless all of these hold
+        (R-PROC-4, R-PROC-5, R-PROC-6; PS-R-008): this supervisor spawned
+        the child, in a group of its own (its group is its PID); it is
+        neither reaped nor abandoned; the group is greater than 1 and is
+        neither this process's PID nor its group; and the child still
+        leads it. ``syscalls`` checks again just before the call.
+        """
+        if not any(child is mine for mine in self.children):
+            raise Refused(f"process {child.pid} was not started here")
+        if child.state != "running":
+            raise Refused(f"{child.call.what} is {child.state}")
+        pgid = child.pid
+        if not (isinstance(pgid, int) and not isinstance(pgid, bool) and pgid > 1):
+            raise Refused(f"process group {pgid!r} is not one to signal")
+        if pgid in (self.syscalls.getpid(), self.syscalls.getpgrp()):
+            raise Refused(f"process group {pgid} is this process's own")
+        if self.syscalls.getpgid(pgid) != pgid:
+            raise Refused(f"{child.call.what} no longer leads its group")
+        self.syscalls.killpg(pgid, signum)
+
+    def cleanup(self, steps):
+        """Run every cleanup step, each tried even if one before it failed.
+
+        Signals during cleanup are only counted: they stop no call and
+        skip no step (R-PROC-9). Returns ``(step, error)`` for each step
+        that raised, for the caller to say.
+        """
+        self._cleaning = True
+        failed = []
+        try:
+            for step in steps:
+                try:
+                    step()
+                except Exception as error:  # every step is tried (R-PROC-9)
+                    failed.append((step, error))
+        finally:
+            # On every exit, a BaseException's included, signals act again.
+            self._cleaning = False
+        return failed
+
+    def exit_status(self, status=0):
+        """Return the run's exit status: 1 if a group was left unfinished
+        (R-PROC-19), else 128 plus the first signal (R-PROC-2), else
+        ``status``."""
+        if self.unfinished:
+            return UNFINISHED_STATUS
+        if self.interrupts.first is not None:
+            return 128 + self.interrupts.first
+        return status
+
+    def _elapsed(self, child):
+        """Return the seconds since a child started."""
+        return self.syscalls.now() - child.started
+
+
+def _seconds(value):
+    """Return a number of seconds as messages show it."""
+    return f"{value:.1f} s"

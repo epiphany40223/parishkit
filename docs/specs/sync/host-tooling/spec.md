@@ -198,11 +198,19 @@ start goes through them, and nothing else in the package may import
   KILL and a grace do not empty the group (a member stuck in the kernel),
   the tool reports what, the limit and the elapsed time, leaves the child
   unreaped and stops; it never falls back to a signal by number
-  (R-PROC-19).
+  (R-PROC-19). A leader that ends in time but leaves members running in
+  its group has the group stopped at once (TERM, grace, KILL), not left
+  to the call's limit (R-PROC-6). A group the rules above refuse to
+  signal mid-stop (its leader left it) is left unreaped, never signalled
+  again, and reported, and the run exits with status 1, as for R-PROC-19.
 - **Limits:** every call has a limit and a grace: TERM to the group at the
   limit, KILL to the group a grace later, then reap as above. A timeout is
   reported with what, the limit and the elapsed time, in the install log
-  too.
+  too. A message the install log failed to take (a timeout's record among
+  them) never stops the run: once cleanup has ended it is said again on
+  standard error (messages otherwise go to standard output), with a line
+  saying the install log is incomplete, and the exit status is unchanged
+  (PS-R-014).
 - **Handlers only count:** HUP, INT and TERM handlers record the signal
   and write a byte to a wakeup descriptor (`signal.set_wakeup_fd`); they
   never raise and never set a disposition to "ignore" (which `exec` would
@@ -213,7 +221,8 @@ start goes through them, and nothing else in the package may import
   returns, the child is recorded, and the loop then sees the signal and
   stops it (R-PROC-8). The first signal starts the stop; later ones are
   counted, and cleanup runs to its end (R-PROC-9). The exit is
-  128+signal.
+  128+signal. A first signal that arrives during cleanup stops no cleanup
+  call but still sets that exit; cleanup's calls keep their limits.
 - **Terminal calls** (a key command reading its prompt) run in a group of
   their own made the terminal's foreground group for the call
   (`os.tcsetpgrp`) and given back after, so the prompt can be read and a

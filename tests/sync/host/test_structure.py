@@ -324,6 +324,27 @@ def test_a_declaration_no_rule_forbids_is_not_misowned(module, name):
     assert structure.misowned({module: {name}}) == []
 
 
+def test_signal_numbers_grant_nothing_beyond_themselves():
+    # supervise declares signal numbers only; a call through the same module
+    # is still undeclared, and declaring it is a process declaration.
+    numbers = structure.ALLOWED["supervise"]
+    source = (
+        "import signal\n"
+        "signal.signal(signal.SIGINT, handler)\n"
+        "signal.pthread_kill(thread, signal.SIGTERM)\n"
+    )
+    assert structure.undeclared(source, numbers) == {
+        "signal.signal",
+        "signal.pthread_kill",
+    }
+    assert structure.misowned({"supervise": {"signal.signal"}}) == [
+        ("supervise", "signal.signal", PROCESS)
+    ]
+    assert structure.misowned({"supervise": {"signal.pthread_kill"}}) == [
+        ("supervise", "signal.pthread_kill", PROCESS)
+    ]
+
+
 def test_runtime_uses_only_old_syntax():
     assert structure.newer_syntax(SOURCES["runtime"]) == set()
 
