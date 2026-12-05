@@ -36,7 +36,11 @@ HERE = Path(__file__).parent
 
 # Paths relative to this directory. Each later pull request adds its
 # test files to the tier they are in.
-LOGIC = frozenset(words("test_build.py test_guard.py test_output.py test_runtime.py"))
+LOGIC = frozenset(
+    words(
+        "test_build.py test_guard.py test_output.py test_runtime.py test_supervise.py"
+    )
+)
 STRUCTURAL = frozenset(words("test_imports.py test_structure.py test_tiers.py"))
 # Python files here that are not test modules. The examples are collected
 # only by the guard's own tests, in pytest runs of their own.
