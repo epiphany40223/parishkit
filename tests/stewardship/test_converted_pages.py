@@ -33,6 +33,14 @@ from .test_button_guard import ALL_TEMPLATES, TEMPLATES
 
 NEW_BASES = {"admin-page.html", "family-base.html"}
 ADMIN_BASES = {"admin-base.html", "admin-page.html", "admin-shell.html"}
+# The shell's parts that both Admin bases include: the sidebar and the
+# page-wide notices (#2663), drawn with the family's icons.
+SHELL_PARTS = {
+    "admin-shell.html",
+    "admin-notices.html",
+    "admin-status.html",
+    "admin-banners.html",
+}
 CONVERTED = ()
 COUNT = 0
 
@@ -107,8 +115,11 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
         assert "admin-shell.html" not in text
     if name not in NEW_BASES | {"admin-base.html"}:
         for asset in ("parishkit/", "stewardship-accent", "stewardship-admin"):
-            if name != "admin-shell.html" or not asset.startswith("parishkit"):
+            # The shell's parts name only the family's icons (parishkit/icons.svg).
+            if name not in SHELL_PARTS or not asset.startswith("parishkit"):
                 assert asset not in text, asset
+    if name in SHELL_PARTS:
+        assert set(re.findall(r"parishkit/[\w./-]+", text)) <= {"parishkit/icons.svg"}
 
 
 def test_a_family_page_loads_what_it_did():
@@ -235,11 +246,13 @@ def test_the_shell_draws_each_kind_of_entry():
     assert html.count('name="pk-appearance"') == 3 and "data-nav-toggle" in html
     more = chrome | {
         "help_url": "/admin/help/",
-        "account": {"name": "morgan", "role": "Administrator"},
+        "account": {"name": "morgan", "initial": "M", "role": "Administrator"},
     }
     html = render_to_string("stewardship/admin-shell.html", {"admin_chrome": more})
     assert '<a href="/admin/help/">Help</a>' in html
     assert '<span class="account-name">morgan</span>' in html
+    # The avatar shows the initial _account works out (#2678), as given.
+    assert '<span class="avatar" aria-hidden="true">M</span>' in html
 
 
 @pytest.mark.parametrize("page", [PAGE, CLASSIC_PAGE], ids=["converted", "classic"])

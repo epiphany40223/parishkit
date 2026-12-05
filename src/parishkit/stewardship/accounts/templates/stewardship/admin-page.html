@@ -54,7 +54,7 @@
       {% if admin_chrome %}{% include 'stewardship/admin-shell.html' %}{% endif %}
       <main class="main" id="main" tabindex="-1">
         <div class="page">
-          {% if admin_chrome %}{% include 'stewardship/admin-flow-steps.html' %}{% include 'stewardship/admin-banners.html' %}{% endif %}
+          {% if admin_chrome %}{% include 'stewardship/admin-notices.html' %}{% include 'stewardship/admin-flow-steps.html' %}{% include 'stewardship/admin-session.html' %}{% endif %}
           {% block banners %}{% endblock %}
           <div class="page-header page-header-help">
             <h1>{% block heading %}{% endblock %}</h1>

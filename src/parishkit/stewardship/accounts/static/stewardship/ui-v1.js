@@ -3575,11 +3575,13 @@
         .map((id) => squeeze(parsed.getElementById(id)?.textContent)).find(Boolean);
       return reason || refusalText(status, "");
     }
-    // The page's own notice, not the Admin chrome's ahead of it: the counts
-    // at the page's top (.admin-status, #2662), the standing banners and the
-    // stepper's load notices (all marked data-admin-chrome), and the session
-    // dialog hold a notice or a role="status"/"alert" of their own. A hidden
-    // notice says nothing either. Chrome that is not marked would still win.
+    // The page's own notice, not the Admin chrome's ahead of it: the
+    // page-wide notices at the page's top (the counts and the standing
+    // banners, #2663), the stepper's load notices (all marked
+    // data-admin-chrome), and the session dialog hold a notice or a
+    // role="status"/"alert" of their own. A hidden notice says nothing
+    // either. Chrome that is not marked would still win. (.admin-status
+    // marked the counts before #2663.)
     const node = [...parsed.querySelectorAll("main [role=alert], main [role=status], main .notice-error")]
       .find((found) => !found.closest(".admin-status, [data-admin-chrome], dialog, [hidden]"));
     const sentence = node && (node.matches("p") ? node : node.querySelector("p") || node);
