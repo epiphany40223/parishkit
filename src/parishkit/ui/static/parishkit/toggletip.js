@@ -36,8 +36,13 @@
 
   // The open tip, {button, note}, or null.
   let open = null;
-  // Whether the press under way began outside the open tip.
+  // What a press in the note may be on instead of the note's words: a link
+  // or control there does what it does, and the note stays open for it.
+  const CONTROLS = "a[href], button, input, select, textarea, summary, label, [tabindex], [contenteditable]";
+
+  // Whether the press under way began outside the open tip, or on its note.
   let pressedOutside = false;
+  let pressedNote = false;
   let saidTimer = 0;
 
   // Not role="status": a page's status lines are its controls' own.
@@ -168,17 +173,55 @@
     takeFocus(button);
   });
 
-  // A press outside closes the note as it ends, not as it starts, so a
-  // finger that scrolls the page, and a drag that selects the note's words
-  // and ends outside it, leave it open. The press goes on to what it is on.
+  /**
+   * Whether a press at ``node`` is on the open note itself: inside it, and
+   * not on a link or control there, which does what it does instead. Only
+   * controls inside the note count: a focusable box around the tip does not.
+   */
+  function onNote(node) {
+    if (!(node instanceof Element) || !open.note.contains(node)) return false;
+    const control = node.closest(CONTROLS);
+    // A note that is itself focusable (a tabindex) is still the note.
+    return !control || control === open.note || !open.note.contains(control);
+  }
+
+  /** Forgets the press under way. */
+  function forgetPress() {
+    pressedOutside = false;
+    pressedNote = false;
+  }
+
+  // A press outside closes the note as it ends, not as it starts, and so
+  // does a press that begins and ends on the note itself, unless it selected
+  // some of the note's words (Administrator, 2026-12-05, #2727): a floating
+  // note may cover the next field, so a tap on it is how a person reaches
+  // what lies under it. Pointer events, not click, because iPhone and iPad
+  // Safari send no click to the document for a tap on plain text (#2706).
+  // A finger that scrolls the page or long-presses to select (the browser
+  // cancels that press) and a drag that selects the note's words leave it
+  // open. Only the primary pointer counts, so a second finger cannot close
+  // it, and of a mouse only its main button: a right click opens a context
+  // menu, and a middle click opens a link in a new tab, and neither sends a
+  // click (a touch or pen contact reports button 0 too). Focus stays where
+  // the press puts it, and the press goes on to what it is on.
+  function counts(event) {
+    return event.isPrimary && event.button === 0;
+  }
   document.addEventListener("pointerdown", function (event) {
     const button = buttonOf(event);
     if (button) moveRegion(button);
+    if (!counts(event)) return;
     pressedOutside = Boolean(open) && !within(event.target);
+    pressedNote = Boolean(open) && onNote(event.target);
   }, true);
-  document.addEventListener("pointerup", function () {
+  document.addEventListener("pointerup", function (event) {
+    if (!counts(event)) return;
     if (open && pressedOutside) close();
-    pressedOutside = false;
+    else if (open && pressedNote && onNote(event.target) && document.getSelection().isCollapsed) close();
+    forgetPress();
+  }, true);
+  document.addEventListener("pointercancel", function (event) {
+    if (event.isPrimary) forgetPress();
   }, true);
 
   // Focus moving on closes the note, so it never covers the control in use

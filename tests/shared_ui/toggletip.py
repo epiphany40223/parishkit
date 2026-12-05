@@ -428,11 +428,9 @@ def check_hover_and_focus_alone_never_open(browser):
 
 def check_a_press_outside_closes_and_goes_on(browser):
     """A press on a field closes the note and gives the field focus; one on
-    the page's background closes it; one on the note's words does not."""
+    the page's background closes it."""
     with opened(browser) as page:
         toggle(page, "sender").click()
-        page.locator("#sender-tip").click()
-        assert is_open(page, "sender")
         page.locator("h1").click()
         assert not is_open(page, "sender")
         toggle(page, "total").click()
@@ -449,8 +447,9 @@ def check_a_press_outside_closes_and_goes_on(browser):
 
 
 def check_a_drag_or_a_scrolling_finger_keeps_it_open(browser):
-    """Selecting the note's words and ending outside it, or touching the page
-    to scroll it (the browser cancels that press), leaves the note open."""
+    """Selecting the note's words and ending outside it leaves the note open.
+    A press the browser cancels (a finger scrolling the page) is forgotten,
+    so a pointerup after it closes nothing."""
     with opened(browser) as page:
         toggle(page, "search").click()
         at = box(page, "search")
@@ -461,30 +460,97 @@ def check_a_drag_or_a_scrolling_finger_keeps_it_open(browser):
         assert is_open(page, "search")
         page.evaluate("""() => {
             const at = document.querySelector('h1');
-            for (const type of ['pointerdown', 'pointercancel']) {
-              at.dispatchEvent(new PointerEvent(type, {bubbles: true}));
+            for (const type of ['pointerdown', 'pointercancel', 'pointerup']) {
+              const init = {bubbles: true, isPrimary: true};
+              at.dispatchEvent(new PointerEvent(type, init));
             }
         }""")
         assert is_open(page, "search")
 
 
+# Sends a tap as pointer events alone, as iPhone and iPad Safari send a tap
+# on plain text (no click follows): ``types`` at ``target``, from the primary
+# pointer or not, and with a mouse's main button (0) unless ``button`` says.
+TAP = """([target, types, primary, button = 0]) => {
+    const at = document.querySelector(target);
+    for (const type of types) {
+      const init = {bubbles: true, isPrimary: primary, button};
+      at.dispatchEvent(new PointerEvent(type, init));
+    }
+}"""
+PRESS = ["pointerdown", "pointerup"]
+
+
 def check_a_tap_with_no_click_closes(browser):
-    """A tap outside closes the note though no click follows it (#2706):
-    iPhone and iPad Safari send a tap on plain text only pointer events.
-    Focus stays where it was; a tap on the note leaves it open."""
+    """A tap outside, or on the note, closes it though no click follows it
+    (#2706, #2727). Focus stays where it was. A press the browser cancels (a
+    finger scrolling the page) is forgotten, so a pointerup after it closes
+    nothing, and a second finger's press, a second finger lifting while the
+    first is down, or a right or middle mouse button closes nothing. A note
+    that is itself focusable is still the note."""
     with opened(browser) as page:
-        tap = """([target]) => {
-            const at = document.querySelector(target);
-            for (const type of ['pointerdown', 'pointerup']) {
-              at.dispatchEvent(new PointerEvent(type, {bubbles: true}));
-            }
-        }"""
         toggle(page, "sender").click()
-        page.evaluate(tap, ["#sender-tip"])
+        page.evaluate(TAP, ["h1", ["pointerdown"], True])
+        page.evaluate(TAP, ["h1", PRESS, False])
         assert is_open(page, "sender")
-        page.evaluate(tap, ["h1"])
+        page.evaluate(TAP, ["h1", ["pointercancel"], True])
+        for number, name in ((1, "middle"), (2, "right")):
+            for target in ("h1", "#sender-tip"):
+                page.evaluate(TAP, [target, PRESS, True, number])
+                assert is_open(page, "sender"), (name, target)
+                page.locator(target).click(button=name)
+                assert is_open(page, "sender"), (name, target)
+        # A real press may have selected a word and focused <main>.
+        page.evaluate("getSelection().removeAllRanges()")
+        toggle(page, "sender").focus()
+        for target in ("h1", "#sender-tip"):
+            cancelled = ["pointerdown", "pointercancel", "pointerup"]
+            page.evaluate(TAP, [target, cancelled, True])
+            assert is_open(page, "sender"), target
+            page.evaluate(TAP, [target, PRESS, False])
+            assert is_open(page, "sender"), target
+            page.evaluate(TAP, [target, PRESS, True])
+            assert not is_open(page, "sender"), target
+            assert focused(page) == "sender-tip", target
+            toggle(page, "sender").click()
+        # A press that begins on the note and ends outside it is neither.
+        page.evaluate(TAP, ["#sender-tip", ["pointerdown"], True])
+        page.evaluate(TAP, ["#sender", ["pointerup"], True])
+        assert is_open(page, "sender")
+        page.evaluate("document.getElementById('sender-tip').tabIndex = -1")
+        page.evaluate(TAP, ["#sender-tip", PRESS, True])
         assert not is_open(page, "sender")
-        assert focused(page) == "sender-tip"
+
+
+def check_a_press_on_the_note_closes_unless_selecting(browser):
+    """A click on the note's words closes it, and a drag that selects some of
+    them keeps it open (Stewardship's rule, both products: #2727). Its link
+    still goes where it goes, by a click or by a tap with no click."""
+    with opened(browser) as page:
+        toggle(page, "search").click()
+        page.locator("#search-tip").click()
+        assert not is_open(page, "search")
+        toggle(page, "search").click()
+        at = box(page, "search")
+        middle = at["y"] + at["height"] / 2
+        page.mouse.move(at["x"] + 12, middle)
+        page.mouse.down()
+        page.mouse.move(at["x"] + at["width"] - 12, middle, steps=5)
+        page.mouse.up()
+        assert page.evaluate("!getSelection().isCollapsed")
+        assert is_open(page, "search")
+        # With words selected, a click on them is selecting too.
+        page.evaluate(TAP, ["#search-tip", PRESS, True])
+        assert is_open(page, "search")
+        page.evaluate("getSelection().removeAllRanges()")
+        page.evaluate(TAP, ["#search-tip", PRESS, True])
+        assert not is_open(page, "search")
+        # A tap on the note's link, with no click, leaves it to the link.
+        toggle(page, "total").click()
+        page.evaluate(TAP, ["#total-link", PRESS, True])
+        assert is_open(page, "total")
+        page.locator("#total-link").click()
+        until(page, "location.hash === '#main'")
 
 
 def check_focus_moving_on_closes(browser):
@@ -907,6 +973,7 @@ CHECKS = (
     check_a_press_outside_closes_and_goes_on,
     check_a_drag_or_a_scrolling_finger_keeps_it_open,
     check_a_tap_with_no_click_closes,
+    check_a_press_on_the_note_closes_unless_selecting,
     check_focus_moving_on_closes,
     check_tab_goes_into_the_note_and_out,
     check_focus_in_a_note_that_closes_itself,
