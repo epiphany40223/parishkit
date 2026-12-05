@@ -552,9 +552,12 @@ query is `(max-width: 59.99rem)`). In step 3 of
 [#2627](https://github.com/epiphany40223/parishkit/issues/2627) only
 Stewardship's new Admin base, `admin-page.html`, adopted it, linking
 `shell.css` after the family layer and its fallback and before
-Stewardship's sheets, which keep only Stewardship's own parts. No page is
-on that base yet: every Admin page keeps the classic header until it
-converts ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
+Stewardship's sheets, which keep only Stewardship's own parts. Its classic
+base, `admin-base.html`, draws the same shell round every unconverted page
+([#2662](https://github.com/epiphany40223/parishkit/issues/2662)): its
+`classic-bridge.css` imports the family layer, `shell.css` and Stewardship's
+sheets in cascade layers, in the same order, ahead of the classic sheets,
+and keeps the classic sheet's rules off the shell's markup.
 Sync adopts it in step 2; until then Sync's own shell stands and its UI
 spec describes it.
 

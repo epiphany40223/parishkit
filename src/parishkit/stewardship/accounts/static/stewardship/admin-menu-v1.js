@@ -1,24 +1,23 @@
 "use strict";
 
-// The tips of the Admin sidebar's unavailable entries (admin-portal spec,
-// "Stable menu shape"). The markup is admin-navigation.html. The same tips
-// serve unavailable in-page controls (components/disabled-control.html,
-// navigation rule 10), and a tip of the same look shows a table name cut
-// short (clipped names, at the end), so this file is deferred and runs once
-// the whole page is parsed. The menu's remembered group and scroll state is
-// admin-menu-state-v1.js, which must run earlier. This file is kept out of
-// ui-v1.js, which every page loads, and the Admin portal requires JavaScript
-// (#565), so there is no no-script fallback here.
+// The tips of unavailable in-page controls (components/disabled-control.html,
+// navigation rule 10). The sidebar's unavailable entries show their reason in
+// view instead (admin-shell.html, #2662). A tip of the same look shows a
+// table name cut short (clipped names, at the end), so this file is deferred
+// and runs once the whole page is parsed. The menu's remembered scroll
+// position is admin-menu-state-v1.js, which must run earlier. This file is
+// kept out of ui-v1.js, which every page loads, and the Admin portal requires
+// JavaScript (#565), so there is no no-script fallback here.
 (() => {
-  // Unavailable entries and controls. Each is a link without href, in the tab
+  // Unavailable in-page controls. Each is a link without href, in the tab
   // order, whose reason sits in a role="tooltip" element named by its
   // aria-describedby, so screen readers announce it with the entry.
   //
-  // The tip opens BESIDE the entry, to the right of its row, so it never
-  // covers the entries below it; with no room there (narrow screens) it opens
-  // above the entry instead, or below if above does not fit. It is fixed-
-  // positioned from the entry's box because the sidebar's own scroll area
-  // would clip anything placed outside it.
+  // The tip opens BESIDE the entry, just past it, so it never covers the
+  // controls below it; with no room there (narrow screens) it opens above
+  // the entry instead, or below if above does not fit. It is fixed-
+  // positioned from the entry's box, so a scroll area round the control
+  // cannot clip it.
   //
   // Pointer: the tip shows after the pointer rests on the entry for SHOW_DELAY,
   // so passing over an entry pops nothing. It stays while the pointer is over
@@ -56,11 +55,8 @@
   };
 
   const place = (entry, tip) => {
-    // "Beside" a menu entry is past the sidebar's edge, so the tip covers no
-    // entry; an in-page control's tip sits just past the control.
-    const row = entry.closest(".admin-sidebar") || entry;
     const box = entry.getBoundingClientRect();
-    const right = row.getBoundingClientRect().right;
+    const right = box.right;
     const width = tip.offsetWidth;
     const height = tip.offsetHeight;
     let left = right + GAP;
@@ -301,4 +297,21 @@
     if (event.key === "Escape") hide();
   });
   window.addEventListener("scroll", () => { if (shown) place(); }, {capture: true, passive: true});
+})();
+
+// An Escape pressed in a dialog belongs to the dialog (#2662). Below 60rem a
+// dialog can open from the drawer (Sign out's setup dialog), and the shared
+// shell.js closes the drawer on an Escape that reaches the document, using
+// it up (preventDefault), which would leave the dialog open. Stopping the
+// Escape at the body, before the document, only while the drawer is open,
+// lets the browser close the dialog as usual, while the dialog's own
+// listeners still see it; the drawer stays open behind. One listener on the
+// body covers a dialog a script adds later too.
+(() => {
+  const drawerOpen = () => document.querySelector("[data-shell][data-nav-open]");
+  document.body.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && event.target.closest?.("dialog") && drawerOpen()) {
+      event.stopPropagation();
+    }
+  });
 })();

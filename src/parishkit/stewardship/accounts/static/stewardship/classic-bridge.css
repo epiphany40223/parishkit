@@ -1,26 +1,36 @@
 /*
- * Temporary: a classic Admin page inside the new shell (#2615, #2420).
+ * Temporary: a classic Admin page inside the new shell (#2615, #2662).
  *
- * Loaded nowhere yet. The change that brings the shell over every page will
- * load it on classic pages, after stewardship-accent.css and before
- * ui-v1.css, and mark each page's own content with the classic-body class.
- * It goes when the last page converts. It does three things, each checked by
- * test_classic_bridge.py:
+ * admin-base.html loads it first, before ui-v1.css and the page's own
+ * classic sheets, and marks the page's own content with the classic-body
+ * class. It goes when the last page converts (Z of #2420). It does four
+ * things, each checked by test_classic_bridge.py:
  *
- * 1. It loads the family layer inside a cascade layer. A layered rule loses
- *    to every rule of ui-v1.css, whatever its selector, so the classic
- *    rules keep drawing the classic body.
+ * 1. It loads the family layer, the shared shell and Stewardship's sheets
+ *    inside cascade layers. A layered rule loses to every rule of
+ *    ui-v1.css, whatever its selector, so the classic rules keep drawing
+ *    the classic body.
  * 2. It takes back, inside the classic body, the family properties that
  *    ui-v1.css does not set: those of plain elements, of the 13 class names
  *    both sheets use, and of the .btn classes the {% button %} tag adds.
  * 3. It gives ui-v1.css's colour, radius and font tokens the family's
  *    values in both schemes, the three names both sheets use included
  *    (--border, --radius, --warning-border).
+ * 4. It keeps ui-v1.css off the shell. ui-v1.css styles plain elements
+ *    (nav ul, label, fieldset, button, main, body and more), and those
+ *    unlayered rules would beat the layered shell. Every element of the
+ *    shell outside the classic body reverts to its layers, so it draws as
+ *    on a converted page, and the classic body gets back what it inherited
+ *    from the classic html, body and main.
  */
 
-@layer classic-first, parishkit, classic-body;
+@layer classic-first, parishkit, shell, stewardship, classic-body;
 
 @import url("../parishkit/parishkit.css") layer(parishkit);
+@import url("../parishkit/fallback-light.css") layer(parishkit);
+@import url("../parishkit/shell.css") layer(shell);
+@import url("stewardship-accent.css") layer(stewardship);
+@import url("stewardship-admin.css") layer(stewardship);
 
 /* ---- 2. The family's rules stop at the classic body --------------------- */
 
@@ -28,8 +38,13 @@
   /* The classic gate hides the page itself (ui-v1.css, admin-gate-v1.js). */
   html.js-required { display: block; }
 
+  /* What a classic page inherited from the classic html, body and main,
+     which now draw as the shell's (4, below): the classic size, line
+     height, colour and wrapping, in the family's type. */
   .classic-body {
-    font-size: 1rem;
+    font-family: var(--font); font-size: 1rem; line-height: 1.6;
+    color: var(--ink); overflow-wrap: anywhere;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
   }
 
   /* ui-v1.css sizes elements by their border box, but not what they generate. */
@@ -80,16 +95,20 @@
 
 /* The family hides .visually-hidden and [hidden] with !important, which no
    later layer takes back; an earlier one does. chart-v1.css shows one such
-   text, and setup-v1.css keeps the room of two hidden labels. */
+   text, and setup-v1.css keeps the room of two hidden labels. The classic
+   JavaScript gate shows its panel, hidden in the markup, while the page is
+   still marked js-required (ui-v1.css, admin-base.html). */
 @layer classic-first {
   .classic-body .chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; }
   .classic-body :is(.setup-saved-state, .setup-label-switch) > [hidden] { display: block !important; }
+  html.js-required .js-required-panel { display: block !important; }
 }
 
 /* ---- 3. The classic tokens take the family's values --------------------- */
 
-/* Plain colours, not var(): chart-v1.js reads these tokens' values. The
-   doubled class outranks ui-v1.css's own dark block, which loads later. */
+/* Plain colours, not var(): chart-v1.js reads these tokens' values, and
+   reads this rule, by its selector, for the light values a chart prints in.
+   The doubled class outranks ui-v1.css's own dark block, which loads later. */
 html.admin-document.admin-document {
   --ink: #111827;
   --muted: #4b5563;
@@ -151,3 +170,20 @@ html.admin-document.admin-document .classic-body { --warning-border: #8f4a0b; }
   }
   html.admin-document.admin-document[data-theme="dark"] .classic-body { --warning-border: #f0b453; }
 }
+
+/* ---- 4. The shell stays the family's ------------------------------------- */
+
+/* Each element of the shell outside the classic body takes its values from
+   the layers above (family, shell, Stewardship), as if ui-v1.css were not
+   loaded. The :not(#…) gives every selector an id's weight, which no
+   ui-v1.css rule that reaches the shell has; all leaves custom properties
+   (the tokens) alone. Inline styles and !important rules still apply: the
+   classic gate hides the page through one.
+   It reverts elements, not what they generate: a pseudo-element cannot be
+   named here. Two ui-v1.css rules still reach the shell that way, both
+   harmless: ::selection's colour, and the busy spinner
+   (:is(button, .button).is-busy::after) that ui-v1.js puts on a submitted
+   button, such as the sidebar's Sign out. */
+:is(html, body, .pk-skip-link, .shell, .main, .page):not(#pk-shell),
+:is(.topbar, .sidebar, .page-foot):not(#pk-shell),
+:is(.topbar, .sidebar, .page-foot) :not(#pk-shell, .classic-body *) { all: revert-layer; }

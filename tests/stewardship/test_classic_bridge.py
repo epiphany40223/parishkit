@@ -1,19 +1,23 @@
-"""The bridge that will stand between the family layer and a classic page (#2615).
+"""The bridge between the family layer and a classic page (#2615, #2662).
 
-``classic-bridge.css`` is loaded nowhere yet (test_converted_pages.py). It
-loads the family layer in a cascade layer, takes back inside ``.classic-body``
-what the family sets on plain elements and on the names both sheets use, and
-gives ``ui-v1.css``'s tokens the family's values. These checks fail when
-either sheet gains something the bridge does not cover. The shared shell
-(``parishkit/shell.css``, #2627) that will frame a classic page names no
-class a classic page uses. That the rendered layout stays as it was is
-browser/test_admin_shell.py's.
+``admin-base.html`` loads ``classic-bridge.css`` first on every classic
+Admin page. It loads the family layer, the shared shell and Stewardship's
+sheets in cascade layers, takes back inside ``.classic-body`` what the family
+sets on plain elements and on the names both sheets use, gives
+``ui-v1.css``'s tokens the family's values, and keeps ``ui-v1.css``'s rules
+off the shell's own markup. These checks fail when either sheet gains
+something the bridge does not cover. The shared shell (``parishkit/shell.css``,
+#2627) names no class a classic page uses. That the rendered layout stays as
+it was, of the classic body and of the shell, is browser/test_admin_shell.py's.
 """
 
 import re
+from datetime import UTC, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from django.template import engines
 
 import parishkit.ui
 from parishkit.stewardship.web import buttons
@@ -89,19 +93,40 @@ def test_the_sheets_share_exactly_the_known_names():
     assert BUTTONS & class_names(CLASSIC) == set()
 
 
+IMPORTS = [
+    "@layer",
+    "classic-first,",
+    "parishkit,",
+    "shell,",
+    "stewardship,",
+    "classic-body;",
+    "@import",
+    'url("../parishkit/parishkit.css")',
+    "layer(parishkit);",
+    "@import",
+    'url("../parishkit/fallback-light.css")',
+    "layer(parishkit);",
+    "@import",
+    'url("../parishkit/shell.css")',
+    "layer(shell);",
+    "@import",
+    'url("stewardship-accent.css")',
+    "layer(stewardship);",
+    "@import",
+    'url("stewardship-admin.css")',
+    "layer(stewardship);",
+]
+# The sheet after its imports.
+AFTER_IMPORTS = BRIDGE.split('url("stewardship-admin.css") layer(stewardship);')[1]
+
+
 def test_the_family_layer_is_loaded_in_a_layer_below_the_classic_rules():
-    """The import is the sheet's first rule after the layer order, so any
-    unlayered ui-v1.css rule outranks every family rule."""
-    assert BRIDGE.split("@layer classic-body {")[0].split() == [
-        "@layer",
-        "classic-first,",
-        "parishkit,",
-        "classic-body;",
-        "@import",
-        'url("../parishkit/parishkit.css")',
-        "layer(parishkit);",
-    ]
-    assert "@import" not in BRIDGE.split("layer(parishkit);", 1)[1]
+    """The imports are the sheet's first rules after the layer order, so any
+    unlayered ui-v1.css rule outranks every family, shell and Stewardship
+    rule; the shell outranks the family, and Stewardship the shell, as the
+    links of admin-page.html order them."""
+    assert BRIDGE.split("@layer classic-body {")[0].split() == IMPORTS
+    assert "@import" not in AFTER_IMPORTS
 
 
 def resets(css):
@@ -291,11 +316,25 @@ def test_a_chart_still_tells_its_colours_apart():
         assert shared <= {chart["chart-band-7"]}
 
 
+def test_one_dark_bridged_value_has_one_light_value():
+    """chart-v1.js prints in the bridge's light values, turning each dark
+    colour a chart drew back into its light one: across the bridge's tokens
+    and the chart colours, two that share a dark value must share their light
+    value too. (The bridge's link, focus and accent-strong share a dark value
+    but not a light one, so this is not automatic.) Only the tokens a chart
+    can draw in matter, as in test_design_tokens."""
+    light = tokens.COLORS | block(BLOCKS["light"]) | tokens.CHART_COLORS
+    dark = tokens.DARK_COLORS | block(BLOCKS["dark"]) | tokens.DARK_CHART_COLORS
+    light_of = {}
+    for name in (*tokens.CHART_COLORS, *tokens.CHART_PORTAL_TOKENS):
+        value = tokens.hex6(light[name])
+        assert light_of.setdefault(tokens.hex6(dark[name]), value) == value, name
+
+
 def test_the_bridge_names_no_class_but_the_shared_ones():
-    """It restyles no classic component and no shell part."""
-    assert class_names(
-        BRIDGE.split("layer(parishkit);")[1]
-    ) <= SHARED_CLASSES | BUTTONS | {
+    """It restyles no classic component and, outside its guard, no shell
+    part."""
+    assert class_names(without_guard(AFTER_IMPORTS)) <= SHARED_CLASSES | BUTTONS | {
         "classic-body",
         "admin-document",
         "chart",
@@ -303,22 +342,29 @@ def test_the_bridge_names_no_class_but_the_shared_ones():
         # Where a classic sheet shows a [hidden] element (below).
         "setup-saved-state",
         "setup-label-switch",
+        # The classic gate's panel, shown the same way (#2662).
+        "js-required-panel",
     }
 
 
 SHELL = read(Path(parishkit.ui.__file__).parent / "static/parishkit/shell.css")
 # A Django template tag or variable inside an attribute's value.
 TEMPLATE_TAG = re.compile(r"{%.*?%}|{{.*?}}", re.S)
-ADMIN_BASES = {"admin-page.html", "admin-shell.html"}
+ADMIN_BASES = {"admin-base.html", "admin-page.html", "admin-shell.html"}
+
+
+ADMIN_SHEET = read(STATIC / "stewardship-admin.css")
 
 
 def test_the_shared_shell_names_no_classic_class():
-    """The shared shell (parishkit/shell.css, #2627) stands round a classic
-    body: no class it styles is one ui-v1.css styles, and no classic template
-    puts one of its classes on an element, so none of its rules reaches a
-    classic page's markup and the page keeps its look."""
-    shell = class_names(SHELL)
+    """The shared shell (parishkit/shell.css, #2627) and Stewardship's own
+    sheet stand round a classic body: no class they style is one ui-v1.css
+    styles, and no classic template puts one of their classes on an element,
+    so none of their rules reaches a classic page's markup and the page keeps
+    its look (the family's own names are the bridge's, above)."""
+    shell = class_names(SHELL) | class_names(ADMIN_SHEET) - SHARED_CLASSES - BUTTONS
     assert {"shell", "sidebar", "topbar", "sidebar-brand", "pk-skip-link"} <= shell
+    assert {"find", "nav-todo", "page-foot"} <= shell
     assert shell & class_names(CLASSIC) == set()
     carried = {
         (path.name, name)
@@ -347,9 +393,11 @@ def test_a_class_next_to_a_template_tag_is_read():
     ]
 
 
-def test_the_bridge_names_no_shared_shell_class():
-    """The bridge restyles no part of the shared shell either."""
-    assert class_names(BRIDGE) & class_names(SHELL) == set()
+def test_the_bridge_names_no_shared_shell_class_but_in_its_guard():
+    """The bridge restyles no part of the shared shell: it names the shell's
+    parts only to keep ui-v1.css off them."""
+    assert class_names(without_guard(BRIDGE)) & class_names(SHELL) == set()
+    assert class_names(guard_text(BRIDGE)) - {"classic-body"} <= class_names(SHELL)
 
 
 def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
@@ -376,3 +424,209 @@ def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
     assert first.split("{")[0].strip() == (
         ".classic-body :is(.setup-saved-state, .setup-label-switch) > [hidden]"
     )
+
+
+# ------------------------------------------- 4. ui-v1.css off the shell (#2662)
+
+
+def top_level(selectors):
+    """A selector list split at its top-level commas, each one normalized."""
+    parts, depth, start = [], 0, 0
+    for at, char in enumerate(selectors):
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if char == "," and depth == 0:
+            parts.append(selectors[start:at])
+            start = at + 1
+    return [" ".join(part.split()) for part in [*parts, selectors[start:]]]
+
+
+def guard_rules(css):
+    """The bridge's guard: each rule that reverts every property to the
+    layers, as (selector list, body)."""
+    return [
+        (found, body)
+        for found, body in RULE.findall(css)
+        if re.search(r"(^|;)\s*all:", body)
+    ]
+
+
+def guard_text(css):
+    """The guard's selectors, as text."""
+    return " ".join(found for found, _ in guard_rules(css))
+
+
+def without_guard(css):
+    """The sheet with its guard taken out."""
+    for found, body in guard_rules(css):
+        css = css.replace(f"{found}{{{body}}}", "")
+    return css
+
+
+def guarded(css):
+    """What the guard covers: the tags and classes it reverts themselves, and
+    the classes whose whole subtree it reverts but for a classic body."""
+    (rule,) = guard_rules(css)
+    assert rule[1].split() == ["all:", "revert-layer;"]
+    selves, subtrees = set(), set()
+    for selector in top_level(rule[0]):
+        match = re.fullmatch(
+            r":is\(([^)]*)\)"
+            r"(?::not\(#pk-shell\)|( :not\(#pk-shell, \.classic-body \*\)))",
+            selector,
+        )
+        assert match, selector
+        names = {name.strip() for name in match[1].split(",")}
+        (subtrees if match[2] else selves).update(names)
+    return selves, subtrees
+
+
+class Tree(HTMLParser):
+    """Each element of a page's body as (tag, classes, ancestors' classes)."""
+
+    VOID = {
+        "area",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "source",
+        "wbr",
+    }
+
+    def __init__(self, html):
+        super().__init__()
+        self.stack, self.found = [], []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        classes = set((dict(attrs).get("class") or "").split())
+        above = set().union(*(names for _, names in self.stack))
+        self.found.append((tag, classes, above))
+        if tag not in self.VOID:
+            self.stack.append((tag, classes))
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag not in self.VOID:
+            self.stack.pop()
+
+    def handle_endtag(self, tag):
+        while self.stack:
+            if self.stack.pop()[0] == tag:
+                break
+
+
+def unguarded(html, css):
+    """The elements of a page's shell the guard misses: outside any classic
+    body, in the body (scripts aside), and not reverted to the layers."""
+    selves, subtrees = guarded(css)
+    missed = []
+    for tag, classes, above in Tree(html).found:
+        if (
+            tag in {"head", "meta", "title", "link", "script"}
+            or "classic-body" in classes | above
+        ):
+            continue
+        own = {f".{name}" for name in classes} | {tag}
+        if not own & selves and not {f".{name}" for name in classes | above} & subtrees:
+            missed.append((tag, sorted(classes)))
+    return missed
+
+
+def classic_page(chrome):
+    """A classic page, signed in with ``chrome`` or signed out."""
+    page = (
+        "{% extends 'stewardship/admin-base.html' %}"
+        "{% block content %}<h1>Page</h1>{% endblock %}"
+    )
+    context = {"admin_chrome": chrome} if chrome else {}
+    return engines["django"].from_string(page).render(context)
+
+
+NOW = datetime(2054, 10, 1, tzinfo=UTC)
+CHROME = dict.fromkeys(("server_now", "idle_deadline", "absolute_deadline"), NOW) | {
+    "home_url": "/admin/",
+    "find_family": {"url": "/admin/find-family/"},
+    "help_url": "/admin/help/",
+    "account": {"name": "morgan", "role": "Administrator"},
+    "sections": [
+        {
+            "key": "one",
+            "label": "One",
+            "items": [
+                {
+                    "name": "a",
+                    "label": "Here",
+                    "url": "/a",
+                    "current": "page",
+                    "count": 2,
+                    "count_words": "To review",
+                },
+                {"name": "c", "label": "Not yet", "reason": "Load the data first."},
+            ],
+        }
+    ],
+}
+
+
+@pytest.mark.parametrize("chrome", [CHROME, None], ids=["signed-in", "signed-out"])
+def test_the_guard_covers_every_element_of_the_shell(chrome):
+    """Every element a classic page draws outside its classic body, html and
+    body included, is one the guard reverts, so no ui-v1.css rule reaches
+    the shell. The page's own content and the classic gate panel are
+    classic bodies. Elements only: the guard cannot name a pseudo-element
+    (the bridge's comment lists the two ui-v1.css rules that still reach
+    the shell that way)."""
+    html = classic_page(chrome)
+    assert html.count('class="classic-body"') == 1
+    assert unguarded(html, BRIDGE) == []
+
+
+def test_a_shell_element_the_guard_misses_is_named():
+    """Mutation check: a part the guard does not name is reported, and so is
+    an element added outside every guarded part."""
+    html = classic_page(CHROME)
+    cut = BRIDGE.replace(".topbar, .sidebar, .page-foot", ".topbar, .page-foot")
+    missed = unguarded(html, cut)
+    assert ("aside", ["sidebar"]) in missed and ("nav", ["nav"]) in missed
+    stray = html.replace(
+        '<div class="shell', '<aside class="stray"></aside><div class="shell'
+    )
+    assert unguarded(stray, BRIDGE) == [("aside", ["stray"])]
+
+
+# Plain-element rules of ui-v1.css (selectors without a class or id) that can
+# reach the shell's markup, as #2627 found them: each would beat the layered
+# shell where shell.css sets nothing.
+CLASSIC_ELEMENT_RULES = {
+    "nav ul",
+    "nav a",
+    "label",
+    "fieldset",
+    "legend",
+    "main",
+    "button",
+    "h2",
+    "p",
+    "ul",
+    "a",
+    "img",
+    "body",
+    "html",
+}
+
+
+def test_ui_v1_still_styles_the_elements_the_guard_keeps_off_the_shell():
+    """The guard is needed: ui-v1.css does style these plain elements (if a
+    rule goes, this list shrinks; the guard stays until ui-v1.css goes)."""
+    plain = {
+        " ".join(selector.split())
+        for selectors, _ in RULE.findall(CLASSIC)
+        for selector in top_level(selectors)
+        if not re.search(r"[.#\[:]", selector)
+    }
+    assert plain >= CLASSIC_ELEMENT_RULES

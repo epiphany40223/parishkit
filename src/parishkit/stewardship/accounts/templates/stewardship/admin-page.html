@@ -48,7 +48,7 @@
     <p>{% translate "Turn it on in your browser settings, then reload this page." %}</p>
   </section>
   <div class="js-required">
-    <a class="pk-skip-link" href="#main" data-skip-link>{% translate "Skip to content" %}</a>
+    <a class="pk-skip-link" href="#main" data-skip-link tabindex="0">{% translate "Skip to content" %}</a>
     {% if local_environment %}<div class="notice notice-warning" role="note" aria-label="{% translate 'Local environment' %}"><strong>{% translate "LOCAL" %}</strong> {% if local_real_parishsoft %}{% translate "This is the local laptop environment: real ParishSoft data, read only, and no real email." %}{% else %}{% translate "This is the local laptop environment: synthetic data, no real email and no real ParishSoft." %}{% endif %}</div>{% endif %}
     <div class="shell{% if not admin_chrome %} shell-bare{% endif %}" data-shell>
       {% if admin_chrome %}{% include 'stewardship/admin-shell.html' %}{% endif %}
@@ -68,6 +68,8 @@
       </main>
     </div>
   </div>
+  {% comment %}Sign out's setup dialog stands outside the shell, which makes the page inert while the drawer, which
+  can hold Sign out, is open.{% endcomment %}{% if admin_chrome.setup_attempt %}{% include 'stewardship/setup-signout-dialog.html' %}{% endif %}
   {% block help_panel %}{% endblock %}
 </body>
 </html>
