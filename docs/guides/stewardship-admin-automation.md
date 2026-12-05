@@ -56,6 +56,15 @@ The wrapper reads these settings (all optional):
 | `PK_ADMIN_SESSION` | none | The session to use when `--session` is not given |
 | `PK_ADMIN_EXPORT_DIR` | `SESSION_DIR/exports` | Where `export fetch` saves files (see [report exports](#report-exports)) |
 | `PK_ADMIN_MACHINE_ID` | `/etc/machine-id` | The machine identity file the host digest is computed from |
+| `PK_ADMIN_LOG_FILE` | `SESSION_DIR/pk-admin.log` | The wrapper's own log (`--log-file FILE` overrides it) |
+
+The wrapper's own log keeps what an interrupted run gave up on: a stop of a
+watch that did not finish within 10 seconds, a watch's last document that
+did not arrive within 5 seconds, and any process number it refused to
+signal. Each line has the time and the wrapper's process ID, and also
+appears on standard error. The file is created owner-only on first use and
+only appended to; a run that ends by itself writes nothing. If it cannot be
+written, the run is otherwise unchanged.
 
 ## Pairing a session
 
@@ -614,7 +623,8 @@ Ctrl-C (or TERM, or a closed terminal or SSH session) stops the watch inside
 the web container too: `pk-admin` sends it SIGINT there, waits up to 10
 seconds for that stop and reports it if it fails or finds no watch, shows
 the watch's last document (`watch_interrupted`, the last state) if it
-arrives within 5 seconds (after Ctrl-C only), and exits 130 (131 for
+arrives within 5 seconds (after Ctrl-C only; a wait given up is also kept
+in the wrapper's own log), and exits 130 (131 for
 QUIT, Ctrl-\, 143 for TERM, 129 for HUP). A second Ctrl-C meanwhile changes nothing. On a host
 without util-linux `setsid -w`, Ctrl-C also ends the docker client at once,
 so the watch still stops but its last document is not shown, and a second
