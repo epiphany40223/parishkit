@@ -79,14 +79,16 @@ result. That threshold stays well above the longest legitimate case. The
 5,000-Family reference-load test completes in 77 to 120.1 seconds depending on
 the hosted runner. Twice the former 120-second dump fired during it while its
 worker thread was live, and the interpreter died with every test passing; both
-runs were killed at that mark, so its slowest duration is unmeasured. The higher
-threshold avoids that trigger but does not make the dump safe. If it recurs, the
-shard no longer exits 245: it fails with status 1 after the line `CI shard child
-was killed by SIGSEGV`, and a traceback cut off just above that line is this
-hazard, not a test failure. A hang that begins in a shard's last five minutes
-reaches the shard deadline first and produces no stack trace. Browser jobs keep
-their own 120-second diagnostic. Each test subprocess has a 30-minute
-deadline: a partition's database run, and each baseline part beside
+runs were killed at that mark, so its slowest duration is unmeasured. That dump
+read running threads' frames without the GIL and could crash; the shards now
+use a dump that holds the GIL and names the test (`--ci-stack-dump`, described
+in [A safe dump](stewardship-shard-watchdog.md#a-safe-dump-2688)). A child that
+still dies of a signal fails with status 1 after a line naming the signal, such
+as `CI shard child was killed by SIGSEGV`, rather than an opaque exit 245. A
+hang that begins in a shard's last five minutes reaches the shard deadline
+first; the runner then asks the child for the same safe dump before ending it.
+Browser jobs keep their own 120-second diagnostic. Each test subprocess has a
+30-minute deadline: a partition's database run, and each baseline part beside
 partition one's.
 On timeout, the log names the run stopped, its limit and the elapsed time.
 Each packed job has a 40-minute limit, and aggregation has
