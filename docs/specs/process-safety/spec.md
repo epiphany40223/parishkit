@@ -6,10 +6,9 @@ for it, stops it or signals it, and when its tests reach any of that
 are product-neutral: each product's specs say how it meets them and link
 here rather than restating them.
 
-**Status: proposed; awaiting the Administrator's decision.** This first
-rule set, and every exception and risk it names as allowed, is a
-proposal until the Administrator decides on it. The decision will be
-recorded on #2638 and here.
+**Status: approved.** The Administrator approved this first rule set,
+including every exception and risk it names as allowed, on 2026-12-05
+(recorded on #2638).
 
 ## Scope and precedence
 
@@ -68,13 +67,13 @@ rule exactly, where a clause here relaxes it, is written in Python.
   signalling, not a separate watcher process; in a shell without
   `wait -n`, such as bash 3.2, its timeout is a loop that polls
   `jobs -rp` against `$SECONDS`. The window between that check and the
-  signal is the *shell reaping window*, proposed as an allowed risk and
-  awaiting the Administrator's decision.
+  signal is the *shell reaping window*, an allowed risk (approved
+  2026-12-05, #2638).
 - **Members that outlive the leader.** A shell cannot hold its call's
   leader unreaped (PS-R-013's last case). Once the leader is gone from
   `jobs -rp`, the group is dropped, and a member that ignored TERM is left
-  running. This is proposed as acceptable, awaiting the Administrator's
-  decision, only for calls that start no lasting children of their own; a
+  running. This is allowed (approved 2026-12-05, #2638) only for calls
+  that start no lasting children of their own; a
   tool whose calls do is written in Python.
 
 ## Starting programs
@@ -463,9 +462,8 @@ audits the rest.
 
 - **Approval.** A rule is added, changed or retired only with the
   Administrator's approval, recorded on the rule with its date and issue.
-  The first rule set has no such record yet: it is proposed and awaits
-  the Administrator's decision (see the status at the top), which will be
-  recorded on #2638 and here.
+  The Administrator approved the first rule set on 2026-12-05, recorded
+  on #2638 and in the status at the top.
 - **Tests move with rules.** A changed rule updates the tests that enforce
   it in the same pull request. A test that enforces a rule cites its ID in
   its docstring.
