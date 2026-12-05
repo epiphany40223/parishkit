@@ -256,9 +256,10 @@ to both Slack (when configured) and the runner's normal log handlers.
   `JobResult(returncode=EXIT_JOB_FAILED, stdout="", stderr=str(exc))`.
 - The live process is tracked in `_ACTIVE_PROCESSES` (for signal cleanup).
 - `process.wait(timeout=job.timeout)`. On `TimeoutExpired`: `_terminate_process`
-  the group, `wait()`, return `JobResult(returncode=EXIT_TIMEOUT, ...,
-  timed_out=True)` with captured output. Otherwise return a `JobResult` with the
-  real `returncode`. `finally` removes the process from `_ACTIVE_PROCESSES`.
+  stops the group ([process teardown](#process-teardown-_terminate_process-_signal_handlers)),
+  and `run_job` returns `JobResult(returncode=EXIT_TIMEOUT, ..., timed_out=True,
+  finished=...)` with captured output. Otherwise it returns a `JobResult` with
+  the real `returncode`. `finally` removes the process from `_ACTIVE_PROCESSES`.
 - `JobResult.ok` ⇔ `returncode == 0 and not timed_out`.
 
 **Output capture bound** (`_read_captured_output`): only the last
@@ -272,11 +273,45 @@ timeout therefore *wins* over an ordinary non-zero exit in the aggregate.
 
 ### Process teardown (`_terminate_process`, `_signal_handlers`)
 
-`_terminate_process`: if the child already exited, return. Else `os.killpg(pid,
-SIGTERM)` (preferred so grandchildren are signalled); `ProcessLookupError` →
-return; other `OSError` → fall back to `process.terminate()`. Wait up to 5s; if
-still alive, escalate to `os.killpg(pid, SIGKILL)` (falling back to
-`process.kill()`), then `wait()`.
+`_terminate_process(process) -> bool` stops a job's whole process group, as
+[PS-R-013](../process-safety/spec.md#limits-stopping-and-reaping) and
+[PS-R-015](../process-safety/spec.md#limits-stopping-and-reaping) require:
+
+1. If the leader was already reaped (`returncode` set), return `True`; nothing
+   is sent ([PS-R-009](../process-safety/spec.md#signalling)).
+2. Send `SIGTERM` to the group.
+3. Give the group up to `STOP_GRACE_SECONDS` (5 s) to end, watching the
+   leader **without reaping it** (`_leader_exited`: `os.waitid(P_PID, pid,
+   WEXITED | WNOHANG | WNOWAIT)`, which Python has on Linux and, from 3.13, on
+   macOS; without it the whole grace is waited out). The unreaped leader keeps
+   the group number reserved for this job. The grace ends early only when the
+   leader has exited **and** `_group_has_members` finds no other live process
+   in the group: it reads the process group of each entry in `/proc` (Linux)
+   and signals nothing; without `/proc` it cannot tell, so the grace runs out.
+   (`killpg(pgid, 0)` cannot tell either: the zombie leader still belongs to
+   the group.) So a member still cleaning up after `SIGTERM` (`rsync` or
+   `pg_dump`, say) gets the whole grace even when the leader exited at once. If
+   the leader turns out to have been reaped elsewhere (`ChildProcessError`),
+   nothing more is sent (its group number may be reused); that is reported and
+   it returns `False`, because a member may still be running.
+4. Send `SIGKILL` to the group, even when the leader has already exited: a
+   member that ignored `SIGTERM` still gets it, and a `SIGKILL` to an emptied
+   group reaches nothing.
+5. Reap the leader with `process.wait(timeout=REAP_LIMIT_SECONDS)` (5 s) and
+   return `True`. If it is still running (stuck in the kernel, for example),
+   log an error that its group survived `SIGKILL` and the job did not finish,
+   leave the leader unreaped so its PID and group cannot be reused, and return
+   `False`; `run_job` then sets `JobResult.finished=False` and the failure
+   summary says the job did not finish.
+
+Every group signal goes through `_signal_group`, which sends it only when
+[PS-R-008](../process-safety/spec.md#signalling) allows (`_may_signal_group`):
+the group is the job's own (`start_new_session`, so its number is the PID the
+spawn returned), the leader is unreaped, and the number is an `int` above 1
+that is neither the runner's PID nor its own group. A refused group is logged
+as an error saying a process may have been left running. A `killpg` that fails
+(`ProcessLookupError` or another `OSError`) is never followed by a signal to the
+leader's bare PID; the bounded reap decides the outcome.
 
 `_signal_handlers` is a context manager that installs SIGTERM/SIGINT handlers for
 the runner's lifetime. On a signal it terminates every tracked child, releases
@@ -419,8 +454,11 @@ job non-zero exit (1); job timeout (4); job spawn failure (contributes
   staleness check and removal (different token, or now unreadable), takeover
   aborts with `LockUnavailable("...changed...")` and the on-disk lock is left in
   place.
-- **Hung job:** killed via SIGTERM→(5s)→SIGKILL to the process group, so
-  grandchildren are not orphaned; the run's aggregate code becomes 4.
+- **Hung job:** stopped via `SIGTERM` → (up to 5 s, leader unreaped) →
+  `SIGKILL` to the process group → a reap bounded at 5 s, so grandchildren that
+  ignore `SIGTERM` are not left running; the run's aggregate code becomes 4. A
+  group that survives `SIGKILL` leaves its leader unreaped and is reported as
+  not finished.
 - **Signal during a run:** SIGTERM/SIGINT tears down children and releases locks,
   then exits `128+signum`.
 - **Disabled jobs:** skipped even when named explicitly; only `--include-disabled`
@@ -453,8 +491,23 @@ Locked-down behavior and the injection seams used:
 - **`is_lock_stale`:** `{}` (no start time) is stale.
 - **`run_job`:** success captures stdout; output bounded when
   `MAX_CAPTURED_OUTPUT_BYTES` is monkeypatched to 12 (truncation marker +
-  expected tail); timeout sets `timed_out` and `EXIT_TIMEOUT`; missing `cwd`
-  reports `EXIT_JOB_FAILED` with the OS error in stderr.
+  expected tail); missing `cwd` reports `EXIT_JOB_FAILED` with the OS error in
+  stderr.
+- **Process safety (`tests/test_runner_process_safety.py`):** every test runs
+  against fake processes with a recording `os.killpg`, a fake clock and a fake
+  leader probe; an autouse guard (also in `tests/test_runner.py`) fails any
+  real `os.kill`/`os.killpg`, and fake PIDs are above every system's PID limit
+  ([PS-R-017](../process-safety/spec.md#tests)). Covered: `SIGKILL` only after
+  the grace; a member that ignores `SIGTERM` gets `SIGKILL` (after the grace)
+  before the leader is reaped; a member that cleans up slowly after `SIGTERM`
+  is not killed while the grace lasts, and a group that empties on `SIGTERM`
+  gets its `SIGKILL` at once; with a real child that exits by itself (no kill
+  path), `_leader_exited` sees the exit without reaping it, `wait()` still
+  returns its status, and on Linux `_group_has_members` sees the group live
+  and then empty; a group that survives `SIGKILL` is reported, left unreaped and
+  never signalled by bare PID; a failed `killpg` has no bare-PID fallback; a
+  reaped leader gets nothing; forbidden groups are refused; a timeout through
+  `run_job`, `run_jobs` and `main` (CLI `--timeout` override) reports code 4.
 - **Redaction:** `redacted_runner_config` hides env + CLI secret args; lock
   metadata redacts secret command args; the start-of-job log line shows
   `--token '[redacted]'` and never the secret.
@@ -510,7 +563,8 @@ and `MAX_CAPTURED_OUTPUT_BYTES`, and `_log_summary` with a fake logger.
    `_terminate_process`, spawn-failure handling), `_read_captured_output` with
    `MAX_CAPTURED_OUTPUT_BYTES`, and `_ACTIVE_PROCESSES`/`_ACTIVE_LOCKS` tracking.
 8. Implement `select_jobs`, `run_jobs`, `_results_exit_code`.
-9. Implement `_terminate_process` (group SIGTERM→SIGKILL escalation) and
+9. Implement `_terminate_process` (group SIGTERM → grace without reaping →
+   group SIGKILL → bounded reap, `_signal_group` checks, no bare-PID fallback) and
    `_signal_handlers` (SIGTERM/SIGINT cleanup → `SystemExit(128+signum)`).
 10. Implement `build_parser` (shared + tool-specific flags, `--version`),
     `_single_command_config`, `_effective_config_path`,

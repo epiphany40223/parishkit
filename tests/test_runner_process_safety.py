@@ -1,0 +1,460 @@
+"""Process-safety tests for pk-cron-runner's job stop sequence.
+
+Every test here drives the runner against fake processes. No real process
+is started on a kill path and no real signal is sent (PS-R-017): the
+autouse guard fails any ``os.kill`` or ``os.killpg`` a test did not stub,
+and the recording ``killpg`` accepts only fake PIDs above every system's
+PID limit.
+"""
+
+import logging
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from parishkit import pk_cron_runner as runner
+from parishkit.pk_cron_runner import (
+    EXIT_TIMEOUT,
+    JobConfig,
+    RunnerConfig,
+    run_job,
+    run_jobs,
+)
+
+# Above every system's PID limit (Linux 2**22, macOS 99999), so no real
+# process can have it.
+FAKE_PID = 999_999_901
+TERM = signal.SIGTERM
+KILL = signal.SIGKILL
+
+
+@pytest.fixture(autouse=True)
+def no_real_signals(monkeypatch):
+    """Fail any real signal this module's tests did not stub (PS-R-017)."""
+
+    def refuse(*args):
+        raise AssertionError(f"unexpected real signal: {args}")
+
+    monkeypatch.setattr(os, "kill", refuse)
+    monkeypatch.setattr(os, "killpg", refuse)
+
+
+class FakeJob:
+    """A stand-in for a job leader that leads its own process group.
+
+    No process exists. ``leader_exits_on`` and ``members_exit_on`` name the
+    signals that end the leader and the rest of its group; ``stuck`` keeps
+    the leader from ever being reaped (a process stuck in the kernel).
+    ``events`` records each group signal and reap attempt, in order, with
+    the fake clock's time.
+    """
+
+    def __init__(
+        self,
+        harness,
+        *,
+        leader_exits_on,
+        members_exit_on,
+        stuck=False,
+        members_cleanup=0.0,
+    ):
+        """Register with ``harness`` as a running leader and group.
+
+        ``members_cleanup`` makes the members take that many seconds to end
+        after TERM, like a program that cleans up first.
+        """
+        self.harness = harness
+        self.pid = FAKE_PID
+        self.returncode = None
+        self.leader_exits_on = leader_exits_on
+        self.members_exit_on = members_exit_on
+        self.stuck = stuck
+        self.leader_running = True
+        self.members_running = True
+        self.status = None
+        self.events = []
+        self.members_cleanup = members_cleanup
+        self.members_done_at = None
+        self.members_ended_by = None
+
+    def deliver(self, signum):
+        """Apply a signal sent to this job's group."""
+        self.events.append((signal.Signals(signum).name, self.harness.clock))
+        # A signal to an exited (zombie) leader changes nothing.
+        if self.leader_running and signum in self.leader_exits_on and not self.stuck:
+            self.leader_running = False
+            self.status = -signum
+        if not self.members_running or signum not in self.members_exit_on:
+            return
+        if signum == TERM and self.members_cleanup:
+            self.members_done_at = self.harness.clock + self.members_cleanup
+        else:
+            self.members_running = False
+            self.members_ended_by = signal.Signals(signum).name
+
+    def wait(self, timeout=None):
+        """Reap the leader if it has exited; otherwise time out like Popen."""
+        assert timeout is not None, "an unbounded wait (PS-R-012)"
+        self.events.append(("reap", self.harness.clock))
+        if self.leader_running:
+            self.harness.clock += timeout
+            raise subprocess.TimeoutExpired("fake", timeout)
+        self.returncode = self.status
+        return self.returncode
+
+    def poll(self):
+        """Reap the leader if it has exited, like Popen.poll."""
+        if not self.leader_running:
+            self.returncode = self.status
+        return self.returncode
+
+
+class Harness:
+    """Fake clock, recording ``killpg`` and leader probe for one test."""
+
+    def __init__(self, monkeypatch):
+        """Install the fakes into the runner module."""
+        self.clock = 0.0
+        self.job = None
+        self.spawned = []
+        monkeypatch.setattr(os, "killpg", self.killpg)
+        monkeypatch.setattr(runner, "_now", lambda: self.clock)
+        monkeypatch.setattr(runner, "_sleep", self.sleep)
+        monkeypatch.setattr(runner, "_leader_exited", self.leader_exited)
+        monkeypatch.setattr(runner, "_group_has_members", self.group_has_members)
+
+    def make_job(
+        self,
+        *,
+        leader_exits_on=(TERM, KILL),
+        members_exit_on=(TERM, KILL),
+        stuck=False,
+        members_cleanup=0.0,
+    ):
+        """Create the fake job this harness signals."""
+        self.job = FakeJob(
+            self,
+            leader_exits_on=leader_exits_on,
+            members_exit_on=members_exit_on,
+            stuck=stuck,
+            members_cleanup=members_cleanup,
+        )
+        return self.job
+
+    def killpg(self, pgid, signum):
+        """Record a group signal; refuse any target this test did not create."""
+        if self.job is None or pgid != self.job.pid:
+            raise AssertionError(f"signal to a group the test did not start: {pgid}")
+        self.job.deliver(signum)
+
+    def sleep(self, seconds):
+        """Advance the fake clock instead of sleeping."""
+        assert seconds > 0
+        self.clock += seconds
+
+    def leader_exited(self, pid):
+        """Report the fake leader's state without reaping it."""
+        assert pid == self.job.pid
+        return not self.job.leader_running
+
+    def group_has_members(self, pgid):
+        """Report whether a fake member is still running (read-only)."""
+        assert pgid == self.job.pid
+        job = self.job
+        if job.members_done_at is not None and self.clock >= job.members_done_at:
+            job.members_running = False
+            job.members_ended_by = "SIGTERM"
+        return job.members_running
+
+    def popen(self, argv, **kwargs):
+        """Stand in for subprocess.Popen: hand back the fake job."""
+        self.spawned.append((argv, kwargs))
+        return self.job
+
+
+@pytest.fixture
+def harness(monkeypatch):
+    """A fresh fake-process harness for one test."""
+    return Harness(monkeypatch)
+
+
+def _signals(job):
+    """Return just the signal names the job's group received, in order."""
+    return [event for event, _when in job.events if event != "reap"]
+
+
+def test_term_then_kill_after_grace_when_group_ignores_term(harness):
+    """PS-R-013: a job that ignores TERM gets KILL after the grace, not
+    before, and is then reaped."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+
+    assert runner._terminate_process(job) is True
+
+    assert job.events[0] == ("SIGTERM", 0.0)
+    kill_time = dict(job.events)["SIGKILL"]
+    assert kill_time >= runner.STOP_GRACE_SECONDS
+    assert _signals(job) == ["SIGTERM", "SIGKILL"]
+    assert job.returncode == -KILL
+
+
+def test_member_ignoring_term_gets_kill_before_leader_is_reaped(harness):
+    """PS-R-013, PS-R-009: when the leader ends on TERM but a member ignores
+    it, KILL still reaches the group after the grace, because the leader is
+    not reaped until after KILL."""
+    job = harness.make_job(leader_exits_on=(TERM, KILL), members_exit_on=(KILL,))
+
+    assert runner._terminate_process(job) is True
+
+    names = [event for event, _when in job.events]
+    assert names == ["SIGTERM", "SIGKILL", "reap"]
+    assert job.members_ended_by == "SIGKILL"
+    assert dict(job.events)["SIGKILL"] == pytest.approx(runner.STOP_GRACE_SECONDS)
+
+
+def test_member_cleaning_up_after_term_gets_the_grace(harness):
+    """PS-R-013: a member that handles TERM slowly (rsync, pg_dump) is not
+    killed mid-cleanup just because the leader exited at once; KILL comes
+    only once the group has emptied or the grace has ended."""
+    job = harness.make_job(members_cleanup=2.0)
+
+    assert runner._terminate_process(job) is True
+
+    assert job.members_ended_by == "SIGTERM"
+    assert 2.0 <= dict(job.events)["SIGKILL"] < runner.STOP_GRACE_SECONDS
+
+
+def test_group_that_ends_on_term_is_reaped(harness):
+    """PS-R-013: a job that ends on TERM leaving nothing behind is reaped at
+    once; the KILL to its emptied (zombie-led) group reaches nothing."""
+    job = harness.make_job()
+
+    assert runner._terminate_process(job) is True
+
+    assert job.returncode == -TERM
+    assert job.members_ended_by == "SIGTERM"
+    assert dict(job.events)["SIGKILL"] == 0.0
+
+
+def test_real_leader_probe_does_not_reap(tmp_path):
+    """PS-R-009, PS-R-013: the real ``_leader_exited`` sees a real child exit
+    without reaping it, so ``wait()`` still collects its status; and, where
+    ``/proc`` exists, ``_group_has_members`` sees the group live, then empty
+    with only the zombie leader left. No kill path: the child ends itself."""
+    if not hasattr(os, "waitid"):
+        pytest.skip("this Python has no os.waitid; the grace is waited out")
+    has_proc = Path("/proc/self/stat").exists()
+    go = tmp_path / "go"
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import os, sys, time\n"
+            "while not os.path.exists(sys.argv[1]): time.sleep(0.01)\n"
+            "sys.exit(3)",
+            str(go),
+        ],
+        start_new_session=True,
+    )
+    try:
+        assert runner._leader_exited(child.pid) is False
+        if has_proc:
+            assert runner._group_has_members(child.pid) is True
+        go.touch()
+        deadline = time.monotonic() + 30
+        while not runner._leader_exited(child.pid):
+            assert time.monotonic() < deadline, "child did not exit"
+            time.sleep(0.01)
+        assert runner._leader_exited(child.pid) is True
+        assert child.returncode is None
+        if has_proc:
+            assert runner._group_has_members(child.pid) is False
+    finally:
+        go.touch()
+        assert child.wait(timeout=30) == 3
+
+
+def test_group_that_survives_kill_is_reported_and_left_unreaped(harness, caplog):
+    """PS-R-015: a group KILL and a grace cannot empty is reported, its
+    leader left unreaped, the wait is bounded, and no bare-PID signal is
+    ever sent (the guard fails any os.kill)."""
+    job = harness.make_job(stuck=True)
+    problems = []
+
+    with caplog.at_level(logging.ERROR, logger="parishkit.pk_cron_runner"):
+        assert runner._terminate_process(job, problems) is False
+
+    assert job.returncode is None
+    assert _signals(job) == ["SIGTERM", "SIGKILL"]
+    assert "did not finish" in caplog.text
+    assert str(FAKE_PID) in caplog.text
+    [problem] = problems
+    assert problem in caplog.text
+
+
+@pytest.mark.parametrize("error", [PermissionError, OSError, ProcessLookupError])
+def test_failed_killpg_never_falls_back_to_bare_pid(harness, monkeypatch, error):
+    """PS-R-015 (#2671 G2): when killpg fails, nothing is sent to the
+    leader's bare PID; the bounded reap still runs."""
+    job = harness.make_job(stuck=True)
+    attempts = []
+
+    def failing_killpg(pgid, signum):
+        attempts.append((pgid, signum))
+        raise error("refused")
+
+    monkeypatch.setattr(os, "killpg", failing_killpg)
+
+    assert runner._terminate_process(job) is False
+
+    assert attempts == [(FAKE_PID, TERM), (FAKE_PID, KILL)]
+    assert job.events == [("reap", pytest.approx(runner.STOP_GRACE_SECONDS))]
+
+
+def test_reaped_job_is_never_signalled(harness):
+    """PS-R-009: once the leader has been reaped, its group gets nothing."""
+    job = harness.make_job()
+    job.returncode = 0
+
+    assert runner._terminate_process(job) is True
+
+    assert job.events == []
+
+
+def _reaped_elsewhere(_pid):
+    """Stand in for a leader probe whose leader was reaped elsewhere."""
+    raise ChildProcessError("no child")
+
+
+def test_leader_reaped_elsewhere_gets_no_kill(harness, monkeypatch):
+    """PS-R-009, PS-R-015: if the leader turns out to have been reaped
+    outside the runner, its group number may be reused, so no KILL follows;
+    a member may still run, so the stop does not report the job finished."""
+    job = harness.make_job(leader_exits_on=(), members_exit_on=())
+    monkeypatch.setattr(runner, "_leader_exited", _reaped_elsewhere)
+    job.poll = lambda: 0
+    problems = []
+
+    assert runner._terminate_process(job, problems) is False
+
+    assert _signals(job) == ["SIGTERM"]
+    [problem] = problems
+    assert f"job process {FAKE_PID} was reaped outside the runner" in problem
+
+
+@pytest.mark.parametrize("pid", [1, 0, -1, "own-pid", "own-group", True])
+def test_forbidden_groups_are_refused_before_any_signal(harness, caplog, pid):
+    """PS-R-008: group 1 or less, the runner's own PID or group, or a value
+    that is not an int is refused before any call, and reported."""
+    job = harness.make_job(stuck=True)
+    job.pid = {"own-pid": os.getpid(), "own-group": os.getpgrp()}.get(pid, pid)
+
+    with caplog.at_level(logging.ERROR, logger="parishkit.pk_cron_runner"):
+        assert runner._terminate_process(job) is False
+
+    assert _signals(job) == []
+    assert "refusing to send SIGTERM" in caplog.text
+
+
+def test_run_job_timeout_stops_group_and_reports_timeout(harness, monkeypatch):
+    """PS-R-012, PS-R-013: a job past its limit is stopped through its group
+    and reported as a timeout with the timeout exit code."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+
+    result = run_job(JobConfig("slow", ["slow-job"], timeout=30))
+
+    assert result.timed_out
+    assert result.finished
+    assert result.returncode == EXIT_TIMEOUT
+    assert _signals(job) == ["SIGTERM", "SIGKILL"]
+    assert runner._ACTIVE_PROCESSES == []
+    assert harness.spawned[0][1]["start_new_session"] is True
+
+
+def test_run_job_reports_a_group_that_did_not_finish(harness, monkeypatch):
+    """PS-R-015: a timed-out job whose group survives KILL is reported as
+    not finished, in the result and the failure summary."""
+    harness.make_job(stuck=True)
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+
+    result = run_job(JobConfig("stuck", ["stuck-job"], timeout=30))
+
+    assert result.timed_out
+    assert not result.finished
+    summary = runner._failure_summary(EXIT_TIMEOUT, [result], RunnerConfig())
+    assert "stuck: timeout; did not finish" in summary
+
+
+def test_run_jobs_timeout_code_wins_when_continuing(harness, monkeypatch):
+    """An earlier timeout's exit code wins over a later ordinary failure in
+    the aggregate result when the run continues past failures."""
+    harness.make_job(leader_exits_on=(TERM, KILL))
+    real_popen = subprocess.Popen
+
+    def popen(argv, **kwargs):
+        if argv == ["slow-job"]:
+            return harness.popen(argv, **kwargs)
+        return real_popen(argv, **kwargs)
+
+    monkeypatch.setattr(runner.subprocess, "Popen", popen)
+    config = RunnerConfig(
+        jobs=[
+            JobConfig("slow", ["slow-job"], timeout=1),
+            JobConfig("bad", [runner.sys.executable, "-c", "raise SystemExit(7)"]),
+        ],
+        stop_on_first_failure=False,
+    )
+
+    exit_code, results = run_jobs(config, logger=logging.getLogger("test.runner"))
+
+    assert exit_code == EXIT_TIMEOUT
+    assert [result.name for result in results] == ["slow", "bad"]
+    assert results[1].returncode == 7
+
+
+def test_main_applies_lock_and_timeout_overrides_to_configured_run(
+    harness, monkeypatch, tmp_path
+):
+    """CLI lock/stale/timeout flags override the YAML config: the override
+    lock is used (the configured one untouched) and the 1s limit fires."""
+    job = harness.make_job()
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+    config_file = tmp_path / "runner.yaml"
+    configured_lock = tmp_path / "configured.lock"
+    override_lock = tmp_path / "override.lock"
+    config_file.write_text(
+        f"""
+lock:
+  path: {configured_lock}
+jobs:
+  - name: slow
+    command: [slow-job]
+    timeout: 1h
+""",
+        encoding="utf-8",
+    )
+
+    exit_code = runner.main(
+        [
+            "--config",
+            str(config_file),
+            "--lock-file",
+            str(override_lock),
+            "--stale-after",
+            "1s",
+            "--stale-action",
+            "fail-closed",
+            "--timeout",
+            "1s",
+        ]
+    )
+
+    assert exit_code == EXIT_TIMEOUT
+    assert job.events[:2] == [("reap", 0.0), ("SIGTERM", 1.0)]
+    assert not configured_lock.exists()
+    assert not override_lock.exists()

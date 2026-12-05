@@ -1,6 +1,7 @@
 import json
 import logging
 import multiprocessing
+import os
 import stat
 import sys
 import time
@@ -16,7 +17,6 @@ from parishkit.pk_cron_runner import (
     EXIT_CONFIG_ERROR,
     EXIT_JOB_FAILED,
     EXIT_SUCCESS,
-    EXIT_TIMEOUT,
     MAX_JOB_TIMEOUT,
     JobConfig,
     LockConfig,
@@ -34,6 +34,22 @@ from parishkit.pk_cron_runner import (
     run_jobs,
     select_jobs,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_real_signals(monkeypatch):
+    """Fail any real signal from these tests (PS-R-017).
+
+    Tests here start real children only for jobs that end on their own; the
+    stop sequence is tested with fake processes in
+    ``test_runner_process_safety.py``.
+    """
+
+    def refuse(*args):
+        raise AssertionError(f"unexpected real signal: {args}")
+
+    monkeypatch.setattr(os, "kill", refuse)
+    monkeypatch.setattr(os, "killpg", refuse)
 
 
 def _acquire_stale_lock_for_test(lock_path: str, queue: multiprocessing.Queue) -> None:
@@ -392,21 +408,6 @@ def test_run_jobs_logs_redacted_command_arguments(caplog):
     assert "secret" not in caplog.text
 
 
-def test_run_job_timeout():
-    """A job that exceeds its timeout is flagged timed_out with the timeout
-    exit code."""
-    job = JobConfig(
-        name="slow",
-        command=[sys.executable, "-c", "import time; time.sleep(2)"],
-        timeout=0.1,
-    )
-
-    result = run_job(job)
-
-    assert result.timed_out
-    assert result.returncode == EXIT_TIMEOUT
-
-
 def test_run_job_reports_startup_failure(tmp_path):
     """A job that cannot even start (missing cwd) is reported as a failure with
     the job-failed exit code and the OS error in stderr."""
@@ -473,27 +474,6 @@ def test_run_jobs_captures_output_without_logging_it(caplog):
     assert "running job chatty" in caplog.text
     assert "child stdout" not in caplog.text
     assert "child stderr" not in caplog.text
-
-
-def test_run_jobs_preserves_timeout_exit_code_when_continuing():
-    """When continuing past failures, an earlier timeout's exit code wins over a
-    later ordinary failure in the aggregate result."""
-    config = RunnerConfig(
-        jobs=[
-            JobConfig(
-                "slow",
-                [sys.executable, "-c", "import time; time.sleep(2)"],
-                timeout=0.1,
-            ),
-            JobConfig("bad", [sys.executable, "-c", "raise SystemExit(7)"]),
-        ],
-        stop_on_first_failure=False,
-    )
-
-    exit_code, results = run_jobs(config, logger=logging.getLogger("test.runner"))
-
-    assert exit_code == EXIT_TIMEOUT
-    assert [result.name for result in results] == ["slow", "bad"]
 
 
 def test_select_jobs_skips_disabled_explicitly_by_default():
@@ -774,50 +754,6 @@ def test_main_returns_config_error_for_logging_setup_failure(tmp_path):
         )
         == 2
     )
-
-
-def test_main_applies_lock_and_timeout_overrides_to_configured_run(tmp_path):
-    """CLI lock/stale/timeout flags override the YAML config: the override lock
-    is used (configured one untouched) and the short timeout fires.
-
-    The setup stays local to this test so fixtures remain easy to understand
-    and change.
-    """
-    config_file = tmp_path / "runner.yaml"
-    configured_lock = tmp_path / "configured.lock"
-    override_lock = tmp_path / "override.lock"
-    config_file.write_text(
-        f"""
-lock:
-  path: {configured_lock}
-jobs:
-  - name: slow
-    command:
-      - {sys.executable}
-      - -c
-      - "import time; time.sleep(2)"
-""",
-        encoding="utf-8",
-    )
-
-    exit_code = main(
-        [
-            "--config",
-            str(config_file),
-            "--lock-file",
-            str(override_lock),
-            "--stale-after",
-            "1s",
-            "--stale-action",
-            "fail-closed",
-            "--timeout",
-            "1s",
-        ]
-    )
-
-    assert exit_code == EXIT_TIMEOUT
-    assert not configured_lock.exists()
-    assert not override_lock.exists()
 
 
 def test_main_runs_selected_yaml_job(tmp_path):
