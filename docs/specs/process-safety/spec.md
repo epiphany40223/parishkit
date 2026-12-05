@@ -287,8 +287,10 @@ rule exactly, where a clause here relaxes it, is written in Python.
   - *Why:* TERM lets a program clean up; KILL makes sure it ends; a tool
     killed first by its supervisor leaves no record of what it stopped.
   - *Test:* a fake program that ignores TERM gets KILL after the grace and
-    not before; one that ends on TERM gets no KILL; a leader that ends on
-    TERM with a member that ignores it still has KILL sent to its group.
+    not before; one that ends on TERM, leaving nothing behind, has no
+    running process killed (where the tool cannot tell, as on macOS, its
+    KILL to the emptied group reaches nothing); a leader that ends on TERM
+    with a member that ignores it still has KILL sent to its group.
 - **PS-R-014 Every timeout is recorded.** Every time limit that stops or
   abandons work (a kill, an abandoned wait, an exit at a deadline, a
   statement or lock timeout) writes a record of what was stopped, the limit
