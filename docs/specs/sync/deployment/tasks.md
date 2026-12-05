@@ -259,18 +259,18 @@ CI pin tests updated.
 ### Phase 5: the host package (`Refs #2225`)
 
 - 5.1 **Skeleton**, in three pull requests, in this order:
-  - [ ] 5.1a **The guard and the tier gate** (about 850; needs nothing):
+  - [x] 5.1a **The guard and the tier gate** (about 850; needs nothing):
     the audit-hook guard for tiers L and S with its own failing examples,
     the explicit list of tier L and S files, and the collection gate that
     leaves tiers P and E out off their jobs with a summary line, each
     proved by nested pytest runs. R-PROC-17. Tiers L, S. The
     maintainer's decision on running tiers L and S on a developer's Mac
     waits for this one to merge with its failing examples shown to fail.
-  - [ ] 5.1b **Runtime, paths, output and the build** (about 900; needs
+  - [x] 5.1b **Runtime, paths, output and the build** (about 900; needs
     5.1a): `runtime` and the zipapp's `__main__.py`, `paths`, `output`,
     the build tool and its reproducibility test, and the import rules (a
     test under `tests/sync/`). R-REF-9, R-OTH-3 (the scrubbing itself).
-    Tier L.
+    Tiers L, S (the import rules).
   - [ ] 5.1c **The structural tests** (about 650; needs 5.1b): the
     structural-test harness with its allowlists and failing examples, and
     the old-syntax check of `runtime` and `__main__.py`. Tier S.

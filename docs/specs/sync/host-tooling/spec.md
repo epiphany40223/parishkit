@@ -288,8 +288,9 @@ provides:
   file is not given a time limit, as one cannot be enforced inside the
   process; copies and comparisons of database files are done in chunks
   against a deadline (R-DUR-20).
-- **The install log:** opened for appending only through `durable` (root's
-  0600, no link followed); `output` writes through it.
+- **The install log** (`/var/log/parishkit-sync/install.log`): opened for
+  appending only through `durable` (root's 0600, no link followed);
+  `output` writes through it.
 - **Publishing without replacing:** `link` to a name that must not exist
   (a backup's), refusing whatever is there.
 - **Transactions:** the snapshot swap and the rollback copy's staging are
@@ -452,6 +453,9 @@ closed.
   writers, `sqlite3.connect`, …);
 - `paths` alone holds host paths; the host alone reads `/proc`;
 - `output` alone writes messages;
+- the one exception to these is `runtime`, which runs before any module of
+  the package may be imported: it reads the kernel's name
+  (`/proc/sys/kernel/ostype`) and writes its own refusal;
 - imports: the standard library and the package only.
 
 What a call must contain is checked at run time where it is made: the host

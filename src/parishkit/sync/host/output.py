@@ -1,0 +1,163 @@
+"""Messages to the terminal and the install log.
+
+This is the only module that writes messages (a structural test holds the
+others to that). The rules it keeps:
+
+- the install log gets every message with a UTC timestamp, and never a
+  setup code: everything written to it is scrubbed first (R-OTH-3). The
+  terminal gets messages as they are, so a setup code a host command
+  prints still reaches the administrator;
+- a value read from outside (a file, a program's output, ``release.json``)
+  is shown through ``shown``: control and other unprintable characters
+  escaped, and cut to a bounded length;
+- a terminal that has gone away (its reader closed) is not fatal: the log
+  still gets the message, and the run goes on to its cleanup.
+
+``runtime`` writes its own refusal, since it runs before this module may
+be imported; it is the one exception.
+"""
+
+import datetime
+import errno
+import re
+import sys
+
+# The longest untrusted value shown in full.
+SHOWN_LIMIT = 200
+
+# A setup code is ``secrets.token_urlsafe(32)`` (parishkit.sync.setup's
+# TOKEN_BYTES): 43 characters of the URL-safe base64 alphabet. Anything of
+# that shape standing on its own is scrubbed, whether or not this run saw
+# it printed; a test ties the shape to the real tokens.
+SETUP_CODE = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
+SCRUBBED = "[setup code removed]"
+
+
+def shown(value, limit=SHOWN_LIMIT):
+    """Return an untrusted value as plain, bounded text for a message.
+
+    Every unprintable character (controls, line breaks, bidirectional
+    overrides and other format characters) is escaped, so a value can't
+    move the cursor, fake a second line or reorder what is shown. A value
+    longer than ``limit`` characters is cut there, before escaping (so no
+    escape is split), saying how long it was. Anything shaped like a
+    setup code is removed first: escaping a character before it, or a
+    cut through it, would hide it from the log's scrubbing. So a flow
+    meant to show the administrator a setup code must not pass it through
+    here, or the terminal gets "[setup code removed]".
+    """
+    original = str(value)
+    text = SETUP_CODE.sub(SCRUBBED, original)
+    plain = "".join(
+        char if char.isprintable() and char != "\\" else _escaped(char)
+        for char in text[:limit]
+    )
+    if len(text) <= limit:
+        return plain
+    return f"{plain}... ({len(original)} characters)"
+
+
+def _escaped(char):
+    """Escape one character the way Python writes it in a string."""
+    if char == "\\":
+        return "\\\\"
+    code = ord(char)
+    if code <= 0xFF:
+        return f"\\x{code:02x}"
+    if code <= 0xFFFF:
+        return f"\\u{code:04x}"
+    return f"\\U{code:08x}"
+
+
+def timestamp(now):
+    """Format a time (seconds since the epoch) as UTC, to the second."""
+    moment = datetime.datetime.fromtimestamp(int(now), datetime.UTC)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Scrubber:
+    """Remove setup codes from text bound for the install log or CI logs.
+
+    It removes every code it was told about (``saw``), whatever its shape,
+    and anything shaped like a setup code.
+    """
+
+    def __init__(self):
+        self._seen = set()
+
+    def saw(self, code):
+        """Remember a code to scrub from now on."""
+        if code:
+            self._seen.add(code)
+
+    def __call__(self, text):
+        """Return ``text`` with every setup code replaced."""
+        # Longest first, so a code that contains another goes whole.
+        for code in sorted(self._seen, key=len, reverse=True):
+            text = text.replace(code, SCRUBBED)
+        return SETUP_CODE.sub(SCRUBBED, text)
+
+
+class Output:
+    """Write messages to the terminal and, scrubbed, to the install log.
+
+    ``clock`` returns the time in seconds since the epoch (the host's
+    clock, so tests can fix it). ``log`` takes one finished line at a
+    time; until the log is open (and in tools without one) it is None.
+    ``terminal`` is a text stream, standard output unless a test gives
+    another.
+    """
+
+    def __init__(self, clock, log=None, terminal=None):
+        self._clock = clock
+        self._log = log
+        self._terminal = sys.stdout if terminal is None else terminal
+        self.scrub = Scrubber()
+
+    def say(self, text):
+        """Write a message: as it is to the terminal, scrubbed to the log."""
+        if self._terminal is not None:
+            self._write(text)
+        if self._log is not None:
+            stamp = timestamp(self._clock())
+            for line in self.scrub(text).splitlines() or [""]:
+                self._log(f"{stamp} {line}\n")
+
+    def _write(self, text):
+        """Write one message to the terminal, as well as it can.
+
+        A character the terminal's encoding lacks is written escaped. A
+        reader that has gone (a broken pipe, a hung-up terminal, a closed
+        stream) is let go for the rest of the run; any other failure loses
+        this message on the terminal only.
+        """
+        try:
+            self._terminal.write(text + "\n")
+            self._terminal.flush()
+        except UnicodeEncodeError:
+            # ASCII always encodes, so this cannot come back here; a reader
+            # that has gone meanwhile is handled as below.
+            self._write(text.encode("ascii", "backslashreplace").decode("ascii"))
+        except (BrokenPipeError, ConnectionResetError):
+            self._gone()
+        except OSError as error:
+            if error.errno in (errno.EIO, errno.ENXIO):
+                self._gone()
+        except ValueError:
+            try:
+                closed = self._terminal.closed
+            except AttributeError:  # a stream without the attribute
+                closed = False
+            if closed:
+                self._gone()
+
+    def _gone(self):
+        """Stop writing to a terminal whose reader has gone.
+
+        The run carries on to its cleanup and the log still gets every
+        message. Standard output is dropped too, so Python does not flush
+        it again at exit, fail, and turn the tool's exit status into 120.
+        """
+        if self._terminal is sys.stdout:
+            sys.stdout = None
+        self._terminal = None
