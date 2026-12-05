@@ -190,8 +190,8 @@
 # (its override is not handled here).
 #
 # Environment: PK_RESTORE_BACKUP_WAIT, how long to wait for a running
-# backup-worker before refusing (default 900 seconds; a Drive copy can run
-# for hours). For tests only, with PK_RESTORE_TEST_HOOKS=1:
+# backup-worker before refusing (1 to 86400 seconds, default 900; a Drive
+# copy can run for hours). For tests only, with PK_RESTORE_TEST_HOOKS=1:
 # PK_RESTORE_DRILL_MARKER, another drill marker file, whose owner is then
 # not checked. For tests:
 # PK_RESTORE_OWNER, the owner of restored files and the user of offline
@@ -227,7 +227,11 @@ LIMIT_PULL=900
 LIMIT_OFFLINE=600
 LIMIT_STOP=300
 LIMIT_BACKUP_WAIT=${PK_RESTORE_BACKUP_WAIT:-900}
-[[ $LIMIT_BACKUP_WAIT =~ ^[0-9]+$ ]] || bad "PK_RESTORE_BACKUP_WAIT must be whole seconds"
+# Whole seconds from 1 to a day (PS-R-012, proposed, #2670), with no sign
+# or leading zero.
+if ! [[ $LIMIT_BACKUP_WAIT =~ ^[1-9][0-9]{0,4}$ ]] || [ "$LIMIT_BACKUP_WAIT" -gt 86400 ]; then
+    bad "PK_RESTORE_BACKUP_WAIT must be whole seconds from 1 to 86400"
+fi
 LIMIT_COPY=900
 LIMIT_CONVERT=1800
 LIMIT_LOAD=3600

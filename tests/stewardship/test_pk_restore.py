@@ -1000,11 +1000,34 @@ def test_an_old_set_needs_an_image_and_is_checked_with_its_dump(host):
 
 def test_a_running_backup_is_waited_for_with_a_logged_limit(host):
     """A backup that never ends gives up with what, limit and elapsed."""
-    result, calls = restore(host, FAKE_BACKUP="abc123", PK_RESTORE_BACKUP_WAIT="0")
+    result, calls = restore(host, FAKE_BACKUP="abc123", PK_RESTORE_BACKUP_WAIT="1")
     assert result.returncode == 1
     assert "TIMEOUT: waiting for the running backup-worker" in output(result)
-    assert "(limit 0s)" in output(result)
+    assert "(limit 1s)" in output(result)
     assert not stopped(calls)
+
+
+@pytest.mark.parametrize(
+    "wait", ["0", "86401", "100000", "0900", "+5", "-1", "1.5", "x"]
+)
+def test_a_backup_wait_out_of_bounds_is_a_usage_error(host, wait):
+    """PK_RESTORE_BACKUP_WAIT is whole seconds from 1 to 86400, with no
+    sign or leading zero; anything else runs nothing (PS-R-012, proposed,
+    #2670)."""
+    result, calls = restore(host, PK_RESTORE_BACKUP_WAIT=wait)
+    assert result.returncode == 2
+    assert (
+        "pk-restore: PK_RESTORE_BACKUP_WAIT must be whole seconds from 1 to 86400"
+        in result.stderr
+    )
+    assert calls == []
+
+
+@pytest.mark.parametrize("wait", ["1", "86400"])
+def test_a_backup_wait_within_bounds_is_taken(host, wait):
+    """The bounds themselves are accepted."""
+    result, _ = restore(host, mode="plan", PK_RESTORE_BACKUP_WAIT=wait)
+    assert result.returncode == 0, output(result)
 
 
 def test_an_expired_load_ends_its_session_and_did_not_commit(host):
