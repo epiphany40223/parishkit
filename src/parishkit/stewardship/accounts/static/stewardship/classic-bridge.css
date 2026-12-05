@@ -193,7 +193,10 @@ html.admin-document.admin-document .classic-body { --warning-border: #8f4a0b; }
    (:is(button, .button).is-busy::after) that ui-v1.js puts on a submitted
    button, such as the sidebar's Sign out.
    The page-wide notices at the page column's top (.page-notices: the
-   status counts and the standing banners, #2663) are the shell's too. */
+   status counts and the standing banners, #2663) are the shell's too.
+   No classic rule outranks the guard there either: test_classic_bridge.py
+   fails on a classic !important or id rule that could reach the shell,
+   unless it is one of the few it lists as harmless. */
 :is(html, body, .pk-skip-link, .shell, .main, .page):not(#pk-shell),
 :is(.topbar, .sidebar, .page-foot, .page-notices):not(#pk-shell),
 :is(.topbar, .sidebar, .page-foot, .page-notices) :not(#pk-shell, .classic-body *) { all: revert-layer; }
