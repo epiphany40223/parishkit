@@ -16,6 +16,9 @@ from parishkit.sync import cli
 FAMILY = Path(ui.__file__).parent / "static" / "parishkit"
 SYNC = Path(sync.__file__).parent
 
+# The shared app's files that Sync does not load.
+OPTIONAL = ("comfortable.css", "fallback-light.css", "toggletip.css", "toggletip.js")
+
 ASSETS = (
     "parishkit/parishkit.css",
     "parishkit/icons.svg",
@@ -74,9 +77,10 @@ def test_sync_layer_imports_the_shared_family_layer():
         assert list(SYNC.rglob(name)) == [], name
 
 
-def test_sync_loads_neither_optional_family_sheet():
-    """The shared app also holds two sheets for products that choose them
-    (#2607); none of Sync's files, nor the family files they load, name them."""
+def test_sync_loads_no_optional_family_file():
+    """The shared app also holds files for products that choose them: two
+    sheets (#2607) and the toggletip (#2610, until #2601). None of Sync's
+    files, nor the family files they load, name them."""
     loaded = [
         path
         for path in sorted(SYNC.rglob("*"))
@@ -84,11 +88,12 @@ def test_sync_loads_neither_optional_family_sheet():
     ]
     loaded += [FAMILY / "parishkit.css", FAMILY / "theme.js"]
     assert SYNC / "core" / "templates" / "sync" / "base.html" in loaded
-    for name in ("comfortable.css", "fallback-light.css"):
+    for name in OPTIONAL:
         # Found, so a renamed sheet fails here instead of passing unseen.
         assert finders.find(f"parishkit/{name}"), name
         assert [path for path in loaded if name in path.read_text()] == [], name
-    assert [path for path in loaded if "data-density" in path.read_text()] == []
+    for name in ("data-density", "data-tip-toggle", "tip-note"):
+        assert [path for path in loaded if name in path.read_text()] == [], name
 
 
 def test_the_shared_app_holds_only_the_family_layer():
