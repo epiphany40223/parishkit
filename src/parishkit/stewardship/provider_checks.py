@@ -42,8 +42,9 @@ def stop_helper(process):
     """Kill and reap this exact child; never leave credential-bearing work detached.
 
     Shared by every short-lived helper process (provider checks, delivery,
-    chart rendering, the archive check). Raises ProviderCheckDrainFailure
-    when the operating system cannot confirm the child is gone.
+    chart rendering, the archive check, the go-live origin check). Raises
+    ProviderCheckDrainFailure when the operating system cannot confirm the
+    child is gone.
     """
     if process.poll() is not None:
         return
