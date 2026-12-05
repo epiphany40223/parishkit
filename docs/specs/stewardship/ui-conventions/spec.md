@@ -1324,12 +1324,13 @@ on a complete-gate hint keeps its one line's height while empty instead of
 hiding it (#959); a field that a choice makes inapplicable stays in
 place, greyed, rather than disappearing, through `data-enabled-when` (#959)
 or `data-locked-when` (open #957) ([conditional
-fields](#conditional-fields)); each Admin status pill at the top of the page
+fields](#conditional-fields)); each Admin status count at the top of the page
 (Background work, Families on the form now; in the header before
-[#2662](https://github.com/epiphany40223/parishkit/issues/2662)) always
+[#2662](https://github.com/epiphany40223/parishkit/issues/2662), a small
+link since [#2663](https://github.com/epiphany40223/parishkit/issues/2663)) always
 reserves the size of its short failure text ("Background work:
 unavailable", "Families on the form: unavailable"), so a failed poll swaps
-the pill's text for it without moving the page; the "Open the list to
+the count's text for it without moving the page; the "Open the list to
 retry." hint is visually
 hidden at the end of the link, so its accessible name starts with the
 visible words, and is also in the tooltip (#1643).
