@@ -518,7 +518,7 @@ def test_watch_query_names_every_job_that_did_not_pass():
         pytest.skip("jq is not installed")
     script = (OPS / "ci-watch.sh").read_text()
     query = script.split("--json status,conclusion,jobs \\\n        -q '")[1]
-    query = query.split("') || query=$?")[0]
+    query = query.split("' || query=$?")[0]
     document = {
         "status": "completed",
         "conclusion": "failure",
@@ -2052,16 +2052,21 @@ def test_predeploy_failures_and_timeouts(tmp_path):
     assert result.returncode == 1
     assert "post-quantum key exchange, which these tools require" in result.stderr
     assert "The checks did not run (ssh or psql exited 255" in result.stderr
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
     result, _, _ = run_host(
         tmp_path / "hang",
         script,
         FAKE_SSH_SLEEP="10",
         STEWARDSHIP_REMOTE_SECONDS="1",
+        TMPDIR=str(scratch),
     )
     assert result.returncode == 3
     record = (tmp_path / "hang" / "ops.log").read_text()
     assert "timed out waiting for ssh to the host (docker exec)" in record
     assert "limit 1 s, elapsed" in record
+    # The captured output's file goes with the exit (lib.sh's ops_exit).
+    assert list(scratch.iterdir()) == []
 
 
 def test_send_monitor_refuses_bad_options_before_ssh(tmp_path):
@@ -2300,6 +2305,166 @@ def test_ctrl_c_stops_a_limited_call_at_once(tmp_path):
     assert process.wait(timeout=10) == 130
     assert time.monotonic() - started < 5
     assert not (tmp_path / "ops.log").exists()
+
+
+# Signals and limits in the starting shell (#2671 step 5, PS-R-013, PS-R-015,
+# PS-R-016 and the process-safety spec's shell scripts section). These run
+# the scripts for real, so only in the test container (PS-R-017). Every
+# process a run starts carries a random mark in its environment; the test
+# signals only the script it started (its Popen's PID), and a marked process
+# still there afterwards fails the test by its PID and is left alone.
+
+
+def marked(token):
+    """The PIDs of the processes whose environment carries the run's mark."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            environ = (entry / "environ").read_bytes()
+        except OSError:
+            continue
+        if f"PK_OPS_TEST_MARK={token}".encode() in environ.split(b"\0"):
+            found.append(int(entry.name))
+    return found
+
+
+def assert_nothing_left(token):
+    """No marked process remains, a second after the script ended."""
+    import time
+
+    deadline = time.monotonic() + 3
+    while marked(token) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert marked(token) == [], "left running (and left alone)"
+
+
+def start_marked(tmp_path, script, *args, preexec=None, ssh=FAKE_SSH, **env):
+    """Start a host script with a recording ssh and the scripted gh, marked;
+    its standard error goes to tmp_path/stderr.
+
+    Skipped where there is no /proc (a Mac), before anything starts: these
+    tests send real signals, and the stopping script sends real group
+    signals, so they run only in the test container or Linux CI, and they
+    need /proc to find what a run left behind."""
+    import uuid
+
+    if not Path("/proc").is_dir():
+        pytest.skip("needs /proc (run in the test container)")
+    token = uuid.uuid4().hex
+    bin_dir = fake_gh(tmp_path)
+    executable_stub(bin_dir, "ssh", ssh)
+    full = clean_env(
+        tmp_path,
+        bin_dir,
+        FAKE_DIR=str(tmp_path),
+        STEWARDSHIP_HOST="host.invalid",
+        PK_OPS_TEST_MARK=token,
+        **env,
+    )
+    with (tmp_path / "stderr").open("w") as stderr:
+        process = subprocess.Popen(
+            ["bash", str(script), *args],
+            env=full,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=stderr,
+            start_new_session=True,
+            preexec_fn=preexec,
+        )
+    return process, token
+
+
+def wait_for(path):
+    """Wait (up to 10 s) until a stand-in has written path."""
+    import time
+
+    deadline = time.monotonic() + 10
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert path.exists()
+
+
+SIGNALS = pytest.mark.parametrize("name", ["SIGHUP", "SIGINT", "SIGTERM"])
+
+
+@SIGNALS
+@pytest.mark.parametrize(
+    "script,args,started,env",
+    [
+        ("predeploy-check.sh", (), "ssh.calls", {"FAKE_SSH_SLEEP": "60"}),
+        ("ci-watch.sh", ("123",), "gh.calls", {"FAKE_GH_SLEEP": "60"}),
+        # Between polls: the pause is a job too.
+        (
+            "ci-watch.sh",
+            ("123",),
+            "gh.calls",
+            {"FAKE_RUN_STATE": "in_progress||", "STEWARDSHIP_POLL_SECONDS": "60"},
+        ),
+    ],
+    ids=["predeploy-ssh", "watch-gh", "watch-pause"],
+)
+def test_a_signal_to_the_script_stops_its_call_at_once(
+    tmp_path, name, script, args, started, env
+):
+    """HUP, INT or TERM sent to the script alone (not its group) stops the
+    call it waits for, even one captured for its output, and the script ends
+    with 128 plus the signal's number, leaving nothing behind (PS-R-016)."""
+    import signal
+    import time
+
+    number = getattr(signal, name)
+    process, token = start_marked(tmp_path, OPS / script, *args, **env)
+    wait_for(tmp_path / started)
+    time.sleep(0.3)
+    sent = time.monotonic()
+    os.kill(process.pid, number)
+    assert process.wait(timeout=15) == 128 + number
+    assert time.monotonic() - sent < 5
+    assert f"{name} received" in (tmp_path / "stderr").read_text()
+    assert_nothing_left(token)
+
+
+def test_a_call_that_ignores_term_gets_kill_after_the_grace(tmp_path):
+    """Past its limit the call is recorded, sent TERM, and after the 5 s
+    grace KILL, to its whole group (PS-R-013, PS-R-014, PS-R-015)."""
+    import time
+
+    ignoring = FAKE_SSH.replace(
+        "remote=${@: -1}\n", 'remote=${@: -1}\ntrap "" TERM\n', 1
+    )
+    process, token = start_marked(
+        tmp_path,
+        OPS / "predeploy-check.sh",
+        ssh=ignoring,
+        FAKE_SSH_SLEEP="60",
+        STEWARDSHIP_REMOTE_SECONDS="1",
+    )
+    started = time.monotonic()
+    assert process.wait(timeout=30) == 3
+    assert time.monotonic() - started >= 5
+    stderr = (tmp_path / "stderr").read_text()
+    assert "did not end within 5s of TERM; sent KILL" in stderr
+    assert "timed out waiting for ssh to the host" in (tmp_path / "ops.log").read_text()
+    assert_nothing_left(token)
+
+
+@pytest.mark.parametrize("name", ["SIGHUP", "SIGINT", "SIGTERM", "SIGCHLD"])
+def test_a_signal_ignored_at_start_is_refused(tmp_path, name):
+    """It could not stop the script cleanly: refused before any call."""
+    import signal
+
+    number = getattr(signal, name)
+    process, _ = start_marked(
+        tmp_path,
+        OPS / "predeploy-check.sh",
+        preexec=lambda: signal.signal(number, signal.SIG_IGN),
+    )
+    assert process.wait(timeout=15) == 1
+    stderr = (tmp_path / "stderr").read_text()
+    assert f"{name} was ignored when predeploy-check.sh started" in stderr
+    assert not (tmp_path / "ssh.calls").exists()
 
 
 # ---------------------------------------------------------------------------

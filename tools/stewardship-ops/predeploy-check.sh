@@ -37,8 +37,10 @@ esac
 ops_require_host
 tz=$(ops_timezone)
 
-status=0
-output=$(ops_psql -q -v tz="$tz" <"$here/predeploy.sql") || status=$?
+status=0 output=""
+# Captured in this shell, not in $(...), so a signal stops the query at once
+# (lib.sh's ops_capture); a timeout is recorded and exits 3.
+ops_capture output ops_psql -q -v tz="$tz" <"$here/predeploy.sql" || status=$?
 if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
     exit "$OPS_TIMEOUT_STATUS"
 fi

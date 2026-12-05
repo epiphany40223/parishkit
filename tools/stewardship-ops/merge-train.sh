@@ -212,8 +212,8 @@ judge_stretch() {
     if [ "$1" = "$2" ] || [[ $judged == *" $1..$2 "* ]]; then
         return 0
     fi
-    "$python" "$here/release_evidence.py" covers --checkout "$checkout" \
-        --evidence "$1" --commit "$2" >/dev/null || status=$?
+    ops_job "release_evidence.py covers" "$python" "$here/release_evidence.py" covers \
+        --checkout "$checkout" --evidence "$1" --commit "$2" >/dev/null || status=$?
     if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
         ops_timeout "a git call in release_evidence.py covers of main from $1 to $2 (named above)" "its own limit" "$began"
     fi
@@ -237,7 +237,11 @@ branch_runs() {
 
 # 1. The remote, main, the train and the pull requests' commits.
 ops_require_github_remote "$checkout" "$remote" "$repo"
-main=$(main_head)
+# Every gh, networked git and release_evidence.py call whose output is used
+# is captured in this shell, not in $(...), so a signal stops it at once
+# (lib.sh's ops_capture and ops_job).
+main="" current="" base="" draft="" count=""
+ops_capture main main_head
 if ! train_sha=$("${git[@]}" rev-parse -q --verify "$train^{commit}"); then
     ops_refuse "TRAIN '$train' is not a commit in this checkout; fetch the train branch first"
 fi
@@ -256,8 +260,8 @@ done
 # commit is checked against main's history as it is now.
 for i in "${!prs[@]}"; do
     pr=${prs[$i]}
-    # Assigned first, so that a failed gh call stops the script.
-    fields=$(pr_merge "$pr")
+    # Captured first, so that a failed gh call stops the script.
+    ops_capture fields pr_merge "$pr"
     read -r state commit <<<"$fields"
     if [ "$state" != MERGED ]; then
         continue
@@ -284,9 +288,10 @@ fi
 # with nothing forgiven for one product (#2208).
 # Past a git or gh call's limit, release_evidence.py names the call on
 # stderr; record it, as every timeout is.
-began=$SECONDS
-line=$("$python" "$here/release_evidence.py" select --product all --repo "$repo" \
-    --commit "$train_sha" --checkout "$checkout" --remote "$remote") || {
+began=$SECONDS line=""
+ops_capture line ops_job "the release evidence lookup" "$python" "$here/release_evidence.py" \
+    select --product all --repo "$repo" --commit "$train_sha" --checkout "$checkout" \
+    --remote "$remote" || {
     status=$?
     if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
         ops_timeout "a git or gh call in the release evidence lookup for the train $train_sha (named above)" "its own limit" "$began"
@@ -313,9 +318,9 @@ for i in "${!prs[@]}"; do
         continue
     fi
     pr=${prs[$i]}
-    # Assigned first, so that a failed gh call stops the script.
-    fields=$(ops_gh pr view "$pr" --repo "$repo" --json headRefName,isCrossRepository \
-        -q '"\(.headRefName) \(.isCrossRepository)"')
+    # Captured first, so that a failed gh call stops the script.
+    ops_capture fields ops_gh pr view "$pr" --repo "$repo" --json headRefName,isCrossRepository \
+        -q '"\(.headRefName) \(.isCrossRepository)"'
     read -r branch fork <<<"$fields"
     if [ "$fork" != false ]; then
         ops_refuse "#$pr comes from a fork; merge it by hand"
@@ -336,15 +341,15 @@ for i in "${!prs[@]}"; do
     # What landed on main since the last check goes into this merge: judge
     # it first. A commit landing after this check is in the merge too; the
     # next pull request's check, or the final tree check, judges it.
-    main=$(main_head)
+    ops_capture main main_head
     judge_foreign "$main"
-    current=$(ops_gh pr view "$pr" --repo "$repo" --json headRefOid -q .headRefOid)
+    ops_capture current ops_gh pr view "$pr" --repo "$repo" --json headRefOid -q .headRefOid
     if [ "$current" != "$sha" ]; then
         ops_refuse "#$pr's head is now $current, not the tested $sha; stopping before it merges"
     fi
-    # Assigned first, so that a failed gh call stops the script (set -e
+    # Captured first, so that a failed gh call stops the script (set -e
     # ignores a failure inside a test's command substitution).
-    base=$(ops_gh pr view "$pr" --repo "$repo" --json baseRefName -q .baseRefName)
+    ops_capture base ops_gh pr view "$pr" --repo "$repo" --json baseRefName -q .baseRefName
     if [ "$base" != main ]; then
         ops_gh pr edit "$pr" --repo "$repo" --base main >/dev/null
         ops_log "retargeted #$pr from $base to main"
@@ -353,11 +358,11 @@ for i in "${!prs[@]}"; do
     # runs already on the branch are noted first, so step 5 can tell the
     # ready run from the draft's own run on the same head.
     branch=${branches[$i]}
-    draft=$(ops_gh pr view "$pr" --repo "$repo" --json isDraft -q .isDraft)
+    ops_capture draft ops_gh pr view "$pr" --repo "$repo" --json isDraft -q .isDraft
     readied=0 earlier=""
     if [ "$draft" = true ]; then
         readied=1
-        earlier=$(branch_runs "$branch")
+        ops_capture earlier branch_runs "$branch"
         ops_gh pr ready "$pr" --repo "$repo" >/dev/null
     fi
     start=$SECONDS merged=0
@@ -367,7 +372,7 @@ for i in "${!prs[@]}"; do
             break
         fi
         if [ "$try" -lt "$tries" ]; then
-            sleep "$poll"
+            ops_sleep "$poll"
         fi
     done
     if [ "$merged" != 1 ]; then
@@ -383,7 +388,7 @@ for i in "${!prs[@]}"; do
     start=$SECONDS commit=-
     for try in $(seq 1 "$tries"); do
         read_status=0
-        fields=$(pr_merge "$pr") || read_status=$?
+        ops_capture fields pr_merge "$pr" || read_status=$?
         if [ "$read_status" = "$OPS_TIMEOUT_STATUS" ]; then
             exit "$OPS_TIMEOUT_STATUS"
         fi
@@ -397,14 +402,14 @@ for i in "${!prs[@]}"; do
         fi
         commit=-
         if [ "$try" -lt "$tries" ]; then
-            sleep "$poll"
+            ops_sleep "$poll"
         fi
     done
     if [ "$commit" = - ]; then
         ops_log "gave up reading #$pr's merge commit: limit $tries reads, elapsed $((SECONDS - start)) s"
         ops_refuse "#$pr merged, but GitHub names no merge commit for it yet; run the train again to resume"
     fi
-    main=$(main_head)
+    ops_capture main main_head
     full=$(train_merge "$i" "$commit")
     merges+=("$full")
     echo "merged #$pr as $full"
@@ -421,9 +426,10 @@ for i in "${!prs[@]}"; do
     for try in $(seq 1 "$ready_tries"); do
         # The pull request has merged, so a failed listing is logged and
         # listed again within the bound, never the end of the train (a
-        # failed cancel is logged and not retried).
+        # failed cancel is logged and not retried). A listing past its limit
+        # is recorded and listed again too.
         listed=1
-        if ! listing=$(branch_runs "$branch"); then
+        if ! OPS_TIMEOUT_RETURNS=1 ops_capture listing branch_runs "$branch"; then
             ops_log "could not list #$pr's runs to cancel (listing $try of $ready_tries)"
             listing="" listed=0
         fi
@@ -458,7 +464,7 @@ for i in "${!prs[@]}"; do
             break
         fi
         if [ "$try" -lt "$ready_tries" ]; then
-            sleep "$poll"
+            ops_sleep "$poll"
         elif [ "$readied" = 1 ]; then
             ops_log "gave up waiting for #$pr's ready run to cancel: limit $ready_tries listings, elapsed $((SECONDS - start)) s"
         else
@@ -473,8 +479,8 @@ done
 # main after it are not released, so they do not matter.
 last=${merges[$((${#merges[@]} - 1))]} last_pr=${prs[$((${#prs[@]} - 1))]}
 status=0 began=$SECONDS
-count=$("$python" "$here/release_evidence.py" covers --checkout "$checkout" \
-    --evidence "$train_sha" --commit "$last") || status=$?
+ops_capture count ops_job "release_evidence.py covers" "$python" "$here/release_evidence.py" \
+    covers --checkout "$checkout" --evidence "$train_sha" --commit "$last" || status=$?
 if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
     ops_timeout "a git call in release_evidence.py covers of #$last_pr's merge commit $last (named above)" "its own limit" "$began"
 fi

@@ -99,12 +99,14 @@ seen_work=0
 while :; do
     # A failed poll (a dropped ssh connection, or one past its limit, which
     # is recorded) is shown and retried at the next poll rather than ending
-    # the watch; the watch limit still applies.
-    if ! line=$(ops_psql -qAt -F ' | ' -v purpose="$purpose" -v mode="$mode" \
-        -v since="$since" -v tz="$tz" <"$here/send-monitor.sql"); then
+    # the watch; the watch limit still applies. Captured in this shell, not
+    # in $(...), so a signal stops the call at once (lib.sh's ops_capture).
+    if ! OPS_TIMEOUT_RETURNS=1 ops_capture line ops_psql -qAt -F ' | ' -v purpose="$purpose" \
+        -v mode="$mode" -v since="$since" -v tz="$tz" <"$here/send-monitor.sql"; then
         line="query failed"
     fi
-    if ! logs=$(ops_ssh sh -c "$counts" sh "$project" "$logs_since" </dev/null); then
+    if ! OPS_TIMEOUT_RETURNS=1 ops_capture logs ops_ssh sh -c "$counts" sh "$project" \
+        "$logs_since" </dev/null; then
         logs="log counts failed"
     fi
     echo "$line | $logs"
@@ -121,5 +123,5 @@ while :; do
     if [ $((SECONDS - start)) -ge $((minutes * 60)) ]; then
         ops_timeout "the $mode $purpose send to settle (last: ${states:-unknown})" "$minutes minutes" "$start"
     fi
-    sleep "$poll"
+    ops_sleep "$poll"
 done

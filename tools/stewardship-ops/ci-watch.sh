@@ -93,10 +93,13 @@ while :; do
     # the next poll rather than ending the watch; the limit still applies.
     # Only the first query must succeed: a run id gh cannot read is refused,
     # and a first query that timed out (already recorded) exits 3.
+    # Captured in this shell, not in $(...), so a signal stops the query at
+    # once (lib.sh's ops_capture); a timeout returns 3 here rather than
+    # ending the script.
     query=0
     # shellcheck disable=SC2016 # $c is a jq variable, not the shell's
-    state=$(ops_gh run view "$run" --repo "$repo" --json status,conclusion,jobs \
-        -q '"\(.status)|\(.conclusion)|" + ([.jobs[] | select((.conclusion // "") as $c | (.status == "completed" or $c != "") and $c != "success" and $c != "skipped" and $c != "neutral") | .name] | join("\u001f"))') || query=$?
+    OPS_TIMEOUT_RETURNS=1 ops_capture state ops_gh run view "$run" --repo "$repo" --json status,conclusion,jobs \
+        -q '"\(.status)|\(.conclusion)|" + ([.jobs[] | select((.conclusion // "") as $c | (.status == "completed" or $c != "") and $c != "success" and $c != "skipped" and $c != "neutral") | .name] | join("\u001f"))' || query=$?
     if [ "$query" != 0 ]; then
         if [ "$first" = 1 ] && [ "$query" = "$OPS_TIMEOUT_STATUS" ]; then
             exit "$OPS_TIMEOUT_STATUS"
@@ -127,12 +130,21 @@ while :; do
             echo "DONE: run $run completed successfully"
         fi
         if [ -n "$pr" ]; then
-            # Informational only: the run's outcome is already decided.
-            (ops_gh pr view "$pr" --repo "$repo" --json mergeable -q '"mergeable=" + .mergeable') || true
+            # Informational only: the run's outcome is already decided, so
+            # a failure or a timeout (recorded) does not change it.
+            OPS_TIMEOUT_RETURNS=1 ops_gh pr view "$pr" --repo "$repo" --json mergeable \
+                -q '"mergeable=" + .mergeable' || true
         fi
         exit 0
     fi
-    if [ -n "$pr" ] && [ "$(ops_gh pr view "$pr" --repo "$repo" --json mergeable -q .mergeable)" = CONFLICTING ]; then
+    # A failed or timed-out (recorded) conflict check is retried at the
+    # next poll, as a failed run query is.
+    mergeable=""
+    if [ -n "$pr" ]; then
+        OPS_TIMEOUT_RETURNS=1 ops_capture mergeable ops_gh pr view "$pr" --repo "$repo" \
+            --json mergeable -q .mergeable || true
+    fi
+    if [ "$mergeable" = CONFLICTING ]; then
         echo "MERGE CONFLICT: pull request #$pr conflicts with its base"
         exit 1
     fi
@@ -140,5 +152,5 @@ while :; do
         ops_timeout "Actions run $run (last status $status)" "$minutes minutes" "$start"
     fi
     ops_log "run $run: $status"
-    sleep "$poll"
+    ops_sleep "$poll"
 done
