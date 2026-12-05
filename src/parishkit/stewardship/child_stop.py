@@ -21,6 +21,8 @@ import threading
 from contextlib import contextmanager, suppress
 from time import monotonic
 
+from parishkit.child_start import start_child
+
 # How long a child has to end after TERM before it gets KILL.
 GRACE_SECONDS = 10
 # How long to wait for the operating system to reap a child after KILL. A
@@ -118,7 +120,9 @@ def stop_children(processes, *, grace=GRACE_SECONDS, then=None):
 def run_limited(command, *, seconds, record, grace=GRACE_SECONDS, **options):
     """Run ``command`` like ``subprocess.run``, stopped at ``seconds``.
 
-    ``options`` are ``Popen``'s. Past the limit the child is stopped with
+    ``options`` are ``Popen``'s; the child starts with every signal at its
+    default and an empty mask (:func:`parishkit.child_start.start_child`,
+    PS-R-003). Past the limit the child is stopped with
     :func:`stop_children`, ``record`` is called with the elapsed seconds to
     write the timeout record (still inside the stop's hold of Ctrl-C), and
     :class:`LimitReached` is raised; an interrupt (or any other error)
@@ -127,7 +131,7 @@ def run_limited(command, *, seconds, record, grace=GRACE_SECONDS, **options):
     asked for.
     """
     started = monotonic()
-    process = subprocess.Popen(command, **options)
+    process = start_child(command, **options)
     stopped = False
     try:
         stdout, stderr = process.communicate(timeout=seconds)

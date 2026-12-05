@@ -25,6 +25,7 @@ from decimal import Decimal
 
 import requests
 
+from parishkit.child_start import start_child
 from parishkit.parishsoft_http_worker import (
     MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES,
@@ -155,9 +156,13 @@ class _SourceHelper:
             self.key = None
 
     def _start(self):
-        """Launch the helper and return its private key frame for stdin."""
+        """Launch the helper and return its private key frame for stdin.
+
+        It starts with every signal at its default and an empty mask
+        (PS-R-003), whatever its caller holds or inherited.
+        """
         try:
-            process = subprocess.Popen(
+            process = start_child(
                 [sys.executable, "-I", "-m", "parishkit.parishsoft_http_worker"],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,

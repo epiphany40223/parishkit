@@ -11,6 +11,8 @@ import uuid
 from contextlib import suppress
 from threading import Event, Lock, Thread
 
+from parishkit.child_start import start_child
+
 from .accounts.integration_candidates import _object
 from .accounts.key_files import MAX_FILE_BYTES
 from .deployment import (
@@ -267,7 +269,7 @@ def _spawn_helper(helper="family_delivery_worker"):
     """Start one batched helper: isolated, no environment, no stderr."""
     if helper not in SESSION_HELPERS:
         raise ValueError("Unknown batched mail helper.")
-    return subprocess.Popen(
+    return start_child(
         [
             sys.executable,
             "-I",

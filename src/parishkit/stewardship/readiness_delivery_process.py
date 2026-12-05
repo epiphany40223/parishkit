@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 
+from parishkit.child_start import start_child
 from parishkit.config import ConfigError
 
 from .accounts.credential_errors import CredentialValidationUnavailable
@@ -132,7 +133,7 @@ def _submit_private(payload, *, helper, seconds, check, decode=None):
     on_timeout = helper_timeout_recorder(helper, what="mail_helper", seconds=seconds)
     try:
         try:
-            process = subprocess.Popen(
+            process = start_child(
                 [
                     sys.executable,
                     "-I",
