@@ -321,6 +321,51 @@ fake `docker` on `PATH`, covering file creation and modes, session selection,
 the preamble and input forwarding, the terminal refusal for a streamed
 file, and export fetching once PR 8b adds it.
 
+The wrapper starts, stops and waits for its processes as the proposed
+[process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
+asks, with the two departures below. It refuses to start (exit 2, before
+anything runs) when HUP, INT, QUIT, TERM or CHLD was ignored at its start,
+as under `nohup` or as a non-interactive script's background job, since a
+shell can neither trap nor reset such a signal: on Linux it reads them from
+`SigIgn` in `/proc/$$/status`, under bash elsewhere from `trap -p`, and any
+other shell is refused with advice to run it with bash. `exports clean`
+starts no job and is exempt. `export fetch`'s own download, a background job
+that the shell starts with INT and QUIT ignored, is marked so that it
+accepts those two, since the fetch stops it with TERM, then KILL, never INT
+([#2671](https://github.com/epiphany40223/parishkit/issues/2671)).
+
+- **No job control (departs from PS-R-003 and PS-R-004).** The run, the
+  export download and the job that sends the watch's stop stay in the
+  wrapper's process group, with INT and QUIT ignored as a POSIX shell
+  without job control starts every background job, rather than in groups of
+  their own under `set -m`. On the hosts `/bin/sh` is dash, whose `set -m`
+  needs a terminal (without one it turns job control off with a warning)
+  and, at a terminal, moves the shell into a new process group in the
+  terminal's foreground, so the input writer already reading the terminal
+  for a key or an answer is stopped by SIGTTIN and the run hangs. Instead
+  the wrapper traps HUP, INT, QUIT and TERM and stops each of its jobs
+  itself: it finds the job's processes by walking its tree from the job's
+  `$!` with pgrep, sends TERM, waits up to 5 seconds, sends KILL to what is
+  left and waits for the job (PS-R-011, PS-R-013, PS-R-015). The watch's
+  docker client and the stop command still run in sessions of their own
+  where `setsid -w` works ([watching progress](#watching-progress)).
+- **No time limit of its own on the run (departs from PS-R-012).** The
+  wrapper puts no limit on its `docker compose exec`, the run or `export
+  fetch`'s download. The command in the container bounds its own waits
+  ([correlation and logging](#correlation-and-logging): the pairing,
+  `--watch` at most three hours, lock and statement timeouts); a `-` input
+  is read until the caller ends it; and a prompt waits for a person
+  ([command-line confirmation](#command-line-confirmation)). No one limit
+  fits every command (a watch, a large streamed export), and `docker exec`
+  forwards no signal, so a limit that ended the client would not stop the
+  command in the container, only abandon it with a write's outcome unknown.
+  A hung client (a stalled Docker daemon) is ended by the operator, or the
+  calling automation's own limit, with Ctrl-C, TERM or HUP, which the
+  wrapper handles as above.
+
+Both departures are exceptions the Administrator approved on 2026-12-05
+([#2671](https://github.com/epiphany40223/parishkit/issues/2671)).
+
 ### HTTP JSON API (rejected for now)
 
 A token-authenticated `/admin/api/` would allow remote tools, but it widens the
@@ -1103,7 +1148,14 @@ inside the command session's 60-minute idle limit. A watch stops when:
   that token. It starts that stop before anything else, reports its
   failure (waiting at most 10 seconds), and, after INT only, waits at most
   5 seconds for the final document (after HUP no terminal shows it, and
-  TERM to the process group has ended what relays it). The watch's docker
+  TERM to the process group has ended what relays it). A wait given up at
+  its limit, with what was waited for, the limit and the elapsed seconds,
+  and every value the stop or the wrapper refused to signal, go to
+  standard error and to the wrapper's own log (`SESSION_DIR/pk-admin.log`,
+  owner-only, appended; `--log-file` or `PK_ADMIN_LOG_FILE` overrides it),
+  as PS-R-014 and PS-R-007 of the proposed
+  [process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
+  ask; a log that cannot be written changes nothing else. The watch's docker
   client and the stop command run in their own sessions (`setsid -w`, where
   it works), so the terminal's SIGINT, on which `docker compose` exits at
   once, cannot cut that document or a second Ctrl-C the stop off. It then
@@ -1603,6 +1655,19 @@ command that accepts only `--yes` is left out of it by name. PR 6b's
 `test sample`, PR 6c's `test families`, PR 9c's `delivery resend` and
 `delivery refusal-clear`, PR 7a's `portal maintenance set`, PR 7b's `send
 confirm` and #463's `files delete` are prompting commands.
+
+Waits for a person have no time limit, and PS-R-012 of the proposed
+[process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
+asks that this spec say why: the prompt's answer line, and at a terminal the
+key's paste and the reading of what is still pasted to Ctrl-D ([secret
+replacement](#secret-replacement)). They happen only when standard input is
+a terminal, so an unattended run never reaches them, and a prompt without a
+terminal fails at once. The command asks before it opens the action's
+transaction, so no lock is held while a person reads and types. A limit on
+reading the rest of a paste would hand the terminal back mid-paste and put
+the key into the shell and its history, which that reading exists to
+prevent. The person ends any of them with Ctrl-D, with Ctrl-C or by closing
+the terminal (HUP), which the wrapper handles.
 
 A prompting or confirming command checks its page's capability first,
 renewing nothing, before it reads an input, looks anything up or prompts

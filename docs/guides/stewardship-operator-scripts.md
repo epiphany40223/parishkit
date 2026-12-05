@@ -51,8 +51,9 @@ that use `lib.sh` print that line on standard error and append it to
 regular file. Where a script captures a call's standard error (`release.sh`
 asking `gh` for its help), a refusal during that call reaches only the log;
 showing it there too is tracked in #2564. `pk-restore` prints it on standard
-error, which its run log keeps. `pk-admin` only prints it on standard error:
-it keeps no log.
+error, which its run log keeps. `pk-admin` prints it on standard error and
+appends it to its own log (`SESSION_DIR/pk-admin.log`, see the
+[Admin automation guide](stewardship-admin-automation.md#before-the-first-session)).
 
 ## Releases
 
