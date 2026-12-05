@@ -688,3 +688,35 @@ def test_a_long_first_name_keeps_the_about_heading_one_line(page, component_orig
     # Shortened by its ellipsis, not wrapped or overflowing the panel.
     assert heading.evaluate("e => e.scrollWidth > e.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_a_long_name_keeps_the_page_heading_one_line(page, component_origin, width):
+    """Typing a long name never wraps the page's h1 or moves the field (#2679).
+
+    The Member page's h1 is the Member's full name and follows the name
+    fields key by key; on a phone a long name ends in an ellipsis instead of
+    wrapping, so the name fields below it stay put (no layout shift).
+    """
+    page.set_viewport_size({"width": width, "height": 844})
+    prepare(page, component_origin, form=form_payload())
+    first = show(page, page.locator("#member-3-first_name"))
+    last = page.locator("#member-3-last_name")
+    heading = page.locator("[data-page]:not([hidden]) h1")
+    height = heading.bounding_box()["height"]
+    tops = [field.evaluate(PAGE_TOP) for field in (first, last)]
+    first.fill("Maximiliana")
+    last.click()
+    last.press("End")
+    # Typed key by key, as a Family would: the heading follows every key.
+    last.press_sequentially("-Fitzgerald-Bernadotte-Rosenthal")
+    name = "Maximiliana " + last.input_value()
+    expect(heading).to_have_text(name)
+    # The whole name stays the heading's text, so screen readers hear it.
+    expect(page.get_by_role("heading", level=1, name=name)).to_have_count(1)
+    assert heading.bounding_box()["height"] == pytest.approx(height, abs=0.5)
+    assert heading.evaluate("e => e.scrollWidth > e.clientWidth")
+    assert [field.evaluate(PAGE_TOP) for field in (first, last)] == pytest.approx(
+        tops, abs=0.5
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

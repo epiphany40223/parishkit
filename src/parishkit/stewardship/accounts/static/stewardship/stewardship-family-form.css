@@ -131,6 +131,11 @@
    name ending in an ellipsis (its accessible name keeps it whole), so typing
    never re-wraps it or moves the panel below. */
 .fam-form .member-panel > h2[id$="-about-heading"] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A Member page's h1, the Member's name, follows the first and last name as
+   they are typed (retitle()), so it gets the same one line and ellipsis: a
+   long name never wraps and moves the field being typed in (UI-R-011,
+   #2679). Its text stays the whole name for screen readers. */
+.fam-form .family-page[data-page^="member-"] > h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fam-form fieldset.household-choice { margin: var(--s2) 0 0; }
 /* More name fields: a disclosure at the end of the Name panel; what it opens
    comes after it, so opening it moves nothing above. */
