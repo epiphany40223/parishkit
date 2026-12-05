@@ -734,3 +734,69 @@ def test_hidden_region_and_blank_country_survive_review_and_edit(
     expect(group.get_by_label("State, province or region", exact=True)).to_have_value(
         "ON"
     )
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_family_information_is_three_panels(page, component_origin, axe_source, width):
+    """#2690: Home address, Mailing address and Parish email, one panel each.
+
+    Each panel is named by its heading and holds its own field, its group
+    still named for screen readers; typing that brings an address's Updated
+    mark moves nothing below it (UI-R-011); and the page is axe-clean with no
+    sideways scroll.
+    """
+    page.set_viewport_size({"width": width, "height": 844})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    form = form_payload()
+    for field in form["household"]["fields"]:
+        field["available"] = True
+        if field["name"] != "email_opt_out":
+            field["value"] = address()
+    prepare(page, component_origin, form=form)
+    show(page, page.locator("#household-section"))
+    panels = page.locator("#household-section > .household-panel")
+    expect(panels.locator("> h2")).to_have_text(
+        ["Home address", "Mailing address", "Parish email"]
+    )
+    held = {
+        "home_address": ["#family-home_address-country", "#family-home_address-line1"],
+        "mailing_address": [
+            "#family-mailing_same_as_home",
+            "#family-mailing_address-country",
+            "#family-mailing_address-postal_code",
+        ],
+        "email_opt_out": ["#family-email_opt_out"],
+    }
+    for name, controls in held.items():
+        panel = page.locator(f"#family-{name}-panel")
+        expect(panel).to_have_attribute("aria-labelledby", f"family-{name}-heading")
+        for control in controls:
+            expect(panel.locator(control)).to_have_count(1)
+    for label in ("Home address", "Mailing address", "Opt out of all parish emails"):
+        expect(page.get_by_role("group", name=label, exact=True)).to_have_count(1)
+    # The untouched recorded mailing address has no status yet; typing brings
+    # its Updated mark into the line's kept room, moving nothing below it.
+    mailing = page.locator("#family-mailing_address-panel")
+    country = page.locator("#family-mailing_address-country")
+
+    def top():
+        """The mailing Country's top, measured from its panel's top."""
+        return country.evaluate(
+            """(control) => control.getBoundingClientRect().top -
+                control.closest('section').getBoundingClientRect().top"""
+        )
+
+    before = top()
+    expect(page.locator("#family-mailing_address-status")).to_have_text("")
+    page.locator("#family-mailing_address-line1").fill("PO Box 12")
+    expect(mailing.locator(".family-updated")).to_be_visible()
+    assert abs(top() - before) < 1
+    page.wait_for_function(
+        """() => { const end = document.documentElement.scrollHeight;
+          window.scrollTo(0, end);
+          return Math.ceil(window.scrollY + window.innerHeight) >= end; }"""
+    )
+    assert address_violations(page, axe_source) == []
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert errors == []
