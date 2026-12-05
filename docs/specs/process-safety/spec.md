@@ -274,9 +274,9 @@ rule exactly, where a clause here relaxes it, is written in Python.
   leader, PS-R-009; otherwise the leader), it gets KILL; then it is waited
   for and reaped (PS-R-015). A product whose children may start children
   of their own waits without reaping the leader (PS-R-009's last
-  sentence), so a member that ignores TERM still gets KILL: on Linux, with
-  `os.waitid(…, WNOWAIT)` or a pidfd; elsewhere (macOS Python has no
-  `os.waitid`), by not reaping until the grace has ended and KILL has been
+  sentence), so a member that ignores TERM still gets KILL: with `os.waitid(…,
+  WNOWAIT)` (Linux, and macOS from Python 3.13) or a pidfd; where neither
+  exists, by not reaping until the grace has ended and KILL has been
   sent to the group. A shell cannot do this
   ([shell scripts](#shell-scripts)). A product may
   send another first signal (INT to a program that cleans up on it) when
