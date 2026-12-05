@@ -8,7 +8,9 @@ record, the retention and every refusal are the real code.
 import io
 import json
 import shutil
+import subprocess
 import tarfile
+import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from parishkit.config import ConfigError
-from parishkit.stewardship import backup, backup_sealing
+from parishkit.stewardship import backup, backup_sealing, observability
 from parishkit.stewardship import runtime_provisioning as provisioning
 from parishkit.stewardship.accounts.key_files import read_private, write_private
 from parishkit.stewardship.cli import main
@@ -543,6 +545,8 @@ def test_dump_uses_the_password_environment_and_needs_pg_dump(deployment, monkey
     password = read_private(deployment.postgres.password_file).decode().strip()
     assert options["env"]["PGPASSWORD"] == password
     assert password not in " ".join(command)
+    # pg_dump never reads the terminal or the cron job's input (PS-R-005).
+    assert options["stdin"] is backup.subprocess.DEVNULL
     assert command[:2] == ["/usr/bin/pg_dump", "--format=custom"]
     # Owners and ACLs carry every REVOKE from PUBLIC and every runtime grant.
     assert "--no-owner" not in command and "--no-acl" not in command
@@ -604,6 +608,185 @@ def test_a_failed_dump_is_refused_and_named_by_a_reviewed_event(
     assert "secret" not in caplog.text
     assert not any("secret" in record.getMessage() for record in caplog.records)
     assert capsys.readouterr().out == ""
+
+
+class StalledDump:
+    """A fake pg_dump whose output stalls until a signal ends it (#2671 H6).
+
+    No real process is started and nothing is signalled: ``terminate`` and
+    ``kill`` only note the signal and, when the fake honours it, end the
+    output and set the exit status. ``wait`` never sleeps: it raises
+    ``TimeoutExpired`` at once while the fake is still "running".
+    """
+
+    def __init__(self, *, ends_on_term):
+        """Start "running", with stdout blocked until the fake ends."""
+        self.ends_on_term = ends_on_term
+        self.signals = []
+        self.returncode = None
+        self.ended = threading.Event()
+        self.stdout = self.Output(self.ended)
+        self.stderr = io.BytesIO(b"")
+
+    class Output(io.RawIOBase):
+        """A stdout that blocks until the fake ends, then reads as empty."""
+
+        def __init__(self, ended):
+            super().__init__()
+            self.ended = ended
+
+        def readable(self):
+            return True
+
+        def readinto(self, buffer):
+            """Block until the fake ends (bounded, so a bug cannot hang)."""
+            self.ended.wait(timeout=10)
+            return 0
+
+    def _end(self, status):
+        """End the fake with ``status``, as a reaped child would."""
+        self.returncode = status
+        self.ended.set()
+
+    def terminate(self):
+        """Note TERM; end only if this fake honours it."""
+        self.signals.append("TERM")
+        if self.ends_on_term:
+            self._end(-15)
+
+    def kill(self):
+        """Note KILL and end."""
+        self.signals.append("KILL")
+        self._end(-9)
+
+    def wait(self, timeout=None):
+        """The exit status, or ``TimeoutExpired`` at once while running."""
+        if self.returncode is None:
+            raise subprocess.TimeoutExpired("pg_dump", timeout)
+        return self.returncode
+
+
+def _stalled(monkeypatch, process):
+    """Run the real dump step against ``process``; return the Popen options."""
+    monkeypatch.undo()
+    options = {}
+
+    def start(command, **given):
+        options.update(given)
+        return process
+
+    monkeypatch.setattr(backup.shutil, "which", lambda name: "/usr/bin/pg_dump")
+    monkeypatch.setattr(backup.subprocess, "Popen", start)
+    return options
+
+
+def _logged(caplog):
+    """The process log's records as the production formatter writes them."""
+    from parishkit.stewardship.observability import SafeJsonFormatter
+
+    formatter = SafeJsonFormatter()
+    return [json.loads(formatter.format(record)) for record in caplog.records]
+
+
+@pytest.mark.parametrize("ends_on_term", [True, False])
+def test_a_stalled_dump_is_stopped_at_its_limit_and_logged(
+    deployment, monkeypatch, caplog, ends_on_term
+):
+    """Past the limit pg_dump gets TERM, then KILL only if TERM did not end it.
+
+    The stop is logged with what, the limit and the elapsed time (PS-R-014),
+    then the reviewed ``backup_dump_failed`` refusal (PS-R-013, #2671 H6).
+    """
+    recipient = backup_sealing.Recipient.load(
+        RuntimeLayout(deployment).credential("backup_data")
+    )
+    process = StalledDump(ends_on_term=ends_on_term)
+    options = _stalled(monkeypatch, process)
+    with (
+        caplog.at_level("WARNING", logger="parishkit.stewardship"),
+        pytest.raises(ConfigError, match="took too long"),
+    ):
+        backup.dump_database(
+            deployment, io.BytesIO(), recipient=recipient, seconds=0.05
+        )
+    assert options["stdin"] is subprocess.DEVNULL
+    assert process.signals == (["TERM"] if ends_on_term else ["TERM", "KILL"])
+    events = _logged(caplog)
+    timeouts = [event for event in events if event["message"] == "task_timed_out"]
+    assert len(timeouts) == 1
+    extra = timeouts[0]["extra"]
+    assert extra["timeout"] == "backup_dump"
+    assert extra["limit_seconds"] == 0  # 0.05 s, as whole seconds
+    assert extra["elapsed_seconds"] >= 0
+    failed = [
+        index
+        for index, event in enumerate(events)
+        if event["extra"].get("failure_kind") == "backup_dump_failed"
+    ]
+    assert failed and failed[0] > events.index(timeouts[0])
+
+
+def test_a_sealer_failure_stops_pg_dump_and_is_raised(deployment, monkeypatch, caplog):
+    """A sealer error stops pg_dump with no timeout line and is re-raised."""
+    process = StalledDump(ends_on_term=True)
+    _stalled(monkeypatch, process)
+
+    def broken(stream, sink, *, recipient, kind):
+        raise backup_sealing.SealError("synthetic")
+
+    monkeypatch.setattr(backup, "seal", broken)
+    with (
+        caplog.at_level("WARNING", logger="parishkit.stewardship"),
+        pytest.raises(backup_sealing.SealError, match="synthetic"),
+    ):
+        backup.dump_database(deployment, io.BytesIO(), recipient=None, seconds=60)
+    assert process.signals == ["TERM"]
+    assert not any(event["message"] == "task_timed_out" for event in _logged(caplog))
+
+
+def test_a_timed_out_backup_run_writes_no_manifest(deployment, monkeypatch):
+    """A run whose dump times out leaves no manifest and records nothing.
+
+    Driven at the run_backup level with the fake pg_dump (no process starts),
+    the dump's limit shortened to 50 ms: the sealed dump left behind is
+    never trusted because the manifest, which names the files, is not there.
+    """
+    process = StalledDump(ends_on_term=True)
+    _stalled(monkeypatch, process)  # also undoes the fixture's dump fake
+    real = backup.dump_database
+    monkeypatch.setattr(
+        backup,
+        "dump_database",
+        lambda configuration, sink, *, recipient: real(
+            configuration, sink, recipient=recipient, seconds=0.05
+        ),
+    )
+    records = []
+    with pytest.raises(ConfigError, match="took too long"):
+        backup.run_backup(
+            deployment, migrations=MIGRATIONS, record=lambda **f: records.append(f)
+        )
+    (directory,) = deployment.paths["backups"].iterdir()
+    assert not (directory / backup.MANIFEST).exists()
+    assert not (directory / backup.FILES).exists()
+    assert records == []
+
+
+def test_the_outer_floor_names_every_wait_in_a_backup_run():
+    """The floor adds the lock wait, the dump stop and both thread joins."""
+    assert backup.BACKUP_RUN_MIN_OUTER_SECONDS == (
+        backup.SCHEDULED_LOCK_SECONDS
+        + backup.DUMP_SECONDS
+        + 10  # child_stop.GRACE_SECONDS
+        + 5  # child_stop.KILL_WAIT_SECONDS
+        + 2 * backup.STREAM_WAIT_SECONDS
+    )
+
+
+def test_the_dump_limit_leaves_room_for_the_scheduled_runs():
+    """Two hours: well inside the twelve hours between scheduled backups."""
+    assert backup.DUMP_SECONDS == 2 * 60 * 60
+    assert backup.DUMP_TIMEOUT in observability.TIMEOUT_LIMITS
 
 
 BACKUP_LOGIN = "pk_stewardship_backup_worker"

@@ -3420,7 +3420,8 @@ Process safety follows ParishKit's process-safety rules, proposed in
   nothing once the child is reaped (PS-R-009). These commands run in the
   foreground of an operator's session, where a terminal's Ctrl-C reaching
   the children as well as the command is wanted: the command then stops
-  them the same way.
+  them the same way. The backup's `pg_dump` (custom format, no `--jobs`)
+  is stopped by its handle in the same way, for the same reason.
 
 `restore-check` and `restore-compare` stop `pg_restore` and `pg_dump` at
 their limits with TERM, a ten-second grace and then KILL, holding a
@@ -3428,6 +3429,24 @@ further Ctrl-C until the stop and its record are done. They never use
 the deployment's database, so their timeout line on standard error is the
 record: `pk-restore` keeps it in its run log, and the backup runbook keeps
 it as `compare-log.jsonl`.
+
+The backup stops `pg_dump` at two hours (`backup.DUMP_SECONDS`) the same
+way: TERM, the ten-second grace, KILL and a reap of at most five seconds.
+`pg_dump`'s standard input is `/dev/null`. The stop is logged as a
+`task_timed_out` line naming `backup_dump`, the limit and the elapsed
+time, followed by the `backup_dump_failed` refusal. For now that line is
+in the process log only: a durable entry needs `backup_dump` among the
+timeout kinds the database's context check admits, which a forward
+migration adds later
+([#2671](https://github.com/epiphany40223/parishkit/issues/2671)).
+Anything that limits a whole backup run, such as the scripted upgrade's
+pre-upgrade backup, must allow more than
+`backup.BACKUP_RUN_MIN_OUTER_SECONDS`, so the backup's own stop and its
+line come first. That floor is the scheduled lock wait
+(`SCHEDULED_LOCK_SECONDS`, 1800 s), plus `DUMP_SECONDS`, the grace and the
+reap, plus two `STREAM_WAIT_SECONDS` thread joins of 30 s each. The
+files step and the manifest come on top and have no limit of their own, so
+the caller adds a margin for them.
 
 Each runtime login may write only the operational log entries its own code
 writes (#389). The table's writer trigger holds a closed list of (schema,
