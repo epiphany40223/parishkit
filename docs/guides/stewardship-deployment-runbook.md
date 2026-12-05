@@ -895,6 +895,30 @@ roll back. Every step is timed, and the log is also kept on the host as
 `/var/log/stewardship-upgrade-TIMESTAMP.log`, with the backup's result
 appended to `/var/log/stewardship-backup.log`.
 
+Every Docker and Compose call of the host half has a time limit, far above
+what it takes on a slow host, so a call that hangs ends the run with a
+`TIMEOUT:` line in the log (what, the limit and the elapsed time) instead of
+holding it: a minute for each question to Docker or PostgreSQL, 5 minutes
+for the upgrade check, 10 for each command in the new image (collecting
+the static files, rendering the check, `retarget-image`), an hour for the
+pull, 35 minutes for each stop (a service's stop grace of up to 30 minutes,
+and 5 more) and 50 for each start (`up --wait` with Compose's own
+`--wait-timeout 900`, after such a stop). The run then takes the path any
+failure there takes (below). The pre-upgrade backup runs in a named one-off
+container like step 4's commands, with a limit of about 2 hours 41 minutes
+(the backup's own limits, and 10 minutes more); a kill is logged, the
+container is removed by name, and the upgrade is abandoned with the
+background services restarted. The ssh to the host has a limit of its own
+(`STEWARDSHIP_UPGRADE_TIMEOUT`, two days by default, above the host half's
+worst case) and keepalives that end a session whose network has gone after
+about an hour (long on purpose: a dropped session during a quiet offline
+step would end the host half at its next output and leave the maintenance
+page up); without `timeout` or `gtimeout` the script refuses before any ssh
+(on a Mac, `brew install coreutils` provides `gtimeout`). A kill of either ssh call (this one or the pruning's, below) is
+also appended to the operator log, `STEWARDSHIP_OPS_LOG` (default
+`~/.local/state/parishkit/stewardship-ops.log`), since the host half may
+still be running: check its log on the host.
+
 After a successful upgrade or rollback it prunes old release images (#1661,
 the operations specification's
 [Production upgrades](../specs/stewardship/operations/spec.md#production-upgrades)
@@ -923,7 +947,8 @@ one it just started. A pruning failure prints a warning and the upgrade still
 exits 0. The pruning ssh is limited to `STEWARDSHIP_PRUNE_TIMEOUT` seconds
 (default 1200, enough for about 70 images and the build cache); on expiry it
 is killed, a `TIMEOUT:` line logs what was killed, the limit and the elapsed
-time, and the upgrade still exits 0, so check the host's prune log. To preview
+time (also in the operator log), and the upgrade still exits 0, so check the
+host's prune log. To preview
 or prune without an upgrade, run it on the
 host directly (`--keep N`, `--protect IMAGE`, `--dry-run`,
 `--keep-build-cache`; its header lists them):
@@ -1214,8 +1239,10 @@ limit and elapsed time; the script then kills and removes that container by
 name (`docker kill`, `docker rm --force`) and logs it, since stopping the
 `docker compose run` client alone leaves the container running. The run
 stops with the maintenance page up. Ctrl-C or a kill (INT, TERM or HUP) of
-the host half does the same at once, also during the release pull or the
-off-site copy (one of step 1's two-minute checks ends first), with an
+the host half does the same at once, also during the release pull, the
+backup, the off-site copy or a start or stop (a one-minute question to
+Docker or PostgreSQL, the source rules' check or a step of the database
+layout's full stop, at most 10 minutes, ends first), with an
 `INTERRUPTED:` line in the log, and it ends with 128 plus the signal's
 number. The host half refuses to start (exit 2) when one
 of HUP, INT, TERM or CHLD was ignored when it started (under `nohup`, for
