@@ -354,56 +354,56 @@ evidence() {
 # import-boundary test and the changed product's fast tests, when another
 # product's paths differ). A failure refuses here, before the tag is pushed.
 # They need STEWARDSHIP_PYTHON to be a development environment.
+#
+# Both run as the temporary worktree's own release_evidence.py (the tagged
+# tree's copy, as release.yml uses), which runs each check under its Python
+# limited(): in a session of its own, stopped as a whole past its own limit
+# (#2671 B4), with its output on stderr. Each run is a job of this shell
+# (ops_limited, its stdout captured with ops_capture) whose limit is above
+# every inner limit and git call it makes, so an inner limit fires first;
+# a signal stops it at once, and it then stops its check, within the
+# longer grace it gets here (OPS_NESTED_GRACE_SECONDS). Past an inner
+# limit it prints "timed out: WHAT (limit N s, elapsed M s)", recorded here
+# as every timeout is (record_inner_timeout).
 docs_checks() {
-    local checked=0
+    local checked=0 out="" checks warning tool began
     if [ "${docs:-0}" = 0 ]; then
         return 0
     fi
     docs_tree=$(mktemp -d)/tree
     # Remove the worktree however this ends: a refusal, a timeout (exit 3)
-    # or Ctrl-C (exit 130) all leave through EXIT.
+    # or a signal (129, 130 or 143) all leave through EXIT.
     trap remove_docs_tree EXIT
     ops_limited 120 "git worktree add of $sha" "${git[@]}" worktree add -q --detach "$docs_tree" "$sha"
-    # Every step must pass: `|| checked=$?` turns off set -e inside the
-    # subshell, so each step exits on its own failure.
-    (
-        cd "$docs_tree" || exit 1
-        export PYTHONPATH=$docs_tree/src
-        IFS=$'\n' read -r -d '' -a md < <(git ls-files '*.md' && printf '\0') || exit 1
-        IFS=$'\n' read -r -d '' -a tests < <("$python" tools/stewardship-ops/release_evidence.py docs-tests && printf '\0') || exit 1
-        if [ "${#md[@]}" = 0 ] || [ "${#tests[@]}" = 0 ]; then
-            echo "No Markdown files or no documentation tests to run on $sha" >&2
-            exit 1
-        fi
-        ops_log "documentation checks on $sha: Markdown lint and ${tests[*]}"
-        ops_limited 600 "Markdown lint of $sha" "$python" -m pymarkdown --config .pymarkdown.json scan "${md[@]}" >&2 || exit $?
-        ops_limited 1200 "documentation tests of $sha" "$python" -m pytest "${tests[@]}" \
-            --ds=parishkit.stewardship.settings.test -p no:cacheprovider -q >&2 || exit $?
-        # recheck limits each check (and kills its process group) itself;
-        # this bounds the whole, above every inner limit and git call. It
-        # prints what ran and a warning (another product's fast tests
-        # failed, which never refuses, #2208), or past an inner limit
-        # "timed out: WHAT (limit N s, elapsed M s)", recorded here as every
-        # timeout is. Past this outer limit ops_limited records its own,
-        # and the output carries no such line.
-        local rechecked=0 out checks warning recheck_start=$SECONDS
-        out=$(ops_limited 4500 "the re-check of $sha for another product's paths" \
-            "$python" tools/stewardship-ops/release_evidence.py recheck \
-            --evidence "$head" --commit "$sha" --remote "$remote" \
-            --python "$python") || rechecked=$?
-        if [ "$rechecked" = "$OPS_TIMEOUT_STATUS" ]; then
-            if [[ $out =~ timed\ out:\ (.*)\ \(limit\ ([0-9]+)\ s,\ elapsed\ ([0-9]+)\ s\) ]]; then
-                ops_timeout "${BASH_REMATCH[1]}, in the re-check of $sha" "${BASH_REMATCH[2]} s" \
-                    "$((SECONDS - BASH_REMATCH[3]))"
-            elif [ -n "$out" ]; then
-                # An inner timeout in a form this does not parse is still
-                # recorded; only the outer limit leaves no output (and has
-                # recorded itself).
-                ops_timeout "the re-check of $sha ($out)" "its own limit" "$recheck_start"
-            fi
-            exit "$OPS_TIMEOUT_STATUS"
-        fi
-        [ "$rechecked" = 0 ] || exit "$rechecked"
+    tool=$docs_tree/tools/stewardship-ops/release_evidence.py
+    # A release commit older than docs-checks (#2671) has a tool without it,
+    # whose argparse would fail with "invalid choice", reported as a failed
+    # check. Say what it is instead: that commit's own release.sh runs its
+    # own steps.
+    if ! PYTHONPATH=$docs_tree/src ops_limited 120 "the docs-checks help of $sha" \
+        "$python" "$tool" docs-checks --help >/dev/null; then
+        ops_refuse "The release_evidence.py of $sha has no docs-checks command (the commit predates it); run release.sh from a worktree at $sha; not tagging"
+    fi
+    ops_log "documentation checks on $sha: Markdown lint and the documentation tests"
+    began=$SECONDS
+    PYTHONPATH=$docs_tree/src OPS_TIMEOUT_RETURNS=1 \
+        OPS_GRACE_SECONDS=$OPS_NESTED_GRACE_SECONDS ops_capture out \
+        ops_limited 2400 "the documentation checks of $sha" \
+        "$python" "$tool" docs-checks --checkout "$docs_tree" --python "$python" ||
+        checked=$?
+    record_inner_timeout "$checked" "$out" "the documentation checks of $sha" "$began"
+    if [ "$checked" = 0 ]; then
+        # recheck prints what ran and a warning (another product's fast
+        # tests failed, which never refuses, #2208).
+        began=$SECONDS
+        PYTHONPATH=$docs_tree/src OPS_TIMEOUT_RETURNS=1 \
+            OPS_GRACE_SECONDS=$OPS_NESTED_GRACE_SECONDS ops_capture out \
+            ops_limited 4500 "the re-check of $sha for another product's paths" \
+            "$python" "$tool" recheck --evidence "$head" --commit "$sha" \
+            --checkout "$docs_tree" --remote "$remote" --python "$python" || checked=$?
+        record_inner_timeout "$checked" "$out" "the re-check of $sha" "$began"
+    fi
+    if [ "$checked" = 0 ]; then
         { IFS= read -r checks || true; IFS= read -r warning || true; } <<<"$out"
         if [ -n "$checks" ]; then
             ops_log "re-checked $sha: $checks"
@@ -411,8 +411,7 @@ docs_checks() {
         if [ -n "$warning" ]; then
             ops_log "WARNING: $warning; tagging continues"
         fi
-        exit 0
-    ) || checked=$?
+    fi
     remove_docs_tree
     trap - EXIT
     if [ "$checked" = "$OPS_TIMEOUT_STATUS" ]; then
@@ -420,6 +419,24 @@ docs_checks() {
     fi
     if [ "$checked" != 0 ]; then
         ops_refuse "The documentation checks or the re-check failed on $sha; not tagging"
+    fi
+}
+
+# Record the inner timeout that release_evidence.py's output $2 names, when
+# its status $1 says one passed (3); $3 says what ran, and $4 is the
+# $SECONDS value when it began. Past the outer limit ops_limited has
+# recorded its own, and the output carries no such line.
+record_inner_timeout() {
+    local out=$2
+    if [ "$1" != "$OPS_TIMEOUT_STATUS" ]; then
+        return 0
+    fi
+    if [[ $out =~ timed\ out:\ (.*)\ \(limit\ ([0-9]+)\ s,\ elapsed\ ([0-9]+)\ s\) ]]; then
+        ops_record_timeout "${BASH_REMATCH[1]}, in $3" "${BASH_REMATCH[2]} s" \
+            "$((SECONDS - BASH_REMATCH[3]))"
+    elif [ -n "$out" ]; then
+        # An inner timeout in a form this does not parse is still recorded.
+        ops_record_timeout "$3 ($out)" "its own limit" "$4"
     fi
 }
 

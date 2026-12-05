@@ -1629,6 +1629,47 @@ def test_release_reuses_a_full_run_on_a_docs_only_different_tree(tmp_path):
     assert not any("status,conclusion,jobs" in c for c in calls)
 
 
+def test_release_refuses_a_commit_that_predates_docs_checks(tmp_path):
+    """A full run on main can cover an older release commit, whose
+    release_evidence.py has no docs-checks (#2671): release.sh says so and
+    names the way out, rather than reporting a failed check; nothing is
+    tagged and the worktree is gone."""
+    work, remote, _ = release_repo(tmp_path)
+    tool = work / "tools" / "stewardship-ops" / "release_evidence.py"
+    text = tool.read_text()
+    assert text.count('sub.add_parser("docs-checks")') == 1
+    tool.write_text(
+        text.replace('sub.add_parser("docs-checks")', 'sub.add_parser("x")')
+    )
+    git("commit", "-q", "-a", "--amend", "--no-edit", cwd=work)
+    git("push", "-q", "-f", "origin", "main", cwd=work)
+    tested = git("rev-parse", "HEAD", cwd=work)
+    (work / "docs").mkdir()
+    (work / "docs" / "note.md").write_text("A note.\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "docs", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    sha = git("rev-parse", "HEAD", cwd=work)
+    result, _ = run_release(
+        tmp_path / "old",
+        work,
+        "--yes",
+        "1.2.3",
+        ci_runs=f"60|{tested}\n",
+        FAKE_HEAD=sha,
+        FAKE_RELEASE_RUN="99",
+    )
+    assert result.returncode == 1, result.stderr
+    assert (
+        f"The release_evidence.py of {sha} has no docs-checks command (the commit "
+        f"predates it); run release.sh from a worktree at {sha}; not tagging"
+    ) in result.stderr
+    assert "documentation checks or the re-check failed" not in result.stderr
+    assert lines(tmp_path / "old" / "python.calls") == []
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+    assert git("worktree", "list", "--porcelain", cwd=work).count("worktree ") == 1
+
+
 def test_release_re_checks_another_products_changed_paths(tmp_path):
     """A run that predates a Sync change is evidence, after a re-check (#2208).
 

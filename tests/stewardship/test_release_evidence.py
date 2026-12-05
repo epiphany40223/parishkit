@@ -705,6 +705,91 @@ def test_recheck_worst_case_fits_inside_both_outer_limits(monkeypatch, tmp_path)
     assert worst < outer
 
 
+def test_docs_checks_run_each_check_under_limited(monkeypatch, tmp_path):
+    """The Markdown lint and the documentation tests run under limited() in
+    the checkout, streamed, each with its own limit, and their sum with the
+    git call and one stop fits inside the bound release.sh puts around
+    docs-checks (#2671 B4: no shell limit around pytest's children)."""
+    import re
+
+    calls = []
+
+    def fake(what, limit, command, cwd=None, stream=False):
+        calls.append((what, limit, command, cwd, stream))
+        if command[:3] == ["git", "-C", str(tmp_path)]:
+            return subprocess.CompletedProcess(command, 0, "a.md\ndocs/b.md\n", "")
+        return subprocess.CompletedProcess(command, 0, None, None)
+
+    monkeypatch.setattr(evidence, "limited", fake)
+    assert evidence.docs_checks(str(tmp_path), "py") == [
+        "Markdown lint",
+        "documentation tests",
+    ]
+    (_, git_limit, git, _, _), lint, tests = calls
+    assert git == ["git", "-C", str(tmp_path), "ls-files", "*.md"]
+    assert lint[2] == [
+        *("py", "-m", "pymarkdown", "--config", ".pymarkdown.json", "scan"),
+        *("a.md", "docs/b.md"),
+    ]
+    assert tests[2][:3] == ["py", "-m", "pytest"]
+    assert tests[2][3 : 3 + len(evidence.DOCS_TESTS)] == list(evidence.DOCS_TESTS)
+    assert all(x[3] == str(tmp_path) and x[4] for x in (lint, tests))
+    # One call can pass its limit, and its stop adds the grace and the reap.
+    worst = git_limit + lint[1] + tests[1]
+    worst += evidence.GRACE_SECONDS + evidence.REAP_SECONDS
+    script = (ROOT / "tools/stewardship-ops/release.sh").read_text()
+    outer = int(
+        re.search(r'ops_limited (\d+) "the documentation checks of', script).group(1)
+    )
+    assert worst < outer
+
+
+def test_the_shell_grace_outlasts_the_tools_own_stop():
+    """lib.sh gives an ops_job call (release_evidence.py, ci-watch.sh) a
+    grace longer than this tool's stop of its command (TERM, the grace,
+    KILL, the reap) and than a nested script's own grace, so the inner stop
+    ends before the outer KILL could leave its command running (PS-R-013)."""
+    import re
+
+    lib = (ROOT / "tools/stewardship-ops/lib.sh").read_text()
+
+    def setting(name):
+        """A lib.sh setting's whole-number value."""
+        return int(re.search(rf"^{name}=(\d+)$", lib, re.M).group(1))
+
+    nested = setting("OPS_NESTED_GRACE_SECONDS")
+    assert nested > evidence.GRACE_SECONDS + evidence.REAP_SECONDS
+    assert nested > setting("OPS_GRACE_SECONDS")
+    assert "local status=0 OPS_GRACE_SECONDS=$OPS_NESTED_GRACE_SECONDS" in lib
+    script = (ROOT / "tools/stewardship-ops/release.sh").read_text()
+    prefixed = "OPS_GRACE_SECONDS=$OPS_NESTED_GRACE_SECONDS ops_capture out \\\n"
+    for what in ("the documentation checks of", "the re-check of"):
+        assert re.search(
+            re.escape(prefixed) + rf'\s*ops_limited \d+ "{what}', script
+        ), what
+
+
+@pytest.mark.parametrize("status", [1, 3])
+def test_docs_checks_refuse_a_failure_and_print_a_timeout(monkeypatch, capsys, status):
+    """A failed check exits 1; one past its limit exits 3, printing what
+    timed out for release.sh's record, as recheck does."""
+
+    def fake(what, limit, command, cwd=None, stream=False):
+        if command[0] == "git":
+            return subprocess.CompletedProcess(command, 0, "a.md\n", "")
+        if status == 3:
+            raise evidence.TimedOut(f"{what} (limit {limit} s, elapsed {limit} s)")
+        return subprocess.CompletedProcess(command, 1, None, None)
+
+    monkeypatch.setattr(evidence, "limited", fake)
+    assert evidence.main(["docs-checks", "--checkout", ".", "--python", "py"]) == status
+    out = capsys.readouterr().out
+    if status == 3:
+        assert out == "timed out: Markdown lint (limit 600 s, elapsed 600 s)\n"
+    else:
+        assert out == ""
+
+
 def test_limited_kills_a_streamed_command_past_its_limit(capfd):
     """A streamed check past its limit is killed, logged and raised.
 
