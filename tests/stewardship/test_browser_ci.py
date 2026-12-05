@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import ANY, Mock
+from unittest.mock import ANY, Mock, call
 
 import pytest
 import yaml
@@ -49,6 +49,17 @@ CASES = [(f"opaque-{index}", engine) for index, engine in enumerate(BROWSER_ENGI
 def no_job_start(monkeypatch):
     """Run every test as if outside a browser CI job, with the full budget."""
     monkeypatch.delenv(quality_browser.JOB_STARTED_ENV, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def instant_grace(monkeypatch):
+    """End every stop's grace at once; the stand-in children never exit.
+
+    Tests that reach a stop also stub ``killpg`` (PS-R-017).
+    """
+    monkeypatch.setattr(
+        quality_browser.quality_process, "leader_exited", lambda process, s: False
+    )
 
 
 def test_disjoint_exhaustive_engine_ownership():
@@ -957,13 +968,15 @@ class HungPytest:
         """Remember the command; nothing is launched."""
         self.args = command
         self.pid = 4242
+        self.returncode = None
         self.waits = []
         self.before_timeout = before_timeout
 
     def wait(self, timeout=None):
-        """Time out on the bounded wait; the reap after the kill succeeds."""
+        """Time out on the bounded wait; the reap after the stop succeeds."""
         self.waits.append(timeout)
-        if timeout is None:
+        if len(self.waits) > 1:
+            self.returncode = -9
             return -9
         if self.before_timeout:
             self.before_timeout(self.args)
@@ -973,7 +986,8 @@ class HungPytest:
 def test_runner_environment_and_timeout(probe, monkeypatch):
     """Inherited pytest selectors are scrubbed and the child has a bounded runtime.
 
-    A budget kill hits the child's whole process group, then reaps pytest.
+    A budget stop sends TERM, then KILL, to the child's whole process group,
+    then reaps pytest.
     """
     monkeypatch.setenv("PYTEST_ADDOPTS", "--version")
     limit = quality_browser.JOB_SECONDS
@@ -994,8 +1008,11 @@ def test_runner_environment_and_timeout(probe, monkeypatch):
         quality_browser.run_engine(probe, "firefox")
     assert caught.value.failures == [] and caught.value.running is None
     assert caught.value.limit == limit
-    killpg.assert_called_once_with(4242, signal.SIGKILL)
-    assert child[0].waits == [limit, None]
+    assert killpg.call_args_list == [
+        call(4242, signal.SIGTERM),
+        call(4242, signal.SIGKILL),
+    ]
+    assert child[0].waits == [limit, quality_browser.quality_process.KILL_WAIT_SECONDS]
     assert run.call_args.kwargs["start_new_session"] is True
     command = run.call_args.args[0]
     assert "--ci-browser-engine=firefox" in command
@@ -1407,34 +1424,79 @@ def test_real_ini_discovery_override_rejected(probe, name):
     assert "complete opted-in browser suite" in result.stderr
 
 
-def test_kill_group_reaches_grandchildren(monkeypatch):
-    """A budget kill goes to the child's whole group, so it also ends the
-    processes the child started, like browsers, then reaps the child.
+class Stopped:
+    """A stand-in ``Popen`` for stop_group: records every step, starts nothing.
 
-    Stubbed (PS-R-017, #2671): this file runs on developer machines, so
-    killpg is a recorder and the child is a fake whose PID is above every
-    system's PID limit. run_engine starts pytest in a session of its own,
-    so its PID is its group (see the start_new_session check above).
+    Its PID lies above every system's PID limit, so a signal that escaped
+    the stubs could reach nothing (PS-R-017).
     """
+
+    def __init__(self, events, returncode=None):
+        self.pid, self.returncode, self.events = 999_999_999, returncode, events
+
+    def wait(self, timeout=None):
+        """Record the reap."""
+        self.events.append(("wait", timeout))
+        self.returncode = -9
+        return -9
+
+
+def stub_stop(monkeypatch, events, killpg=None):
+    """Record killpg calls and graces instead of signalling or waiting."""
+    monkeypatch.setattr(
+        quality_browser.quality_process.os,
+        "killpg",
+        killpg or (lambda pid, number: events.append(("killpg", pid, number))),
+    )
+    monkeypatch.setattr(
+        quality_browser.quality_process.os, "kill", Mock(side_effect=AssertionError)
+    )
+    monkeypatch.setattr(
+        quality_browser.quality_process,
+        "leader_exited",
+        lambda process, seconds: events.append(("grace", round(seconds))),
+    )
+
+
+def test_stop_group_terms_waits_then_kills_the_whole_group(monkeypatch):
+    """A budget stop sends TERM to pytest's whole group (Playwright and the
+    browsers too), waits the grace, sends KILL to the group while pytest is
+    still unreaped, then reaps it (#2671 I3, PS-R-013)."""
     events = []
-    monkeypatch.setattr(
-        quality_browser.os, "killpg", lambda pid, sig: events.append((pid, sig))
+    stub_stop(monkeypatch, events)
+    quality_browser.stop_group(Stopped(events))
+    pid, process = 999_999_999, quality_browser.quality_process
+    assert events == [
+        ("killpg", pid, signal.SIGTERM),
+        ("grace", process.GRACE_SECONDS),
+        ("killpg", pid, signal.SIGKILL),
+        ("wait", process.KILL_WAIT_SECONDS),
+    ]
+    # The grace ends well before the job's reserve runs out.
+    assert process.GRACE_SECONDS + process.KILL_WAIT_SECONDS < (
+        quality_browser.RESERVE_SECONDS
     )
-    monkeypatch.setattr(quality_browser.os, "kill", Mock(side_effect=AssertionError))
-    process = Mock(pid=999_999_999)
-    process.wait.side_effect = lambda: events.append("reaped")
-    quality_browser.kill_group(process)
-    assert events == [(999_999_999, signal.SIGKILL), "reaped"]
 
 
-def test_kill_group_tolerates_an_exited_group(monkeypatch):
-    """A group that exited between the timeout and the kill is not an error."""
-    monkeypatch.setattr(
-        quality_browser.os, "killpg", Mock(side_effect=ProcessLookupError)
-    )
-    process = Mock()
-    quality_browser.kill_group(process)
-    process.wait.assert_called_once_with()
+def test_stop_group_tolerates_an_exited_group(monkeypatch):
+    """A group that exited between the timeout and the stop is not an error;
+    the child is still reaped."""
+    events = []
+    stub_stop(monkeypatch, events, killpg=Mock(side_effect=ProcessLookupError))
+    quality_browser.stop_group(Stopped(events))
+    assert events == [
+        ("grace", quality_browser.quality_process.GRACE_SECONDS),
+        ("wait", quality_browser.quality_process.KILL_WAIT_SECONDS),
+    ]
+
+
+def test_stop_group_never_signals_a_reaped_child(monkeypatch):
+    """Once pytest has been reaped, its PID and group may belong to another
+    process, so nothing is sent (PS-R-009)."""
+    events = []
+    stub_stop(monkeypatch, events)
+    quality_browser.stop_group(Stopped(events, returncode=0))
+    assert events == []
 
 
 PROGRESS = [
@@ -1509,7 +1571,9 @@ def test_an_interrupt_prints_the_report(probe, monkeypatch, capfd):
 
         def wait(self, timeout=None):
             """Interrupt the bounded wait; the reap succeeds."""
-            if timeout is None:
+            self.waits.append(timeout)
+            if len(self.waits) > 1:
+                self.returncode = -9
                 return -9
             raise KeyboardInterrupt
 

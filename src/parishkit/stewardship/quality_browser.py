@@ -1,17 +1,16 @@
 """Run a browser CI partition only when pytest proves actual completion."""
 
 import argparse
-import contextlib
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
+from . import quality_process
 from .quality_ci import environment
 from .quality_pytest import failures_path, progress_path, running_path
 from .quality_sharding import (
@@ -229,12 +228,15 @@ def validate_receipt(path, engine, index=1, count=1):
     return len(selected)
 
 
-def kill_group(process):
-    """Kill PROCESS's whole process group, then reap PROCESS itself."""
-    # The group may have exited between the timeout and the kill.
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGKILL)
-    process.wait()
+def stop_group(process):
+    """Stop PROCESS's whole process group: TERM, a grace, KILL, then reap.
+
+    PROCESS leads a session of its own (``run_engine``), so its group holds
+    the Playwright driver and browsers too (PS-R-004, PS-R-013, #2671 I3).
+    The grace (quality_process.GRACE_SECONDS) ends before a job cancel's own
+    KILL, and well inside RESERVE_SECONDS before the job limit.
+    """
+    quality_process.stop_groups([process])
 
 
 def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
@@ -251,7 +253,7 @@ def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
         receipt = Path(directory) / "completion.json"
         started = time.monotonic()
         # A new session makes pytest the leader of its own process group, so
-        # a budget kill also reaches the Playwright driver and browsers it
+        # a budget stop also reaches the Playwright driver and browsers it
         # started; orphans would otherwise slow the next partition.
         process = subprocess.Popen(
             [
@@ -277,7 +279,7 @@ def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
         try:
             returncode = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired as error:
-            kill_group(process)
+            stop_group(process)
             elapsed = time.monotonic() - started
             report_progress(
                 label, "partition budget ran out", timeout, elapsed, receipt
@@ -294,7 +296,7 @@ def run_engine(root, engine, index=1, count=1, timeout=JOB_SECONDS):
         except BaseException:
             # The new session no longer gets the job's interrupt signals, so
             # a cancel or interrupt here must not leave pytest running.
-            kill_group(process)
+            stop_group(process)
             report_progress(
                 label,
                 "interrupted or cancelled",
