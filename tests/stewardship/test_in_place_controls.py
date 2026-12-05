@@ -476,6 +476,15 @@ def test_acknowledgements_act_in_place():
     assert '#critical-events" ' in form
     assert 'data-in-place="critical-acknowledge"' in form
     assert "data-in-place-anywhere" in form and "data-in-place-message=" in form
+    # The region's content, both buttons and the general System health link
+    # (kept unless every group links its tile, #2678) included, is all
+    # inside the region the answer replaces, so either form of the notice
+    # is swapped whole.
+    region = banners.split('<div id="critical-events"', 1)[1]
+    region = region.split("</div>{% endif %}")[0]
+    assert region.count("<form ") == 2
+    general = "{% if not admin_chrome.critical_tiled %}<p><a href="
+    assert general + "\"{% url 'admin:system_health' %}\">" in region
     home = (TEMPLATES / "home.html").read_text()
     assert re.search(
         r'<div id="security-events" data-in-place-region>'
