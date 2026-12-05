@@ -157,8 +157,10 @@ workflow sets it), each partition also copies that log to
 `<label>.progress.log` there, and an `if: failure()` step uploads the
 directory as the `browser-progress-<matrix entry>` artifact (7 days). No
 per-test timeout was added: `pytest-timeout` is not a dependency, and the
-child's `faulthandler_timeout=120` already dumps a hung test's stacks into
-the log.
+child's `--ci-stack-dump=120` (`quality_browser.STACK_DUMP_SECONDS`) already
+dumps a hung test's stacks into the log. It is the shards' safe dump, which
+holds the GIL, not `faulthandler_timeout`'s watchdog dump that can crash
+([A safe dump](stewardship-shard-watchdog.md#a-safe-dump-2688), #2697).
 
 Both fail the job. The GitHub job summary lists the failed test node ids
 first, then the budget kills with their last started test, then every other failed
@@ -240,8 +242,8 @@ partial paths, `-k`/`-m`/`--deselect`/`--lf`/stepwise/ignore selectors, mixed
 database profiles, and missing browser opt-in or no-skips protection. The
 ordinary local browser command still runs the full suite unchanged.
 Review corrections also reject collect-only/setup-only/setup-plan execution,
-alternate configuration files, discovery configuration and all CLI INI overrides
-except the workflow's exact diagnostic timeout. Every selected assertion body
+alternate configuration files, discovery configuration and every CLI INI override
+(`-o`); the diagnostic stack dump is `--ci-stack-dump` (#2697). Every selected assertion body
 must actually pass before a zero exit is accepted. For independent collection
 inspection use the ordinary serial `--collect-only --collection-manifest`
 command without the CI selector; CI execution itself cannot be collection-only.
