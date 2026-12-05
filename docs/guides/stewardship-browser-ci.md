@@ -166,7 +166,8 @@ Both fail the job. The GitHub job summary lists the failed test node ids
 first, then the budget kills with their last started test, then every other failed
 partition, so the cause is visible without reading the log. The child pytest
 runs in its own process group, and the kill ends the whole group, so no
-orphaned Playwright driver or browser slows the next partition.
+orphaned Playwright driver or browser slows the next partition. The group
+gets TERM, then five seconds later KILL, before pytest is reaped (#2671).
 
 ## Browser job container (#2053)
 
