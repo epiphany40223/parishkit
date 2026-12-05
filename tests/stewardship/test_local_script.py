@@ -154,6 +154,12 @@ def test_every_timeout_in_the_vm_half_logs_what_limit_and_elapsed():
         assert "TIMEOUT" in body, helper
         for part in ("$what", "limit ${limit}s"):
             assert part in body, (helper, part)
+    # The limit escalates to KILL (#2671 F5, PS-R-013).
+    start = text.index("timed() {")
+    assert "timeout --kill-after=" in text[start : text.index("\n}\n", start)]
+    # An exit trap never ignores SIGPIPE: the services it restarts would
+    # inherit that (#2671 F6, PS-R-003).
+    assert "trap '' PIPE" not in text
     # Backslash-continued lines are one statement.
     for line in text.replace("\\\n", " ").splitlines():
         if "--wait-timeout" in line or " stop --timeout" in line or " down " in line:
@@ -976,9 +982,19 @@ case "$*" in
         echo '{"fund": 301, "start": "2027-01-01"}' ;;
     *" ps -q postgres") [ -n "$FAKE_NO_POSTGRES" ] || echo pgcontainer ;;
     *" local-spike --profile local "*)
-        # One shard's document; FAKE_SHARD_FAIL makes shard 1 fail.
+        # One shard's document; FAKE_SHARD_FAIL makes shard 1 fail. Each
+        # shard's --name is kept, so FAKE_LEFTOVER_SHARDS can list them.
+        name="$*"
+        name=${name#* --name }
+        echo "${name%% *}" >>"$FAKE_ROOT/.fake-shards"
         case "$*" in *"--shard 1 "*) [ -z "$FAKE_SHARD_FAIL" ] || exit 3 ;; esac
         echo '{"check": "spike", "families": 2}' ;;
+    "ps --all --format {{.Names}}")
+        # Another container first: only the run's own shards are removed.
+        if [ -n "$FAKE_LEFTOVER_SHARDS" ]; then
+            echo parishkit-local-web-1
+            cat "$FAKE_ROOT/.fake-shards"
+        fi ;;
 esac
 exit 0
 """
@@ -1097,8 +1113,13 @@ def run_vm(tmp_path, *args, status=0, prepare=None, env=None):
     # The VM's free space (FAKE_VM_FREE_KB, default 30 GiB) and its trim.
     executable_stub(bin_dir, "df", FAKE_VM_DF)
     executable_stub(bin_dir, "fstrim", 'echo "fstrim $*" >>"$FAKE_LOG"')
-    # coreutils timeout is Linux-only here; the stand-in just runs the command.
-    executable_stub(bin_dir, "timeout", 'shift; exec "$@"')
+    # coreutils timeout is Linux-only here; the stand-in skips its options
+    # and limit, then just runs the command.
+    executable_stub(
+        bin_dir,
+        "timeout",
+        'while [ "${1#-}" != "$1" ]; do shift; done; shift; exec "$@"',
+    )
     # The application's pre-wizard answer through Caddy: a 503 from gunicorn.
     executable_stub(
         bin_dir,
@@ -2260,6 +2281,7 @@ def test_spike_runs_every_shard_then_the_offline_report(tmp_path):
     for call in shards:
         assert "--network parishkit-local_ingress" in call
         assert "--label parishkit.local.spike=t1-" in call
+        assert re.search(r" --name parishkit-local-spike-t1-[0-9]+-[01] ", call)
         assert "--shards 2 --families 4" in call
         assert "--since 1970-01-01T00:00:00Z --wait-seconds 60" in call
         assert "--ca-file /spike/root.crt" in call
@@ -2268,13 +2290,35 @@ def test_spike_runs_every_shard_then_the_offline_report(tmp_path):
                for call in calls) == 2  # fmt: skip
     report = first(calls, "local-spike-report --input /spike")
     assert report > max(calls.index(call) for call in shards)
-    # Leftover shards of this run are looked for by its label.
-    assert any("ps -aq --filter label=parishkit.local.spike=t1-" in c for c in calls)
+    # Leftover shards are looked for by name, never by a filter (PS-R-010);
+    # with none left, nothing is removed.
+    assert "ps --all --format {{.Names}}" in calls
+    assert not any("--filter" in c or c.startswith("rm ") for c in calls)
     (run,) = (tmp_path / "logs").glob("stewardship-spike-t1-*")
     meta = json.loads((run / "meta.json").read_text())
     assert meta["families"] == 4 and meta["failed_shards"] == 0
     assert (run / "shard-0.json").read_text().startswith('{"check": "spike"')
     assert "Spike t1 passed" in output
+
+
+def test_spike_removes_leftover_shards_by_exact_name(tmp_path):
+    """Shards still there at the end are removed by name, nothing else (#2671 F7)."""
+    calls, _, _ = run_vm(
+        tmp_path,
+        "spike",
+        "4",
+        "2",
+        "0",
+        "1",
+        "t5",
+        prepare=spike_ready,
+        env={"FAKE_COMPLETED": "t", "FAKE_LEFTOVER_SHARDS": "1"},
+    )
+    (removal,) = [c for c in calls if c.startswith("rm ")]
+    names = removal.split()[2:]
+    assert removal.split()[:2] == ["rm", "-f"]
+    assert sorted(n.rsplit("-", 1)[1] for n in names) == ["0", "1"]
+    assert all(re.fullmatch(r"parishkit-local-spike-t5-[0-9]+-[01]", n) for n in names)
 
 
 def test_spike_counts_a_failed_shard_and_still_reports(tmp_path):
