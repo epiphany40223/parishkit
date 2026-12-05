@@ -14,7 +14,7 @@ change merge.
 Documentation is not free of tests: several non-database tests read docs,
 workflows and deployment files (traceability, build and release contracts).
 The ``validate`` job therefore runs the complete non-database suite whenever
-the PostgreSQL group is skipped, because shard one normally runs that suite.
+the PostgreSQL group is skipped, because shards one and two normally run that suite.
 Compose-core runs the complete suite inside the image too, over the checkout
 paths the development ``tests`` service bind-mounts (all of ``tests/``,
 selected scripts, tools and documentation, and the workflows), and checks
