@@ -805,6 +805,9 @@ case " $* " in
     [ "$#" -gt 1 ] || exit 99
     shift
     printf '%s\\n' "$@" > "$FAKE_STOP_ARGS"
+    if [ -n "${FAKE_STOP_SIGIGN:-}" ]; then
+        sed -n 's/^SigIgn:[[:space:]]*//p' /proc/$$/status > "$FAKE_STOP_SIGIGN"
+    fi
     if [ -n "${FAKE_STOP_FAILS:-}" ]; then
         echo 'service "web" is not running' >&2
         exit 1
@@ -956,6 +959,33 @@ def test_a_closed_standard_error_pipe_does_not_end_the_wrapper(container):
     assert process.returncode == 130
     assert seconds < 4
     assert container.marker.read_text() == "SIGINT"
+
+
+def test_the_stop_command_starts_with_sigpipe_at_its_default(container):
+    """PS-R-003, PS-R-016 (proposed, #2670): the handler catches SIGPIPE with
+    a no-op rather than ignoring it, so the stop command it starts (here the
+    stand-in docker, a bash script that records its own ignored signals)
+    does not inherit SIGPIPE ignored, and the stop still works."""
+    needs_linux_signals()
+    recorded = container.stop.parent / "stop-sigign"
+    process = container.start(
+        "task", "show", "t-1", "--watch", "5", FAKE_STOP_SIGIGN=str(recorded)
+    )
+    _, err, _ = container.end(process, "SIGINT", True)
+    assert process.returncode == 130, err
+    assert container.marker.read_text() == "SIGINT"
+    mask = int(recorded.read_text().strip(), 16)
+    assert not mask & (1 << (13 - 1)), recorded.read_text()
+
+
+def test_no_signal_is_set_to_be_ignored():
+    """PS-R-003, PS-R-016 (proposed, #2670): no trap in the wrapper sets a
+    signal to "ignore", which every program it starts would inherit; later
+    signals are caught by a no-op instead."""
+    traps = [
+        x.strip() for x in WRAPPER.read_text().splitlines() if re.match(r"\s*trap\s", x)
+    ]
+    assert traps and not [x for x in traps if re.match(r"trap\s+(''|\"\")", x)]
 
 
 def test_a_closed_terminal_still_stops_the_watch(container):

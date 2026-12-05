@@ -698,9 +698,9 @@ await() {
 # has ended, the run once waited for included, is never signalled (PS-R-009,
 # proposed, #2670); nor is anything found by listing this shell's own
 # children, which it may already have reaped. Every message here
-# tolerates a failed write. Further signals meanwhile are caught and
-# ignored; a caught signal, unlike an ignored one, is reset to its default
-# in the children started here. A signal in the instant after the run
+# tolerates a failed write. Further signals meanwhile, and SIGPIPE, are
+# caught by a no-op; a caught signal, unlike an ignored one, is reset to its
+# default in the children started here. A signal in the instant after the run
 # starts but before the watch exists in the container finds nothing, and
 # says so. Called only from the traps below.
 # shellcheck disable=SC2317,SC2329
@@ -713,10 +713,12 @@ interrupted() {
     # (PS-R-009, proposed, #2670).
     latest=${!-}
     interrupted_run=$running
-    trap : HUP INT QUIT TERM
-    # A closed standard error pipe (`2>&1 | jq`) must fail a write, not end
-    # the wrapper before its cleanup.
-    trap '' PIPE
+    # Caught, never ignored: a closed standard error pipe (`2>&1 | jq`) then
+    # fails a write instead of ending the wrapper before its cleanup, and
+    # the stop command started below begins with PIPE (and the others) at
+    # its default, as an ignored signal would be inherited (PS-R-003,
+    # PS-R-016, proposed, #2670).
+    trap : HUP INT QUIT TERM PIPE
     if [ "$started" = yes ] && [ -n "$token" ]; then
         {
             # Its own session too, where the watch's is: a second Ctrl-C
