@@ -131,10 +131,9 @@ def test_every_response_carries_the_policy(responses):
 @pytest.mark.django_db
 def test_every_response_keeps_its_own_browsing_context_group(responses):
     """Cross-Origin-Opener-Policy: same-origin on every kind of response, so
-    a page another site opens cannot reach Sync's window. The Firefox the
-    browser tests launch does not act on this header (microsoft/
-    playwright#42731, in tests/sync/browser/conftest.py), so it is checked
-    here."""
+    a page another site opens cannot reach Sync's window. Browsers give a page
+    no way to read its own opener policy, and no browser test opens Sync from
+    another site's window, so the header is checked here."""
     assert {name: r.status_code for name, r in responses.items()} == EXPECTED_STATUS
     for name, response in responses.items():
         assert response.get("Cross-Origin-Opener-Policy") == "same-origin", name
