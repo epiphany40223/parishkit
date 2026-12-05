@@ -348,6 +348,8 @@ def test_the_host_sudo_option_runs_the_host_half_under_sudo(tmp_path):
 # images' own refusals are out of scope.
 FAKE_DOCKER = r"""
 echo "$*" >>"$FAKE_LOG"
+# PS-R-012: a call the stand-in `timeout` did not start has no time limit.
+[ -n "${FAKE_UNDER_TIMEOUT-}" ] || echo "$*" >>"$FAKE_STATE/unlimited"
 # FAKE_HANG: a call containing it hangs, as a stuck one-off's client does;
 # with FAKE_HANG_DEAF set it also ignores TERM.
 if [ -n "$FAKE_HANG" ] && [[ "$*" == *"$FAKE_HANG"* ]]; then
@@ -904,6 +906,10 @@ def run_host(
     (the returned output is then empty). `real_timeout` leaves out the
     `timeout` stand-in, so the host's GNU `timeout` runs (Linux only),
     with a call containing FAKE_SHORTEN (`shorten=`) cut to a 2 s limit.
+
+    The returned calls leave out the `--wait-timeout N` every `up --wait`
+    carries (#2671), so the order tests read as the runbook does;
+    test_every_up_wait_has_a_wait_timeout checks it in the raw record.
     """
     if shutil.which("jq") is None or shutil.which("sha256sum") is None:
         # The runner has both; only a run off CI (such as in the image,
@@ -982,20 +988,23 @@ def run_host(
         'echo "curl $*" >>"$FAKE_LOG"; [ -z "$FAKE_ORIGIN_FAIL" ] || exit 7; '
         'printf "HTTP/2 200\\r\\nserver: gunicorn\\r\\n"',
     )
-    # coreutils timeout is Linux-only here; the stand-in skips its options
-    # and runs the command, unless the command contains FAKE_TIMEOUT: then
-    # it answers as an expired limit does, without running it. A one-off
-    # `docker compose run` that inherited the copy lock's descriptors 8 or
-    # 9 is recorded in held-fds (#235).
+    # coreutils timeout is Linux-only here; the stand-in records each call in
+    # `limited` and skips its options and runs the command, marked as
+    # limited (FAKE_UNDER_TIMEOUT), unless the command contains
+    # FAKE_TIMEOUT: then it answers as an expired limit does, without
+    # running it. A one-off `docker compose run` that inherited the copy
+    # lock's descriptors 8 or 9 is recorded in held-fds (#235).
     if not real_timeout:
         executable_stub(
             bin_dir,
             "timeout",
+            'echo "$*" >>"$FAKE_STATE/limited"; '
             'if [[ "$*" == *" run --name "* ]] && '
             "{ [ -e /dev/fd/8 ] || [ -e /dev/fd/9 ]; }; "
             'then echo "$*" >>"$FAKE_STATE/held-fds"; fi; '
             'if [ -n "$FAKE_TIMEOUT" ] && [[ "$*" == *"$FAKE_TIMEOUT"* ]]; then '
             'echo "timeout $*" >>"$FAKE_LOG"; exit 124; fi; '
+            "export FAKE_UNDER_TIMEOUT=1; "
             'while [[ $1 == -* ]]; do shift; done; shift; exec "$@"',
         )
     else:
@@ -1103,7 +1112,8 @@ def run_host(
         assert kept_logs and all("Log: " in path.read_text() for path in kept_logs)
         assert again or len(kept_logs) == 1
     # Only this run's docker calls.
-    return log.read_text().splitlines()[calls_before:], output, root
+    calls = log.read_text().splitlines()[calls_before:]
+    return [re.sub(r" --wait-timeout \d+", "", call) for call in calls], output, root
 
 
 def first(calls, fragment):
@@ -3137,6 +3147,27 @@ def test_a_dropped_session_still_restarts_and_logs(tmp_path):
     assert calls[-1].endswith("up --detach --wait worker scheduler mail-dispatch")
 
 
+def test_a_dropped_sessions_restart_past_its_limit_is_logged(tmp_path):
+    """PS-R-014 after SIGPIPE: `limited` records on fd 3, the dead tee's pipe.
+
+    finish and the trap send fd 3 to the log file with the rest, so the
+    restart's expired limit (the stand-in `timeout` answers 124) is still
+    recorded once the session has dropped.
+    """
+    _, log = interrupted_run(
+        tmp_path,
+        signal.SIGPIPE,
+        "PIPE",
+        " backup-uploader upload ",
+        "background",
+        run=lambda path, **kw: copied_by_uploader(path, offsite="busy", **kw),
+        drop_output=True,
+        timeout="--wait-timeout 900 worker scheduler mail-dispatch",
+    )
+    assert "Failed before web stopped; restarting the background services." in log
+    assert "TIMEOUT: restarting the background services killed after " in log
+
+
 @INTERRUPTS
 def test_a_signal_during_the_off_site_copy_stops_it_and_restarts(
     tmp_path, signum, name
@@ -3881,7 +3912,7 @@ def test_a_killed_password_check_is_logged_removed_and_refuses(tmp_path):
         timeout=" uploader-password-check ",
     )
     killed = next(call for call in calls if call.startswith("timeout "))
-    assert killed.startswith("timeout --kill-after=10 120 docker run ")
+    assert killed.startswith("timeout --kill-after=30 120 docker run ")
     name = killed.split("--name ", 1)[1].split()[0]
     assert name.endswith("-uploader-password-check")
     assert calls.index(f"kill {name}") < calls.index(f"rm --force {name}")
@@ -4656,8 +4687,204 @@ def test_the_contract_accepts_the_uploader_line_and_logs_it(tmp_path, where, for
 
 
 # ---------------------------------------------------------------------------
-# The pre-upgrade backup through `oneoff` (#2671, step 6: E4; PS-R-012,
-# PS-R-013, PS-R-014).
+# Every Docker and Compose call of the host half under a time limit (#2671,
+# step 6: E3, E4, E5, E9; PS-R-012, PS-R-013, PS-R-014).
+
+# The runs whose calls together reach every Docker and Compose call of the
+# host half: every step of an upgrade and a rollback, local mode with the
+# fake clock, the users upgrade with the source rules, the off-site uploader
+# and its password check, the contract's route-out check, the database
+# layout's full stop, and the three failure paths that restart services.
+LIMITED_RUNS = {
+    "upgrade": lambda path: run_host(path, "upgrade"),
+    "rollback": lambda path: run_host(path, "rollback"),
+    "local fake clock": lambda path: run_host(
+        path, "upgrade", profile="local", clock="fake"
+    ),
+    "users upgrade with rules": lambda path: run_host(
+        path, "upgrade", noop="f", schema_change="1", env=USERS, hba_rules=1
+    ),
+    "uploader": lambda path: copied_by_uploader(
+        path, offsite="busy", help=COPY_HELP, uploader_logins=1
+    ),
+    "contract": lambda path: contract(path),
+    "layout": lambda path: run_host(
+        path, "upgrade", layout_running="old", render_layout="new", **LAYOUT
+    ),
+    "background restart": lambda path: run_host(
+        path, "upgrade", status=1, backup_fail=True
+    ),
+    "everything restarted": lambda path: run_host(
+        path, "upgrade", status=1, stop_fail=True
+    ),
+    "web unhealthy": lambda path: run_host(path, "upgrade", status=1, web_fail=True),
+}
+
+
+@pytest.mark.parametrize("case", sorted(LIMITED_RUNS))
+def test_every_docker_call_runs_under_a_time_limit(tmp_path, case):
+    """PS-R-012: no Docker or Compose call of the host half is unbounded.
+
+    The stand-in `timeout` marks what it starts, and the stand-in docker
+    records every call that does not carry the mark.
+    """
+    calls, _, _ = LIMITED_RUNS[case](tmp_path)
+    assert calls
+    unlimited = tmp_path / "state" / "unlimited"
+    assert not unlimited.exists(), unlimited.read_text()
+
+
+def test_every_up_wait_has_a_wait_timeout(tmp_path):
+    """E5: Compose's own wait for health ends at 900 s, inside the call's limit.
+
+    Every `up --wait` of an upgrade and of the two restart paths carries
+    `--wait-timeout 900` under a 3000 s limit (the stop grace an `up` may
+    wait for when it recreates, 1800 s, 300 s for the daemon, and the
+    wait). The one exception is the shared database-layout block's start of
+    postgres and valkey, kept identical with pk-restore, which is bounded by
+    its own 600 s limit instead.
+    """
+    ups = []
+    for name, fake in (
+        ("ok", {}),
+        ("restart", dict(status=1, backup_fail=True)),
+        ("again", dict(status=1, stop_fail=True)),
+        ("layout", dict(layout_running="old", render_layout="new", **LAYOUT)),
+    ):
+        run_host(tmp_path / name, "upgrade", **fake)
+        raw = (tmp_path / name / "docker.log").read_text().splitlines()
+        ups += [call for call in raw if " up " in call and "--wait" in call]
+        limited = (tmp_path / name / "state" / "limited").read_text().splitlines()
+        for call in limited:
+            if " up " in call and "--wait-timeout" in call:
+                assert call.startswith("--kill-after=30 3000 docker compose "), call
+    assert len(ups) >= 6
+    for call in ups:
+        if call.endswith(" up --detach --wait postgres valkey"):
+            continue
+        assert " up --detach --wait --wait-timeout 900 " in f"{call} ", call
+
+
+@pytest.mark.parametrize(
+    ("fragment", "what", "limit", "status", "after"),
+    [
+        (
+            "compose ls",
+            "listing the Compose projects",
+            60,
+            124,
+            "Failed before anything stopped; nothing changed.",
+        ),
+        (
+            " config --services",
+            "listing the Compose file's services",
+            60,
+            1,
+            "lists no online services; refusing.",
+        ),
+        (
+            "pull --quiet",
+            f"pulling {TARGET}",
+            3600,
+            124,
+            "Failed before anything stopped; nothing changed.",
+        ),
+        (
+            " collect-static ",
+            "collecting the static files",
+            600,
+            124,
+            "Failed before anything stopped; nothing changed.",
+        ),
+        (
+            " upgrade-check ",
+            "rendering the upgrade check",
+            600,
+            1,
+            "Could not render the upgrade check",
+        ),
+        (
+            "--kill-after=30 300 docker compose ",
+            "the upgrade check",
+            300,
+            1,
+            "The upgrade check expects migration or grants to change something.",
+        ),
+        (
+            " stop worker scheduler mail-dispatch",
+            "stopping the background services",
+            2100,
+            124,
+            "Failed before web stopped; restarting the background services.",
+        ),
+        (
+            " stop web",
+            "stopping web",
+            2100,
+            124,
+            "Failed with web stopped but nothing retargeted; starting everything",
+        ),
+        (
+            " retarget-image ",
+            "retarget-image",
+            600,
+            124,
+            "caddy serves the maintenance page",
+        ),
+        (
+            "--wait-timeout 900 web",
+            "starting web",
+            3000,
+            0,
+            "(healthy: 0)",
+        ),
+        (
+            " pk-stewardship health ",
+            "the web health check",
+            60,
+            1,
+            "web health check failing",
+        ),
+    ],
+)
+def test_each_call_is_killed_at_its_limit_and_logged(
+    tmp_path, fragment, what, limit, status, after
+):
+    """PS-R-012, PS-R-014: a call past its limit is logged and the run goes on.
+
+    The stand-in `timeout` answers as an expired limit does (124). The run's
+    log names what was killed, its limit and the elapsed time; the run then
+    takes the path a failure of that call takes, which `after` names.
+    """
+    calls, output, _ = run_host(tmp_path, "upgrade", status=status, timeout=fragment)
+    killed = next(call for call in calls if call.startswith("timeout "))
+    assert killed.startswith(f"timeout --kill-after=30 {limit} "), killed
+    assert f"TIMEOUT: {what} killed after " in output
+    assert f"(limit {limit}s)" in output
+    assert after in output
+    log = next((tmp_path / "logs").glob("stewardship-upgrade-*.log")).read_text()
+    assert f"TIMEOUT: {what} killed after " in log
+
+
+@pytest.mark.parametrize("step", ["collect-static", "upgrade-check", "retarget"])
+def test_a_one_shot_container_killed_at_its_limit_is_removed_by_name(tmp_path, step):
+    """The target image's one-shot runs are named, so a kill reaches the container.
+
+    Killing the `docker run` client alone may leave the container running;
+    its name, unique to the run and the step, lets the kill remove it.
+    """
+    fragment = {"upgrade-check": " upgrade-check ", "retarget": " retarget-image "}
+    calls, output, _ = run_host(
+        tmp_path,
+        "upgrade",
+        status=124 if step != "upgrade-check" else 1,
+        timeout=fragment.get(step, f" {step} "),
+    )
+    killed = next(call for call in calls if call.startswith("timeout "))
+    name = killed.split("--name ", 1)[1].split()[0]
+    assert re.fullmatch(rf"stewardship-upgrade-\d{{8}}T\d{{6}}Z-\d+-{step}", name)
+    assert calls.index(f"kill {name}") < calls.index(f"rm --force {name}")
+    assert f"one-off container {name} killed and removed (time limit)" in output
 
 
 def test_the_pre_upgrade_backup_is_a_named_limited_one_off(tmp_path):
@@ -4732,6 +4959,29 @@ def limit_reached(tmp_path, fragment, status, **kwargs):
     return calls, output, log
 
 
+def test_a_hung_pull_ends_at_its_limit(tmp_path):
+    """E3: a pull that never ends is killed at its limit, before anything stops."""
+    calls, output, log = limit_reached(tmp_path, "pull --quiet", 124)
+    assert re.search(rf"TIMEOUT: pulling {re.escape(TARGET)} killed after \d+s", log)
+    assert "(limit 3600s)" in log
+    assert "Failed before anything stopped; nothing changed." in output
+    assert calls[-1].startswith("pull --quiet ")
+
+
+def test_a_hung_up_wait_ends_at_its_limit(tmp_path):
+    """E5: an `up --wait` that never returns is killed, and the run goes on.
+
+    A failed start of web is only reported (healthy: 0); the checks decide.
+    """
+    calls, output, log = limit_reached(tmp_path, "--wait-timeout 900 web", 0)
+    assert re.search(r"TIMEOUT: starting web killed after \d+s \(limit 3000s\)", log)
+    assert "(healthy: 0)" in output
+    assert first(calls, " up --detach --wait web") < first(
+        calls, " up --detach --wait caddy"
+    )
+    assert f"Upgraded to {TARGET} in" in output
+
+
 def test_a_hung_pre_upgrade_backup_ends_at_its_limit(tmp_path):
     """E4: the backup's one-off is killed at its limit and removed by name."""
     calls, output, log = limit_reached(tmp_path, "-T backup-worker", 1)
@@ -4744,3 +4994,40 @@ def test_a_hung_pre_upgrade_backup_ends_at_its_limit(tmp_path):
     assert f"one-off container {name} killed and removed (time limit)" in log
     assert "Failed before web stopped; restarting the background services." in log
     assert calls[-1].endswith("up --detach --wait worker scheduler mail-dispatch")
+
+
+INTERRUPTED_CALLS = {
+    "collect-static": (" collect-static ", "prepare", {}),
+    "egress probe": (" egress-probe ", "prepare", {"contract": True}),
+    "password check": (
+        " uploader-password-check ",
+        "prepare",
+        {"help": UPLOADER_HELP, "uploader_logins": 1, "routes": ""},
+    ),
+    "backup": ("-T backup-worker", "background", {}),
+    "web start": ("--wait-timeout 900 web", "offline", {}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(INTERRUPTED_CALLS))
+def test_a_signal_during_a_limited_call_acts_at_once(tmp_path, case):
+    """PS-R-016: the call is a job the shell waits for, never inside $(...).
+
+    Before, the key check, the egress probe and the password check ran
+    inside $(...), and the backup and every Compose call in a pipeline, so
+    a signal acted only once the call ended. A named container is killed
+    and removed by name.
+    """
+    fragment, phase, fake = INTERRUPTED_CALLS[case]
+    fake = dict(fake)
+    run = None
+    if fake.pop("contract", False):
+        run = lambda path, **kw: contract(path, **kw)  # noqa: E731
+    calls, log = interrupted_run(
+        tmp_path, signal.SIGTERM, "TERM", fragment, phase, run=run, **fake
+    )
+    raw = (tmp_path / "docker.log").read_text().splitlines()
+    hung = next(call for call in raw if fragment.strip() in call)
+    if "--name " in hung:
+        name = hung.split("--name ", 1)[1].split()[0]
+        assert f"one-off container {name} killed and removed (SIGTERM)" in log

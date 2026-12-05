@@ -260,7 +260,8 @@ JOBS = {
 # same list (#2564). Only the upgrade's host half signals: stop_job's TERM
 # then KILL of a background job of its own shell (checked by job_running
 # against `jobs -rp`), finish's signal-free `kill -0` of the run log's tee,
-# and that one-off's container by name.
+# and that one-off's container by name, under a time limit (`limited`,
+# #2671 step 6): a container name, never a PID.
 HOST_TOOLS = ROOT / "tools"
 HOST_KILLS = {
     "stewardship-upgrade-host.sh": [
@@ -269,6 +270,7 @@ HOST_KILLS = {
         'kill -s TERM "$pid" 2>/dev/null || true',
         'kill -s KILL -- "-$pid" 2>/dev/null'
         ' || kill -s KILL "$pid" 2>/dev/null || true',
+        'limited "$query_limit" "killing the one-off container $name" '
         'docker kill "$name" >/dev/null 2>&1 || true',
     ],
 }
