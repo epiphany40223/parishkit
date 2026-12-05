@@ -258,9 +258,16 @@ Steps are assembled from enabled modules:
 3. One Member page per current active Member when census or Ministry
    stewardship is enabled; its census and Ministry subsections appear only when
    their respective modules are enabled. The Member census and Ministry
-   introductions appear on the first Member page only; their defaults are one
-   short paragraph each so that, on a 390×844 phone, the page's first control
-   is visible without scrolling.
+   introductions appear on the first Member page only: the Member census
+   introduction at the top of the page, and the Ministry introduction just
+   above that Member's Ministry participation panel, which it describes
+   (where the panel would be, for a Member without one). Their defaults are
+   one short paragraph each. On a 390×844 phone with the default
+   introductions, the page's first control is visible without scrolling; on
+   a page with a summary card, the whole All correct answer is, also when
+   the card lists one or two marked fields (option (a) on
+   [#2680](https://github.com/epiphany40223/parishkit/pull/2680),
+   Administrator, 2026-12-05).
 4. Add and fully edit proposed Members, when census is enabled, including their
    enabled census and Ministry subsections.
 5. Financial stewardship, when enabled.
@@ -414,11 +421,50 @@ heading follows the first name as it is typed, on one line that ends in an
 ellipsis for a long name, so typing moves nothing; then the
 household question below, birth date, gender, marital status and language),
 **Contact** (email, then mobile, home and work phone) and
-[Ministry participation](#ministry-stewardship). "More name fields" starts
-open whenever one of its fields has a value, differs from parish records,
-carries a mark or awaits a choice, and closed only when all four are empty;
-whatever moves focus to a field inside it (Next, Review, a refusal's link)
-opens it first. The language is one drop-down (English, Spanish, Another
+[Ministry participation](#ministry-stewardship).
+
+An existing Member's page starts with a summary card, "What the parish has"
+([#2668](https://github.com/epiphany40223/parishkit/issues/2668)): the
+household answer, birth date, marital status, language, email and mobile
+phone, and every other field the form marks (Updated, awaiting parish
+review, or Added by the parish), each with its mark. The card asks "Are
+these details right?", answered **All correct** or **Change details**.
+Change details shows the Name, About and Contact panels directly after the
+card; All correct hides them again, keeps any edit made meanwhile, and the
+card then lists the edited fields as Updated. A field that shows an error
+when All correct hides it is listed with that error, and the status line
+asks the Family to fix it under Change details instead of saying "Marked
+correct" (Next would stop on it anyway). Ministry participation always
+shows below (Administrator, decisions 5 and 6 on
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420)). Neither
+answer is sent or required, and neither changes an answer: every field
+sends its value either way, so a Member answered All correct submits
+exactly the values the form was drawn with, which a reviewed form's
+[shown items](../review-pipeline/spec.md#shown-items) already record.
+Listing every marked field means All correct never confirms, unseen, a
+value that differs from parish records, with one exception the form cannot
+see: a Member field ParishSoft does not return, whose Family change was
+Ignored, is drawn as the Family's own answer with no mark, so the card lists
+it only when it is one of the usual facts; submitting it unchanged leaves it
+as shown, so nothing is lost
+([What the reviewed form shows](../review-pipeline/spec.md#what-the-reviewed-form-shows)). The panels start shown, with
+Change details chosen, when one of their fields needs the Family: a
+competing-value choice, or a required value the parish record lacks.
+Whatever moves focus to a field inside the hidden panels (Next, Review, a
+refusal's link) chooses Change details first, and a refusal shows every
+refused field. After a refresh that changed a Member's parish values,
+that Member's All correct is cleared. A proposed Member, or one with a
+household request, has no card.
+
+"More name fields" starts closed on a page with a card, which lists any of
+its fields that carries a mark; on a proposed Member's page it starts open
+whenever one of its fields has a value, differs from parish records or
+carries a mark, and closed only when all four are empty. Either way it
+starts open while one of its fields awaits a competing-value choice, and
+whatever moves focus to a field inside it (Next, Review, a refusal) opens
+it first. The Family's own opening or closing, and an opening to show a
+field, are kept when the form is redrawn; an opening by default lasts only
+while its reason does. The language is one drop-down (English, Spanish, Another
 language); "Which language?" appears directly under it, required, only
 while Another language is chosen, and a recorded language that is neither
 English nor Spanish shows as Another language with its text.

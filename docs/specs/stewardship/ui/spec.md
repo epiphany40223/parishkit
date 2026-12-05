@@ -40,9 +40,10 @@ decides by a page's base template:
   Family form, whose chrome, fields and confirmations are the family's
   ([#2648](https://github.com/epiphany40223/parishkit/issues/2648)), with
   its Member pages grouped in family panels
-  ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)); a Member
-  summary card and its Financial and Review pages (F4) are rebuilt on them
-  next. Until a page converts, it is classic.
+  ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)) under a
+  summary card with All correct and Change details; its Financial and
+  Review pages (F4) are rebuilt on them next. Until a page converts, it is
+  classic.
 - **The Admin shell is one shell.** Once the [new shell](#shells) ships, it
   frames every Admin page, and this spec governs it around a classic body
   too. The [UX conventions](../ui-conventions/spec.md) still govern the
