@@ -97,8 +97,13 @@ audiences under [help](#help).
   [UI-R-007](../../ui-conventions/spec.md#pages-and-navigation)), with
   Stewardship's own parts: Find a Family at its top, to-review counts beside
   the review entries, and Help and the person's name and role in the
-  sidebar's foot (the name as the Users page has it, else the address; one
-  read per page). Its page-wide notices, the standing banners and the
+  sidebar's foot. The name reads "Last, First MI." (the middle name's
+  initial and a period), or "Last, First" with no middle name, taken from
+  the user's one Name on the Users page, which is entered in "Last, First"
+  form; a Name with no comma is shown as entered, and with no Name the
+  person's email address is shown (Administrator, 2026-12-05,
+  [#2678](https://github.com/epiphany40223/parishkit/pull/2678)). It costs
+  one read per page. Its page-wide notices, the standing banners and the
   status counts, are compact notices at the page column's top
   ([admin portal](../admin-portal/spec.md#navigation-and-home),
   [#2663](https://github.com/epiphany40223/parishkit/issues/2663)).
@@ -358,5 +363,5 @@ it has a row here.
 | [UI-R-011](../../ui-conventions/spec.md#controls-and-saving) | Paging a mail message's attempt history may move what follows it; the line under a review row's stage has no reserved space | The page's reading order; row height | Existing exceptions, 2026-10-11 ([#1015](https://github.com/epiphany40223/parishkit/issues/1015)) and 2026-10-21 ([#1905](https://github.com/epiphany40223/parishkit/pull/1905)), in [no layout shift](../ui-conventions/spec.md#no-layout-shift) |
 | [UI-R-005](../../ui-conventions/spec.md#pages-and-navigation) | A share method's short label in a table carries its full label as a bare `title`, which is also its accessible name | A toggletip on every chip would add a control per method for little gain | Existing exception, 2026-10-25 ([#2198](https://github.com/epiphany40223/parishkit/issues/2198)), in [short labels](../ui-conventions/spec.md#short-labels-in-tables) |
 | [UI-R-017](../../ui-conventions/spec.md#controls-and-saving) | A multi-line secret (the service-account key) is a visible text area ([secret fields](../ui-conventions/spec.md#secret-fields)) | Browsers cannot mask a text area in a standard way | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |
-| [Family components](../../ui-conventions/spec.md#family-components) (Notices: at most one action) | The Admin shell's critical-problems notice has two actions, View in System logs and Acknowledge | Both act on the same list of events, and each is needed where the Administrator first sees it | Recorded in review of the compact notices, 2026-12-04, for the Administrator to confirm ([#2663](https://github.com/epiphany40223/parishkit/issues/2663)) |
+| [Family components](../../ui-conventions/spec.md#family-components) (Notices: at most one action) | The Admin shell's critical-problems notice (`#critical-events`) keeps two buttons, View these events in System logs and Acknowledge, each problem's link to its System health tile, and its help line; its general System health link shows only when a listed problem links no tile of its own ([admin portal](../admin-portal/spec.md#navigation-and-home)) | Both buttons act on the same list of events, and each is needed where the Administrator first sees it | Approved, 2026-12-05 ([#2678](https://github.com/epiphany40223/parishkit/pull/2678), [#2663](https://github.com/epiphany40223/parishkit/issues/2663)) |
 | [UI-R-014](../../ui-conventions/spec.md#controls-and-saving) | The hidden Advanced panel of an editor with [Basic and Advanced modes](../ui-conventions/spec.md#basic-and-advanced-modes) is still sent | Its fields carry the configuration the server validates | Existing exception, kept 2026-12-03 ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)) |
