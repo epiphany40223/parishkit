@@ -448,10 +448,10 @@ def test_baseline_parts_balance_the_slow_baseline_cases():
     """The slowest baseline cases land in different parts, and the ordinary
     cases fill the others up to the same estimated seconds (#2508)."""
     slow = [
-        "tests/stewardship/test_task_creators.py::"
-        "test_each_site_lists_exactly_its_importers",
         "tests/stewardship/test_participation_rendering.py::"
         "test_annual_and_multi_year_documents_render_all_observations[3653]",
+        "tests/stewardship/test_admin_error_codes.py::"
+        "test_every_validation_error_the_tests_draw_has_a_code",
     ]
     nodes = slow + [f"tests/test_{n % 7}.py::test_{n}" for n in range(8000)]
     shares = [baseline_partition(nodes, part, 4) for part in range(1, 5)]

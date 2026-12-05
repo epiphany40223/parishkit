@@ -35,6 +35,8 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src/parishkit/stewardship"
 SCHEMA = PACKAGE / "schema"
@@ -443,25 +445,34 @@ def _absolute(rel, node):
     return ".".join([*package, *([node.module] if node.module else [])])
 
 
-def importers(sources, rel, name):
-    """Modules importing ``name`` from ``rel``, or ``rel`` itself as a module."""
-    target = _module(rel)
-    result = set()
+def import_index(sources):
+    """Map each module to the dotted names it imports, in one walk of each.
+
+    ``from base import name`` records ``base.name`` and ``import mod``
+    records ``mod``, so ``importers`` answers every site from this index.
+    Walking the whole package once per site instead made one case run past
+    the 300 s stack-dump mark on a loaded CI runner under coverage (#2675).
+    """
+    index = {}
     for other, tree in sources.items():
+        names = index[other] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
                 base = _absolute(other, node)
-                if any(
-                    (base == target and alias.name == name)
-                    or f"{base}.{alias.name}" == target
-                    for alias in node.names
-                ):
-                    result.add(other)
-            elif isinstance(node, ast.Import) and any(
-                alias.name == target for alias in node.names
-            ):
-                result.add(other)
-    return result
+                names.update(f"{base}.{alias.name}" for alias in node.names)
+            elif isinstance(node, ast.Import):
+                names.update(alias.name for alias in node.names)
+    return index
+
+
+def importers(index, rel, name):
+    """Modules importing ``name`` from ``rel``, or ``rel`` itself as a module."""
+    target = _module(rel)
+    return {
+        other
+        for other, names in index.items()
+        if f"{target}.{name}" in names or target in names
+    }
 
 
 def _constants(sources, rel, seen=()):
@@ -556,40 +567,43 @@ def derived_creators():
     return {name: frozenset(logins) for name, logins in result.items()}
 
 
-def test_every_creating_call_site_has_a_reviewed_entry():
+@pytest.fixture(scope="module")
+def package_sources():
+    """The package parsed once for this module's scans, not once per case."""
+    return _sources()
+
+
+def test_every_creating_call_site_has_a_reviewed_entry(package_sources):
     """A new, moved or removed enqueue/retry_failed call fails until reviewed."""
-    found = creating_sites(_sources())
+    found = creating_sites(package_sources)
     assert sorted(found) == sorted(SITES)
 
 
-def test_each_site_lists_exactly_its_importers():
+def test_each_site_lists_exactly_its_importers(package_sources):
     """A new importer may be a new process; its login must be reviewed."""
-    sources = _sources()
+    index = import_index(package_sources)
     for key, entry in SITES.items():
         rel, qualname = key.split("::")
         name = qualname.split(".")[0]
-        assert importers(sources, rel, name) == entry.importers, key
+        assert importers(index, rel, name) == entry.importers, key
 
 
-def test_statically_named_task_types_match_their_entries():
+def test_statically_named_task_types_match_their_entries(package_sources):
     """Where the call names its type as a literal or constant, it matches."""
-    sources = _sources()
-    for key, calls in creating_sites(sources).items():
+    resolved = 0
+    for key, calls in creating_sites(package_sources).items():
         rel = key.split("::")[0]
-        named = resolved_types(sources, rel, calls)
+        named = resolved_types(package_sources, rel, calls)
         assert named <= SITES[key].types, key
+        resolved += bool(named)
     # The resolution works: most sites name their type statically.
-    resolved = sum(
-        bool(resolved_types(sources, key.split("::")[0], calls))
-        for key, calls in creating_sites(sources).items()
-    )
     assert resolved >= 30
 
 
-def test_only_task_storage_builds_task_rows():
+def test_only_task_storage_builds_task_rows(package_sources):
     """``TaskRun`` is built only in ``jobs/storage.py``; no raw SQL inserts it."""
     insert = re.compile(r"INSERT\s+INTO\s+(public\.)?stewardship_task_run\b", re.I)
-    for rel, tree in _sources().items():
+    for rel, tree in package_sources.items():
         for node in ast.walk(tree):
             if rel != "jobs/storage.py" and isinstance(node, ast.Call):
                 func = node.func
@@ -659,4 +673,7 @@ def test_scans_find_known_shapes():
     found = creating_sites(sources)
     assert sorted(found) == ["a/one.py::P.__call__", "a/one.py::outer.inner"]
     assert resolved_types(sources, "a/one.py", found["a/one.py::P.__call__"]) == {"x"}
-    assert importers(sources, "a/one.py", "outer") == {"a/two.py", "b/three.py"}
+    index = import_index(sources)
+    assert importers(index, "a/one.py", "outer") == {"a/two.py", "b/three.py"}
+    # two.py imports outer, not inner; three.py imports the whole module.
+    assert importers(index, "a/one.py", "inner") == {"b/three.py"}
