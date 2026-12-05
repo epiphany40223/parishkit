@@ -432,6 +432,7 @@ def test_build_context_excludes_synthetic_private_files(tmp_path, ignore_kind):
         "src/parishkit/static/logo.svg",
         "src/parishkit/templates/page.html",
         "src/parishkit/stewardship/accounts/timezone_names_v1.txt",
+        "src/parishkit/stewardship/help/en/users.md",
         *(asset.relative_to(ROOT).as_posix() for asset in assets),
     }
     denied = {
@@ -443,6 +444,7 @@ def test_build_context_excludes_synthetic_private_files(tmp_path, ignore_kind):
         "credentials/token",
         "opt/parishkit/credentials/key",
         "src/parishkit/private.yaml",
+        "src/parishkit/stewardship/private.md",
         "src/parishkit/stewardship/accounts/private.txt",
         "src/parishkit/stewardship/schema/private.sql",
         "src/parishkit/private.sql",

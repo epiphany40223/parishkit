@@ -323,6 +323,9 @@ WORKER = "src/parishkit/stewardship/batch_worker.py"
         (["docs/specs/stewardship/spec.md"], COMPOSE),
         (["docs/development/stewardship-acceptance.yaml"], COMPOSE),
         (["scripts/pk-cron-runner/README.md"], COMPOSE),
+        # A help topic is checked by the non-database suite, also in the image.
+        (["src/parishkit/stewardship/help/en/users.md"], COMPOSE),
+        (["src/parishkit/stewardship/DECISIONS.md"], ALL),
         # A guide whose SQL a database test executes keeps the shards.
         (
             ["docs/guides/stewardship-mail-send-report.md"],
