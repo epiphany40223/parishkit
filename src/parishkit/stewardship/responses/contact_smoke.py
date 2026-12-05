@@ -34,15 +34,15 @@ CI drives this module with a fake gateway only.
 
 import re
 import signal
-import threading
 import time
-from contextlib import contextmanager
+from contextlib import suppress
 from decimal import Decimal
 
 from parishkit import __version__
 from parishkit.config import ConfigError
 from parishkit.parishsoft_transport import SourceTransportDrainFailure
 
+from ..child_stop import signals_held
 from .capabilities import MEMBER_CAPABILITIES, Handling
 from .contact_schema import sendable
 from .publication import (
@@ -106,16 +106,25 @@ TIMEOUT = 30
 # accepted (a timed-out PUT may land late), and between restore attempts.
 SETTLE_SECONDS = 15
 RESTORE_BACKOFF = (5, 15, 30)
+# The signals held from just before the marker PUT until the restore ends:
+# Ctrl-C, a closed terminal or SSH session, and a plain stop request
+# (PS-R-016), so none can leave the marker in ParishSoft.
+HELD_SIGNALS = (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
 _ADDRESS = re.compile(r"[^\s,;]+@[^\s,;]+")
 
 
 class RoundTripAborted(Exception):
-    """The round trip stopped after a write; ``result`` holds what is known."""
+    """The round trip stopped after a write; ``result`` holds what is known.
 
-    def __init__(self, result):
+    ``interrupted_by`` is the number of the signal that ended the run
+    (HUP, INT or TERM), or None when it ended on an error.
+    """
+
+    def __init__(self, result, interrupted_by=None):
         """Keep the value-free partial result for the console."""
         super().__init__("The contact round trip was interrupted.")
         self.result = result
+        self.interrupted_by = interrupted_by
 
 
 def _type(value):
@@ -254,19 +263,6 @@ def _read_after(gateway, member_id, *, timeout):
         return None
 
 
-@contextmanager
-def _interrupts_ignored():
-    """Ignore Ctrl-C while the original is being put back (main thread only)."""
-    if threading.current_thread() is not threading.main_thread():
-        yield
-        return
-    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGINT, previous)
-
-
 def _restore(gateway, member_id, original, record, *, settle, timeout, sleep):
     """Put the one-field body ``original`` back, retrying until a read matches.
 
@@ -319,9 +315,10 @@ def run(
     Once the marker PUT has been attempted the original is always put back
     (even after a failed write, a helper that would not drain or an
     unexpected error), with ``report`` told the value-free result first.
-    Ctrl-C is ignored from just before the marker PUT until the restore
-    ends. An abort after a write raises ``RoundTripAborted`` carrying the
-    partial result.
+    HUP, INT and TERM (``HELD_SIGNALS``) are held from just before the
+    marker PUT until the restore ends; one caught meanwhile then ends the
+    run as interrupted. An abort after a write raises ``RoundTripAborted``
+    carrying the partial result (and, for an interrupt, the signal).
     """
     if field not in MARKERS:
         raise ConfigError("The smoke field must be one of: " + ", ".join(MARKERS))
@@ -364,10 +361,13 @@ def run(
             return result
     result["sent"] = True
     aborted = None
-    # Ctrl-C is ignored from just before the marker PUT until the restore
-    # ends, so no interrupt can fall between the marker and the restore.
-    # Every call inside is bounded by its timeout.
-    with _interrupts_ignored():
+    # HUP, INT and TERM are held from just before the marker PUT until the
+    # restore ends, so no interrupt (Ctrl-C, a dropped SSH session) can fall
+    # between the marker and the restore. The ParishSoft helper leads a
+    # process group of its own, so a terminal's signal reaches only this
+    # process, not a PUT in flight. Every call inside is bounded by its
+    # timeout.
+    with signals_held(HELD_SIGNALS) as interrupts:
         try:
             result["write"] = _write(
                 gateway,
@@ -390,7 +390,10 @@ def run(
             # Never leave without the restore; report what is known after it.
             aborted = error
             result["aborted"] = True
-        report(result)
+        # A terminal or SSH session that has gone away fails this write;
+        # that must not skip the restore.
+        with suppress(OSError):
+            report(result)
         result |= _restore(
             gateway,
             member_id,
@@ -400,6 +403,17 @@ def run(
             timeout=timeout,
             sleep=sleep,
         )
+    if isinstance(aborted, KeyboardInterrupt):
+        # Outside the main thread nothing is held, and Ctrl-C arrives as
+        # this exception instead.
+        interrupts.append(signal.SIGINT)
+    if interrupts:
+        # A signal held during the round trip acts now that the original is
+        # back: the run ends as interrupted by the first one caught, even
+        # after another abort (PS-R-016).
+        result["aborted"] = True
+        result["interrupted"] = signal.Signals(interrupts[0]).name
+        raise RoundTripAborted(result, interrupted_by=interrupts[0]) from None
     if aborted is not None:
         raise RoundTripAborted(result) from None
     result["confirmed"] = (

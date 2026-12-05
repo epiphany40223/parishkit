@@ -164,6 +164,14 @@ class _SourceHelper:
                 stderr=subprocess.DEVNULL,
                 close_fds=True,
                 env={},
+                # Its own process group: a terminal's Ctrl-C or hangup
+                # reaches only the caller, which decides when the helper
+                # stops (a human-run contact smoke check holds HUP, INT and
+                # TERM until its restore ends). The helper starts no
+                # children, so killing it alone still stops its whole group.
+                # A caller killed outright no longer takes it along: the
+                # helper's parent watch ends it within about half a second.
+                process_group=0,
             )
         except OSError:
             raise SourceTransportError(

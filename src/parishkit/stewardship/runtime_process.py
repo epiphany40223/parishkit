@@ -763,7 +763,10 @@ class SiblingConsumer:
         # Same interpreter, environment and entry point; output joins the
         # container's log. It leads a process group of its own, recorded
         # here (PS-R-004), so a kill past the grace also reaches the helper
-        # processes it started.
+        # processes it started in that group. The ParishSoft transport's
+        # helper leads a group of its own and is not reached: it exits
+        # through its parent watch (parishsoft_http_worker.watch_parent)
+        # within about half a second of the sibling's death.
         self.process = subprocess.Popen(
             sibling_command(self.QUEUE, argv), process_group=0
         )
