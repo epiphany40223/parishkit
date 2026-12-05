@@ -140,7 +140,6 @@
               <input class="input input-mono" id="s-tenant" name="tenant_id" type="text" spellcheck="false" autocomplete="off" aria-describedby="s-tenant-help s-tenant-error" disabled>
               <p class="field-error" id="s-tenant-error"></p>
             </div>
-            <p class="help settings-claim" data-provider="entra" hidden>Also in the app registration: under Token configuration, select Add optional claim, choose ID, and tick <code>auth_time</code>. Revealing a credential needs it, to confirm a fresh sign-in.</p>
             <div class="notice notice-warning settings-warning">
               <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>
               <div class="notice-body"><p class="notice-title">A new provider, client ID or tenant signs everyone out</p><p>Every administrator, you included, signs in again with the new app. A new client secret alone keeps everyone signed in. If the new app doesn't work, someone with access to the Sync server can run <code>parishkit-sync recover setup-token</code>.</p></div>

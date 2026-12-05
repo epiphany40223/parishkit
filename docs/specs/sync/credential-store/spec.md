@@ -215,34 +215,17 @@ loudly.
   to change them, and are never offered for a slot or an action there.
 - **Reveal** is offered only on the credential's own page, and only for
   a module credential whose kind allows it.
-  - It requires a fresh authentication at the identity provider within
-    the last 5 minutes, not merely a sign-in. Otherwise the page offers
-    "Sign in again to reveal": a link to the sign-in page with `next=`
-    set to the credential's page (checked as a path on this site, as for
-    every sign-in) and `reauth=1`. The page keeps `form-action 'self'`.
-  - That step-up sign-in always asks for `max_age=0`. It also sends
-    `prompt=login` to Microsoft Entra; Google keeps
-    `prompt=select_account`, since Google documents only `none`, `consent`
-    and `select_account`. Whether a sign-in is a step-up, and its `next`,
-    are kept server-side in the sign-in's one-use state, never read from
-    the callback's address.
-  - Reveal opens only when the step-up's ID token, after the usual checks
-    (signature, nonce, issuer, audience), carries an `auth_time` within the
-    last 5 minutes (60 seconds of clock skew allowed). That time, and
-    nothing else, is what Reveal checks; neither an ordinary sign-in nor
-    the session's sign-in time opens it. If `auth_time` is missing or too
-    old, the sign-in still succeeds, Reveal stays closed, and the page
-    says "Your sign-in provider didn't confirm a fresh sign-in, so Reveal
-    is unavailable. Use Replace to set a new value."
-  - An ordinary sign-in is unchanged: no `max_age`, `prompt=select_account`.
-  - Whether a real provider honours this is checked by a person on a real
-    tenant of each provider; tests use a fake provider. Google: it asks for
-    the password again and returns a fresh `auth_time`. Microsoft Entra:
-    with `prompt=login` it asks for the password again and returns a fresh
-    `auth_time` once the app registration enables that optional claim
-    ([Sign-in](../core/spec.md#sign-in)). On an Entra install, the page
-    follows the "didn't confirm" sentence with a hint that the app
-    registration may need the `auth_time` optional claim.
+  - It needs a signed-in administrator session only, within its idle and
+    absolute limits ([Sign-in](../core/spec.md#sign-in)); there is no
+    re-sign-in (step-up) before it, for any provider, per
+    [SEC-R-001](../../security/spec.md#authentication). The value stays
+    masked until the administrator chooses Reveal, and every reveal is
+    audited (below).
+  - The Administrator decided this on 2026-12-05
+    ([#2484](https://github.com/epiphany40223/parishkit/issues/2484)),
+    dropping the earlier 5-minute fresh-sign-in check: with Google that
+    step-up usually completed silently, so it added almost nothing against
+    an unattended session. SEC-R-001 gives the full reasoning.
   - Revealing is a POST, never a GET. The value travels only in that
     request's answer, which is marked `no-store`; it is never in the
     page's HTML, an address or a log. It is refused during an update

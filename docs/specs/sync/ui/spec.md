@@ -711,12 +711,10 @@ pages read and send is in the logging spec's
 - **The credential's own page:** its facts, the slots it fills,
   Reconnect, Replace, Delete and Reveal.
 - **Reveal:** offered only on the credential's own page, in the steps the
-  prototype shows: "Sign in again to reveal", Reveal, then the value
-  masked with Show/Hide, which the page says it hides again. "Sign in
-  again to reveal" is a link to the sign-in page, whose introduction then
-  says the provider asks the person to confirm who they are. The rules
-  (a fresh authentication at the provider, `no-store`, hiding, no OAuth
-  tokens, audit) are in the
+  prototype shows: Reveal, then the value masked with Show/Hide, which the
+  page says it hides again. There is no "Sign in again" step first
+  ([SEC-R-001](../../security/spec.md#authentication)). The rules
+  (`no-store`, hiding, no OAuth tokens, audit) are in the
   [credentials spec](../credential-store/spec.md#display-and-reveal).
 - **Reconnect:** a link, shown only for a kind with a connect flow. The
   "Reconnected" notice arrives with Constant Contact
@@ -850,8 +848,6 @@ Administrator's agreement.
     most 200 characters, shown after "An update is in progress".
 - **Credentials
   ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)):**
-  - a fresh authentication at the provider (within 5 minutes) before
-    Reveal;
   - checking a replaced key with its provider before saving;
   - per-key credential counts;
   - refusing Delete while an enabled module or the core uses the
@@ -936,8 +932,8 @@ python -m http.server -d docs/specs/sync/ui/prototypes 8436
     (arrow keys and Space), then Cancel. The chips are as before.
 13. On `runs.html`, scroll the log tail up. It pauses and counts new lines;
     Jump to latest resumes.
-14. On `credentials.html`, Reveal shows the key only after "Sign in again to
-    reveal", and leaving the page hides it.
+14. On `credentials.html`, Reveal shows the key, and leaving the page hides
+    it.
 15. On `states.html`, the session-ended example keeps the edited field's
     text and leaves Save available.
 

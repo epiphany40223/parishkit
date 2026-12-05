@@ -53,12 +53,7 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
     parish's own tenant ID, and only tokens from that tenant are accepted;
     the address matched is the tenant's `preferred_username` (UPN), not the
     unverified `email` claim. This closes the multi-tenant "nOAuth"
-    account-takeover hole. The app registration also enables the
-    `auth_time` optional claim (Token configuration, Add optional claim,
-    ID token, `auth_time`), as Settings' sign-in provider section says:
-    Entra sends it only then, and
-    [Reveal](../credential-store/spec.md#display-and-reveal) needs it to
-    confirm a fresh sign-in.
+    account-takeover hole.
 - **Subject binding:** at first sign-in the (issuer, subject) pair is
   recorded on the allowlist entry. After that it is authoritative: the same
   address arriving with a different subject (a re-created account, or an

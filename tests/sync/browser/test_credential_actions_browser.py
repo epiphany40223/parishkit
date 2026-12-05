@@ -10,13 +10,11 @@ import contextlib
 import dataclasses
 import json
 import re
-import time
 
 import pytest
 from playwright.sync_api import expect
 
 from parishkit.sync import secrets as store
-from parishkit.sync.accounts import sessions
 from parishkit.sync.core import credential_actions, credentials_page
 from parishkit.sync.modules import storage
 from parishkit.sync.secrets import credentials, kinds, slots
@@ -81,28 +79,6 @@ def ids(name):
         f"#delete-dialog-{element}",
         f"#delete-confirm-{element}",
     )
-
-
-def step_up(context, seconds_ago=0.0, *, unconfirmed=False):
-    """Record a step-up sign-in in the browser's session, as its return
-    from the provider would (``sessions.step_up``): a fresh authentication
-    ``seconds_ago``, or, ``unconfirmed``, one the provider didn't confirm."""
-    from django.conf import settings
-    from django.contrib.sessions.backends.db import SessionStore
-
-    key = next(
-        c["value"]
-        for c in context.cookies()
-        if c["name"] == settings.SESSION_COOKIE_NAME
-    )
-    session = SessionStore(session_key=key)
-    if unconfirmed:
-        session.pop(sessions.REAUTH_AT, None)
-        session[sessions.REAUTH_UNCONFIRMED] = True
-    else:
-        session[sessions.REAUTH_AT] = time.time() - seconds_ago
-    session[sessions.ACTIVE_AT] = time.time()
-    session.save()
 
 
 # Whether anything of ``secret`` is in the page: its HTML (attributes and
@@ -275,25 +251,13 @@ def test_a_core_credential_cannot_be_deleted(page, app, stored):
 # ---- Reveal ------------------------------------------------------------------------
 
 
-def test_reveal_after_signing_in_again_shows_then_hides(page, context, app, stored):
-    """With no fresh step-up, the page offers "Sign in again to reveal", a
-    link to the sign-in page's step-up that comes back here; after it,
+def test_reveal_shows_then_hides(page, app, stored):
+    """SEC-R-001: from the signed-in session, with no "Sign in again" step,
     Reveal shows the value masked with Show/Hide. The page's HTML never
     holds it, and leaving the page (and coming back) leaves nothing."""
     app.configure_provider()
-    name = stored["key"]
-    back = f"/credentials/{name}/"
-    visit(page, app.url(back))
-    expect(page.get_by_role("button", name="Reveal API key")).to_be_hidden()
-    page.get_by_role("link", name="Sign in again to reveal").click()
-    expect(page).to_have_url(re.compile(r"/sign-in/\?"))
-    form = page.locator("form[data-signin]")
-    expect(form.locator('input[name="next"]')).to_have_value(back)
-    expect(form.locator('input[name="reauth"]')).to_have_value("1")
-    expect(form.get_by_role("button", name="Sign in with Google")).to_be_visible()
-
-    step_up(context)  # as the step-up's return to this page would
-    visit(page, app.url(back))
+    visit(page, app.url(f"/credentials/{stored['key']}/"))
+    expect(page.get_by_role("link", name=re.compile("Sign in again"))).to_have_count(0)
     page.get_by_role("button", name="Reveal API key").click()
     value = page.locator("#reveal-value")
     expect(value).to_have_value(KEY)
@@ -319,7 +283,6 @@ def test_a_revealed_value_hides_after_its_time(page, context, app, stored, monke
     clears the value, shown or not, leaves nothing of it in the page, and
     says so."""
     monkeypatch.setattr(credential_actions, "REVEAL_SECONDS", 1)
-    step_up(context)
     visit(page, app.url(f"/credentials/{stored['key']}/"))
     page.get_by_role("button", name="Reveal API key").click()
     expect(page.locator("#reveal-value")).to_have_value(KEY)
@@ -338,7 +301,6 @@ def test_a_late_reveal_answer_after_leaving_shows_nothing(page, context, app, st
     back/forward cache and comes back: the pending Reveal is abandoned,
     and when the answer is released nothing is shown; another deliberate
     Reveal is needed."""
-    step_up(context)
     held = []
     page.route("**/reveal/", lambda route: held.append(route))
     visit(page, app.url(f"/credentials/{stored['key']}/"))
@@ -384,7 +346,6 @@ def test_a_token_refresh_after_leaving_sends_no_reveal(page, context, app, store
     left and comes back meanwhile, abandoning it. When the refresh then
     answers with a token, the Reveal is not sent again (no fetch made at
     all) and nothing is shown."""
-    step_up(context)
     refreshes = []
     visit(page, app.url(f"/credentials/{stored['key']}/"))
     page.evaluate(COUNT_REVEALS)
@@ -422,7 +383,6 @@ def test_reveal_works_in_place_after_a_refused_delete(page, context, app, stored
     Reveal panel included; the new panel reveals in place (UI-R-010)."""
     name = stored["account"]
     opener, dialog, confirm = ids(name)
-    step_up(context)
     reveals = record(page, "POST", "/reveal/")
     visit(page, app.url(f"/credentials/{name}/"))
     page.evaluate(MARK)
@@ -443,37 +403,21 @@ def test_reveal_works_in_place_after_a_refused_delete(page, context, app, stored
 
 
 def test_reveal_recovers_from_a_sign_in_in_another_tab(page, context, app, stored):
-    """A step-up sign-in in another tab gives a new session and rotates the
+    """A sign-in in another tab gives a new session and rotates the
     CSRF secret, so this page's token is stale: Reveal's first POST is
     refused as out of date, and Reveal refreshes the token (the helper
     submitInPlace uses) and sends once more, showing the value with no
     reload."""
-    step_up(context)
     visit(page, app.url(f"/credentials/{stored['key']}/"))
     page.evaluate(MARK)
     reveals = record(page, "POST", "/reveal/")
     app.sign_in(context)  # the other tab's sign-in: a new session
-    step_up(context)  # ... from a step-up, fresh
     rotate_csrf_cookie(context, app)
     page.get_by_role("button", name="Reveal API key").click()
     expect(page.locator("#reveal-value")).to_have_value(KEY)
     expect(page.locator("#reveal-status")).to_contain_text("Revealed.")
     assert page.evaluate(MARKED) == "kept"
     assert len(reveals) == 2
-
-
-def test_reveal_after_the_step_up_got_old_asks_to_sign_in(page, context, app, stored):
-    """The page offered Reveal, but the step-up is older than 5 minutes by
-    the time it is selected: refused, the panel turns to "Sign in again to
-    reveal", focus on it, nothing shown."""
-    step_up(context)
-    visit(page, app.url(f"/credentials/{stored['key']}/"))
-    step_up(context, seconds_ago=600)
-    page.get_by_role("button", name="Reveal API key").click()
-    again = page.get_by_role("link", name="Sign in again to reveal")
-    expect(again).to_be_focused()
-    expect(page.locator("#reveal-status")).to_contain_text("Sign in again to reveal it")
-    expect(page.locator("#reveal-value")).to_have_value("")
 
 
 # ---- Reconnect ------------------------------------------------------------------
@@ -550,7 +494,6 @@ def delete_refused(page, app, stored):
 
 def credential_page(page, app, stored):
     """A credential's own page, ready to reveal, with Delete refused."""
-    step_up(page.context)
     visit(page, app.url(f"/credentials/{stored['key']}/"))
 
 
@@ -559,28 +502,6 @@ def revealed(page, app, stored):
     credential_page(page, app, stored)
     page.get_by_role("button", name="Reveal API key").click()
     expect(page.locator("#reveal-value")).to_have_value(KEY)
-
-
-def sign_in_step(page, app, stored):
-    """The "Sign in again to reveal" step, on a credential Delete allows."""
-    visit(page, app.url(f"/credentials/{stored['slack']}/"))
-    expect(page.get_by_role("link", name="Sign in again to reveal")).to_be_visible()
-
-
-def unconfirmed_step(page, app, stored):
-    """The step after a step-up whose provider confirmed no fresh sign-in,
-    on Microsoft Entra, so the page's auth_time hint is checked too."""
-    app.configure_provider("entra")
-    step_up(page.context, unconfirmed=True)
-    visit(page, app.url(f"/credentials/{stored['slack']}/"))
-    expect(page.locator("#reveal-unconfirmed")).to_be_visible()
-    expect(page.locator("#reveal-hint")).to_be_visible()
-
-
-def step_up_page(page, app, stored):
-    """The sign-in page's step-up, from "Sign in again to reveal"."""
-    app.configure_provider()
-    visit(page, app.url(f"/sign-in/?next=/credentials/{stored['slack']}/&reauth=1"))
 
 
 def oauth_page(page, app, stored):
@@ -598,9 +519,6 @@ STATES = {
     "delete-refused": delete_refused,
     "credential": credential_page,
     "revealed": revealed,
-    "sign-in-again": sign_in_step,
-    "step-up-unconfirmed": unconfirmed_step,
-    "step-up-sign-in": step_up_page,
     "oauth": oauth_page,
 }
 

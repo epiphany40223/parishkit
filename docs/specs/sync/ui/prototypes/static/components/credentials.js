@@ -137,10 +137,11 @@
   }
 
   /**
-   * Reveal: sign in again, then reveal; the value stays masked until Show.
-   * The value is put into the field only when Reveal completes, standing in
-   * for the audited reveal response. Returns a reset that puts the box back
-   * to its sign-in step with no value, for when the person leaves the page.
+   * Reveal: the value stays masked until Show. There is no "sign in again"
+   * step first (SEC-R-001). The value is put into the field only when
+   * Reveal completes, standing in for the audited reveal response. Returns
+   * a reset that puts the box back to its Reveal step with no value, for
+   * when the person leaves the page.
    */
   function initReveal() {
     var box = document.querySelector("[data-reveal]");
@@ -148,10 +149,9 @@
       return function () {};
     }
     var status = box.querySelector("[data-reveal-status]");
-    var signin = box.querySelector("[data-reveal-signin]");
     var go = box.querySelector("[data-reveal-go]");
     var value = box.querySelector("[data-reveal-value]");
-    var labels = { signin: signin.innerHTML, go: go.innerHTML };
+    var label = go.innerHTML;
     var timer = null;
     /** Shows one step of the reveal box and hides the others. */
     function step(name) {
@@ -159,20 +159,6 @@
         part.hidden = part.getAttribute("data-reveal-step") !== name;
       });
     }
-    signin.addEventListener("click", function () {
-      if (unavailable(signin)) {
-        return;
-      }
-      // The portal sends the browser to the identity provider and back to
-      // this page; the prototype only simulates the return.
-      busy(signin, true, "Sign in again to reveal");
-      status.textContent = "Opening sign-in…";
-      timer = window.setTimeout(function () {
-        status.textContent = "";
-        step("ready");
-        go.focus();
-      }, 900);
-    });
     go.addEventListener("click", function () {
       if (unavailable(go)) {
         return;
@@ -190,12 +176,10 @@
       window.clearTimeout(timer);
       value.value = "";
       status.textContent = "";
-      [[signin, labels.signin], [go, labels.go]].forEach(function (pair) {
-        pair[0].removeAttribute("aria-busy");
-        pair[0].removeAttribute("aria-disabled");
-        pair[0].innerHTML = pair[1];
-      });
-      step("signin");
+      go.removeAttribute("aria-busy");
+      go.removeAttribute("aria-disabled");
+      go.innerHTML = label;
+      step("ready");
     };
   }
 
