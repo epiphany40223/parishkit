@@ -2011,6 +2011,10 @@ default bulk send batch, 20, or, in an image from 1.33.0 or earlier
 deployment YAML sets `bulk_family_send: true`. Every Docker
 call runs under a time limit, and a kill is logged with what, the limit and the
 elapsed time; each step is logged to `logs/restore-STAMP.log` as well.
+Start it from a terminal (or a terminal multiplexer such as `tmux`), not
+under `nohup` or as another script's background job: `run` refuses before
+any check when HUP, INT, TERM or CHLD was ignored at its start, since an
+interrupt could not then stop a step.
 
 After a failure it names the step to resume at with `--from STEP` (4, 6
 or 7; the checks and step 1 always run, and step 7, which `restore-begin`

@@ -27,6 +27,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -60,6 +61,8 @@ HELP = (
 # long tail after it), FAKE_HELP the image's help text, FAKE_CHECK
 # restore-check's exit status, FAKE_VALIDATE validate-deployment's,
 # FAKE_BACKUP a running backup-worker's id, FAKE_PS_FAIL a failed listing,
+# FAKE_SIGIGN whether each call writes the signals it started with ignored
+# (SigIgn, from /proc) to sigign,
 # FAKE_LOAD_STATUS the load's exit status after it committed,
 # FAKE_HEALTH_FAILS how many health tries fail first, FAKE_HANG a
 # pattern whose call records its pid and sleeps (FAKE_HANG_SECONDS, 30 by
@@ -70,6 +73,12 @@ HELP = (
 # destination.
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 echo "$*" >>"$FAKE_LOG"
+# FAKE_SIGIGN: record the ignored signals each call started with (Linux).
+if [ -n "${FAKE_SIGIGN:-}" ]; then
+    call=$*
+    echo "$(sed -n 's/^SigIgn:[[:space:]]*//p' /proc/self/status) ${call//$'\n'/ }" \
+        >>"$FAKE_STATE/sigign"
+fi
 if [ -n "${FAKE_FAIL:-}" ] && [[ "$*" == *"$FAKE_FAIL"* ]]; then exit 1; fi
 if [ -n "${FAKE_HANG:-}" ] && [[ "$*" == *"$FAKE_HANG"* ]]; then
     echo $$ >"$FAKE_STATE/hang.pid"
@@ -352,7 +361,7 @@ def host(tmp_path):
         '    echo "$$" >"$FAKE_STATE/hang.pid"\n'
         "    exec /bin/sleep 30\n"
         "fi\n"
-        'cp "$2" "${1#--file=}"\n',
+        'cp "${@: -1}" "${1#--file=}"\n',
     )
     # A one-off `docker compose run` that inherited the copy lock's
     # descriptors 8 or 9 is recorded in held-fds (#235).
@@ -592,13 +601,13 @@ def test_a_run_restores_and_stops_for_the_review(host):
         "pull --quiet " + IMAGE,
         " validate-deployment --config /run/operator.yaml",
         " restore-check --manifest /set/manifest.json",
-        "rm -rf /var/lib/postgresql/pk-restore-*",
+        'rm -rf -- "$1"/pk-restore-* sh /var/lib/postgresql',
         "pg_database_size",
         " collect-static --destination ",
         " stop web worker scheduler caddy",
-        "cat > /var/lib/postgresql/pk-restore-",
+        'cat >"$1/restore.pgdump" sh /var/lib/postgresql/pk-restore-',
         "sha256sum /var/lib/postgresql/pk-restore-",
-        "pg_restore --file=/var/lib/postgresql/pk-restore-",
+        'pg_restore --file="$1/restore.sql"',
         "rm -f /var/lib/postgresql/pk-restore-",
         "-e PGAPPNAME=pk-restore postgres",
         " retarget-image --config /run/operator.yaml --image " + IMAGE,
@@ -991,11 +1000,34 @@ def test_an_old_set_needs_an_image_and_is_checked_with_its_dump(host):
 
 def test_a_running_backup_is_waited_for_with_a_logged_limit(host):
     """A backup that never ends gives up with what, limit and elapsed."""
-    result, calls = restore(host, FAKE_BACKUP="abc123", PK_RESTORE_BACKUP_WAIT="0")
+    result, calls = restore(host, FAKE_BACKUP="abc123", PK_RESTORE_BACKUP_WAIT="1")
     assert result.returncode == 1
     assert "TIMEOUT: waiting for the running backup-worker" in output(result)
-    assert "(limit 0s)" in output(result)
+    assert "(limit 1s)" in output(result)
     assert not stopped(calls)
+
+
+@pytest.mark.parametrize(
+    "wait", ["0", "86401", "100000", "0900", "+5", "-1", "1.5", "x"]
+)
+def test_a_backup_wait_out_of_bounds_is_a_usage_error(host, wait):
+    """PK_RESTORE_BACKUP_WAIT is whole seconds from 1 to 86400, with no
+    sign or leading zero; anything else runs nothing (PS-R-012, proposed,
+    #2670)."""
+    result, calls = restore(host, PK_RESTORE_BACKUP_WAIT=wait)
+    assert result.returncode == 2
+    assert (
+        "pk-restore: PK_RESTORE_BACKUP_WAIT must be whole seconds from 1 to 86400"
+        in result.stderr
+    )
+    assert calls == []
+
+
+@pytest.mark.parametrize("wait", ["1", "86400"])
+def test_a_backup_wait_within_bounds_is_taken(host, wait):
+    """The bounds themselves are accepted."""
+    result, _ = restore(host, mode="plan", PK_RESTORE_BACKUP_WAIT=wait)
+    assert result.returncode == 0, output(result)
 
 
 def test_an_expired_load_ends_its_session_and_did_not_commit(host):
@@ -1194,6 +1226,30 @@ def test_a_failed_file_restore_removes_its_staging_directory(host):
     assert not list(host["root"].glob(".restore-staging.*"))
 
 
+def test_a_staging_directory_that_cannot_be_removed_is_not_reported_removed(host):
+    """If the rm of the plaintext staging copy fails (a second signal can
+    end it), the log says to remove it by hand, not that it was removed."""
+    stub(
+        Path(host["env"]["PATH"].split(os.pathsep)[0]),
+        "rm",
+        "#!/usr/bin/env bash\n"
+        'case "$*" in *.restore-staging.*) exit 1;; esac\n'
+        'exec /bin/rm "$@"\n',
+    )
+    persistent = host["root"] / "run" / "persistent"
+    persistent.chmod(0o500)
+    try:
+        result, _ = restore(host)
+    finally:
+        persistent.chmod(0o700)
+    assert result.returncode == 1
+    assert "Could not remove" in output(result)
+    assert "remove it by hand (it holds a plaintext copy of the set)" in output(result)
+    assert "Removed the unfinished staging directory" not in output(result)
+    for left in host["root"].glob(".restore-staging.*"):
+        shutil.rmtree(left, ignore_errors=True)
+
+
 def gnu_timeout():
     """A GNU coreutils timeout (gtimeout on macOS), or None."""
     for name in ("timeout", "gtimeout"):
@@ -1213,8 +1269,8 @@ def gnu_timeout():
         ("TERM", 15, "--single-transaction"),
         ("INT", 2, "--single-transaction"),
         ("HUP", 1, "--single-transaction"),
-        ("TERM", 15, "cat > /var/lib/postgresql"),
-        ("TERM", 15, "exec env PK_RESTORE_RUN="),
+        ("TERM", 15, 'cat >"$1/restore.pgdump"'),
+        ("TERM", 15, 'exec env "PK_RESTORE_RUN='),
     ],
 )
 def test_a_signal_stops_step_six_at_once(host, name, number, hang):
@@ -1373,6 +1429,240 @@ def test_a_signal_during_a_redirected_call_ends_the_run(
     assert list(work.iterdir()) == []
 
 
+# Bits of /proc's SigIgn mask: signal N is bit N - 1.
+IGNORED_BITS = {"HUP": 1 << 0, "INT": 1 << 1, "PIPE": 1 << 12, "TERM": 1 << 14}
+# The step 6 calls run as background jobs (`background`): bash starts those
+# with INT (and QUIT) ignored, as it does every asynchronous command without
+# job control. The real GNU timeout resets INT for its command; the
+# stand-in timeout here does not.
+BACKGROUND = ("cat >", "pg_restore --file", "--single-transaction")
+
+
+def ignored_at_start(host, *patterns):
+    """Which of HUP, INT, PIPE and TERM each recorded call (FAKE_SIGIGN)
+    started with ignored, for the calls containing any of ``patterns``
+    (every call without any): a list of (call, names)."""
+    found = []
+    for line in (host["tmp"] / "state" / "sigign").read_text().splitlines():
+        mask, call = line.split(" ", 1)
+        if patterns and not any(p in call for p in patterns):
+            continue
+        names = {n for n, bit in IGNORED_BITS.items() if int(mask, 16) & bit}
+        found.append((call, names))
+    return found
+
+
+def test_a_run_starts_every_call_with_the_default_signals(host):
+    """No signal is set to "ignore" for the run's calls (PS-R-003, proposed,
+    #2670): its write guard is a no-op SIGPIPE handler, which a program's
+    start resets, so every call starts with PIPE, HUP and TERM at their
+    defaults, and INT too outside step 6's background jobs."""
+    assert Path("/proc/self/status").exists(), "this test needs /proc (Linux)"
+    result, _ = restore(host, FAKE_SIGIGN="1")
+    assert result.returncode == 0, output(result)
+    calls = ignored_at_start(host)
+    assert len(calls) > 20
+    for call, names in calls:
+        if any(p in call for p in BACKGROUND):
+            names.discard("INT")
+        assert names == set(), call
+
+
+def test_the_cleanup_after_a_failure_starts_calls_with_the_default_signals(host):
+    """finish catches later signals with a no-op handler instead of ignoring
+    them, so the cleanup's own calls (ending the load's session, stopping
+    the conversion, deleting the copies) start with HUP, INT, TERM and PIPE
+    at their defaults (PS-R-003, PS-R-016, proposed, #2670)."""
+    assert Path("/proc/self/status").exists(), "this test needs /proc (Linux)"
+    result, _ = restore(host, FAKE_SIGIGN="1", FAKE_FAIL="--single-transaction")
+    assert result.returncode == 1, output(result)
+    assert "The load did not commit" in output(result)
+    cleanup = ignored_at_start(
+        host, "pg_terminate_backend", "pk-restore-*/convert.mark", "rm -rf"
+    )
+    assert len(cleanup) >= 3, cleanup
+    assert all(names == set() for _, names in cleanup), cleanup
+
+
+@pytest.mark.parametrize(("name", "number"), [("INT", 2), ("TERM", 15), ("HUP", 1)])
+def test_an_interrupt_s_cleanup_starts_calls_with_the_default_signals(
+    host, name, number
+):
+    """interrupted catches later signals with a no-op handler instead of
+    ignoring them, so removing the interrupted one-off's container starts
+    with HUP, INT, TERM and PIPE at their defaults (PS-R-003, PS-R-016,
+    proposed, #2670). The signal reaches the script alone, during the
+    one-off's foreground call."""
+    assert Path("/proc/self/status").exists(), "this test needs /proc (Linux)"
+    state = host["tmp"] / "state"
+    typed = host["tmp"] / "typed"
+    typed.write_text(UUID + "\n")
+    fake = {
+        "FAKE_SIGIGN": "1",
+        "FAKE_HANG": "admin-recovery restore-begin",
+        "FAKE_HANG_SECONDS": "2",
+    }
+    with typed.open() as typed_in:
+        process = subprocess.Popen(
+            ["bash", str(SCRIPT), "run", *arguments(host)],
+            stdin=typed_in,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env={**host["env"], **fake},
+            text=True,
+        )
+    try:
+        deadline = time.monotonic() + 30
+        while not (state / "hang.pid").exists():
+            assert process.poll() is None, "the run ended before the one-off"
+            assert time.monotonic() < deadline, "the one-off never started"
+            time.sleep(0.05)
+        process.send_signal(getattr(signal, "SIG" + name))
+        text, _ = process.communicate(timeout=20)
+    except subprocess.TimeoutExpired:
+        # Only the test's own, still unreaped, child is stopped.
+        process.kill()
+        process.communicate()
+        pytest.fail(f"pk-restore (process {process.pid}) hung after SIG{name}")
+    assert process.returncode == 128 + number, text[-1500:]
+    assert f"INTERRUPTED: SIG{name} in step 7" in text
+    assert "removed (SIG" + name + ")" in text
+    removed = ignored_at_start(host, "rm --force")
+    assert len(removed) == 1 and removed[0][1] == set(), removed
+
+
+def sh_c_scripts(text):
+    """Each `sh -c` in ``text`` outside comment lines: (its quote, its
+    script, the text right after the script's closing quote)."""
+    code = "\n".join(x for x in text.splitlines() if not x.lstrip().startswith("#"))
+    found = []
+    for start in [m.end() for m in re.finditer(r"\bsh -c ", code)]:
+        quote, end = code[start], start + 1
+        assert quote in "'\"", code[start : start + 40]
+        while code[end] != quote:
+            # Inside double quotes a backslash escapes the next character.
+            end += 2 if quote == '"' and code[end] == "\\" else 1
+        found.append((quote, code[start + 1 : end], code[end + 1 : end + 20]))
+    return found
+
+
+def test_every_sh_c_script_is_fixed_text():
+    """No `sh -c` script is built from a value: each is single-quoted, or
+    (stop_conversion's) expands only the process-tree block's own two
+    functions, and its values follow as positional parameters (PS-R-001,
+    proposed, #2670)."""
+    scripts = sh_c_scripts(SCRIPT.read_text())
+    assert len(scripts) == 7
+    for quote, script, after in scripts:
+        assert after.startswith(' sh "$'), (script, after)
+        if quote == '"':
+            fixed = script.replace("$(declare -f is_pid refused_line)", "", 1)
+            assert not re.search(r"(?<!\\)[$`]", fixed), script
+    assert [q for q, _, _ in scripts].count('"') == 1
+
+
+def test_a_store_path_with_shell_characters_reaches_each_call_unchanged(host):
+    """Step 6's paths go into the container as arguments, never into a
+    script a shell parses: a store path (here the fake container's) with
+    spaces, quotes, `;` and `$(...)` is copied, converted, loaded and
+    deleted like any other (PS-R-001, proposed, #2670)."""
+    odd = host["tmp"] / 'st ore; it\'s "odd" $(printf INJ%sED x) `id` -x'
+    odd.mkdir()
+    result, calls = restore(host, FAKE_STORE=str(odd))
+    assert result.returncode == 0, output(result)
+    copied = (host["tmp"] / "state" / "copied").read_bytes()
+    assert copied == host["dump"].read_bytes()
+    assert list(odd.iterdir()) == []
+    assert "INJxED" not in output(result) + "\n".join(calls)
+
+
+@pytest.mark.parametrize(
+    "names", [["HUP"], ["INT"], ["TERM"], ["CHLD"], ["HUP", "INT"]]
+)
+def test_a_signal_ignored_at_start_is_refused_before_anything_runs(host, names):
+    """bash cannot trap a signal that was ignored when it started, so the
+    run refuses, saying which, before any check or Docker call (PS-R-003,
+    PS-R-016 and the shell scripts section of the process-safety spec,
+    proposed, #2670). The test's own child starts with the signals
+    ignored; nothing is signalled."""
+    log = host["tmp"] / "docker.log"
+
+    def ignore():
+        for name in names:
+            signal.signal(getattr(signal, "SIG" + name), signal.SIG_IGN)
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "run", *arguments(host)],
+        input=f"{UUID}\n",
+        env=host["env"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        preexec_fn=ignore,
+    )
+    listed = " ".join("SIG" + n for n in names)
+    assert result.returncode == 1, output(result)
+    assert (
+        f"pk-restore: started with a signal ignored ({listed}; under nohup"
+        in output(result)
+    )
+    assert "==> Refused before anything stopped; nothing changed." in output(result)
+    assert not log.exists() or log.read_text() == ""
+    assert list(Path(host["env"]["TMPDIR"]).iterdir()) == []
+
+
+def posix_run(host, preexec=None):
+    """Run pk-restore under `bash -o posix`, where `trap -p` prints INT,
+    not SIGINT; ``preexec`` runs in the child before bash starts."""
+    return subprocess.run(
+        ["bash", "-o", "posix", str(SCRIPT), "run", *arguments(host)],
+        input=f"{UUID}\n",
+        env=host["env"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        preexec_fn=preexec,
+    )
+
+
+def test_posix_mode_is_not_refused_for_its_trap_names(host):
+    """bash -o posix lists traps as INT, not SIGINT; the ignored-signal
+    check accepts both, so a normal run is not refused."""
+    result = posix_run(host)
+    assert result.returncode == 0, output(result)
+    assert "started with a signal ignored" not in output(result)
+
+
+def test_chld_ignored_is_still_refused_in_posix_mode(host):
+    """The CHLD check also accepts either name for the trap."""
+
+    def ignore():
+        signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+
+    result = posix_run(host, ignore)
+    assert result.returncode == 1, output(result)
+    assert "started with a signal ignored (SIGCHLD;" in output(result)
+
+
+def test_pipe_ignored_at_start_is_not_refused(host):
+    """PIPE is not checked: ignored, a write to a closed pipe fails instead
+    of ending the writer, which stops nothing."""
+
+    def ignore():
+        signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "run", *arguments(host)],
+        input=f"{UUID}\n",
+        env=host["env"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        preexec_fn=ignore,
+    )
+    assert result.returncode == 0, output(result)
+
+
 def test_a_host_without_pgrep_is_refused_before_anything_runs(host, tmp_path):
     """An interrupted step's timeout and docker client are found, and
     stopped, only by walking its tree with pgrep (stop_job). So without
@@ -1517,7 +1807,7 @@ def test_a_replacement_prepares_the_host_and_creates_the_roles(new_host):
         f"database-provision database-roles --config {root}/config/services/"
         f"database-provision.yaml --confirm-deployment {UUID}",
         "shobj_description",
-        "cat > /var/lib/postgresql/pk-restore-",
+        'cat >"$1/restore.pgdump" sh /var/lib/postgresql/pk-restore-',
         "-e PGAPPNAME=pk-restore postgres",
         " retarget-image --config /run/operator.yaml --image " + IMAGE,
         " pull --quiet",

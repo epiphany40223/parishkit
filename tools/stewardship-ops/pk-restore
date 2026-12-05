@@ -190,20 +190,26 @@
 # (its override is not handled here).
 #
 # Environment: PK_RESTORE_BACKUP_WAIT, how long to wait for a running
-# backup-worker before refusing (default 900 seconds; a Drive copy can run
-# for hours). For tests only, with PK_RESTORE_TEST_HOOKS=1:
+# backup-worker before refusing (1 to 86400 seconds, default 900; a Drive
+# copy can run for hours). For tests only, with PK_RESTORE_TEST_HOOKS=1:
 # PK_RESTORE_DRILL_MARKER, another drill marker file, whose owner is then
 # not checked. For tests:
 # PK_RESTORE_OWNER, the owner of restored files and the user of offline
 # containers (default 10001:10001); PK_RESTORE_CRON_DIR (default
 # /etc/cron.d) and PK_RESTORE_CRONTAB (default /etc/crontab).
 #
+# `run` refuses when HUP, INT, TERM or CHLD was ignored at its start (under
+# nohup, or as another script's background job): start it from a terminal.
+#
 # Exit status: 0 when web is up for the Restore review; 1 for a refusal or
 # a failed step (the message says what state remains and how to resume);
 # 2 for a usage error; 128+N when interrupted by signal N.
 set -euo pipefail
-# A write to a closed log pipe must fail, not end the script mid-step.
-trap '' PIPE
+# A write to a closed log pipe must fail, not end the script mid-step. A
+# no-op handler rather than "ignore": a handler is reset when a program
+# starts, so docker, psql, tar and the rest start with SIGPIPE at its
+# default (PS-R-003, proposed, #2670).
+trap : PIPE
 
 usage() {
     sed -n '3,/^$/s/^# \{0,1\}//p' "$0" >&2
@@ -224,7 +230,11 @@ LIMIT_PULL=900
 LIMIT_OFFLINE=600
 LIMIT_STOP=300
 LIMIT_BACKUP_WAIT=${PK_RESTORE_BACKUP_WAIT:-900}
-[[ $LIMIT_BACKUP_WAIT =~ ^[0-9]+$ ]] || bad "PK_RESTORE_BACKUP_WAIT must be whole seconds"
+# Whole seconds from 1 to a day (PS-R-012, proposed, #2670), with no sign
+# or leading zero.
+if ! [[ $LIMIT_BACKUP_WAIT =~ ^[1-9][0-9]{0,4}$ ]] || [ "$LIMIT_BACKUP_WAIT" -gt 86400 ]; then
+    bad "PK_RESTORE_BACKUP_WAIT must be whole seconds from 1 to 86400"
+fi
 LIMIT_COPY=900
 LIMIT_CONVERT=1800
 LIMIT_LOAD=3600
@@ -481,7 +491,10 @@ log=$log_dir/restore-$stamp.log
 (umask 077 && : >"$log") || refuse "cannot write $log"
 # tee ignores the signals that stop this script, so the log keeps every
 # line the handlers write; GNU tee's -p keeps the log going when the
-# terminal or pipe it copies to goes away.
+# terminal or pipe it copies to goes away. "Ignore" is the only way: exec
+# resets a handler. A recorded exception to PS-R-003 (proposed, #2670) for
+# this tee alone (the operations spec, beside pk-restore): it starts
+# nothing, and it ends once this script's output closes (finish).
 tee_options=(-a)
 if tee -p </dev/null >/dev/null 2>&1; then tee_options=(-p -a); fi
 exec > >(
@@ -524,15 +537,20 @@ finish() {
     # failure in step 6 first ends the load's session and deletes the
     # plaintext copies, then reads the schema comment to say whether the
     # load committed. Writes here may fail (a closed terminal); none is
-    # fatal.
+    # fatal. A later signal runs a no-op handler, so it cannot cut this
+    # short, and is never set to "ignore", which every program started here
+    # would inherit (PS-R-003, PS-R-016, proposed, #2670).
     local rc=$? at tries=0
     set +e
-    trap '' INT TERM HUP
+    trap : INT TERM HUP
     back_to_log
     rm -rf "$work"
     if [ -n "$stage" ] && [ -e "$stage" ]; then
-        rm -rf "$stage"
-        echo "==> Removed the unfinished staging directory $stage"
+        # A second signal can end the rm (the handler is a no-op, but the
+        # rm child still receives it), so only claim what happened.
+        rm -rf -- "$stage" &&
+            echo "==> Removed the unfinished staging directory $stage" ||
+            echo "==> Could not remove $stage; remove it by hand (it holds a plaintext copy of the set)"
     fi
     if [ -n "$copies" ]; then
         if [ "$rc" -ne 0 ]; then
@@ -761,9 +779,9 @@ interrupted() {
     # then end as a failure (finish). The step is stopped, its tree and
     # then itself, TERM before KILL, and waited for, only while it is still
     # this shell's running job (stop_job; PS-R-009, PS-R-013, PS-R-015,
-    # proposed, #2670).
+    # proposed, #2670). Later signals run a no-op handler, as in finish.
     set +e
-    trap '' INT TERM HUP
+    trap : INT TERM HUP
     back_to_log
     echo "INTERRUPTED: SIG$1 in step $current"
     # A trap runs between commands, so the signal may come just after the
@@ -783,6 +801,25 @@ interrupted() {
 trap 'interrupted INT 2' INT
 trap 'interrupted TERM 15' TERM
 trap 'interrupted HUP 1' HUP
+# A signal ignored when this script started (under nohup, or as another
+# script's background job) cannot be trapped: bash keeps it ignored and
+# `trap -p` shows it as '' rather than the trap just set. An interrupt could
+# then not stop a step, and every program started here would inherit it;
+# an ignored CHLD would let the kernel reap children by itself. So the run
+# refuses before any check (PS-R-003, PS-R-016 and the shell scripts
+# section of the process-safety spec, proposed, #2670). The traps go
+# through a file: not every bash shows the parent's traps in a $(...). In
+# POSIX mode `trap -p` names a signal INT, not SIGINT, so both are accepted.
+trap -p HUP INT TERM CHLD >"$work/traps"
+ignored=""
+for name in HUP INT TERM; do
+    if ! grep -Eq "^trap -- 'interrupted $name [0-9]*' (SIG)?$name\$" "$work/traps"; then
+        ignored="$ignored SIG$name"
+    fi
+done
+if grep -Eq "^trap -- '' (SIG)?CHLD\$" "$work/traps"; then ignored="$ignored SIGCHLD"; fi
+[ -z "$ignored" ] ||
+    refuse "started with a signal ignored (${ignored# }; under nohup, or as another script's background job?), so an interrupt could not stop a step; start it with that signal at its default, from a terminal or a terminal multiplexer such as tmux"
 
 last=$(date -u +%s)
 step() {
@@ -928,10 +965,12 @@ stop_conversion() {
     # mark that is not 32 such digits is reported without its bytes and
     # skipped; the PID each match's /proc directory names is checked by
     # is_pid and reported by refused_line, whose texts go along. Without
-    # /proc nothing can be found, so nothing is signalled.
+    # /proc nothing can be found, so nothing is signalled. The script is
+    # fixed text, those two functions of the process-tree block and the
+    # loop; the store directory comes in as $1 (PS-R-001, proposed, #2670).
     limited "$LIMIT_QUERY" "stopping the conversion" "${pg[@]}" sh -c "
         $(declare -f is_pid refused_line)
-        for f in $STORE_INSIDE/pk-restore-*/convert.mark; do
+        for f in \"\$1\"/pk-restore-*/convert.mark; do
             [ -s \"\$f\" ] || continue
             m=\$(LC_ALL=C tr -c 0123456789abcdef '?' <\"\$f\") || continue
             case \$m in
@@ -956,13 +995,16 @@ stop_conversion() {
                     refused_line \"\$p\" '/proc in the postgres container' >&2
                 fi
             done
-        done" </dev/null
+        done" sh "$STORE_INSIDE" </dev/null
 }
 remove_copies() {
     # Delete every plaintext copy a run left in the PostgreSQL store, as
     # the postgres container's own user (never root following its links).
+    # Like every `sh -c` here, a fixed script whose values come in as
+    # positional parameters, never parsed as shell (PS-R-001, proposed,
+    # #2670).
     limited "$LIMIT_QUERY" "deleting the dump copies" "${pg[@]}" \
-        sh -c "rm -rf $STORE_INSIDE/pk-restore-*" </dev/null
+        sh -c 'rm -rf -- "$1"/pk-restore-*' sh "$STORE_INSIDE" </dev/null
 }
 confirm_typed() {
     # The UUID typed again; nothing after the answer reads the terminal.
@@ -2033,7 +2075,7 @@ if [ "$from" -le 6 ]; then
     inside=$STORE_INSIDE/pk-restore-$stamp
     copies=$inside
     background "$LIMIT_COPY" "copying the dump into the PostgreSQL store" "${pg[@]}" \
-        timeout "$LIMIT_COPY" sh -c "umask 077 && mkdir $inside && cat > $inside/restore.pgdump" <"$dump" ||
+        timeout "$LIMIT_COPY" sh -c 'umask 077 && mkdir -- "$1" && cat >"$1/restore.pgdump"' sh "$inside" <"$dump" ||
         refuse "copying the dump failed"
     copied=$(limited "$LIMIT_QUERY" "checking the dump copy" "${pg[@]}" sha256sum "$inside/restore.pgdump" </dev/null)
     [ "${copied%% *}" = "$dump_sha" ] || refuse "the dump's copy in the PostgreSQL store does not match the manifest"
@@ -2045,7 +2087,7 @@ if [ "$from" -le 6 ]; then
     mark=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
     [[ $mark =~ ^[0-9a-f]{32}$ ]] || refuse "no random mark could be made for the conversion"
     background "$LIMIT_CONVERT" "pg_restore --file" "${pg[@]}" \
-        timeout "$LIMIT_CONVERT" sh -c "printf %s $mark > $inside/convert.mark && exec env PK_RESTORE_RUN=$mark pg_restore --file=$inside/restore.sql $inside/restore.pgdump" </dev/null ||
+        timeout "$LIMIT_CONVERT" sh -c 'printf %s "$2" >"$1/convert.mark" && exec env "PK_RESTORE_RUN=$2" pg_restore --file="$1/restore.sql" -- "$1/restore.pgdump"' sh "$inside" "$mark" </dev/null ||
         refuse "pg_restore could not convert the dump"
     limited "$LIMIT_QUERY" "deleting the dump copy" "${pg[@]}" rm -f "$inside/restore.pgdump" </dev/null
     # The schema reset first; the marker that proves the commit last. The
@@ -2054,15 +2096,15 @@ if [ "$from" -le 6 ]; then
     printf '%s\n' "SET client_min_messages = warning;" \
         "DROP SCHEMA public CASCADE;" "CREATE SCHEMA public;" \
         "GRANT USAGE ON SCHEMA public TO PUBLIC;" |
-        limited "$LIMIT_QUERY" "writing the schema reset" "${pg[@]}" sh -c "umask 077 && cat > $inside/prefix.sql"
+        limited "$LIMIT_QUERY" "writing the schema reset" "${pg[@]}" sh -c 'umask 077 && cat >"$1/prefix.sql"' sh "$inside"
     printf "COMMENT ON SCHEMA public IS '%s';\n" "$loaded_marker" |
-        limited "$LIMIT_QUERY" "writing the load marker" "${pg[@]}" sh -c "umask 077 && cat > $inside/suffix.sql"
+        limited "$LIMIT_QUERY" "writing the load marker" "${pg[@]}" sh -c 'umask 077 && cat >"$1/suffix.sql"' sh "$inside"
     # Room again, now that the SQL is on disk at its real size: the load
     # needs about twice the database (the new tables and their WAL, while
     # the old ones stay until the commit); on a new host, whose database is
     # empty, about twice the SQL.
     if [ "$replace" -eq 1 ]; then
-        sql_bytes=$(limited "$LIMIT_QUERY" "measuring the SQL" "${pg[@]}" sh -c "wc -c < $inside/restore.sql" </dev/null)
+        sql_bytes=$(limited "$LIMIT_QUERY" "measuring the SQL" "${pg[@]}" sh -c 'wc -c <"$1/restore.sql"' sh "$inside" </dev/null)
         sql_bytes=${sql_bytes//[[:space:]]/}
         [[ $sql_bytes =~ ^[0-9]+$ ]] || refuse "cannot read the converted SQL's size"
         need=$((2 * $(kib "$sql_bytes") + MARGIN_KIB))
