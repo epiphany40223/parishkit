@@ -261,6 +261,7 @@ def test_glossary_terms_say_which_topics_use_them():
         "Pledges",
         "Review one at a time",
         "Review work overview",
+        "Timeline",
         "Using the review lists",
         "Your start page",
     )

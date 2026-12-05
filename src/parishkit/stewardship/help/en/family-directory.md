@@ -1,0 +1,71 @@
+---
+title: Campaign Family directory
+audience: staff
+summary: Look up Family codes, see how campaign mail reaches each Family, and prepare postal mail.
+pages: [family_directory]
+roles: [administrator, staff]
+phase: during
+---
+
+Each row is a Family, with its [Family code](help:glossary#family-code). The
+list starts with the Families in this campaign now. Share a code only with its
+own Family. Choose a Family's name to open its [Timeline](help:timeline).
+
+## Find a Family {#find}
+
+Type a name, DUID, envelope number or address in the search, or the whole code
+in **Exact Family code**. Then choose **Apply filters**.
+
+## Fill in the form for a Family {#open-form}
+
+When a Family phones, choose **Open form** beside its code. The form opens in
+a new tab, signed in as that Family, in place of any other Family's form open
+in this browser. Your own sign-in is unaffected.
+
+What you submit is marked as entered by Staff. After the campaign closes it
+still works, and the answer is marked Late.
+
+In [Testing mode](help:glossary#testing-mode), codes and **Open form** already
+work and keep working after go-live, but going live deletes the answers given
+in Testing. So don't give a code to a Family before go-live.
+
+## See how mail reaches a Family {#reach}
+
+**Campaign mail can reach** says whether a Family gets campaign email, postal
+mail, or neither. A Family gets email when an active Family head has a valid
+address that has never been permanently refused.
+
+## Prepare postal mail {#postal}
+
+Tick **Include mailing columns** and choose **Apply filters**. The list keeps
+only the Families that get their invitation by post, with each one's addressee
+and mailing address. The export is then a mail-merge file.
+
+## List the Families behind a count {#response}
+
+**Response** lists the Families behind a count on [Response
+dashboard](page:response_dashboard), such as those that submitted. Every list
+but Not submitted and No invitation delivered includes Families that left the
+campaign, marked as such. So a list matches the dashboard's count when the
+dashboard counts Including Families that left.
+
+No invitation delivered is about email, not the postal list.
+
+Tick **Include response columns** to add the dates that matter for the choice.
+
+## In Testing mode {#testing roles=administrator}
+
+While the site is in [Testing mode](help:glossary#testing-mode) and the
+campaign has a Testing rehearsal, **Response** and the response columns use
+only the rehearsal's answers.
+
+## Fix ParishSoft data {#check}
+
+**ParishSoft data to check** finds Families with a blank mailing name or
+envelope number 0. Correct them in ParishSoft.
+
+## Download the list {#export}
+
+Choose an export button below the table. The file holds every matching Family,
+but never the private part of a Family's email link. The file downloads on
+this page, and a line under the buttons explains a delay or a refusal.
