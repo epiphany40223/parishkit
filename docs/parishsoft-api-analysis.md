@@ -32,8 +32,8 @@ data under different URL shapes, naming conventions, and authentication models.
 | Spec title | **ParishSoft Family Suite 2.0** | **ParishSoft Customer API v1** |
 | Base path | `/api/v2` | `/api` |
 | Path style | lowercase, REST-ish (`families/search`, `members/{id}/contact`) | PascalCase, RPC-ish (`Families/UpdateFamilyContactInfo`) |
-| Path count | 34 | 56 |
-| Schema count | 41 | 44 |
+| Path count | 35 (2026-12-05) | 56 |
+| Schema count | 43 (2026-12-05) | 44 |
 | Pagination | Envelope with `pagingInfo` (`*ListPagingResponse`) | Mostly bare JSON lists |
 | **Authentication** | **`x-api-key` request header** (no login endpoint) | **`POST /api/Login` + `/api/Token/Authenticate`** (username/password → token) |
 | Write verb shape | `PUT` with the record id in the URL | `POST` with the record id in the body |
@@ -233,10 +233,11 @@ Additional v2 capabilities, in priority order:
    [#465](https://github.com/epiphany40223/parishkit/issues/465)), so quick
    updates and both adapters were removed in
    [#1147](https://github.com/epiphany40223/parishkit/issues/1147); no other
-   tool used them.
-   [#2087](https://github.com/epiphany40223/parishkit/issues/2087) asks
+   tool used them. Nothing reads this feed today.
+   [#2087](https://github.com/epiphany40223/parishkit/issues/2087) asked
    whether ParishSoft's 2025 change-list additions could replace full
-   re-reads.
+   re-reads; [section 7](#7-2024-2026-additions-and-decisions-2087) records
+   the answer.
 2. **`PUT members/{id}/contact` + `PUT families/{id}/contact`** — would let
    ParishKit *write back* corrected emails/phones/addresses instead of only
    reporting discrepancies. The package client already anticipates this:
@@ -246,8 +247,8 @@ Additional v2 capabilities, in priority order:
 3. **`members/{id}/sacrament/{type}/list`** — sacramental data for any future
    reporting need.
 4. **`offering/{org}/contribution/summary/list`** — pre-aggregated giving
-   summaries, cheaper than paging full contribution detail when only totals are
-   needed.
+   summaries. Its totals are `int32`, so cents are lost
+   ([section 7](#7-2024-2026-additions-and-decisions-2087)).
 
 ## 5. Recommendation
 
@@ -337,3 +338,94 @@ committed to this repository (see the no-generated-artifacts rule in the
 [intro spec](specs/intro/spec.md#development-guidelines)). Re-fetch and diff the
 `paths`, `components.schemas`, and per-endpoint `requestBody` blocks to refresh
 this comparison when ParishSoft revises either API.
+
+## 7. 2024-2026 additions and decisions (#2087)
+
+[#2087](https://github.com/epiphany40223/parishkit/issues/2087) asked which
+of ParishSoft's 2024-2026 Family Suite API v2 additions ParishKit should
+adopt. The v2 document checked on 2026-12-05 has 35 paths and 43 schemas (the
+September count was 34 and 41). The new path is `POST token/authenticate`,
+which issues a JWT for internal ParishSoft products only; ParishKit
+authenticates with `x-api-key`, so it is skipped. The comparison below used
+only the public OpenAPI documents and ParishSoft's public release notes; no
+real ParishSoft API call was made.
+
+**Decision: adopt nothing in production code now.** A full Stewardship
+refresh takes about a minute ([#364](https://github.com/epiphany40223/parishkit/issues/364):
+a 34-72 s download for 2,614 Families, 7,093 Members and 95 Ministries), the
+bulk of its requests are per-ministry rosters, and no addition
+makes rosters incremental.
+
+### 7.1 What ParishKit uses today
+
+Two client layers read v2. The legacy `ParishSoftClient`
+(`src/parishkit/parishsoft.py`) serves the CLI tools and the Sync download
+(caller-named paging fields, default `Limit` 100). The
+`CoherentParishSoftClient` (`parishsoft_source.py`, `parishsoft_pagination.py`)
+serves Stewardship's refresh, setup final load and provider checks with the
+published contract per endpoint, page size 500, and exact total, ordinal,
+identity and tenant checks. Stewardship's HTTP worker allowlist
+(`parishsoft_http_worker.py`) admits only the read paths in section 4 plus
+`PUT members/{id}/contact`; quick-search and `families/change/list` are not
+admitted. Giving is already narrowed by fund and date. Families, Members and
+contacts are the only full-table scans a change filter could replace.
+
+### 7.2 Decision per addition
+
+| Addition (release, date) | Decision | Why |
+| --- | --- | --- |
+| `members/quick-search` (5.0.42.1, 2025-02-19; `dateModified` 5.0.53) and `families/quick-search` (5.0.53, 2025-07-16) | Later | Same response objects as `members/search` and `families/search`, so field parity holds on paper. It saves no requests, and savings are bounded by the part of a 34-72 s download spent on Families and Members. Paging differs (see 7.3), and whether the total and ordinal fields are filled is unknown. |
+| `families/change/list` registration-status rows (5.0.52, 2025-07-02) and `registeredOrganization_Changed` (5.0.56, 2025-08-25) | Skip | Nothing reads the feed (see 7.4). It returned nothing in every Production query ([#465](https://github.com/epiphany40223/parishkit/issues/465)). The schema types `registeredOrganization_Changed` as a nullable string, not the boolean in the release note. |
+| Pledges and Contribution Detail (5.0.40, 2025-01-16) | Adopted | `load_pledges`, `load_contribution_details`, `source/giving.py`. |
+| Ministers in a ministry; Families or Members in a WorkGroup (5.0.23/24, 2024-05-08); member WorkGroup lookup (5.0.28.1, 2024-06-10) | Adopted | The roster and lookup loaders. |
+| `offering/{org}/givers` returns every donor Family (5.0.40, fixed in 5.0.41) | Skip | Lifetime totals per Family, with no date or fund filter. |
+| `offering/{org}/contribution/summary/list` | Skip | `totalContributions` and `averageContribution` are `int32`, so cents are lost. |
+| Faster `GET members/{id}`; not-found message (5.0.42.1) | No change | Only the human-run contact smoke probe and the local fake call it. A 404 maps to not found and any other failure to `read_unavailable`, which fails closed. |
+| Canadian postal codes (5.0.46, 2025-04-09) | Skip | ParishKit does not write addresses. |
+| API Family updates no longer blank City/State/Zip in IQ (5.0.63, 5.0.65.1) | Note | Removes one argument against Family address write-back, which is still out of scope. |
+| `Member.DateModified` fixed (5.0.43, 2025-02-26) | Note | Member `dateModified` was unreliable before this; it matters only to a `dateModified`-based incremental design. |
+| `dateModified` filters on `families/search` and `members/search`; `GET constituents/search` with `LastModifiedDate` (DUIDs added 5.0.54) | Later | All date-only. An incremental design on them cannot see deletions, merges or roster changes and needs overlapping windows. Whether "on a day" or "on or after" is meant is unknown. |
+| `families/{id}/ministry/list`, `families/{id}`, `families/{id}/member/list`, `members/{id}/sacrament/{type}/list`, `organizations/{id}`, `GET test` | Skip | Per-record requests or weaker than `organizations/search`. |
+| `members/memberstatus/list`, `members/membertype/list` | Later | Could validate configured status names; low value. |
+
+### 7.3 Quick-search paging
+
+`members/search` and `families/search` page by number (`startRowIndex` or
+`pageNumber`). Both quick-search endpoints use a row `offset` and `limit`,
+default 50 rows, with no documented maximum. The coherent client therefore
+needs a row-offset mode, and a probe must establish the largest accepted
+`limit` and whether `totalResults`, `rowNumber`, `recordCount` and `rowNum`
+are filled. Quick-search also takes required `showDeletedMembers` /
+`showDeletedFamily` booleans, whereas search has no such switch, so the
+deleted-record defaults may differ.
+
+### 7.4 Nothing reads families/change/list
+
+Quick updates and the change-feed adapter were removed in #1147 after the
+feed returned an empty list for 494 of 494 queries (#465), and the 2025
+additions above predate those results. Even a working feed logs only
+Family-level contact and registration fields, so Members, contacts, rosters
+and giving would still need full reads. The `families/change/list` item in
+section 4 is therefore history, not a current consumer.
+
+### 7.5 Note for the Sync PM: Limit versus pageSize
+
+The legacy loaders send `Limit` where the published contract names `pageSize`
+(`families/search`) or `PageSize` (family and member WorkGroup lists and
+rosters, ministry types and rosters), so ParishSoft applies its own default
+page size and the legacy and Sync call counts are unknown. Not every loader is affected: `load_pledges` and
+`load_contribution_details` already send `PageSize`, `load_members` sends
+`maximumRows`, and the contact list sends `Limit` for its real `limit` field. The coherent client already
+translates these fields. This belongs to the Sync download
+([#2219](https://github.com/epiphany40223/parishkit/issues/2219)), and
+fixing it would cut requests without any new endpoint. Loading only the
+WorkGroup and Ministry rosters that consumers reference would cut more.
+
+### 7.6 Follow-ups
+
+- [#2088](https://github.com/epiphany40223/parishkit/issues/2088): a spec
+  and release-note watcher, with the 2026-12-05 documents as the baseline.
+- An optional human-run, read-only probe (PR C in the #2087 analysis) to
+  settle quick-search parity, paging limits, date-filter semantics and
+  whether the change feed is still empty. Quick-search in the coherent
+  client (PR D) is gated on its results.
