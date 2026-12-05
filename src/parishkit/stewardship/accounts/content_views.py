@@ -1,5 +1,6 @@
 """Admin-only content catalog, sanitized previews and exact revision requests."""
 
+from dataclasses import dataclass
 from uuid import uuid4
 
 from django.core import signing
@@ -14,11 +15,14 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.configuration import BANNER_EMAILS
+from parishkit.stewardship.campaigns.family_send_stop import stopped_definitions
+from parishkit.stewardship.campaigns.schedule_models import ScheduleDefinition
 from parishkit.stewardship.campaigns.work_locks import (
     read_transaction,
     work_transaction,
 )
 from parishkit.stewardship.jobs.campaign_mail_values import document_parish
+from parishkit.stewardship.jobs.send_progress import owed_afresh
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.content import (
     PLACEHOLDERS,
@@ -608,7 +612,8 @@ def review_change(
     signed token alone; otherwise a dict with the fictional sample's
     ``before`` and ``after``, the saved schedules the change switches
     (``_affected_rows``: those still to send as ``affected``, those that
-    already sent as ``already_sent``) and the signed ``preview``.
+    already sent as ``already_sent``, and those whose send is stopped and
+    stays stopped as ``stays_stopped``) and the signed ``preview``.
 
     Refusals of the values raise ``Refused`` with the reason added to the
     form. Outside a direct save, an unchanged request and removing an email
@@ -716,12 +721,15 @@ def review_change(
             ),
         )
         raise Refused() from None
-    upcoming, sent = _affected_rows(affected, campaign, base.document())
+    upcoming, sent, stopped = _affected_rows(
+        affected, campaign, base.document(), configuration.mode
+    )
     return {
         "before": before,
         "after": after,
         "affected": upcoming,
         "already_sent": sent,
+        "stays_stopped": stopped,
         "preview": token,
     }
 
@@ -791,17 +799,62 @@ def _preview(
             "after": result["after"],
             "affected": result["affected"],
             "already_sent": result["already_sent"],
+            "stays_stopped": result["stays_stopped"],
             "preview": result["preview"],
         },
     )
 
 
-def _affected_rows(affected, campaign, document):
+@dataclass(frozen=True)
+class StoppedRow:
+    """A schedule whose send is stopped, which a content change keeps stopped.
+
+    ``row`` is its ``schedule_table.ScheduleRow``; ``families`` is how many
+    Families Send to the rest would email now (the Families the stop
+    skipped, counted as the Mail queue's offer line counts them), or None
+    while the Family list is being refreshed.
+    """
+
+    row: object
+    families: int | None
+
+
+def _stopped(rows, campaign, mode):
+    """The ``StoppedRow`` of each of ``rows`` whose send is stopped now.
+
+    A send is stopped when its schedule's current revision has a stop in
+    force in ``mode`` and, in Production, the campaign's Production cycle
+    (#531). Applying a change to its email carries that stop to the new
+    revision (#2553, frozen file 0216), so the review lists it apart.
+    """
+    if not rows:
+        return []
+    cycle = campaign.production_cycle if mode == "production" else 0
+    definitions = list(
+        ScheduleDefinition.objects.filter(
+            campaign_id=campaign.pk, pk__in=[row.id for row in rows]
+        )
+    )
+    stopped = {str(key) for key in stopped_definitions(definitions, mode, cycle)}
+    return [
+        StoppedRow(
+            row=row,
+            families=owed_afresh(campaign.pk, row.id, row.kind, mode, cycle),
+        )
+        for row in rows
+        if row.id in stopped
+    ]
+
+
+def _affected_rows(affected, campaign, document, mode):
     """The schedules a content change switches, as the review lists them.
 
-    Returns ``(upcoming, sent)``: ``schedule_table.ScheduleRow`` rows in
-    sending order, named as Dates and mail schedules names them (Reminder 1,
-    Reminder 2, ...), split by whether each has already run. Apply switches
+    Returns ``(upcoming, sent, stopped)``: ``schedule_table.ScheduleRow``
+    rows in sending order, named as Dates and mail schedules names them
+    (Reminder 1, Reminder 2, ...), split by whether each has already run,
+    and, apart from both, the ``StoppedRow`` of each whose send is stopped
+    in ``mode`` (``_stopped``): applying keeps those stopped, and Send to
+    the rest on the Mail queue then sends the new text. Apply switches
     every one of them (``revision_patch``: the old email is removed, so no
     schedule may keep it), but a Family that already got a schedule's email
     is never sent it again, so the review lists the sent ones apart. The
@@ -841,9 +894,13 @@ def _affected_rows(affected, campaign, document):
     # nothing, so no Family is protected from a resend: it stays listed with
     # the schedules the change switches.
     done = {"sent", "done"}
+    stopped = _stopped(rows, campaign, mode)
+    kept = {item.row.id for item in stopped}
+    rows = [row for row in rows if row.id not in kept]
     return (
         [row for row in rows if row.status not in done],
         [row for row in rows if row.status in done],
+        stopped,
     )
 
 

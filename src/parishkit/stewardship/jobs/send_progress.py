@@ -416,11 +416,15 @@ _LATE = (
 )
 
 
-# Whether an Administrator stopped the send (#531), when and who. A Testing
-# stop counts only during the rehearsal it was made in. Send to the rest
-# (#2546) reads its own offer apart (send_rest_offer).
+# Whether an Administrator stopped the send (#531), when and who, and the
+# revision first stopped: the send's own, or for a stop carried across a
+# change to its email (#2553, frozen file 0216) the one it was carried from
+# first. A Testing stop counts only during the rehearsal it was made in.
+# Send to the rest (#2546) reads its own offer apart (send_rest_offer).
 _STOP = (
-    "SELECT x.created_at, x.actor_id FROM stewardship_family_send_stop x "
+    "SELECT x.created_at, x.actor_id, "
+    "coalesce((x.impact->>'stopped_revision')::uuid, x.revision_id) "
+    "FROM stewardship_family_send_stop x "
     "WHERE x.definition_id=%(definition)s AND x.revision_id=%(revision)s "
     "AND x.mode=%(mode)s AND x.production_cycle=%(cycle)s "
     "AND " + IN_FORCE_SQL.format(x="x")
@@ -482,6 +486,10 @@ class SendCounts:
     ``cycle`` complete. ``stopped`` counts emails not sent because an
     Administrator stopped the send (#531), and ``stopped_at`` and
     ``stopped_by`` say when and who, or are None while it is not stopped.
+    ``stopped_revision`` is the revision first stopped: ``revision_id``
+    itself, or, for a stop carried across a change to the send's email
+    (#2553), the revision the stop was first made on (None while not
+    stopped).
     """
 
     kind: str
@@ -509,6 +517,7 @@ class SendCounts:
     stopped: int = 0
     stopped_at: datetime | None = None
     stopped_by: UUID | None = None
+    stopped_revision: UUID | None = None
 
     @property
     def outbox_failed(self):
@@ -545,7 +554,10 @@ def read_send(campaign_id, mode, cycle, now):
     ``in_progress`` is False), for the panel's one-line summary, unless a
     send that fell due as recently or later was stopped before any Family
     was planned (#2546): that stopped send is returned instead, so the
-    panel shows it and offers Send to the rest for it.
+    panel shows it and offers Send to the rest for it. A stop carried from
+    the most recent send to the new revision a change to its email made
+    (#2553) is not such a send: the most recent send, which holds what was
+    sent and its own stop, is returned.
 
     ``cycle`` is the campaign's Production cycle in Production and 0 in
     Testing, so a campaign returned to Testing and confirmed again shows only
@@ -591,9 +603,13 @@ def read_send(campaign_id, mode, cycle, now):
                 stopped is None
                 and counts.stopped_at is not None
                 and (latest is None or due_at >= latest[3])
+                and (latest is None or counts.stopped_revision != latest[2])
             ):
                 # Stopped before planning reached any Family: no occurrence
                 # makes it the latest send, however recently it fell due.
+                # A stop carried across a change to its email (#2553) from
+                # the latest send is that send's stop: the panel keeps
+                # showing the latest send, with what it sent.
                 stopped = counts
     return stopped or last
 
@@ -641,7 +657,7 @@ def _count(cursor, values, kind, now):
         waiting = cursor.fetchone()[0]
     unplanned, held = _owed(cursor, values, kind)
     cursor.execute(_STOP, values)
-    stop = cursor.fetchone() or (None, None)
+    stop = cursor.fetchone() or (None, None, None)
     return SendCounts(
         kind=kind,
         sent=sent,
@@ -668,6 +684,7 @@ def _count(cursor, values, kind, now):
         stopped=stopped,
         stopped_at=stop[0],
         stopped_by=stop[1],
+        stopped_revision=stop[2],
     )
 
 

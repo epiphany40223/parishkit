@@ -193,17 +193,20 @@ def test_content_review_rows_leave_out_report_emails(monkeypatch):
     records = saved() + [report_email]
     monkeypatch.setattr(content_views, "work_summary", lambda _campaign: {})
     monkeypatch.setattr(content_views.timezone, "now", lambda: BEFORE)
+    # No send is stopped (the stop lookup reads the database).
+    monkeypatch.setattr(content_views, "_stopped", lambda rows, campaign, mode: [])
     owner = SimpleNamespace(
         pk=OWNER["id"], active_configuration=SimpleNamespace(values=VALUES)
     )
-    upcoming, sent = content_views._affected_rows(
+    upcoming, sent, stopped = content_views._affected_rows(
         [{"id": row["id"]} for row in records],
         owner,
         {"sections": {"schedules": records}},
+        "testing",
     )
     assert [row.label for row in upcoming] == [
         "Initial invitation",
         "Reminder 1",
         "Reminder 2",
     ]
-    assert sent == []
+    assert sent == [] and stopped == []

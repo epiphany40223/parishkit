@@ -675,6 +675,11 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # operational log writer, which 0106's rerun brings back without the backup
 # worker's clause, so its ``CLOSURE_REPLACED_ONLY`` entry restores 0213's
 # body last, in the place of 0193's entry.
+# 0216 (#2553) creates the stop carry, a definer trigger function granted to
+# no login (``CLOSURE_CREATED``), and replaces 0208's stop guard in place.
+# 0208's file (``CLOSURE_CREATED``, before it) brings the guard back older,
+# and 0216's file runs again whole after it (its trigger is dropped first if
+# present), which puts 0216's guard back too.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1290,6 +1295,12 @@ CLOSURE_CREATED = {
     "uuid,text,text,uuid[],uuid[],text[],text[],uuid)": (
         "stewardship_campaigns",
         "0023_draft_links",
+    ),
+    # 0216 (#2553): the stop carry; see the note above. After 0208's entries,
+    # so its file runs after 0208's and keeps 0216's guard.
+    "public.stewardship_family_send_stop_carry_v1()": (
+        "stewardship_campaigns",
+        "0025_carry_send_stop",
     ),
 }
 

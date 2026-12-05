@@ -5713,6 +5713,20 @@ switches every schedule that sends the email, since the old text is
 removed, but a schedule that already sent is listed apart under Already
 sent: Families who already got it are not sent it again. A schedule whose
 send failed for every Family stays with the others, since nobody got it.
+A schedule whose send an Administrator [stopped](#stop-this-send) (its
+current revision's stop is in force in the current mode and Production
+cycle) is listed apart again, under **Stays stopped**
+([#2553](https://github.com/epiphany40223/parishkit/issues/2553)): it
+switches to the new text but stays stopped, so applying the change sends it
+to no Family
+([Keeping a stop across an email change](../background-processing/spec.md#keeping-a-stop-across-an-email-change)).
+Each such schedule's line adds what to do next: "Use Send to the rest on
+the Mail queue to email the 590 Families the stop skipped." ("the 1
+Family"; "the Families the stop skipped" while the Family list is being
+refreshed, as the offer line counts them; "No Family is left to email."
+when none is), on its own line below the schedule's name, time and
+subject ([Send to the rest](#send-to-the-rest)). The group has no control,
+so it adds nothing that moves.
 Apply records the change;
 once it is applied the dialog closes and the reader returns to Pages and
 emails, whose status line says what was applied and when ("Family welcome
@@ -7871,9 +7885,9 @@ being applied there is no button.
 - **Another change waits**, while another configuration request that names
   the schedule is unfinished, with a link to the change's status. For a
   change to the email's text on Pages and emails (which switches every
-  schedule that sends it): "A change to this email is waiting to be
-  applied. Applying it makes a new send of this email, owed to the
-  Families the stop skipped. See the change's status." For any other
+  schedule that sends it, and keeps this one stopped): "A change to this
+  email is waiting to be applied. The send stays stopped; Send to the rest
+  then sends the new text. See the change's status." For any other
   change naming the schedule (such as an edit of its date or time),
   neutrally: "A change to this send's schedule is waiting to be
   applied. See the change's status."
@@ -7925,7 +7939,9 @@ focus. The panel's polling never replaces it. In this order it says:
 - a context line: "Invitation email, scheduled for 9:00 AM, stopped 2:10
   PM by Administrator, IT. 412 Families got it before the stop." (in
   Testing, "(Testing)" after the times; "1 Family got it", "No Family got
-  it");
+  it"). Who got it, and whose email of it failed (below), are counted from
+  the revision first stopped, which for a stop a change to the email
+  carried is the one that sent;
 - **Families who get it: 590.** While the Family list is being refreshed
   this count cannot be known, and the preview says "Families who get it:
   not known yet, because the Family list is being refreshed.", never 0.
@@ -7986,14 +8002,19 @@ details. Its links are shown here as text."). It is left out when the email
 cannot be compiled now (in Testing without a Testing recipient).
 
 **A change to the email's text.** The email a stopped send uses is changed
-on Pages and emails, as any email is. That change switches every schedule
-that sends the email, the stopped one included, so once applied it is
-itself a new send of the email, owed to the Families the stop skipped (see
-[Sending a stopped send to the rest](../background-processing/spec.md#sending-a-stopped-send-to-the-rest)).
-While such a change is recorded but not yet applied, the offer line and
-the preview say so (above), the preview offers no confirm button, and the
-server refuses a confirmation, so Send to the rest never sends text other
-than what the preview showed.
+on Pages and emails, as any email is, for example to fix the mistake the
+send was stopped for. That change switches every schedule that sends the
+email, the stopped one included, but keeps the send stopped: the stop is
+carried to the new revision
+([Keeping a stop across an email change](../background-processing/spec.md#keeping-a-stop-across-an-email-change),
+[#2553](https://github.com/epiphany40223/parishkit/issues/2553)). Its review
+lists the schedule under **Stays stopped**
+([Default content](#default-content)). Once it is applied, the offer line
+names the same stopped send again, and Send to the rest, its preview and
+See the email show and send the new text. While such a change is recorded
+but not yet applied, the offer line and the preview say so (above), the
+preview offers no confirm button, and the server refuses a confirmation,
+so Send to the rest never sends text other than what the preview showed.
 
 **Confirming** records the schedule change as a
 [configuration request](#review-apply-and-change-status), exactly as a

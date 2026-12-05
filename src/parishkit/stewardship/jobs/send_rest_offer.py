@@ -41,7 +41,9 @@ REST_EVENT = "family_send_rest_requested"
 # emails change, else the newest: its id, time and actor, whether it is a
 # Send to the rest (it carries REST_EVENT) and whether it changes an
 # email's text (a Pages and emails change, which switches every schedule
-# sending that email, so it names this one too). The request scan reads
+# sending that email, so it names this one too), and the revision first
+# stopped (the stop's own, or for a stop carried across a change to the
+# email, #2553, the one it was first made on). The request scan reads
 # the few requests a deployment makes; the event lookup reads REST_EVENT's
 # rows by type. In the order
 # the offer prefers within a tier: the invitation first (a Family's
@@ -50,7 +52,7 @@ REST_EVENT = "family_send_rest_requested"
 _STOPPED = (
     "SELECT x.definition_id, d.kind, x.revision_id, r.due_at, r.values, "
     "x.created_at, x.actor_id, p.id, p.created_at, p.actor_id, p.rest, "
-    "p.email "
+    "p.email, coalesce((x.impact->>'stopped_revision')::uuid, x.revision_id) "
     "FROM stewardship_family_send_stop x "
     "JOIN stewardship_schedule_definition d ON d.id=x.definition_id "
     "AND d.current_revision_id=x.revision_id "
@@ -109,7 +111,10 @@ class RestOffer:
     names an unfinished configuration request naming the schedule, made at
     ``requested_at`` by ``requested_by``; ``own`` says it is a Send to the
     rest, and ``changes_email`` that it changes the text of an email (a
-    Pages and emails change).
+    Pages and emails change). ``stopped_revision`` is the revision first
+    stopped: ``revision_id`` itself, or, when a change to the email carried
+    the stop to this revision (#2553), the revision the Families were
+    emailed from before the stop, whose counts say who got it.
 
     ``read_offer`` reads ``counts`` and ``families`` only as far as the
     state needs them (``counted`` says how far: 0 none, 1 the counts, 2
@@ -136,6 +141,7 @@ class RestOffer:
     changes_email: bool = False
     early: bool = False
     counted: int = 2
+    stopped_revision: UUID | None = None
 
     @property
     def template_id(self):
@@ -265,6 +271,7 @@ def _offer(row, mode, cycle, now, zone):
         requested_by,
         own,
         email,
+        first,
     ) = row
     if isinstance(saved, str):
         saved = json.loads(saved)
@@ -288,6 +295,7 @@ def _offer(row, mode, cycle, now, zone):
         changes_email=bool(email),
         early=due_at > now,
         counted=0,
+        stopped_revision=first,
     )
 
 

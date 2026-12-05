@@ -1089,7 +1089,8 @@ still waiting; `notdue`, its send time has not come yet; `sending`;
 minute earlier, or any other refusal of the schedule review), `problems`
 (the schedule's rules refusing the new time, in the page's words),
 `expires_at` and `preview`. `preview` is `null` when there is nothing to
-confirm.
+confirm. Once a Pages and emails change to the email is applied, the send
+stays stopped, and Send to the rest then sends the new text.
 
 `send rest-confirm --token TOKEN` is the preview's Send to N Families
 button. The token is the page's own and lasts five minutes. It is a
@@ -1318,7 +1319,7 @@ keep typed text). With `clear` true, give no `subject`, `html`,
 | `version`, `campaign_id` | The configuration version the change was built against, and the current campaign |
 | `edit.kind`, `edit.slot`, `edit.revision_id`, `edit.name` | The page or email, and its name on the page |
 | `edit.before`, `edit.after` | The fictional sample of the current and the proposed content: `subject`, `html` and `text`, or null when empty |
-| `edit.schedules` | The schedules the new text switches at once, in sending order: `id`, `kind`, `name` (as Dates and mail schedules names it, such as Reminder 2), `subject`, `due_at` (its send time) and `sent` (true when it already sent: it switches too, but Families who got it are not sent it again) |
+| `edit.schedules` | The schedules the new text switches at once, in sending order: `id`, `kind`, `name` (as Dates and mail schedules names it, such as Reminder 2), `subject`, `due_at` (its send time), `sent` (true when it already sent: it switches too, but Families who got it are not sent it again) and `stopped` (true when its send was stopped: it switches too but stays stopped; Send to the rest, `send rest-preview` and `send rest-confirm`, then sends the new text to the Families the stop skipped) |
 | `preview.token` | What `content confirm --edit --token` takes, valid for fifteen minutes |
 | `created`, `request` (`content confirm`) | As `parish confirm` prints them; follow the change with `config request show --watch` |
 
