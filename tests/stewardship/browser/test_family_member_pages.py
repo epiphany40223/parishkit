@@ -62,10 +62,18 @@ def test_a_member_page_is_four_panels(page, component_origin, axe_source, width)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     begin(page, component_origin, ministry_form(), None)
-    show(page, page.locator("#member-section-3"))
+    show(page, page.locator("#member-3-first_name"))
     shown = page.locator("[data-page]:not([hidden])")
-    expect(shown.locator(":is(.member-panel, .ministry-panel) > h2")).to_have_text(
-        ["Name", "About Alex", "Contact", "Ministry participation"]
+    expect(
+        shown.locator(":is(.member-card, .member-panel, .ministry-panel) > h2")
+    ).to_have_text(
+        [
+            "What the parish has",
+            "Name",
+            "About Alex",
+            "Contact",
+            "Ministry participation",
+        ]
     )
     for panel, names in PANELS.items():
         for name in names:
@@ -101,14 +109,293 @@ def test_a_member_page_is_four_panels(page, component_origin, axe_source, width)
     assert errors == []
 
 
-def test_more_name_fields_open_when_they_hold_anything(page, component_origin):
-    """Closed only while all four are empty; a check failure inside opens it."""
+def test_more_name_fields_start_closed_beside_the_card(page, component_origin):
+    """Closed even with a value; the Family's opening survives a redraw."""
     form = form_payload()
     member_field(form, "nickname")["value"] = "Al"
     prepare(page, component_origin, form=form)
     more = page.locator("#member-3-more-names")
-    expect(more).to_have_attribute("open", "")
+    expect(more).not_to_have_attribute("open", "")
     expect(show(page, page.locator("#member-3-nickname"))).to_have_value("Al")
+    expect(more).to_have_attribute("open", "")
+    # Moving the Member out and back redraws the form: the card's answer
+    # and the open disclosure are drawn as the Family left them.
+    page.get_by_role("radio", name="Has moved out of this household").click()
+    answer(page)
+    expect(page.locator("#member-3-card")).to_have_count(0)
+    page.get_by_role("radio", name="Lives in this household").click()
+    expect(page.locator("#member-3-card-edit")).to_be_checked()
+    expect(page.locator("#member-3-details")).to_be_visible()
+    expect(page.locator("#member-3-more-names")).to_have_attribute("open", "")
+
+
+# Where each of a card's headings, facts, answers and status lines sits.
+CARD_PLACES = """card => [...card.querySelectorAll("h2, dt, dd, legend, label, p")]
+  .map((node) => node.getBoundingClientRect().top + scrollY)"""
+
+
+def card_facts(page, member="3"):
+    """A card's facts as (term, words) pairs, in order."""
+    pairs = page.locator(f"#member-{member}-card dl").evaluate(
+        """dl => [...dl.querySelectorAll("dt")].map((term) =>
+          [term.textContent, term.nextElementSibling.textContent])"""
+    )
+    return [tuple(pair) for pair in pairs]
+
+
+@pytest.mark.parametrize("width", [320, 390, 1366])
+def test_the_summary_card_answers_in_place(page, component_origin, axe_source, width):
+    """All correct and Change details act in place; nothing above moves."""
+    page.set_viewport_size({"width": width, "height": 844})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    sent = []
+    prepare(page, component_origin, form=form_payload(), submit=recorder(sent))
+    card = show(page, page.locator("#member-3-card"))
+    assert card_facts(page) == [
+        ("Household", "Lives in this household"),
+        ("Birth date", "January 1, 1960"),
+        ("Marital status", "Unknown"),
+        ("Language", "English"),
+        ("Email", "alex@example.org"),
+        ("Mobile phone", "Not given"),
+    ]
+    details = page.locator("#member-3-details")
+    expect(details).to_be_hidden()
+    expect(page.get_by_role("group", name="Are these details right?")).to_be_visible()
+    ok = page.get_by_role("radio", name="All correct")
+    change = page.get_by_role("radio", name="Change details")
+    status = page.locator("#member-3-card-status")
+    assert axe_violations(page, axe_source) == []
+    before = card.evaluate(CARD_PLACES)
+    # By keyboard (a WebKit click does not focus a radio button): Space
+    # chooses the focused answer, and focus stays on it.
+    change.focus()
+    page.keyboard.press("Space")
+    expect(change).to_be_checked()
+    expect(details).to_be_visible()
+    expect(change).to_be_focused()
+    expect(status).to_have_text("Change what is different below, then choose Next.")
+    # The details open after the card, so the card and its answers stay.
+    assert card.evaluate(CARD_PLACES) == pytest.approx(before, abs=0.75)
+    assert axe_violations(page, axe_source) == []
+    place = ok.evaluate(PAGE_TOP)
+    page.keyboard.press("ArrowUp")
+    expect(ok).to_be_checked()
+    expect(details).to_be_hidden()
+    expect(ok).to_be_focused()
+    expect(status).to_have_text("Marked correct. Choose Next to continue.")
+    assert ok.evaluate(PAGE_TOP) == pytest.approx(place, abs=0.75)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert axe_violations(page, axe_source) == []
+    # All correct changes no answer: the drawn values are sent.
+    submit_all(page)
+    drawn = {
+        field["name"]: field["value"]
+        for field in form_payload()["members"][0]["fields"]
+    }
+    assert sent[0]["members"]["3"] == drawn
+    assert errors == []
+
+
+def test_all_correct_keeps_an_edit_and_lists_it(page, component_origin):
+    """An edit made before All correct is kept and listed as Updated."""
+    sent = []
+    prepare(page, component_origin, form=form_payload(), submit=recorder(sent))
+    show(page, page.locator("#member-3-card"))
+    alone = page.evaluate("document.documentElement.scrollHeight")
+    show(page, page.locator("#member-3-home_phone")).fill("(502) 555-0100")
+    ok = page.get_by_role("radio", name="All correct")
+    ok.scroll_into_view_if_needed()
+    place = ok.evaluate("e => e.getBoundingClientRect().top")
+    ok.check()
+    expect(page.locator("#member-3-details")).to_be_hidden()
+    assert dict(card_facts(page))["Home phone"] == (
+        "+1 (502) 555-0100Updated from parish records"
+    )
+    # The new fact grew the card above the answer; the window followed, so
+    # the answer stayed under the pointer (within a pixel: WebKit scrolls by
+    # whole pixels).
+    assert ok.evaluate("e => e.getBoundingClientRect().top") == pytest.approx(
+        place, abs=1.5
+    )
+    # The form keeps only the height the window's place needs: no page of
+    # blank space where the details were.
+    assert page.evaluate("document.documentElement.scrollHeight") <= alone + 844
+    submit_all(page)
+    assert sent[0]["members"]["3"]["home_phone"] == "(502) 555-0100"
+
+
+def test_all_correct_lists_an_error_it_hides(page, component_origin):
+    """All correct over a field's error lists the error and says to fix it."""
+    prepare(page, component_origin, form=form_payload())
+    email = show(page, page.locator("#member-3-email"))
+    email.fill("not-an-email")
+    email.blur()
+    message = "Enter valid email addresses separated by commas."
+    expect(page.locator("#member-3-email-inline-error")).to_have_text(message)
+    page.locator("#member-3-card-ok").check()
+    expect(page.locator("#member-3-details")).to_be_hidden()
+    expect(page.locator("#member-3-card .card-error")).to_have_text(message)
+    assert dict(card_facts(page))["Email"].startswith("not-an-email")
+    expect(page.locator("#member-3-card-status")).to_have_text(
+        "A detail above needs a fix. Choose Change details to fix it."
+    )
+    page.locator("[data-page-next]").click()
+    expect(page.locator("#member-3-card-edit")).to_be_checked()
+    expect(email).to_be_focused()
+
+
+def refresh_on_submit(page, component_origin, fresh):
+    """Load the form; its Submit is refused for review with ``fresh``."""
+    prepare(
+        page,
+        component_origin,
+        form=form_payload(),
+        submit=lambda route: route.fulfill(
+            status=409, json={"error": "review_required", "form": fresh}
+        ),
+    )
+
+
+def submit_refused(page):
+    """Review, then Submit, which the server refuses with a fresh form."""
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("button", name="Submit to Sample Parish")).to_have_count(0)
+
+
+def test_a_refresh_that_changed_values_clears_all_correct(page, component_origin):
+    """All correct confirmed other values, so a changed record asks again."""
+    fresh = form_payload()
+    fresh["members"][0]["fields"][
+        [field["name"] for field in fresh["members"][0]["fields"]].index("home_phone")
+    ]["value"] = "(502) 555-0111"
+    refresh_on_submit(page, component_origin, fresh)
+    show(page, page.locator("#member-3-card-ok")).check()
+    submit_refused(page)
+    expect(page.locator("#member-3-card-ok")).not_to_be_checked()
+    expect(page.locator("#member-3-card-edit")).not_to_be_checked()
+    expect(page.locator("#member-3-details")).to_be_hidden()
+
+
+def test_an_unchanged_refresh_keeps_all_correct(page, component_origin):
+    """A fresh form with the same values keeps the Family's answer."""
+    refresh_on_submit(page, component_origin, form_payload())
+    show(page, page.locator("#member-3-card-ok")).check()
+    submit_refused(page)
+    expect(page.locator("#member-3-card-ok")).to_be_checked()
+    expect(page.locator("#member-3-details")).to_be_hidden()
+
+
+def test_a_competing_value_shows_the_details(page, component_origin):
+    """A competing-value choice chooses Change details and opens More name fields."""
+    fresh = form_payload()
+    member_field(fresh, "nickname")["value"] = "Bo"
+    refresh_on_submit(page, component_origin, fresh)
+    show(page, page.locator("#member-3-nickname")).fill("Al")
+    # The Family closes More name fields and chooses All correct.
+    page.locator("#member-3-more-names > summary").click()
+    page.locator("#member-3-card-ok").check()
+    submit_refused(page)
+    expect(page.locator("#member-3-card-edit")).to_be_checked()
+    expect(page.locator("#member-3-more-names")).to_have_attribute("open", "")
+    choice = page.locator('[data-conflict="members.3.nickname"]')
+    expect(show(page, choice)).to_be_visible()
+
+
+def test_the_card_lists_every_marked_field(page, component_origin):
+    """A value that differs from parish records is never confirmed unseen."""
+    form = form_payload()
+    member_field(form, "nickname").update(value="Al", changed=True)
+    member_field(form, "work_phone").update(value="(202) 555-0199", conflict=True)
+    member_field(form, "gender")["added"] = True
+    sent = []
+    prepare(page, component_origin, form=form, submit=recorder(sent))
+    show(page, page.locator("#member-3-card"))
+    facts = card_facts(page)
+    assert [term for term, _ in facts] == [
+        "Nickname",
+        "Household",
+        "Birth date",
+        "Gender",
+        "Marital status",
+        "Language",
+        "Email",
+        "Mobile phone",
+        "Work phone",
+    ]
+    assert dict(facts)["Nickname"] == "AlUpdated from parish records"
+    assert dict(facts)["Gender"] == "UnspecifiedAdded by the parish"
+    assert dict(facts)["Work phone"] == (
+        "+1 (202) 555-0199Your requested change is awaiting parish review."
+    )
+    page.get_by_role("radio", name="All correct").check()
+    submit_all(page)
+    answers = sent[0]["members"]["3"]
+    assert (answers["nickname"], answers["work_phone"], answers["gender"]) == (
+        "Al",
+        "(202) 555-0199",
+        "Unspecified",
+    )
+
+
+def test_the_details_open_for_what_needs_the_family(page, component_origin):
+    """A missing value, a failed check and a refusal each show the field."""
+    form = form_payload()
+    member_field(form, "gender")["value"] = ""
+    page.route(
+        "**/family/submit",
+        lambda route: route.fulfill(
+            status=422,
+            json={"error": "validation", "fields": {"members.3.email": "Too long."}},
+        ),
+    )
+    prepare(page, component_origin, form=form)
+    # The parish record has no gender, which the form requires.
+    show(page, page.locator("#member-3-card"))
+    change = page.locator("#member-3-card-edit")
+    expect(change).to_be_checked()
+    expect(page.locator("#member-3-gender")).to_be_visible()
+    page.locator("#member-3-gender").select_option("Female")
+    ok = page.locator("#member-3-card-ok")
+    ok.check()
+    expect(page.locator("#member-3-details")).to_be_hidden()
+    # Next checks the hidden fields too, and shows the one that fails.
+    first = page.locator("#member-3-first_name")
+    first.evaluate("e => { e.value = ''; e.dispatchEvent(new Event('input')); }")
+    page.locator("[data-page-next]").click()
+    expect(change).to_be_checked()
+    expect(first).to_be_focused()
+    expect(page.locator("#member-3-first_name-inline-error")).to_have_text(
+        "Enter a first name."
+    )
+    expect(page.locator("#member-3-card-status")).to_have_text(
+        "Change what is different below, then choose Next."
+    )
+    first.fill("Alex")
+    ok.check()
+    # A refusal shows its field, whatever the card's answer was.
+    assert review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.locator("#member-3-email-error")).to_have_text("Too long.")
+    expect(change).to_be_checked()
+    expect(page.locator("#member-3-email")).to_have_attribute("aria-invalid", "true")
+
+
+def test_ministry_choices_stay_beside_all_correct(page, component_origin):
+    """All correct hides the census panels only; a proposed Member has no card."""
+    begin(page, component_origin, ministry_form(), None)
+    show(page, page.locator("#member-3-card-ok")).check()
+    expect(page.locator("#member-3-details")).to_be_hidden()
+    shown = page.locator("[data-page]:not([hidden])")
+    expect(shown.locator(".ministry-panel")).to_be_visible()
+    expect(shown.get_by_role("radio", name="Continue in this ministry")).to_be_visible()
+    shown.get_by_role("button", name="Add a household member").click()
+    expect(page.locator("[data-page]:not([hidden]) .member-card")).to_have_count(0)
+    expect(
+        page.locator("[data-page]:not([hidden]) .member-panel").first
+    ).to_be_visible()
 
 
 def test_more_name_fields_open_for_a_check_and_a_refusal(page, component_origin):
@@ -378,7 +665,7 @@ def test_every_refused_field_is_revealed(page, component_origin):
         ),
     )
     more = page.locator("#member-3-more-names")
-    show(page, more)
+    show(page, page.locator("#member-3-first_name"))
     expect(more).not_to_have_attribute("open", "")
     assert review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()

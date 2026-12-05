@@ -48,8 +48,8 @@ def test_complete_member_controls_review_and_atomic_payload(
     # ParishSoft's internal relationship ("Head") is not shown to Families.
     expect(page.get_by_text("Relationship:", exact=False)).to_have_count(0)
     # Prefix, suffix, nickname and maiden name are in More name fields,
-    # closed while all four are empty (#2668).
-    page.locator("#member-3-more-names > summary").click()
+    # under the card's Change details (#2668): show() opens both.
+    show(page, page.locator("#member-3-prefix"))
     for name, value in [
         ("prefix", "Dr."),
         ("nickname", "Al"),

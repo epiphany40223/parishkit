@@ -81,7 +81,25 @@ def show(page, locator):
         while locked(link):
             advance(page)
         link.dispatch_event("click")
+    reveal(page, locator)
     return locator
+
+
+def reveal(page, locator):
+    """Show a Member field hidden behind its card or More name fields (#2668).
+
+    As a Family would: choose the card's Change details, then open More
+    name fields, when ``locator`` is inside either while they are closed.
+    """
+    closed = locator.first.evaluate(
+        """e => ({
+          card: e.closest('[data-member-details][hidden]')?.dataset.memberDetails || '',
+          more: e.closest('details.more-names:not([open])')?.id || ''})"""
+    )
+    if closed["card"]:
+        page.locator(f"#member-{closed['card']}-card-edit").check()
+    if closed["more"]:
+        page.locator(f"#{closed['more']} > summary").click()
 
 
 def household(page, value, member="3"):

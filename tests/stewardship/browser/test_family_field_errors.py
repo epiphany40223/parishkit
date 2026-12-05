@@ -363,9 +363,11 @@ def test_a_section_refusal_keeps_its_room_once_corrected(page, component_origin,
         assert_line(refusal, "Review this person. Choose again.")
         expect(lines).to_have_count(1)
         expect(lines.locator(".field-error-size")).to_have_count(1)
+        # Shown first: Change details on the Member's card (#2668).
+        middle = field(page, "middle_name")
         before = page.evaluate(PLACES)
         room.append(lines.bounding_box()["height"])
-        field(page, "middle_name").press_sequentially("x")
+        middle.press_sequentially("x")
         expect(refusal).to_have_count(0)
         assert_unmoved(page, before)
         assert lines.bounding_box()["height"] == pytest.approx(room[0], abs=0.75)
