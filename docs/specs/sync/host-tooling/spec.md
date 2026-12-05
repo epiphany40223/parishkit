@@ -65,8 +65,10 @@ else of ParishKit is on the host; a later change should not "fix" them:
   first line is `#!/usr/bin/python3 -IS`): no `PYTHON*` variables, no user
   or system site-packages, no current directory on the import path.
 - **Checks before anything else**, in this order, in the zipapp's
-  `__main__.py`, which uses only syntax old Pythons parse and imports no
-  module of the package until they pass: the platform is Linux
+  `__main__.py`, which uses only syntax old Pythons parse (that of Python
+  3.6, Ubuntu 18.04's, the oldest `python3` on a host that may look
+  supported; a structural test checks it) and imports no module of the
+  package until they pass: the platform is Linux
   (`sys.platform` and the kernel's `/proc/sys/kernel/ostype` both say so;
   an inherited environment can lie about neither), the Python version,
   the standard modules the tool needs (some distributions split `ssl` or

@@ -271,7 +271,7 @@ CI pin tests updated.
     the build tool and its reproducibility test, and the import rules (a
     test under `tests/sync/`). R-REF-9, R-OTH-3 (the scrubbing itself).
     Tiers L, S (the import rules).
-  - [ ] 5.1c **The structural tests** (about 650; needs 5.1b): the
+  - [x] 5.1c **The structural tests** (about 650; needs 5.1b): the
     structural-test harness with its allowlists and failing examples, and
     the old-syntax check of `runtime` and `__main__.py`. Tier S.
 - [ ] 5.2 **Process decisions** (about 1,200; needs 5.1): `supervise` with
@@ -284,7 +284,10 @@ CI pin tests updated.
   environment, terminal calls), the signals at start, and the process-test
   job (in a PID namespace of its own, its harness refusing unrecorded
   targets; every module of the process tests' directory, `__init__.py` and
-  `conftest.py` included, calls `tiers.require` first). It does not merge
+  `conftest.py` included, calls `tiers.require` first), and a structural
+  rule, with a failing example, saying which modules may import `syscalls`
+  and the real host (the entry points; `supervise` takes an injected
+  `Syscalls`). It does not merge
   until each fact the design rests on is proved by test: `posix_spawn`'s
   mask and defaults as the child sees them on Python 3.12.3 (a tool
   started with `SIGCHLD` ignored included), Podman's helpers leaving the
@@ -303,7 +306,8 @@ CI pin tests updated.
 - [ ] 5.6 **The host and state** (about 1,400; needs 5.4): the `Host`
   boundary, real and fake (without fake programs yet), and `state`
   (`state.json`, `changing`, the hold, the pending list). R-DUR-3, 14
-  (the record's form), 19 (the list's form), R-REF-1 to 3. Tier L.
+  (the record's form), 19 (the list's form), R-REF-1 to 3. The fake
+  host's harness joins the structural tests' `modules()`. Tiers L, S.
 
 ### Phase 6: the host command (`Refs #2225`)
 
