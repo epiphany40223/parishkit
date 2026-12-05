@@ -56,6 +56,8 @@ from pathlib import Path
 
 import parishkit
 
+from . import quality_process
+
 # The disposable test cluster, identical to the services the workflow
 # declared before #2534. Services start before any step, so they named
 # Google's Docker Hub mirror directly (#892); the digest pins the same bytes
@@ -354,23 +356,23 @@ def build():
 def run_docker(arguments, timeout, show):
     """Run one docker command; return its result, or None, logging why.
 
-    A command killed at its limit logs the whole command (so the cluster it
+    A command stopped at its limit logs the whole command (so the cluster it
     concerned), the limit and the elapsed time. A failure logs the command
     and its error. With ``show``, its output goes to the job log as is.
     """
     command = " ".join(["docker", *arguments])
     started = time.monotonic()
     try:
-        result = subprocess.run(
+        # TERM, a grace, then KILL to the command's own group (#2671 I4).
+        result = quality_process.run(
             ["docker", *arguments],
             capture_output=not show,
             text=True,
             timeout=timeout,
-            check=False,
         )
     except subprocess.TimeoutExpired:
         log(
-            f"killed '{command}' after {time.monotonic() - started:.0f}s "
+            f"stopped '{command}' after {time.monotonic() - started:.0f}s "
             f"(limit {timeout:.0f}s)"
         )
         return None
@@ -430,17 +432,16 @@ def run_build(root, port, valkey_port, timeout=BUILD_SECONDS):
     }
     started = time.monotonic()
     try:
-        result = subprocess.run(
+        result = quality_process.run(
             [sys.executable, "-m", "parishkit.stewardship.quality_template", "build"],
             cwd=root,
             env=env,
             timeout=timeout,
-            check=False,
         )
     except subprocess.TimeoutExpired:
         log(
-            f"killed the template migrate after {time.monotonic() - started:.0f}s "
-            f"(limit {timeout:.0f}s)"
+            f"stopped the template migrate after "
+            f"{time.monotonic() - started:.0f}s (limit {timeout:.0f}s)"
         )
         return False
     return result.returncode == 0
