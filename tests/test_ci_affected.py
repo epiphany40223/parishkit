@@ -282,6 +282,8 @@ def test_documentation_runs_both_products_validate_steps():
         # Shared tests run in Stewardship's run unless Sync names them.
         (["tests/test_config.py"], False),
         (["tests/test_import_boundary.py"], True),
+        # The browser floor reads Sync's sheets too (UI-B-001, #2660).
+        (["tests/test_browser_floor.py"], True),
         (["tests/conftest.py"], True),
         # Shared non-Python files always run Sync.
         (["src/parishkit/data.json"], True),
