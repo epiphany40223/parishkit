@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import itertools
 import json
 import os
 import shutil
@@ -904,76 +905,126 @@ def test_fatal_child_signal_is_named_not_an_opaque_status(capsys, code, status, 
     assert (named in message and "hang diagnostic" in message) if named else not message
 
 
-class HungChild:
+# Stand-in children by fake PID, for the ``stops`` fixture's stubbed signals.
+FAKES = {}
+# Fake PIDs lie far above any system's PID limit, so a signal that somehow
+# escaped the stubs could reach no process.
+PIDS = itertools.count(999_000_000)
+
+
+@pytest.fixture
+def stops(monkeypatch):
+    """Stub every signal and grace in quality_process (PS-R-017).
+
+    ``os.kill`` and ``os.killpg`` deliver to the stand-in child with that PID
+    (its ``deliver``) instead of the kernel; any other PID fails the test. A
+    grace returns at once, saying whether the stand-in has exited.
+    """
+    FAKES.clear()
+
+    def sender(kind):
+        """Deliver a leader (``kill``) or group (``killpg``) signal."""
+
+        def send(pid, number):
+            assert pid in FAKES, f"signalled a PID no stand-in child has: {pid}"
+            FAKES[pid].deliver(kind, number)
+
+        return send
+
+    def exited(process, seconds):
+        """Record the grace in whole seconds; end it at once."""
+        process.graces.append(round(seconds))
+        return process.exited
+
+    monkeypatch.setattr(ci.quality_process.os, "kill", sender("leader"))
+    monkeypatch.setattr(ci.quality_process.os, "killpg", sender("group"))
+    monkeypatch.setattr(ci.quality_process, "leader_exited", exited)
+    yield FAKES
+    FAKES.clear()
+
+
+class FakeChild:
+    """A stand-in ``Popen`` that the ``stops`` fixture can signal.
+
+    ``signals`` lists each ``(kind, number)`` delivered, kind "leader" or
+    "group"; KILL or a signal in ``ends_on`` makes it exit, unreaped until
+    waited for.
+    """
+
+    ends_on = ()
+
+    def __init__(self):
+        self.pid = next(PIDS)
+        FAKES[self.pid] = self
+        self.returncode = None
+        self.signals, self.graces = [], []
+        self.exited = False
+
+    def deliver(self, kind, number):
+        """Record a signal; exit on KILL or on one in ``ends_on``."""
+        self.signals.append((kind, number))
+        if number == ci.signal.SIGKILL or number in self.ends_on:
+            self.exited = True
+
+
+class HungChild(FakeChild):
     """Stand in for a shard child that outlives its deadline.
 
     Every wait times out until the child gets one of the signals in
     ``ends_on``: by default SIGABRT, as a pytest child that has dumped its
-    stacks on STACK_DUMP_SIGNAL and then aborts. ``kill`` always ends it.
+    stacks on STACK_DUMP_SIGNAL and then aborts. KILL always ends it.
     """
 
     def __init__(self, command, *, ends_on=(ci.signal.SIGABRT,), **options):
-        self.command, self.ends_on = command, ends_on
-        self.signals, self.waits = [], []
+        super().__init__()
+        self.command, self.ends_on, self.options = command, ends_on, options
+        self.waits = []
         # A relayed child's output pipe; this one has nothing to say.
         self.stdout = io.BytesIO()
 
     def wait(self, timeout=None):
-        """Time out until a signal that ends the child (or the kill) arrives."""
+        """Time out until a signal that ends the child arrives; then reap."""
         self.waits.append(timeout)
-        if not any(sent in self.ends_on or sent == "kill" for sent in self.signals):
+        if not self.exited:
             raise subprocess.TimeoutExpired(self.command, timeout)
+        self.returncode = -6
         return -6
 
-    def send_signal(self, number):
-        """Record a signal sent to the child."""
-        self.signals.append(number)
 
-    def kill(self):
-        """Record the final kill."""
-        self.signals.append("kill")
-
-
-def forbid_pid_signals(monkeypatch):
-    """Fail if anything signals a process by PID rather than through its Popen."""
-
-    def forbidden(*args):
-        """Refuse the call: the runner may only signal its own Popen."""
-        raise AssertionError(f"signalled a PID directly: {args}")
-
-    for name in ("kill", "killpg"):
-        monkeypatch.setattr(ci.os, name, forbidden)
+LEADER, GROUP = "leader", "group"
 
 
 @pytest.mark.parametrize(
-    ("ends_on", "expected", "waits"),
+    ("ends_on", "expected", "graces"),
     [
         # The usual case: the safe dump, then SIGABRT ends the child.
         (
             (ci.signal.SIGABRT,),
-            [ci.STACK_DUMP_SIGNAL, ci.signal.SIGABRT],
-            [600, ci.STACK_DUMP_GRACE_SECONDS, ci.ABORT_GRACE_SECONDS],
+            [(LEADER, ci.STACK_DUMP_SIGNAL), (LEADER, ci.signal.SIGABRT)],
+            [ci.STACK_DUMP_GRACE_SECONDS, ci.ABORT_GRACE_SECONDS],
         ),
         # A child that ends on the dump signal itself is not signalled again.
         (
             (ci.STACK_DUMP_SIGNAL,),
-            [ci.STACK_DUMP_SIGNAL],
-            [600, ci.STACK_DUMP_GRACE_SECONDS],
+            [(LEADER, ci.STACK_DUMP_SIGNAL)],
+            [ci.STACK_DUMP_GRACE_SECONDS],
         ),
         # A child that survives both is killed outright.
         (
             (),
-            [ci.STACK_DUMP_SIGNAL, ci.signal.SIGABRT, "kill"],
-            [600, ci.STACK_DUMP_GRACE_SECONDS, ci.ABORT_GRACE_SECONDS, None],
+            [(LEADER, ci.STACK_DUMP_SIGNAL), (LEADER, ci.signal.SIGABRT)],
+            [ci.STACK_DUMP_GRACE_SECONDS, ci.ABORT_GRACE_SECONDS],
         ),
     ],
 )
 def test_timed_out_child_dumps_stacks_then_says_what_was_stopped(
-    monkeypatch, capsys, ends_on, expected, waits
+    monkeypatch, capsys, stops, ends_on, expected, graces
 ):
-    """A late child gets STACK_DUMP_SIGNAL (the safe dump, #2688), then after
-    its grace SIGABRT, then after that grace the kill, only through its own
-    Popen; and the log names the phase, the limit and the elapsed time
+    """A late child, in a session of its own, gets STACK_DUMP_SIGNAL (the safe
+    dump, #2688), then after its grace SIGABRT, both to it alone; then, once
+    it has exited or that grace is over, KILL to its whole group while it is
+    still unreaped, so servers its tests started end too (#2671 I1); then it
+    is reaped. The log names the phase, the limit and the elapsed time
     (#961)."""
     children = []
 
@@ -983,15 +1034,49 @@ def test_timed_out_child_dumps_stacks_then_says_what_was_stopped(
         return children[-1]
 
     monkeypatch.setattr(ci.subprocess, "Popen", launch)
-    forbid_pid_signals(monkeypatch)
     with pytest.raises(subprocess.TimeoutExpired):
         ci.run_child(["pytest"], phase="database", timeout=600)
     assert len(children) == 1
-    assert children[0].signals == expected
-    assert children[0].waits == waits
+    child = children[0]
+    assert child.options["start_new_session"] is True
+    assert child.signals == [*expected, (GROUP, ci.signal.SIGKILL)]
+    assert child.graces == graces
+    assert child.waits == [600, ci.quality_process.KILL_WAIT_SECONDS]
+    assert child.returncode is not None
     message = capsys.readouterr().err
     assert "CI shard timeout" in message and "database pytest run" in message
     assert "limit 600s" in message and "after " in message
+
+
+class InterruptedChild(HungChild):
+    """A shard child whose first wait is interrupted, as by Ctrl-C."""
+
+    def wait(self, timeout=None):
+        """Raise KeyboardInterrupt while waiting out the deadline."""
+        if not self.waits:
+            self.waits.append(timeout)
+            raise KeyboardInterrupt
+        return super().wait(timeout)
+
+
+@pytest.mark.parametrize("ends_on", [(ci.signal.SIGTERM,), ()])
+def test_interrupted_child_is_stopped_as_a_group(monkeypatch, stops, ends_on):
+    """An interrupt while waiting stops the child's whole group: TERM, a
+    grace, KILL while it is unreaped, then a bounded reap (PS-R-013)."""
+    children = []
+
+    def launch(command, **options):
+        """Create one child whose wait is interrupted."""
+        children.append(InterruptedChild(command, ends_on=ends_on, **options))
+        return children[-1]
+
+    monkeypatch.setattr(ci.subprocess, "Popen", launch)
+    with pytest.raises(KeyboardInterrupt):
+        ci.run_child(["pytest"], phase="database", timeout=600)
+    child = children[0]
+    assert child.signals == [(GROUP, ci.signal.SIGTERM), (GROUP, ci.signal.SIGKILL)]
+    assert child.graces == [ci.quality_process.GRACE_SECONDS]
+    assert child.returncode is not None
 
 
 # A late child whose safe dump never runs: it ignores STACK_DUMP_SIGNAL, as a
@@ -1271,6 +1356,8 @@ def test_busy_child_dumps_safely_on_timer_and_deadline(tmp_path, monkeypatch):
             env=env,
             stdout=stream,
             stderr=subprocess.STDOUT,
+            # As run_child starts it: stop_late_child's KILL goes to its group.
+            start_new_session=True,
         )
         try:
             # The per-test dump shows the handler is installed and the test
@@ -1295,7 +1382,7 @@ def test_busy_child_dumps_safely_on_timer_and_deadline(tmp_path, monkeypatch):
     assert "???" not in text and "Fatal Python error" not in text, text
 
 
-def test_hung_child_fails_without_receipt(repository, tmp_path, monkeypatch):
+def test_hung_child_fails_without_receipt(repository, tmp_path, monkeypatch, stops):
     """The finite subprocess deadline cannot create passing coverage evidence."""
     monkeypatch.setattr(ci.subprocess, "Popen", HungChild)
     output = tmp_path / "shard"
@@ -1318,33 +1405,36 @@ def test_hung_child_fails_without_receipt(repository, tmp_path, monkeypatch):
     assert not (output / "receipt.json").exists()
 
 
-class Child:
+class Child(FakeChild):
     """Stand in for one shard child that prints a line and exits.
 
     ``failing`` names the partition that exits with status 2; ``launched``
     collects every child so a test can check each was waited for or stopped.
+    ``hung`` makes every timed wait time out, as a partition stuck outside
+    its own deadline.
     """
 
-    def __init__(self, command, launched, failing=None, **kwargs):
+    def __init__(self, command, launched, failing=None, hung=False, **kwargs):
+        super().__init__()
         self.index = int(command[command.index("--index") + 1])
-        self.command, self.kwargs = command, kwargs
+        self.command, self.kwargs, self.hung = command, kwargs, hung
         self.code = 2 if self.index == failing else 0
         self.stdout = io.BytesIO(f"progress {self.index}\n".encode())
-        self.waited = self.terminated = False
+        self.waited = False
         launched.append(self)
 
-    def poll(self):
-        """A stand-in child is still running until waited for."""
-        return self.code if self.waited else None
+    @property
+    def terminated(self):
+        """Whether run_job sent TERM to this child's group."""
+        return (GROUP, ci.signal.SIGTERM) in self.signals
 
     def wait(self, timeout=None):
-        """Report this child's exit status."""
+        """Report this child's exit status, reaping it, unless it is hung."""
+        if self.hung and not self.exited:
+            raise subprocess.TimeoutExpired(self.command, timeout)
         self.waited = True
+        self.returncode = self.code
         return self.code
-
-    def terminate(self):
-        """Record that run_job stopped this child."""
-        self.terminated = True
 
 
 class Clusters:
@@ -1420,6 +1510,9 @@ def test_packed_job_runs_isolated_partitions_and_fails_on_any(
         )
         assert child.kwargs["env"].items() >= ci.slot_ports(slot).items()
         assert not any(name.startswith("PYTEST_") for name in child.kwargs["env"])
+        # A group of its own, which stop_children can stop whole (#2671 I2).
+        assert child.kwargs["start_new_session"] is True
+        assert child.kwargs["stdin"] == subprocess.DEVNULL
         # Every partition finishes, even after an earlier one failed.
         assert child.waited and not child.terminated
     printed = capsys.readouterr().out
@@ -1460,22 +1553,30 @@ def test_packed_job_starts_children_before_its_clusters(
 
 
 def test_packed_job_stops_its_partitions_when_no_cluster_starts(
-    repository, tmp_path, monkeypatch, capsys
+    repository, tmp_path, monkeypatch, capsys, stops
 ):
     """A cluster that cannot start even empty fails the job loudly and stops
-    the waiting partitions; the sessions are never released."""
+    the waiting partitions' groups (TERM, a grace, KILL, a bounded reap);
+    the sessions are never released."""
     launched = []
     monkeypatch.setattr(ci.subprocess, "Popen", partial(Child, launched=launched))
     clusters = Clusters(fail=True)
     assert ci.run_job(repository, tmp_path / "job", 3, 14, clusters=clusters) == 1
-    assert [child.terminated for child in launched] == [True, True, True]
+    for child in launched:
+        assert child.signals == [
+            (GROUP, ci.signal.SIGTERM),
+            (GROUP, ci.signal.SIGKILL),
+        ]
+        assert child.waited
+    # One grace shared by the three partitions: the first waits it out.
+    assert launched[0].graces == [ci.PARTITION_GRACE_SECONDS]
     assert not (tmp_path / "job-tmp" / "databases-ready").exists()
     assert clusters.finished[1] == {25432, 25433, 25434}
     assert "PostgreSQL for port 25432 did not start" in capsys.readouterr().out
 
 
 def test_packed_job_stops_started_children_when_a_launch_fails(
-    repository, tmp_path, monkeypatch
+    repository, tmp_path, monkeypatch, stops
 ):
     """A partition that cannot start must not leave its siblings orphaned."""
     launched = []
@@ -1562,7 +1663,7 @@ class DoneChild:
         return 0
 
 
-def test_run_child_times_only_a_child_that_exits_on_its_own(monkeypatch):
+def test_run_child_times_only_a_child_that_exits_on_its_own(monkeypatch, stops):
     """A finished child's seconds are recorded under its phase; one stopped
     at its deadline has already failed loudly and is not."""
     timings = {}
@@ -1570,7 +1671,6 @@ def test_run_child_times_only_a_child_that_exits_on_its_own(monkeypatch):
     ci.run_child(["pytest"], phase="baseline 2/6", timeout=600, timings=timings)
     assert list(timings) == ["baseline 2/6"] and timings["baseline 2/6"] >= 0
     monkeypatch.setattr(ci.subprocess, "Popen", HungChild)
-    forbid_pid_signals(monkeypatch)
     with pytest.raises(subprocess.TimeoutExpired):
         ci.run_child(["pytest"], phase="database", timeout=600, timings=timings)
     assert list(timings) == ["baseline 2/6"]
@@ -1710,6 +1810,47 @@ def test_workflow_shard_step_surfaces_the_margin_report():
     for scope in (job, step):
         assert "GITHUB_STEP_SUMMARY" not in scope.get("env", {})
         assert "RUNNER_NAME" not in scope.get("env", {})
+
+
+def test_packed_job_bounds_its_wait_for_partitions(
+    repository, tmp_path, monkeypatch, capsys, stops
+):
+    """A partition stuck past JOB_WAIT_SECONDS (above its own deadline) is
+    logged with the limit and the elapsed time, and every partition's group
+    is stopped; the job fails (#2671 I2, PS-R-012, PS-R-014)."""
+    launched = []
+    monkeypatch.setattr(
+        ci.subprocess, "Popen", partial(Child, launched=launched, hung=True)
+    )
+    assert ci.JOB_WAIT_SECONDS > ci.SHARD_TIMEOUT
+    output = tmp_path / "job"
+    arguments = ["job", "--root", str(repository), "--index", "2", "--count", "14"]
+    assert ci.main([*arguments, "--output", str(output)]) == 2
+    assert all(child.terminated and child.waited for child in launched)
+    err = capsys.readouterr().err
+    # The first of the job's partitions is the one the wait gives up on.
+    first = ci.job_partitions(2, 14)[0]
+    assert f"CI partition {first}/14 still running after " in err
+    assert f"(limit {ci.JOB_WAIT_SECONDS}s)" in err
+
+
+def test_shard_turns_term_into_an_exit(repository, tmp_path, monkeypatch):
+    """A shard process exits on TERM through its own cleanup, so its pytest
+    children, in sessions of their own, are stopped before it ends; the
+    previous handler is restored afterwards (#2671 I2)."""
+    handlers = []
+
+    def run_shard(*args, **kwargs):
+        """Record the TERM handler in force while the shard runs."""
+        handlers.append(ci.signal.getsignal(ci.signal.SIGTERM))
+        return 0
+
+    monkeypatch.setattr(ci, "run_shard", run_shard)
+    before = ci.signal.getsignal(ci.signal.SIGTERM)
+    arguments = ["shard", "--root", str(repository), "--index", "1", "--count", "8"]
+    assert ci.main([*arguments, "--output", str(tmp_path / "shard")]) == 0
+    assert handlers == [ci.terminated]
+    assert ci.signal.getsignal(ci.signal.SIGTERM) is before
 
 
 def test_shard_passes_its_private_temporary_root(repository, tmp_path, monkeypatch):
@@ -2053,21 +2194,28 @@ def test_baseline_timeout_fails_shard_one(repository, tmp_path, monkeypatch):
     assert not (output / "receipt.json").exists()
 
 
-class StoppableChild:
-    """Stand in for a started baseline ``Popen`` that records being killed."""
+class StoppableChild(FakeChild):
+    """Stand in for a started baseline ``Popen`` that records being killed.
+
+    Only KILL to its whole group counts: the cancel must reach the servers
+    a baseline part's tests started too (#2671 I1).
+    """
 
     def __init__(self):
+        super().__init__()
         self.killed = ci.threading.Event()
 
-    def kill(self):
-        """Record the kill, which ends the stand-in's wait."""
-        self.killed.set()
+    def deliver(self, kind, number):
+        """Record the signal; KILL to the group ends the stand-in's wait."""
+        super().deliver(kind, number)
+        if (kind, number) == (GROUP, ci.signal.SIGKILL):
+            self.killed.set()
 
 
 @pytest.mark.parametrize("problem", [KeyboardInterrupt, OSError])
 @pytest.mark.parametrize("baseline_first", [True, False])
 def test_database_failure_stops_the_running_baseline(
-    repository, tmp_path, monkeypatch, capsys, problem, baseline_first
+    repository, tmp_path, monkeypatch, capsys, stops, problem, baseline_first
 ):
     """An interrupt or launch failure on the database side kills every
     baseline part whether it had already started or starts afterwards,
@@ -2100,7 +2248,9 @@ def test_database_failure_stops_the_running_baseline(
     assert not (tmp_path / "shard/receipt.json").exists()
 
 
-def test_database_timeout_waits_for_the_baseline(repository, tmp_path, monkeypatch):
+def test_database_timeout_waits_for_the_baseline(
+    repository, tmp_path, monkeypatch, stops
+):
     """A database timeout, already logged by run_child, lets the still-running
     baseline parts finish on their own deadlines, then is raised; nothing is
     killed."""

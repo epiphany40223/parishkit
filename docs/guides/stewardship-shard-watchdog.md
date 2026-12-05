@@ -159,10 +159,13 @@ every 2 ms ran the full 20 seconds three times, about 1,000 dumps each, with no
   dumps while the main thread waits in C with the GIL released, for example
   on PostgreSQL.
 - At the 30-minute shard deadline, `quality_ci.stop_late_child` signals only
-  its own `Popen`: SIGUSR1 first. The plugin's Python-level handler runs on
+  its own child: SIGUSR1 first. The plugin's Python-level handler runs on
   the main thread between bytecodes, writes a `CI shard deadline` line and the
   same safe dump, then turns off faulthandler's fatal-signal dump. After five
-  seconds SIGABRT ends the child; one still alive ten seconds later is killed.
+  seconds SIGABRT ends the child. Both go to the child alone. The child runs
+  in a session of its own, so once it has exited, or ten seconds after
+  SIGABRT, KILL goes to its whole process group, which also ends any server
+  its tests started, and then it is reaped (#2671).
 - If the main thread never returns to Python, neither trigger can run, and
   SIGABRT's ordinary faulthandler dump is the last resort. It is safe only
   when the stuck thread holds the GIL; if it released the GIL while another
@@ -178,7 +181,7 @@ headroom contract against the browser hints (#2697).
 The plugin and runner tests in `tests/stewardship/test_quality_ci.py` check
 that the option installs the handler and restores the previous one, that the
 timer spans each test and is cancelled when it ends, and that a late child
-gets SIGUSR1, SIGABRT and the kill in order, with their waits, only through
-its `Popen`. An end-to-end case runs a real pytest child whose test spins two
+gets SIGUSR1 and SIGABRT in order, with their waits, to it alone, then KILL
+to its group (all stubbed). An end-to-end case runs a real pytest child whose test spins two
 threads in `ast.walk`: it gets one timer dump and one deadline dump, both
 whole, then ends on SIGABRT with no `Fatal Python error` and no second dump.
