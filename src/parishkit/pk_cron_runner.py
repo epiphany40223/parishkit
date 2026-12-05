@@ -43,6 +43,12 @@ EXIT_CONFIG_ERROR = 2
 EXIT_LOCKED = 3
 EXIT_TIMEOUT = 4
 
+# Every job has a time limit (PS-R-012). A job without a configured
+# ``timeout`` gets the default; a configured one must be a whole number of
+# seconds between 1 and the upper bound.
+DEFAULT_JOB_TIMEOUT = 3600.0
+MAX_JOB_TIMEOUT = 86400.0
+
 DEFAULT_RUNNER_CONFIG = default_config_dir() / "runner.yaml"
 _IMPORTED_DEFAULT_RUNNER_CONFIG = DEFAULT_RUNNER_CONFIG
 DEFAULT_LOCK_FILE = default_run_dir() / "runner.lock"
@@ -73,9 +79,10 @@ class LockConfig:
 class JobConfig:
     """A single command the runner can execute.
 
-    ``command`` is an argv list (never a shell string). ``timeout`` is in
-    seconds; ``None`` means wait indefinitely. Disabled jobs are skipped unless
-    explicitly requested.
+    ``command`` is an argv list (never a shell string). ``timeout`` is the
+    job's time limit in seconds; it is required to be positive and at most
+    ``MAX_JOB_TIMEOUT`` (PS-R-012), and defaults to ``DEFAULT_JOB_TIMEOUT``.
+    Disabled jobs are skipped unless explicitly requested.
     """
 
     name: str
@@ -83,7 +90,24 @@ class JobConfig:
     enabled: bool = True
     cwd: Path | None = None
     env: dict[str, str] = field(default_factory=dict)
-    timeout: float | None = None
+    timeout: float = DEFAULT_JOB_TIMEOUT
+
+    def __post_init__(self) -> None:
+        """Refuse a missing, non-positive or over-long time limit (PS-R-012).
+
+        Library callers may pass fractional seconds; configuration and CLI
+        values are checked more strictly by ``parse_job_timeout``.
+        """
+        timeout = self.timeout
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, int | float)
+            or not 0 < timeout <= MAX_JOB_TIMEOUT
+        ):
+            raise ConfigError(
+                f"job {self.name} timeout must be a number of seconds above 0 "
+                f"and at most {int(MAX_JOB_TIMEOUT)}"
+            )
 
 
 @dataclass(frozen=True)
@@ -230,6 +254,25 @@ def parse_duration(value: str | int | float | None) -> float | None:
     if unit not in multipliers or not number.isdigit() or int(number) < 1:
         raise ConfigError(f"invalid duration: {value}")
     return float(int(number) * multipliers[unit])
+
+
+def parse_job_timeout(value: str | int | float | None, key: str = "timeout") -> float:
+    """Parse a job time limit, applying the default and the bounds (PS-R-012).
+
+    ``None`` or empty means "not set" and yields ``DEFAULT_JOB_TIMEOUT``. Any
+    other value goes through ``parse_duration`` and must then be a whole
+    number of seconds from 1 to ``MAX_JOB_TIMEOUT``; ``0``, fractions and
+    values above the bound raise ``ConfigError`` naming ``key``.
+    """
+    seconds = parse_duration(value)
+    if seconds is None:
+        return DEFAULT_JOB_TIMEOUT
+    if not seconds.is_integer() or not 1 <= seconds <= MAX_JOB_TIMEOUT:
+        raise ConfigError(
+            f"{key} must be a whole number of seconds from 1 to "
+            f"{int(MAX_JOB_TIMEOUT)} (for example 15m or 2h)"
+        )
+    return seconds
 
 
 def _path(value: Any, key: str) -> Path | None:
@@ -402,7 +445,7 @@ def _parse_job(raw: Any, *, base_dir: Path | None) -> JobConfig:
         enabled=_bool_value(raw.get("enabled"), f"job {name}.enabled", default=True),
         cwd=cwd,
         env=env,
-        timeout=parse_duration(raw.get("timeout")),
+        timeout=parse_job_timeout(raw.get("timeout"), f"job {name}.timeout"),
     )
 
 
@@ -777,7 +820,7 @@ def _single_command_config(args: argparse.Namespace) -> RunnerConfig:
             JobConfig(
                 name="command",
                 command=args.command,
-                timeout=parse_duration(args.timeout),
+                timeout=parse_job_timeout(args.timeout, "--timeout"),
             )
         ],
         stop_on_first_failure=True,
@@ -802,7 +845,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--stale-action",
         choices=["exit-and-alert", "remove-and-continue", "fail-closed"],
     )
-    parser.add_argument("--timeout")
+    parser.add_argument(
+        "--timeout",
+        help="time limit for every job this run, from 1s to 1d (default 1h)",
+    )
     parser.add_argument(
         "--command",
         nargs=argparse.REMAINDER,
@@ -928,7 +974,7 @@ def _apply_cli_overrides(
         else config.lock.stale_after
     )
     stale_action = args.stale_action or config.lock.stale_action
-    timeout = parse_duration(args.timeout) if args.timeout else None
+    timeout = parse_job_timeout(args.timeout, "--timeout") if args.timeout else None
     # A CLI timeout is a blanket override applied uniformly to all jobs.
     jobs = (
         [replace(job, timeout=timeout) for job in config.jobs]

@@ -10,10 +10,14 @@ from pathlib import Path
 import pytest
 
 from parishkit import pk_cron_runner as runner
+from parishkit.config import ConfigError
 from parishkit.pk_cron_runner import (
+    DEFAULT_JOB_TIMEOUT,
+    EXIT_CONFIG_ERROR,
     EXIT_JOB_FAILED,
     EXIT_SUCCESS,
     EXIT_TIMEOUT,
+    MAX_JOB_TIMEOUT,
     JobConfig,
     LockConfig,
     LockFile,
@@ -24,6 +28,7 @@ from parishkit.pk_cron_runner import (
     is_lock_stale,
     main,
     parse_duration,
+    parse_job_timeout,
     parse_runner_config,
     run_job,
     run_jobs,
@@ -564,6 +569,72 @@ def test_parse_duration_rejects_bool():
     """A boolean is not accepted as a duration (bool is a subclass of int)."""
     with pytest.raises(Exception, match="duration"):
         parse_duration(True)
+
+
+@pytest.mark.parametrize(
+    ("value", "seconds"),
+    [(None, DEFAULT_JOB_TIMEOUT), ("", DEFAULT_JOB_TIMEOUT), ("15m", 900), (1, 1)],
+)
+def test_parse_job_timeout_accepts_bounded_whole_seconds(value, seconds):
+    """PS-R-012: an unset job limit gets the default; a set one is whole
+    seconds within bounds, the upper bound itself included."""
+    assert parse_job_timeout(value) == seconds
+    assert parse_job_timeout(int(MAX_JOB_TIMEOUT)) == MAX_JOB_TIMEOUT
+    assert parse_job_timeout("1d") == MAX_JOB_TIMEOUT
+
+
+@pytest.mark.parametrize("value", [0, "0s", "0", 1.5, "2d", "90000s", True, "abc"])
+def test_parse_job_timeout_refuses_zero_fractions_and_over_bound(value):
+    """PS-R-012: zero, fractions, values above the bound and non-numbers are
+    refused, naming the setting."""
+    with pytest.raises(ConfigError):
+        parse_job_timeout(value, "job slow.timeout")
+
+
+@pytest.mark.parametrize("value", [None, 0, -1, MAX_JOB_TIMEOUT + 1, True, "60"])
+def test_job_config_requires_a_bounded_timeout(value):
+    """PS-R-012: JobConfig itself refuses a missing or unbounded limit, so no
+    library caller can start a job that may wait forever."""
+    with pytest.raises(ConfigError, match="timeout"):
+        JobConfig("slow", ["true"], timeout=value)
+
+
+def test_job_config_and_parsed_jobs_default_to_bounded_timeout():
+    """PS-R-012: a job with no configured timeout gets the default limit."""
+    config = parse_runner_config({"jobs": [{"name": "job", "command": ["true"]}]})
+
+    assert JobConfig("job", ["true"]).timeout == DEFAULT_JOB_TIMEOUT
+    assert config.jobs[0].timeout == DEFAULT_JOB_TIMEOUT
+
+
+def test_parse_runner_config_refuses_unbounded_job_timeout():
+    """PS-R-012: a configured job timeout above the bound is a config error
+    that names the job."""
+    with pytest.raises(ConfigError, match="job slow.timeout"):
+        parse_runner_config(
+            {"jobs": [{"name": "slow", "command": ["true"], "timeout": "2d"}]}
+        )
+
+
+@pytest.mark.parametrize("value", ["0", "2d", "1.5m"])
+def test_main_refuses_unbounded_cli_timeout(tmp_path, value):
+    """PS-R-012: a --timeout outside the bounds exits 2 before any job runs."""
+    marker = tmp_path / "ran"
+    exit_code = main(
+        [
+            "--lock-file",
+            str(tmp_path / "runner.lock"),
+            "--timeout",
+            value,
+            "--command",
+            sys.executable,
+            "-c",
+            f"open({str(marker)!r}, 'w').close()",
+        ]
+    )
+
+    assert exit_code == EXIT_CONFIG_ERROR
+    assert not marker.exists()
 
 
 def test_parse_runner_config_rejects_shell_string_command():

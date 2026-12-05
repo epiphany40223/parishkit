@@ -76,7 +76,7 @@ and is not a mutating tool. The runner therefore never calls
 | `--lock-file` | path | Override the lock file path (config and default ignored). |
 | `--stale-after` | duration string | Override the stale-lock age threshold (e.g. `16m`). |
 | `--stale-action` | choice | One of `exit-and-alert`, `remove-and-continue`, `fail-closed`. |
-| `--timeout` | duration string | Blanket per-job timeout applied to **every** job this run. |
+| `--timeout` | duration string | Blanket per-job timeout applied to **every** job this run (`parse_job_timeout`: whole seconds, 1 s to 24 h). |
 | `--command` | `argparse.REMAINDER` | Run a single ad-hoc command instead of a config file. |
 
 Notes on the tool-specific flags:
@@ -87,8 +87,9 @@ Notes on the tool-specific flags:
   error → exit 2, even if a default config exists (the default job must not be
   used as a fallback).
 - Duration strings (`--stale-after`, `--timeout`) are parsed by `parse_duration`
-  (see [§4](#4-configuration-schema)). A CLI `--timeout` overrides the timeout on
-  *all* jobs; an absent `--timeout` leaves configured per-job timeouts untouched.
+  (see [§4](#4-configuration-schema)); `--timeout` is further bounded by
+  `parse_job_timeout`. A CLI `--timeout` overrides the timeout on *all* jobs; an
+  absent `--timeout` leaves configured per-job timeouts untouched.
 - `--lock-file`, `--stale-after`, `--stale-action` each fall back to the
   config-file lock value when not given (`_apply_cli_overrides`).
 
@@ -153,7 +154,7 @@ Cross-section resolution in `parse_runner_config`:
 | `enabled` | bool | `true` | Strict bool; disabled jobs are skipped unless explicitly included. |
 | `cwd` | string path | `None` | `~` expanded; relative resolved against config dir; passed to the child as its working directory. |
 | `env` | map[str,str] | `{}` | Must be a mapping of string→string; layered over the inherited environment. |
-| `timeout` | duration | `None` | `parse_duration`; `None` = wait indefinitely. |
+| `timeout` | duration | `1h` | `parse_job_timeout` (see below); every job has a limit. |
 
 ### `parse_duration` (used by `lock.stale_after`, `job.timeout`, `--stale-after`, `--timeout`)
 
@@ -168,11 +169,22 @@ Cross-section resolution in `parse_runner_config`:
   valid; `"0s"`, `"1.5m"`, `"abc"`, `"m"` raise `ConfigError`.
 - Other types → `ConfigError`.
 
+### `parse_job_timeout` (used by `job.timeout` and `--timeout`)
+
+Every job has a time limit
+([PS-R-012](../process-safety/spec.md#limits-stopping-and-reaping)).
+`parse_job_timeout(value, key)` returns `DEFAULT_JOB_TIMEOUT` (3600 s) for
+`None` or `""`; otherwise it parses the value with `parse_duration` and requires
+a whole number of seconds from 1 to `MAX_JOB_TIMEOUT` (86400 s, one day), so
+`0`, `1.5`, `"2d"` and `"90000s"` raise a `ConfigError` naming the key (exit 2).
+`JobConfig` itself refuses a timeout that is missing, not a number, not above 0
+or above `MAX_JOB_TIMEOUT`; library callers may pass fractional seconds.
+
 ### `--command` (single-command) mode config
 
 When `--command` is used, `_single_command_config` builds a `RunnerConfig`
 without a YAML file: one `JobConfig(name="command", command=args.command,
-timeout=parse_duration(args.timeout))`, lock path from `--lock-file` (else the
+timeout=parse_job_timeout(args.timeout))`, lock path from `--lock-file` (else the
 default `run/runner.lock`), `stale_after`/`stale_action` from CLI (default action
 `exit-and-alert`), and `stop_on_first_failure=True`.
 

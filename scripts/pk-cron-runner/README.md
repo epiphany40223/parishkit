@@ -7,6 +7,8 @@ safety features that bare cron does not give you:
 - **Lock files**, so two runs cannot overlap and step on each other.
 - **Stale-lock recovery**, so a crashed run does not block future runs forever.
 - **Per-job timeouts**, so a hung job is cleaned up instead of running forever.
+  Every job has one: a job without `timeout` gets one hour, and a configured
+  `timeout` must be from `1s` to `1d`.
 - **Captured logs** in JSON Lines format.
 - **Optional Slack summaries** on failure (or on success, if you want them).
 
