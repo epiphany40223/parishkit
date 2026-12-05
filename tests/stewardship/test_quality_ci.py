@@ -33,20 +33,22 @@ ROOT = Path(__file__).resolve().parents[2]
 BASELINE = sorted(f"tests/test_b.py::test_{n}" for n in range(30))
 
 
-def write_baseline(directory, nodes=BASELINE):
-    """Write every baseline part's receipt for ``nodes``, as the parts would."""
-    for part in range(1, ci.BASELINE_PARTS + 1):
+def write_baseline(directory, nodes=BASELINE, parts=None):
+    """Write the receipts of ``parts`` (by default every baseline part) for
+    ``nodes``, as the parts would."""
+    for part in parts or range(1, ci.BASELINE_PARTS + 1):
         share = baseline_partition(nodes, part, ci.BASELINE_PARTS)
         ci.baseline_evidence(directory, part).write_text(
             json.dumps(baseline_receipt(part, ci.BASELINE_PARTS, nodes, share, share))
         )
 
 
-def baseline_digests(directory):
-    """The shard receipt's digests of the baseline parts' receipts."""
+def baseline_digests(directory, parts=None):
+    """The shard receipt's digests of ``parts``' receipts (by default every
+    baseline part's)."""
     return [
         hashlib.sha256(ci.baseline_evidence(directory, part).read_bytes()).hexdigest()
-        for part in range(1, ci.BASELINE_PARTS + 1)
+        for part in parts or range(1, ci.BASELINE_PARTS + 1)
     ]
 
 
@@ -80,14 +82,25 @@ def test_workflow_partition_count_matches_required_combiner():
         f"PARTITIONS_PER_JOB={ci.PARTITIONS_PER_JOB} needs {jobs_needed} jobs"
     )
     assert workflow_partitions(shard, count) == list(range(1, count + 1))
-    # Job one also runs every baseline part beside its partitions (#1205).
-    # Its single, half-share partition needs one cluster rather than three and
-    # ends long before the parts, so its runner may hold two pytest processes
-    # more than the others (#2065, #2508), never three.
-    assert ci.job_partitions(1, count) == [1]
-    assert len(ci.job_partitions(1, count)) + ci.BASELINE_PARTS <= (
-        ci.PARTITIONS_PER_JOB + 2
-    ), "job one would run more pytest processes than its runner can hold"
+    # The PostgreSQL group stays at about half the account's twenty
+    # concurrent job slots (#2065, #2707).
+    assert jobs_needed <= 11, "the PostgreSQL group would crowd out other jobs"
+    # Each carrier job runs its baseline parts beside its one partition
+    # (#1205). That half-share partition needs one cluster rather than three,
+    # so its runner may hold one pytest process more than the others, never
+    # two: four parts beside partition one saturated job one's 4 vCPUs
+    # (#2508, #2707). Every part runs on exactly one carrier.
+    light = ci.carriers(count)
+    for job in range(1, light + 1):
+        assert ci.job_partitions(job, count) == [job]
+        assert 1 + len(ci.baseline_parts(job, count)) <= (ci.PARTITIONS_PER_JOB + 1), (
+            f"carrier job {job} would run more pytest processes than its runner holds"
+        )
+    assert sorted(
+        part
+        for index in range(1, count + 1)
+        for part in ci.baseline_parts(index, count)
+    ) == list(range(1, ci.BASELINE_PARTS + 1))
     run = next(
         step["run"]
         for step in shard["steps"]
@@ -99,13 +112,18 @@ def test_workflow_partition_count_matches_required_combiner():
 @pytest.mark.parametrize("count", [1, 2, 3, 4, 8, 14, 16, 22, 32])
 @pytest.mark.parametrize("per_job", [1, 2, 3, 4])
 def test_packed_jobs_cover_every_partition_once(count, per_job):
-    """Packing never drops or repeats a partition, and partition one, which
-    also runs the non-database baseline, shares a runner with the fewest."""
+    """Packing never drops or repeats a partition, and each carrier, which
+    also runs non-database baseline parts, has a runner to itself."""
     jobs = ci.job_count(count, per_job)
     packed = [ci.job_partitions(job, count, per_job) for job in range(1, jobs + 1)]
     assert [index for group in packed for index in group] == list(range(1, count + 1))
     assert all(1 <= len(group) <= per_job for group in packed)
-    assert len(packed[0]) == min(len(group) for group in packed)
+    light = ci.carriers(count)
+    assert packed[:light] == [[index] for index in range(1, light + 1)]
+    # Every part runs once, on a carrier, each carrier taking its turn.
+    parts = [ci.baseline_parts(index, count) for index in range(1, count + 1)]
+    assert sorted(sum(parts, [])) == list(range(1, ci.BASELINE_PARTS + 1))
+    assert all(parts[:light]) and not any(parts[light:])
     for job in (0, jobs + 1, "1", True):
         with pytest.raises(ValueError):
             ci.job_partitions(job, count, per_job)
@@ -219,16 +237,18 @@ def test_cost_balancing_keeps_slow_cases_separate(monkeypatch):
 
 
 @pytest.mark.parametrize("size", [8000, 2000, 150])
-def test_shard_one_takes_half_a_share(monkeypatch, size):
-    """Shard one's runner also runs the CPU-heavy baseline parts (#2065), so
-    shard one gets about half the database work of any other shard."""
+def test_carriers_take_half_a_share(monkeypatch, size):
+    """The carriers' runners also run the CPU-heavy baseline parts (#2065,
+    #2707), so each carrier gets about half the database work of any other
+    shard."""
     monkeypatch.setattr(sharding, "SLOW_TEST_SECONDS", {})
     monkeypatch.setattr(sharding, "MODULE_SECONDS", {})
     nodes = [f"test_a.py::case[{n}]" for n in range(size)]
     groups = [partition(nodes, index, 8) for index in range(1, 9)]
-    share = size / 7.5
-    assert abs(len(groups[0]) - share / 2) <= 1
-    assert all(abs(len(group) - share) <= 1 for group in groups[1:])
+    assert sharding.carriers(8) == 2
+    share = size / 7
+    assert all(abs(len(group) - share / 2) <= 1 for group in groups[:2])
+    assert all(abs(len(group) - share) <= 1 for group in groups[2:])
     assert sorted(node for group in groups for node in group) == sorted(nodes)
 
 
@@ -288,21 +308,23 @@ def repository(tmp_path):
     return root
 
 
-def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False):
-    """Produce genuine raw coverage for opposite branches in two separate jobs.
+def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False, count=2):
+    """Produce genuine raw coverage for opposite branches in separate jobs.
 
     With ``contexts``, job N's execution is recorded as test ``nodes[N]``.
+    Each carrier partition of ``count`` holds its own baseline parts.
     """
     directory = tmp_path / "artifacts"
     if nodes is None:
         nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(20)]
     monkeypatch.setattr(ci, "database_collection", lambda root: sorted(nodes))
     monkeypatch.setattr(ci, "baseline_collection", lambda root: list(BASELINE))
-    for index in (1, 2):
+    for index in range(1, count + 1):
         output = directory / str(index)
         output.mkdir(parents=True)
-        if index == 1:
-            write_baseline(output)
+        parts = ci.baseline_parts(index, count)
+        if parts:
+            write_baseline(output, parts=parts)
         data = output / "coverage.data"
         cov = Coverage(data_file=str(data), branch=True, config_file=False)
         cov.start()
@@ -312,7 +334,7 @@ def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False):
             exec(compile(path.read_text(), str(path), "exec"), {"value": index == 1})
         cov.stop()
         cov.save()
-        selected = partition(nodes, index, 2)
+        selected = partition(nodes, index, count)
         tests = output / "tests.json"
         tests.write_text(
             json.dumps(
@@ -328,9 +350,9 @@ def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False):
                 {
                     "schema": 2,
                     "index": index,
-                    "count": 2,
-                    "baseline": index == 1,
-                    "baseline_sha256": baseline_digests(output) if index == 1 else [],
+                    "count": count,
+                    "baseline": bool(parts),
+                    "baseline_sha256": baseline_digests(output, parts) if parts else [],
                     "root": str(root),
                     "tree": tree_digest(root),
                     "data_sha256": hashlib.sha256(data.read_bytes()).hexdigest(),
@@ -341,10 +363,12 @@ def artifacts(root, tmp_path, monkeypatch, *, nodes=None, contexts=False):
     return directory
 
 
-def test_real_coverage_union(repository, tmp_path, monkeypatch, capsys):
-    """Opposite partial branches combine to 100%, rather than being averaged."""
-    directory = artifacts(repository, tmp_path, monkeypatch)
-    assert ci.combine(repository, directory, tmp_path / "combined.json", 2) == 0
+@pytest.mark.parametrize("count", [2, 3])
+def test_real_coverage_union(repository, tmp_path, monkeypatch, capsys, count):
+    """Opposite partial branches combine to 100%, rather than being averaged,
+    with the baseline on one carrier or split between two (#2707)."""
+    directory = artifacts(repository, tmp_path, monkeypatch, count=count)
+    assert ci.combine(repository, directory, tmp_path / "combined.json", count) == 0
     printed = capsys.readouterr().out
     assert "lines 100.00%; branches 100.00%" in printed
     assert (
@@ -400,10 +424,47 @@ def test_incomplete_baseline_evidence_fails(repository, tmp_path, monkeypatch, p
         ci.combine(repository, directory, tmp_path / "combined.json", 2)
 
 
+@pytest.mark.parametrize("problem", ["missing", "moved", "short"])
+def test_two_carriers_must_together_run_every_part(
+    repository, tmp_path, monkeypatch, problem
+):
+    """With two carriers, each must bring exactly its own parts' evidence:
+    a carrier without them, a part moved to the other carrier, or a
+    self-consistent part that ran less than its share all fail (#2707)."""
+    directory = artifacts(repository, tmp_path, monkeypatch, count=3)
+    path = directory / "2/receipt.json"
+    receipt = json.loads(path.read_text())
+    if problem == "missing":
+        receipt["baseline_sha256"] = []
+    elif problem == "moved":
+        # Partition one also claims partition two's first part.
+        moved = ci.baseline_parts(2, 3)[0]
+        write_baseline(directory / "1", parts=[moved])
+        path = directory / "1/receipt.json"
+        receipt = json.loads(path.read_text())
+        receipt["baseline_sha256"] = baseline_digests(
+            directory / "1", ci.baseline_parts(1, 3) + [moved]
+        )
+    else:
+        last = ci.baseline_parts(2, 3)[-1]
+        share = baseline_partition(BASELINE, last, ci.BASELINE_PARTS)[1:]
+        ci.baseline_evidence(directory / "2", last).write_text(
+            json.dumps(
+                baseline_receipt(last, ci.BASELINE_PARTS, BASELINE, share, share)
+            )
+        )
+        receipt["baseline_sha256"] = baseline_digests(
+            directory / "2", ci.baseline_parts(2, 3)
+        )
+    path.write_text(json.dumps(receipt))
+    with pytest.raises(ValueError):
+        ci.combine(repository, directory, tmp_path / "combined.json", 3)
+
+
 def test_partition_two_cannot_claim_baseline_evidence(
     repository, tmp_path, monkeypatch
 ):
-    """Only partition one runs the baseline; any other carries no parts."""
+    """A partition that is no carrier runs no baseline parts."""
     directory = artifacts(repository, tmp_path, monkeypatch)
     path = directory / "2/receipt.json"
     receipt = json.loads(path.read_text())
@@ -528,8 +589,10 @@ def test_incomplete_evidence_fails(repository, tmp_path, monkeypatch, problem):
         ci.combine(repository, directory, report, 2)
 
 
-# Each baseline part's run_child phase, such as "baseline 1/2".
-PARTS = [ci.baseline_label(part) for part in range(1, ci.BASELINE_PARTS + 1)]
+# Shard one of eight's baseline parts and their run_child phases, such as
+# "baseline 1/6"; the other carrier, shard two, runs the rest.
+ONE_OF_EIGHT = ci.baseline_parts(1, 8)
+PARTS = [ci.baseline_label(part) for part in ONE_OF_EIGHT]
 
 
 def child_call(run, phase):
@@ -551,8 +614,8 @@ def test_failed_shard_never_publishes_receipt(
     """A passing baseline cannot mask failed, empty or crashed database
     execution, nor the reverse, though both always run, each to its own
     deadline (#1200)."""
-    # Only the last baseline part fails; the others pass.
-    last = ci.baseline_label(ci.BASELINE_PARTS)
+    # Only the shard's last baseline part fails; the others pass.
+    last = PARTS[-1]
     run = Mock(
         side_effect=lambda command, **kwargs: subprocess.CompletedProcess(
             command,
@@ -572,7 +635,7 @@ def test_failed_shard_never_publishes_receipt(
     assert not (output / "receipt.json").exists()
     # Counted from call_args_list: shard one calls run_child from several
     # threads, and Python 3.12's Mock.call_count += 1 can lose an update.
-    assert len(run.call_args_list) == 1 + ci.BASELINE_PARTS
+    assert len(run.call_args_list) == 1 + len(PARTS)
     command = child_call(run, "database").args[0]
     assert "--require-postgresql-tests" in command
     assert "--ci-shard=1/8" in command
@@ -1113,9 +1176,9 @@ def test_packed_job_runs_isolated_partitions_and_fails_on_any(
         ci.subprocess, "Popen", partial(Child, launched=launched, failing=failing)
     )
     output = tmp_path / "job"
-    assert ci.run_job(repository, output, 2, 14) == (1 if failing else 0)
+    assert ci.run_job(repository, output, 3, 14) == (1 if failing else 0)
     assert output.is_dir()
-    assert [child.index for child in launched] == ci.job_partitions(2, 14)
+    assert [child.index for child in launched] == ci.job_partitions(3, 14)
     for slot, child in enumerate(launched):
         command, index = child.command, child.index
         assert command[3] == "shard"
@@ -1140,7 +1203,7 @@ def test_packed_job_runs_isolated_partitions_and_fails_on_any(
     # Each partition has its own cluster on its slot's port; only a failed
     # partition's cluster log is printed (#2534).
     slots = [
-        (f"pk-ci-postgres-run-2-{slot + 1}", int(ports["PARISHKIT_TEST_POSTGRES_PORT"]))
+        (f"pk-ci-postgres-run-3-{slot + 1}", int(ports["PARISHKIT_TEST_POSTGRES_PORT"]))
         for slot, ports in enumerate(map(ci.slot_ports, range(3)))
     ]
     assert fake_clusters.provided == (slots, 26379, "d" * 64)
@@ -1163,7 +1226,7 @@ def test_packed_job_starts_children_before_its_clusters(
     launched = []
     monkeypatch.setattr(ci.subprocess, "Popen", partial(Child, launched=launched))
     clusters = Clusters(launched=launched)
-    assert ci.run_job(repository, tmp_path / "job", 2, 14, clusters=clusters) == 0
+    assert ci.run_job(repository, tmp_path / "job", 3, 14, clusters=clusters) == 0
     assert len(launched) == 3 and clusters.provided
 
 
@@ -1175,7 +1238,7 @@ def test_packed_job_stops_its_partitions_when_no_cluster_starts(
     launched = []
     monkeypatch.setattr(ci.subprocess, "Popen", partial(Child, launched=launched))
     clusters = Clusters(fail=True)
-    assert ci.run_job(repository, tmp_path / "job", 2, 14, clusters=clusters) == 1
+    assert ci.run_job(repository, tmp_path / "job", 3, 14, clusters=clusters) == 1
     assert [child.terminated for child in launched] == [True, True, True]
     assert not (tmp_path / "job-tmp" / "databases-ready").exists()
     assert clusters.finished[1] == {25432, 25433, 25434}
@@ -1197,7 +1260,7 @@ def test_packed_job_stops_started_children_when_a_launch_fails(
     monkeypatch.setattr(ci.subprocess, "Popen", launch)
     clusters = Clusters()
     with pytest.raises(OSError):
-        ci.run_job(repository, tmp_path / "job", 2, 14, clusters=clusters)
+        ci.run_job(repository, tmp_path / "job", 3, 14, clusters=clusters)
     assert [child.terminated for child in launched] == [True]
     # No cluster was started, but any leftover is still cleaned up.
     assert clusters.provided is None and clusters.finished
@@ -1211,7 +1274,7 @@ def test_shard_passes_its_private_temporary_root(repository, tmp_path, monkeypat
     ci.run_shard(repository, tmp_path / "shard", 1, 8, tmp_path / "temporary")
     database = child_call(run, "database").args[0]
     assert f"--basetemp={tmp_path / 'temporary'}" in database
-    for part, phase in enumerate(PARTS, start=1):
+    for part, phase in zip(ONE_OF_EIGHT, PARTS, strict=True):
         baseline = child_call(run, phase).args[0]
         assert f"--basetemp={tmp_path / f'temporary-baseline-{part}'}" in baseline
 
@@ -1331,7 +1394,8 @@ def test_successful_shard_baseline_and_deadline(
     assert receipt["baseline"] is (index == 1)
     if index == 1:
         assert receipt["baseline_sha256"] == baseline_digests(output)
-        for part, phase in enumerate(PARTS, start=1):
+        for part in range(1, ci.BASELINE_PARTS + 1):
+            phase = ci.baseline_label(part)
             baseline = child_call(run, phase)
             assert baseline.kwargs["timeout"] == ci.SHARD_TIMEOUT
             assert baseline.kwargs["prefix"] == f"[{phase}] "
@@ -1362,14 +1426,15 @@ def test_shard_one_refuses_incomplete_baseline_parts(
 ):
     """Every part must leave its receipt, the parts must have collected the
     same suite, and their shares must add up to it; otherwise shard one
-    writes no receipt (#1205)."""
+    writes no receipt (#1205). A lone carrier (two partitions) runs every
+    part."""
     output = tmp_path / "shard"
     nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(20)]
 
     def execute(command, **kwargs):
         """Children all pass; the baseline parts' receipts are then spoiled."""
         if kwargs["phase"] == "database":
-            selected = partition(nodes, 1, 8)
+            selected = partition(nodes, 1, 2)
             (output / "tests.json").write_text(
                 json.dumps(
                     {"universe": nodes, "selected": selected, "completed": selected}
@@ -1415,7 +1480,7 @@ def test_shard_one_refuses_incomplete_baseline_parts(
     monkeypatch.setattr(ci, "run_child", Mock(side_effect=execute))
     monkeypatch.setattr(ci, "merge_coverage", Mock())
     with pytest.raises((ValueError, OSError)):
-        ci.run_shard(repository, output, 1, 8)
+        ci.run_shard(repository, output, 1, 2)
     assert not (output / "receipt.json").exists()
 
 
@@ -1444,7 +1509,7 @@ def test_baseline_timeout_fails_shard_one(repository, tmp_path, monkeypatch):
         ci.run_shard(repository, output, 1, 8)
     # Counted from call_args_list: shard one calls run_child from several
     # threads, and Python 3.12's Mock.call_count += 1 can lose an update.
-    assert len(run.call_args_list) == 1 + ci.BASELINE_PARTS
+    assert len(run.call_args_list) == 1 + len(PARTS)
     assert not (output / "receipt.json").exists()
 
 
@@ -1695,9 +1760,14 @@ def test_actual_plugin_baseline_parts(tmp_path, body):
         return
     universe = ci.baseline_collection(root)
     assert len(universe) == 26
-    ci.verify_baseline(directory, baseline_digests(directory), universe)
+    parts = list(range(1, ci.BASELINE_PARTS + 1))
+    digests = baseline_digests(directory)
+    ci.verify_baseline_split(
+        ci.verify_baseline(directory, parts, digests, universe), universe
+    )
     with pytest.raises(ValueError, match="exactly once|complete share"):
-        ci.verify_baseline(directory, baseline_digests(directory), universe[1:])
+        shares = ci.verify_baseline(directory, parts, digests, universe[1:])
+        ci.verify_baseline_split(shares, universe[1:])
 
 
 @pytest.mark.parametrize(
@@ -1759,8 +1829,9 @@ def selected_shard(repository, tmp_path, monkeypatch, index, nodes, subset, **op
 
     def execute(command, **kwargs):
         """Stand in for successful children, each writing its evidence."""
-        if kwargs["phase"] == PARTS[0]:
-            write_baseline(output)
+        if kwargs["phase"].startswith("baseline "):
+            part = int(kwargs["phase"].split()[1].split("/")[0])
+            write_baseline(output, parts=[part])
         if ci.DATABASE_TESTS in command:
             selected = partition(subset, index, 14)
             (output / "tests.json").write_text(
@@ -1829,7 +1900,7 @@ def test_unselected_shard_cannot_claim_an_empty_or_subset_partition(
     """Only a selection may run fewer tests than its partition of the suite."""
     nodes = [f"tests/stewardship/database/test_a.py::test_{n}" for n in range(20)]
     with pytest.raises(ValueError, match="Incomplete"):
-        selected_shard(repository, tmp_path, monkeypatch, 2, nodes, nodes[:1])
+        selected_shard(repository, tmp_path, monkeypatch, 3, nodes, nodes[:1])
 
 
 def test_measured_shards_record_per_test_contexts(repository):

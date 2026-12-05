@@ -28,22 +28,23 @@ duplicating full local and CI acceptance runs during ordinary development.
 
 ## Parallel CI and live progress
 
-Pull-request CI runs twenty-eight deterministic PostgreSQL partitions on ten
-runners (#1529, #2065), up to three at once per runner, each partition with
-its own PostgreSQL/Valkey cluster. Packing leaves runner slots free for other PRs'
-runs (#158, #625); the
+Pull-request CI runs twenty-nine deterministic PostgreSQL partitions on
+eleven runners (#1529, #2065, #2707), up to three at once per runner, each
+partition with its own PostgreSQL/Valkey cluster. Packing leaves runner slots
+free for other PRs' runs (#158, #625); the
 [test-efficiency guide](stewardship-test-efficiency.md#postgresql-partition-packing)
-explains the choice and how to retune it. Only partition one also runs
-the credential-free baseline, beside its database tests rather than before
-them (#1200), so it carries half a database share (#2065). The baseline is
-split by node ID into `BASELINE_PARTS` parts that run at the same time
-(#1205). Each part writes a receipt that records
+explains the choice and how to retune it. Only the two carrier partitions,
+one and two, also run the credential-free baseline, beside their database
+tests rather than before them (#1200), each alone on its runner with half a
+database share (#2065, #2707). The baseline is split by node ID into
+`BASELINE_PARTS` parts that run at the same time, dealt out to the carriers
+in turn (#1205, #2707). Each part writes a receipt that records
 the count and digest of the suite it collected, of its share and of the tests
-it completed. Every part's coverage is merged into the partition's raw
+it completed. Every part's coverage is merged into its carrier's raw
 coverage database before the partition's receipt is written. The required
 `stewardship-postgresql` check independently collects the full database test
 universe and the unsplit baseline. It requires successful receipts for all
-twenty-eight exact partitions from the same source tree. It also requires each
+twenty-nine exact partitions from the same source tree. It also requires each
 baseline part's receipt to match its share of that baseline, and the shares to
 be disjoint and to cover all of it. It then combines raw line/branch data before
 enforcing both 80% floors. Missing, failed, skipped, cancelled or stale
@@ -89,7 +90,7 @@ hang that begins in a shard's last five minutes reaches the shard deadline
 first; the runner then asks the child for the same safe dump before ending it.
 Browser jobs keep their own 120-second diagnostic. Each test subprocess has a
 30-minute deadline: a partition's database run, and each baseline part beside
-partition one's.
+its carrier's.
 On timeout, the log names the run stopped, its limit and the elapsed time.
 Each packed job has a 40-minute limit, and aggregation has
 a 10-minute limit. Slowest-test summaries are retained in job logs. A deadline
@@ -136,8 +137,8 @@ PARISHKIT_TEST_POSTGRES_PORT=55440 PARISHKIT_TEST_VALKEY_PORT=56381 \
 ```
 
 Use indexes 1–4, the same count, and distinct new `shard-N` output directories
-under one new external parent. Only shard one runs the complete baseline, in
-its parts; all four run their exact PostgreSQL partitions. Do not edit source, tests,
+under one new external parent. Shards one and two each run three of the
+baseline's parts; all four run their exact PostgreSQL partitions. Do not edit source, tests,
 configuration or documentation while collecting this same-tree evidence.
 After all four commands exit successfully, combine their raw coverage:
 
