@@ -135,6 +135,18 @@ resumed=0
 work=$(mktemp -d)
 finish() {
     rc=$?
+    # Output back to the log first: bash runs a trap, and an exit, inside
+    # the call it interrupted with that call's redirections in place, so
+    # after a signal during `oneoff ... >/dev/null` these lines would
+    # otherwise be lost. Through the tee (fd 3, its copy of the tee pipe)
+    # while it runs; once a dropped ssh session has ended it (SIGPIPE),
+    # straight to the file, so the restarts below, whose signals are no
+    # longer ignored, do not die writing to its pipe.
+    if [ "${output_gone-0}" = 0 ] && kill -0 "$tee_pid" 2>/dev/null; then
+        exec >&3 2>&3 || true
+    else
+        exec >>"$log" 2>&1 || true
+    fi
     rm -rf "$work"
     if [ "$rc" -ne 0 ]; then
         case "$phase" in
@@ -197,23 +209,101 @@ finish() {
         fi
     fi
     # Let tee flush the last lines before ssh exits (fd 3 is its copy of
-    # stderr, which `oneoff` writes to).
+    # stderr, which `oneoff` writes to). Closing these lets it end, except
+    # after an exit inside a redirected call: bash then still holds the
+    # copy of the pipe it keeps to restore when that call returns, so the
+    # tee ends only once this shell has. It is given at most 5 s, and
+    # waited for only once it has ended (a wait would never return). Its
+    # number came straight from $!, and kill -0 sends no signal.
     exec >&- 2>&- 3>&-
+    tries=0
+    while kill -0 "$tee_pid" 2>/dev/null; do
+        [ "$tries" -lt 50 ] || exit "$rc"
+        sleep 0.1
+        tries=$((tries + 1))
+    done
     wait "$tee_pid" 2>/dev/null || true
     exit "$rc"
 }
 trap finish EXIT
+# The background call the run is waiting for (its $!, read straight into
+# this variable): a one-off's client, or the release pull. Empty otherwise.
+job=""
+NEWLINE='
+'
+job_running() {
+    # job_running PID: whether PID, a $! of this shell, is still one of its
+    # running jobs, so not yet reaped and still the process it started
+    # (PS-R-009 as the process-safety spec's shell scripts section defines
+    # "unreaped" for a shell): one whole line of `jobs -rp`, which is only
+    # compared with PID, never used as a process ID (PS-R-006). A job may
+    # still end and be reaped between this check and a signal: the spec's
+    # shell reaping window, an allowed risk. A process substitution, such as
+    # the run log's tee, is never a job, so it is never signalled or waited
+    # for here (a wait for the tee would not return).
+    case ${1-} in
+        '' | *[!0123456789]*) return 1 ;;
+    esac
+    case $NEWLINE$(jobs -rp)$NEWLINE in
+        *"$NEWLINE$1$NEWLINE"*) return 0 ;;
+    esac
+    return 1
+}
+stop_job() {
+    # Stop the background call (`job`), if it still runs: TERM, up to 5 s
+    # for it to end, KILL if it has not, then wait for it (PS-R-013,
+    # PS-R-015), checking just before each signal that it still runs. A
+    # job that has ended was reaped as it ended.
+    #
+    # A one-off's job is GNU `timeout`, which makes itself the leader of
+    # its own process group (its group ID is its PID) and relays TERM to
+    # that group, but a KILL sent to it reaches only itself: the `docker
+    # compose run` client, if it ignored TERM, would be left behind holding
+    # the log's pipe (fd 3), so the tee and the ssh session would stay open
+    # until it ended on its own. So the KILL goes to the group whose ID is
+    # the job's PID, which job_running has just confirmed is our running
+    # job (PS-R-006, PS-R-009). The grace is not lengthened past timeout's
+    # --kill-after instead: that would hold an interrupted run 30 s or
+    # more. A job that leads no group (the release pull, or a `timeout`
+    # that has not yet made its group) has no group of that ID: only the
+    # job itself or this shell could have made one, and the ID cannot be
+    # reused while the job is unreaped. That kill then fails and the job
+    # alone is sent KILL.
+    local pid=$job tries=0
+    job=""
+    job_running "$pid" || return 0
+    kill -s TERM "$pid" 2>/dev/null || true
+    while [ "$tries" -lt 50 ] && job_running "$pid"; do
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    if job_running "$pid"; then
+        echo "    the background call $pid did not end within 5s of TERM; sent KILL"
+        kill -s KILL -- "-$pid" 2>/dev/null || kill -s KILL "$pid" 2>/dev/null || true
+    fi
+    wait "$pid" 2>/dev/null || true
+}
 # A signal (Ctrl-C or kill on the host; SIGPIPE once a dropped ssh session
 # has taken tee's output away) ends the run like a failure, but first kills
 # and removes the one-off container a step-4 command left running (`oneoff`
 # below): stopping the `docker compose run` client alone leaves it running.
-# Its lines go straight to the log file, since the terminal may be gone.
+# Then it stops the background call the run was waiting for (`job`: a
+# one-off's client or the release pull), TERM before KILL, and waits for it
+# (stop_job). Its lines go straight to the log file, since the terminal may
+# be gone.
 interrupted() {
     # interrupted NAME NUMBER: the trap of one signal; exits 128+NUMBER.
-    trap '' INT TERM HUP PIPE
+    # Later signals are caught and do nothing, never ignored, so the
+    # cleanup's children (docker kill, finish's restarts) start with every
+    # signal at its default (PS-R-003, PS-R-016).
+    trap : INT TERM HUP PIPE
+    # SIGPIPE here means the log's tee has gone (finish then writes to the
+    # file directly).
+    [ "$1" != PIPE ] || output_gone=1
     {
         echo "INTERRUPTED: SIG$1 received in phase $phase"
         stop_oneoff "SIG$1"
+        stop_job
     } >>"$log" 2>&1
     exit $((128 + $2))
 }
@@ -221,6 +311,29 @@ trap 'interrupted INT 2' INT
 trap 'interrupted TERM 15' TERM
 trap 'interrupted HUP 1' HUP
 trap 'interrupted PIPE 13' PIPE
+# A signal that was ignored when this script started (under nohup, or as a
+# background job of a non-interactive shell) cannot be trapped, so it could
+# never stop the run cleanly; refuse instead (the process-safety spec's
+# shell scripts section). bash then lists no trap of ours for it. The list
+# goes to a file, not $(...), which is a subshell. An ignored CHLD would be
+# inherited by every child (PS-R-003). PIPE is not checked: the spec does
+# not ask it, and with it ignored a write to a dropped session fails
+# instead of signalling.
+trap : CHLD
+for signal_name in HUP INT TERM CHLD; do
+    trap -p "$signal_name" >"$work/trap"
+    read -r trap_line <"$work/trap" || trap_line=""
+    case $trap_line in
+        # bash in POSIX mode lists the signal without its SIG prefix.
+        "trap -- 'interrupted $signal_name "* | "trap -- ':' "*) ;;
+        *)
+            trap - CHLD
+            echo "SIG$signal_name was ignored when this script started, so the run could not be" >&2
+            echo "stopped cleanly; start it without SIG$signal_name ignored. Refusing." >&2
+            exit 2 ;;
+    esac
+done
+trap - CHLD
 
 # The generated Compose files pass this through to every application service.
 # Production starts every service with debug logging off; local mode keeps
@@ -279,14 +392,13 @@ quiet() {
 # step, so a kill can reach the container itself by name.
 oneoff_prefix="$project-$mode-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 oneoff_name=""
-oneoff_pid=""
 stop_oneoff() {
-    # stop_oneoff WHY: kill and remove the running one-off container (and
-    # its `docker compose run` client), if there is one, saying so.
+    # stop_oneoff WHY: kill and remove the running one-off container, if
+    # there is one, saying so. Its `docker compose run` client ends with it;
+    # a signal's trap then stops the client too (stop_job).
     local name=$oneoff_name
     [ -n "$name" ] || return 0
     oneoff_name=""
-    [ -z "$oneoff_pid" ] || kill "$oneoff_pid" 2>/dev/null || true
     docker kill "$name" >/dev/null 2>&1 || true
     if docker rm --force "$name" >/dev/null 2>&1; then
         echo "    one-off container $name killed and removed ($1)"
@@ -335,9 +447,9 @@ oneoff() {
     # behind by a killed shell would otherwise hold the lock until it exits.
     timeout --kill-after=30 "$limit" "${dc[@]}" run --name "$oneoff_name" --rm -T "$@" \
         </dev/null >"$work/oneoff.out" 2>&1 8<&- 9<&- &
-    oneoff_pid=$!
-    wait "$oneoff_pid" || rc=$?
-    oneoff_pid=""
+    job=$!
+    wait "$job" || rc=$?
+    job=""
     elapsed=$(( $(date -u +%s) - started ))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
         if [ "$phase" = online ]; then
@@ -1195,7 +1307,13 @@ if [ "$profile" = local ]; then
 else
     if [ "$mode" = upgrade ]; then pulled="the release"; else pulled="the previous release"; fi
     step "1. Pulling $pulled"
-    docker pull --quiet "$image" >/dev/null
+    # In the background, waited for, so a signal's trap runs at once rather
+    # than after the pull, and stops it (stop_job). A failed pull still
+    # ends the run here (errexit, its status).
+    docker pull --quiet "$image" >/dev/null &
+    job=$!
+    wait "$job"
+    job=""
     docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -xF "$image" >/dev/null ||
         { echo "The pulled image does not carry $image; refusing." >&2; exit 1; }
 fi
@@ -2089,10 +2207,16 @@ if [ "$recorded" = true ] && has_command "$running_commands" upload &&
     offsite_ok=0
     if [[ $digest =~ ^[0-9a-f]{64}$ ]]; then
         step "1. Off-site copy by the uploader (waiting up to 1800s for a running copy)"
-        # The lock wait, the four-hour copy budget and a margin.
-        uploaded=$(oneoff $((1800 + 4 * 3600 + 600)) "the off-site uploader" uploader \
+        # The lock wait, the four-hour copy budget and a margin. Not inside
+        # $(...): that subshell would hide the one-off's container name and
+        # client from a signal's trap, which would also run only once the
+        # copy ended. The result is the last line of its output (`oneoff`).
+        uploaded=""
+        if oneoff $((1800 + 4 * 3600 + 600)) "the off-site uploader" uploader \
             backup-uploader upload --config "$services/backup-uploader.yaml" \
-            --wait-lock 1800 --require-digest "$digest") || uploaded=""
+            --wait-lock 1800 --require-digest "$digest" >/dev/null; then
+            uploaded=$(tail -1 "$work/oneoff.out")
+        fi
         echo "    ${uploaded:-the uploader printed no result}"
         echo "$(date -u +%FT%TZ) uploader: ${uploaded:-no result}" >>"$logdir/stewardship-backup.log"
         required=$(jq -r '.required_copy // empty' <<<"$uploaded" 2>/dev/null || true)

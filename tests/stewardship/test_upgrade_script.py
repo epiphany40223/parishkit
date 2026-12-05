@@ -278,8 +278,12 @@ def test_the_optional_variables_reach_the_host(tmp_path):
 # images' own refusals are out of scope.
 FAKE_DOCKER = r"""
 echo "$*" >>"$FAKE_LOG"
-# FAKE_HANG: a call containing it hangs, as a stuck one-off's client does.
-if [ -n "$FAKE_HANG" ] && [[ "$*" == *"$FAKE_HANG"* ]]; then exec /bin/sleep 60; fi
+# FAKE_HANG: a call containing it hangs, as a stuck one-off's client does;
+# with FAKE_HANG_DEAF set it also ignores TERM.
+if [ -n "$FAKE_HANG" ] && [[ "$*" == *"$FAKE_HANG"* ]]; then
+    [ -z "$FAKE_HANG_DEAF" ] || trap '' TERM
+    exec /bin/sleep 60
+fi
 stopped="$FAKE_STATE/stopped"
 touch "$stopped"
 all=(postgres valkey web worker scheduler mail-dispatch caddy)
@@ -876,6 +880,9 @@ def run_host(
     env=None,
     again=False,
     interrupt=None,
+    ignored=(),
+    drop_output=False,
+    real_timeout=False,
     **fake,
 ):
     """Run the host half against the stand-ins.
@@ -896,7 +903,11 @@ def run_host(
     same `tmp_path`, keeping the runtime root and the stand-in's state as
     the earlier run left them (the other layout arguments are then unused).
     `interrupt` is `(fragment, signal)`: once a docker call containing the
-    fragment is recorded, the script is sent the signal.
+    fragment is recorded, the script is sent the signal. `ignored` lists
+    signals the script starts with ignored, as under nohup. `drop_output`
+    closes the script's output pipes just before the interrupt's signal
+    (the returned output is then empty). `real_timeout` leaves out the
+    `timeout` stand-in, so the host's GNU `timeout` runs (Linux only).
     """
     if shutil.which("jq") is None or shutil.which("sha256sum") is None:
         # The runner has both; only the in-image run (which does not see
@@ -1009,16 +1020,17 @@ def run_host(
     # it answers as an expired limit does, without running it. A one-off
     # `docker compose run` that inherited the copy lock's descriptors 8 or
     # 9 is recorded in held-fds (#235).
-    executable_stub(
-        bin_dir,
-        "timeout",
-        'if [[ "$*" == *" run --name "* ]] && '
-        "{ [ -e /dev/fd/8 ] || [ -e /dev/fd/9 ]; }; "
-        'then echo "$*" >>"$FAKE_STATE/held-fds"; fi; '
-        'if [ -n "$FAKE_TIMEOUT" ] && [[ "$*" == *"$FAKE_TIMEOUT"* ]]; then '
-        'echo "timeout $*" >>"$FAKE_LOG"; exit 124; fi; '
-        'while [[ $1 == -* ]]; do shift; done; shift; exec "$@"',
-    )
+    if not real_timeout:
+        executable_stub(
+            bin_dir,
+            "timeout",
+            'if [[ "$*" == *" run --name "* ]] && '
+            "{ [ -e /dev/fd/8 ] || [ -e /dev/fd/9 ]; }; "
+            'then echo "$*" >>"$FAKE_STATE/held-fds"; fi; '
+            'if [ -n "$FAKE_TIMEOUT" ] && [[ "$*" == *"$FAKE_TIMEOUT"* ]]; then '
+            'echo "timeout $*" >>"$FAKE_LOG"; exit 124; fi; '
+            'while [[ $1 == -* ]]; do shift; done; shift; exec "$@"',
+        )
     state = tmp_path / "state"
     logs = tmp_path / "logs"
     log = tmp_path / "docker.log"
@@ -1062,6 +1074,13 @@ def run_host(
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        # Only in the child, between fork and exec: an ignored signal is
+        # inherited across exec.
+        preexec_fn=(
+            (lambda: [signal.signal(s, signal.SIG_IGN) for s in ignored])
+            if ignored
+            else None
+        ),
     )
     try:
         if interrupt is not None:
@@ -1073,8 +1092,18 @@ def run_host(
                 assert process.poll() is None, "the run ended before the fragment"
                 assert time.monotonic() < deadline, "the fragment was never called"
                 time.sleep(0.05)
+            if drop_output:
+                # As a dropped ssh session does: nothing reads the output
+                # any more, so the log's tee dies at its next write.
+                process.stdout.close()
+                process.stderr.close()
+                process.stdout = process.stderr = None
             process.send_signal(signum)
-        stdout, stderr = process.communicate(timeout=60)
+        if drop_output:
+            process.wait(timeout=60)
+            stdout = stderr = ""
+        else:
+            stdout, stderr = process.communicate(timeout=60)
     finally:
         if process.poll() is None:
             process.kill()
@@ -2957,37 +2986,231 @@ def test_each_step_4_one_off_container_has_its_own_name(tmp_path):
     assert [name.rsplit("-", 1)[-1] for name in names[:2]] == ["limits", "migration"]
 
 
-@pytest.mark.parametrize(
-    ("signum", "name"), [(signal.SIGTERM, "TERM"), (signal.SIGINT, "INT")]
+INTERRUPTS = pytest.mark.parametrize(
+    ("signum", "name"),
+    [(signal.SIGINT, "INT"), (signal.SIGTERM, "TERM"), (signal.SIGHUP, "HUP")],
 )
+
+
+def left_running(mark, wait=5):
+    """Processes still running with this test's mark in their environment.
+
+    Every process the run starts inherits PK_UPGRADE_TEST_MARK=mark; one
+    that is still there after `wait` seconds was left behind. Only read
+    from /proc, never signalled. A zombie's environment reads empty.
+    """
+    if not Path("/proc/self/environ").exists():
+        pytest.skip("needs /proc (these tests run in the Linux test container)")
+    line = f"PK_UPGRADE_TEST_MARK={mark}".encode()
+    deadline = time.monotonic() + wait
+    while True:
+        found = []
+        for entry in Path("/proc").glob("[0-9]*"):
+            try:
+                environ = (entry / "environ").read_bytes()
+            except OSError:
+                continue
+            if line in environ.split(b"\0"):
+                found.append(entry.name)
+        if not found or time.monotonic() > deadline:
+            return found
+        time.sleep(0.1)
+
+
+def interrupted_run(
+    tmp_path, signum, name, fragment, phase, run=None, within=20, **kwargs
+):
+    """Signal the host half while the call containing `fragment` hangs.
+
+    PS-R-016: the run ends with 128 plus the signal's number within
+    `within` seconds of its start, well before the hung call's 60 s, the
+    log names the signal and the phase, and no process of the run is left
+    (PS-R-015). `run` is the runner (default run_host in upgrade mode).
+    Returns the calls and the run's log.
+    """
+    mark = os.urandom(16).hex()
+    kwargs["env"] = {**kwargs.get("env", {}), "PK_UPGRADE_TEST_MARK": mark}
+    started = time.monotonic()
+    calls, _, _ = (run or (lambda path, **kw: run_host(path, "upgrade", **kw)))(
+        tmp_path,
+        status=128 + signum,
+        hang=fragment,
+        interrupt=(fragment, signum),
+        **kwargs,
+    )
+    assert time.monotonic() - started < within
+    assert left_running(mark) == []
+    log = next((tmp_path / "logs").glob("stewardship-upgrade-*.log")).read_text()
+    assert f"INTERRUPTED: SIG{name} received in phase {phase}" in log
+    return calls, log
+
+
+@INTERRUPTS
 def test_a_signal_kills_and_removes_the_running_one_off_container(
     tmp_path, signum, name
 ):
-    """Ctrl-C or kill during a step-4 command reaches its container.
+    """Ctrl-C, kill or a hangup during a step-4 command reaches its container.
 
     The client is waited for in the background, so the trap runs at once;
-    it kills and removes the named container, logs both, and the run ends
-    with the maintenance page up.
+    it kills and removes the named container, logs both, stops the client
+    (stop_job), and the run ends with the maintenance page up.
     """
-    calls, output, _ = run_host(
+    calls, log = interrupted_run(
         tmp_path,
-        "upgrade",
+        signum,
+        name,
+        "--users-upgrade-base",
+        "offline",
         noop="f",
-        status=128 + signum,
         schema_change="1",
         env=USERS,
-        hang="--users-upgrade-base",
-        interrupt=("--users-upgrade-base", signum),
     )
     hung = next(call for call in calls if "--users-upgrade-base" in call)
     container = one_off_name(hung)
     assert calls.index(f"kill {container}") < calls.index(f"rm --force {container}")
     assert not any(" up --detach " in call for call in calls)
     assert not any("database-grants --config" in call for call in calls)
-    log = next((tmp_path / "logs").glob("stewardship-upgrade-*.log")).read_text()
-    assert f"INTERRUPTED: SIG{name} received in phase offline" in log
     assert f"one-off container {container} killed and removed (SIG{name})" in log
     assert "caddy serves the maintenance page" in log
+
+
+@INTERRUPTS
+def test_a_signal_during_the_pull_stops_it_at_once(tmp_path, signum, name):
+    """The release pull is waited for in the background, so a signal acts.
+
+    Before, the trap ran only once the pull returned. Nothing had stopped,
+    so nothing is started and no container is touched.
+    """
+    calls, log = interrupted_run(tmp_path, signum, name, "pull --quiet", "prepare")
+    assert calls[-1].startswith("pull --quiet ")
+    assert "Failed before anything stopped; nothing changed." in log
+    assert "sent KILL" not in log
+
+
+def test_a_call_that_ignores_term_gets_kill_after_the_grace(tmp_path):
+    """PS-R-013: TERM, the grace (the stand-in sleep ends it at once), KILL.
+
+    The trap's wait for the pull would otherwise last as long as the pull.
+    """
+    _, log = interrupted_run(
+        tmp_path, signal.SIGTERM, "TERM", "pull --quiet", "prepare", hang_deaf=1
+    )
+    assert "did not end within 5s of TERM; sent KILL" in log
+
+
+def test_a_one_off_client_that_ignores_term_is_killed_with_its_timeout(tmp_path):
+    """PS-R-013, PS-R-015 with the host's real GNU `timeout`.
+
+    `timeout` leads its own process group and relays only TERM; a KILL
+    sent to it alone left a client that ignores TERM running, holding the
+    log's pipe, so the run's output stayed open until the client ended
+    (60 s here). The KILL now reaches the group. The stand-in `sleep`
+    makes the 5 s grace instant, so the run ends within a few seconds of
+    the grace.
+    """
+    if shutil.which("timeout") is None or not Path("/proc/self/environ").exists():
+        pytest.skip("needs GNU timeout and /proc (the Linux test container)")
+    _, log = interrupted_run(
+        tmp_path,
+        signal.SIGINT,
+        "INT",
+        "--users-upgrade-base",
+        "offline",
+        within=15,
+        noop="f",
+        schema_change="1",
+        env=USERS,
+        hang_deaf=1,
+        real_timeout=True,
+    )
+    assert "did not end within 5s of TERM; sent KILL" in log
+
+
+def test_a_dropped_session_still_restarts_and_logs(tmp_path):
+    """SIGPIPE: the log's tee has gone, so finish writes to the file itself.
+
+    A dropped ssh session leaves no reader for the output; the restart of
+    the background services still runs, and finish's lines reach the log
+    (through the dead tee they were lost, and the restarts, no longer
+    started with SIGPIPE ignored, would die writing to it).
+    """
+    calls, log = interrupted_run(
+        tmp_path,
+        signal.SIGPIPE,
+        "PIPE",
+        " backup-uploader upload ",
+        "background",
+        run=lambda path, **kw: copied_by_uploader(path, offsite="busy", **kw),
+        drop_output=True,
+    )
+    assert "Failed before web stopped; restarting the background services." in log
+    assert calls[-1].endswith("up --detach --wait worker scheduler mail-dispatch")
+
+
+@INTERRUPTS
+def test_a_signal_during_the_off_site_copy_stops_it_and_restarts(
+    tmp_path, signum, name
+):
+    """The uploader's one-off, a call redirected to /dev/null, is reachable.
+
+    It no longer runs inside $(...), where the trap ran only once the copy
+    ended and could not see the container's name; and since the trap now
+    runs inside that redirected call, finish's lines still reach the log
+    and its wait for the log's tee is bounded (it hung before).
+    """
+    calls, log = interrupted_run(
+        tmp_path,
+        signum,
+        name,
+        " backup-uploader upload ",
+        "background",
+        run=lambda path, **kw: copied_by_uploader(path, offsite="busy", **kw),
+    )
+    container = one_off_name(calls[first(calls, " backup-uploader upload ")])
+    assert f"one-off container {container} killed and removed (SIG{name})" in log
+    assert "Failed before web stopped; restarting the background services." in log
+    assert calls[-1].endswith("up --detach --wait worker scheduler mail-dispatch")
+    assert not any(" stop web" in call for call in calls)
+
+
+@pytest.mark.parametrize("posix", [False, True], ids=["bash", "posix"])
+def test_the_ignored_signal_check_passes_bash_in_posix_mode(tmp_path, posix):
+    """E11's check of `trap -p` lines passes with nothing ignored.
+
+    bash in POSIX mode lists `trap -- ':' CHLD`, without the SIG prefix;
+    the check must not read that as an ignored CHLD. Runs only the
+    script's trap block, which sends no signal.
+    """
+    text = HOST.read_text()
+    start = text.index("trap 'interrupted INT 2' INT\n")
+    end = text.index("\ntrap - CHLD\n", start) + len("\ntrap - CHLD\n")
+    result = subprocess.run(
+        ["bash", *(["--posix"] if posix else []), "-s", str(tmp_path)],
+        input="work=$1\n" + text[start:end] + "echo checked\n",
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert (result.returncode, result.stdout) == (0, "checked\n"), result.stderr
+
+
+@pytest.mark.parametrize("ignored", ["HUP", "INT", "TERM", "CHLD"])
+def test_a_signal_ignored_at_start_is_refused_before_anything(tmp_path, ignored):
+    """A signal ignored at start cannot be trapped, so the run refuses.
+
+    The process-safety spec's shell scripts section: under nohup, or as a
+    background job of a non-interactive shell, an interrupt could never
+    stop the run cleanly. Nothing is read or stopped.
+    """
+    calls, output, _ = run_host(
+        tmp_path,
+        "upgrade",
+        status=2,
+        ignored=[getattr(signal, f"SIG{ignored}")],
+    )
+    assert calls == []
+    assert f"SIG{ignored} was ignored when this script started" in output
+    assert "Failed before anything stopped; nothing changed." in output
 
 
 @pytest.mark.parametrize(
