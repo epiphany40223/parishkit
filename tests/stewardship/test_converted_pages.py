@@ -33,6 +33,14 @@ from .test_button_guard import ALL_TEMPLATES, TEMPLATES
 
 NEW_BASES = {"admin-page.html", "family-base.html"}
 ADMIN_BASES = {"admin-base.html", "admin-page.html", "admin-shell.html"}
+# The shell's parts that both Admin bases include: the sidebar and the
+# page-wide notices (#2663), drawn with the family's icons.
+SHELL_PARTS = {
+    "admin-shell.html",
+    "admin-notices.html",
+    "admin-status.html",
+    "admin-banners.html",
+}
 CONVERTED = ()
 COUNT = 0
 
@@ -107,8 +115,11 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
         assert "admin-shell.html" not in text
     if name not in NEW_BASES | {"admin-base.html"}:
         for asset in ("parishkit/", "stewardship-accent", "stewardship-admin"):
-            if name != "admin-shell.html" or not asset.startswith("parishkit"):
+            # The shell's parts name only the family's icons (parishkit/icons.svg).
+            if name not in SHELL_PARTS or not asset.startswith("parishkit"):
                 assert asset not in text, asset
+    if name in SHELL_PARTS:
+        assert set(re.findall(r"parishkit/[\w./-]+", text)) <= {"parishkit/icons.svg"}
 
 
 def test_a_family_page_loads_what_it_did():

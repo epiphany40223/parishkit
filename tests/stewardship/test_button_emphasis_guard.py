@@ -44,8 +44,9 @@ from .test_button_guard import ALL_TEMPLATES, TEMPLATES
 EMPHASIS_ALLOWED = {
     # The session dialog holds two panels, the warning and the signed-out
     # notice, each with one action row and one primary button; session-v1.js
-    # shows one panel at a time, which a text scan cannot see.
-    "admin-banners.html": 2,
+    # shows one panel at a time, which a text scan cannot see. (It left
+    # admin-banners.html for its own template in #2663.)
+    "admin-session.html": 2,
     # The review wizard's row draws Finish as the primary only when there is
     # no Next ({% if next_url %} ... {% else %}), and Next only when there
     # is; the two tests are separate blocks, so the scan counts both.

@@ -1,0 +1,10 @@
+{% comment %}
+  The page-wide notices at the top of the page column, on both Admin bases
+  (admin-base.html, admin-page.html; #2663, step A1 of #2420): the status
+  counts and the delivery warning (admin-status.html), then the standing
+  banners as compact notices (admin-banners.html). On a classic page they
+  stand outside the classic body, so the bridge's guard keeps ui-v1.css off
+  them (classic-bridge.css) and they draw as on a converted page. The
+  region is marked data-admin-chrome: a refused export's reason is read
+  from the page's own notice, never from these (ui-v1.js).
+{% endcomment %}<div class="page-notices" data-admin-chrome>{% include 'stewardship/admin-status.html' %}{% include 'stewardship/admin-banners.html' %}</div>

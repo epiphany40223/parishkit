@@ -3,9 +3,10 @@
   pages: the family's shared shell round a classic body (#2662, step A1 of
   #2420; stewardship/ui spec, "Which pages this governs"). The shell is the
   one admin-page.html draws for a converted page (admin-shell.html, the
-  shared parishkit/shell.css and shell.js); the page's own content, from
-  the breadcrumbs to the step actions, stands in the classic-body block and
-  keeps its classic look.
+  shared parishkit/shell.css and shell.js), with the same page-wide notices
+  at the page column's top (admin-notices.html, #2663); the page's own
+  content, from the breadcrumbs to the step actions, stands in the
+  classic-body block below them and keeps its classic look.
 
   Stylesheets: classic-bridge.css comes first and imports, in cascade
   layers, the family layer, the shell and Stewardship's sheets; ui-v1.css
@@ -71,8 +72,9 @@
     {% if admin_chrome %}{% include 'stewardship/admin-shell.html' %}{% endif %}
     <main class="main" id="main" tabindex="-1">
       <div class="page">
+        {% if admin_chrome %}{% include 'stewardship/admin-notices.html' %}{% endif %}
         <div class="classic-body">
-          {% if admin_chrome %}<div class="admin-status">{% include 'stewardship/admin-status.html' %}</div>{% include 'stewardship/admin-breadcrumbs.html' %}{% include 'stewardship/campaign-stepper.html' %}{% include 'stewardship/admin-flow-steps.html' %}{% include 'stewardship/admin-banners.html' %}{% endif %}
+          {% if admin_chrome %}{% include 'stewardship/admin-breadcrumbs.html' %}{% include 'stewardship/campaign-stepper.html' %}{% include 'stewardship/admin-flow-steps.html' %}{% include 'stewardship/admin-session.html' %}{% endif %}
           {% include 'stewardship/components/errors.html' %}
           {% block content %}{% endblock %}
           {% if admin_chrome %}{% include 'stewardship/campaign-step-actions.html' %}{% endif %}

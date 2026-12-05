@@ -20,6 +20,7 @@ import pytest
 from django.template import engines
 
 import parishkit.ui
+from parishkit.stewardship.accounts.actor_names import Actor
 from parishkit.stewardship.web import buttons
 from parishkit.stewardship.web import design_tokens as tokens
 
@@ -352,6 +353,13 @@ SHELL = read(Path(parishkit.ui.__file__).parent / "static/parishkit/shell.css")
 # A Django template tag or variable inside an attribute's value.
 TEMPLATE_TAG = re.compile(r"{%.*?%}|{{.*?}}", re.S)
 ADMIN_BASES = {"admin-base.html", "admin-page.html", "admin-shell.html"}
+# The shell's page-wide notices (#2663): the status counts and the banners,
+# outside a classic body, drawn in the family's and Stewardship's classes.
+SHELL_TEMPLATES = ADMIN_BASES | {
+    "admin-notices.html",
+    "admin-status.html",
+    "admin-banners.html",
+}
 
 
 ADMIN_SHEET = read(STATIC / "stewardship-admin.css")
@@ -365,12 +373,12 @@ def test_the_shared_shell_names_no_classic_class():
     its look (the family's own names are the bridge's, above)."""
     shell = class_names(SHELL) | class_names(ADMIN_SHEET) - SHARED_CLASSES - BUTTONS
     assert {"shell", "sidebar", "topbar", "sidebar-brand", "pk-skip-link"} <= shell
-    assert {"find", "nav-todo", "page-foot"} <= shell
+    assert {"find", "nav-todo", "page-foot", "page-notices", "notice-slim"} <= shell
     assert shell & class_names(CLASSIC) == set()
     carried = {
         (path.name, name)
         for path in TEMPLATES.rglob("*.html")
-        if path.name not in ADMIN_BASES
+        if path.name not in SHELL_TEMPLATES
         for value in re.findall(r'class="([^"]*)"', path.read_text(encoding="utf-8"))
         for name in template_classes(value)
         if name in shell
@@ -396,9 +404,13 @@ def test_a_class_next_to_a_template_tag_is_read():
 
 def test_the_bridge_names_no_shared_shell_class_but_in_its_guard():
     """The bridge restyles no part of the shared shell: it names the shell's
-    parts only to keep ui-v1.css off them."""
+    parts, and Stewardship's page-wide notices (#2663), only to keep
+    ui-v1.css off them."""
     assert class_names(without_guard(BRIDGE)) & class_names(SHELL) == set()
-    assert class_names(guard_text(BRIDGE)) - {"classic-body"} <= class_names(SHELL)
+    assert class_names(guard_text(BRIDGE)) - {"classic-body", "page-notices"} <= (
+        class_names(SHELL)
+    )
+    assert "page-notices" in class_names(ADMIN_SHEET)
 
 
 def test_a_classic_sheet_that_shows_a_hidden_element_is_bridged():
@@ -557,7 +569,43 @@ def classic_page(chrome):
 
 
 NOW = datetime(2054, 10, 1, tzinfo=UTC)
+# Every page-wide notice on (#2663): the counts, the delivery warning and
+# each standing banner, so the guard is checked over all of their markup.
+NOTICES = {
+    "admin": True,
+    "testing": True,
+    "testing_recipient": "testing@example.org",
+    "debug_in_production": True,
+    "restored": True,
+    "paused": True,
+    "delivery_pause": {
+        "inventory": {"held": 3, "submitting": 0, "unknown": 1},
+        "reason": "Checking a template",
+        "since": NOW,
+        "actor": Actor("Example, Pat", "pat@example.org"),
+        "url": "/admin/mail/delivery/",
+    },
+    "family_closed": True,
+    "family_portal_url": "/admin/mail/family-portal/",
+    "go_live": True,
+    "key_changes": [{"label": "Google Workspace", "url": "/admin/system/google/"}],
+    "critical_count": 2,
+    "critical_events": [
+        {"label": "Mail failed", "count": 2, "ended_at": NOW, "tile": "mail"}
+    ],
+    "critical_shown": "signed",
+    "critical_limit": 500,
+    "critical_since_day": "2054-09-29",
+    "background": {"total": 2, "running": 1},
+    "delivery_unknown": {
+        "count": 1,
+        "other": 2,
+        "mode": "production",
+        "other_mode": "testing",
+    },
+}
 CHROME = dict.fromkeys(("server_now", "idle_deadline", "absolute_deadline"), NOW) | {
+    **NOTICES,
     "home_url": "/admin/",
     "find_family": {"url": "/admin/find-family/"},
     "help_url": "/admin/help/",
@@ -592,6 +640,11 @@ def test_the_guard_covers_every_element_of_the_shell(chrome):
     the shell that way)."""
     html = classic_page(chrome)
     assert html.count('class="classic-body"') == 1
+    if chrome:
+        # Every notice kind is drawn, outside the classic body (#2663).
+        notices = html.split('class="page-notices"')[1].split('class="classic-body"')[0]
+        assert notices.count('class="notice ') == 9
+        assert "data-background-indicator" in notices and "Acknowledge" in notices
     assert unguarded(html, BRIDGE) == []
 
 
@@ -602,6 +655,9 @@ def test_a_shell_element_the_guard_misses_is_named():
     cut = BRIDGE.replace(".topbar, .sidebar, .page-foot", ".topbar, .page-foot")
     missed = unguarded(html, cut)
     assert ("aside", ["sidebar"]) in missed and ("nav", ["nav"]) in missed
+    cut = BRIDGE.replace(".page-foot, .page-notices", ".page-foot")
+    missed = unguarded(html, cut)
+    assert ("div", ["page-notices"]) in missed and ("ul", []) in missed
     stray = html.replace(
         '<div class="shell', '<aside class="stray"></aside><div class="shell'
     )
