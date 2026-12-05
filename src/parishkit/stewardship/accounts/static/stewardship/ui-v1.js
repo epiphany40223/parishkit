@@ -10460,10 +10460,12 @@
 // anything. The button's name is generic on purpose: naming it after its label
 // ("More about Phone") would make it a second match for that label's text,
 // both for voice control and for tests that find fields by label. Its
-// description (the label, when given an id) says which field it explains. One document-level listener serves every toggletip, including ones
-// page scripts add later. Only one bubble is open at a time; Escape, a click
-// elsewhere or a click on the bubble itself closes it. Without JavaScript the bubble stays hidden and
-// the button does nothing, so keep anything essential in visible text.
+// description (the label, when given an id) says which field it explains.
+// Document-level listeners serve every toggletip, including ones page
+// scripts add later. Only one bubble is open at a time; Escape, a click or
+// tap elsewhere or a click or tap on the bubble itself closes it. Without
+// JavaScript the bubble stays hidden and the button does nothing, so keep
+// anything essential in visible text.
 (() => {
   let count = 0;
   function close(tip, returnFocus = false) {
@@ -10526,7 +10528,9 @@
     // text, and since it floats it may cover the next field or "i", so a tap
     // on it is how someone gets to what lies underneath (#1289). A drag that
     // selects some of its text (to copy it) keeps it open. Focus stays put:
-    // the bubble itself is not focusable.
+    // the bubble itself is not focusable. The pointer listeners below apply
+    // the same rule as a press ends (iOS sends no click for the tap); this
+    // covers a click that no press closed, such as one on its selected text.
     return Boolean(event.target.closest?.(".toggletip-bubble"))
       && document.getSelection().isCollapsed;
   }
@@ -10541,6 +10545,51 @@
       close(openTip);
     }
   });
+  // A press outside every open tip closes them as it ends, and so does a
+  // press on an open bubble (inBubbleTap's rule) (#2706). The click
+  // listener above cannot see either on iPhone and iPad Safari: a tap on
+  // plain text, the page's background or the bubble sends no click to the
+  // document, so only taps on links and controls closed a bubble there.
+  // Pointer events reach the document for every tap, as in the shared
+  // toggletip of parishkit.ui (UI-R-005). Closing as the press ends, not as
+  // it starts, leaves the bubble open for a finger that scrolls the page or
+  // long-presses to select (the browser cancels that press, so no pointerup
+  // follows), and a drag that selects the bubble's text ends with the
+  // selection not collapsed. Only the primary pointer counts, so a second
+  // finger cannot close it, and of a mouse only its main button: a right
+  // click opens a context menu, and a middle click opens a link in a new
+  // tab, and neither sends a click. A press closed here leaves nothing open
+  // for its click, so nothing toggles twice. Focus stays where the press
+  // puts it, and the press goes on to what it is on; a press on a tip's own
+  // button is the click listener's.
+  let pressedOutside = false;
+  let pressedBubble = null;
+  function forgetPress() {
+    pressedOutside = false;
+    pressedBubble = null;
+  }
+  // A touch or pen contact reports button 0 too.
+  const counts = (event) => event.isPrimary && event.button === 0;
+  document.addEventListener("pointerdown", (event) => {
+    if (!counts(event)) return;
+    const openTips = [...document.querySelectorAll(".toggletip-open")];
+    pressedOutside = openTips.length > 0 && !openTips.some((tip) => tip.contains(event.target));
+    pressedBubble = openTips.map((tip) => tip.querySelector(".toggletip-bubble"))
+      .find((bubble) => bubble.contains(event.target)) || null;
+  }, true);
+  document.addEventListener("pointerup", (event) => {
+    if (!counts(event)) return;
+    if (pressedOutside) {
+      document.querySelectorAll(".toggletip-open").forEach((tip) => close(tip));
+    } else if (pressedBubble && !pressedBubble.hidden && pressedBubble.contains(event.target)
+        && document.getSelection().isCollapsed) {
+      close(pressedBubble.closest(".toggletip"));
+    }
+    forgetPress();
+  }, true);
+  document.addEventListener("pointercancel", (event) => {
+    if (event.isPrimary) forgetPress();
+  }, true);
   document.addEventListener("keydown", (event) => {
     const openTip = document.querySelector(".toggletip-open");
     if (event.key === "Escape" && openTip) close(openTip, openTip.contains(document.activeElement));
