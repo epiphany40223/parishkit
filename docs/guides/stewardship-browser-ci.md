@@ -229,8 +229,30 @@ digest-pinned image that CI's browser jobs run in (see
   symlink is needed.
 - pytest runs with `--require-no-skips` and `-k "firefox or webkit"`, as CI
   would for those engines.
-- The container has a unique name. On timeout (`--browser-timeout`, default
-  1,800 seconds) the script removes exactly that container.
+- The container has a unique name, an init that reaps orphans (`--init`), a
+  4,096-process limit, no network (the tests reach only their own local
+  server), and runs as the image's non-root `pwuser` with `HOME` set, as the
+  process-safety rule for test containers asks (PS-R-019,
+  [#2671](https://github.com/epiphany40223/parishkit/issues/2671)). Its name
+  is `parishkit-preflight-<PID>-<random>`. On timeout (`--browser-timeout`,
+  60 to 7,200 seconds, default 1,800) or Ctrl-C the script removes exactly
+  that container.
+- Every program the script starts, here and in the other checks, runs in a
+  session of its own under a time limit. To stop one, the script sends TERM
+  to the program's group, waits up to 10 seconds for it to end, sends KILL to
+  the group, and reaps it. A stopped `docker build` may still finish in the
+  Docker daemon.
+- **On a timeout** the script prints a `--- timeout ---` block naming what it
+  stopped, the limit and the elapsed time, marks that check `FAIL` and goes
+  on with the next one; the run then ends with status 1. This terminal
+  output is the only record; the script keeps no log file.
+- **On Ctrl-C, or HUP or TERM,** the script stops the program that is
+  running, prints a `--- stopped ---` block naming it and the elapsed time,
+  removes the browser container if one is running, prints
+  `Pre-flight interrupted by SIGINT` (or `SIGHUP`, `SIGTERM`), and exits
+  with 128 plus the signal's number (130 for Ctrl-C). A second Ctrl-C does
+  not cut that cleanup short. A group that does not end even after KILL is
+  named in either block.
 
 ## Evidence
 
