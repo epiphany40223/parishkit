@@ -1464,6 +1464,21 @@ problem's entries, as
 [health problems on Home and in the banner](#health-problems-on-home-and-in-the-banner)
 describes.
 
+These banners, and the background, presence and "Not sure it arrived"
+counts, are the shell's page-wide notices: they stand at the top of the
+page column, above the page's own content (on a classic page, above its
+classic body), on every Admin page
+([#2663](https://github.com/epiphany40223/parishkit/issues/2663)). Each
+banner is the family's compact notice
+([family components](../../ui-conventions/spec.md#family-components)): an
+icon, its title, its line and at most one link, in the warning style for
+what was a warning and the danger style for what was an error; a short one
+reads as one line. Each stays a labelled landmark, never an alert, so it is
+not announced again on every page. The two counts are small links on one
+line, and the "Not sure it arrived" warning is a compact notice inside its
+polite live region. Their wording, conditions, links and forms are
+unchanged, and Acknowledge still acts in place.
+
 ### JavaScript requirement
 
 This general rule lives in the [UX conventions](../ui-conventions/spec.md#javascript-requirement),
