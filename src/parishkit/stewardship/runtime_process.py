@@ -502,6 +502,11 @@ def installer_pending(installer, target):
     return lambda: any(check() for check in checks)
 
 
+# The signals that ask a service to drain and stop: HUP as well as TERM and
+# INT, so a closed session or terminal stops it cleanly too (PS-R-016).
+DRAIN_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+
 def serve_installer_loop(run_once, lease, *, pending=None, status=None):
     """Share bounded retry, signal restoration and socket cleanup across installers.
 
@@ -518,9 +523,7 @@ def serve_installer_loop(run_once, lease, *, pending=None, status=None):
         """Stop promptly after the current finite atomic/recoverable unit finishes."""
         stop.set()
 
-    previous = {
-        sig: signal.signal(sig, stopping) for sig in (signal.SIGTERM, signal.SIGINT)
-    }
+    previous = {sig: signal.signal(sig, stopping) for sig in DRAIN_SIGNALS}
     try:
         from .installer_health import publish_heartbeat
 
@@ -1064,9 +1067,7 @@ def serve_background(configuration, lease, *, source=False, mail=False):
         """Signals request drainage; no provider work or SQL runs in this handler."""
         stop.set()
 
-    previous = {
-        sig: signal.signal(sig, stopping) for sig in (signal.SIGTERM, signal.SIGINT)
-    }
+    previous = {sig: signal.signal(sig, stopping) for sig in DRAIN_SIGNALS}
     assembled = companion = None
     try:
         lease.check()
