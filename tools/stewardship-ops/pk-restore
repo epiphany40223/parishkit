@@ -202,8 +202,11 @@
 # a failed step (the message says what state remains and how to resume);
 # 2 for a usage error; 128+N when interrupted by signal N.
 set -euo pipefail
-# A write to a closed log pipe must fail, not end the script mid-step.
-trap '' PIPE
+# A write to a closed log pipe must fail, not end the script mid-step. A
+# no-op handler rather than "ignore": a handler is reset when a program
+# starts, so docker, psql, tar and the rest start with SIGPIPE at its
+# default (PS-R-003, proposed, #2670).
+trap : PIPE
 
 usage() {
     sed -n '3,/^$/s/^# \{0,1\}//p' "$0" >&2
@@ -524,15 +527,20 @@ finish() {
     # failure in step 6 first ends the load's session and deletes the
     # plaintext copies, then reads the schema comment to say whether the
     # load committed. Writes here may fail (a closed terminal); none is
-    # fatal.
+    # fatal. A later signal runs a no-op handler, so it cannot cut this
+    # short, and is never set to "ignore", which every program started here
+    # would inherit (PS-R-003, PS-R-016, proposed, #2670).
     local rc=$? at tries=0
     set +e
-    trap '' INT TERM HUP
+    trap : INT TERM HUP
     back_to_log
     rm -rf "$work"
     if [ -n "$stage" ] && [ -e "$stage" ]; then
-        rm -rf "$stage"
-        echo "==> Removed the unfinished staging directory $stage"
+        # A second signal can end the rm (the handler is a no-op, but the
+        # rm child still receives it), so only claim what happened.
+        rm -rf -- "$stage" &&
+            echo "==> Removed the unfinished staging directory $stage" ||
+            echo "==> Could not remove $stage; remove it by hand (it holds a plaintext copy of the set)"
     fi
     if [ -n "$copies" ]; then
         if [ "$rc" -ne 0 ]; then
@@ -761,9 +769,9 @@ interrupted() {
     # then end as a failure (finish). The step is stopped, its tree and
     # then itself, TERM before KILL, and waited for, only while it is still
     # this shell's running job (stop_job; PS-R-009, PS-R-013, PS-R-015,
-    # proposed, #2670).
+    # proposed, #2670). Later signals run a no-op handler, as in finish.
     set +e
-    trap '' INT TERM HUP
+    trap : INT TERM HUP
     back_to_log
     echo "INTERRUPTED: SIG$1 in step $current"
     # A trap runs between commands, so the signal may come just after the

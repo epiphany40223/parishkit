@@ -60,6 +60,8 @@ HELP = (
 # long tail after it), FAKE_HELP the image's help text, FAKE_CHECK
 # restore-check's exit status, FAKE_VALIDATE validate-deployment's,
 # FAKE_BACKUP a running backup-worker's id, FAKE_PS_FAIL a failed listing,
+# FAKE_SIGIGN whether each call writes the signals it started with ignored
+# (SigIgn, from /proc) to sigign,
 # FAKE_LOAD_STATUS the load's exit status after it committed,
 # FAKE_HEALTH_FAILS how many health tries fail first, FAKE_HANG a
 # pattern whose call records its pid and sleeps (FAKE_HANG_SECONDS, 30 by
@@ -70,6 +72,12 @@ HELP = (
 # destination.
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 echo "$*" >>"$FAKE_LOG"
+# FAKE_SIGIGN: record the ignored signals each call started with (Linux).
+if [ -n "${FAKE_SIGIGN:-}" ]; then
+    call=$*
+    echo "$(sed -n 's/^SigIgn:[[:space:]]*//p' /proc/self/status) ${call//$'\n'/ }" \
+        >>"$FAKE_STATE/sigign"
+fi
 if [ -n "${FAKE_FAIL:-}" ] && [[ "$*" == *"$FAKE_FAIL"* ]]; then exit 1; fi
 if [ -n "${FAKE_HANG:-}" ] && [[ "$*" == *"$FAKE_HANG"* ]]; then
     echo $$ >"$FAKE_STATE/hang.pid"
@@ -1194,6 +1202,30 @@ def test_a_failed_file_restore_removes_its_staging_directory(host):
     assert not list(host["root"].glob(".restore-staging.*"))
 
 
+def test_a_staging_directory_that_cannot_be_removed_is_not_reported_removed(host):
+    """If the rm of the plaintext staging copy fails (a second signal can
+    end it), the log says to remove it by hand, not that it was removed."""
+    stub(
+        Path(host["env"]["PATH"].split(os.pathsep)[0]),
+        "rm",
+        "#!/usr/bin/env bash\n"
+        'case "$*" in *.restore-staging.*) exit 1;; esac\n'
+        'exec /bin/rm "$@"\n',
+    )
+    persistent = host["root"] / "run" / "persistent"
+    persistent.chmod(0o500)
+    try:
+        result, _ = restore(host)
+    finally:
+        persistent.chmod(0o700)
+    assert result.returncode == 1
+    assert "Could not remove" in output(result)
+    assert "remove it by hand (it holds a plaintext copy of the set)" in output(result)
+    assert "Removed the unfinished staging directory" not in output(result)
+    for left in host["root"].glob(".restore-staging.*"):
+        shutil.rmtree(left, ignore_errors=True)
+
+
 def gnu_timeout():
     """A GNU coreutils timeout (gtimeout on macOS), or None."""
     for name in ("timeout", "gtimeout"):
@@ -1371,6 +1403,108 @@ def test_a_signal_during_a_redirected_call_ends_the_run(
         assert f"INTERRUPTED: SIG{name} in step {step}\n" in where, where[-1500:]
         assert said in where, where[-1500:]
     assert list(work.iterdir()) == []
+
+
+# Bits of /proc's SigIgn mask: signal N is bit N - 1.
+IGNORED_BITS = {"HUP": 1 << 0, "INT": 1 << 1, "PIPE": 1 << 12, "TERM": 1 << 14}
+# The step 6 calls run as background jobs (`background`): bash starts those
+# with INT (and QUIT) ignored, as it does every asynchronous command without
+# job control. The real GNU timeout resets INT for its command; the
+# stand-in timeout here does not.
+BACKGROUND = ("cat >", "pg_restore --file", "--single-transaction")
+
+
+def ignored_at_start(host, *patterns):
+    """Which of HUP, INT, PIPE and TERM each recorded call (FAKE_SIGIGN)
+    started with ignored, for the calls containing any of ``patterns``
+    (every call without any): a list of (call, names)."""
+    found = []
+    for line in (host["tmp"] / "state" / "sigign").read_text().splitlines():
+        mask, call = line.split(" ", 1)
+        if patterns and not any(p in call for p in patterns):
+            continue
+        names = {n for n, bit in IGNORED_BITS.items() if int(mask, 16) & bit}
+        found.append((call, names))
+    return found
+
+
+def test_a_run_starts_every_call_with_the_default_signals(host):
+    """No signal is set to "ignore" for the run's calls (PS-R-003, proposed,
+    #2670): its write guard is a no-op SIGPIPE handler, which a program's
+    start resets, so every call starts with PIPE, HUP and TERM at their
+    defaults, and INT too outside step 6's background jobs."""
+    assert Path("/proc/self/status").exists(), "this test needs /proc (Linux)"
+    result, _ = restore(host, FAKE_SIGIGN="1")
+    assert result.returncode == 0, output(result)
+    calls = ignored_at_start(host)
+    assert len(calls) > 20
+    for call, names in calls:
+        if any(p in call for p in BACKGROUND):
+            names.discard("INT")
+        assert names == set(), call
+
+
+def test_the_cleanup_after_a_failure_starts_calls_with_the_default_signals(host):
+    """finish catches later signals with a no-op handler instead of ignoring
+    them, so the cleanup's own calls (ending the load's session, stopping
+    the conversion, deleting the copies) start with HUP, INT, TERM and PIPE
+    at their defaults (PS-R-003, PS-R-016, proposed, #2670)."""
+    assert Path("/proc/self/status").exists(), "this test needs /proc (Linux)"
+    result, _ = restore(host, FAKE_SIGIGN="1", FAKE_FAIL="--single-transaction")
+    assert result.returncode == 1, output(result)
+    assert "The load did not commit" in output(result)
+    cleanup = ignored_at_start(
+        host, "pg_terminate_backend", "pk-restore-*/convert.mark", "rm -rf"
+    )
+    assert len(cleanup) >= 3, cleanup
+    assert all(names == set() for _, names in cleanup), cleanup
+
+
+@pytest.mark.parametrize(("name", "number"), [("INT", 2), ("TERM", 15), ("HUP", 1)])
+def test_an_interrupt_s_cleanup_starts_calls_with_the_default_signals(
+    host, name, number
+):
+    """interrupted catches later signals with a no-op handler instead of
+    ignoring them, so removing the interrupted one-off's container starts
+    with HUP, INT, TERM and PIPE at their defaults (PS-R-003, PS-R-016,
+    proposed, #2670). The signal reaches the script alone, during the
+    one-off's foreground call."""
+    assert Path("/proc/self/status").exists(), "this test needs /proc (Linux)"
+    state = host["tmp"] / "state"
+    typed = host["tmp"] / "typed"
+    typed.write_text(UUID + "\n")
+    fake = {
+        "FAKE_SIGIGN": "1",
+        "FAKE_HANG": "admin-recovery restore-begin",
+        "FAKE_HANG_SECONDS": "2",
+    }
+    with typed.open() as typed_in:
+        process = subprocess.Popen(
+            ["bash", str(SCRIPT), "run", *arguments(host)],
+            stdin=typed_in,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env={**host["env"], **fake},
+            text=True,
+        )
+    try:
+        deadline = time.monotonic() + 30
+        while not (state / "hang.pid").exists():
+            assert process.poll() is None, "the run ended before the one-off"
+            assert time.monotonic() < deadline, "the one-off never started"
+            time.sleep(0.05)
+        process.send_signal(getattr(signal, "SIG" + name))
+        text, _ = process.communicate(timeout=20)
+    except subprocess.TimeoutExpired:
+        # Only the test's own, still unreaped, child is stopped.
+        process.kill()
+        process.communicate()
+        pytest.fail(f"pk-restore (process {process.pid}) hung after SIG{name}")
+    assert process.returncode == 128 + number, text[-1500:]
+    assert f"INTERRUPTED: SIG{name} in step 7" in text
+    assert "removed (SIG" + name + ")" in text
+    removed = ignored_at_start(host, "rm --force")
+    assert len(removed) == 1 and removed[0][1] == set(), removed
 
 
 def test_a_host_without_pgrep_is_refused_before_anything_runs(host, tmp_path):
