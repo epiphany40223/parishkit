@@ -34,6 +34,12 @@ ParishKit contains reusable Python automation for Catholic parishes.
   - New general rules go in the top-level spec (Stewardship-only general
     rules in Stewardship's conventions spec), never in a product or feature
     spec; other specs link to the rule instead of restating it.
+- Read the security spec,
+  [docs/specs/security/spec.md](docs/specs/security/spec.md), before work
+  that touches authentication, sessions, secrets or credentials, or access
+  control. Its rules carry IDs (such as `SEC-R-001`); cite them in code
+  comments, tests and reviews. New product-neutral security rules go there,
+  never in a product spec.
 - Keep command behavior in `src/parishkit` modules exposed through console
   entry points; wrapper scripts should only delegate to package code.
 - Sync's host tools (installer, host command, updater) are a deliberate
