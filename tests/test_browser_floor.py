@@ -176,11 +176,7 @@ FAMILY_FALLBACK = "ui/static/parishkit/fallback-light.css"
 # this list complete.
 FAMILY_PRODUCTS = {"sync": "sync/core/templates/sync/base.html"}
 # Known departures, each with the issue that settles it: (label, feature).
-KNOWN_GAPS = {
-    (f"{FAMILY_SHEET}@sync", "light-dark()"): 2691,
-    ("sync/core/static/sync/sync.css", "light-dark()"): 2691,
-    ("sync/core/static/sync/components/signin.css", "light-dark()"): 2691,
-}
+KNOWN_GAPS = {}
 
 # A comment or a string, whichever starts first, so a string holding "/*"
 # cannot start a comment that swallows the rules after it.
