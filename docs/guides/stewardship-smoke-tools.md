@@ -203,9 +203,11 @@ docker compose ... exec -T worker pk-stewardship smoke \
   body putting the original value back, whatever happened: after a failed marker PUT (including a request
   helper that would not stop, `drain_failed`) it first waits 15 seconds,
   since a timed-out PUT may land late. The restore is retried after 5, 15
-  and 30 seconds until a read matches the first one. Ctrl-C is ignored
-  from just before the marker PUT until the restore ends; every call in
-  between is bounded by its timeout.
+  and 30 seconds until a read matches the first one. Ctrl-C, a hangup
+  (a closed terminal or SSH session) and TERM are held from just before
+  the marker PUT until the restore ends; every call in between is bounded
+  by its timeout. Once the restore ends, a held signal ends the run as
+  interrupted (below).
 - **Output.** One JSON line with no values, names or ids: the
   `parishkit_version`, the probe report, `write` and `restore_write`
   (`accepted`, a gateway failure word, `drain_failed`, or a `refused_…`
@@ -214,8 +216,12 @@ docker compose ... exec -T worker pk-stewardship smoke \
   names only), `restore_attempts`, `restored` and `confirmed`. `confirmed`
   is true only when the marker PUT was accepted, the marker came back
   exactly, no other key changed and the restore read matches the first
-  read. A run interrupted after a write prints its partial result, with
-  `aborted`, before the generic error line.
+  read. A run that fails after a write prints its partial result, with
+  `aborted`, before the generic error line, and exits with status 2. A
+  run that a signal ended after a write prints its partial result, with
+  `aborted` and `interrupted` (the signal's name), then a line saying it
+  was interrupted and whether the original value was put back, and exits
+  with 128 plus the signal's number (130 for Ctrl-C).
 - **If `restored` is false,** put every field named in `restore_mismatch`
   (or, with no read, the chosen field) back by hand from your note, then
   probe again: `markers_present` must be empty. A timestamp-like key in
@@ -267,8 +273,10 @@ Administrator decision.
   or a normalized marker fails confirmation and is named; a failed marker
   PUT waits before the restore read; a failed restore is retried with
   backoff; a helper that will not drain, a non-gateway error or Ctrl-C
-  after a write still restores (Ctrl-C is ignored across the marker, its
-  report and the restore) and an abort prints the partial result; the command refuses without the Member id
+  after a write still restores (HUP, INT and TERM are held, never
+  ignored, across the marker, its report and the restore, and a held one
+  then ends the run with 129, 130 or 143; a marker report that cannot be
+  written to a closed terminal does not skip the restore) and an abort prints the partial result; the command refuses without the Member id
   given twice, outside the worker, and before the Member when the tenant
   check fails; a killed request is recorded with no task; and, in a fresh
   process with no Django settings, the command configures Django before

@@ -26,6 +26,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses import contact_smoke
 from parishkit.stewardship.responses.contact_schema import DATE_FIELDS, PUT_SCHEMA
 from parishkit.stewardship.responses.contact_smoke import (
+    DEFAULT_FIELD,
     MARKERS,
     RoundTripAborted,
     map_record,
@@ -655,6 +656,66 @@ def test_the_console_prints_the_one_line_and_the_partial_result_on_abort(
     assert not captured.out and "PRIVATE" not in captured.err
 
 
+@pytest.mark.parametrize(
+    "name,code", [("SIGINT", 130), ("SIGHUP", 129), ("SIGTERM", 143)]
+)
+@pytest.mark.parametrize("restored", [True, False])
+def test_an_interrupted_round_trip_exits_with_the_signals_status(
+    tmp_path, monkeypatch, capsys, name, code, restored
+):
+    """PS-R-016: a round trip a signal ended exits 128 plus its number, with
+    the partial result and a line saying it was interrupted and whether the
+    original is back, not the generic refusal line."""
+    import signal
+
+    args = smoke_args(tmp_path, monkeypatch, send=True)
+    partial = {"sent": True, "restored": restored, "aborted": True}
+
+    def interrupted(configuration, **options):
+        """A round trip ended by the signal after its restore."""
+        raise RoundTripAborted(dict(partial), interrupted_by=signal.Signals[name])
+
+    monkeypatch.setattr(smoke, "check_parishsoft_contact", interrupted)
+    assert smoke.execute_smoke(args) == code
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"target": "parishsoft_contact", **partial}
+    assert "smoke check refused" not in captured.err
+    assert f"interrupted ({name})" in captured.err
+    if restored:
+        assert "the original value was put back" in captured.err
+    else:
+        assert "NOT confirmed put back" in captured.err
+
+
+def test_a_hangup_with_the_terminal_gone_still_exits_129(tmp_path, monkeypatch):
+    """PS-R-016: after a HUP the terminal is gone, so both the partial
+    result and the interrupted line fail to write; the run still returns
+    the signal's status, not a traceback's 1."""
+    import signal
+    import sys
+
+    class Closed:
+        """A terminal that has gone away."""
+
+        def write(self, text):
+            """Every write fails as on a closed pipe."""
+            raise BrokenPipeError("terminal gone")
+
+        def flush(self):
+            """Nothing to flush."""
+
+    args = smoke_args(tmp_path, monkeypatch, send=True)
+
+    def interrupted(configuration, **options):
+        """A round trip a hangup ended after its restore."""
+        raise RoundTripAborted({"sent": True}, interrupted_by=signal.SIGHUP)
+
+    monkeypatch.setattr(smoke, "check_parishsoft_contact", interrupted)
+    monkeypatch.setattr(sys, "stdout", Closed())
+    monkeypatch.setattr(sys, "stderr", Closed())
+    assert smoke.execute_smoke(args) == 129
+
+
 def test_a_killed_request_is_recorded_with_no_task(monkeypatch):
     """What, limit and elapsed are logged; no task owns a human's run."""
     from parishkit.stewardship.audit import timeouts
@@ -766,30 +827,110 @@ def test_the_parser_admits_the_member_options_for_smoke(monkeypatch):
     assert args.send is True
 
 
-def test_ctrl_c_is_ignored_from_the_marker_put_until_the_restore_ends():
-    """No interrupt can fall between the marker, its report and the restore."""
+def test_interrupts_are_held_from_the_marker_put_until_the_restore_ends():
+    """No interrupt can fall between the marker, its report and the restore.
+
+    PS-R-003, PS-R-016: HUP, INT and TERM are each held by a counting
+    handler, never set to "ignore", which a helper started meanwhile would
+    inherit.
+    """
     import signal
 
     gateway = FakeGateway(member())
     seen = []
     original_write = gateway.write_member_contact
+    held = (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
+
+    def handlers():
+        """The handlers in force for the three signals."""
+        return tuple(signal.getsignal(number) for number in held)
 
     def watched(member_id, payload, *, timeout):
-        """Record the SIGINT handler in force during each PUT."""
-        seen.append(signal.getsignal(signal.SIGINT))
+        """Record the handlers in force during each PUT."""
+        seen.append(handlers())
         original_write(member_id, payload, timeout=timeout)
 
     gateway.write_member_contact = watched
-    before = signal.getsignal(signal.SIGINT)
+    before = handlers()
     result = run(
         gateway,
         42,
         send=True,
         sleep=lambda seconds: None,
-        report=lambda value: seen.append(signal.getsignal(signal.SIGINT)),
+        report=lambda value: seen.append(handlers()),
     )
-    assert seen == [signal.SIG_IGN] * 3 and result["confirmed"] is True
-    assert signal.getsignal(signal.SIGINT) is before
+    assert len(seen) == 3 and len(set(seen)) == 1 and result["confirmed"] is True
+    for handler, previous in zip(seen[0], before, strict=True):
+        assert callable(handler) and handler is not previous
+        assert handler not in (signal.SIG_IGN, signal.SIG_DFL)
+    assert handlers() == before
+
+
+@pytest.mark.parametrize("name", ["SIGINT", "SIGHUP", "SIGTERM"])
+@pytest.mark.parametrize("during", ["marker", "restore"])
+def test_a_signal_held_during_the_round_trip_aborts_after_the_restore(during, name):
+    """PS-R-016: Ctrl-C, a hangup (a dropped SSH session) or TERM during the
+    marker PUT or the restore lets the restore finish, then ends the run as
+    interrupted by that signal, with what is known.
+
+    The handler is called directly, as the signal would call it: no real
+    signal is sent.
+    """
+    import signal
+
+    number = signal.Signals[name]
+    gateway = FakeGateway(member())
+    original_write = gateway.write_member_contact
+
+    def interrupted(member_id, payload, *, timeout):
+        """Deliver the signal during the chosen PUT, then let it complete."""
+        marker = payload == {DEFAULT_FIELD: MARKERS[DEFAULT_FIELD]}
+        if marker == (during == "marker"):
+            signal.getsignal(number)(number, None)
+        original_write(member_id, payload, timeout=timeout)
+
+    gateway.write_member_contact = interrupted
+    before = signal.getsignal(number)
+    with pytest.raises(RoundTripAborted) as aborted:
+        run(gateway, 42, send=True, sleep=lambda seconds: None)
+    partial = aborted.value.result
+    assert aborted.value.interrupted_by == number
+    assert partial["aborted"] is True and partial["restored"] is True
+    assert partial["interrupted"] == name
+    assert partial["write"] == "accepted" and len(gateway.writes) == 2
+    assert signal.getsignal(number) is before
+
+
+def test_a_closed_terminal_does_not_skip_the_restore():
+    """A dropped session fails the marker report's write; the original is
+    still put back and the run still ends as interrupted."""
+    import signal
+
+    gateway = FakeGateway(member())
+
+    def report(result):
+        """The hangup, then the write to the closed terminal fails."""
+        signal.getsignal(signal.SIGHUP)(signal.SIGHUP, None)
+        raise OSError("terminal gone")
+
+    with pytest.raises(RoundTripAborted) as aborted:
+        run(gateway, 42, send=True, sleep=lambda seconds: None, report=report)
+    assert aborted.value.result["restored"] is True and len(gateway.writes) == 2
+    assert aborted.value.interrupted_by == signal.SIGHUP
+
+
+def test_a_failed_marker_report_does_not_skip_the_restore():
+    """With no signal at all, a marker report that cannot be written (a
+    closed terminal) still lets the restore run and the check confirm."""
+    gateway = FakeGateway(member())
+
+    def report(result):
+        """The write to the terminal fails."""
+        raise OSError("terminal gone")
+
+    result = run(gateway, 42, send=True, sleep=lambda seconds: None, report=report)
+    assert result["restored"] is True and result["confirmed"] is True
+    assert len(gateway.writes) == 2
 
 
 def test_a_helper_that_will_not_drain_still_gets_the_restore():

@@ -241,6 +241,8 @@ def test_a_failed_sibling_stops_the_worker_and_stop_requests_reach_it(monkeypatc
 
 
 WORKER_ARGV = ["python3", "/usr/local/bin/pk-stewardship", "runtime", "--config", "w"]
+# A sibling PID above every system's PID limit (PS-R-017), so none exists.
+FAKE_PID = 999_999_999
 
 
 def test_source_consumer_reexecutes_the_workers_own_invocation(monkeypatch):
@@ -253,6 +255,8 @@ def test_source_consumer_reexecutes_the_workers_own_invocation(monkeypatch):
     command = popen.call_args.args[0]
     assert command[0] == runtime_process.sys.executable
     assert command[1:] == [*WORKER_ARGV[1:], "--queue", "source"]
+    # PS-R-004: it leads a process group of its own.
+    assert popen.call_args.kwargs == {"process_group": 0}
     consumer.check()  # Running and still inside its startup grace.
     consumer.close()
     process.send_signal.assert_called_once_with(signal.SIGTERM)
@@ -296,9 +300,11 @@ def _consumer(monkeypatch, ages):
     from parishkit.stewardship import installer_health
     from parishkit.stewardship.audit import timeouts
 
-    process = Mock(returncode=None)
+    process = Mock(returncode=None, pid=FAKE_PID)
     process.poll.return_value = None
     monkeypatch.setattr(runtime_process.subprocess, "Popen", Mock(return_value=process))
+    # PS-R-017: the group kill is stubbed; no real signal is ever sent.
+    monkeypatch.setattr(runtime_process.os, "killpg", Mock())
     monkeypatch.setattr(installer_health, "heartbeat_age", Mock(side_effect=ages))
     recorded = Mock()
     monkeypatch.setattr(timeouts, "record_timeout", recorded)
@@ -373,11 +379,67 @@ def test_a_drain_past_the_grace_is_killed_and_logged(monkeypatch):
     consumer, process, recorded = _consumer(monkeypatch, [])
     process.wait.side_effect = [subprocess.TimeoutExpired("x", 5), 0]
     consumer.close()
-    process.kill.assert_called_once()
+    runtime_process.os.killpg.assert_called_once_with(FAKE_PID, signal.SIGKILL)
     assert recorded.call_args.kwargs["level"] == "ERROR"
     # The limit is the kill's own deadline: the grace less the kill margin
     # (none left of a five-second grace).
     assert recorded.call_args.kwargs["limit_seconds"] == 0
+    # The reap after the kill is bounded (PS-R-015).
+    assert process.wait.call_args.kwargs == {
+        "timeout": runtime_process.SourceConsumer.REAP_SECONDS
+    }
+
+
+def test_a_sibling_still_there_after_the_group_kill_is_reported(monkeypatch):
+    """PS-R-015's exception: a sibling the KILL cannot end within the bounded
+    reap is reported, left unreaped and never signalled again."""
+    consumer, process, recorded = _consumer(monkeypatch, [])
+    process.wait.side_effect = [subprocess.TimeoutExpired("x", 5)] * 2
+    failures = []
+    monkeypatch.setattr(runtime_process, "emit_failure", failures.append)
+    consumer.close()
+    runtime_process.os.killpg.assert_called_once_with(FAKE_PID, signal.SIGKILL)
+    assert process.wait.call_count == 2 and process.returncode is None
+    [failure] = failures
+    assert str(failure) == "The source consumer did not end after its group was killed."
+    process.kill.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "returncode,group",
+    [
+        (-9, FAKE_PID),  # Reaped: its number may already be reused.
+        (None, 1),
+        (None, 0),
+        (None, -1),
+        (None, "own pid"),
+        (None, "own group"),
+        (None, str(FAKE_PID)),  # Not a recorded number.
+        (None, None),
+    ],
+)
+def test_the_sibling_group_kill_refuses_every_unsafe_target(
+    monkeypatch, returncode, group
+):
+    """PS-R-008, PS-R-009: nothing is sent to a reaped sibling's group, to a
+    group of 1 or less, or to this process's own PID or group (stubbed)."""
+    import os
+
+    killpg = Mock()
+    monkeypatch.setattr(runtime_process.os, "killpg", killpg)
+    group = {"own pid": os.getpid(), "own group": os.getpgrp()}.get(group, group)
+    process = Mock(returncode=returncode)
+    assert runtime_process.kill_group(process, group) is False
+    killpg.assert_not_called()
+    process.kill.assert_not_called()
+
+
+def test_the_sibling_group_kill_reaches_an_unreaped_recorded_group(monkeypatch):
+    """The one admitted case: the recorded group, its leader unreaped."""
+    killpg = Mock(side_effect=ProcessLookupError)
+    monkeypatch.setattr(runtime_process.os, "killpg", killpg)
+    assert runtime_process.kill_group(Mock(returncode=None), FAKE_PID) is True
+    killpg.assert_called_once_with(FAKE_PID, signal.SIGKILL)
 
 
 @pytest.mark.parametrize("overlap,split", [(2, True), (1, False)])

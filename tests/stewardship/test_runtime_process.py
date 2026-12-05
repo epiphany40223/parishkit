@@ -727,7 +727,9 @@ def test_background_process_keeps_scope_receipts_and_cleans_up_on_exit(
     from parishkit.stewardship import runtime_background
 
     configuration = replace(configuration_at(tmp_path), service_role=role)
-    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+    # PS-R-016: HUP drains like TERM and INT, and all three are restored.
+    previous = {sig: signal.getsignal(sig) for sig in runtime_process.DRAIN_SIGNALS}
+    assert signal.SIGHUP in previous
     broker, lease, closes, receipts, healthy = Mock(), Mock(), Mock(), Mock(), Mock()
     assembled = SimpleNamespace(
         broker=broker, store=object(), handlers={}, receipts={}, deferred=frozenset()
@@ -803,6 +805,7 @@ def test_background_process_keeps_scope_receipts_and_cleans_up_on_exit(
             rotations.assert_called_once_with(
                 configuration, assembled.receipts, frozenset()
             )
+        assert signal.getsignal(signal.SIGHUP) is signal.getsignal(signal.SIGTERM)
         signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
         assert stop.is_set()
         if fail:
@@ -1227,6 +1230,32 @@ def test_installer_heartbeat_reports_on_every_wake_and_keeps_the_connection(
     # Idle backoff as before: wakes at 0 to 10 seconds, full passes only at
     # 0 and 4 (the gap doubled to 4, then to 8).
     assert runs.call_count == 2
+
+
+def test_the_installer_loop_drains_on_hup_and_restores_its_handlers(monkeypatch):
+    """PS-R-016: HUP stops an installer's loop as TERM and INT do, and every
+    handler is put back afterwards. The handler is called directly, as the
+    signal would call it: no real signal is sent."""
+    import signal
+
+    monkeypatch.setattr(
+        "parishkit.stewardship.installer_health.publish_heartbeat", Mock()
+    )
+    before = {sig: signal.getsignal(sig) for sig in runtime_process.DRAIN_SIGNALS}
+    stopped = []
+
+    def loop(run_once, *, stop, **kwargs):
+        """Deliver HUP through the handler in force, then end the loop."""
+        handler = signal.getsignal(signal.SIGHUP)
+        assert handler is signal.getsignal(signal.SIGTERM)
+        assert handler is signal.getsignal(signal.SIGINT)
+        handler(signal.SIGHUP, None)
+        stopped.append(stop.is_set())
+
+    monkeypatch.setattr(runtime_process, "bounded_loop", loop)
+    assert runtime_process.serve_installer_loop(Mock(), Mock()) == 0
+    assert stopped == [True]
+    assert {sig: signal.getsignal(sig) for sig in before} == before
 
 
 @pytest.mark.parametrize(

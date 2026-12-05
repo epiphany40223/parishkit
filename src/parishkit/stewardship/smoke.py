@@ -16,8 +16,10 @@ and restores the original (#528, ``responses.contact_smoke``).
 """
 
 import json
+import signal
 import smtplib
 import sys
+from contextlib import suppress
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from pathlib import Path
@@ -143,6 +145,32 @@ def check_parishsoft_contact(
         raise
     finally:
         gateway.close()
+
+
+def _interrupted(signum, partial):
+    """Say that a signal ended the contact round trip; return 128 + its number.
+
+    The run had already put the original value back (or tried to): the line
+    says which, so the operator knows whether to restore it by hand. The
+    status is the signal's, as PS-R-016 asks, distinct from a refusal (2).
+    """
+    name = signal.Signals(signum).name
+    if partial.get("restored") is True:
+        outcome = "the original value was put back"
+    else:
+        outcome = (
+            "the original value was NOT confirmed put back; restore it by "
+            "hand (see restore_mismatch)"
+        )
+    # A closed terminal (after a HUP) fails this write; the status still
+    # says what ended the run.
+    with suppress(OSError):
+        print(
+            f"ERROR: the Member contact check was interrupted ({name}) after "
+            f"its marker write; {outcome}",
+            file=sys.stderr,
+        )
+    return 128 + signum
 
 
 def _contact_progress(result):
@@ -457,7 +485,11 @@ def _outcome(target, value, settings, configuration):
 
 
 def execute_smoke(args):
-    """Console entry: one fixed JSON line, or one generic refusal."""
+    """Console entry: one fixed JSON line, or one generic refusal.
+
+    Exit status 0 on success, 2 on a refusal or failure, and 128 plus the
+    signal's number when HUP, INT or TERM ended a contact round trip.
+    """
     configure_logging()
     try:
         if args.config is None or args.target not in TARGETS:
@@ -510,12 +542,20 @@ def execute_smoke(args):
         else:
             result = check_google_oauth(configuration)
     except Exception as error:
-        emit_failure(error, event=Event.STARTUP_REJECTED)
+        # Set only by a contact round trip that a signal ended.
+        signum = getattr(error, "interrupted_by", None)
+        if signum is None:
+            emit_failure(error, event=Event.STARTUP_REJECTED)
         partial = getattr(error, "result", None)
         if args.target == "parishsoft_contact" and isinstance(partial, dict):
             # A contact round trip interrupted after a write: its value-free
-            # partial result says whether the original was put back.
-            print(json.dumps({"target": args.target, **partial}, sort_keys=True))
+            # partial result says whether the original was put back. After a
+            # HUP the terminal may be gone; a failed write must not replace
+            # the signal's status with a traceback.
+            with suppress(OSError):
+                print(json.dumps({"target": args.target, **partial}, sort_keys=True))
+        if signum is not None:
+            return _interrupted(signum, partial)
         from .runtime_web import GoogleClockRefused
 
         if isinstance(error, GoogleClockRefused):

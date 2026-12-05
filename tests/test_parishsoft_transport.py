@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -460,6 +461,7 @@ def launches(monkeypatch, tmp_path):
             stderr=subprocess.DEVNULL,
             close_fds=True,
             env={},
+            process_group=0,
         )
         process = original([sys.executable, "-I", str(script)], **options)
         started.append(process)
@@ -488,6 +490,9 @@ def test_requests_reuse_one_helper_and_key_travels_only_over_stdin(launches):
     assert first["pid"] == second["pid"] == launches[0].pid
     assert first["key"] is True
     assert "SYNTHETIC-PRIVATE-KEY" not in json.dumps([first["environ"], first["argv"]])
+    # PS-R-004: the helper leads a group of its own, so a terminal's Ctrl-C
+    # to the caller's group does not reach it.
+    assert os.getpgid(launches[0].pid) == launches[0].pid != os.getpgrp()
     current.close()
     assert launches[0].poll() is not None
     assert launches[0].stdin.closed and launches[0].stdout.closed
