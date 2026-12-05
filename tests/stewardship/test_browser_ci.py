@@ -253,6 +253,8 @@ def selection_config(tmp_path, monkeypatch):
         ("inifilename", "other.ini"),
         ("markers", True),
         ("override_ini", ["python_files=test_other.py"]),
+        # The stack dump is --ci-stack-dump now, never faulthandler's (#2697).
+        ("override_ini", ["faulthandler_timeout=120"]),
     ],
 )
 def test_partial_or_mixed_options_rejected(selection_config, option, value):
@@ -475,6 +477,7 @@ def test_actual_partition_failures_propagate(probe, mode, code, marker):
         "--setup-plan",
         "-opython_files=test_probe.py",
         "-opython_functions=test_probe",
+        "-ofaulthandler_timeout=120",
     ],
 )
 def test_real_partial_selectors_fail_before_collection(probe, selector):
@@ -484,13 +487,32 @@ def test_real_partial_selectors_fail_before_collection(probe, selector):
     assert "complete opted-in browser suite" in result.stderr
 
 
-def test_real_diagnostic_timeout_override_allowed(probe):
-    """The workflow's stack-dump setting does not alter collection or execution."""
+def test_real_stack_dump_option_allowed(probe):
+    """The runner's safe stack dump does not alter collection or execution."""
     result = run_probe(
-        probe, "--ci-browser-engine=webkit", "-ofaulthandler_timeout=120"
+        probe,
+        "--ci-browser-engine=webkit",
+        f"--ci-stack-dump={quality_browser.STACK_DUMP_SECONDS}",
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "2 passed, 4 deselected" in result.stdout
+
+
+def test_stack_dump_keeps_headroom_from_slow_tests_and_the_budget():
+    """A dump near a slow legitimate test fills passing logs; one past a
+    partition's share never fires before the budget kill. A test's hint is
+    its engine's per-file seconds (paid by the file's first test) plus one
+    case. BROWSER_FILE_EXTRA_SECONDS are fixed waits spread over a whole
+    file's cases, so they are not one test's time. Hints come from completed
+    runs, so this is a floor on real durations, not a measured ceiling."""
+    slowest = max(sum(hint) for hint in BROWSER_ENGINE_SECONDS.values())
+    smallest_share = min(
+        quality_browser.JOB_SECONDS / len(parse_browser_runs(job))
+        for job in BROWSER_JOBS
+    )
+    assert 2 * slowest <= quality_browser.STACK_DUMP_SECONDS <= smallest_share / 2, (
+        f"slowest hint {slowest}s needs STACK_DUMP_SECONDS reconsidered"
+    )
 
 
 def test_browser_workflow_contract():
@@ -979,6 +1001,9 @@ def test_runner_environment_and_timeout(probe, monkeypatch):
     assert "--ci-browser-engine=firefox" in command
     assert "--ci-browser-partition=1/1" in command
     assert "--require-no-skips" in command and "--ci-progress" in command
+    # The safe per-test dump, never faulthandler's watchdog (#2697).
+    assert f"--ci-stack-dump={quality_browser.STACK_DUMP_SECONDS}" in command
+    assert not any("faulthandler" in arg for arg in command)
     receipt = Path(
         next(
             arg.split("=", 1)[1]
