@@ -704,8 +704,8 @@ Each run leaves a dated directory under
 `backups/` in the runtime root with `database.pgdump.sealed`,
 `files.tar.sealed` and `manifest.json`; the sets kept are those the
 [retention](#retention) rules below name. A failed run leaves its directory
-without a manifest for inspection; it never counts toward retention and is
-not removed, so delete it by hand once the cause is understood.
+without a manifest; it never counts toward retention, and a later run
+removes it as that run starts (see [retention](#retention)).
 
 ### Retention
 
@@ -755,6 +755,24 @@ more complete sets are already past the rules above (two days of skipped
 prunes at two backups a day), so a stuck lock shows in the cron output
 before the disk fills. Find the copy holding the lock as
 [Stopping a running uploader](#stopping-a-running-uploader) says.
+
+A run that fails or is stopped before it writes `manifest.json` leaves its
+set directory behind, often with a partial `database.pgdump.sealed`
+(for example a dump stopped at its two-hour limit). Nothing trusts such a
+directory: restore, retention and the off-site copy read only sets with a
+manifest. So each run, as it starts and while it holds the backup lock,
+removes the directories earlier failed runs left
+([#2704](https://github.com/epiphany40223/parishkit/issues/2704)): those
+named like a set, dated before the run's own set, and holding no
+`manifest.json`. It keeps the newest such directory for a day, so a run
+that has just failed can still be inspected (copy out anything you want
+to keep while it is the newest failed run, for at most a day). It never removes a directory
+with a `manifest.json` (even a link or an unreadable one), the run's own
+directory, one dated after it, a link (nor anything a link points to), or
+any name that is not a set's. Each removal logs an INFO `task_failed` line
+with `failure_kind` `backup_failed_set_removed`; a directory that cannot be
+removed logs a WARNING `task_failed` line (`filesystem_unavailable`), is
+left for the next run to try again, and does not stop the backup.
 
 Get a copy of every set off the host, either with the application's
 [off-site copies to Google Drive](#off-site-copies-to-google-drive) or with
