@@ -929,6 +929,9 @@ TIMEOUT_KINDS = frozenset(
         # drawing a daily digest's comparison charts (#1018 slice 7;
         # reports.digest_comparison).
         "digest_chart",
+        # The go-live public web address check's DNS helper killed at its
+        # five-second limit (#2671 H2; origin_check, frozen migration 0219).
+        "origin_check",
     }
 )
 # The helper processes a deadline can kill (#293), by their entry point;
@@ -949,6 +952,9 @@ TIMEOUT_HELPERS = frozenset(
         "archive_check_worker",
         # The chart engine's server renderer (#477; chart_render_worker).
         "chart_render_worker",
+        # The go-live public web address check's DNS helper (#2671 H2;
+        # origin_check_worker).
+        "origin_check_worker",
     }
 )
 
