@@ -264,7 +264,7 @@ each is proved by a test that lands in or before 5.3, which does not merge
 until all are: `posix_spawn`'s mask and default dispositions as seen by
 the child on Python 3.12.3 (including a tool started with `SIGCHLD`
 ignored); that conmon and aardvark-dns leave the Podman client's process
-group (Podman 4.9.3); and the audit-event names the tier-1 guard relies
+group (Podman 4.9.3); and the audit-event names the tier L guard relies
 on.
 
 ## Durability
@@ -362,36 +362,73 @@ skips a check. Tests build a `FakeHost`:
 
 ### Tiers
 
-1. **Logic tests** (most of the suite): the flows against `FakeHost`, the
-   power-cut sweep, `supervise` against a recording `Syscalls`, parsers,
-   messages. They start no program and send no signal. A guard armed for
-   every such test proves it: an audit hook (`sys.addaudithook`, which
-   aliasing cannot dodge) records any process start or signal, and the
-   few calls without an audit event (`signal.pidfd_send_signal` among
-   them) are replaced to record too; the test fails at its teardown if
-   anything was recorded, even if the code caught the error. The guard has
-   failing examples of its own (a test that starts a process, one that
-   sends a signal, one that catches the error), which must fail.
-2. **Process tests:** `syscalls`, `locks` and the holder against real child
-   processes, real signals and real lock files. They are collected only on
-   Linux with `PARISHKIT_RUN_SYNC_PROCESS_TESTS=1`, which only their CI job
-   and the container recipe set, and they run in a PID namespace of their
-   own (a container), so even a mistaken broadcast reaches only the
-   sandbox. Their harness also refuses, before the call, any signal to a
-   target it did not start (R-PROC-16). Their CI job lands with the first
-   of them.
-3. **Structural tests:** the rules below, over the source, with `ast`.
-4. **End-to-end:** the real installer on a disposable machine (see below).
+1. **Logic tests** (tier L; most of the suite): the flows against
+   `FakeHost`, the power-cut sweep, `supervise` against a recording
+   `Syscalls`, parsers, messages. They start no program and send no signal.
+   A guard armed for every such test, and every structural test, proves it:
+   an audit hook (`sys.addaudithook`, which aliasing cannot dodge) records
+   any process start or signal, and the few calls without an audit event
+   (`signal.pidfd_send_signal` among them) are replaced to record too, in
+   each module that exports them (`signal` and `_signal`,
+   `_posixsubprocess` and `subprocess`, `os` and `posix`, and cffi's
+   `_cffi_backend`); the test fails if anything was recorded, even if the
+   code caught the error. It is armed for the module's import and
+   collection and for the test's whole run, its fixtures of every scope
+   included (no fixture there may outlive a module, which a test checks;
+   session fixtures of other conftests run under it when a guarded test is
+   the session's first or last), and for the teardown an interrupted run
+   (Ctrl-C, `pytest.exit`) defers to the session's end; only for the tests
+   of its own directory; and each arming is undone exactly, so it never
+   outlives its test. The guard has failing examples of its own (a test
+   that starts a process, one that sends a signal, one that catches the
+   error), which must fail. It is the second line of defence after the list
+   of files allowed off Linux and the structural rules. What it cannot see:
+   a call through a ctypes function pointer opened before it was armed
+   (CPython raises `ctypes.call_function` only from private helpers), or
+   through a cffi library a compiled or out-of-line cffi module opened,
+   armed or not (no file of the tests' directory but the guard's own
+   imports either, which a test checks; the structural tests keep both out
+   of the package), a C extension calling kill(2) or fork(2) itself, a
+   signal the process sends itself through `faulthandler`, the SIGWINCH a
+   terminal sends its foreground group when a test resizes it, a reference
+   to a replaced call bound before the guard was installed by code other
+   than the package and its tests (which the structural tests keep from
+   naming those calls), code that deliberately empties its stack, the
+   tests' own `__init__.py` and conftest and what the conftest imports
+   (only the guard and the gate, which a test checks), a run with
+   `--noconftest` (or a `--confcutdir` below the tests' directory), which
+   loads neither guard nor gate, and work a test leaves to run after it (a
+   thread, an atexit handler, a finaliser).
+2. **Process tests** (tier P): `syscalls`, `locks` and the holder against
+   real child processes, real signals and real lock files. They are
+   collected only on Linux with `PARISHKIT_RUN_SYNC_PROCESS_TESTS=1`, which
+   only their CI job and the container recipe set, and they run in a PID
+   namespace of their own (a container), so even a mistaken broadcast
+   reaches only the sandbox. Their harness also refuses, before the call,
+   any signal to a target it did not start (R-PROC-16). Their CI job lands
+   with the first of them.
+3. **Structural tests** (tier S): the rules below, over the source, with
+   `ast`.
+4. **End-to-end** (tier E): the real installer on a disposable machine (see
+   below).
 
-Elsewhere, files of tiers 2 and 4 are skipped at collection, never an
-error, with one line in pytest's summary saying so, so
+Elsewhere, files of tiers P and E are left out at collection, never
+skipped or an error, with one line in pytest's summary saying so, so
 `python -m pytest tests --ds parishkit.sync.settings.test` keeps working on
-any developer's machine; their CI jobs check that the files were collected.
-Whether tiers 1 and 3 may run on a developer's Mac is the maintainer's
-decision. They are built so they could: which test files are eligible is
-an explicit list that fails closed (a file not on it is not eligible), and
-every eligible file is a tier-1 or tier-3 file. Until that decision, tests
-that start a tool run only in a container or Linux CI (R-PROC-17).
+any developer's machine; their CI jobs (which set
+`PARISHKIT_RUN_SYNC_PROCESS_TESTS=1` or `PARISHKIT_RUN_SYNC_E2E_TESTS=1`)
+check that the files were collected. Such a file named on the command
+line is refused with a collection error, before its module is imported.
+pytest imports a named directory's conftest, and with `--pyargs` a
+package's `__init__.py`, before that, so every module of tiers P and E
+calls `tiers.require` first, which refuses to load it anywhere else (a
+test checks).
+Whether tiers L and S may run on a developer's Mac is the maintainer's
+decision. They are built so they could: which files are eligible is an
+explicit list that fails closed (a file not on it is not eligible), and
+every eligible file is a tier L or S test or one of their helpers. Until
+that decision, tests that start a tool run only in a container or Linux CI
+(R-PROC-17).
 
 ### Structural tests
 
@@ -405,7 +442,8 @@ closed.
   (`os.posix_spawn*`, `os.fork*`, `os.exec*`, `os.kill`, `os.killpg`,
   `os.waitid`, `os.waitpid`, `os.pidfd_open`, `signal.pidfd_send_signal`,
   `signal.pthread_kill`, `signal.raise_signal`, …) and nothing else
-  imports `subprocess`, `pty`, `multiprocessing`, `asyncio` or `ctypes`;
+  imports `subprocess`, `pty`, `multiprocessing`, `asyncio`, `ctypes` or
+  `cffi`;
 - the real host's filesystem adapter alone names writing, renaming,
   linking, removing, changing modes or owners, and making directories
   (`open` for writing, `os.open`, `os.rename`, `os.replace`, `os.link`,
@@ -439,7 +477,7 @@ and its pins, most of `test_signal_guard.py`, the end-to-end test's text
 scanners) that existed because bash could not be trusted with processes,
 quoting or writes. They are not carried over: the two layers, the guards
 and the structural tests above replace them. The collection gate for
-tiers 2 and 4 is added in the first pull request, modelled on the bash
+tiers P and E is added in the first pull request, modelled on the bash
 branch's. `smoke.sh`'s own guards in `test_image.py` stay while `smoke.sh`
 stays bash.
 
@@ -614,8 +652,9 @@ makes unnecessary, kept so its number is not reused.
 - **R-PROC-16** The process tests run in a PID namespace of their own, and
   their harness refuses any signal to a target it did not start.
 - **R-PROC-17** No test that can start a tool or reach a signal runs
-  anywhere but in its CI job or a container; elsewhere it is skipped at
-  collection, saying so, never an error.
+  anywhere but in its CI job or a container; elsewhere it is left out at
+  collection, saying so, never skipped, and one named on the command line
+  is refused before its module is imported.
 - **R-PROC-18** *(New)* `SIGCHLD` is at its default before any child
   starts, whatever the tool inherited.
 - **R-PROC-19** *(New)* A group that KILL and a grace do not empty is
