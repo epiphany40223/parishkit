@@ -778,17 +778,13 @@ disposable host that a deployment needs. Where pk-local differs:
    does the same. Neither recreates a container, and neither needs to for
    the stopped ones: Docker mounts a container's folders afresh each time
    it starts, so they see the restored files, as web and caddy did when
-   `pk-restore` started them. But `pk-restore` kept postgres and valkey
-   running, on the files from before the restore, and valkey reads its
-   password list (`credentials/valkey/server.acl`) only when it starts.
-   If the set's credentials may differ from the ones it replaced,
-   recreate every container instead, in the VM:
-
-   ```sh
-   docker compose -p parishkit-local -f /opt/parishkit/config/services/compose.json \
-     up -d --force-recreate
-   ```
-
+   `pk-restore` started them. Nor do postgres and valkey need it, though
+   `pk-restore` kept them running: it recreated valkey before starting
+   web, so valkey already reads the restored password list
+   (`credentials/valkey/server.acl`), as the runbook's
+   [step 8](stewardship-backup-runbook.md#restore-for-real) says, and
+   postgres reads its password file only when it first initializes an
+   empty store.
 6. **Then the runbook's steps 9 and 10:** take a backup
    (`docker compose -p parishkit-local -f /opt/parishkit/config/services/compose.json run --rm backup-worker </dev/null`
    in the VM; there are no cron jobs to put back), and delete
