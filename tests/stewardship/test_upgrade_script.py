@@ -199,7 +199,7 @@ def test_a_valid_digest_uploads_the_host_script_once(tmp_path):
     # so the host half runs in production mode exactly as before the local
     # mode existed (#476: Production output byte-identical).
     assert calls == [
-        'ssh host.invalid f=$(mktemp) && cat > "$f" && bash "$f" '
+        'ssh -- host.invalid f=$(mktemp) && cat > "$f" && bash "$f" '
         f"{OFFICIAL_REPO} {image} /opt/parishkit stewardship "
         f"/etc/parishkit/stewardship-deployment.yaml {UUID} 0 upgrade ; "
         'rc=$?; rm -f "$f"; exit $rc'
