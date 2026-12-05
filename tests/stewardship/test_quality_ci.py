@@ -582,12 +582,15 @@ def test_failed_shard_never_publishes_receipt(
 def test_stack_dump_keeps_headroom_from_slow_tests_and_the_deadline():
     """A dump near a slow legitimate test kills passing shards; one near the
     deadline rarely fires before it. Every hint map counts, because an exact
-    case hint overrides its test's. Hints come from completed runs, so this is
-    a floor on real durations, not a measured ceiling."""
+    case hint overrides its test's, and so do the baseline parts' hints: their
+    children share the threshold, and a 155 s baseline case crossed it on a
+    loaded runner (#2675). Hints come from completed runs, so this is a floor
+    on real durations, not a measured ceiling."""
     slowest = max(
         *sharding.SLOW_TEST_SECONDS.values(),
         *sharding.CASE_SECONDS.values(),
         *sharding.MODULE_SECONDS.values(),
+        *sharding.BASELINE_CASE_SECONDS.values(),
     )
     assert 2 * slowest <= ci.STACK_DUMP_SECONDS <= ci.SHARD_TIMEOUT // 2, (
         f"slowest hint {slowest}s needs STACK_DUMP_SECONDS reconsidered"
