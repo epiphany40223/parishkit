@@ -503,7 +503,7 @@ case "$*" in
         fi
         if [ -n "$FAKE_WEB_FAIL" ] && [[ " $* " == *" web "* ]]; then exit 1; fi
         for s in "$@"; do
-            grep -vxF "$s" "$stopped" >"$stopped.new" || true
+            grep -vxF -e "$s" "$stopped" >"$stopped.new" || true
             mv "$stopped.new" "$stopped"
         done ;;
     *" ps --services --status running")
@@ -1110,6 +1110,8 @@ def run_host(
             process.communicate()
     output = stdout + stderr
     assert process.returncode == status, output
+    # A stand-in that misread an argument as an option says so here.
+    assert "Try 'grep --help'" not in output, output
     # The whole log is also kept on the host, named after the mode (a usage
     # error ends before the log opens). A repeated run in the same second
     # appends to the earlier run's file.
