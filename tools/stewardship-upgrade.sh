@@ -73,9 +73,24 @@
 #                           1200, 1-86400); on expiry it is killed, what
 #                           was killed, the limit and the elapsed time are
 #                           logged, and the run still exits 0.
+#   STEWARDSHIP_UPGRADE_TIMEOUT  seconds the host half's ssh may run as a
+#                           whole (default 172800, two days; 1-604800); on
+#                           expiry it is killed, logged like the pruning's,
+#                           and the run exits 124. The host half bounds each
+#                           of its own steps; this only ends an ssh that
+#                           hangs.
+#   STEWARDSHIP_OPS_LOG     file a timeout of either ssh call is appended to
+#                           as well as printed (default
+#                           ~/.local/state/parishkit/stewardship-ops.log,
+#                           the operator scripts' log)
+#
 #   STEWARDSHIP_KEEP_RELEASES  how many newest other release images the
 #                           pruning keeps besides those (1-99, default 4)
 #   STEWARDSHIP_KEEP_BUILD_CACHE  1 to leave Docker's build cache alone
+#
+# Both ssh calls run under a time limit, so the script needs `timeout`
+# (coreutils, or the system's own on recent macOS) or `gtimeout`; without
+# one it refuses before any ssh.
 
 set -euo pipefail
 
@@ -106,6 +121,13 @@ keep=${STEWARDSHIP_KEEP_RELEASES:-4}
 # bounding an unattended run that would otherwise hang on a stuck ssh or
 # Docker daemon.
 prune_timeout=${STEWARDSHIP_PRUNE_TIMEOUT:-1200}
+# The host half's ssh as a whole: above the host half's worst case, the sum
+# of its own limits along its longest path (the pre-upgrade backup's 2.7 h
+# and the off-site copy's 4.7 h among them), which is about a day; two days
+# by default. It only ends an ssh that hangs while its network stays up (the
+# keepalives below end one whose network has gone); the host half bounds
+# each of its own steps.
+upgrade_timeout=${STEWARDSHIP_UPGRADE_TIMEOUT:-172800}
 
 hex=${image#"${repo}@sha256:"}
 if [ "$hex" = "$image" ] || ! [[ $hex =~ ^[0-9a-f]{64}$ ]]; then
@@ -118,7 +140,26 @@ esac
 if ! [[ $prune_timeout =~ ^[1-9][0-9]{0,4}$ ]] || [ "$prune_timeout" -gt 86400 ]; then
     echo "STEWARDSHIP_PRUNE_TIMEOUT must be 1-86400 seconds; refusing." >&2; exit 1
 fi
+if ! [[ $upgrade_timeout =~ ^[1-9][0-9]{0,5}$ ]] || [ "$upgrade_timeout" -gt 604800 ]; then
+    echo "STEWARDSHIP_UPGRADE_TIMEOUT must be 1-604800 seconds; refusing." >&2; exit 1
+fi
 [[ $keep =~ ^[1-9][0-9]?$ ]] || { echo "STEWARDSHIP_KEEP_RELEASES must be 1-99; refusing." >&2; exit 1; }
+# Both ssh calls are time-limited (PS-R-012), so a timeout command is needed
+# before anything reaches the host: coreutils' timeout (also the system's own
+# on recent macOS, with the same options) or Homebrew's gtimeout. Without
+# one the pruning used to run unbounded; now nothing runs.
+limiter=""
+for t in timeout gtimeout; do
+    if command -v "$t" >/dev/null 2>&1; then
+        limiter=$t
+        break
+    fi
+done
+if [ -z "$limiter" ]; then
+    echo "Neither timeout nor gtimeout is installed, so the ssh calls could not be time-limited;" >&2
+    echo "On a Mac, run: brew install coreutils (it provides gtimeout). Refusing." >&2
+    exit 1
+fi
 if [ "$mode" = rollback ] && [ "$schema_change" != 0 ]; then
     echo "A rollback never migrates; unset STEWARDSHIP_SCHEMA_CHANGE. Refusing." >&2
     echo "A release that changed the schema needs the runbook's database-restore rollback." >&2
@@ -154,6 +195,31 @@ esac
 
 stewardship_ssh_setup
 
+# Where a timeout of either ssh call is recorded besides standard error
+# (PS-R-014): the operator scripts' log (tools/stewardship-ops/lib.sh).
+ops_log=${STEWARDSHIP_OPS_LOG:-${HOME:-/tmp}/.local/state/parishkit/stewardship-ops.log}
+record_timeout() {
+    # record_timeout LINE: print LINE on standard error and append it, with
+    # the time and this script's name, to ops_log. A log that cannot be
+    # written is said, and never changes the run's outcome.
+    printf '%s\n' "$1" >&2
+    if mkdir -p "$(dirname "$ops_log")" 2>/dev/null &&
+        printf '%s %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$0")" "$1" >>"$ops_log" 2>/dev/null; then
+        echo "Recorded in $ops_log" >&2
+    else
+        echo "Could not append this to $ops_log" >&2
+    fi
+}
+# Both ssh calls send a keepalive every 60 s and give up after 60 unanswered
+# ones (PS-R-012): a session whose network has gone ends after about an
+# hour. That is deliberately long: a dropped session during a quiet offline
+# step-4 one-off would end the host half at its next output and leave the
+# maintenance page up, so slower detection of a dead network is the cheaper
+# cost. On the host the run then goes on as after any dropped session (the
+# deployment runbook's "dropped ssh session"), and its log there says how it
+# ended. The options are written out in each call, where the ssh key exchange
+# test (test_ops_ssh_kex.py) reads them.
+
 # As in the dev deploy tool: upload the host half
 # (tools/stewardship-upgrade-host.sh) to a file and run it from there,
 # because `docker compose run` would otherwise read the rest of the script
@@ -168,13 +234,24 @@ prune_script=${host_script%/*}/stewardship-prune-images.sh
 transcript=$(mktemp)
 trap 'rm -f "$transcript"' EXIT
 set +e
+started=$(date -u +%s)
+# Limited by upgrade_timeout (above). --foreground keeps ssh in the
+# terminal's process group, so Ctrl-C still reaches it as before; KILL
+# follows TERM 30 s later.
 # `--`: a destination that starts with `-` is never read as an ssh option
 # (PS-R-001).
 # shellcheck disable=SC2029 # $args is meant to expand here, %q-quoted for the host
-ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" -- "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}${host_env}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$host_script" |
+"$limiter" --foreground --kill-after=30 "$upgrade_timeout" \
+    ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" -o ServerAliveInterval=60 -o ServerAliveCountMax=60 -- "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}${host_env}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$host_script" |
     tee "$transcript"
 rc=${PIPESTATUS[0]}
 set -e
+# 124 (or 137, KILL after TERM) at the limit is the limit's; the host half's
+# own exit status is passed on as it is.
+elapsed=$(( $(date -u +%s) - started ))
+if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ "$elapsed" -ge "$upgrade_timeout" ]; then
+    record_timeout "TIMEOUT: the $mode's ssh to $host killed after ${elapsed}s (limit ${upgrade_timeout}s); the host half may still be running, so check its log in /var/log on the host"
+fi
 [ "$rc" -eq 0 ] || stewardship_ssh_failed "$rc" || exit "$rc"
 [ "$prune" != off ] || exit 0
 
@@ -206,24 +283,16 @@ prune_args=(--repo "$repo" --keep "$keep" --protect "$image" --protect "$previou
 args=$(printf '%q ' "${prune_args[@]}")
 # The pruning runs unattended after the upgrade, so it is bounded: a hung
 # ssh or Docker daemon must not hold the run open forever. A kill is logged
-# with what was killed, the limit and the elapsed time. The host-side
-# script is killed with the ssh session only if sshd hangs it up, which is
-# why the message tells the operator to check the host. Without a
-# timeout command (coreutils, or gtimeout on macOS) the pruning is unbounded.
-limiter=()
-for t in timeout gtimeout; do
-    if command -v "$t" >/dev/null 2>&1; then
-        limiter=("$t" --kill-after=10 "$prune_timeout")
-        break
-    fi
-done
-[ "${#limiter[@]}" -gt 0 ] || echo "WARNING: no timeout or gtimeout command; the pruning has no time limit." >&2
+# with what was killed, the limit and the elapsed time, also in ops_log. The
+# host-side script is killed with the ssh session only if sshd hangs it up,
+# which is why the message tells the operator to check the host.
 started=$(date -u +%s)
 prune_rc=0
 # shellcheck disable=SC2029 # as above
-"${limiter[@]}" ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" -- "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$prune_script" || prune_rc=$?
+"$limiter" --kill-after=10 "$prune_timeout" \
+    ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" -o ServerAliveInterval=60 -o ServerAliveCountMax=60 -- "$host" "f=\$(mktemp) && cat > \"\$f\" && ${sudo}bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <"$prune_script" || prune_rc=$?
 if [ "$prune_rc" -eq 124 ] || [ "$prune_rc" -eq 137 ]; then
-    echo "TIMEOUT: the pruning ssh to $host killed after $(( $(date -u +%s) - started ))s (limit ${prune_timeout}s)" >&2
+    record_timeout "TIMEOUT: the pruning ssh to $host killed after $(( $(date -u +%s) - started ))s (limit ${prune_timeout}s)"
     echo "WARNING: pruning old release images timed out; the $mode itself succeeded." >&2
     echo "         Check the host's /var/log/stewardship-prune-*.log and re-run the pruning if needed." >&2
 elif [ "$prune_rc" -ne 0 ]; then

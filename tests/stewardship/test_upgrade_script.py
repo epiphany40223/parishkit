@@ -191,7 +191,10 @@ def test_the_post_quantum_exchange_this_ssh_knows_is_required(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert len(calls) == 1
-    assert calls[0].startswith(f"ssh {SSH_OPTIONS_OLD} -- host.invalid ")
+    assert calls[0].startswith(
+        f"ssh {SSH_OPTIONS_OLD} -o ServerAliveInterval=60 "
+        "-o ServerAliveCountMax=60 -- host.invalid "
+    )
     result, calls, _ = run_local(tmp_path / "none", ssh_q=SSH_Q_NONE)
     assert result.returncode == 1
     assert NO_PQ in result.stderr and "refusing" in result.stderr
@@ -230,9 +233,10 @@ def test_a_valid_digest_uploads_the_host_script_once(tmp_path):
     # so the host half runs in production mode exactly as before the local
     # mode existed (#476: Production output byte-identical).
     # Every ssh requires a post-quantum key exchange and its own connection
-    # (#2594).
+    # (#2594). The keepalive options end a session whose network has gone
+    # (#2671).
     assert calls == [
-        f"ssh {SSH_OPTIONS} -- "
+        f"ssh {SSH_OPTIONS} -o ServerAliveInterval=60 -o ServerAliveCountMax=60 -- "
         'host.invalid f=$(mktemp) && cat > "$f" && bash "$f" '
         f"{OFFICIAL_REPO} {image} /opt/parishkit stewardship "
         f"/etc/parishkit/stewardship-deployment.yaml {UUID} 0 upgrade ; "
@@ -300,6 +304,135 @@ def test_the_host_sudo_option_runs_the_host_half_under_sudo(tmp_path):
     result, calls, _ = run_local(tmp_path / "bad", env={"STEWARDSHIP_HOST_SUDO": "yes"})
     assert result.returncode == 1 and calls == []
     assert "STEWARDSHIP_HOST_SUDO must be 0 or 1" in result.stderr
+
+
+def recording_timeout(tmp_path):
+    """A `timeout` ahead of the host's own that records its arguments.
+
+    Returns the directory to put first on PATH and the record's path.
+    """
+    real = shutil.which("timeout")
+    if real is None:
+        pytest.skip("needs a timeout command (the Linux test container has it)")
+    shim = tmp_path / "shim"
+    record = tmp_path / "timeout.calls"
+    executable_stub(shim, "timeout", f'echo "$*" >>"{record}"; exec {real} "$@"')
+    return shim, record
+
+
+def test_the_host_half_ssh_runs_under_an_outer_limit(tmp_path):
+    """E1 (#2671): one limit for the whole host half, Ctrl-C still reaching ssh.
+
+    --foreground keeps ssh in the terminal's process group; the limit (two
+    days by default) is above the host half's own worst case; KILL follows
+    TERM 30 s later.
+    """
+    shim, record = recording_timeout(tmp_path)
+    path = f"{shim}:{tmp_path / 'bin'}:{os.environ['PATH']}"
+    result, calls, _ = run_local(tmp_path, env={"PATH": path})
+    assert result.returncode == 0, result.stderr
+    (limited,) = record.read_text().splitlines()
+    assert limited.startswith(
+        f"--foreground --kill-after=30 172800 ssh {SSH_OPTIONS} "
+        "-o ServerAliveInterval=60 -o ServerAliveCountMax=60 -- host.invalid "
+    )
+    result, calls, _ = run_local(
+        tmp_path / "set", env={"PATH": path, "STEWARDSHIP_UPGRADE_TIMEOUT": "7200"}
+    )
+    assert result.returncode == 0, result.stderr
+    assert (
+        record.read_text()
+        .splitlines()[-1]
+        .startswith("--foreground --kill-after=30 7200 ssh ")
+    )
+
+
+def test_a_hung_host_half_ssh_is_killed_and_recorded_locally(tmp_path):
+    """E1, E2 (#2671): the kill is printed and kept in the operator log.
+
+    The run exits 124 and nothing is pruned; the host half may still be
+    running, which the line says.
+    """
+    if shutil.which("timeout") is None:
+        pytest.skip("needs a timeout command (the Linux test container has it)")
+    bin_dir = tmp_path / "bin"
+    # The stand-in answers `ssh -Q kex` (SSH_Q) before it hangs.
+    executable_stub(
+        bin_dir,
+        "ssh",
+        f'{SSH_Q}echo "ssh $*" >>"{tmp_path}/ssh.calls"; exec sleep 60',
+    )
+    log = tmp_path / "state" / "ops.log"
+    env = {
+        **{k: v for k, v in os.environ.items() if not k.startswith("STEWARDSHIP_")},
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "STEWARDSHIP_HOST": "host.invalid",
+        "STEWARDSHIP_UUID": UUID,
+        "STEWARDSHIP_IMAGE": f"{OFFICIAL_REPO}@sha256:" + "d" * 64,
+        "STEWARDSHIP_UPGRADE_TIMEOUT": "1",
+        "STEWARDSHIP_OPS_LOG": str(log),
+    }
+    started = time.monotonic()
+    result = subprocess.run(
+        ["bash", str(SCRIPT)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        capture_output=True,
+        timeout=40,
+    )
+    assert time.monotonic() - started < 20
+    assert result.returncode == 124, result.stderr
+    line = re.search(
+        r"TIMEOUT: the upgrade's ssh to host\.invalid killed after \d+s "
+        r"\(limit 1s\); the host half may still be running",
+        result.stderr,
+    )
+    assert line
+    assert f"Recorded in {log}" in result.stderr
+    recorded = log.read_text()
+    assert line.group(0) in recorded and "stewardship-upgrade.sh: " in recorded
+    assert len((tmp_path / "ssh.calls").read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize("value", ["0", "soon", "604801", "-5"])
+def test_a_bad_upgrade_timeout_is_refused_before_ssh(tmp_path, value):
+    """PS-R-012: the setting is a whole number of seconds, 1-604800."""
+    result, calls, _ = run_local(tmp_path, env={"STEWARDSHIP_UPGRADE_TIMEOUT": value})
+    assert result.returncode == 1
+    assert "STEWARDSHIP_UPGRADE_TIMEOUT must be 1-604800 seconds" in result.stderr
+    assert calls == []
+
+
+def test_without_a_timeout_command_nothing_reaches_the_host(tmp_path):
+    """E2 (#2671): no unbounded ssh, the pruning's included; refused first.
+
+    PATH holds only the recording ssh and dirname (which the script's
+    ssh-kex.sh source needs), so neither timeout nor gtimeout is found; the
+    refusal comes before anything else runs.
+    """
+    bin_dir = tmp_path / "bin"
+    calls = tmp_path / "ssh.calls"
+    executable_stub(bin_dir, "ssh", f'echo "ssh $*" >>"{calls}"')
+    (bin_dir / "dirname").symlink_to(shutil.which("dirname"))
+    env = {
+        "PATH": str(bin_dir),
+        "HOME": str(tmp_path),
+        "STEWARDSHIP_HOST": "host.invalid",
+        "STEWARDSHIP_UUID": UUID,
+        "STEWARDSHIP_IMAGE": f"{OFFICIAL_REPO}@sha256:" + "d" * 64,
+    }
+    result = subprocess.run(
+        [shutil.which("bash"), str(SCRIPT)],
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode == 1
+    assert "Neither timeout nor gtimeout is installed" in result.stderr
+    assert "brew install coreutils" in result.stderr
+    assert not calls.exists()
 
 
 # ---------------------------------------------------------------------------
