@@ -471,7 +471,8 @@ def test_acknowledgements_act_in_place():
     banners = (TEMPLATES / "admin-banners.html").read_text()
     assert re.search(
         r'\{% if admin_chrome\.admin %\}<div id="critical-events" '
-        r"data-in-place-region>\{% if admin_chrome\.critical_count %\}",
+        r"data-in-place-region data-admin-chrome>"
+        r"\{% if admin_chrome\.critical_count %\}",
         banners,
     )
     form = re.search(r"<form [^>]*critical_events_acknowledge[^>]*>", banners).group(0)
