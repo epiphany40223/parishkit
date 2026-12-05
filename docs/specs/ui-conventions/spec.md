@@ -451,6 +451,9 @@ disagree on a number.
   each of its own `light-dark()` values (its accent set, `--focus` and
   `--selection` included); without them the focus ring vanishes there
   ([UI-A-005](#accessibility)).
+- `--scrim` is declared on `::backdrop` as well as `:root`, in both
+  sheets: a dialog's backdrop inherits nothing before Chrome 122, Safari
+  17.4 and Firefox 120, so below them it would otherwise get no scrim.
 - Colours, type sizes, spacing, corner radii and control heights come
   from tokens only. Layout widths and small one-off offsets (a column's
   minimum width, a hairline nudge) may be literal values in `rem`.

@@ -41,8 +41,10 @@
 
     --shadow-pop: 0 1px 2px rgb(16 24 40 / 6%),
       0 8px 24px rgb(16 24 40 / 14%);
-    --scrim: rgb(15 18 24 / 45%);
   }
+
+  /* On ::backdrop as well, as parishkit.css declares it. */
+  :root, ::backdrop { --scrim: rgb(15 18 24 / 45%); }
 
   :root, :root[data-theme] { color-scheme: light; }
 }

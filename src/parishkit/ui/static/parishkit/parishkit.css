@@ -51,10 +51,6 @@
      and a .scheme-dark demo all get the deeper dark shadow. */
   --shadow-pop: 0 1px 2px light-dark(rgb(16 24 40 / 6%), rgb(0 0 0 / 40%)),
     0 8px 24px light-dark(rgb(16 24 40 / 14%), rgb(0 0 0 / 50%));
-  /* The scrim behind a floating layer (a dialog's backdrop, the open
-     drawer): it must dim the page in both schemes, so the dark value is
-     near-black rather than the dark surface. */
-  --scrim: light-dark(rgb(15 18 24 / 45%), rgb(0 0 0 / 60%));
 
   /* Type: the platform's UI face, a fixed rem scale (ratio about 1.15). */
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
@@ -86,6 +82,19 @@
   --control-h-sm: 2rem;
   --content-max: 76rem;
   --ease: cubic-bezier(.2, .8, .2, 1);
+}
+
+/* The scrim behind a floating layer (a dialog's backdrop, the open
+   drawer): it must dim the page in both schemes, so the dark value is
+   near-black rather than the dark surface. It is declared on ::backdrop
+   too, because a backdrop inherits nothing before Chrome 122, Safari 17.4
+   and Firefox 120 (UI-B-001): there var(--scrim) would find no value and
+   the dialog would open over an undimmed page. Only the scrim: the rest of
+   :root (color-scheme above all) must reach a backdrop by inheritance.
+   A product that overrides the scrim must set it on ::backdrop too: a
+   value set on .dialog alone no longer reaches the backdrop. */
+:root, ::backdrop {
+  --scrim: light-dark(rgb(15 18 24 / 45%), rgb(0 0 0 / 60%));
 }
 
 :root[data-theme="light"] { color-scheme: light; }
