@@ -405,7 +405,9 @@ the Admin opens applies the new role. A failed status read (a server error or
 no connection) keeps the countdown going.
 
 No Admin action checks how long ago the session signed in with Google
-([#1547](https://github.com/epiphany40223/parishkit/issues/1547)). Google
+([#1547](https://github.com/epiphany40223/parishkit/issues/1547)), and
+none may in future: viewing or revealing a secret, credential, code or key
+follows [SEC-R-001](../../security/spec.md#authentication). Google
 ignores `max_age` and never returns `auth_time`, so such a check proved only
 that the browser still held a live Google session, usually a one-click
 pass-through; it did not stop someone at an unattended, unlocked computer, and
