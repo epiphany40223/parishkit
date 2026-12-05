@@ -986,6 +986,17 @@ No shared mutable fixture crosses independent tests, no SQL authorization or
 deferred-constraint semantics are weakened, and no input cases are dropped.
 This maintenance does not complete additional feature tasks or release Gate 3.
 
+A [prepared database snapshot](stewardship-database-tests.md#prepared-database-snapshots)
+keeps this isolation
+([#2742](https://github.com/epiphany40223/parishkit/issues/2742)). Each test
+gets its own physical copy of a freshly built database under the usual name,
+so nothing a test commits reaches another test. Commit boundaries, extra
+connections, worker threads, advisory locks and leases behave as they do on
+a database built in the test. Test roles are never shared, because a snapshot
+carries no grants to them. Rollback isolation around a shared state is still
+ruled out for these fixtures: they commit, and they run workers on their own
+connections.
+
 After rebasing onto PR #48's verified merge, the three affected PostgreSQL
 modules passed all 81 collected tests in 65.04 seconds. Grouped case counts are
 separate from collected test nodes; all original fault/field inputs are retained.
