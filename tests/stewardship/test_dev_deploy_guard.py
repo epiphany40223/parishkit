@@ -77,7 +77,8 @@ if [ -n "$FAKE_KEY_REFUSED" ] && [[ "$*" == *" upgrade-check "* ]]; then
 fi
 if [ -n "$FAKE_WEB_FAIL" ]; then
     case "$*" in
-        *"up --detach --wait web" | *"exec -T web pk-stewardship health"*) exit 1 ;;
+        *"up --detach --wait --wait-timeout 600 web") exit 1 ;;
+        *"exec -T web pk-stewardship health"*) exit 1 ;;
     esac
 fi
 case "$*" in
@@ -212,8 +213,8 @@ def test_downtime_holds_only_what_needs_web_stopped(tmp_path):
     assert stop_web < first(calls, "PGOPTIONS")
     assert not any(" migration" in call for call in calls)
     assert not any("database-grants" in call for call in calls)
-    start_web = first(calls, "up --detach --wait web")
-    start_rest = first(calls, "up --detach --wait worker scheduler")
+    start_web = first(calls, "up --detach --wait --wait-timeout 600 web")
+    start_rest = first(calls, "up --detach --wait --wait-timeout 600 worker scheduler")
     assert first(calls, " retarget-image ") < start_web < start_rest
     assert output.index("Web was down for") < output.index("Starting the background")
     assert "skipped: the upgrade check answered t" in output
@@ -233,7 +234,7 @@ def test_migration_and_grants_run_without_a_clear_no_op(tmp_path):
     assert retarget < limits < migration < first(calls, "database-grants --config")
     assert "--confirm-deployment 00000000-0000-4000-8000-000000000000" in calls[limits]
     assert "database-provision.yaml" in calls[limits]
-    assert migration < first(calls, "up --detach --wait web")
+    assert migration < first(calls, "up --detach --wait --wait-timeout 600 web")
 
 
 def test_the_check_answer_is_shown_when_both_commands_run(tmp_path):
@@ -273,8 +274,8 @@ def test_a_refused_backup_key_names_what_backups_need(tmp_path):
 def test_web_that_never_turns_healthy_fails_the_deploy(tmp_path):
     """The background services still start, and the run fails naming web."""
     calls, output = run_remote(tmp_path, "t", status=1, web_fail=True)
-    assert first(calls, "up --detach --wait web") < first(
-        calls, "up --detach --wait worker scheduler"
+    assert first(calls, "up --detach --wait --wait-timeout 600 web") < first(
+        calls, "up --detach --wait --wait-timeout 600 worker scheduler"
     )
     assert "Web is still not healthy after" in output
     assert "Web was down for" not in output
@@ -392,7 +393,10 @@ def run_local(tmp_path, status=0, **env):
     log = tmp_path / "calls.log"
     log.touch()
     stubs = {
-        "ssh": 'echo "ssh $*" >>"$FAKE_LOG"; cat >/dev/null',
+        # FAKE_SSH_HANG: the ssh never ends (exec, so the limit's TERM
+        # reaches the sleep itself).
+        "ssh": 'echo "ssh $*" >>"$FAKE_LOG"; cat >/dev/null\n'
+        '[ -z "$FAKE_SSH_HANG" ] || exec sleep 30',
         "docker": 'echo "docker $*" >>"$FAKE_LOG"',
         "git": 'echo "git $*" >>"$FAKE_LOG"\n'
         '[ "$*" = "rev-parse --show-toplevel" ] && echo "$FAKE_TOP"; exit 0',
@@ -454,6 +458,12 @@ def test_debug_logging_defaults_off_only_for_a_released_image(tmp_path):
     assert "Debug logging: 1 (from STEWARDSHIP_DEBUG_LOGGING)" in output
     calls, output = run_local(tmp_path / "c")
     assert any(call.startswith("git ") for call in calls)
+    # The build path is %q-quoted into the upload's remote command (PS-R-001).
+    upload = next(call for call in calls if " rm -rf " in call)
+    assert upload.endswith(
+        "rm -rf /var/tmp/stewardship-build && mkdir -p /var/tmp/stewardship-build"
+        " && tar -xzf - -C /var/tmp/stewardship-build"
+    )
     assert calls[-1].split(" ; rc=")[0].endswith(uuid + "1 ''")
     assert "Debug logging" not in output
 
@@ -476,3 +486,38 @@ def test_the_host_side_passes_no_bulk_variable(tmp_path):
     assert first(calls, " retarget-image ") >= 0
     assert not any("BULK" in call for call in calls)
     assert "bulk" not in output.lower()
+
+
+def test_a_hung_ssh_is_killed_at_its_limit_and_logged(tmp_path):
+    """Each ssh has a time limit; a kill names what, the limit and the time.
+
+    #2671 F2 (PS-R-012, PS-R-014). The stand-in ssh never ends; the run
+    fails with the limit's status. Kills a stand-in, so it runs in CI or a
+    container only.
+    """
+    calls, output = run_local(
+        tmp_path,
+        status=124,
+        STEWARDSHIP_IMAGE=OFFICIAL,
+        STEWARDSHIP_DEPLOY_TIMEOUT="1",
+        FAKE_SSH_HANG="1",
+    )
+    assert len(calls) == 1 and calls[0].startswith("ssh host.invalid ")
+    assert "TIMEOUT: the deploy on host.invalid killed after " in output
+    assert "s (limit 1s)" in output
+
+
+def test_a_bad_ssh_limit_is_refused_before_ssh(tmp_path):
+    """A limit that is not 1-86400 seconds is refused before any call."""
+    for n, (name, value) in enumerate(
+        (
+            ("STEWARDSHIP_DEPLOY_TIMEOUT", "0"),
+            ("STEWARDSHIP_UPLOAD_TIMEOUT", "x"),
+            ("STEWARDSHIP_DEPLOY_TIMEOUT", "86401"),
+        )
+    ):
+        calls, output = run_local(
+            tmp_path / str(n), status=1, STEWARDSHIP_IMAGE=OFFICIAL, **{name: value}
+        )
+        assert calls == [], name
+        assert "must be 1-86400 seconds" in output

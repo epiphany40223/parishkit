@@ -64,6 +64,13 @@
 #   STEWARDSHIP_IMAGE       optional published image to deploy instead of
 #                           building the checkout, as the full reference
 #                           ${STEWARDSHIP_IMAGE_REPO}@sha256:<64 lowercase hex>
+#   STEWARDSHIP_UPLOAD_TIMEOUT  seconds the checkout upload may take
+#                           (default 900)
+#   STEWARDSHIP_DEPLOY_TIMEOUT  seconds the host's build and deploy may take
+#                           (default 7200); each `up --wait` on the host is
+#                           limited to 600 s besides
+#
+# Needs a timeout command: coreutils' timeout, gtimeout, or macOS's own.
 
 set -euo pipefail
 
@@ -82,6 +89,41 @@ else
     debug=${STEWARDSHIP_DEBUG_LOGGING:-1}
 fi
 build=/var/tmp/stewardship-build
+upload_limit=${STEWARDSHIP_UPLOAD_TIMEOUT:-900}
+deploy_limit=${STEWARDSHIP_DEPLOY_TIMEOUT:-7200}
+for limit in "$upload_limit" "$deploy_limit"; do
+    if ! [[ $limit =~ ^[1-9][0-9]{0,4}$ ]] || [ "$limit" -gt 86400 ]; then
+        echo "STEWARDSHIP_UPLOAD_TIMEOUT and STEWARDSHIP_DEPLOY_TIMEOUT must be 1-86400 seconds; refusing." >&2
+        exit 1
+    fi
+done
+timeout_cmd=""
+for t in timeout gtimeout; do
+    if command -v "$t" >/dev/null 2>&1; then
+        timeout_cmd=$t
+        break
+    fi
+done
+if [ -z "$timeout_cmd" ]; then
+    echo "No timeout command (on macOS: brew install coreutils); refusing." >&2
+    exit 1
+fi
+
+limited() {
+    # limited LIMIT WHAT COMMAND...: run one ssh call under a time limit
+    # (PS-R-012): TERM at the limit, KILL 30 s later (PS-R-013); a kill is
+    # reported with what, the limit and the elapsed time (PS-R-014).
+    # --foreground keeps ssh in the terminal's foreground group, so Ctrl-C
+    # still reaches it and it can still ask for a passphrase. A killed ssh
+    # leaves its remote command to sshd: check the host before re-running.
+    local limit=$1 what=$2 started=$SECONDS rc=0
+    shift 2
+    "$timeout_cmd" --foreground --kill-after=30 "$limit" "$@" || rc=$?
+    if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $((SECONDS - started)) -ge "$limit" ]; }; then
+        echo "TIMEOUT: $what killed after $((SECONDS - started))s (limit ${limit}s)" >&2
+    fi
+    return "$rc"
+}
 
 if [ -n "$release" ]; then
     # Only a digest of this repository names one exact, published image; a
@@ -104,12 +146,16 @@ else
     tag="dev-$(date -u +%Y%m%d%H%M%S)-$(git rev-parse --short HEAD)${dirty}"
 
     echo "==> Sending the checkout to ${host} (${tag})"
+    # ssh joins its command into one string for the remote shell, so the
+    # path is shell-quoted into it (PS-R-001).
+    qbuild=$(printf '%q' "$build")
     # Tracked files only, as they are on disk now; a deleted tracked file is
     # simply absent from the build.
     git ls-files -z | while IFS= read -r -d '' path; do
         [ -e "$path" ] && printf '%s\0' "$path"
     done | tar --null -T - -czf - |
-        ssh "$host" "rm -rf '$build' && mkdir -p '$build' && tar -xzf - -C '$build'"
+        limited "$upload_limit" "the checkout upload to ${host}" \
+            ssh "$host" "rm -rf $qbuild && mkdir -p $qbuild && tar -xzf - -C $qbuild"
 fi
 
 # Everything else runs on the host. The script is uploaded to a file and run
@@ -119,7 +165,7 @@ fi
 args=$(printf '%q ' "$build" "$repo" "$tag" "$root" "$project" "$yaml" "$uuid" "$debug")
 # The ninth argument is the released image (empty for a checkout build).
 args+=$(printf '%q ' "$release")
-ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <<'REMOTE'
+limited "$deploy_limit" "the deploy on ${host}" ssh "$host" "f=\$(mktemp) && cat > \"\$f\" && bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <<'REMOTE'
 set -euo pipefail
 build=$1 repo=$2 tag=$3 root=$4 project=$5 yaml=$6 uuid=$7 release=${9:-}
 if [ -n "$release" ]; then
@@ -206,6 +252,11 @@ else
         grep -m1 "^${repo}@sha256:")
     echo "    ${image}"
 fi
+
+# Each `up --wait` gives up after this many seconds (PS-R-012) rather than
+# wait forever for a service that never turns healthy; the checks below then
+# name what is not running or healthy.
+wait_limit=600
 
 step() {
     # Timestamped progress, so downtime can be measured from the log (#162).
@@ -391,7 +442,7 @@ rm -rf "$root/cache/static.next"
 step "Starting web"
 web_healthy=0
 if printf '%s\n' "${wanted[@]}" | grep -qx web &&
-    "${dc[@]}" up --detach --wait web 2>&1 | quiet; then
+    "${dc[@]}" up --detach --wait --wait-timeout "$wait_limit" web 2>&1 | quiet; then
     web_healthy=1
 fi
 if printf '%s\n' "${wanted[@]}" | grep -qx caddy; then
@@ -403,15 +454,15 @@ if printf '%s\n' "${wanted[@]}" | grep -qx caddy; then
     loaded=$("${dc[@]}" exec -T caddy sha256sum /etc/caddy/Caddyfile 2>/dev/null | cut -d' ' -f1 || true)
     wanted_sum=$(sha256sum "$services/Caddyfile" | cut -d' ' -f1)
     if [ "$loaded" != "$wanted_sum" ] || [ "$legacy_caddy" -eq 1 ]; then
-        "${dc[@]}" up --detach --wait --force-recreate caddy 2>&1 | quiet || true
+        "${dc[@]}" up --detach --wait --wait-timeout "$wait_limit" --force-recreate caddy 2>&1 | quiet || true
     else
-        "${dc[@]}" up --detach --wait caddy 2>&1 | quiet || true
+        "${dc[@]}" up --detach --wait --wait-timeout "$wait_limit" caddy 2>&1 | quiet || true
     fi
 fi
 if [ "$web_healthy" -eq 1 ]; then
     step "Web was down for $(( $(date -u +%s) - stopped_at ))s (caddy served the maintenance page)"
 else
-    step "Web is still not healthy after $(( $(date -u +%s) - stopped_at ))s"
+    step "Web is still not healthy after $(( $(date -u +%s) - stopped_at ))s (each wait limited to ${wait_limit}s)"
 fi
 
 step "Starting the background services"
@@ -419,7 +470,7 @@ mapfile -t rest < <(printf '%s\n' "${wanted[@]}" | grep -vxE 'web|caddy' || true
 # A service that never turns healthy fails `up --wait`; keep going so the
 # check below names exactly what is wrong.
 if [ "${#rest[@]}" -gt 0 ]; then
-    "${dc[@]}" up --detach --wait "${rest[@]}" 2>&1 | quiet || true
+    "${dc[@]}" up --detach --wait --wait-timeout "$wait_limit" "${rest[@]}" 2>&1 | quiet || true
 fi
 
 # Just-started services can report an incomplete dependency observation for a
