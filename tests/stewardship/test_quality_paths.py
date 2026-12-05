@@ -739,17 +739,17 @@ def test_affected_dispatch_without_one_merge_base_runs_everything(base, diff):
 
 
 def test_a_git_query_past_its_limit_is_logged_and_runs_everything(monkeypatch, capsys):
-    """A hung git is killed at its limit, logged (#287), and never skips work."""
+    """A hung git is stopped at its limit, logged (#287), and never skips work."""
 
     def hang(command, **kwargs):
-        """Behave like subprocess.run when the time limit passes."""
+        """Behave like quality_process.run when the time limit passes."""
         assert kwargs["timeout"] == paths.GIT_TIMEOUT_SECONDS
         raise subprocess.TimeoutExpired(command, kwargs["timeout"])
 
-    monkeypatch.setattr(paths.subprocess, "run", hang)
+    monkeypatch.setattr(paths.quality_process, "run", hang)
     assert paths.run_git(ROOT, "merge-base", "origin/main", "HEAD") is None
     message = capsys.readouterr().err
-    assert "killed 'git merge-base origin/main HEAD' after" in message
+    assert "stopped 'git merge-base origin/main HEAD' after" in message
     assert f"(limit {paths.GIT_TIMEOUT_SECONDS}s)" in message
     assert paths.decide("workflow_dispatch", ROOT, "affected") == ALL
 

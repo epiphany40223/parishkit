@@ -757,7 +757,7 @@ def test_no_workflow_step_caches_or_restores_a_database():
         (
             subprocess.TimeoutExpired(["docker"], 5),
             False,
-            "killed 'docker pull x' after 0s (limit 5s)",
+            "stopped 'docker pull x' after 0s (limit 5s)",
         ),
         (OSError("missing"), False, "cannot run docker (missing)"),
     ],
@@ -771,13 +771,13 @@ def test_docker_commands_report_failures_and_kills(
     never raises into the job."""
 
     def run(command, **options):
-        """Stand in for subprocess.run."""
+        """Stand in for quality_process.run; no process starts."""
         assert command[:2] == ["docker", "pull"]
         if isinstance(outcome, Exception):
             raise outcome
         return subprocess.CompletedProcess(command, outcome, "", "denied")
 
-    monkeypatch.setattr(qt.subprocess, "run", run)
+    monkeypatch.setattr(qt.quality_process, "run", run)
     assert qt.docker("pull", "x", timeout=5) is expected
     assert message in capsys.readouterr().err
 
@@ -831,7 +831,7 @@ def test_the_template_migrate_runs_in_a_child_with_its_own_limit(monkeypatch, ca
             raise subprocess.TimeoutExpired(command, options["timeout"])
         return subprocess.CompletedProcess(command, 0)
 
-    monkeypatch.setattr(qt.subprocess, "run", run)
+    monkeypatch.setattr(qt.quality_process, "run", run)
     assert qt.run_build(ROOT, qt.TEMPLATE_PORT, 26379)
     command, options = calls[0]
     assert command[1:] == ["-m", "parishkit.stewardship.quality_template", "build"]
