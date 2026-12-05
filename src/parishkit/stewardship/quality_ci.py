@@ -27,7 +27,7 @@ from coverage.exceptions import CoverageException
 from . import quality_template as template
 from .arguments import StewardshipArgumentParser
 from .quality import FLOOR, coverage_percentages, load_scope
-from .quality_pytest import baseline_receipt
+from .quality_pytest import STACK_DUMP_SIGNAL, baseline_receipt
 from .quality_select import build_map
 from .quality_sharding import baseline_partition, partition, tree_digest
 
@@ -98,9 +98,9 @@ RESERVED_VALKEY_PORT = 56380
 # former 120-second dump fired during it: the traceback was cut off mid-line
 # and the child died from SIGSEGV with every test passing. Both were killed at
 # that mark, so "over 120 seconds" is only a lower bound on the slowest run.
-# Raising the threshold avoids that trigger; it does not make the dump safe, so
-# a slower runner or a genuinely hung threaded test may still end that way.
-# `child_status` names the signal when it does.
+# That dump was pytest's faulthandler_timeout, which reads running threads'
+# frames without the GIL and crashed again in #2675. The children now take
+# quality_pytest.StackDump's dump instead, which holds the GIL (#2688).
 STACK_DUMP_SECONDS = 5 * 60
 
 
@@ -217,9 +217,46 @@ def child_status(result):
     return result.returncode
 
 
+# After a timed-out child is sent STACK_DUMP_SIGNAL, how long it has to write
+# every thread's stack before it is sent SIGABRT. A child that dumped keeps
+# running, so this is always waited out in full.
+STACK_DUMP_GRACE_SECONDS = 5
 # After a timed-out child is sent SIGABRT, how long its faulthandler may take
 # to write every thread's stack before the child is killed outright.
 ABORT_GRACE_SECONDS = 10
+
+
+def stop_late_child(process):
+    """Have a child past its deadline dump its stacks safely, then end it.
+
+    ``process`` is the runner's own ``Popen``; nothing else is signalled
+    (``Popen.send_signal`` does nothing once the child has been reaped).
+    STACK_DUMP_SIGNAL asks for quality_pytest.StackDump's dump, which holds
+    the GIL, so it cannot crash on a frame another thread is changing
+    (#2688). SIGABRT then ends the child; if that handler never ran (its main
+    thread stuck in C), faulthandler's own fatal-signal dump is the fallback.
+    A child still alive after ABORT_GRACE_SECONDS is killed.
+
+    A recorded departure from PS-R-013 (process-safety spec): the first
+    signals are SIGUSR1 then SIGABRT, not TERM, and they go to the child
+    alone, not its group (PS-R-004), because both ask the pytest child
+    itself for a dump; sent to a group they would reach every server a
+    test started (gunicorn reopens its logs on SIGUSR1, and SIGABRT would
+    core-dump them). Keep them leader-only if run_child ever moves to its
+    own session (#2671, I1).
+    """
+    for number, grace in (
+        (STACK_DUMP_SIGNAL, STACK_DUMP_GRACE_SECONDS),
+        (signal.SIGABRT, ABORT_GRACE_SECONDS),
+    ):
+        process.send_signal(number)
+        try:
+            process.wait(timeout=grace)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    process.kill()
+    process.wait()
 
 
 def run_child(
@@ -229,12 +266,11 @@ def run_child(
 
     ``subprocess.run(timeout=...)`` SIGKILLs a late child, so no stack dump
     runs and the job log showed only "incomplete or invalid" (#961). This
-    sends SIGABRT first: pytest has faulthandler enabled for fatal signals, so
-    the child writes every thread's stack, naming the running test, to the
-    job log. A child still alive after ABORT_GRACE_SECONDS is killed. Before
-    re-raising ``TimeoutExpired``, it prints which ``phase`` was stopped, its
-    limit and the elapsed time. Any other interruption kills the child, as
-    ``subprocess.run`` does.
+    has the child, a pytest run with ``--ci-stack-dump``, write every
+    thread's stack to the job log first, then ends it (``stop_late_child``).
+    Before re-raising ``TimeoutExpired``, it prints which ``phase`` was
+    stopped, its limit and the elapsed time. Any other interruption kills
+    the child, as ``subprocess.run`` does.
 
     With a ``prefix`` (and the ``lock`` its sibling children share), the
     child's output, stack dump included, is relayed whole line by line with
@@ -265,12 +301,7 @@ def run_child(
         drained()
         return subprocess.CompletedProcess(arguments, code)
     except subprocess.TimeoutExpired:
-        process.send_signal(signal.SIGABRT)
-        try:
-            process.wait(timeout=ABORT_GRACE_SECONDS)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+        stop_late_child(process)
         drained()
         print(
             f"ERROR: CI shard timeout: stopped the {phase} pytest run after "
@@ -328,8 +359,7 @@ def run_shard(root, output, index, count, basetemp=None, *, coverage=True, selec
         "-p",
         "no:cacheprovider",
         "--durations=20",
-        "-o",
-        f"faulthandler_timeout={STACK_DUMP_SECONDS}",
+        f"--ci-stack-dump={STACK_DUMP_SECONDS}",
     ]
     basetemp = outside(root, basetemp) if basetemp else None
     database = [
