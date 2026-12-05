@@ -183,9 +183,14 @@ def harness(monkeypatch):
     return Harness(monkeypatch)
 
 
+def _signals_in(events):
+    """Return just the signal names in a list of fake-job events."""
+    return [event for event, _when in events if event != "reap"]
+
+
 def _signals(job):
     """Return just the signal names the job's group received, in order."""
-    return [event for event, _when in job.events if event != "reap"]
+    return _signals_in(job.events)
 
 
 def test_term_then_kill_after_grace_when_group_ignores_term(harness):
@@ -458,3 +463,78 @@ jobs:
     assert job.events[:2] == [("reap", 0.0), ("SIGTERM", 1.0)]
     assert not configured_lock.exists()
     assert not override_lock.exists()
+
+
+def test_timeout_is_recorded_before_the_group_is_stopped(harness, monkeypatch):
+    """PS-R-014 (#2671 G4): a job past its limit gives the caller's recorder
+    what was stopped, the limit and the elapsed time, before any signal."""
+    job = harness.make_job()
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+    records = []
+
+    def recorder(record):
+        records.append((record, list(job.events)))
+
+    result = run_job(JobConfig("slow", ["slow-job"], timeout=30), on_timeout=recorder)
+
+    [(record, events_then)] = records
+    assert record == runner.TimeoutRecord("slow", 30, 30.0, FAKE_PID)
+    assert _signals_in(events_then) == []
+    assert result.elapsed >= 30.0
+    assert result.end_signal is None
+
+
+def test_run_jobs_logs_the_timeout_record_and_failure(harness, monkeypatch, caplog):
+    """PS-R-014: by default the record is an ERROR line on the run's logger,
+    which the CLI writes to its persistent log; the failure line says
+    "timed out", not just an exit code."""
+    harness.make_job()
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+    config = RunnerConfig(jobs=[JobConfig("slow", ["slow-job"], timeout=900)])
+    logger = logging.getLogger("test.runner.timeout")
+
+    with caplog.at_level(logging.ERROR, logger=logger.name):
+        exit_code, _results = run_jobs(config, logger=logger)
+
+    assert exit_code == EXIT_TIMEOUT
+    assert (
+        f"job slow timed out: limit 900s, elapsed 900.0s; stopping its process "
+        f"group {FAKE_PID}"
+    ) in caplog.text
+    assert "job slow timed out: limit 900s, elapsed 900.0s\n" in caplog.text + "\n"
+    assert "exit code" not in caplog.text
+
+
+def test_failing_timeout_recorder_keeps_outcome_and_reports_on_stderr(
+    harness, monkeypatch, capsys
+):
+    """PS-R-014: a recorder that fails does not change the outcome, and the
+    timeout is still reported on standard error."""
+    job = harness.make_job()
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+
+    def broken(_record):
+        raise OSError("log is not writable")
+
+    result = run_job(JobConfig("slow", ["slow-job"], timeout=30), on_timeout=broken)
+
+    assert result.timed_out
+    assert result.returncode == EXIT_TIMEOUT
+    assert _signals(job) == ["SIGTERM", "SIGKILL"]
+    err = capsys.readouterr().err
+    assert "job slow timed out: limit 30s, elapsed 30.0s" in err
+    assert "log is not writable" in err
+
+
+@pytest.mark.parametrize(
+    ("returncode", "end_signal"), [(-9, 9), (-15, 15), (0, None), (3, None)]
+)
+def test_job_result_tells_exit_status_from_signal(returncode, end_signal):
+    """A result tells apart an exit status, the signal that ended the job,
+    and (through ``timed_out``) a timeout."""
+    result = runner.JobResult("job", returncode, "", "")
+
+    assert result.end_signal == end_signal
+    assert (
+        runner.JobResult("job", EXIT_TIMEOUT, "", "", timed_out=True).end_signal is None
+    )

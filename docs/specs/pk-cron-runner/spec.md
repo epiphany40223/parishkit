@@ -238,20 +238,26 @@ default `run/runner.lock`), `stale_after`/`stale_action` from CLI (default actio
 ### Running jobs (`run_jobs` → `run_job`)
 
 For each selected job, `run_jobs` logs `running job <name>: <redacted argv>`
-(info), runs it, appends the `JobResult`, and on failure logs `job <name> failed
-with exit code <rc>` (error); if `stop_on_first_failure` it breaks. The captured
+(info), runs it, appends the `JobResult`, and on failure logs why (error,
+`_log_job_failure`): `job <name> timed out: limit <n>s, elapsed <n>s` (adding
+that the job did not finish when its group survived `SIGKILL`), `job <name> was
+ended by signal <n>`, or `job <name> failed with exit code <rc>`; if
+`stop_on_first_failure` it breaks. The captured
 child stdout/stderr is kept in the result. It is not logged by `run_jobs`, but if
 `slack.include_output` / `RunnerConfig.include_output_in_slack` is true, the
 bounded redacted output is embedded in the CRITICAL failure summary, which goes
 to both Slack (when configured) and the runner's normal log handlers.
 
-`run_job` (no exception escapes — every outcome is a `JobResult`):
+`run_job(job, *, on_timeout=None)` is the library entry point (no exception
+escapes — every outcome is a `JobResult`):
 
 - `env = os.environ.copy()` then `update(job.env)` (job env layered on top).
 - stdout/stderr spooled to `tempfile.TemporaryFile()`s.
 - `subprocess.Popen(command, cwd=job.cwd, env=env, stdout, stderr,
   start_new_session=True)` — the child gets its own session/process group so a
   timeout can signal the whole group, not orphan grandchildren.
+- **Elapsed time** is measured with a monotonic clock from just before the
+  spawn and stored in `JobResult.elapsed` for every outcome.
 - **Spawn failure** (`OSError`, e.g. missing executable or missing `cwd`):
   `JobResult(returncode=EXIT_JOB_FAILED, stdout="", stderr=str(exc))`.
 - The live process is tracked in `_ACTIVE_PROCESSES` (for signal cleanup).
@@ -260,7 +266,25 @@ to both Slack (when configured) and the runner's normal log handlers.
   and `run_job` returns `JobResult(returncode=EXIT_TIMEOUT, ..., timed_out=True,
   finished=...)` with captured output. Otherwise it returns a `JobResult` with
   the real `returncode`. `finally` removes the process from `_ACTIVE_PROCESSES`.
-- `JobResult.ok` ⇔ `returncode == 0 and not timed_out`.
+- `JobResult.ok` ⇔ `returncode == 0 and not timed_out`. A result tells apart an
+  exit status (`returncode` ≥ 0), the signal that ended the leader
+  (`end_signal`, from a negative `returncode`; `None` otherwise) and a timeout
+  (`timed_out`, with `returncode == EXIT_TIMEOUT` and `end_signal` `None`).
+
+**Timeout record**
+([PS-R-014](../process-safety/spec.md#limits-stopping-and-reaping)). When a
+job's limit passes, `run_job` builds a `TimeoutRecord(job, limit, elapsed,
+pgid)` and hands it to `on_timeout` **before** it stops the group, so the record
+exists even if the runner is stopped meanwhile. The default recorder,
+`log_timeout`, logs one ERROR line, `job <name> timed out: limit <n>s, elapsed
+<n>s; stopping its process group <pgid>`; `run_jobs` passes one bound to its
+logger, so under the CLI it reaches the persistent JSONL log file and standard
+error (and Slack when configured at ERROR). A recorder that raises does not
+change the job's outcome: `_record_timeout` prints the timeout and the
+recorder's error to standard error instead. A library caller (such as Sync's job
+runner) passes its own recorder. The recorder runs synchronously before the
+group is stopped, so it must bound its own work (a database write with a lock
+or statement timeout, for example), or it delays the stop.
 
 **Output capture bound** (`_read_captured_output`): only the last
 `MAX_CAPTURED_OUTPUT_BYTES` (200,000) bytes are read back; if truncated, the text
@@ -507,7 +531,10 @@ Locked-down behavior and the injection seams used:
   and then empty; a group that survives `SIGKILL` is reported, left unreaped and
   never signalled by bare PID; a failed `killpg` has no bare-PID fallback; a
   reaped leader gets nothing; forbidden groups are refused; a timeout through
-  `run_job`, `run_jobs` and `main` (CLI `--timeout` override) reports code 4.
+  `run_job`, `run_jobs` and `main` (CLI `--timeout` override) reports code 4;
+  the timeout record comes before any signal and carries the job, limit and
+  elapsed time; a failing recorder leaves the outcome unchanged and the timeout
+  on standard error.
 - **Redaction:** `redacted_runner_config` hides env + CLI secret args; lock
   metadata redacts secret command args; the start-of-job log line shows
   `--token '[redacted]'` and never the secret.

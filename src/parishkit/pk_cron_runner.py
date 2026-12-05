@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -146,11 +146,24 @@ class JobResult:
     # False when a stopped job's group could not be emptied: its leader was
     # left unreaped and the job did not finish (PS-R-015).
     finished: bool = True
+    # Seconds from just before the job started until its result was known.
+    elapsed: float = 0.0
 
     @property
     def ok(self) -> bool:
         """Return True only if the job exited 0 and did not time out."""
         return self.returncode == 0 and not self.timed_out
+
+    @property
+    def end_signal(self) -> int | None:
+        """Return the signal that ended the job's leader, if one did.
+
+        None for an exit status, and for a timeout, whose stop signals are
+        the runner's own (``timed_out`` says so).
+        """
+        if self.timed_out or self.returncode >= 0:
+            return None
+        return -self.returncode
 
 
 def redacted_runner_config(config: RunnerConfig) -> dict[str, Any]:
@@ -663,17 +676,77 @@ def is_lock_stale(metadata: dict[str, Any], stale_after: timedelta | None) -> bo
     return datetime.now(UTC) - start > stale_after
 
 
-def run_job(job: JobConfig) -> JobResult:
+@dataclass(frozen=True)
+class TimeoutRecord:
+    """What a job's time limit stopped, for the timeout record (PS-R-014).
+
+    ``limit`` and ``elapsed`` are in seconds; ``elapsed`` is measured from
+    just before the job started to the moment its limit was found passed.
+    ``pgid`` is the job's process group, which is stopped next.
+    """
+
+    job: str
+    limit: float
+    elapsed: float
+    pgid: int
+
+
+TimeoutRecorder = Callable[[TimeoutRecord], None]
+
+
+def log_timeout(record: TimeoutRecord, logger: logging.Logger | None = None) -> None:
+    """Write the default timeout record: one ERROR line in the runner's log.
+
+    The CLI's logger writes it to the persistent JSONL log file and, at
+    ERROR, to standard error (PS-R-014).
+    """
+    (logger or logging.getLogger(_LOGGER_NAME)).error(
+        "job %s timed out: limit %ss, elapsed %.1fs; stopping its process group %s",
+        record.job,
+        f"{record.limit:g}",
+        record.elapsed,
+        record.pgid,
+    )
+
+
+def _record_timeout(on_timeout: TimeoutRecorder | None, record: TimeoutRecord) -> None:
+    """Hand a timeout record to the caller's recorder, never failing the job.
+
+    A recorder that raises does not change the job's outcome; the timeout is
+    then still reported on standard error (PS-R-014).
+    """
+    try:
+        (on_timeout or log_timeout)(record)
+    except Exception as exc:  # any failure: the record must not mask the timeout
+        with suppress(OSError, ValueError):
+            print(
+                f"pk-cron-runner: job {record.job} timed out: limit "
+                f"{record.limit:g}s, elapsed {record.elapsed:.1f}s "
+                f"(timeout record failed: {exc})",
+                file=sys.stderr,
+            )
+
+
+def run_job(
+    job: JobConfig,
+    *,
+    on_timeout: TimeoutRecorder | None = None,
+) -> JobResult:
     """Run one job to completion and capture its result.
 
-    The job's ``env`` is layered on top of the current environment, output is
-    spooled to temporary files and read back with a size limit, and the child
-    runs in its own session/process group (``start_new_session=True``) so a
-    timeout can signal the whole group rather than orphaning grandchildren. The
-    steps are kept explicit so operational behavior stays easy to audit and
-    test. Returns a ``JobResult`` for every outcome: a failed spawn yields
-    ``EXIT_JOB_FAILED`` and a timeout yields ``EXIT_TIMEOUT`` with
-    ``timed_out=True``; no exception escapes.
+    This is the library entry point. The job's ``env`` is layered on top of
+    the current environment, output is spooled to temporary files and read
+    back with a size limit, and the child runs in its own session/process
+    group (``start_new_session=True``) so a timeout can signal the whole group
+    rather than orphaning grandchildren. The steps are kept explicit so
+    operational behavior stays easy to audit and test.
+
+    Returns a ``JobResult`` for every outcome, with ``elapsed`` set: a failed
+    spawn yields ``EXIT_JOB_FAILED``; a job ended by a signal has a negative
+    ``returncode`` and ``end_signal`` set; a timeout yields ``EXIT_TIMEOUT``
+    with ``timed_out=True``, after ``on_timeout`` (default ``log_timeout``)
+    is given a ``TimeoutRecord`` and the group is stopped. No exception
+    escapes.
     """
     env = os.environ.copy()
     env.update(job.env)
@@ -681,6 +754,7 @@ def run_job(job: JobConfig) -> JobResult:
         tempfile.TemporaryFile() as stdout_file,
         tempfile.TemporaryFile() as stderr_file,
     ):
+        started = _now()
         try:
             process = subprocess.Popen(
                 job.command,
@@ -697,12 +771,19 @@ def run_job(job: JobConfig) -> JobResult:
                 returncode=EXIT_JOB_FAILED,
                 stdout="",
                 stderr=str(exc),
+                elapsed=_now() - started,
             )
         # Track the live process so signal handlers can tear it down on shutdown.
         _ACTIVE_PROCESSES.append(process)
         try:
             process.wait(timeout=job.timeout)
         except subprocess.TimeoutExpired:
+            # Record the timeout before stopping anything, so the record
+            # exists even if the runner itself is stopped meanwhile (PS-R-014).
+            _record_timeout(
+                on_timeout,
+                TimeoutRecord(job.name, job.timeout, _now() - started, process.pid),
+            )
             # Stop the whole group: TERM, grace, KILL, then a bounded reap
             # (PS-R-013, PS-R-015).
             finished = _terminate_process(process)
@@ -713,6 +794,7 @@ def run_job(job: JobConfig) -> JobResult:
                 stderr=_read_captured_output(stderr_file),
                 timed_out=True,
                 finished=finished,
+                elapsed=_now() - started,
             )
         finally:
             if process in _ACTIVE_PROCESSES:
@@ -722,6 +804,7 @@ def run_job(job: JobConfig) -> JobResult:
             returncode=process.returncode,
             stdout=_read_captured_output(stdout_file),
             stderr=_read_captured_output(stderr_file),
+            elapsed=_now() - started,
         )
 
 
@@ -745,9 +828,20 @@ def run_jobs(
     selected_jobs: list[str] | None = None,
     include_disabled: bool = False,
     logger: logging.Logger | None = None,
+    on_timeout: TimeoutRecorder | None = None,
 ) -> tuple[int, list[JobResult]]:
-    """Run selected cron jobs and collect their results."""
-    logger = logger or logging.getLogger("parishkit.pk_cron_runner")
+    """Run selected cron jobs and collect their results.
+
+    A job that reaches its limit is recorded through ``on_timeout``; by
+    default that is ``log_timeout`` on ``logger`` (PS-R-014).
+    """
+    logger = logger or logging.getLogger(_LOGGER_NAME)
+    if on_timeout is None:
+
+        def on_timeout(record: TimeoutRecord) -> None:
+            """Write the timeout record to this run's logger."""
+            log_timeout(record, logger)
+
     jobs = select_jobs(config.jobs, selected_jobs, include_disabled=include_disabled)
     if not jobs:
         raise RunnerConfigError("no jobs selected")
@@ -758,13 +852,31 @@ def run_jobs(
             job.name,
             shlex.join(_redacted_command(job.command)),
         )
-        result = run_job(job)
+        result = run_job(job, on_timeout=on_timeout)
         results.append(result)
         if not result.ok:
-            logger.error("job %s failed with exit code %s", job.name, result.returncode)
+            _log_job_failure(logger, job, result)
             if config.stop_on_first_failure:
                 break
     return _results_exit_code(results), results
+
+
+def _log_job_failure(logger: logging.Logger, job: JobConfig, result: JobResult) -> None:
+    """Log why a job failed: a timeout, a signal or an exit status."""
+    if result.timed_out:
+        logger.error(
+            "job %s timed out: limit %ss, elapsed %.1fs%s",
+            job.name,
+            f"{job.timeout:g}",
+            result.elapsed,
+            ""
+            if result.finished
+            else "; its process group survived SIGKILL and the job did not finish",
+        )
+    elif result.end_signal is not None:
+        logger.error("job %s was ended by signal %s", job.name, result.end_signal)
+    else:
+        logger.error("job %s failed with exit code %s", job.name, result.returncode)
 
 
 def _results_exit_code(results: list[JobResult]) -> int:
