@@ -15,26 +15,32 @@ development requirements) and puts this checkout's ``src`` first on
 ``PYTHONPATH``; it never uses ``python -I``, which would ignore that and
 import whatever editable install the venv points at. No check needs real
 credentials.
+
+Every program it starts runs through ``limited()``, which follows the
+ParishKit process-safety rules (``PS-R-…``, #2671): a session of its own, a
+time limit, TERM, a grace and KILL to the whole group, and a reap.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import hashlib
 import io
 import json
 import os
 import re
-import shlex
+import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -48,6 +54,33 @@ BROWSER_IMAGE_BASE = (
     "@sha256:aa81288e738725378becba5b3e06cb0f3a7f012a610e87e8d767a090ea3f740d"
 )
 BROWSER_ENGINES = ("firefox", "webkit")
+# The browser container runs as the image's own non-root user, with HOME set
+# to its home (Firefox refuses a HOME it does not own) (PS-R-019).
+BROWSER_USER = "pwuser"
+BROWSER_HOME = "/home/pwuser"
+# A constant script (PS-R-001): the -k selection and the test files arrive as
+# positional arguments, never as text a shell parses. The checkout's tar
+# comes in on standard input. exec makes pytest the init's direct child.
+BROWSER_SCRIPT = (
+    'set -e; mkdir "$HOME/work"; cd "$HOME/work"; tar -x;'
+    " ln -s /opt/node_modules tests/stewardship/browser/node_modules;"
+    " selection=$1; shift;"
+    ' exec python3 -m pytest -q --require-no-skips -k "$selection" -- "$@"'
+)
+
+# Seconds between TERM and KILL when a call is stopped, and the bound on
+# reaping it afterwards (PS-R-013, PS-R-015).
+GRACE = 10
+# Seconds between checks for a held interrupt while a call runs (PS-R-016).
+POLL = 0.2
+# Limits for the short calls: git in this checkout, and docker image inspect
+# and docker rm -f (PS-R-012).
+GIT_LIMIT = 120
+DOCKER_LIMIT = 120
+BUILD_LIMIT = 1800
+# The bounds of --browser-timeout, in seconds (PS-R-012): long enough for
+# one test file, short enough that a hung run is noticed the same day.
+BROWSER_TIMEOUT_BOUNDS = (60, 7200)
 
 # Fast, database-free guard tests that other PRs in a train most often break
 # (#1156). They share one pytest process, so Django starts up only once.
@@ -79,15 +112,258 @@ class Result:
 
 
 # ---------------------------------------------------------------------------
+# Running programs (process-safety rules PS-R-…, #2671)
+# ---------------------------------------------------------------------------
+
+
+class TimedOut(subprocess.SubprocessError):
+    """A call ran past its limit and was stopped; its text is the record."""
+
+
+class Interrupted(BaseException):
+    """HUP, INT or TERM arrived (PS-R-016); ``signum`` names which.
+
+    A BaseException, like KeyboardInterrupt, so no ``except Exception``
+    swallows it on the way to the cleanup and the exit.
+    """
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+@dataclass
+class SignalState:
+    """What the signal handler, ``held()`` and ``limited()`` share.
+
+    ``signum`` is the first HUP, INT or TERM (later ones do nothing);
+    ``raised`` says ``Interrupted`` was raised for it; ``holding`` counts
+    the ``held()`` regions now running.
+    """
+
+    signum: int | None = None
+    raised: bool = False
+    holding: int = 0
+
+
+_signals = SignalState()
+
+
+def raise_interrupt() -> None:
+    """Raise ``Interrupted`` for a signal that arrived, once (PS-R-016)."""
+    if _signals.signum is not None and not _signals.raised:
+        _signals.raised = True
+        raise Interrupted(_signals.signum)
+
+
+def on_signal(signum: int, _frame: object) -> None:
+    """Record the first HUP, INT or TERM; raise it unless it is held.
+
+    Later signals are caught and do nothing (never set to "ignore"), so a
+    second Ctrl-C cannot cut a stop short (PS-R-016). Inside ``held()`` the
+    signal is only recorded: ``limited()`` sees it between short waits and
+    stops its call, and ``held()`` raises it once its cleanup has run.
+    """
+    if _signals.signum is not None:
+        return
+    _signals.signum = signum
+    if not _signals.holding:
+        raise_interrupt()
+
+
+@contextlib.contextmanager
+def held() -> Iterator[None]:
+    """Hold HUP, INT and TERM while a call or a cleanup step runs.
+
+    No signal raises inside, so a stop, its reap, its record and a
+    container's removal always run to their end (PS-R-016). When the
+    outermost region ends, a signal that arrived in it is raised, in place
+    of a ``TimedOut`` or a normal return: the tool still exits at once,
+    with 128 plus the signal. Signals stay at the kernel level unblocked,
+    so children never inherit a blocked mask (PS-R-003).
+    """
+    _signals.holding += 1
+    try:
+        yield
+    finally:
+        _signals.holding -= 1
+        if not _signals.holding:
+            raise_interrupt()
+
+
+def handle_signals() -> None:
+    """Catch HUP, INT and TERM, and set SIGCHLD to its default (PS-R-003).
+
+    Each call runs in a session of its own, so a terminal's Ctrl-C or
+    hangup reaches only this tool; the handler is what stops the call.
+    """
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, on_signal)
+
+
+def leader_ended(process: subprocess.Popen) -> bool:
+    """Whether the call's leader has ended, without reaping it (PS-R-009).
+
+    ``os.waitid`` with ``WNOWAIT`` checks without reaping. Python before
+    3.13 has no ``os.waitid`` on macOS, so there the answer is always "not
+    yet" and the whole grace runs before KILL, as PS-R-013 says for a
+    platform without it.
+    """
+    if not hasattr(os, "waitid"):
+        return False
+    flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+    return os.waitid(os.P_PID, process.pid, flags) is not None
+
+
+def signal_group(process: subprocess.Popen, signum: int) -> None:
+    """Signal the call's group while its leader is unreaped (PS-R-008/009).
+
+    The group was recorded when the call started: it leads a session of
+    its own, so its group is its PID, which ``Popen`` returned (PS-R-006).
+    ``Popen`` sets ``returncode`` only when it reaps the leader, so a set
+    ``returncode`` means the number may already belong to someone else.
+    """
+    if process.returncode is not None or process.pid <= 1:
+        return
+    # ProcessLookupError: nothing is left in the group. PermissionError:
+    # macOS refuses killpg (EPERM) to a group that holds only an exited,
+    # unreaped leader. Either way the group is still ours (the leader is
+    # unreaped, so its number cannot have been reused) and has nothing left
+    # to signal.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signum)
+
+
+def stop(process: subprocess.Popen, grace: float | None = None) -> str:
+    """Stop a call's group: TERM, a grace, KILL, then a bounded reap.
+
+    PS-R-013 and PS-R-015. TERM goes to the group, then the grace runs
+    until the leader ends (seen without reaping it, where the platform
+    can). KILL then always goes to the group, before the reap: if the
+    leader ended on TERM, a member that ignores TERM and holds no output
+    pipe would otherwise outlive it unseen. That is safe because the
+    leader is still unreaped, so its group number cannot have been reused;
+    in a group with nothing else left, the signal reaches no running
+    process (``signal_group()``). Returns "" or,
+    when the group will not end even after KILL, a note for the record; the
+    leader is then left unreaped so its number is not reused.
+    """
+    if process.returncode is not None:
+        return ""  # already reaped: nothing of ours to stop (PS-R-009)
+    grace = GRACE if grace is None else grace
+    signal_group(process, signal.SIGTERM)
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline and not leader_ended(process):
+        time.sleep(0.1)
+    signal_group(process, signal.SIGKILL)
+    try:
+        process.communicate(timeout=grace)
+    except subprocess.TimeoutExpired:
+        return "; its group did not end after KILL and was left running"
+    return ""
+
+
+def wait_for(
+    process: subprocess.Popen,
+    input: bytes | str | None,
+    deadline: float,
+    stop_on_interrupt: bool,
+) -> tuple:
+    """Wait for a call in short slices; return its (stdout, stderr).
+
+    Signals are held while a call runs, so between slices this checks for
+    one and raises ``Interrupted`` (PS-R-016) unless the call is a cleanup
+    step that must finish. Past ``deadline`` it raises ``TimeoutExpired``.
+    ``communicate()`` may be called again after a timeout; the input goes
+    in with the first call only.
+    """
+    while True:
+        if stop_on_interrupt:
+            raise_interrupt()
+        timeout = max(0.0, min(POLL, deadline - time.monotonic()))
+        try:
+            return process.communicate(input, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if time.monotonic() >= deadline:
+                raise
+        input = None
+
+
+def limited(
+    command: list[str],
+    limit: float,
+    *,
+    what: str | None = None,
+    input: bytes | str | None = None,
+    text: bool = True,
+    check: bool = False,
+    env: dict[str, str] | None = None,
+    stop_on_interrupt: bool = True,
+) -> subprocess.CompletedProcess:
+    """Run one call in this checkout under a time limit, like subprocess.run.
+
+    The call leads a session of its own (PS-R-004) and reads ``input``, or
+    /dev/null (PS-R-005); its output is captured. Past ``limit`` seconds
+    the group is stopped (``stop()``), and a line naming what was stopped,
+    the limit and the elapsed time is printed (PS-R-014) and raised as
+    ``TimedOut``. An interrupt, or any other error, stops the group the
+    same way, prints what was stopped (with ``stop()``'s note, PS-R-015)
+    and propagates. A cleanup step passes ``stop_on_interrupt=False`` so
+    an interrupt waits for it instead of stopping it.
+
+    Signals are held from before the start to after the stop and its
+    record, so no interrupt can land between ``Popen()`` returning and
+    the handling that stops the call, or cut that stop short.
+    """
+    what = what or " ".join(command[:3])
+    started = time.monotonic()
+    with held():
+        if stop_on_interrupt:
+            raise_interrupt()
+        process = subprocess.Popen(
+            command,
+            cwd=ROOT,
+            env=env,
+            stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=text,
+            start_new_session=True,
+        )
+        try:
+            stdout, stderr = wait_for(
+                process, input, started + limit, stop_on_interrupt
+            )
+        except BaseException as error:
+            note = stop(process)
+            seconds = time.monotonic() - started
+            if isinstance(error, subprocess.TimeoutExpired):
+                detail = (
+                    f"stopped {what} at its {limit:.0f} s limit after {seconds:.0f} s"
+                )
+                print(f"--- timeout ---\n{detail}{note}\n", flush=True)
+                raise TimedOut(detail + note) from None
+            print(
+                f"--- stopped ---\nstopped {what} after {seconds:.0f} s{note}\n",
+                flush=True,
+            )
+            raise
+    completed = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+    if check:
+        completed.check_returncode()
+    return completed
+
+
+# ---------------------------------------------------------------------------
 # Changed-file selection
 # ---------------------------------------------------------------------------
 
 
 def git(*args: str) -> str:
     """Run git in this checkout and return stdout (raises on failure)."""
-    return subprocess.run(
-        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
-    ).stdout
+    command = ["git", *args]
+    return limited(command, GIT_LIMIT, what=" ".join(command), check=True).stdout
 
 
 def changed_files(base: str) -> list[str]:
@@ -342,22 +618,9 @@ def run(name: str, command: list[str], timeout: int, verbose: bool) -> Result:
     """Run one check command, keeping its output only when it fails."""
     started = time.monotonic()
     try:
-        completed = subprocess.run(
-            command,
-            cwd=ROOT,
-            env=python_env(),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        seconds = time.monotonic() - started
-        return Result(
-            name,
-            "FAIL",
-            f"timed out after {seconds:.0f} s (limit {timeout} s)",
-            seconds,
-        )
+        completed = limited(command, timeout, what=name, env=python_env())
+    except TimedOut as error:
+        return Result(name, "FAIL", str(error), time.monotonic() - started)
     except FileNotFoundError as error:
         return Result(name, "FAIL", f"cannot run: {error}", time.monotonic() - started)
     seconds = time.monotonic() - started
@@ -384,22 +647,15 @@ def check_node(files: list[Path]) -> Result:
     failures = []
     limit = 60
     for path in files:
+        what = f"node --check {path.relative_to(ROOT)}"
         try:
-            completed = subprocess.run(
-                ["node", "--check", str(path)],
-                capture_output=True,
-                text=True,
-                timeout=limit,
+            completed = limited(["node", "--check", str(path)], limit, what=what)
+        except TimedOut as error:
+            # limited() printed what it stopped, the limit and the elapsed
+            # time (PS-R-014, the #287 rule).
+            return Result(
+                "node --check", "FAIL", str(error), time.monotonic() - started
             )
-        except subprocess.TimeoutExpired:
-            # Name what was killed, its limit and how long it ran (#287 rule).
-            seconds = time.monotonic() - started
-            detail = (
-                f"killed node --check {path.relative_to(ROOT)} at its {limit} s"
-                f" limit after {seconds:.0f} s in total"
-            )
-            print(f"--- node --check ---\n{detail}\n")
-            return Result("node --check", "FAIL", detail, seconds)
         if completed.returncode:
             failures.append(path)
             name = path.relative_to(ROOT)
@@ -459,7 +715,7 @@ def browser_image() -> str:
     for path in inputs:
         digest.update(path.read_bytes())
     tag = f"parishkit-preflight-browser:{digest.hexdigest()[:12]}"
-    present = subprocess.run(["docker", "image", "inspect", tag], capture_output=True)
+    present = limited(["docker", "image", "inspect", tag], DOCKER_LIMIT)
     if present.returncode == 0:
         return tag
     print(f"Building {tag} (first run only; a few minutes) ...", flush=True)
@@ -480,7 +736,12 @@ def browser_image() -> str:
             " && mv /opt/axe/package /opt/node_modules/axe-core\n"
         )
         build = ["docker", "build", "-q", "-t", tag, context]
-        subprocess.run(build, check=True, timeout=1800)
+        # Stopping the client may not stop the daemon's build, which can
+        # finish later and tag the image; the record says so.
+        what = f"docker build of {tag} (the daemon may still finish it)"
+        built = limited(build, BUILD_LIMIT, what=what)
+        if built.returncode:
+            raise RuntimeError(f"docker build exit {built.returncode}:\n{built.stderr}")
     return tag
 
 
@@ -494,12 +755,32 @@ def checkout_tar(paths: list[str]) -> bytes:
     return buffer.getvalue()
 
 
+def remove_container(container: str) -> str:
+    """Remove a container by its exact name (PS-R-010); "" or a failure note.
+
+    A cleanup step: an interrupt waits for it rather than stopping it
+    (PS-R-016), so the container is gone before the tool exits.
+    """
+    try:
+        command = ["docker", "rm", "-f", container]
+        removed = limited(command, DOCKER_LIMIT, stop_on_interrupt=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"; docker rm -f {container} failed: {error}"
+    if removed.returncode:
+        return f"; docker rm -f {container} failed: {removed.stderr.strip()}"
+    return ""
+
+
 def check_browsers(files: list[str], timeout: int) -> Result:
     """Run changed browser test files for Firefox and WebKit on Linux.
 
     The checkout (with uncommitted edits) is copied into a fresh container,
     so nothing in the worktree changes. ``--require-no-skips`` matches CI.
-    The container has a unique name, so a timeout removes exactly it.
+    The container reaps orphans, has a process limit, no network (the
+    tests reach only their own local server) and a non-root user with HOME
+    set (PS-R-019). It has a unique name, so a timeout or an interrupt
+    removes exactly it (PS-R-010), and an interrupt cannot cut that
+    removal short (PS-R-016).
     """
     name = "Linux Firefox/WebKit"
     if not files:
@@ -513,38 +794,42 @@ def check_browsers(files: list[str], timeout: int) -> Result:
         return Result(
             name, "FAIL", f"image build failed: {error}", time.monotonic() - started
         )
-    container = f"parishkit-preflight-{os.getpid()}"
-    selection = " or ".join(BROWSER_ENGINES)
-    script = (
-        "set -e; mkdir /work; cd /work; tar -x;"
-        " ln -s /opt/node_modules tests/stewardship/browser/node_modules;"
-        f" python3 -m pytest -q --require-no-skips -k '{selection}'"
-        f" {' '.join(shlex.quote(path) for path in files)}"
-    )
+    # The PID keeps names apart on this machine at one time; the random
+    # suffix keeps a reused PID from meeting a container a killed earlier
+    # run left behind.
+    container = f"parishkit-preflight-{os.getpid()}-{secrets.token_hex(4)}"
     command = [
         "docker", "run", "--rm", "-i", "--name", container,
-        "-e", "PARISHKIT_RUN_BROWSER_TESTS=1", "-e", "PYTHONPATH=/work/src",
-        image, "bash", "-c", script,
+        "--init", "--pids-limit", "4096", "--network", "none",
+        "--user", BROWSER_USER, "-e", f"HOME={BROWSER_HOME}",
+        "-e", "PARISHKIT_RUN_BROWSER_TESTS=1",
+        "-e", f"PYTHONPATH={BROWSER_HOME}/work/src",
+        image, "bash", "-c", BROWSER_SCRIPT,
+        "bash", " or ".join(BROWSER_ENGINES), *files,
     ]  # fmt: skip
-    try:
-        completed = subprocess.run(
-            command,
-            input=checkout_tar(all_files()),
-            capture_output=True,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        removed = subprocess.run(
-            ["docker", "rm", "-f", container], capture_output=True, text=True
-        )
-        seconds = time.monotonic() - started
-        detail = (
-            f"killed container {container} after {seconds:.0f} s (limit {timeout} s)"
-        )
-        if removed.returncode:
-            detail += f"; docker rm -f failed: {removed.stderr.strip()}"
-        print(f"--- {name} FAILED ---\n{detail}\n")
-        return Result(name, "FAIL", detail, seconds)
+    checkout = checkout_tar(all_files())
+    # Signals are held from the start of the run to the end of its cleanup.
+    # limited() still stops the docker client at once on an interrupt, but
+    # no interrupt can land before the removal starts or cut it short; it
+    # is raised when this block ends, even after a timeout (PS-R-016).
+    with held():
+        try:
+            completed = limited(
+                command,
+                timeout,
+                what=f"container {container}",
+                input=checkout,
+                text=False,
+            )
+        except TimedOut as error:
+            detail = str(error) + remove_container(container)
+            print(f"--- {name} FAILED ---\n{detail}\n")
+            return Result(name, "FAIL", detail, time.monotonic() - started)
+        except BaseException:
+            # An interrupt stopped the docker client; the container itself
+            # is removed by its exact name before the tool exits.
+            remove_container(container)
+            raise
     seconds = time.monotonic() - started
     output = (completed.stdout + completed.stderr).decode(errors="replace").strip()
     tail = output.splitlines()[-1] if output else ""
@@ -565,6 +850,16 @@ def summarize(results: list[Result], elapsed: float) -> int:
     verdict = f"FAILED ({len(failed)} checks)" if failed else "passed"
     print(f"Pre-flight {verdict} in {elapsed:.0f} s")
     return 1 if failed else 0
+
+
+def browser_timeout(value: str) -> int:
+    """Parse ``--browser-timeout``: whole seconds within its bounds (PS-R-012)."""
+    low, high = BROWSER_TIMEOUT_BOUNDS
+    if not re.fullmatch(r"[0-9]+", value) or not low <= int(value) <= high:
+        raise argparse.ArgumentTypeError(
+            f"must be a whole number of seconds from {low} to {high}, not {value!r}"
+        )
+    return int(value)
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -593,9 +888,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--browser-timeout",
-        type=int,
+        type=browser_timeout,
         default=1800,
-        help="Seconds allowed for the browser container run (default: 1800)",
+        help="Seconds allowed for the browser container run, from "
+        f"{BROWSER_TIMEOUT_BOUNDS[0]} to {BROWSER_TIMEOUT_BOUNDS[1]} "
+        "(default: 1800)",
     )
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="Show output of passing checks too"
@@ -611,6 +908,9 @@ def main(argv: list[str] | None = None) -> int:
         paths = all_files() if args.all else changed_files(args.base)
     except subprocess.CalledProcessError as error:
         print(f"Cannot find changed files against {args.base}: {error.stderr.strip()}")
+        return 2
+    except TimedOut as error:
+        print(f"Cannot find changed files against {args.base}: {error}")
         return 2
     groups = select(paths)
     scope = "all files" if args.all else f"{len(paths)} files changed since {args.base}"
@@ -664,5 +964,20 @@ def main(argv: list[str] | None = None) -> int:
     return summarize(results, time.monotonic() - started)
 
 
+def entry() -> int:
+    """Run ``main()`` with signals handled; 128 plus the signal on one.
+
+    By the time ``Interrupted`` reaches here, ``limited()`` has stopped the
+    current call's group and printed what it stopped, and
+    ``check_browsers`` has removed its container (PS-R-016).
+    """
+    handle_signals()
+    try:
+        return main()
+    except Interrupted as interrupt:
+        print(f"Pre-flight interrupted by {signal.Signals(interrupt.signum).name}")
+        return 128 + interrupt.signum
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(entry())
