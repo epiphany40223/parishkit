@@ -84,6 +84,17 @@ def show(page, locator):
     return locator
 
 
+def household(page, value, member="3"):
+    """Answer a Member's household question (#2668) by its radio button.
+
+    ``value`` is the request it makes: "current", "moved_household" or
+    "deceased_status". Moved out and died then ask in the form's dialog.
+    """
+    radio = show(page, page.locator(f"#member-{member}-confirmed-{value}"))
+    radio.click()
+    return radio
+
+
 def visit_every_page(page, *, required=True):
     """Open each form page once, as a Family must before Review.
 

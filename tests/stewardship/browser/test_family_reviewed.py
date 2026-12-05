@@ -123,9 +123,7 @@ def test_reviewed_ministry_choices_are_chosen_and_sent_back(page, component_orig
     expect(choir.get_by_label("Stop participating in this ministry")).to_be_checked()
     # Opening the join list shows the accepted join chosen, as the Family's
     # own choice would be.
-    show(
-        page, page.get_by_text("Click here to join more ministries", exact=True)
-    ).click()
+    show(page, page.get_by_text("Join more ministries", exact=True)).click()
     pantry = page.get_by_role(
         "checkbox", name="Food pantry", exact=True, include_hidden=True
     )

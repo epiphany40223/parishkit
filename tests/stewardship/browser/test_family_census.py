@@ -41,10 +41,14 @@ def home_group(page):
 
 
 @pytest.mark.parametrize("width", [320, 1280])
-def test_household_addresses_and_explicit_false_submit_once(
+def test_household_addresses_and_untouched_opt_out_submit_once(
     page, component_origin, width
 ):
-    """Country-aware values survive back/review, with no implicit opt-out default."""
+    """Country-aware values survive back/review, with no implicit opt-out default.
+
+    The opt-out is a checkbox (#2668): left alone on a record with no answer,
+    it sends no answer, never an implicit no.
+    """
     page.set_viewport_size({"width": width, "height": 900})
     submissions = []
 
@@ -54,15 +58,12 @@ def test_household_addresses_and_explicit_false_submit_once(
         route.fulfill(json={"accepted": True})
 
     prepare(page, component_origin, submit=submit)
-    expect(show(page, page.get_by_label("Opt out of all parish emails"))).to_have_value(
-        ""
-    )
+    expect(show(page, page.locator("#family-email_opt_out"))).not_to_be_checked()
     assert "Registration date: Not available" in page.locator("main").inner_text()
     home = address()
     mailing = address(country="GB", region="", postal_code="SW1A 1AA", city="London")
     fill_address(page, "home_address", home)
     fill_address(page, "mailing_address", mailing)
-    show(page, page.get_by_label("Opt out of all parish emails")).select_option("false")
     review(page)
     expect(
         show(
@@ -91,7 +92,7 @@ def test_household_addresses_and_explicit_false_submit_once(
     assert submissions[0]["answers"]["family"] == {
         "home_address": home,
         "mailing_address": mailing,
-        "email_opt_out": False,
+        "email_opt_out": None,
         "mailing_same_as_home": False,
     }
 
