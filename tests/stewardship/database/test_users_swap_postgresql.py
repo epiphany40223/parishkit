@@ -290,7 +290,8 @@ def test_the_swap_check_refuses_each_old_definition(tmp_path, name):
 # again with their guard functions, as the base lacks them too. 0063 also alters the
 # export request (``before_timeline_exports``), which is put back first, and
 # 0064 re-points the two report export capture triggers
-# (``before_report_local_days``), which are put back on the v1 captures.
+# (``before_report_local_days``), which are put back on the v1 captures (the
+# Ministry v1 capture, dropped by 0218, is made again for them).
 # 0065 creates nothing; it adds a column and replaces the audit context
 # check (``before_staff_entered``), so ``CLOSURE_ALTERED`` puts it back.
 # 0066 creates nothing and only replaces a function in place. 0067 creates
@@ -2269,13 +2270,17 @@ def before_digest_funnel_charts():
 
 
 def before_report_local_days():
-    """The statements that put the report export captures back before 0064.
+    """The statements that put the report captures back before 0064.
 
     #558's 0064 re-points the information and Ministry export snapshots'
     capture triggers at its v2 capture functions. Dropping those functions
-    (``CLOSURE_CREATED``) drops the triggers with them, so these create
-    them again on the v1 captures, as on production's base; 0064's frozen
-    file (or the full migration) re-points them when it installs again.
+    (``CLOSURE_CREATED``) drops the triggers with them, so both are created
+    again on their v1 captures, as on production's base; 0064's frozen file
+    (or the full migration) re-points them when it installs again. The
+    Ministry v1 capture, which 0218 (#2584) dropped, is made again first
+    from 0045's body: the trigger needs it, and so does 0064's closing
+    check, which compares its v2 with it. The swap's cleanup drops it again
+    once 0064's file has run.
     """
     text = (MIGRATIONS / "migrations/0064_report_local_days.sql").read_text(
         encoding="utf-8"
@@ -2289,7 +2294,16 @@ def before_report_local_days():
     ]
     assert all(s.count("_export_capture_v2()") == 1 for s in statements)
     return [
-        s.replace("_export_capture_v2()", "_export_capture_v1()") for s in statements
+        _replaced(
+            (MIGRATIONS / "migrations/0045_report_duid_sorts.sql").read_text(
+                encoding="utf-8"
+            ),
+            "stewardship_ministry_export_capture_v1",
+        ),
+        *(
+            s.replace("_export_capture_v2()", "_export_capture_v1()")
+            for s in statements
+        ),
     ]
 
 
@@ -2844,6 +2858,12 @@ def swap_pending():
                         re.M,
                     ):
                         cursor.execute(alter)
+            # 0064's file needed the Ministry v1 capture (see
+            # ``before_report_local_days``); 0218 (#2584) dropped it.
+            cursor.execute(
+                "DROP FUNCTION IF EXISTS "
+                "public.stewardship_ministry_export_capture_v1()"
+            )
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_campaigns", "0024_testing_credentials")
