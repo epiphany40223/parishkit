@@ -23,7 +23,7 @@ from parishkit.stewardship import quality
 def test_runner_rejects_unused_flags_before_launch(tmp_path, monkeypatch, arguments):
     """Unconsumed flags cannot launch pytest or create a misleading report."""
     run = Mock()
-    monkeypatch.setattr(quality.subprocess, "run", run)
+    monkeypatch.setattr(quality.quality_process, "run", run)
     report = tmp_path / "report.json"
     with pytest.raises(SystemExit) as exc:
         quality.main(["--report", str(report), *arguments])
@@ -173,7 +173,7 @@ def test_quality_runner_independent_floors(
         return subprocess.CompletedProcess([], 0)
 
     run = Mock(side_effect=emit_report)
-    monkeypatch.setattr(quality.subprocess, "run", run)
+    monkeypatch.setattr(quality.quality_process, "run", run)
     assert (
         quality.main(["--repository-root", str(repository), "--report", str(report)])
         == expected
@@ -204,7 +204,7 @@ def test_postgresql_measurement_appends_required_tests(
         )
 
     monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "untrusted.ambient.profile")
-    monkeypatch.setattr(quality.subprocess, "run", measure)
+    monkeypatch.setattr(quality.quality_process, "run", measure)
     result = quality.main(
         [
             "--repository-root",
@@ -228,11 +228,48 @@ def test_postgresql_measurement_appends_required_tests(
         )
 
 
+@pytest.mark.parametrize("postgresql", [False, True])
+def test_coverage_run_past_its_limit_is_stopped_and_reported(
+    repository, monkeypatch, capsys, postgresql
+):
+    """Each coverage pytest run has a generous limit; one past it is stopped
+    through quality_process (stubbed here: no process starts) with SIGINT
+    first, and the stop names what, the limit and the elapsed time (#2671
+    I5, PS-R-012, PS-R-014)."""
+    report = repository.parent / "report.json"
+    calls = []
+
+    def run(arguments, **kwargs):
+        """The baseline passes; the last requested run hangs."""
+        calls.append(kwargs)
+        if len(calls) == (2 if postgresql else 1):
+            raise subprocess.TimeoutExpired(arguments, kwargs["timeout"])
+        return subprocess.CompletedProcess(arguments, 0)
+
+    monkeypatch.setattr(quality.quality_process, "run", run)
+    arguments = ["--repository-root", str(repository), "--report", str(report)]
+    assert quality.main(arguments + (["--postgresql"] if postgresql else [])) == 2
+    assert all(
+        call["timeout"] == quality.COVERAGE_SECONDS
+        and call["grace"] == quality.COVERAGE_GRACE_SECONDS
+        and call["first"] == quality.signal.SIGINT
+        for call in calls
+    )
+    # Generous: far above the CI shard deadline a partition must meet.
+    assert quality.COVERAGE_SECONDS >= 12 * 60 * 60
+    err = capsys.readouterr().err
+    what = "database" if postgresql else "baseline"
+    assert f"ERROR: stopped the {what} coverage pytest run after " in err
+    assert f"(limit {quality.COVERAGE_SECONDS}s)" in err
+
+
 def test_failed_pytest_returns_status_without_reading_report(repository, monkeypatch):
     """Test failure returns immediately instead of evaluating incomplete output."""
     report = repository.parent / "report.json"
     monkeypatch.setattr(
-        quality.subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], 5))
+        quality.quality_process,
+        "run",
+        Mock(return_value=subprocess.CompletedProcess([], 5)),
     )
     assert (
         quality.main(["--repository-root", str(repository), "--report", str(report)])
@@ -278,7 +315,7 @@ def test_runner_isolates_test_selection_and_raw_coverage(
         report.write_text(json.dumps(report_data(quality.load_scope(repository))))
         return subprocess.CompletedProcess([], 0)
 
-    monkeypatch.setattr(quality.subprocess, "run", Mock(side_effect=emit_report))
+    monkeypatch.setattr(quality.quality_process, "run", Mock(side_effect=emit_report))
     assert (
         quality.main(["--repository-root", str(repository), "--report", str(report)])
         == 0
@@ -296,7 +333,7 @@ def test_runner_redacts_coverage_directory_failure(repository, monkeypatch, caps
         Mock(side_effect=OSError("synthetic-private-directory")),
     )
     run = Mock()
-    monkeypatch.setattr(quality.subprocess, "run", run)
+    monkeypatch.setattr(quality.quality_process, "run", run)
     assert (
         quality.main(
             [
@@ -356,7 +393,7 @@ def test_runner_manifest_failure_is_redacted(repository, monkeypatch, capsys):
     """Invalid manifest fails before running any tests or exposing source text."""
     (repository / "coverage-stewardship.toml").write_text("sensitive malformed input")
     run = Mock()
-    monkeypatch.setattr(quality.subprocess, "run", run)
+    monkeypatch.setattr(quality.quality_process, "run", run)
     assert (
         quality.main(["--repository-root", str(repository), "--report", "ignored.json"])
         == 2
@@ -374,7 +411,7 @@ def test_runner_rejects_invalid_repository_before_launch(
     if kind == "file":
         root.write_text("synthetic-private-content")
     run = Mock()
-    monkeypatch.setattr(quality.subprocess, "run", run)
+    monkeypatch.setattr(quality.quality_process, "run", run)
     assert quality.main(["--repository-root", str(root), "--report", "unused"]) == 2
     run.assert_not_called()
     assert capsys.readouterr().err == "ERROR: invalid repository directory\n"
@@ -383,7 +420,7 @@ def test_runner_rejects_invalid_repository_before_launch(
 def test_runner_redacts_launch_failure(repository, monkeypatch, capsys):
     """An OS launch failure cannot be mislabeled as bad coverage input."""
     run = Mock(side_effect=OSError("synthetic-private-launch-details"))
-    monkeypatch.setattr(quality.subprocess, "run", run)
+    monkeypatch.setattr(quality.quality_process, "run", run)
     assert (
         quality.main(
             [
@@ -402,7 +439,7 @@ def test_runner_redacts_launch_failure(repository, monkeypatch, capsys):
 def test_runner_redacts_report_path_failure(repository, monkeypatch, capsys):
     """Report path normalization failure is identified before launching tests."""
     run = Mock()
-    monkeypatch.setattr(quality.subprocess, "run", run)
+    monkeypatch.setattr(quality.quality_process, "run", run)
     with monkeypatch.context() as patch:
         patch.setattr(quality.Path, "cwd", Mock(return_value=repository))
         patch.setattr(
@@ -444,7 +481,7 @@ def test_runner_redacts_unreadable_or_malformed_report(
         return subprocess.CompletedProcess([], 0)
 
     run = Mock(side_effect=emit_report)
-    monkeypatch.setattr(quality.subprocess, "run", run)
+    monkeypatch.setattr(quality.quality_process, "run", run)
     assert (
         quality.main(["--repository-root", str(repository), "--report", str(report)])
         == 2
@@ -460,9 +497,11 @@ def test_runner_does_not_relabel_programming_errors(
 ):
     """Unexpected implementation errors are not disguised as invalid user input."""
     monkeypatch.setattr(
-        quality.subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], 0))
+        quality.quality_process,
+        "run",
+        Mock(return_value=subprocess.CompletedProcess([], 0)),
     )
-    target = quality.subprocess if stage == "run" else quality
+    target = quality.quality_process if stage == "run" else quality
     monkeypatch.setattr(target, stage, Mock(side_effect=error("synthetic bug")))
     with pytest.raises(error, match="synthetic bug"):
         quality.main(
@@ -492,7 +531,7 @@ def test_report_destination_cannot_overwrite_existing_data(
         report.symlink_to(original)
     before = report.read_bytes()
     run = Mock()
-    monkeypatch.setattr(quality.subprocess, "run", run)
+    monkeypatch.setattr(quality.quality_process, "run", run)
     assert (
         quality.main(["--repository-root", str(repository), "--report", str(report)])
         == 2

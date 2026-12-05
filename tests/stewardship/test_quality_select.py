@@ -2,6 +2,7 @@
 
 import ast
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -308,15 +309,25 @@ def test_main_writes_outputs(tmp_path, monkeypatch, capsys, found):
     assert ("whole group" in summary.read_text()) is not found
 
 
-def test_tool_failures_are_logged_not_raised(tmp_path, capsys):
-    """A missing tool, a failure or a time-limit kill returns None and says why."""
+def test_tool_failures_are_logged_not_raised(tmp_path, capsys, monkeypatch):
+    """A missing tool, a failure or a time-limit stop returns None and says why.
+
+    The real children here end on their own; the stop is stubbed, so no
+    test here signals a process (PS-R-017).
+    """
     assert qs.run_tool(tmp_path, "definitely-not-a-command-858") is None
     assert qs.run_tool(tmp_path, "sh", "-c", "echo bad >&2; exit 3") is None
+    assert qs.run_tool(tmp_path, "sh", "-c", "echo ok") == ["ok"]
+
+    def hang(command, **kwargs):
+        """Behave like quality_process.run when the time limit passes."""
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(qs.quality_process, "run", hang)
     assert qs.run_tool(tmp_path, "sleep", "5", timeout=0.1) is None
     err = capsys.readouterr().err
     assert "cannot run" in err and "exited 3: bad" in err
-    assert "killed 'sleep 5'" in err and "limit 0.1s" in err
-    assert qs.run_tool(tmp_path, "sh", "-c", "echo ok") == ["ok"]
+    assert "stopped 'sleep 5'" in err and "limit 0.1s" in err
 
 
 def workflow():

@@ -42,6 +42,8 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
+from . import quality_process
+
 GROUPS = ("postgresql", "browser", "compose", "operational")
 EVERY = frozenset(GROUPS)
 
@@ -303,23 +305,23 @@ def run_git(root, *args, timeout=GIT_TIMEOUT_SECONDS):
     """Run one git query, returning its stdout lines or None on any failure.
 
     Every failure is logged on stderr, which the CI job log keeps: a query
-    past its time limit is killed and logged with the limit and the elapsed
+    past its time limit is stopped and logged with the limit and the elapsed
     time, and a missing git or a non-zero exit is logged with its reason. The
     None returned runs every group.
     """
     start = time.monotonic()
     try:
-        result = subprocess.run(
+        # TERM, a grace, then KILL to git's own group (#2671 I4).
+        result = quality_process.run(
             ["git", *args],
             cwd=root,
             capture_output=True,
             text=True,
-            check=False,
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
         print(
-            f"quality_paths: killed 'git {' '.join(args)}' after "
+            f"quality_paths: stopped 'git {' '.join(args)}' after "
             f"{time.monotonic() - start:.1f}s (limit {timeout}s); "
             "running every job group",
             file=sys.stderr,
