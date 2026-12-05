@@ -316,6 +316,21 @@ def test_a_chart_still_tells_its_colours_apart():
         assert shared <= {chart["chart-band-7"]}
 
 
+def test_one_dark_bridged_value_has_one_light_value():
+    """chart-v1.js prints in the bridge's light values, turning each dark
+    colour a chart drew back into its light one: across the bridge's tokens
+    and the chart colours, two that share a dark value must share their light
+    value too. (The bridge's link, focus and accent-strong share a dark value
+    but not a light one, so this is not automatic.) Only the tokens a chart
+    can draw in matter, as in test_design_tokens."""
+    light = tokens.COLORS | block(BLOCKS["light"]) | tokens.CHART_COLORS
+    dark = tokens.DARK_COLORS | block(BLOCKS["dark"]) | tokens.DARK_CHART_COLORS
+    light_of = {}
+    for name in (*tokens.CHART_COLORS, *tokens.CHART_PORTAL_TOKENS):
+        value = tokens.hex6(light[name])
+        assert light_of.setdefault(tokens.hex6(dark[name]), value) == value, name
+
+
 def test_the_bridge_names_no_class_but_the_shared_ones():
     """It restyles no classic component and, outside its guard, no shell
     part."""
