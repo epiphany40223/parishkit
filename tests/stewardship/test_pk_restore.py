@@ -27,6 +27,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -360,7 +361,7 @@ def host(tmp_path):
         '    echo "$$" >"$FAKE_STATE/hang.pid"\n'
         "    exec /bin/sleep 30\n"
         "fi\n"
-        'cp "$2" "${1#--file=}"\n',
+        'cp "${@: -1}" "${1#--file=}"\n',
     )
     # A one-off `docker compose run` that inherited the copy lock's
     # descriptors 8 or 9 is recorded in held-fds (#235).
@@ -600,13 +601,13 @@ def test_a_run_restores_and_stops_for_the_review(host):
         "pull --quiet " + IMAGE,
         " validate-deployment --config /run/operator.yaml",
         " restore-check --manifest /set/manifest.json",
-        "rm -rf /var/lib/postgresql/pk-restore-*",
+        'rm -rf -- "$1"/pk-restore-* sh /var/lib/postgresql',
         "pg_database_size",
         " collect-static --destination ",
         " stop web worker scheduler caddy",
-        "cat > /var/lib/postgresql/pk-restore-",
+        'cat >"$1/restore.pgdump" sh /var/lib/postgresql/pk-restore-',
         "sha256sum /var/lib/postgresql/pk-restore-",
-        "pg_restore --file=/var/lib/postgresql/pk-restore-",
+        'pg_restore --file="$1/restore.sql"',
         "rm -f /var/lib/postgresql/pk-restore-",
         "-e PGAPPNAME=pk-restore postgres",
         " retarget-image --config /run/operator.yaml --image " + IMAGE,
@@ -1245,8 +1246,8 @@ def gnu_timeout():
         ("TERM", 15, "--single-transaction"),
         ("INT", 2, "--single-transaction"),
         ("HUP", 1, "--single-transaction"),
-        ("TERM", 15, "cat > /var/lib/postgresql"),
-        ("TERM", 15, "exec env PK_RESTORE_RUN="),
+        ("TERM", 15, 'cat >"$1/restore.pgdump"'),
+        ("TERM", 15, 'exec env "PK_RESTORE_RUN='),
     ],
 )
 def test_a_signal_stops_step_six_at_once(host, name, number, hang):
@@ -1507,6 +1508,51 @@ def test_an_interrupt_s_cleanup_starts_calls_with_the_default_signals(
     assert len(removed) == 1 and removed[0][1] == set(), removed
 
 
+def sh_c_scripts(text):
+    """Each `sh -c` in ``text`` outside comment lines: (its quote, its
+    script, the text right after the script's closing quote)."""
+    code = "\n".join(x for x in text.splitlines() if not x.lstrip().startswith("#"))
+    found = []
+    for start in [m.end() for m in re.finditer(r"\bsh -c ", code)]:
+        quote, end = code[start], start + 1
+        assert quote in "'\"", code[start : start + 40]
+        while code[end] != quote:
+            # Inside double quotes a backslash escapes the next character.
+            end += 2 if quote == '"' and code[end] == "\\" else 1
+        found.append((quote, code[start + 1 : end], code[end + 1 : end + 20]))
+    return found
+
+
+def test_every_sh_c_script_is_fixed_text():
+    """No `sh -c` script is built from a value: each is single-quoted, or
+    (stop_conversion's) expands only the process-tree block's own two
+    functions, and its values follow as positional parameters (PS-R-001,
+    proposed, #2670)."""
+    scripts = sh_c_scripts(SCRIPT.read_text())
+    assert len(scripts) == 7
+    for quote, script, after in scripts:
+        assert after.startswith(' sh "$'), (script, after)
+        if quote == '"':
+            fixed = script.replace("$(declare -f is_pid refused_line)", "", 1)
+            assert not re.search(r"(?<!\\)[$`]", fixed), script
+    assert [q for q, _, _ in scripts].count('"') == 1
+
+
+def test_a_store_path_with_shell_characters_reaches_each_call_unchanged(host):
+    """Step 6's paths go into the container as arguments, never into a
+    script a shell parses: a store path (here the fake container's) with
+    spaces, quotes, `;` and `$(...)` is copied, converted, loaded and
+    deleted like any other (PS-R-001, proposed, #2670)."""
+    odd = host["tmp"] / 'st ore; it\'s "odd" $(printf INJ%sED x) `id` -x'
+    odd.mkdir()
+    result, calls = restore(host, FAKE_STORE=str(odd))
+    assert result.returncode == 0, output(result)
+    copied = (host["tmp"] / "state" / "copied").read_bytes()
+    assert copied == host["dump"].read_bytes()
+    assert list(odd.iterdir()) == []
+    assert "INJxED" not in output(result) + "\n".join(calls)
+
+
 def test_a_host_without_pgrep_is_refused_before_anything_runs(host, tmp_path):
     """An interrupted step's timeout and docker client are found, and
     stopped, only by walking its tree with pgrep (stop_job). So without
@@ -1651,7 +1697,7 @@ def test_a_replacement_prepares_the_host_and_creates_the_roles(new_host):
         f"database-provision database-roles --config {root}/config/services/"
         f"database-provision.yaml --confirm-deployment {UUID}",
         "shobj_description",
-        "cat > /var/lib/postgresql/pk-restore-",
+        'cat >"$1/restore.pgdump" sh /var/lib/postgresql/pk-restore-',
         "-e PGAPPNAME=pk-restore postgres",
         " retarget-image --config /run/operator.yaml --image " + IMAGE,
         " pull --quiet",

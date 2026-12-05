@@ -329,6 +329,7 @@ ALLOWED = (
     '$launch docker compose -f "$compose" -p "$project" exec -T web '
     'sh -c "$STOP_WATCH" sh "$token" ',
     '"${pg[@]}" sh -c "',
+    'done" sh "$STORE_INSIDE" ',
     '$(basename "$0")',
 )
 
@@ -1555,20 +1556,28 @@ def conversion(tmp_path):
     """pk-restore's stop_conversion, as the container's sh would get it.
 
     The script it would send is written to a file, then run in this stubbed
-    shell, its /proc being a directory of the test's.
+    shell with the positional parameters it would get (`sh -c SCRIPT sh
+    STORE`), its /proc being a directory of the test's.
     """
     store = tmp_path / "store"
+    assert "'" not in str(store)
     text = function(RESTORE, "stop_conversion").replace("/proc", f"{tmp_path}/proc")
     body = function(RESTORE, "is_pid") + function(RESTORE, "refused_line") + text
     body += (
-        'limited() { printf \'%s\' "${@: -1}" >"$CHILDREN/sent"; }\n'
-        f"STORE_INSIDE={store} LIMIT_QUERY=1 pg=(docker)\n"
+        'limited() { printf \'%s\' "${@: -3:1}" >"$CHILDREN/sent"\n'
+        '    printf \'%s\\n\' "${@: -2}" >"$CHILDREN/sent-args"; }\n'
+        f"STORE_INSIDE='{store}' LIMIT_QUERY=1 pg=(docker)\n"
         "stop_conversion\n"
     )
     run(tmp_path, BASH, body)
     sent = (tmp_path / "children" / "sent").read_text()
     assert sent.count("is_pid") == 2 and sent.count("refused_line") == 2
-    return sent
+    # The script names no path: the store comes in as $1 (PS-R-001,
+    # proposed, #2670).
+    assert str(store) not in sent
+    zero, directory = (tmp_path / "children" / "sent-args").read_text().splitlines()
+    assert (zero, directory) == ("sh", str(store))
+    return f"set -- '{directory}'\n" + sent
 
 
 # Marks, as pk-restore makes them: 32 lowercase hexadecimal digits.
@@ -1717,9 +1726,10 @@ def test_the_conversion_carries_the_mark_it_records():
     the convert.mark stop_conversion reads (PS-R-011, proposed, #2670)."""
     [start] = [x for x in code(RESTORE) if "pg_restore --file=" in x and "env" in x]
     assert (
-        'sh -c "printf %s $mark > $inside/convert.mark && exec env '
-        "PK_RESTORE_RUN=$mark pg_restore --file=" in start
-    )
+        """sh -c 'printf %s "$2" >"$1/convert.mark" && exec env """
+        """"PK_RESTORE_RUN=$2" pg_restore --file="$1/restore.sql" -- """
+        """"$1/restore.pgdump"' sh "$inside" "$mark" </dev/null ||"""
+    ) in start
     assert "mark=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')" in code(RESTORE)
     assert "[[ $mark =~ ^[0-9a-f]{32}$ ]] || " in "\n".join(code(RESTORE))
     assert "convert.pid" not in RESTORE
