@@ -4,7 +4,8 @@ The admitted-key parser, the fingerprint, sealing format 3 and its strict
 reader, the proof challenge and its code and the manifest's key check, each
 against the operations specification's "Backup encryption key" and "Sealed
 backup files". Every key here is a throwaway one (``backup_keys``), and the
-fixtures were made by the real ``openssl``.
+fixtures were made by the real ``openssl``. The Backup encryption key page's
+link to the runbook those commands are compared with is here too.
 """
 
 import base64
@@ -15,6 +16,8 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 import pytest
@@ -32,7 +35,9 @@ from cryptography.hazmat.primitives.asymmetric import (
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from parishkit import __version__
 from parishkit.stewardship import backup_sealing as sealing
+from parishkit.stewardship.accounts import backup_key
 
 from .backup_keys import (
     FIXTURES,
@@ -1201,6 +1206,68 @@ def test_the_fixed_commands_are_the_backup_runbooks():
         sealing.KEY_CHECK_COMMAND_MAC,
     ):
         assert command in commands, command
+
+
+RUNBOOK_LINK = (
+    "https://github.com/epiphany40223/parishkit/blob/{}/docs/guides/"
+    "stewardship-backup-runbook.md#replacing-the-key"
+)
+
+
+def test_production_links_the_runbook_at_its_release_tag(settings):
+    """A production deployment links the runbook at its own release's tag,
+    and the page's context carries that link (#2612)."""
+    settings.STEWARDSHIP_DEPLOYMENT_PROFILE = "production"
+    url = backup_key.runbook_url("1.38.0")
+    assert url == RUNBOOK_LINK.format("stewardship-v1.38.0")
+    assert backup_key.page_context()["runbook_url"] == RUNBOOK_LINK.format(
+        "stewardship-v" + __version__
+    )
+
+
+@pytest.mark.parametrize(
+    "profile, version",
+    [
+        ("local", "1.38.0"),
+        ("development", "1.38.0"),
+        ("test", "1.38.0"),
+        (None, "1.38.0"),
+        ("production", "1.39.0.dev0"),
+        ("production", "1.38"),
+    ],
+)
+def test_a_build_that_is_not_a_release_links_the_runbook_on_main(
+    settings, profile, version
+):
+    """Any profile but production, no recorded profile, or a version that is
+    not a release number links main, which has no tag to name (#2612)."""
+    if profile is None:
+        del settings.STEWARDSHIP_DEPLOYMENT_PROFILE
+    else:
+        settings.STEWARDSHIP_DEPLOYMENT_PROFILE = profile
+    assert backup_key.runbook_url(version) == RUNBOOK_LINK.format("main")
+
+
+def test_the_runbook_link_names_a_runbook_heading_and_a_release_tag():
+    """The link's fragment is the runbook's "Replacing the key" heading,
+    which holds the page's commands, and its tag prefix is the one release
+    tags get (tools/release_tags.py), so the tagged link resolves."""
+    assert "\n### Replacing the key\n" in RUNBOOK.read_text(encoding="utf-8")
+    # Load the tool by path (it is not part of the package) and compare the
+    # value itself, not the way the source happens to format it.
+    spec = spec_from_file_location("release_tags", ROOT / "tools" / "release_tags.py")
+    release_tags = module_from_spec(spec)
+    spec.loader.exec_module(release_tags)
+    assert release_tags.TAG_PREFIX == backup_key.RELEASE_TAG_PREFIX
+
+
+def test_the_package_version_equals_the_pyproject_version():
+    """``parishkit.__version__`` is a hand-edited copy of pyproject.toml's
+    version, which the release workflow requires to equal the tag; the
+    runbook link names a tag built from it, so a bump that misses one of
+    them would link the previous release's runbook (#2612)."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert __version__ == project["project"]["version"]
 
 
 def openssl_with_ml_kem():
