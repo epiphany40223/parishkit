@@ -187,6 +187,10 @@ class FailureKind(StrEnum):
     # lock (#235): INFO, or WARNING once four or more complete sets are
     # already past the prune point. Process log only.
     BACKUP_RETENTION_PAUSED_COPY = "backup_retention_paused_copy"
+    # A backup run, as it started, removed one directory an earlier failed
+    # run left without a manifest (#2704): INFO, one line per directory,
+    # process log only.
+    BACKUP_FAILED_SET_REMOVED = "backup_failed_set_removed"
     # A new integration key has been installed for a while but not selected,
     # so its consumers hold their work (#307 M1); it needs an Administrator.
     CREDENTIAL_SWITCH_UNFINISHED = "credential_switch_unfinished"

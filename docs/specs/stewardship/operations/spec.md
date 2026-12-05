@@ -1928,6 +1928,12 @@ successful backups (v1 also keeps every backup from the last seven days; see
 the backup runbook's
 [retention](../../../guides/stewardship-backup-runbook.md#retention)). Failure to complete a successful backup within 24 hours is
 CRITICAL. Backup logs contain sizes/digests/durations, never contents/secrets.
+A run that fails before its manifest leaves an untrusted set directory; a
+later run removes such directories as it starts, under the backup lock,
+keeping the newest for a day for inspection; the runbook's
+[retention](../../../guides/stewardship-backup-runbook.md#retention) section
+states the rules
+([#2704](https://github.com/epiphany40223/parishkit/issues/2704)).
 
 Each data-backup manifest records its encryption-key ID. Rotation stages a new
 data-backup key, successfully escrows and verifies the updated credential set,

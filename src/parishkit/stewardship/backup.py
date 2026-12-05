@@ -49,7 +49,7 @@ from .backup_sealing import (
     seal,
 )
 from .child_stop import GRACE_SECONDS, KILL_WAIT_SECONDS, stop_children
-from .observability import Event, FailureKind, emit
+from .observability import Event, FailureKind, emit, emit_failure
 from .runtime_paths import (
     PROVISIONING_RECORD,
     RuntimeLayout,
@@ -79,6 +79,10 @@ CLOCK_SKEW = timedelta(hours=1)
 # days of skipped prunes at two backups a day) it is a WARNING, so a stuck
 # lock shows in the cron output before the disk fills (#235, "Retention").
 PAUSED_COPY_WARN_SETS = 4
+# A failed run's directory (a set name, no manifest) is removed when a later
+# run starts (#2704), except the newest one while it is younger than this,
+# so an operator can still look at a run that has just failed.
+FAILED_SET_KEPT = timedelta(days=1)
 # The archived trees are small: branding images are at most a few megabytes
 # each, and the hosted-file library (#346) at most 200 MB in all. Anything
 # larger is not what this backup was designed for and stops before sealing.
@@ -465,9 +469,9 @@ def copy_lock_free(backups):
 def _prune(backups, now):
     """Remove complete local sets that ``retained`` does not keep.
 
-    A failed run's directory has no manifest: it is left for inspection and
-    never counts toward retention, so a run of failures cannot evict good
-    sets. The operator removes failed directories by hand. Nothing is
+    A failed run's directory has no manifest: retention leaves it alone and
+    never counts it, so a run of failures cannot evict good sets; a later
+    run removes it when it starts (``_remove_failed_sets``). Nothing is
     removed while ``retention_paused`` says the clock looks wrong, or while
     an off-site copy holds the copy lock (``copy_lock_free``): that skip is
     an INFO line, or a WARNING once ``PAUSED_COPY_WARN_SETS`` complete sets
@@ -502,6 +506,83 @@ def _prune_locked(backups, now, *, free):
     for path in sets:
         if path.name not in keep:
             shutil.rmtree(path)
+
+
+def _has_manifest(directory):
+    """Whether ``directory`` holds an entry named ``manifest.json``.
+
+    Any entry counts, a link or a dangling one included, and so does a
+    check that fails for any reason but the entry's absence: when unsure,
+    the directory is treated as a set and kept.
+    """
+    try:
+        os.lstat(os.path.join(directory, MANIFEST))
+    except FileNotFoundError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def failed_sets(backups, current):
+    """The directories failed runs left in ``backups``, oldest first (#2704).
+
+    A run that fails before it writes its manifest leaves its directory (and
+    perhaps a partial sealed dump) behind; nothing trusts it, since the
+    manifest is the set's commit marker. Listed here are only real
+    directories (a link, to a directory or not, is never listed or
+    followed) whose name is a set's (``set_started`` reads a time from it),
+    whose time is strictly before ``current``'s (the running set's name, so
+    neither it nor a set dated after it is listed), and that hold no
+    ``manifest.json`` (``_has_manifest``).
+    """
+    limit = set_started(current)
+    found = []
+    with os.scandir(backups) as entries:
+        for entry in entries:
+            started = set_started(entry.name)
+            if (
+                started is not None
+                and started < limit
+                and entry.is_dir(follow_symlinks=False)
+                and not _has_manifest(entry.path)
+            ):
+                found.append((started, Path(entry.path)))
+    return [path for _, path in sorted(found)]
+
+
+def _remove_failed_sets(backups, current):
+    """Remove the directories failed runs left, logging each one (#2704).
+
+    ``run_backup`` calls this as it starts, with ``current`` its own set's
+    name, under the backup lock its caller holds: no other run is writing a
+    set, and only a run writes a manifest, so a directory listed by
+    ``failed_sets`` stays without one. The newest is kept while it is
+    younger than ``FAILED_SET_KEPT``, so a run that has just failed can be
+    inspected. The off-site copy and ``restore-check`` read only sets with a
+    manifest, so no copy lock is needed. Each removal is an INFO
+    ``task_failed`` line (``backup_failed_set_removed``; the process log
+    takes no set names). A directory that cannot be removed is a WARNING
+    line and is tried again by the next run; the backup goes on either way.
+    """
+    failed = failed_sets(backups, current)
+    if failed and (
+        set_started(failed[-1].name) > set_started(current) - FAILED_SET_KEPT
+    ):
+        failed.pop()
+    for path in failed:
+        try:
+            # rmtree refuses a link and does not follow links inside the
+            # directory (shutil.rmtree.avoids_symlink_attacks on this host).
+            shutil.rmtree(path)
+        except OSError as error:
+            emit_failure(error, level=logging.WARNING)
+            continue
+        emit(
+            Event.TASK_FAILED,
+            level=logging.INFO,
+            failure_kind=FailureKind.BACKUP_FAILED_SET_REMOVED,
+        )
 
 
 class BackupKeyUnusable(ConfigError):
@@ -617,6 +698,8 @@ def run_backup(configuration, *, record, migrations, recipient=None):
     )
     if any(directory.iterdir()):
         raise ConfigError("A backup set with this name already exists.")
+    # Before the dump, so the space failed runs held is free for this one.
+    _remove_failed_sets(backups, directory.name)
     clock = time.monotonic()
     with _output_file(directory, DUMP) as sink:
         database_bytes, database_digest = dump_database(

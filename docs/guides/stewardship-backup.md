@@ -30,8 +30,8 @@ used and the database's applied migrations, which `restore-check` compares
 with a target image before a restore), records one row in
 `stewardship_backup_run`, and keeps the complete sets the runbook's
 [retention](stewardship-backup-runbook.md#retention) rules name on the
-host (a failed run's directory, without a manifest, neither counts nor is
-removed). Two
+host (a failed run's directory, without a manifest, does not count toward
+retention; a later run removes it as it starts). Two
 console commands handle the key: `backup-key-check` admits a public key
 and prints its fingerprint before it is installed, and `backup-open`
 decrypts one sealed file wherever the parish keeps the private key. A
