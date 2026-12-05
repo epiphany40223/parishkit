@@ -7,8 +7,9 @@
  * cycles through the menu button and the drawer and never reaches the page
  * behind the scrim (UI-A-005). The top bar stays above the scrim, so its
  * menu button still closes the drawer. The button, Escape or a press on the
- * scrim closes it and puts focus back on the button. If the window widens
- * past 60rem while the drawer is open, the drawer closes too, so no inert
+ * scrim closes it and puts focus back on the button; an Escape while a
+ * modal dialog shows closes only the dialog. If the window widens past
+ * 60rem while the drawer is open, the drawer closes too, so no inert
  * content is left behind on the wide layout.
  *
  * Built from Sync's drawer, whose behaviour is kept; Sync's pages load
@@ -86,11 +87,17 @@
     }
   });
   // An Escape that something in the drawer already used (it closed its own
-  // popup and called preventDefault) leaves the drawer open. When the
-  // drawer does close, the Escape is used up (preventDefault), so one press
-  // never also closes another panel that skips a used Escape.
+  // popup and called preventDefault) leaves the drawer open. So does one
+  // pressed while a modal dialog shows, wherever focus is (in the dialog,
+  // or on the body): the dialog owns it, and the browser closes the dialog
+  // after this keydown unless the keydown is used up. A non-modal dialog
+  // does not close on Escape, so it does not count. :modal is at the
+  // browser floor (Safari 15.6, Chrome 105, Firefox 103; UI-B-001). When
+  // the drawer does close, the Escape is used up (preventDefault), so one
+  // press never also closes another panel that skips a used Escape.
   document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && isOpen() && !event.defaultPrevented) {
+    if (event.key === "Escape" && isOpen() && !event.defaultPrevented &&
+        document.querySelector("dialog:modal") === null) {
       event.preventDefault();
       close();
     }

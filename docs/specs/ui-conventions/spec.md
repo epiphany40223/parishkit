@@ -627,8 +627,10 @@ has no bar, keeps the padding too: it costs nothing there.
 - The menu button, Escape or a press on the scrim closes it and puts focus
   back on the menu button. An Escape that a control in the drawer has
   already used (it closed a popup of its own and called `preventDefault`)
-  leaves the drawer open; the Escape that does close it is marked used
-  (`preventDefault`), so it closes nothing else.
+  leaves the drawer open; so does an Escape pressed while a modal dialog
+  shows (such as one opened from the drawer), which closes only the
+  dialog, wherever focus is. The Escape that does close the drawer is
+  marked used (`preventDefault`), so it closes nothing else.
 - Widening the window past 60rem closes it without moving focus.
 - The closed drawer is out of view and out of the tab order. Under the
   reduced-motion preference it does not slide ([UI-A-007](#accessibility)).
