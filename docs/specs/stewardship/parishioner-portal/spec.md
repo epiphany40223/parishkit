@@ -275,7 +275,11 @@ When the Family has submitted before, the welcome page opens (above the
 Family's name and step, below the Testing banner) with "You last
 submitted your renewal on DATE AND TIME. You can review, change and submit
 again as many times as you like; your most recent submission is the one we
-use." The time is shown in the campaign's time zone. In Testing mode it reports
+use." The time is shown in the browser's own time zone, as every Family
+page time is
+([#2681](https://github.com/epiphany40223/parishkit/issues/2681)); only when
+the browser cannot read the submission's instant does the server's wording,
+in the campaign's time zone, stand in. In Testing mode it reports
 the Testing submission from the current rehearsal; live submissions and other
 rehearsals never count. Families that have never submitted see no banner.
 
@@ -605,7 +609,10 @@ and stays.
 
 ## Financial stewardship
 
-When enabled, the page reads, below the Admin's Financial text:
+When enabled, the page shows the Admin's Financial text, then one panel
+headed "Your *year* pledge" (the commitment period's years, as on Review)
+that reads
+([#2681](https://github.com/epiphany40223/parishkit/issues/2681)):
 
 1. one read-only sentence of giving history from the latest promoted snapshot
    and configured funds: "As of *date*, you have contributed *amount* towards
@@ -624,7 +631,10 @@ When enabled, the page reads, below the Admin's Financial text:
 Dates use the parish date format. Money on Family pages omits zero cents
 ("$1,200").
 
-Unavailable or incomplete upstream data says so instead, never `$0.00`.
+Unavailable or incomplete upstream data says so instead, never `$0.00`, in
+an information notice under the history; after a refresh changed the
+Family's financial records or choices, a warning notice says so there and
+on Review.
 Individual contribution transactions are not shown.
 
 The Family must enter an annual upcoming-period pledge. `$0.00` is valid. For a
@@ -678,6 +688,10 @@ amount that is exactly zero clears them: while the amount is not yet a number
 the fields and the Family’s answers stay as they are, and the amount is
 validated as usual.
 
+The share methods are a section of the pledge panel under a divider, not
+a box inside it; when a positive pledge has none, only their group is
+outlined in red, in a border it always keeps, so nothing moves.
+
 Typing the pledge and ticking share methods change the page in place: no
 control is rebuilt, the window does not scroll, and focus and the caret stay
 where the Family left them. A free-text method's details box appears under it
@@ -722,6 +736,24 @@ approximate frequency amount, but never hidden upstream conflicts/internal
 states. The final button is unambiguously labeled Submit to `<Parish name>` and
 is protected against double clicks.
 
+Each section is a panel whose heading row ends with its Edit button, which
+shows "Edit" and is named for its section ("Edit Family census")
+([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). The
+Family census panel lists the envelope number and registration date first.
+A Member's facts follow their page's groups and order under small headings:
+Name (with prefix, suffix, nickname and maiden name after the last name),
+About, Contact, then Ministries. An optional Member field is left out when
+it is empty and the Family did not change it, so the usually empty prefix,
+suffix, nickname and maiden name do not fill Review with "Not provided"; a
+value the parish had that the Family cleared still shows, marked Updated,
+and required fields always show. A field the parish does not have
+("Not available in parish records") still shows for a parish Member, even
+when optional, empty and untouched, with that wording as its value
+(Administrator, 2026-12-05, on [#2682](https://github.com/epiphany40223/parishkit/pull/2682)). A group with
+nothing to show is left out. An empty value ("Not provided") is drawn
+quieter than a given one, and additional information keeps the Family's
+own line breaks.
+
 The request includes effective submission/source version IDs and its bound form-
 baseline reference. An unrelated source promotion does not invalidate the form;
 the server compares relevant form inputs under
@@ -749,7 +781,9 @@ uncertain.
 If eligibility/campaign closes before submit, no answers save and an
 appropriate status page appears.
 
-On success, the response renders the campaign-versioned Thank You content,
+On success, the response says "Your response was submitted. You are now
+signed out." in a success notice under the "Thank you!" heading, renders the
+campaign-versioned Thank You content below it,
 clears all client form state, and revokes the Family session. When a deliverable
 eligible Family-head address exists, it queues the receipt defined by
 [background processing](../background-processing/spec.md#submission-confirmation).
