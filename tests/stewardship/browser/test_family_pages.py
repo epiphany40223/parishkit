@@ -1164,11 +1164,13 @@ def test_button_row_is_always_at_the_bottom_of_the_screen(
     show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
     assert review(page)
     expect(page.get_by_role("button", name="Back to edit")).to_be_visible()
-    # Review is taller than the screen by more than half a window, so the
-    # top, the middle and the end below are three different places (its
-    # sections' Edit buttons share their heading rows since #2681).
+    # Review is taller than the screen by more than half a window (its
+    # sections' Edit buttons share their heading rows since #2681). The
+    # middle is taken of the scroll range, not of the page, so the top, the
+    # middle and the end below are three different places at every width.
     assert page.evaluate(BAR_PLACE)["scroll"] > 450
-    for where in ("0", "document.documentElement.scrollHeight / 2", "1e6"):
+    middle = "(document.documentElement.scrollHeight - innerHeight) / 2"
+    for where in ("0", middle, "1e6"):
         page.evaluate(f"window.scrollTo(0, {where})")
         place = page.evaluate(BAR_PLACE)
         assert abs(place["bottom"] - place["view"]) < 1, (where, place)
