@@ -66,7 +66,7 @@ def test_every_secret_form_draws_the_shared_masked_widget(target):
         # No aria-label or aria-pressed: the name is the visible word plus
         # the visually hidden field name, and data-shown holds the state.
         assert button == (
-            '<button type="button" class="button-secondary secret-reveal" '
+            '<button type="button" class="button-secondary secret-reveal btn" '
             f'data-secret-reveal aria-controls="{input_id}" data-shown="false" '
             f'data-shown-status="Your {name} is shown." '
             f'data-hidden-status="Your {name} is hidden.">'

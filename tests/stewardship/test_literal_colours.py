@@ -1,7 +1,8 @@
 """No literal colours outside the colour tokens (#1264 slice 4).
 
 Every colour the Admin dark scheme changes is a token (``web/design_tokens.py``,
-declared by ``ui-v1.css`` and ``chart-v1.css``), so a rule that names a colour
+declared by ``ui-v1.css`` and ``chart-v1.css``; on a new base, the family's
+tokens and Stewardship's accent, #2615), so a rule that names a colour
 itself stays light in dark. This guard fails on a literal colour (hex, a colour
 function or a CSS colour name) anywhere in the portal's stylesheets, its
 scripts' strings, its templates' styles and its static images, except the few
@@ -50,6 +51,18 @@ TEMPLATE_STYLE = re.compile(
 # The blocks that declare the colour tokens: light (the page and the light
 # card) and the Admin dark scheme, in ui-v1.css and chart-v1.css.
 TOKEN_BLOCKS = {":root, .light-card", 'html.admin-document[data-theme="dark"]'}
+# The blocks of the revamp's sheets that declare tokens (#2615), by file, with
+# their values checked by test_stewardship_accent.py and test_classic_bridge.py.
+BRIDGE = "html.admin-document.admin-document"
+FILE_TOKEN_BLOCKS = {
+    "stewardship-accent.css": {":root"},
+    "classic-bridge.css": {
+        BRIDGE,
+        f"{BRIDGE} .classic-body",
+        f'{BRIDGE}[data-theme="dark"]',
+        f'{BRIDGE}[data-theme="dark"] .classic-body',
+    },
+}
 # The white backing behind an uploaded image in dark.
 IMAGE_BACKING = "background-color: #fff"
 # The select arrow and its dark twin draw in their scheme's ink
@@ -79,9 +92,10 @@ def css_declarations(css):
             text += token
 
 
-def allowance(blocks, declaration):
+def allowance(blocks, declaration, name=""):
     """Which allowed place a literal colour in this declaration stands in,
-    or None (ui-conventions "Colour scheme", "No literal colours").
+    or None (ui-conventions "Colour scheme", "No literal colours"). ``name``
+    is the stylesheet's, for the token blocks only it may hold.
 
     Shadows and dialog backdrops are a translucent dark shade that works in
     both schemes, and print is always light.
@@ -94,7 +108,8 @@ def allowance(blocks, declaration):
         return "shadow"
     if selector.endswith("::backdrop") and prop == "background":
         return "backdrop"
-    if selector in TOKEN_BLOCKS and prop.startswith("--"):
+    token_blocks = TOKEN_BLOCKS | FILE_TOKEN_BLOCKS.get(name, set())
+    if selector in token_blocks and prop.startswith("--"):
         return "token"
     if (
         selector.startswith('html.admin-document[data-theme="dark"]')
@@ -105,14 +120,14 @@ def allowance(blocks, declaration):
     return None
 
 
-def stylesheet_literals(css):
+def stylesheet_literals(css, name=""):
     """The declarations with a literal colour, split into those an allowance
     covers (as ``{allowance: count}``) and the rest."""
     allowed, refused = {}, []
     for blocks, declaration in css_declarations(css):
         if not LITERAL.search(declaration.split(":", 1)[-1]):
             continue
-        place = allowance(blocks, declaration)
+        place = allowance(blocks, declaration, name)
         if place:
             allowed[place] = allowed.get(place, 0) + 1
         else:
@@ -157,7 +172,7 @@ def label(path):
 @pytest.mark.parametrize("path", STYLESHEETS, ids=label)
 def test_stylesheet_names_no_colour_outside_the_allowed_places(path):
     """A rule reads a token; only the allowed places name a colour."""
-    _, refused = stylesheet_literals(path.read_text())
+    _, refused = stylesheet_literals(path.read_text(), path.name)
     assert refused == []
 
 
@@ -167,7 +182,7 @@ def test_every_allowed_place_is_still_used():
     spec."""
     used = set()
     for path in STYLESHEETS:
-        used |= set(stylesheet_literals(path.read_text())[0])
+        used |= set(stylesheet_literals(path.read_text(), path.name)[0])
     assert used == {"print", "shadow", "backdrop", "token", "image backing"}
     assert {path.name for path in IMAGES} >= INKED_IMAGES
 
@@ -219,6 +234,17 @@ def test_the_stylesheet_scan_finds_literal_colours(css, refused):
     """The scanner finds each kind of literal colour outside comments, a
     var() fallback included, and lets the allowed places through."""
     assert stylesheet_literals(css)[1] == refused
+
+
+def test_a_files_own_token_blocks_are_its_own():
+    """A block one sheet may declare tokens in is refused in any other, and
+    even there it names a colour only in a token (#2615)."""
+    css = ":root { --accent: light-dark(#115e56, #5cc0b2); }"
+    assert stylesheet_literals(css, "stewardship-accent.css") == ({"token": 1}, [])
+    for name in ("stewardship-admin.css", "classic-bridge.css"):
+        assert stylesheet_literals(css, name)[1]
+    css = ":root { color: #115e56; }"
+    assert stylesheet_literals(css, "stewardship-accent.css")[1]
 
 
 def test_the_script_and_template_scans_skip_comments():

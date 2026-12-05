@@ -373,7 +373,7 @@ def test_review_work_puts_one_at_a_time_beside_the_tables(
         "Every stream's waiting items, one Family or Member per page."
     )
     link = pane.get_by_role("link", name="Review one at a time")
-    expect(link).to_have_class("button")
+    expect(link).to_have_class("button btn btn-primary")
     expect(link).to_have_attribute("href", "/admin/reports/review/")
     expect(page.locator(".review-work-or")).to_have_attribute("aria-hidden", "true")
     expect(page.locator("[data-review-work-tables]")).to_contain_text("In bulk")

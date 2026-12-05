@@ -163,7 +163,7 @@ def test_held_emails_send_again_names_the_send(reachable, send):
     """The send-again confirm says the send, as its preview's heading does,
     with the count grouped."""
     confirm = held_preview(reachable=reachable)
-    assert f"data-submit-waits>{send}</button>" in confirm
+    assert f'data-submit-waits class="btn btn-primary">{send}</button>' in confirm
     assert f"<h3 data-in-place-focus>{send}</h3>" in held_preview(
         reachable=reachable, whole=True
     )
