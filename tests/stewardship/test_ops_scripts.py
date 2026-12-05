@@ -105,6 +105,52 @@ def test_scripts_are_executable_strict_bash():
         assert subprocess.run(["bash", "-n", str(OPS / name)]).returncode == 0
 
 
+def test_an_inherited_timeout_return_is_reset(tmp_path):
+    """OPS_TIMEOUT_RETURNS from the environment (a caller's prefix
+    assignment, which bash exports) never changes how a timeout ends."""
+    result = subprocess.run(
+        ["bash", "-c", f'. "{OPS / "lib.sh"}"\nprintf "[%s]" "$OPS_TIMEOUT_RETURNS"'],
+        env=clean_env(tmp_path, tmp_path, OPS_TIMEOUT_RETURNS="1"),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "[]"
+
+
+def test_a_job_gets_no_pager_and_no_prompt(tmp_path):
+    """A limited call is a background job that never gets the terminal, so a
+    pager (the operator's PAGER=less) or a prompt would stop it until its
+    limit: gh and git run with no pager and no prompt (ops_start)."""
+    bin_dir = tmp_path / "bin"
+    executable_stub(
+        bin_dir,
+        "gh",
+        'echo "gh $GH_PAGER $GIT_PAGER $GH_PROMPT_DISABLED $GIT_TERMINAL_PROMPT"',
+    )
+    script = f'. "{OPS / "lib.sh"}"\nops_gh pr view 1\nops_job "a test" gh\n'
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env=clean_env(
+            tmp_path,
+            bin_dir,
+            PAGER="less",
+            GH_PAGER="less",
+            GIT_PAGER="less",
+            GH_PROMPT_DISABLED="",
+            GIT_TERMINAL_PROMPT="1",
+        ),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "gh cat cat 1 0\n" * 2
+
+
 def test_shellcheck_is_clean():
     """Every script and the shared library pass shellcheck at default severity."""
     if shutil.which("shellcheck") is None:
@@ -2205,8 +2251,8 @@ def test_send_report_passes_the_variables_to_psql(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# ops_limited's edges: a first gh query that hangs, Ctrl-C during a limited
-# call, and no watcher left behind after a call that finished in time.
+# ops_limited's edges: a first gh query that hangs, and Ctrl-C during a
+# limited call.
 
 
 def test_watch_first_query_timeout_exits_3(tmp_path):
@@ -2254,21 +2300,6 @@ def test_ctrl_c_stops_a_limited_call_at_once(tmp_path):
     assert process.wait(timeout=10) == 130
     assert time.monotonic() - started < 5
     assert not (tmp_path / "ops.log").exists()
-
-
-def test_a_finished_call_leaves_no_watcher(tmp_path):
-    """The watcher's sleep goes with it once the limited call returns."""
-    if shutil.which("pgrep") is None:
-        pytest.skip("pgrep is not installed")
-    result, _, _ = run_host(
-        tmp_path,
-        OPS / "predeploy-check.sh",
-        FAKE_PSQL="predeploy: blocking=0",
-        STEWARDSHIP_REMOTE_SECONDS="4242",
-    )
-    assert result.returncode == 0, result.stderr
-    stray = subprocess.run(["pgrep", "-f", "sleep 4242"], capture_output=True)
-    assert stray.returncode == 1, stray.stdout
 
 
 # ---------------------------------------------------------------------------

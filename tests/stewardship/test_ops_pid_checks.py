@@ -213,12 +213,11 @@ TREE_KILLS = [
     'kill -s KILL "$1" 2>/dev/null || :',
 ]
 KILLS = {
+    # ops_signal_job's: to the group of the job ops_limited is waiting for,
+    # else to the job alone (#2671 step 5).
     "lib.sh": [
-        'kill -TERM "$pid"',
-        'trap \'kill -TERM "$pid" "$watcher" 2>/dev/null; ops_stop_sleep "$flag"; '
-        'rm -f "$flag"; exit 130\' INT TERM',
-        'kill "$watcher" 2>/dev/null || true',
-        'kill "$sleeper" 2>/dev/null || true',
+        'kill -s "$1" -- "-$OPS_JOB" 2>/dev/null || '
+        'kill -s "$1" "$OPS_JOB" 2>/dev/null || true',
     ],
     "pk-admin": [
         *TREE_KILLS,
@@ -247,9 +246,10 @@ PGREPS = {
     ],
 }
 # Variables passed to kill unchecked: set only straight from $! (or emptied).
+# lib.sh's OPS_JOB is the job ops_limited is waiting for (#2671 step 5).
 # pk-restore's tee_pid gets only `kill -0`, which sends no signal: finish asks
 # whether the run log's tee has ended before it waits for it.
-DIRECT = {"lib.sh": ["pid", "watcher"], "pk-restore": ["tee_pid"]}
+DIRECT = {"lib.sh": ["OPS_JOB"], "pk-restore": ["tee_pid"]}
 # Variables passed to stop_job, which signals only a running job of the shell:
 # also set only straight from $! (or emptied).
 JOBS = {
@@ -288,6 +288,10 @@ JOB_LISTS = [
     'set -- "$1" "$(jobs -rp)"',
     'jobs -l >"$work/jobs" 2>/dev/null || return 1',
 ]
+# lib.sh's one `jobs -…` line: ops_job_running's list, likewise only compared
+# with a $! (PS-R-006, PS-R-009 and the process-safety spec's shell scripts
+# section; #2671 step 5).
+LIB_JOB_LISTS = ["until list=$(jobs -rp); do :; done"]
 
 
 def shell_files(directory=OPS):
@@ -311,7 +315,7 @@ def check_kills(name, text, known=KILLS, pgrep=PGREPS, job_lists=None):
     assert pgreps == pgrep.get(name, []), name
     others = [x for x in lines if OTHER_WAYS.search(x)]
     if job_lists is None:
-        job_lists = {n: JOB_LISTS for n in JOBS}
+        job_lists = {n: JOB_LISTS for n in JOBS} | {"lib.sh": LIB_JOB_LISTS}
     assert others == job_lists.get(name, []), name
 
 
@@ -450,8 +454,9 @@ class Run:
         self.refusals = [x for x in result.stderr.splitlines() if REFUSED in x]
 
 
-def run(tmp_path, shell, body, *, bad="", children=None, stderr=None, **env):
-    """Run ``body`` under the stubs; its stdout must stay empty."""
+def run(tmp_path, shell, body, *, bad="", children=None, stderr=None, stubs="", **env):
+    """Run ``body`` under the stubs (and ``stubs``, more of this file's own,
+    which replace some); its stdout must stay empty."""
     assert around(body.replace(f"{tmp_path}/", "")) == []
     calls = tmp_path / "calls"
     directory = tmp_path / "children"
@@ -462,7 +467,7 @@ def run(tmp_path, shell, body, *, bad="", children=None, stderr=None, **env):
     result = start(
         tmp_path,
         shell,
-        STUBS + body,
+        STUBS + stubs + body,
         "release.sh",
         stderr=stderr,
         env={
@@ -634,11 +639,15 @@ def test_text_around_the_stubs_is_refused(tmp_path, text):
         "killall x\n",
         "x=$(jobs -p)\n",
         "pidof x\n",
-        # A job list used as process IDs, or taken anywhere but job_running.
+        # A job list used as process IDs, or taken anywhere but job_running
+        # (lib.sh's ops_job_running).
         'for p in $(jobs -rp); do stop_tree "$p" x TERM; done\n',
         'stop_job "$(jobs -p)" x\n',
         'set -- "$1" "$(jobs -rp)"\n',
         'jobs -p >"$work/jobs" 2>/dev/null || return 1\n',
+        "OPS_JOB=$(jobs -rp)\n",
+        "case $OPS_NEWLINE$(jobs -rp)$OPS_NEWLINE in\n",
+        "until list=$(jobs -rp); do :; done\n",
     ],
 )
 @pytest.mark.parametrize(
@@ -1395,121 +1404,52 @@ def test_the_restore_interrupt_never_takes_the_tee_or_a_stale_job(tmp_path, when
     assert outcome.calls == ["oneoff"]
 
 
-# The PID files. Each holds one value, the whole file.
+# Refused values. No script reads a process ID back from a file any more
+# (#2671): pk-admin's key reader and lib.sh's sleep went. lib.sh's report of
+# a refused value stays, for ops_stop_job's guard of OPS_JOB.
 
 FILE_BAD = {**BAD, "two lines": f"{A}\n{B}", "late": f"\n{A}"}
 bad_files = pytest.mark.parametrize("bad", FILE_BAD.values(), ids=FILE_BAD.keys())
 
 
-def limit_sleep(content):
-    """Run lib.sh's ops_stop_sleep on a file holding ``content``."""
+def library_refusal():
+    """Run lib.sh's report of a refused value, ``$BAD`` from "a test"."""
     body = "set -euo pipefail\n"
-    for name in ("is_pid", "refused_line", "ops_refused_pid", "ops_stop_sleep"):
+    for name in ("is_pid", "refused_line", "ops_refused_pid", "ops_keep_line"):
         body += function(LIB, name)
-    body += "flag=$CHILDREN/flag\n"
-    if content is not None:
-        body += 'printf \'%s\' "$BAD" >"$flag.sleep"\n'
-    return body + 'ops_stop_sleep "$flag"\n[ ! -e "$flag.sleep" ]\n'
+    return body + 'ops_refused_pid "$BAD" "a test"\n'
 
 
-# pk-admin's key reader is no longer stopped by a PID kept in a file (#2671):
-# only lib.sh's sleep is.
-FILES = [pytest.param(limit_sleep, BASH, id="lib-bash")]
-pid_files = pytest.mark.parametrize("reader,shell", FILES)
 STAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ release\.sh: "
 
 
-@pid_files
 @bad_files
-def test_a_bad_pid_file_is_refused(tmp_path, reader, shell, bad):
-    """Nothing is stopped, and the refusal is reported, in lib.sh's log too."""
-    outcome = run(tmp_path, shell, reader(bad), bad=bad)
+def test_the_library_reports_a_refused_value_in_its_log(tmp_path, bad):
+    """On standard error and in lib.sh's log, the same one line."""
+    outcome = run(tmp_path, BASH, library_refusal(), bad=bad)
     assert outcome.kills == []
     said = outcome.refusals
     prefix = re.match(STAMP, said[0]).group(0)
-    source = f"{tmp_path}/children/flag.sleep"
-    assert_refused(outcome, (bad, source), prefix=prefix)
+    assert_refused(outcome, (bad, "a test"), prefix=prefix)
     assert (tmp_path / "log" / "ops.log").read_text().splitlines() == said
 
 
 def test_no_pid_is_kept_in_a_file():
-    """Neither script writes a $! or $$ to a file for a later kill to read
-    back: a process found that way may have been reaped, its number reused
-    (PS-R-009, PS-R-011, proposed, #2670; #2671). lib.sh's sleep still is
-    (#2671's later work)."""
-    for text in (ADMIN, RESTORE):
+    """No script writes a $! or $$ to a file for a later kill to read back: a
+    process found that way may have been reaped, its number reused (PS-R-009,
+    PS-R-011, proposed, #2670; #2671)."""
+    for text in (ADMIN, RESTORE, LIB):
         kept = [x for x in code(text) if re.search(r'(\$!|\\?\$\\?\$)"?\s*>', x)]
         assert kept == []
     assert "key-reader" not in ADMIN
-
-
-# Bytes a shell variable cannot hold, or that a locale may refuse. Dropped, the
-# NULs would leave a process ID.
-BYTES = {
-    "NUL in the middle": b"90000\x000001\n",
-    "NULs only": b"\x00\x00",
-    "one NUL": b"\x00",
-    "NUL first": b"\x00900000001\n",
-    "NUL last": b"900000001\x00",
-    "NUL padding": b"900000001\n" + b"\x00" * 60,
-    "not UTF-8": b"90000\xff0001\n",
-    "half a character": b"900000001\xc3",
-}
-byte_files = pytest.mark.parametrize("raw", BYTES.values(), ids=BYTES.keys())
-locales = pytest.mark.parametrize("locale", ["C", "en_US.UTF-8"])
-
-
-@pid_files
-@byte_files
-@locales
-def test_a_pid_file_of_other_bytes_is_refused(tmp_path, reader, shell, raw, locale):
-    """Every byte counts, NULs included: nothing is stopped, and the one line
-    has the whole length and is all that is said."""
-    body = reader(None)
-    children = {"flag.sleep": raw}
-    outcome = run(tmp_path, shell, body, children=children, LC_ALL=locale)
-    assert outcome.kills == []
-    source = f"{tmp_path}/children/flag.sleep"
-    prefix = re.match(STAMP, outcome.refusals[0]).group(0)
-    assert_refused(outcome, (raw.removesuffix(b"\n"), source), prefix=prefix)
-    said = outcome.result.stderr.splitlines()
-    assert [x for x in said if "setlocale" not in x] == outcome.refusals
-
-
-@pid_files
-@pytest.mark.parametrize("content", [A, f"{A}\n"])
-def test_a_good_pid_file_is_stopped(tmp_path, reader, shell, content):
-    """With or without its trailing newline."""
-    outcome = run(tmp_path, shell, reader(content), bad=content)
-    assert outcome.result.returncode == 0
-    assert outcome.kills == [f"kill {A}"]
-    assert outcome.result.stderr == ""
-
-
-@pid_files
-def test_a_missing_or_empty_pid_file_is_silent(tmp_path, reader, shell):
-    """No file, an empty one, or one that goes before it is read (or whose
-    reading fails)."""
-    gone = re.sub(r'\[ -s "\S+" \]', "true", reader(None))
-    assert gone != reader(None)
-    for body, bad in (
-        (reader(None), ""),
-        (gone, ""),
-        (reader(""), ""),
-        ("tr() { return 1; }\n" + reader(A), A),
-    ):
-        outcome = run(tmp_path, shell, body, bad=bad)
-        assert outcome.result.returncode == 0
-        assert outcome.calls == []
-        assert outcome.result.stderr == ""
-    assert not (tmp_path / "log").exists()
+    assert "ops_stop_sleep" not in LIB
 
 
 @pytest.mark.parametrize(
     "log", ["file/ops.log", "directory", "fifo", "to-fifo", "/dev/null"]
 )
 def test_a_log_that_is_no_file_never_holds_up_the_caller(tmp_path, log):
-    """ops_stop_sleep reports on stderr, removes the file and returns 0.
+    """ops_refused_pid reports on stderr and returns 0.
 
     A FIFO nobody reads would hold its writer for good. Here the test is its
     reader throughout, so a write could not block; none may arrive.
@@ -1523,7 +1463,7 @@ def test_a_log_that_is_no_file_never_holds_up_the_caller(tmp_path, log):
         outcome = run(
             tmp_path,
             BASH,
-            limit_sleep("-1"),
+            library_refusal(),
             bad="-1",
             STEWARDSHIP_OPS_LOG=str(tmp_path / log),
         )
@@ -1542,7 +1482,7 @@ def test_a_log_that_is_a_link_to_a_file_is_written(tmp_path):
     for target in ("real", "absent"):
         (tmp_path / f"to-{target}").symlink_to(target)
         log = str(tmp_path / f"to-{target}")
-        body = limit_sleep("-1")
+        body = library_refusal()
         outcome = run(tmp_path, BASH, body, bad="-1", STEWARDSHIP_OPS_LOG=log)
         assert (tmp_path / target).read_text().splitlines() == outcome.refusals
 
@@ -1551,9 +1491,10 @@ def test_a_log_write_that_is_fatal_ends_only_itself(tmp_path):
     """The write runs in a subshell: past a file size limit the system ends
     whoever writes, and the caller goes on. (The limit is on files, so here
     standard error is a pipe, with room for what is said.)"""
-    body = limit_sleep("-1").replace(
-        'ops_stop_sleep "$flag"\n', 'ulimit -f 0\nops_stop_sleep "$flag"\n'
+    body = library_refusal().replace(
+        "ops_refused_pid ", "ulimit -f 0\nops_refused_pid "
     )
+    body += "true\n"
     reader, writer = os.pipe()
     os.set_blocking(reader, False)
     try:
@@ -1564,15 +1505,15 @@ def test_a_log_write_that_is_fatal_ends_only_itself(tmp_path):
         os.close(writer)
     assert outcome.result.returncode == 0
     assert said.count(REFUSED) == 1
-    assert not (tmp_path / "children" / "flag.sleep").exists()
     assert (tmp_path / "log" / "ops.log").read_bytes() == b""
 
 
 def test_the_library_report_is_never_on_standard_output(tmp_path):
     """Inside $(...) the captured output is untouched (a caller that captures
     standard error as well gets the line; the log has it either way)."""
-    body = limit_sleep("1 2").replace(
-        'ops_stop_sleep "$flag"\n', '[ -z "$(ops_stop_sleep "$flag")" ]\n'
+    body = library_refusal().replace(
+        'ops_refused_pid "$BAD" "a test"\n',
+        '[ -z "$(ops_refused_pid "$BAD" "a test")" ]\n',
     )
     outcome = run(tmp_path, BASH, body, bad="1 2")
     assert outcome.result.returncode == 0
@@ -1831,3 +1772,226 @@ def test_the_watch_line_the_handler_looks_for_is_the_real_one(tmp_path):
     process(tmp_path, "12x", environ=b"PK_ADMIN_RUN=token\0")
     body = "set -- token\n" + stop_watch().replace("/proc/", f"{tmp_path}/proc/")
     assert run(tmp_path, BASH, body).result.stderr == WATCH_REFUSED + "\n"
+
+
+# lib.sh's own calls (#2671 step 5): ops_limited starts each as a job of the
+# script's shell, in a process group of its own, and that shell stops it
+# itself. Here `jobs -rp` answers from $CHILDREN/running (JOB in it stands for
+# the job just started), `kill` takes a job off that list (unless
+# $CHILDREN/stubborn exists, for every signal but KILL; CONT never), and
+# fails a group signal when $CHILDREN/no-group exists; `sleep` moves $SECONDS
+# on by one. The only process started is the shell's own subshell running
+# the builtin `:`.
+LIB_STUBS = """
+jobs() {
+    [ "${1-}" = -rp ] && [ -f "$CHILDREN/running" ] || return 0
+    sed "s/JOB/${OPS_JOB:-none}/" "$CHILDREN/running"
+}
+kill() {
+    printf 'kill %s\\n' "$*" >>"$CALLS"
+    [ -f "$CHILDREN/no-group" ] && [ "$3" = -- ] && return 1
+    if [ "$2" = KILL ] || { [ "$2" != CONT ] && [ ! -f "$CHILDREN/stubborn" ]; }; then
+        : >"$CHILDREN/running"
+    fi
+    return 0
+}
+wait() { printf 'wait %s\\n' "$*" >>"$CALLS"; }
+sleep() { printf 'sleep %s\\n' "$*" >>"$CALLS"; SECONDS=$((SECONDS + 1)); }
+OPS_TIMEOUT_STATUS=3 OPS_GRACE_SECONDS=5 OPS_NESTED_GRACE_SECONDS=15
+OPS_JOB="" OPS_WHAT="" OPS_CAPTURE=""
+OPS_NEWLINE='
+'
+"""
+LIB_FUNCTIONS = (
+    "is_pid",
+    "refused_line",
+    "ops_refused_pid",
+    "ops_keep_line",
+    "ops_log",
+    "ops_exit",
+    "ops_record_timeout",
+    "ops_interrupted",
+    "ops_traps",
+    "ops_job_running",
+    "ops_signal_job",
+    "ops_stop_job",
+    "ops_start",
+    "ops_limited",
+    "ops_job",
+)
+
+
+def library_jobs(tmp_path, body, running="", *flags, **env):
+    """Run ``body`` with lib.sh's job functions under LIB_STUBS."""
+    directory = tmp_path / "children"
+    directory.mkdir(exist_ok=True)
+    (directory / "running").write_text(running)
+    for flag in flags:
+        (directory / flag).touch()
+    text = "set -euo pipefail\n"
+    text += "".join(function(LIB, name) for name in LIB_FUNCTIONS)
+    return run(tmp_path, BASH, text + body, stubs=LIB_STUBS, **env)
+
+
+def test_a_running_job_is_sent_term_to_its_group_then_waited_for(tmp_path):
+    """One that ends on TERM gets no CONT and no KILL (PS-R-013, PS-R-015)."""
+    outcome = library_jobs(tmp_path, f"OPS_JOB={A}\nops_stop_job\n", f"{A}\n")
+    assert outcome.result.returncode == 0, outcome.result.stderr
+    assert outcome.kills == [f"kill -s TERM -- -{A}"]
+    assert outcome.calls[-1] == f"wait {A}"
+    assert outcome.result.stderr == ""
+
+
+def test_a_library_job_that_ignores_term_gets_kill_after_the_grace(tmp_path):
+    """TERM and CONT, five seconds, then KILL to the group (PS-R-013)."""
+    body = f"OPS_JOB={A} OPS_WHAT='a test call'\nops_stop_job\n"
+    outcome = library_jobs(tmp_path, body, f"{A}\n", "stubborn")
+    assert outcome.kills == [
+        f"kill -s TERM -- -{A}",
+        f"kill -s CONT -- -{A}",
+        f"kill -s KILL -- -{A}",
+    ]
+    assert outcome.calls.count("sleep 0.1") == 50
+    assert outcome.calls[-1] == f"wait {A}"
+    # Kept like a timeout's record: on stderr and in the log, with the time
+    # since TERM (each stub sleep moves $SECONDS on by one).
+    kept = "a test call did not end within 5s of TERM; sent KILL, elapsed 50 s"
+    assert kept in outcome.result.stderr
+    (logged,) = (tmp_path / "log" / "ops.log").read_text().splitlines()
+    assert re.fullmatch(STAMP + re.escape(kept), logged)
+
+
+def test_a_failed_job_list_is_read_again_not_taken_as_ended(tmp_path):
+    """A second Ctrl-C can end the $(...) that reads `jobs -rp` (it starts
+    with INT at its default), leaving the list empty. That is read again,
+    never taken as "not running": the stop still sends TERM, the grace runs
+    its full 5 s, and KILL follows. Here every other listing fails."""
+    body = (
+        "jobs() {\n"
+        '    if [ -s "$CHILDREN/failed" ]; then\n'
+        '        : >"$CHILDREN/failed"\n'
+        '        sed "s/JOB/${OPS_JOB:-none}/" "$CHILDREN/running"\n'
+        "    else\n"
+        '        echo x >"$CHILDREN/failed"\n'
+        "        return 130\n"
+        "    fi\n"
+        "}\n"
+        f"OPS_JOB={A} OPS_WHAT='a test call'\nops_stop_job\n"
+    )
+    outcome = library_jobs(tmp_path, body, f"{A}\n", "stubborn")
+    assert outcome.result.returncode == 0, outcome.result.stderr
+    assert outcome.kills == [
+        f"kill -s TERM -- -{A}",
+        f"kill -s CONT -- -{A}",
+        f"kill -s KILL -- -{A}",
+    ]
+    assert outcome.calls.count("sleep 0.1") == 50
+    assert outcome.calls[-1] == f"wait {A}"
+
+
+def test_a_job_without_a_group_of_its_own_is_signalled_alone(tmp_path):
+    """No other group can carry the PID of an unreaped job (PS-R-008)."""
+    outcome = library_jobs(
+        tmp_path, f"OPS_JOB={A}\nops_stop_job\n", f"{A}\n", "no-group"
+    )
+    assert outcome.kills == [f"kill -s TERM -- -{A}", f"kill -s TERM {A}"]
+
+
+@pytest.mark.parametrize("listed", ["", f"{A}0\n9{A}\n", f" {A}\n", f"{A} \n"])
+def test_a_job_that_is_not_running_is_never_signalled(tmp_path, listed):
+    """Only one whole line of `jobs -rp` counts; a job that ended was reaped
+    (PS-R-009), so neither it nor its group is signalled or waited for."""
+    outcome = library_jobs(
+        tmp_path, f'OPS_JOB={A}\nops_stop_job\n[ -z "$OPS_JOB" ]\n', listed
+    )
+    assert outcome.result.returncode == 0, outcome.result.stderr
+    assert outcome.calls == []
+
+
+@bad_values
+def test_a_bad_job_value_is_never_signalled(tmp_path, bad):
+    """Even listed as running, a value that is not a process ID (PS-R-007)."""
+    body = (
+        'printf \'%s\\n\' "$BAD" >"$CHILDREN/running"\n'
+        "OPS_JOB=$BAD\nops_signal_job TERM\n"
+    )
+    outcome = library_jobs(tmp_path, body, bad=bad)
+    assert outcome.result.returncode == 0, outcome.result.stderr
+    assert outcome.kills == []
+
+
+@bad_values
+def test_a_bad_job_value_is_reported_and_never_stopped(tmp_path, bad):
+    """ops_stop_job reports it once, on stderr and in the log, and neither
+    signals nor waits for it, even listed as running (PS-R-007)."""
+    body = (
+        'printf \'%s\\n\' "$BAD" >"$CHILDREN/running"\n'
+        'OPS_JOB=$BAD\nops_stop_job\n[ -z "$OPS_JOB" ]\n'
+    )
+    outcome = library_jobs(tmp_path, body, bad=bad)
+    assert outcome.calls == []
+    said = outcome.refusals
+    prefix = re.match(STAMP, said[0]).group(0)
+    source = "the call being stopped (OPS_JOB)"
+    assert_refused(outcome, (bad, source), prefix=prefix)
+    assert (tmp_path / "log" / "ops.log").read_text().splitlines() == said
+
+
+def test_a_job_call_gets_the_longer_grace(tmp_path):
+    """ops_job's call stops calls of its own on TERM (release_evidence.py,
+    ci-watch.sh), so a signal during its wait gives it 15 s, not 5, before
+    KILL (PS-R-013). Here the stub wait takes the signal the first time."""
+    body = (
+        "wait() {\n"
+        '    printf \'wait %s\\n\' "$*" >>"$CALLS"\n'
+        '    [ -f "$CHILDREN/signalled" ] && return 0\n'
+        '    : >"$CHILDREN/signalled"\n'
+        "    ops_interrupted TERM 15\n"
+        "}\n"
+        'ops_job "a test tool" :\n'
+    )
+    outcome = library_jobs(tmp_path, body, "JOB\n", "stubborn")
+    assert outcome.result.returncode == 143
+    assert outcome.calls.count("sleep 0.1") == 150
+    assert [k.split()[2] for k in outcome.kills] == ["TERM", "CONT", "KILL"]
+    assert "a test tool did not end within 15s of TERM; sent KILL" in (
+        outcome.result.stderr
+    )
+
+
+def test_a_signal_stops_the_job_and_exits_128_plus_its_number(tmp_path):
+    """The trap stops the call, then exits 143 for TERM (PS-R-016)."""
+    body = f"OPS_JOB={A} OPS_WHAT='a test call'\nops_interrupted TERM 15\n"
+    outcome = library_jobs(tmp_path, body, f"{A}\n")
+    assert outcome.result.returncode == 143
+    assert outcome.kills == [f"kill -s TERM -- -{A}"]
+    assert "SIGTERM received; stopping a test call" in outcome.result.stderr
+
+
+@pytest.mark.parametrize("returns", [False, True])
+def test_a_call_past_its_limit_is_recorded_then_stopped(tmp_path, returns):
+    """The record first (what, limit, elapsed), then TERM to the job's group;
+    exit 3, or return 3 with OPS_TIMEOUT_RETURNS=1 (PS-R-013, PS-R-014)."""
+    call = "OPS_TIMEOUT_RETURNS=1 " if returns else ""
+    body = f'{call}ops_limited 2 "a test call" : || exit "$?"\necho "not reached" >&2\n'
+    outcome = library_jobs(tmp_path, body, "JOB\n")
+    assert outcome.result.returncode == 3
+    (term,) = outcome.kills
+    assert re.fullmatch(r"kill -s TERM -- -[1-9][0-9]*", term)
+    record = (tmp_path / "log" / "ops.log").read_text()
+    assert re.fullmatch(
+        rf"{STAMP}timed out waiting for a test call: limit 2 s, elapsed 3 s\n", record
+    )
+    assert "not reached" not in outcome.result.stderr
+    # Recorded before the stop: the record's line comes before the wait.
+    assert outcome.calls[-1] == f"wait {term.rsplit('-', 1)[1]}"
+
+
+def test_a_call_that_ends_in_time_is_only_waited_for(tmp_path):
+    """No signal, and the call's own status (here the stub wait's 0)."""
+    outcome = library_jobs(
+        tmp_path, 'ops_limited 2 "a test call" :\n[ -z "$OPS_JOB" ]\n'
+    )
+    assert outcome.result.returncode == 0, outcome.result.stderr
+    assert outcome.kills == []
+    assert [c.split()[0] for c in outcome.calls] == ["wait"]

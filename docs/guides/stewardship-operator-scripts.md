@@ -48,8 +48,26 @@ A timeout's record
 ([PS-R-014](../specs/process-safety/spec.md#limits-stopping-and-reaping))
 is printed on standard error and appended to `STEWARDSHIP_OPS_LOG` (default
 `~/.local/state/parishkit/stewardship-ops.log`), and the script exits with
-status 3. A refusal or failure exits with 1, a usage error with 2, and
-Ctrl-C with 130 at once, even during a limited call.
+status 3. A refusal or failure exits with 1, a usage error with 2. HUP,
+Ctrl-C (INT) and TERM, sent to the script alone or to its process group,
+stop the current call at once and exit with 129, 130 or 143.
+
+Each call runs as a job of the script's own shell, in a process group of
+its own, and that shell stops it: TERM to the group at its limit or on a
+signal, then KILL after 5 seconds if it is still running (the
+[process-safety rules](../specs/process-safety/spec.md#shell-scripts)).
+A call that stops calls of its own, such as `release_evidence.py` or
+`ci-watch.sh` run by `release.sh`, gets 15 seconds, so its own stop ends
+first.
+Such a call never gets the terminal, so it cannot prompt there: load the
+ssh key into an agent and accept the host's key, and give git and gh their
+credentials, before running a script. gh and git run with no pager and
+are told not to prompt, so one that needs credentials fails at once; any
+other call that tries to prompt waits until its limit and is recorded as a
+timeout. A script refuses to run when
+it starts with HUP, INT, TERM or CHLD ignored, since it could not then be
+stopped cleanly: not under `nohup`, and not as the `&` background job of
+another script unless that script turns job control on first (`set -m`).
 
 Every process ID that does not come straight from `$!` is checked before
 it is signalled
