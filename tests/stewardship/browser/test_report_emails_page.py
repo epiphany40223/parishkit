@@ -10,9 +10,10 @@ see no actions.
 
 import pytest
 
+from .keyboard import tab_to_next, tab_to_previous
 from .report_emails_components import PAGE, STAFF
 from .test_components import axe_violations
-from .waits import visible
+from .waits import focused, has_text, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -69,16 +70,148 @@ def test_a_paused_status_stands_out(page, component_origin, axe_source, width, s
     assert axe_violations(page, axe_source) == []
 
 
+BUSY_NAME = "Finance council report"
+IN_PROGRESS = "A send of this report is in progress"
+TIP = ".admin-tip.is-shown"
+
+
+def _busy(page, action):
+    """The in-progress row's unavailable ``action`` icon (Send now, Pause or
+    Delete)."""
+    label = {"send": f"Send {BUSY_NAME} now"}.get(action, f"{action} {BUSY_NAME}")
+    return page.get_by_role("button", name=label, exact=True)
+
+
+def _boxes(page):
+    """Every row action's box, to the pixel, from its table's corner, so a
+    shown tip is seen to move nothing (UI-R-011); focus scrolling the table
+    into view does not count."""
+    return page.locator("td.table-actions .icon-button").evaluate_all(
+        """nodes => nodes.map(node => {
+            const box = node.getBoundingClientRect();
+            const table = node.closest("table").getBoundingClientRect();
+            return [box.left - table.left, box.top - table.top, box.width,
+                    box.height].map(Math.round);
+        })"""
+    )
+
+
 def test_unavailable_actions_stay_in_place_with_their_reason(page, component_origin):
-    """A send in progress greys its row's actions; they open nothing."""
+    """A send in progress greys its row's actions; they open nothing. The
+    reason is each one's description and its tip's words, never a
+    hover-only title (#2613)."""
+    from playwright.sync_api import expect
+
     page.goto(component_origin + PAGE)
-    pause = page.get_by_role("button", name="Pause Finance council report")
+    pause = _busy(page, "Pause")
     visible(pause)
     assert pause.get_attribute("aria-disabled") == "true"
-    assert "A send of this report is in progress" in pause.get_attribute("title")
+    assert pause.get_attribute("title") is None
+    assert pause.get_attribute("data-unavailable-tip") == (
+        f"Pause {BUSY_NAME}: {IN_PROGRESS}"
+    )
+    # The browser computes the reason as the description from the hidden
+    # span aria-describedby names, and keeps it out of the name, so a
+    # screen reader hears it once.
+    expect(pause).to_have_accessible_name(f"Pause {BUSY_NAME}")
+    expect(pause).to_have_accessible_description(IN_PROGRESS)
+    # No unavailable icon on the page keeps a native tooltip.
+    assert page.locator("[aria-disabled=true][title]").count() == 0
     # aria-disabled keeps it focusable; Playwright waits on it unless forced.
     pause.click(force=True)
     assert not page.locator("#report-pause-dialog").evaluate("dialog => dialog.open")
+
+
+@pytest.mark.parametrize("width", [320, 700, 1366])
+def test_an_unavailable_actions_reason_shows_on_keyboard_focus(
+    page, component_origin, axe_source, width
+):
+    """Tab reaches an unavailable icon and shows its reason at once; Enter
+    and Space only keep showing it; Escape hides it with focus kept; Tab on
+    moves the tip to the next icon's reason (#2613; UI-R-005, UI-R-013).
+    Nothing moves, the page never scrolls sideways, and axe passes with the
+    tip shown."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + PAGE)
+    send, pause = _busy(page, "send"), _busy(page, "Pause")
+    visible(pause)
+    before = _boxes(page)
+    tip = page.locator(TIP)
+    # Reach Send now from the control before it, by Tab.
+    send.evaluate("node => node.previousElementSibling.focus()")
+    tab_to_next(page)
+    focused(send)
+    has_text(tip, f"Send {BUSY_NAME} now: {IN_PROGRESS}")
+    tab_to_next(page)
+    focused(pause)
+    has_text(tip, f"Pause {BUSY_NAME}: {IN_PROGRESS}")
+    for key in ("Enter", "Space"):
+        page.keyboard.press(key)
+        has_text(tip, f"Pause {BUSY_NAME}: {IN_PROGRESS}")
+        assert page.locator("dialog[open]").count() == 0
+    # The tip sits inside the window, clear of the icon it explains.
+    box, icon = tip.bounding_box(), pause.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= width
+    below = box["y"] >= icon["y"] + icon["height"]
+    assert below or box["y"] + box["height"] <= icon["y"]
+    assert _boxes(page) == before
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert axe_violations(page, axe_source) == []
+    page.keyboard.press("Escape")
+    hidden(tip)
+    focused(pause)
+    tab_to_previous(page)
+    has_text(tip, f"Send {BUSY_NAME} now: {IN_PROGRESS}")
+    page.locator("main h1").click()
+    hidden(tip)
+
+
+def test_an_unavailable_actions_reason_shows_on_hover_and_click(page, component_origin):
+    """The pointer resting on an unavailable icon shows the same tip, and a
+    click shows it at once in every engine (WebKit's click does not focus);
+    an available icon shows no reason tip."""
+    page.goto(component_origin + PAGE)
+    pause = _busy(page, "Pause")
+    visible(pause)
+    tip = page.locator(TIP)
+    pause.hover(force=True)
+    has_text(tip, f"Pause {BUSY_NAME}: {IN_PROGRESS}")
+    page.mouse.move(0, 0)
+    hidden(tip)
+    pause.click(force=True)
+    has_text(tip, f"Pause {BUSY_NAME}: {IN_PROGRESS}")
+    page.get_by_role("button", name="Preview Weekly report").hover()
+    hidden(tip)
+
+
+def test_an_unavailable_actions_reason_shows_on_tap(browser_engine, component_origin):
+    """On a touch screen a tap shows the reason at once and opens nothing;
+    a tap elsewhere hides it, and a tap on another unavailable icon shows
+    only that one's (#2613)."""
+    context = browser_engine.new_context(
+        has_touch=True, viewport={"width": 320, "height": 844}
+    )
+    try:
+        page = context.new_page()
+        page.goto(component_origin + PAGE)
+        pause, delete = _busy(page, "Pause"), _busy(page, "Delete")
+        visible(pause)
+        before = _boxes(page)
+        tip = page.locator(TIP)
+        # Playwright treats aria-disabled as disabled, so taps are forced.
+        pause.tap(force=True)
+        has_text(tip, f"Pause {BUSY_NAME}: {IN_PROGRESS}")
+        assert page.locator("dialog[open]").count() == 0
+        assert _boxes(page) == before
+        page.locator("main h1").tap()
+        hidden(tip)
+        pause.tap(force=True)
+        has_text(tip, f"Pause {BUSY_NAME}: {IN_PROGRESS}")
+        delete.tap(force=True)
+        has_text(tip, f"Delete {BUSY_NAME}: {IN_PROGRESS}")
+        assert page.locator(TIP).count() == 1
+    finally:
+        context.close()
 
 
 def test_each_dialog_names_its_report(page, component_origin):

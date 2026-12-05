@@ -127,7 +127,9 @@ def test_icons_show_the_decision_in_force(page, component_origin, axe_source, wi
     # Ignore waits for the undo, saying why; choosing it does nothing.
     ignore = icon(page, 2, "Ignore")
     assert ignore.get_attribute("aria-disabled") == "true"
-    assert ignore.get_attribute("title") == (
+    # Its reason is its name and its tip, never a hover-only title (#2613).
+    assert ignore.get_attribute("title") is None
+    assert ignore.get_attribute("data-unavailable-tip") == (
         f"Ignore {name(2)}; send it back to review first"
     )
     sent = []
@@ -147,9 +149,10 @@ def test_icons_show_the_decision_in_force(page, component_origin, axe_source, wi
     assert icon(page, 6, "Mark").get_attribute("aria-pressed") == "true"
     assert icon(page, 6, "Mark").get_attribute("aria-disabled") is None
     assert icon(page, 6, "Accept").get_attribute("aria-disabled") == "true"
-    assert icon(page, 6, "Accept").get_attribute("title") == (
+    assert icon(page, 6, "Accept").get_attribute("data-unavailable-tip") == (
         "Accepted; undo Entered by hand first"
     )
+    assert page.locator("[aria-disabled=true][title]").count() == 0
     box = marked.locator("input[data-select-row]")
     assert box.get_attribute("data-confirm-kind") == "back_to_review"
     visible(marked.locator(".stage-chip.status-warning"))
