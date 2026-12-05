@@ -484,7 +484,10 @@ log=$log_dir/restore-$stamp.log
 (umask 077 && : >"$log") || refuse "cannot write $log"
 # tee ignores the signals that stop this script, so the log keeps every
 # line the handlers write; GNU tee's -p keeps the log going when the
-# terminal or pipe it copies to goes away.
+# terminal or pipe it copies to goes away. "Ignore" is the only way: exec
+# resets a handler. A recorded exception to PS-R-003 (proposed, #2670) for
+# this tee alone (the operations spec, beside pk-restore): it starts
+# nothing, and it ends once this script's output closes (finish).
 tee_options=(-a)
 if tee -p </dev/null >/dev/null 2>&1; then tee_options=(-p -a); fi
 exec > >(
