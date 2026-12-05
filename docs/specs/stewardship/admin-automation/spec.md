@@ -374,6 +374,19 @@ fake `docker` on `PATH`, covering file creation and modes, session selection,
 the preamble and input forwarding, the terminal refusal for a streamed
 file, and the `--out` file checks.
 
+The wrapper starts, stops and waits for its processes as the proposed
+[process-safety spec](https://github.com/epiphany40223/parishkit/pull/2670)
+asks. It refuses to start (exit 2, before anything runs) when HUP, INT,
+QUIT, TERM or CHLD was ignored at its start, as under `nohup` or as a
+non-interactive script's background job, since a shell can neither trap
+nor reset such a signal: on Linux it reads them from `SigIgn` in
+`/proc/$$/status`, under bash elsewhere from `trap -p`, and any other shell
+is refused with advice to run it with bash. `exports clean` starts no job
+and is exempt. `export fetch`'s own download, a background job that the
+shell starts with INT and QUIT ignored, is marked so that it accepts those
+two, since the fetch stops it with TERM, then KILL, never INT
+([#2671](https://github.com/epiphany40223/parishkit/issues/2671)).
+
 ### HTTP JSON API (rejected for now)
 
 A token-authenticated `/admin/api/` would allow remote tools, but it widens the

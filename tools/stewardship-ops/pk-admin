@@ -91,7 +91,9 @@
 # run), as the shell and docker report; 130, 131, 143 or 129 when interrupted
 # by INT (Ctrl-C), QUIT (Ctrl-\), TERM or HUP. An interrupted `--watch` is
 # stopped inside the web container too; any other command there runs to its
-# end.
+# end. Every command but `exports clean` is refused (exit 2) when started
+# with HUP, INT, QUIT, TERM or CHLD ignored, as under nohup or as another
+# script's background job: the wrapper could not then stop what it starts.
 #
 # Standard input is forwarded to the command after the preamble only when
 # the command line has a `-` input; a command that prompts gets exactly one
@@ -488,6 +490,63 @@ fi
 # (procps, standard on Debian) is needed before anything starts.
 command -v pgrep >/dev/null 2>&1 || refuse "pgrep is not installed (procps); it stops what this wrapper starts"
 
+# A signal ignored when a shell starts cannot be trapped or reset (POSIX),
+# so the wrapper's traps would silently do nothing for it: an interruption
+# would leave the run, its docker client or a reader at the terminal behind,
+# and with CHLD ignored the system would reap the jobs the wrapper still
+# counts as its own. So the wrapper refuses to start with HUP, INT, QUIT,
+# TERM or CHLD ignored, as under nohup or as another script's background job
+# (the process-safety spec's shell scripts section; PS-R-003, PS-R-016,
+# proposed, #2670). It sets a no-op trap on each first (bash ignores QUIT for
+# itself until a trap is set; one ignored at the start stays ignored
+# whatever the trap), then reads which are ignored: on Linux the bits of
+# SigIgn in /proc/$$/status (dash, the hosts' sh, has no `trap -p`); elsewhere
+# under bash (a Mac's sh), those whose no-op trap `trap -p` does not show
+# (bash 3.2 lists none for them, bash 5 an empty one). Any other shell cannot
+# tell, and returns 1. `export fetch` starts its download as a
+# background job, which a shell without job control starts with INT and QUIT
+# ignored, and marks it with PK_ADMIN_FETCH_DOWNLOAD=yes: that run accepts
+# those two, since the fetch stops it with TERM, then KILL (stop_job), never
+# INT. Sets `ignored` to the names of the ignored signals, each followed by a
+# space; the traps are reset after.
+ignored_at_start() {
+    ignored=""
+    trap : HUP INT QUIT TERM CHLD
+    mask=$(sed -n 's/^SigIgn:[[:space:]]*//p' "/proc/$$/status" 2>/dev/null) || mask=""
+    case $mask in
+        ???????? | ?????????*) ;;
+        *) mask="" ;;
+    esac
+    case $mask in
+        *[!0123456789abcdef]*) mask="" ;;
+    esac
+    if [ -z "$mask" ] && [ -z "${BASH_VERSION-}" ]; then
+        trap - HUP INT QUIT TERM CHLD
+        return 1
+    fi
+    for signal in HUP:1 INT:2 QUIT:3 TERM:15 CHLD:17; do
+        case ${PK_ADMIN_FETCH_DOWNLOAD-}/${signal%:*} in
+            yes/INT | yes/QUIT) continue ;;
+        esac
+        if [ -n "$mask" ]; then
+            # The last eight hex digits hold signals 1 to 32, signal N at
+            # bit N-1.
+            [ "$(((0x${mask#"${mask%????????}"} >> (${signal#*:} - 1)) & 1))" -eq 1 ] || continue
+        else
+            # Only bash runs this line (dash has no trap -p).
+            # shellcheck disable=SC3045
+            case $(trap -p "${signal%:*}") in
+                "trap -- ':' "*) continue ;;
+            esac
+        fi
+        ignored="$ignored${signal%:*} "
+    done
+    trap - HUP INT QUIT TERM CHLD
+    return 0
+}
+ignored_at_start || refuse "this shell cannot tell whether a signal was ignored when the wrapper started; run it with bash"
+[ -z "$ignored" ] || refuse "started with ${ignored}ignored (as under nohup, or as another script's background job); start it with HUP, INT, QUIT, TERM and CHLD at their defaults"
+
 if [ "$1" = export ] && [ "${2:-}" = fetch ]; then
     # Fetch one export's file into the export directory. The wrapper runs
     # itself for `export status` and `export download --stream`, so each
@@ -581,7 +640,9 @@ if [ "$1" = export ] && [ "${2:-}" = fetch ]; then
         fetching=no
         refuse "$partial is not a regular file"
     fi
-    sh "$0" "$@" export download "$id" --stream >>"$partial" &
+    # A background job starts with INT and QUIT ignored; the mark lets the
+    # nested run accept that (ignored_at_start), as this fetch stops it.
+    PK_ADMIN_FETCH_DOWNLOAD=yes sh "$0" "$@" export download "$id" --stream >>"$partial" &
     download=$!
     wait "$download" || status=$?
     download=""
