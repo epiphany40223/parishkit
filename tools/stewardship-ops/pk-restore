@@ -919,28 +919,43 @@ end_load() {
     return 1
 }
 stop_conversion() {
-    # End a pg_restore a stopped run left converting inside the container,
-    # by the pid it recorded. Only a process whose command line is
-    # pg_restore's is signalled, so a pid that ended and was reused is left
-    # alone; without /proc that cannot be checked, so nothing is signalled.
-    # The whole file is one value (tr makes a NUL byte, which $(...) would
-    # drop, a ?), checked by is_pid and reported by refused_line, whose texts
-    # go along.
+    # End a pg_restore a stopped run left converting inside the container.
+    # It is found only by the mark its run gave it (PS-R-011, proposed,
+    # #2670): the line PK_RESTORE_RUN=MARK in its environment, MARK being 32
+    # random hexadecimal digits the run recorded in convert.mark beside its
+    # copy. No PID is ever read from a file, and a process whose environment
+    # lacks that exact line is never signalled, whatever its command line. A
+    # mark that is not 32 such digits is reported without its bytes and
+    # skipped; the PID each match's /proc directory names is checked by
+    # is_pid and reported by refused_line, whose texts go along. Without
+    # /proc nothing can be found, so nothing is signalled.
     limited "$LIMIT_QUERY" "stopping the conversion" "${pg[@]}" sh -c "
         $(declare -f is_pid refused_line)
-        for f in $STORE_INSIDE/pk-restore-*/convert.pid; do
+        for f in $STORE_INSIDE/pk-restore-*/convert.mark; do
             [ -s \"\$f\" ] || continue
-            p=\$(LC_ALL=C tr '\\000' '?' <\"\$f\") || continue
-            if ! is_pid \"\$p\"; then
-                refused_line \"\$p\" 'convert.pid in the postgres container' >&2
+            m=\$(LC_ALL=C tr -c 0123456789abcdef '?' <\"\$f\") || continue
+            case \$m in
+                *[!0123456789abcdef]*) m='' ;;
+            esac
+            if [ \"\${#m}\" -ne 32 ]; then
+                echo \"not a conversion mark, from \$f in the postgres container; not stopped: a process may have been left running\" >&2
                 continue
             fi
             if [ ! -d /proc/1 ]; then
-                echo \"cannot check process \$p, from convert.pid in the postgres container (no /proc); not stopped: a process may have been left running\" >&2
+                echo \"cannot look for the conversion marked in \$f in the postgres container (no /proc); not stopped: a process may have been left running\" >&2
                 continue
             fi
-            grep -qs pg_restore /proc/\$p/cmdline || continue
-            kill \"\$p\" 2>/dev/null || true
+            for d in /proc/[0-9]*; do
+                # Quiet before the open: the environment of another
+                # user's process cannot be read.
+                LC_ALL=C tr '\\000' '\\n' 2>/dev/null <\"\$d/environ\" | grep -qxF \"PK_RESTORE_RUN=\$m\" || continue
+                p=\${d#/proc/}
+                if is_pid \"\$p\"; then
+                    kill \"\$p\" 2>/dev/null || true
+                else
+                    refused_line \"\$p\" '/proc in the postgres container' >&2
+                fi
+            done
         done" </dev/null
 }
 remove_copies() {
@@ -2024,10 +2039,13 @@ if [ "$from" -le 6 ]; then
     [ "${copied%% *}" = "$dump_sha" ] || refuse "the dump's copy in the PostgreSQL store does not match the manifest"
     # Converted first, so a damaged dump fails before anything changes;
     # never piped straight into psql, which would commit an empty schema.
-    # pg_restore records its pid, so a stopped run can end it in the
-    # container too (killing the `docker exec` client does not).
+    # pg_restore carries a random mark in its environment, recorded beside
+    # the copy, so a stopped run can find it and end it in the container too
+    # (killing the `docker exec` client does not; stop_conversion).
+    mark=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    [[ $mark =~ ^[0-9a-f]{32}$ ]] || refuse "no random mark could be made for the conversion"
     background "$LIMIT_CONVERT" "pg_restore --file" "${pg[@]}" \
-        timeout "$LIMIT_CONVERT" sh -c "echo \$\$ > $inside/convert.pid && exec pg_restore --file=$inside/restore.sql $inside/restore.pgdump" </dev/null ||
+        timeout "$LIMIT_CONVERT" sh -c "printf %s $mark > $inside/convert.mark && exec env PK_RESTORE_RUN=$mark pg_restore --file=$inside/restore.sql $inside/restore.pgdump" </dev/null ||
         refuse "pg_restore could not convert the dump"
     limited "$LIMIT_QUERY" "deleting the dump copy" "${pg[@]}" rm -f "$inside/restore.pgdump" </dev/null
     # The schema reset first; the marker that proves the commit last. The

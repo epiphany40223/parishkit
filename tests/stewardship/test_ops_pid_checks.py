@@ -1395,10 +1395,11 @@ def test_a_bad_pid_file_is_refused(tmp_path, reader, shell, bad):
 
 
 def test_no_pid_is_kept_in_a_file():
-    """pk-admin writes no $! or $$ to a file for a later kill to read back: a
-    process found that way may have been reaped, its number reused (PS-R-009,
-    PS-R-011, proposed, #2670; #2671)."""
-    for text in (ADMIN,):
+    """Neither script writes a $! or $$ to a file for a later kill to read
+    back: a process found that way may have been reaped, its number reused
+    (PS-R-009, PS-R-011, proposed, #2670; #2671). lib.sh's sleep still is
+    (#2671's later work)."""
+    for text in (ADMIN, RESTORE):
         kept = [x for x in code(text) if re.search(r'(\$!|\\?\$\\?\$)"?\s*>', x)]
         assert kept == []
     assert "key-reader" not in ADMIN
@@ -1570,80 +1571,57 @@ def conversion(tmp_path):
     return sent
 
 
-def recorded(tmp_path, **pids):
-    """The store, with a convert.pid (text or bytes) per directory name."""
-    for name, content in pids.items():
+# Marks, as pk-restore makes them: 32 lowercase hexadecimal digits.
+MARK, OTHER_MARK = "0123456789abcdef" * 2, "fedcba9876543210" * 2
+
+
+def recorded(tmp_path, **marks):
+    """The store, with a convert.mark (text or bytes) per directory name."""
+    for name, content in marks.items():
         directory = tmp_path / "store" / f"pk-restore-{name}"
         directory.mkdir(parents=True)
         raw = content if isinstance(content, bytes) else content.encode()
-        (directory / "convert.pid").write_bytes(raw)
+        (directory / "convert.mark").write_bytes(raw)
     return tmp_path / "store"
 
 
 def process(tmp_path, pid, **files):
-    """A process in the /proc stand-in, with these files (or none)."""
+    """A process in the /proc stand-in, with these files (or none). The
+    stand-in counts as a /proc once it has a process 1."""
     directory = tmp_path / "proc" / pid
     directory.mkdir(parents=True)
     for name, content in files.items():
         (directory / name).write_bytes(content)
 
 
-CONVERSION = "convert.pid in the postgres container"
+def marked(mark):
+    """An environment that holds the conversion mark ``mark``."""
+    return b"HOME=/x\0PK_RESTORE_RUN=" + mark.encode() + b"\0PATH=/bin\0"
+
+
+def not_a_mark(tmp_path, name):
+    """The line that reports the mark file of ``name`` was not a mark."""
+    return (
+        f"not a conversion mark, from {tmp_path}/store/pk-restore-{name}/"
+        "convert.mark in the postgres container; not stopped: a process may "
+        "have been left running"
+    )
 
 
 @pytest.mark.parametrize("shell", SH)
-@bad_files
-def test_a_bad_recorded_conversion_is_refused(tmp_path, shell, bad):
-    """It is reported and skipped; another conversion is still stopped. Even
-    when the bad value's /proc directory would match, it is not signalled."""
-    store = recorded(tmp_path, a="", b=f"{A}\n")
-    process(tmp_path, A, cmdline=b"pg_restore\0--file=x\0")
-    process(tmp_path, "1", cmdline=b"pg_restore\0")
-    sent = conversion(tmp_path)
-    body = f"printf '%s' \"$BAD\" >'{store}/pk-restore-a/convert.pid'\n" + sent
-    outcome = run(tmp_path, shell, body, bad=bad)
-    assert_refused(outcome, (bad, CONVERSION))
-    assert outcome.kills == [f"kill {A}"]
-
-
-@pytest.mark.parametrize("shell", SH)
-@byte_files
-@locales
-def test_a_recorded_conversion_of_other_bytes_is_refused(tmp_path, shell, raw, locale):
-    """As for the other PID files, though the process the digits would name
-    is a conversion; another conversion is still stopped."""
-    recorded(tmp_path, a=raw, b=f"{B}\n")
-    for pid in (A, B, "1"):
-        process(tmp_path, pid, cmdline=b"pg_restore\0")
-    outcome = run(tmp_path, shell, conversion(tmp_path), LC_ALL=locale)
-    assert_refused(outcome, (raw.removesuffix(b"\n"), CONVERSION))
-    assert outcome.kills == [f"kill {B}"]
-    said = outcome.result.stderr.splitlines()
-    assert [x for x in said if "setlocale" not in x] == outcome.refusals
-
-
-@pytest.mark.parametrize("shell", SH)
-def test_a_recorded_conversion_that_cannot_be_read_is_skipped(tmp_path, shell):
-    """It goes on to the next one, and nothing is signalled for it."""
-    recorded(tmp_path, b=f"{B}\n")
-    (tmp_path / "store" / "pk-restore-a" / "convert.pid").mkdir(parents=True)
-    (tmp_path / "store" / "pk-restore-a" / "convert.pid" / "x").touch()
-    for pid in (B, "1"):
-        process(tmp_path, pid, cmdline=b"pg_restore\0")
-    outcome = run(tmp_path, shell, conversion(tmp_path))
-    assert outcome.result.returncode == 0
-    assert outcome.kills == [f"kill {B}"]
-    assert outcome.refusals == []
-
-
-@pytest.mark.parametrize("shell", SH)
-def test_only_a_conversion_is_stopped(tmp_path, shell):
-    """Its command line must be pg_restore's; an ended or reused pid, and an
-    empty convert.pid, are left alone, silently."""
-    recorded(tmp_path, a=f"{A}\n", b=f"{B}\n", c=f"{C}\n", d="")
-    process(tmp_path, A, cmdline=b"pg_restore\0")
-    process(tmp_path, B, cmdline=b"postgres\0")
+def test_only_the_marked_conversion_is_stopped(tmp_path, shell):
+    """The exact line PK_RESTORE_RUN=MARK in its environment, nothing else: a
+    pg_restore without it, a longer or prefixed line, or another run's mark
+    that is not recorded, is left alone, silently (PS-R-011, proposed,
+    #2670). No process ID is read from any file."""
+    recorded(tmp_path, a=MARK)
     process(tmp_path, "1")
+    process(tmp_path, A, environ=marked(MARK), cmdline=b"pg_restore\0")
+    process(tmp_path, B, environ=b"PATH=/bin\0", cmdline=b"pg_restore\0")
+    process(tmp_path, C, environ=marked(MARK + "0"))
+    process(tmp_path, D, environ=b"XPK_RESTORE_RUN=" + MARK.encode() + b"\0")
+    process(tmp_path, E, environ=marked(OTHER_MARK), cmdline=b"pg_restore\0")
+    process(tmp_path, F)
     outcome = run(tmp_path, shell, conversion(tmp_path))
     assert outcome.result.returncode == 0
     assert outcome.kills == [f"kill {A}"]
@@ -1651,16 +1629,100 @@ def test_only_a_conversion_is_stopped(tmp_path, shell):
 
 
 @pytest.mark.parametrize("shell", SH)
-def test_without_proc_nothing_is_signalled(tmp_path, shell):
-    """A process that cannot be identified is reported, not signalled."""
-    recorded(tmp_path, a=f"{A}\n", b="-1\n", c="")
+def test_each_recorded_mark_is_stopped(tmp_path, shell):
+    """Every run's mark in the store, and every process that carries one."""
+    recorded(tmp_path, a=MARK, b=OTHER_MARK, c="")
+    process(tmp_path, "1")
+    process(tmp_path, A, environ=marked(MARK))
+    process(tmp_path, B, environ=marked(OTHER_MARK))
+    process(tmp_path, C, environ=marked(MARK))
     outcome = run(tmp_path, shell, conversion(tmp_path))
-    assert_refused(outcome, ("-1", CONVERSION))
+    assert outcome.result.returncode == 0 and outcome.result.stderr == ""
+    assert sorted(outcome.kills) == sorted(f"kill {pid}" for pid in (A, B, C))
+
+
+# Each is near OTHER_MARK, never MARK, which the good file holds.
+BAD_MARKS = {
+    "upper case": OTHER_MARK.upper(),
+    "short": OTHER_MARK[:-1],
+    "long": OTHER_MARK + "a",
+    "newline": OTHER_MARK + "\n",
+    "space": " " + OTHER_MARK,
+    "not hexadecimal": "g" * 32,
+    "glob": "*" * 32,
+    "NUL": OTHER_MARK[:16] + "\0" + OTHER_MARK[16:],
+    "a process ID": A,
+}
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize("bad", BAD_MARKS.values(), ids=BAD_MARKS.keys())
+def test_a_bad_mark_is_reported_and_skipped(tmp_path, shell, bad):
+    """Reported without its bytes, never searched for, even where a process
+    carries it; another run's mark is still stopped."""
+    recorded(tmp_path, a=bad, b=MARK)
+    process(tmp_path, "1")
+    process(tmp_path, A, environ=marked(bad.replace("\0", "")))
+    process(tmp_path, B, environ=marked(MARK))
+    outcome = run(tmp_path, shell, conversion(tmp_path))
+    assert outcome.result.returncode == 0
+    assert outcome.kills == [f"kill {B}"]
+    assert outcome.result.stderr.splitlines() == [not_a_mark(tmp_path, "a")]
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_a_marked_process_s_number_is_still_checked(tmp_path, shell):
+    """A /proc entry that is no process ID is refused and reported (the
+    stand-in's names: a real /proc has only numbers), the rest stopped."""
+    recorded(tmp_path, a=MARK)
+    for pid in ("1", "12x", A):
+        process(tmp_path, pid, environ=marked(MARK))
+    outcome = run(tmp_path, shell, conversion(tmp_path))
+    assert outcome.kills == [f"kill {A}"]
+    # The source names /proc, here the directory that stands in for it.
+    source = f"{tmp_path}/proc in the postgres container"
+    assert_refused(outcome, ("1", source), ("12x", source))
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_a_mark_that_cannot_be_read_is_skipped(tmp_path, shell):
+    """It goes on to the next one, and nothing is signalled for it."""
+    recorded(tmp_path, b=MARK)
+    (tmp_path / "store" / "pk-restore-a" / "convert.mark").mkdir(parents=True)
+    (tmp_path / "store" / "pk-restore-a" / "convert.mark" / "x").touch()
+    process(tmp_path, "1")
+    process(tmp_path, B, environ=marked(MARK))
+    outcome = run(tmp_path, shell, conversion(tmp_path))
+    assert outcome.result.returncode == 0
+    assert outcome.kills == [f"kill {B}"]
+    assert outcome.refusals == []
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_without_proc_nothing_is_signalled(tmp_path, shell):
+    """A conversion that cannot be looked for is reported, not signalled."""
+    recorded(tmp_path, a=MARK, b="-1\n", c="")
+    outcome = run(tmp_path, shell, conversion(tmp_path))
     assert outcome.kills == []
-    assert outcome.result.stderr.splitlines()[0] == (
-        f"cannot check process {A}, from {CONVERSION} (no {tmp_path}/proc); "
-        "not stopped: a process may have been left running"
+    assert outcome.result.stderr.splitlines() == [
+        f"cannot look for the conversion marked in {tmp_path}/store/pk-restore-a/"
+        f"convert.mark in the postgres container (no {tmp_path}/proc); not "
+        "stopped: a process may have been left running",
+        not_a_mark(tmp_path, "b"),
+    ]
+
+
+def test_the_conversion_carries_the_mark_it_records():
+    """pg_restore starts with the mark in its environment, written first to
+    the convert.mark stop_conversion reads (PS-R-011, proposed, #2670)."""
+    [start] = [x for x in code(RESTORE) if "pg_restore --file=" in x and "env" in x]
+    assert (
+        'sh -c "printf %s $mark > $inside/convert.mark && exec env '
+        "PK_RESTORE_RUN=$mark pg_restore --file=" in start
     )
+    assert "mark=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')" in code(RESTORE)
+    assert "[[ $mark =~ ^[0-9a-f]{32}$ ]] || " in "\n".join(code(RESTORE))
+    assert "convert.pid" not in RESTORE
 
 
 @pytest.mark.parametrize("shell", SH)

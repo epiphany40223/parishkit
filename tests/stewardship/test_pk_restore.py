@@ -337,8 +337,23 @@ def host(tmp_path):
         '#!/usr/bin/env bash\n[ -n "${FAKE_RESOLVES-203.0.113.9}" ] || exit 2\n'
         'echo "${FAKE_RESOLVES-203.0.113.9} STREAM $2"\n',
     )
-    # pg_restore --file=SQL DUMP, as the container's would convert it.
-    stub(bin_dir, "pg_restore", '#!/usr/bin/env bash\ncp "$2" "${1#--file=}"\n')
+    # pg_restore --file=SQL DUMP, as the container's would convert it. With
+    # FAKE_CONVERT_HANG it leaves a process outside its own tree, as a
+    # conversion inside the container is outside the docker client's, with
+    # its environment (the run's mark); records its number for the test
+    # alone, then hangs itself.
+    stub(
+        bin_dir,
+        "pg_restore",
+        "#!/usr/bin/env bash\n"
+        'if [ -n "${FAKE_CONVERT_HANG:-}" ]; then\n'
+        "    (/bin/sleep 30 </dev/null >/dev/null 2>&1 &\n"
+        '        echo "$!" >"$FAKE_STATE/left.pid")\n'
+        '    echo "$$" >"$FAKE_STATE/hang.pid"\n'
+        "    exec /bin/sleep 30\n"
+        "fi\n"
+        'cp "$2" "${1#--file=}"\n',
+    )
     # A one-off `docker compose run` that inherited the copy lock's
     # descriptors 8 or 9 is recorded in held-fds (#235).
     stub(
@@ -1199,18 +1214,35 @@ def gnu_timeout():
         ("INT", 2, "--single-transaction"),
         ("HUP", 1, "--single-transaction"),
         ("TERM", 15, "cat > /var/lib/postgresql"),
-        ("TERM", 15, "exec pg_restore"),
+        ("TERM", 15, "exec env PK_RESTORE_RUN="),
     ],
 )
 def test_a_signal_stops_step_six_at_once(host, name, number, hang):
     """A signal during the copy, conversion or load stops it at once.
 
     The load's session is ended, any conversion in the container stopped by
-    its recorded pid, and the copies deleted.
+    its mark, and the copies deleted.
 
     Runs with the real GNU timeout, so the background job, its timeout and
     the stand-in docker it waits on are all real processes.
     """
+    text, state = signalled_in_step_six(host, name, number, FAKE_HANG=hang)
+    assert "The load did not commit" in text
+    assert list(host["store"].iterdir()) == []
+    log = next((host["root"] / "logs").glob("restore-*.log")).read_text()
+    calls = (host["tmp"] / "docker.log").read_text()
+    assert "INTERRUPTED" in log and "pg_terminate_backend" in calls
+    # The conversion inside the container is stopped by its mark.
+    assert "pk-restore-*/convert.mark" in calls
+    assert "run again with --from 6" in log
+    # The hung client was stopped, not left behind.
+    assert ended(int((state / "hang.pid").read_text()))
+
+
+def signalled_in_step_six(host, name, number, **fake):
+    """Run pk-restore until a FAKE call hangs in step 6, send it SIGname, and
+    return its output and the stand-ins' state directory once it has ended,
+    at once and with the signal's status."""
     real = gnu_timeout()
     if real is None:
         pytest.skip("GNU timeout (or gtimeout) is not installed")
@@ -1228,37 +1260,48 @@ def test_a_signal_stops_step_six_at_once(host, name, number, hang):
             stdin=typed_in,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            env={**host["env"], "FAKE_HANG": hang},
+            env={**host["env"], **fake},
             text=True,
         )
     deadline = time.monotonic() + 30
     while not (state / "hang.pid").exists():
         assert time.monotonic() < deadline, "the load never started"
         time.sleep(0.05)
-    hung = int((state / "hang.pid").read_text())
     started = time.monotonic()
     process.send_signal(getattr(signal, "SIG" + name))
     text, _ = process.communicate(timeout=20)
     assert time.monotonic() - started < 10, "the signal waited for the load"
     assert process.returncode == 128 + number
     assert f"INTERRUPTED: SIG{name} in step 6" in text
-    assert "The load did not commit" in text
-    assert list(host["store"].iterdir()) == []
-    log = next((host["root"] / "logs").glob("restore-*.log")).read_text()
-    calls = (host["tmp"] / "docker.log").read_text()
-    assert "INTERRUPTED" in log and "pg_terminate_backend" in calls
-    # The conversion inside the container is stopped by its recorded pid.
-    assert "pk-restore-*/convert.pid" in calls
-    assert "run again with --from 6" in log
-    # The hung client was stopped, not left behind.
+    return text, state
+
+
+def ended(pid):
+    """Whether process ``pid`` is gone (or only a zombie) within 5 seconds,
+    read from /proc: nothing is signalled, not even with signal 0."""
+    assert Path("/proc/self/stat").exists(), "this test needs /proc (Linux)"
     deadline = time.monotonic() + 5
-    while True:
+    while time.monotonic() < deadline:
         try:
-            os.kill(hung, 0)
-        except ProcessLookupError:
-            break
-        assert time.monotonic() < deadline, "the load's client is still running"
+            fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        except FileNotFoundError:
+            return True
+        if fields[0] == "Z":
+            return True
         time.sleep(0.05)
+    return False
+
+
+def test_a_signal_stops_a_conversion_left_outside_the_tree_by_its_mark(host):
+    """A conversion the docker client's tree no longer holds (inside the
+    container, in production) is found by the mark in its environment and
+    stopped, as is the hung pg_restore (PS-R-011, proposed, #2670)."""
+    text, state = signalled_in_step_six(host, "TERM", 15, FAKE_CONVERT_HANG="1")
+    assert "The load did not commit" in text
+    calls = (host["tmp"] / "docker.log").read_text()
+    assert "pk-restore-*/convert.mark" in calls
+    assert ended(int((state / "hang.pid").read_text()))
+    assert ended(int((state / "left.pid").read_text())), "the marked conversion"
 
 
 @pytest.mark.parametrize(("name", "number"), [("INT", 2), ("TERM", 15), ("HUP", 1)])
