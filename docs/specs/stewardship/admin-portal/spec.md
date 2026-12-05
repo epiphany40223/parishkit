@@ -10520,7 +10520,7 @@ Its times are in the browser's
 zone ([time zones](../ui-conventions/spec.md#downloaded-files)). The file is
 rendered on request, as Census changes is, rather than queued as a
 stored export: a stored capture would need a schema change, because the
-export capture accepts only one Ministry's join or leave list or a packet.
+export capture accepts only one Ministry's join or leave list.
 A PDF holds at most 1,000 requests (`EXPORT_PDF_LIMIT`; Administrator's
 default decision, 2026-10-12, which may be revisited); CSV and XLSX are not
 limited. Rendered on request, the file must finish inside the 60-second

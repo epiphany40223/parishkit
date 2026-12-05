@@ -2946,11 +2946,18 @@ A new packet request is rejected when it is made. Past System log entries of
 `admin_cmd_export_ministry_packet` keep their description. The packet's
 projection, `stewardship_ministry_packet_v1`, stays: the request page and
 Export these requests read a leave request's email and phones from it
-([Ministry change summary](#ministry-change-summary)). Its frozen export
-capture, which still accepts a `packet` action that nothing sends, stays
-until a forward migration changes it
-([post-launch schema policy](../operations/spec.md#post-launch-schema-policy);
-tracked in [#2399](https://github.com/epiphany40223/parishkit/issues/2399)).
+([Ministry change summary](#ministry-change-summary)). The Ministry export
+capture (`stewardship_ministry_export_capture_v2`) refuses a `packet`
+action, and a `ministries` selection on any action, as invalid parameters
+since frozen migration 0217
+([#2399](https://github.com/epiphany40223/parishkit/issues/2399); a
+forward migration, per the
+[post-launch schema policy](../operations/spec.md#post-launch-schema-policy)),
+so it accepts only one Ministry's join or leave list, and the campaign-wide
+summary that nothing has sent since
+[#1126](https://github.com/epiphany40223/parishkit/issues/1126). Packet
+captures and export requests made before it are
+ordinary export history.
 
 ## Pending census changes
 
