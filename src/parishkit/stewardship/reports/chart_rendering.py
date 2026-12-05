@@ -33,6 +33,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from threading import Event, Thread
 
+from parishkit.child_start import start_child
 from parishkit.stewardship.provider_checks import (
     ProviderCheckDrainFailure,
     _stop,
@@ -106,7 +107,7 @@ def render_chart(spec, *, format, what, limit_seconds=RENDER_SECONDS):
     on_timeout = helper_timeout_recorder(HELPER, what=what, seconds=limit_seconds)
     deadline = time.monotonic() + limit_seconds
     try:
-        process = subprocess.Popen(
+        process = start_child(
             list(COMMAND),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

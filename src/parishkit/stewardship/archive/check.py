@@ -31,6 +31,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from threading import Event, Thread
 
+from parishkit.child_start import start_child
 from parishkit.stewardship.provider_checks import (
     ProviderCheckDrainFailure,
     stop_helper,
@@ -134,7 +135,7 @@ def check_archive(data, *, limit_seconds=CHECK_SECONDS, on_timeout=None):
     if on_timeout is None:
         on_timeout = _timeout_logger(started, limit_seconds)
     try:
-        process = subprocess.Popen(
+        process = start_child(
             list(COMMAND),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

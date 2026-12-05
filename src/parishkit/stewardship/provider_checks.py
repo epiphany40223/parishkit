@@ -9,6 +9,8 @@ import time
 from contextlib import suppress
 from threading import Event, Thread
 
+from parishkit.child_start import start_child
+
 from .accounts.credential_errors import (
     CredentialOrganizationMismatch,
     CredentialValidationUnavailable,
@@ -216,7 +218,7 @@ def check_candidate(
     )
     try:
         try:
-            process = subprocess.Popen(
+            process = start_child(
                 [
                     sys.executable,
                     "-I",
@@ -405,7 +407,7 @@ def _ask_helper(request, *, check, validate):
     )
     try:
         try:
-            process = subprocess.Popen(
+            process = start_child(
                 [
                     sys.executable,
                     "-I",
