@@ -16,7 +16,7 @@ chunk 0 confirms the key before any data is read.
 
 The same module holds the one parser that admits a public key everywhere
 (the Admin page, ``pk-admin``, the ``backup_data`` file, ``backup-key-check``,
-the switch's upgrade check and the configuration schema), the key's
+the upgrade check and the configuration schema), the key's
 fingerprint, the proof challenge and its code, the manifest's key check and
 the fixed ``openssl`` commands an Administrator runs next to the private
 key. Nothing here reads configuration or the database: the callers own what
