@@ -1061,6 +1061,104 @@ def test_a_run_with_nothing_to_record_writes_no_log(host):
     assert not (host.directory / "pk-admin.log").exists()
 
 
+def run_ignoring(host, names, *arguments, command=None, **extra):
+    """Run the wrapper (or ``command``, a list that runs it) started with
+    these signals ignored, as nohup or another script's background job
+    starts it. It is signalled by nothing here."""
+    import signal
+
+    numbers = [getattr(signal, name) for name in names]
+
+    def ignore():
+        for number in numbers:
+            signal.signal(number, signal.SIG_IGN)
+
+    return subprocess.run(
+        [*(command or [str(WRAPPER)]), *arguments],
+        env={**host.environment, **extra},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        check=False,
+        timeout=20,
+        preexec_fn=ignore,
+    )
+
+
+@pytest.mark.parametrize(
+    "names",
+    [["SIGHUP"], ["SIGINT"], ["SIGQUIT"], ["SIGTERM"], ["SIGINT", "SIGQUIT"]],
+)
+def test_a_run_started_with_a_signal_ignored_is_refused(host, names):
+    """PS-R-003, PS-R-016 and the shell scripts section (proposed, #2670): a
+    shell cannot trap a signal ignored at its start, so the wrapper refuses
+    to start then (exit 2), naming the signals, before anything runs: no
+    docker call and no work directory left. Here /bin/sh, as on the hosts,
+    reads them from /proc."""
+    host.answer({"ok": True})
+    host.session()
+    result = run_ignoring(host, names, "whoami")
+    assert result.returncode == 2, result.stderr
+    said = " ".join(name[3:] for name in names)
+    assert f"pk-admin: started with {said} ignored".encode() in result.stderr
+    assert host.calls() is None
+    assert not list(host.root.glob("pk-admin.*"))
+
+
+def test_nothing_ignored_is_not_refused_and_exports_clean_never_is(host):
+    """A run started as usual goes ahead; `exports clean`, which starts no
+    job and sets no trap, goes ahead even with HUP ignored."""
+    host.answer({"ok": True})
+    host.session()
+    assert run_ignoring(host, [], "whoami").returncode == 0
+    result = run_ignoring(host, ["SIGHUP"], "exports", "clean")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"removed": 0}
+
+
+def test_only_the_fetch_s_own_download_may_have_int_and_quit_ignored(host):
+    """export fetch starts its download as a background job, which a shell
+    without job control starts with INT and QUIT ignored, and marks it:
+    that run accepts those two (the fetch stops it with TERM, then KILL),
+    but still refuses HUP or TERM ignored."""
+    host.answer({"ok": True})
+    host.session()
+    marked = {"PK_ADMIN_FETCH_DOWNLOAD": "yes"}
+    assert run_ignoring(host, ["SIGINT", "SIGQUIT"], "whoami", **marked).returncode == 0
+    result = run_ignoring(host, ["SIGINT", "SIGHUP"], "whoami", **marked)
+    assert result.returncode == 2
+    assert b"pk-admin: started with HUP ignored" in result.stderr
+    assert "PK_ADMIN_FETCH_DOWNLOAD=yes sh " in WRAPPER.read_text()
+
+
+@pytest.mark.parametrize("shell", ["bash", "dash"])
+def test_without_proc_bash_tells_by_its_traps_and_others_refuse(host, tmp_path, shell):
+    """Where /proc cannot be read (a Mac), bash finds a signal ignored at
+    its start by `trap -p`; another shell cannot tell, and the wrapper says
+    to run it with bash. A copy reads a missing file in place of /proc."""
+    if shutil.which(shell) is None:
+        pytest.skip(f"{shell} is not installed")
+    copy = tmp_path / "pk-admin"
+    text = WRAPPER.read_text()
+    assert text.count('"/proc/$$/status"') == 1
+    copy.write_text(text.replace('"/proc/$$/status"', '"/nonexistent/status"'))
+    copy.chmod(0o755)
+    host.answer({"ok": True})
+    host.session()
+    command = [shutil.which(shell), str(copy)]
+    ignoring = run_ignoring(host, ["SIGINT"], "whoami", command=command)
+    usual = run_ignoring(host, [], "whoami", command=command)
+    assert ignoring.returncode == 2
+    if shell == "bash":
+        assert b"pk-admin: started with INT ignored" in ignoring.stderr
+        assert usual.returncode == 0, usual.stderr
+    else:
+        assert usual.returncode == 2
+        for result in (ignoring, usual):
+            assert (
+                b"cannot tell" in result.stderr and b"run it with bash" in result.stderr
+            )
+
+
 def test_an_interrupted_command_that_is_not_a_watch_is_not_signalled(container):
     """Ctrl-C on any other command ends the wrapper at once (130) and sends
     no stop into the container: an interrupted write must run to its end."""

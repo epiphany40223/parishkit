@@ -27,7 +27,12 @@ standard tools such as `stat`, `base64`, `head`, `mktemp`, `tee`, `wc`,
 `ln` and `pgrep`, and no Python; without `pgrep`, from the `procps`
 package, it refuses every command but `exports clean`, since it stops what
 it starts by walking the process tree). Run it as the operator account that
-runs Docker Compose, never as the application user (10001).
+runs Docker Compose, never as the application user (10001). Run it in the
+foreground of a shell, or from a service or a cron job, never under
+`nohup` or as a background job (`&`) of a non-interactive script: started
+with HUP, INT, QUIT, TERM or CHLD ignored it could not stop what it starts,
+so it refuses with exit 2 and names the signal (only `exports clean` runs
+anyway).
 
 Session files live in `ROOT/run/admin-automation`, where `ROOT` is
 `PARISHKIT_ROOT` or `/opt/parishkit`. `ROOT/run` belongs to the application

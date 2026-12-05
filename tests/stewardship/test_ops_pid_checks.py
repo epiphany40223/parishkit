@@ -884,6 +884,102 @@ def test_a_report_never_joins_captured_output(tmp_path, name, shell):
     assert_refused(run(tmp_path, shell, body), ("-1", "here"), prefix=f"{name}: ")
 
 
+# pk-admin refuses to start with a signal ignored at its start (the spec's
+# shell scripts section; PS-R-003, PS-R-016, proposed, #2670). Its check reads
+# SigIgn from /proc/$$/status on Linux; here from a file the test writes.
+SIGNAL_BITS = {"HUP": 1, "INT": 2, "QUIT": 3, "PIPE": 13, "TERM": 15, "CHLD": 17}
+
+
+def ignored_at_start(status, **variables):
+    """pk-admin's check, reading ``status`` (None: no such file) for its
+    SigIgn; it says its status and the names it found on standard error,
+    then lists the traps left set (none, once it has reset its own)."""
+    check = function(ADMIN, "ignored_at_start")
+    assert check.count('"/proc/$$/status"') == 1
+    check = check.replace('"/proc/$$/status"', '"$TMPDIR/status"')
+    return (
+        "set -eu\n"
+        + "".join(f"{name}={value}\n" for name, value in variables.items())
+        + check
+        + "status=0\nignored_at_start || status=$?\n"
+        + 'printf "%s:%s\\n" "$status" "$ignored" >&2\n'
+        + "trap >&2\n"
+    ), status
+
+
+def check_ignored(tmp_path, shell, status, **variables):
+    """Run the check; return its status and what it named, and that it left
+    no trap set."""
+    body, status = ignored_at_start(status, **variables)
+    if status is not None:
+        (tmp_path / "status").write_text(status)
+    outcome = run(tmp_path, shell, body)
+    assert outcome.result.returncode == 0, outcome.result.stderr
+    said, *traps = outcome.result.stderr.splitlines()
+    assert traps == []
+    code, names = said.split(":", 1)
+    return int(code), names.split()
+
+
+def sigign(*names, high=""):
+    """A /proc status file whose SigIgn lists these signals."""
+    mask = sum(1 << (SIGNAL_BITS[x] - 1) for x in names)
+    return f"Name:\tsh\nSigBlk:\t{0:016x}\nSigIgn:\t{high}{mask:0{16 - len(high)}x}\n"
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize("name", ["HUP", "INT", "QUIT", "TERM", "CHLD"])
+def test_a_signal_ignored_at_start_is_named(tmp_path, shell, name):
+    """Each of the five signals the wrapper relies on is found ignored by
+    its own bit of SigIgn."""
+    assert check_ignored(tmp_path, shell, sigign(name)) == (0, [name])
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_other_ignored_signals_are_not_named(tmp_path, shell):
+    """PIPE (not on the spec's list: a write then fails instead of ending
+    the wrapper), the bits of every other signal, and those above 32, are
+    not checked."""
+    others = sigign("PIPE", high="ffffffff")
+    others = others.replace("00001000\n", "fffe3ef8\n")
+    assert check_ignored(tmp_path, shell, others) == (0, [])
+    assert check_ignored(tmp_path, shell, sigign()) == (0, [])
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_several_ignored_signals_are_all_named(tmp_path, shell):
+    """Every ignored one is named, in a fixed order."""
+    status = sigign("TERM", "HUP", "CHLD")
+    assert check_ignored(tmp_path, shell, status) == (0, ["HUP", "TERM", "CHLD"])
+
+
+@pytest.mark.parametrize("shell", SH)
+def test_the_fetch_download_may_have_int_and_quit_ignored(tmp_path, shell):
+    """export fetch's own download is a background job, started with INT and
+    QUIT ignored; marked so, it accepts those two only."""
+    status = sigign("INT", "QUIT", "HUP")
+    marked = {"PK_ADMIN_FETCH_DOWNLOAD": "yes"}
+    assert check_ignored(tmp_path, shell, status, **marked) == (0, ["HUP"])
+    other = {"PK_ADMIN_FETCH_DOWNLOAD": "no"}
+    assert check_ignored(tmp_path, shell, status, **other) == (
+        0,
+        ["HUP", "INT", "QUIT"],
+    )
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize(
+    "status",
+    [None, "Name:\tsh\n", "SigIgn:\t0000000g00000002\n", "SigIgn:\t0002\n"],
+    ids=["no file", "no line", "not hex", "short"],
+)
+def test_without_a_readable_mask_only_bash_can_tell(tmp_path, shell, status):
+    """With no SigIgn to read, bash still tells by `trap -p` (here nothing
+    was ignored); any other shell cannot tell and says so (status 1)."""
+    expected = (0, []) if is_bash(shell) else (1, [])
+    assert check_ignored(tmp_path, shell, status) == expected
+
+
 def test_every_caller_names_a_source():
     """stop_tree is only the walk's; each stop_job names where its PID came
     from, a variable set only from $! (JOBS)."""
