@@ -1048,19 +1048,20 @@ def _setup_pending():
 
 
 def _account(actor):
-    """The signed-in person at the sidebar's foot (#2663): ``{name, role}``.
+    """The signed-in person at the sidebar's foot (#2663): name, initial, role.
 
-    The name is their Users-page Name, else their address, as every page
-    that names an Admin user shows it (``actor_names``); the role is the
-    highest one they hold now, from the principal, with no read. One query
-    per page by primary key (the account and its user row's Name as a
-    subquery), inside the pages' query budgets; a page's own actor reads
-    by id set stay its own. None when the portal no longer has the account
-    (the sidebar then shows Sign out alone).
+    The name is their Users-page Name as "Last, First MI.", else their
+    address (``actor_names.account_name``, the Administrator's decision of
+    2026-12-05 on #2678), and ``initial`` its first character for the
+    avatar; the role is the highest one they hold now, from the principal,
+    with no read. One query per page by primary key (the account and its
+    user row's Name as a subquery), inside the pages' query budgets; a
+    page's own actor reads by id set stay its own. None when the portal no
+    longer has the account (the sidebar then shows Sign out alone).
     """
     from django.db.models import OuterRef
 
-    from .actor_names import from_parts, user_annotations
+    from .actor_names import account_name, initial, user_annotations
     from .policy_models import PortalUser
     from .user_rows import role_labels
 
@@ -1068,12 +1069,13 @@ def _account(actor):
     rows = list(
         PortalUser.objects.filter(pk=actor.identity)
         .annotate(**user_annotations(OuterRef("email")))
-        .values_list("email", "actor_user_id", "actor_user_name")[:1]
+        .values_list("email", "actor_user_name")[:1]
     )
     if not rows:
         return None
+    name = account_name(rows[0][1], rows[0][0])
     roles = role_labels(actor.roles)
-    return {"name": from_parts(*rows[0]).label, "role": roles[0] if roles else ""}
+    return {"name": name, "initial": initial(name), "role": roles[0] if roles else ""}
 
 
 def _background_counts(actor, now):

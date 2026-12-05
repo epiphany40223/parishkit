@@ -636,7 +636,7 @@ def component_responses():
         "background": {"total": 1, "running": 1},
         # The person at the sidebar's foot, as every signed-in page has it
         # (#2663).
-        "account": {"name": "Example, Morgan", "role": "Administrator"},
+        "account": {"name": "Example, Morgan", "initial": "E", "role": "Administrator"},
         "server_now": NOW,
         "idle_deadline": NOW + timedelta(hours=1),
         "absolute_deadline": NOW + timedelta(hours=12),
