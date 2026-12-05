@@ -91,9 +91,10 @@
 #                              tree differs (for the documentation checks
 #                              and the re-check)
 #   STEWARDSHIP_FIND_MINUTES   how long to wait for a dispatched or release
-#                              run to appear (default 5)
-#   STEWARDSHIP_WATCH_MINUTES  ci-watch.sh's limit per run (default 120)
-#   STEWARDSHIP_POLL_SECONDS   pause between checks (default 60)
+#                              run to appear (default 5, 1 to 1440)
+#   STEWARDSHIP_WATCH_MINUTES  ci-watch.sh's limit per run (default 120, 1
+#                              to 1440)
+#   STEWARDSHIP_POLL_SECONDS   pause between checks (default 60, 1 to 3600)
 
 set -euo pipefail
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
@@ -151,8 +152,9 @@ image_repo=${STEWARDSHIP_IMAGE_REPO:-ghcr.io/epiphany40223/parishkit/stewardship
 python=${STEWARDSHIP_PYTHON:-python3}
 find_minutes=${STEWARDSHIP_FIND_MINUTES:-5}
 poll=${STEWARDSHIP_POLL_SECONDS:-60}
-ops_require_count STEWARDSHIP_FIND_MINUTES "$find_minutes"
-ops_require_count STEWARDSHIP_POLL_SECONDS "$poll"
+ops_require_bounded STEWARDSHIP_FIND_MINUTES "$find_minutes" 1 1440
+ops_require_bounded STEWARDSHIP_POLL_SECONDS "$poll" 1 3600
+ops_require_gh_seconds
 checkout=$(CDPATH='' cd "$here/../.." && pwd)
 git=(git -C "$checkout")
 

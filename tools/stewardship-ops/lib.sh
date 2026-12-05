@@ -23,10 +23,11 @@
 #                               the database container is
 #                               ${STEWARDSHIP_PROJECT}-postgres-1
 #   STEWARDSHIP_DATABASE        database name (default stewardship)
-#   STEWARDSHIP_REMOTE_SECONDS  limit for one ssh call (default 360)
-#   STEWARDSHIP_GH_SECONDS      limit for one gh call (default 120)
+#   STEWARDSHIP_REMOTE_SECONDS  limit for one ssh call (default 360, 1 to
+#                               86400)
+#   STEWARDSHIP_GH_SECONDS      limit for one gh call (default 120, 1 to 3600)
 #   STEWARDSHIP_STATEMENT_TIMEOUT  PostgreSQL statement_timeout for every
-#                               query (default 5min)
+#                               query (default 5min, a second to a day)
 #   STEWARDSHIP_OPS_LOG         file that timeouts and refused process IDs are
 #                               appended to (default
 #                               ~/.local/state/parishkit/stewardship-ops.log)
@@ -89,10 +90,16 @@ ops_exit() {
     exit "$1"
 }
 
-# Refuse unless $2 is a whole number (0 or more); $1 names the setting.
-ops_require_count() {
-    if ! [[ $2 =~ ^[0-9]+$ ]]; then
-        ops_refuse "$1 must be a whole number of 0 or more, not '$2'"
+# Refuse unless $2 is a whole number from $3 to $4, with no sign or leading
+# zero; $1 names the setting. Every limit, pause and count read from a
+# setting is checked here before it is used (PS-R-012): a 0, or a value
+# past its upper bound, is a typo, never a request to wait for good or to
+# poll without a pause. The length check comes first, so a long value never
+# reaches the numeric comparison.
+ops_require_bounded() {
+    if ! [[ $2 =~ ^(0|[1-9][0-9]*)$ ]] || [ "${#2}" -gt 9 ] ||
+        [ "$2" -lt "$3" ] || [ "$2" -gt "$4" ]; then
+        ops_refuse "$1 must be a whole number from $3 to $4, not '$2'"
     fi
 }
 
@@ -129,13 +136,21 @@ ops_require_host() {
     if ! [[ ${STEWARDSHIP_DATABASE:-stewardship} =~ ^[a-z_][a-z0-9_]*$ ]]; then
         ops_refuse "STEWARDSHIP_DATABASE must be a plain database name"
     fi
-    if ! [[ ${STEWARDSHIP_STATEMENT_TIMEOUT:-5min} =~ ^([1-9][0-9]{3,}ms|[1-9][0-9]*(s|min))$ ]]; then
-        ops_refuse "STEWARDSHIP_STATEMENT_TIMEOUT must be at least a second, like 300s or 5min"
+    # From a second to a day, in PostgreSQL's ms, s or min (PS-R-012).
+    local timeout=${STEWARDSHIP_STATEMENT_TIMEOUT:-5min} most
+    if [[ $timeout =~ ^([1-9][0-9]{0,8})(ms|s|min)$ ]]; then
+        case ${BASH_REMATCH[2]} in
+            ms) most=86400000 ;;
+            s) most=86400 ;;
+            min) most=1440 ;;
+        esac
     fi
-    if ! [[ ${STEWARDSHIP_REMOTE_SECONDS:-360} =~ ^[1-9][0-9]*$ ]]; then
-        ops_refuse "STEWARDSHIP_REMOTE_SECONDS must be a whole number of seconds, 1 or more"
+    if [ -z "${most-}" ] || [ "${BASH_REMATCH[1]}" -gt "$most" ] ||
+        { [ "${BASH_REMATCH[2]}" = ms ] && [ "${BASH_REMATCH[1]}" -lt 1000 ]; }; then
+        ops_refuse "STEWARDSHIP_STATEMENT_TIMEOUT must be from a second to a day, like 300s or 5min"
     fi
     stewardship_ssh_setup || exit 1
+    ops_require_bounded STEWARDSHIP_REMOTE_SECONDS "${STEWARDSHIP_REMOTE_SECONDS:-360}" 1 86400
 }
 
 # Refuse a time zone that is not an IANA-style name, such as UTC or
@@ -478,11 +493,16 @@ ops_psql() {
 # request cannot outlast a watch limit unnoticed; a call that passes it is
 # recorded like any timeout.
 ops_gh() {
-    local limit=${STEWARDSHIP_GH_SECONDS:-120}
-    if ! [[ $limit =~ ^[1-9][0-9]*$ ]]; then
-        ops_refuse "STEWARDSHIP_GH_SECONDS must be a whole number of seconds, 1 or more"
-    fi
-    ops_limited "$limit" "gh $1 $2" gh "$@"
+    ops_require_gh_seconds
+    ops_limited "${STEWARDSHIP_GH_SECONDS:-120}" "gh $1 $2" gh "$@"
+}
+
+# Refuse a STEWARDSHIP_GH_SECONDS outside 1 to 3600. Every script that calls
+# gh runs this at startup with its other settings: ops_gh checks again, but
+# its first call may be inside an ops_capture --stderr, whose file (and so
+# the refusal) is removed as the script exits.
+ops_require_gh_seconds() {
+    ops_require_bounded STEWARDSHIP_GH_SECONDS "${STEWARDSHIP_GH_SECONDS:-120}" 1 3600
 }
 
 # Refuse unless $2 is a PostgreSQL timestamp in a plain form: a date,

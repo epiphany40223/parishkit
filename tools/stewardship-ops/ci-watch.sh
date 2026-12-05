@@ -18,8 +18,9 @@
 #
 # Configuration (environment variables):
 #   STEWARDSHIP_GH_REPO        repository (default epiphany40223/parishkit)
-#   STEWARDSHIP_WATCH_MINUTES  watch limit in minutes (default 120)
-#   STEWARDSHIP_POLL_SECONDS   pause between checks (default 60)
+#   STEWARDSHIP_WATCH_MINUTES  watch limit in minutes (default 120, 1 to
+#                              1440)
+#   STEWARDSHIP_POLL_SECONDS   pause between checks (default 60, 1 to 3600)
 #   STEWARDSHIP_WATCH_IGNORE_JOBS  space-separated ci.yml job ids whose
 #                              failures (any matrix entry's too) do not
 #                              count: another product's own jobs, which
@@ -55,8 +56,9 @@ fi
 repo=${STEWARDSHIP_GH_REPO:-epiphany40223/parishkit}
 minutes=${STEWARDSHIP_WATCH_MINUTES:-120}
 poll=${STEWARDSHIP_POLL_SECONDS:-60}
-ops_require_count STEWARDSHIP_WATCH_MINUTES "$minutes"
-ops_require_count STEWARDSHIP_POLL_SECONDS "$poll"
+ops_require_bounded STEWARDSHIP_WATCH_MINUTES "$minutes" 1 1440
+ops_require_bounded STEWARDSHIP_POLL_SECONDS "$poll" 1 3600
+ops_require_gh_seconds
 read -r -a ignore <<<"${STEWARDSHIP_WATCH_IGNORE_JOBS-}"
 
 # Split $1, failed job names joined by the unit separator (a job name may

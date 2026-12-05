@@ -81,12 +81,14 @@
 #   STEWARDSHIP_GIT_REMOTE   git remote for that repository (default origin)
 #   STEWARDSHIP_PYTHON       Python 3.11 or newer (default python3)
 #   STEWARDSHIP_MERGE_TRIES  merge attempts per pull request, and reads of
-#                            its merge commit once it merged (default 6)
+#                            its merge commit once it merged (default 6, 1
+#                            to 100)
 #   STEWARDSHIP_POLL_SECONDS pause between merge attempts, between merge
 #                            commit reads, and between ready-run listings
-#                            (default 20)
+#                            (default 20, 1 to 3600)
 #   STEWARDSHIP_READY_RUN_TRIES listings while waiting for a ready run to
-#                            cancel, a best-effort runner saving (default 3)
+#                            cancel, a best-effort runner saving (default 3,
+#                            1 to 100)
 
 set -euo pipefail
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
@@ -118,13 +120,11 @@ python=${STEWARDSHIP_PYTHON:-python3}
 tries=${STEWARDSHIP_MERGE_TRIES:-6}
 poll=${STEWARDSHIP_POLL_SECONDS:-20}
 ready_tries=${STEWARDSHIP_READY_RUN_TRIES:-3}
-ops_require_count STEWARDSHIP_MERGE_TRIES "$tries"
-ops_require_count STEWARDSHIP_POLL_SECONDS "$poll"
-ops_require_count STEWARDSHIP_READY_RUN_TRIES "$ready_tries"
+ops_require_bounded STEWARDSHIP_MERGE_TRIES "$tries" 1 100
+ops_require_bounded STEWARDSHIP_POLL_SECONDS "$poll" 1 3600
 # Zero would skip step 5's listing, and its cancels, altogether.
-if [ "$ready_tries" -lt 1 ]; then
-    ops_refuse "STEWARDSHIP_READY_RUN_TRIES must be 1 or more"
-fi
+ops_require_bounded STEWARDSHIP_READY_RUN_TRIES "$ready_tries" 1 100
+ops_require_gh_seconds
 checkout=$(CDPATH='' cd "$here/../.." && pwd)
 git=(git -C "$checkout")
 
