@@ -215,6 +215,9 @@ def test_sql_state_literals_are_real_states():
 # FAKE_ATTEST_FAIL is set, and its --help names the flags release.sh uses
 # except FAKE_GH_LACKS (one flag, then named only in prose), as an older
 # gh does; with FAKE_HELP_FAIL it fails as a gh without attestation does.
+# With FAKE_MOVE_MAIN, that --help call (in release.sh's step 1, after it
+# read main) also lands an empty commit on FAKE_REMOTE's main, or with
+# FAKE_BREAK_REMOTE makes FAKE_REMOTE unreadable (its path moved aside).
 # Every product's required jobs (release_evidence.REQUIRED_JOBS, which
 # test_release_evidence.py pins this to), which a fake run's jobs list.
 REQUIRED_JOBS = (
@@ -299,6 +302,14 @@ case "$*" in
         echo "publish Application image: \`{IMAGE}\`"
         if [ -n "${{FAKE_LOG_EXTRA-}}" ]; then echo "$FAKE_LOG_EXTRA"; fi ;;
     "attestation verify --help")
+        if [ -n "${{FAKE_BREAK_REMOTE-}}" ]; then
+            mv "$FAKE_REMOTE" "$FAKE_REMOTE.gone"
+        fi
+        if [ -n "${{FAKE_MOVE_MAIN-}}" ]; then
+            bare=(git --git-dir="$FAKE_REMOTE")
+            moved=$("${{bare[@]}}" commit-tree -p main -m moved "main^{{tree}}")
+            "${{bare[@]}}" update-ref refs/heads/main "$moved"
+        fi
         if [ -n "${{FAKE_HELP_FAIL-}}" ]; then
             echo "unknown command \"attestation\" for \"gh\"" >&2; exit 1
         fi
@@ -702,6 +713,13 @@ def test_release_refuses_bad_arguments_before_anything(tmp_path):
             ((), 2, "usage:"),
             (("--force", "1.2.3"), 2, "usage:"),
             (("1.2.3", "1", "2"), 2, "usage:"),
+            (("--commit",), 2, "usage:"),
+            (("--commit", "1.2.3"), 2, "usage:"),
+            (("--commit", "main", "1.2.3"), 1, "--commit must be a commit SHA"),
+            # Given but empty (a variable that failed to expand) is refused,
+            # never taken as main's head.
+            (("--commit", "", "1.2.3"), 1, "--commit must be a commit SHA"),
+            (("--commit", "ABCDEF0", "1.2.3"), 1, "--commit must be a commit SHA"),
         )
     ):
         result, calls = run_release(tmp_path / str(n), work, *args)
@@ -915,6 +933,275 @@ def test_release_with_a_named_run_tags_and_prints_the_digest(tmp_path):
         "--source-ref refs/tags/stewardship-v1.2.3 --deny-self-hosted-runners"
     )
     assert f"verified the build provenance of {IMAGE}" in result.stderr
+
+
+def test_release_with_a_chosen_commit_tags_it_after_main_moved(tmp_path):
+    """--commit SHA: every check runs on that commit and the tag names it (#2659).
+
+    main has since moved on, past a version bump and a Stewardship change:
+    the version is read from the chosen commit, not main or the worktree,
+    and its own run is the evidence.
+    """
+    work, remote, sha = release_repo(tmp_path)
+    (work / "pyproject.toml").write_text('[project]\nversion = "1.2.4"\n')
+    (work / "src" / "parishkit" / "stewardship").mkdir(parents=True)
+    (work / "src" / "parishkit" / "stewardship" / "x.py").write_text("X = 1\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "later", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    moved = git("rev-parse", "HEAD", cwd=work)
+    common = {"ci_runs": f"60|{sha}\n", "FAKE_HEAD": sha, "FAKE_RELEASE_RUN": "99"}
+    result, calls = run_release(
+        tmp_path / "named", work, "--yes", "--commit", sha[:10], "1.2.3", "60", **common
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == IMAGE + "\n"
+    assert f"release commit {sha} (version 1.2.3; main is {moved})" in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
+    assert not any("workflow run" in c for c in calls)
+    git("push", "-q", "origin", ":refs/tags/stewardship-v1.2.3", cwd=work)
+    git("tag", "-d", "stewardship-v1.2.3", cwd=work)
+    # Found rather than named, and with the options in either order.
+    result, calls = run_release(
+        tmp_path / "found", work, "--commit", sha, "--yes", "1.2.3", **common
+    )
+    assert result.returncode == 0, result.stderr
+    assert "reusing full CI run 60" in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
+    git("push", "-q", "origin", ":refs/tags/stewardship-v1.2.3", cwd=work)
+    git("tag", "-d", "stewardship-v1.2.3", cwd=work)
+    # Without --commit, main's head is the release commit, as before: it
+    # carries 1.2.4, so 1.2.3 is refused there.
+    result, calls = run_release(tmp_path / "head", work, "--yes", "1.2.3", **common)
+    assert result.returncode == 1
+    assert f"The release commit {moved} is version '1.2.4', not 1.2.3" in result.stderr
+    assert calls == []
+
+
+def test_release_with_a_chosen_commit_never_dispatches_on_a_moved_main(tmp_path):
+    """No run covers the chosen commit and main moved on: refuse, dispatch nothing.
+
+    A dispatch would test main's head, never the chosen commit.
+    """
+    work, remote, sha = release_repo(tmp_path)
+    land_on_main(work, "src/parishkit/stewardship/x.py")
+    land_head = git("rev-parse", "main", cwd=remote)
+    result, calls = run_release(
+        tmp_path,
+        work,
+        "--yes",
+        "--commit",
+        sha,
+        "1.2.3",
+        ci_runs=f"50|{UNKNOWN}\n",
+        FAKE_NEW_RUN="51",
+    )
+    assert result.returncode == 1
+    assert f"No passing or pending full CI run covers the release commit {sha}" in (
+        result.stderr
+    )
+    # It names the exact commands for both routes to a covering run.
+    for command in (
+        f"git push origin {sha}:refs/heads/release-evidence/1.2.3",
+        "gh workflow run ci.yml --repo epiphany40223/parishkit "
+        "--ref release-evidence/1.2.3 -f jobs=all",
+        f"tools/stewardship-ops/release.sh --commit {sha} 1.2.3 RUN_ID",
+        f"release_evidence.py covers --evidence MAIN_HEAD --commit {sha}",
+        "gh workflow run ci.yml --repo epiphany40223/parishkit --ref main -f jobs=all",
+    ):
+        assert command in result.stderr, command
+    assert not any("workflow run" in c for c in calls)
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+    # The first guard (the chosen commit is not step 1's main head) is what
+    # refuses here, before the re-read of main: the refusal names main as
+    # step 1 read it, not "moved". Pinned so removing that guard is caught.
+    assert f"main ({land_head}) is not that commit" in result.stderr
+    assert "has moved since step 1" not in result.stderr
+
+
+def test_release_refuses_when_the_pre_dispatch_read_of_main_fails(tmp_path):
+    """A failed (not timed out) ls-remote before dispatch is a refusal, exit 1."""
+    work, remote, sha = release_repo(tmp_path)
+    result, calls = run_release(
+        tmp_path,
+        work,
+        "--yes",
+        "1.2.3",
+        ci_runs=f"50|{UNKNOWN}\n",
+        FAKE_HEAD=sha,
+        FAKE_NEW_RUN="51",
+        FAKE_BREAK_REMOTE="1",
+    )
+    assert result.returncode == 1
+    assert "Cannot read main's head from" in result.stderr
+    assert not any("workflow run" in c for c in calls)
+
+
+def test_release_re_reads_main_just_before_dispatching(tmp_path):
+    """main moved after step 1 read it: refuse rather than test another head."""
+    work, remote, sha = release_repo(tmp_path)
+    result, calls = run_release(
+        tmp_path,
+        work,
+        "--yes",
+        "1.2.3",
+        ci_runs=f"50|{UNKNOWN}\n",
+        FAKE_HEAD=sha,
+        FAKE_NEW_RUN="51",
+        FAKE_MOVE_MAIN="1",
+    )
+    assert result.returncode == 1
+    moved = git("rev-parse", "main", cwd=remote)
+    assert f"main has moved since step 1 (it is now {moved})" in result.stderr
+    assert f"git push origin {sha}:refs/heads/release-evidence/1.2.3" in (result.stderr)
+    assert not any("workflow run" in c for c in calls)
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+
+
+def test_release_refuses_a_chosen_commit_before_the_previous_release(tmp_path):
+    """A chosen commit must descend from main's previous release (#2659).
+
+    main's history holds older commits too; releasing one would go back
+    behind a release already made.
+    """
+    work, remote, old = release_repo(tmp_path)
+    git("commit", "-q", "--allow-empty", "-m", "released", cwd=work)
+    released = git("rev-parse", "HEAD", cwd=work)
+    git("tag", "-a", "stewardship-v1.2.2", "-m", "release", cwd=work)
+    git("commit", "-q", "--allow-empty", "-m", "after", cwd=work)
+    after = git("rev-parse", "HEAD", cwd=work)
+    git("commit", "-q", "--allow-empty", "-m", "head", cwd=work)
+    git("push", "-q", "--tags", "origin", "main", cwd=work)
+    result, calls = run_release(
+        tmp_path / "old", work, "--yes", "--commit", old, "1.2.3", "60"
+    )
+    assert result.returncode == 1
+    assert (
+        f"The release commit {old} does not descend from the previous release "
+        f"stewardship-v1.2.2 ({released})"
+    ) in result.stderr
+    assert calls == []
+    # A commit after it gets past that check (on to the version and tag
+    # checks, then the named run, which does not exist here).
+    result, _ = run_release(
+        tmp_path / "after", work, "--yes", "--commit", after, "1.2.3", "60"
+    )
+    assert result.returncode == 1
+    assert "does not descend from the previous release" not in result.stderr
+    assert f"release commit {after} (version 1.2.3; main is " in result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
+
+
+def test_release_order_judges_the_chosen_commit(tmp_path):
+    """release-order runs on the release commit, not main's head (#1834, #2659).
+
+    release.sh is the only place release-order runs before a tag, so a
+    chosen commit holding the retirement is refused although main's head
+    no longer holds it, and a clean chosen commit is released although
+    main's head holds it again.
+    """
+    work, remote, clean = release_repo(tmp_path)
+    migrations = work / "src" / "parishkit" / "stewardship" / "schema" / "migrations"
+    migrations.mkdir(parents=True)
+    retirement = migrations / "0171_retire_digests.sql"
+    (migrations / "0161_report_conversion.sql").write_text("-- frozen\n")
+    retirement.write_text("-- frozen\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "both", cwd=work)
+    gated = git("rev-parse", "HEAD", cwd=work)
+    retirement.unlink()
+    git("commit", "-q", "-am", "retirement withdrawn", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    result, calls = run_release(
+        tmp_path / "gated", work, "--yes", "--commit", gated, "1.2.3", "60"
+    )
+    assert result.returncode == 1
+    assert f"The release commit {gated} cannot be released yet" in result.stderr
+    assert calls == []
+    # main's head holds the retirement again; the clean commit is released.
+    retirement.write_text("-- frozen\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "retirement again", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    result, _ = run_release(
+        tmp_path / "clean",
+        work,
+        "--yes",
+        "--commit",
+        clean,
+        "1.2.3",
+        "60",
+        ci_runs=f"60|{clean}\n",
+        FAKE_HEAD=clean,
+        FAKE_RELEASE_RUN="99",
+    )
+    assert result.returncode == 0, result.stderr
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {clean}"
+
+
+def test_release_checks_the_chosen_commits_documentation(tmp_path):
+    """The documentation checks and the re-check run on the chosen commit.
+
+    The evidence run tested an earlier tree that differs from the chosen
+    commit only in a guide; main has since moved on with another guide and
+    a Stewardship change, which must not be what is checked.
+    """
+    work, remote, tested = release_repo(tmp_path)
+    (work / "docs" / "guides").mkdir(parents=True)
+    (work / "docs" / "guides" / "note.md").write_text("A note.\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "docs", cwd=work)
+    sha = git("rev-parse", "HEAD", cwd=work)
+    (work / "docs" / "guides" / "later.md").write_text("Later.\n")
+    (work / "src" / "parishkit" / "stewardship").mkdir(parents=True)
+    (work / "src" / "parishkit" / "stewardship" / "x.py").write_text("X = 1\n")
+    git("add", "-A", cwd=work)
+    git("commit", "-q", "-m", "later", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    result, _ = run_release(
+        tmp_path / "run",
+        work,
+        "--yes",
+        "--commit",
+        sha,
+        "1.2.3",
+        "60",
+        ci_runs=f"60|{tested}\n",
+        FAKE_HEAD=sha,
+        FAKE_RELEASE_RUN="99",
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"documentation checks on {sha}:" in result.stderr
+    assert f"CI run 60 on {tested} (1 paths differ from {sha}" in result.stderr
+    checks = lines(tmp_path / "run" / "python.calls")
+    assert checks[0].startswith("python -m pymarkdown")
+    assert "docs/guides/note.md" in checks[0]
+    assert "docs/guides/later.md" not in checks[0]
+    assert remote_tag(remote, "stewardship-v1.2.3") == f"tag {sha}"
+    assert git("worktree", "list", "--porcelain", cwd=work).count("worktree ") == 1
+
+
+def test_release_refuses_a_chosen_commit_main_does_not_hold(tmp_path):
+    """--commit must name a commit in main's history, as release.yml requires."""
+    work, remote, sha = release_repo(tmp_path)
+    git("checkout", "-q", "-b", "side", cwd=work)
+    git("commit", "-q", "--allow-empty", "-m", "unmerged", cwd=work)
+    side = git("rev-parse", "HEAD", cwd=work)
+    git("push", "-q", "origin", "side", cwd=work)
+    git("checkout", "-q", "main", cwd=work)
+    result, calls = run_release(
+        tmp_path / "side", work, "--yes", "--commit", side, "1.2.3", "60"
+    )
+    assert result.returncode == 1
+    assert f"The release commit {side} is not in main's history" in result.stderr
+    assert calls == []
+    result, calls = run_release(
+        tmp_path / "unknown", work, "--yes", "--commit", "1" * 40, "1.2.3", "60"
+    )
+    assert result.returncode == 1
+    assert "is not a commit in this checkout" in result.stderr
+    assert calls == []
+    assert remote_tag(remote, "stewardship-v1.2.3") == ""
 
 
 def test_release_refuses_an_image_whose_provenance_does_not_verify(tmp_path):
@@ -1922,8 +2209,12 @@ def test_a_finished_call_leaves_no_watcher(tmp_path):
 # FAKE_STACKED, until `pr edit` retargets it), draft state (FAKE_DRAFT) and
 # head (FAKE_HEAD_N); `pr merge` really merges the pinned head into the bare
 # remote's main through a scratch clone, after first landing an unrelated
-# commit there when N is FAKE_INTRUDE, and fails for every N in
-# FAKE_MERGE_FAIL; each branch has one unfinished draft run, 90N, on its
+# commit there when N is FAKE_INTRUDE (empty, or adding FAKE_INTRUDE_PATH),
+# records the merge commit in merged.N, which `pr view`'s state and
+# mergeCommit report (#2659; the first such read after the merge fails when
+# FAKE_READ_FAIL_ONCE is set), then lands one more empty commit on main
+# when N is FAKE_AFTER (main moved on past the merge), and fails for every
+# N in FAKE_MERGE_FAIL; each branch has one unfinished draft run, 90N, on its
 # head. Once `pr ready` marked N ready, its listings also show the ready
 # run 95N (#2451), from the listing after the first FAKE_LATE_READY_RUN
 # ones, and never when FAKE_NO_READY_RUN is set; FAKE_SCAN_RUN adds another
@@ -2003,6 +2294,17 @@ case "$*" in
             echo false
         fi ;;
     "pr ready"*) touch "$FAKE_DIR/ready.$pr" ;;
+    "pr view"*state,mergeCommit*)
+        if [ -s "$FAKE_DIR/merged.$pr" ] && [ -n "${FAKE_READ_FAIL_ONCE-}" ] &&
+            [ ! -e "$FAKE_DIR/readfail.$pr" ]; then
+            touch "$FAKE_DIR/readfail.$pr"
+            echo "HTTP 502" >&2; exit 1
+        fi
+        if [ -s "$FAKE_DIR/merged.$pr" ]; then
+            echo "MERGED $(cat "$FAKE_DIR/merged.$pr")"
+        else
+            echo "OPEN -"
+        fi ;;
     "pr view"*headRefOid*) eval "echo \"\$FAKE_HEAD_$pr\"" ;;
     "pr view"*mergeStateStatus*)
         echo '{"mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED"}' ;;
@@ -2016,14 +2318,24 @@ case "$*" in
         git -C "$clone" fetch -q origin
         git -C "$clone" checkout -q -B main origin/main
         if [ "${FAKE_INTRUDE-}" = "$pr" ]; then
+            if [ -n "${FAKE_INTRUDE_PATH-}" ]; then
+                mkdir -p "$clone/$(dirname "$FAKE_INTRUDE_PATH")"
+                echo "someone else's" >"$clone/$FAKE_INTRUDE_PATH"
+                git -C "$clone" add -A
+            fi
             git -C "$clone" commit -q --allow-empty -m "someone else"
         fi
         git -C "$clone" fetch -q origin "$sha"
         # GitHub's own message, never the train's "Merge #N": the same
         # parents, tree, author and second would otherwise make this the
-        # train's own merge commit, which a resumed run reads as unmerged.
+        # train's own merge commit.
         git -C "$clone" merge -q --no-ff -m "Merge pull request #$pr" "$sha"
-        git -C "$clone" push -q origin main ;;
+        git -C "$clone" push -q origin main
+        git -C "$clone" rev-parse HEAD >"$FAKE_DIR/merged.$pr"
+        if [ "${FAKE_AFTER-}" = "$pr" ]; then
+            git -C "$clone" commit -q --allow-empty -m "someone after"
+            git -C "$clone" push -q origin main
+        fi ;;
     *) echo "unexpected gh $*" >&2; exit 9 ;;
 esac
 """.replace("REQUIRED_JOBS", REQUIRED_JOBS)
@@ -2080,18 +2392,21 @@ def run_merge_train(tmp_path, work, *args, **env):
     executable_stub(bin_dir, "gh", FAKE_MERGE_GH)
     result = subprocess.run(
         ["bash", str(work / "tools" / "stewardship-ops" / "merge-train.sh"), *args],
+        # env may replace any of these, STEWARDSHIP_PYTHON included.
         env=clean_env(
             tmp_path,
             bin_dir,
-            FAKE_DIR=str(tmp_path),
-            FAKE_REMOTE=str(work.parent / "remote.git"),
-            STEWARDSHIP_PYTHON=sys.executable,
-            STEWARDSHIP_MERGE_TRIES="2",
-            # No real pause between merge attempts.
-            STEWARDSHIP_POLL_SECONDS="0",
-            STEWARDSHIP_READY_RUN_TRIES="2",
-            **GIT_ENV,
-            **env,
+            **{
+                "FAKE_DIR": str(tmp_path),
+                "FAKE_REMOTE": str(work.parent / "remote.git"),
+                "STEWARDSHIP_PYTHON": sys.executable,
+                "STEWARDSHIP_MERGE_TRIES": "2",
+                # No real pause between merge attempts.
+                "STEWARDSHIP_POLL_SECONDS": "0",
+                "STEWARDSHIP_READY_RUN_TRIES": "2",
+                **GIT_ENV,
+                **env,
+            },
         ),
         capture_output=True,
         text=True,
@@ -2133,6 +2448,10 @@ def test_merge_train_merges_in_order_and_proves_the_tree(tmp_path):
     assert git("rev-parse", "main^{tree}", cwd=remote) == git(
         "rev-parse", "train^{tree}", cwd=remote
     )
+    # The release commit is #2's own merge commit, as GitHub recorded it.
+    merged = (tmp_path / "merged.2").read_text().strip()
+    assert out.endswith(f"RELEASE-COMMIT {merged}\n")
+    assert f"merged #2 as {merged}" in out
     merges = [c for c in calls if c.startswith("gh pr merge")]
     assert merges == [
         f"gh pr merge {n} --repo epiphany40223/parishkit --admin --merge "
@@ -2290,7 +2609,8 @@ def test_merge_train_refuses_a_train_without_a_passing_run(tmp_path, state, need
     )
     assert result.returncode == 1
     assert needle in result.stderr
-    assert not [c for c in calls if c.startswith("gh pr")]
+    # Only step 1's read of which pull requests have merged.
+    assert not [c for c in calls if c.startswith("gh pr") and "mergeCommit" not in c]
 
 
 def test_merge_train_refuses_a_run_where_only_syncs_jobs_failed(tmp_path):
@@ -2310,7 +2630,11 @@ def test_merge_train_refuses_a_run_where_only_syncs_jobs_failed(tmp_path):
     )
     assert result.returncode == 1, result.stdout + result.stderr
     assert "(completed/failure), not a completed success" in result.stderr
-    assert not [c for c in calls if c.startswith("gh pr") or "/jobs" in c]
+    assert not [
+        c
+        for c in calls
+        if (c.startswith("gh pr") and "mergeCommit" not in c) or "/jobs" in c
+    ]
 
 
 def test_merge_train_refuses_bad_arguments_before_gh(tmp_path):
@@ -2331,11 +2655,56 @@ def test_merge_train_refuses_bad_arguments_before_gh(tmp_path):
         assert calls == [], args
 
 
-def test_merge_train_refuses_a_train_built_on_an_older_main(tmp_path):
-    """main moved since the train was built: rebuild it, merge nothing."""
-    work, _, heads, train = train_repo(tmp_path)
-    git("commit", "-q", "--allow-empty", "-m", "later", cwd=work)
+# Paths a commit that is not the train's may change (#2659): the release
+# evidence rule tolerates docs-safe and Sync's own paths, never Stewardship's
+# or shared ones.
+TOLERATED = ["src/parishkit/sync/intruder.py", "docs/guides/intruder.md"]
+UNTOLERATED = ["src/parishkit/stewardship/intruder.py", "tools/intruder.sh"]
+
+
+def land_on_main(work, path=None):
+    """Push a commit that is not the train's to main: empty, or adding path."""
+    if path:
+        (work / path).parent.mkdir(parents=True, exist_ok=True)
+        (work / path).write_text("someone else's\n")
+        git("add", "-A", cwd=work)
+    git("commit", "-q", "--allow-empty", "-m", "someone else", cwd=work)
     git("push", "-q", "origin", "main", cwd=work)
+
+
+@pytest.mark.parametrize("path", [None, *TOLERATED])
+def test_merge_train_tolerates_what_main_gained_before_it(tmp_path, path):
+    """main moved since the train was built, but only where the rule allows.
+
+    The train merges onto the moved main, and its last merge commit is the
+    release commit: the train's run covers it (#2659).
+    """
+    work, remote, heads, train = train_repo(tmp_path)
+    land_on_main(work, path)
+    result, _ = run_merge_train(
+        tmp_path,
+        work,
+        train,
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    merged = (tmp_path / "merged.2").read_text().strip()
+    verdict = "TREE-EQUAL" if path is None else "TREE-COVERED"
+    assert f"{verdict}: #2's merge commit {merged}" in result.stdout
+    assert result.stdout.endswith(f"RELEASE-COMMIT {merged}\n")
+    assert git("rev-parse", "main", cwd=remote) == merged
+
+
+@pytest.mark.parametrize("path", UNTOLERATED)
+def test_merge_train_refuses_what_main_gained_before_it(tmp_path, path):
+    """A Stewardship or shared change on main since the train's base refuses.
+
+    The train's run would not cover what it released, so nothing merges.
+    """
+    work, _, heads, train = train_repo(tmp_path)
+    land_on_main(work, path)
     result, calls = run_merge_train(
         tmp_path,
         work,
@@ -2344,9 +2713,12 @@ def test_merge_train_refuses_a_train_built_on_an_older_main(tmp_path):
         f"2:{heads[2]}",
         **train_env(heads, train),
     )
-    assert result.returncode == 1
-    assert "main moved since the train was built" in result.stderr
-    assert calls == []
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "FOREIGN-CHANGE: the commits on main from " in result.stdout
+    assert "rebuild the train on main" in result.stdout
+    assert path in result.stderr
+    assert "RELEASE-COMMIT" not in result.stdout
+    assert not [c for c in calls if c.startswith("gh pr") and "mergeCommit" not in c]
 
 
 def test_merge_train_refuses_a_head_that_moved(tmp_path):
@@ -2367,8 +2739,47 @@ def test_merge_train_refuses_a_head_that_moved(tmp_path):
     assert not [c for c in calls if c.startswith(("gh pr edit", "gh pr ready"))]
 
 
-def test_merge_train_stops_when_main_moves_during_the_merges(tmp_path):
-    """Another commit landing on main mid-train stops the sequence."""
+@pytest.mark.parametrize("intrude", ["1", "2"])
+@pytest.mark.parametrize("path", [None, *TOLERATED])
+def test_merge_train_tolerates_a_foreign_commit_mid_train(tmp_path, intrude, path):
+    """A Sync-only or docs-only commit landing between merges is tolerated.
+
+    GitHub's merge commit then has the moved main as its first parent; the
+    release commit is still the train's last merge, read from the pull
+    request, not main's head (#2659).
+    """
+    work, remote, heads, train = train_repo(tmp_path)
+    extra = {"FAKE_INTRUDE_PATH": path} if path else {}
+    result, _ = run_merge_train(
+        tmp_path,
+        work,
+        train,
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train, FAKE_INTRUDE=intrude, **extra),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "MAIN-MOVED" not in result.stdout
+    merged = (tmp_path / "merged.2").read_text().strip()
+    verdict = "TREE-EQUAL" if path is None else "TREE-COVERED"
+    assert f"{verdict}: #2's merge commit {merged}" in result.stdout
+    assert result.stdout.endswith(f"RELEASE-COMMIT {merged}\n")
+    # The foreign commit is on main's history, inside the release commit.
+    assert git("rev-list", "--count", f"{train}..{merged}", cwd=remote) == "3"
+
+
+@pytest.mark.parametrize("intrude", ["1", "2"])
+@pytest.mark.parametrize("path", UNTOLERATED)
+def test_merge_train_refuses_a_foreign_stewardship_commit_mid_train(
+    tmp_path, intrude, path
+):
+    """A Stewardship or shared commit landing mid-train stops it.
+
+    One landing before #1's merge is found before #2 merges (FOREIGN-CHANGE);
+    one landing just before the last merge leaves a release commit the
+    train's run does not cover (TREE-DIFFERS). Neither names a release
+    commit.
+    """
     work, _, heads, train = train_repo(tmp_path)
     result, calls = run_merge_train(
         tmp_path,
@@ -2376,12 +2787,19 @@ def test_merge_train_stops_when_main_moves_during_the_merges(tmp_path):
         train,
         f"1:{heads[1]}",
         f"2:{heads[2]}",
-        **train_env(heads, train, FAKE_INTRUDE="1"),
+        **train_env(heads, train, FAKE_INTRUDE=intrude, FAKE_INTRUDE_PATH=path),
     )
-    assert result.returncode == 1
-    assert "MAIN-MOVED: after merging #1" in result.stdout
-    assert "TREE-" not in result.stdout
-    assert not [c for c in calls if c.startswith("gh pr merge 2")]
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert path in result.stderr
+    assert "RELEASE-COMMIT" not in result.stdout
+    if intrude == "1":
+        assert "merged #1" in result.stdout
+        assert "FOREIGN-CHANGE: the commits on main from " in result.stdout
+        assert "not this train's" in result.stdout
+        assert not [c for c in calls if c.startswith("gh pr merge 2")]
+    else:
+        assert "merged #2" in result.stdout
+        assert "TREE-DIFFERS: #2's merge commit " in result.stdout
 
 
 def test_merge_train_fails_when_the_tree_differs(tmp_path):
@@ -2397,8 +2815,10 @@ def test_merge_train_fails_when_the_tree_differs(tmp_path):
     )
     assert result.returncode == 1
     assert "merged #2" in result.stdout
-    assert "TREE-DIFFERS: main " in result.stdout
+    assert "TREE-DIFFERS: #2's merge commit " in result.stdout
+    assert "extra.txt" in result.stderr
     assert "TREE-EQUAL" not in result.stdout
+    assert "RELEASE-COMMIT" not in result.stdout
 
 
 def test_merge_train_gives_up_after_its_merge_attempts(tmp_path):
@@ -2439,20 +2859,26 @@ def test_merge_train_resumes_a_train_that_stopped_partway(tmp_path):
     assert git("rev-parse", "main^{tree}", cwd=remote) == git(
         "rev-parse", "train^{tree}", cwd=remote
     )
-    # Fully merged: a third run only proves the tree again.
-    third, calls = run_merge_train(
-        tmp_path / "again", work, *args, **train_env(heads, train)
-    )
+    # Fully merged: a third run only proves the tree again. What landed on
+    # main after the last merge, even a Stewardship change, is not
+    # released, so it does not matter (#2659).
+    merged = (tmp_path / "merged.2").read_text().strip()
+    git("pull", "-q", "--ff-only", "origin", "main", cwd=work)
+    land_on_main(work, UNTOLERATED[0])
+    (tmp_path / "gh.calls").unlink()
+    third, calls = run_merge_train(tmp_path, work, *args, **train_env(heads, train))
     assert third.returncode == 0, third.stdout + third.stderr
     assert "already merged #2" in third.stdout and "TREE-EQUAL" in third.stdout
-    assert not [c for c in calls if c.startswith("gh pr")]
+    assert third.stdout.endswith(f"RELEASE-COMMIT {merged}\n")
+    assert not [c for c in calls if c.startswith("gh pr") and "mergeCommit" not in c]
 
 
 def test_merge_train_refuses_to_resume_out_of_order(tmp_path):
-    """main merging a listed head out of train order is not a resumable prefix."""
+    """A listed pull request merged out of train order is not a resumable prefix."""
     work, _, heads, train = train_repo(tmp_path)
     git("merge", "-q", "--no-ff", "-m", "Merge #2 alone", heads[2], cwd=work)
     git("push", "-q", "origin", "main", cwd=work)
+    (tmp_path / "merged.2").write_text(git("rev-parse", "HEAD", cwd=work) + "\n")
     result, calls = run_merge_train(
         tmp_path,
         work,
@@ -2462,5 +2888,199 @@ def test_merge_train_refuses_to_resume_out_of_order(tmp_path):
         **train_env(heads, train),
     )
     assert result.returncode == 1
-    assert f"where the train has #1's {heads[1]}" in result.stderr
-    assert calls == []
+    assert "#2 has merged, but #1 before it in the train has not" in result.stderr
+    assert not [c for c in calls if "mergeCommit" not in c]
+
+
+def test_merge_train_refuses_a_merge_commit_that_is_not_the_tested_head(tmp_path):
+    """GitHub's record of a merged pull request must name its tested head."""
+    work, _, heads, train = train_repo(tmp_path)
+    # #1's recorded merge commit merged something else (here #2's head).
+    git("merge", "-q", "--no-ff", "-m", "Merge #1", heads[2], cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    (tmp_path / "merged.1").write_text(git("rev-parse", "HEAD", cwd=work) + "\n")
+    result, calls = run_merge_train(
+        tmp_path,
+        work,
+        train,
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train),
+    )
+    assert result.returncode == 1
+    assert f"is not a merge of its tested head {heads[1]}" in result.stderr
+    assert not [c for c in calls if c.startswith("gh pr merge")]
+    # Nor may it be a commit that main's history lacks.
+    (tmp_path / "merged.1").write_text("1" * 40 + "\n")
+    result, _ = run_merge_train(
+        tmp_path,
+        work,
+        train,
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train),
+    )
+    assert result.returncode == 1
+    assert "is not in main's history" in result.stderr
+
+
+@pytest.mark.parametrize("after", ["1", "2"])
+def test_merge_train_reads_the_merge_commit_after_main_moved_on(tmp_path, after):
+    """Each merge commit is the pull request's own, not main's moved head.
+
+    A commit lands on main right after a merge, before the script reads it;
+    the release commit is still #2's merge commit (#2659).
+    """
+    work, remote, heads, train = train_repo(tmp_path)
+    result, _ = run_merge_train(
+        tmp_path,
+        work,
+        train,
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train, FAKE_AFTER=after),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    for n in (1, 2):
+        merged = (tmp_path / f"merged.{n}").read_text().strip()
+        assert f"merged #{n} as {merged}" in result.stdout
+    assert result.stdout.endswith(f"RELEASE-COMMIT {merged}\n")
+    if after == "2":
+        # main has moved past the release commit.
+        assert git("rev-parse", "main", cwd=remote) != merged
+    else:
+        # main moved between the merges: #2 merged onto the later commit.
+        first = (tmp_path / "merged.1").read_text().strip()
+        assert git("rev-parse", f"{merged}^1", cwd=remote) != first
+
+
+def test_merge_train_re_reads_a_merge_commit_after_a_failed_read(tmp_path):
+    """The merge has landed, so a failed read of it is logged and read again."""
+    work, _, heads, train = train_repo(tmp_path)
+    result, _ = run_merge_train(
+        tmp_path,
+        work,
+        train,
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train, FAKE_READ_FAIL_ONCE="1"),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    for n in (1, 2):
+        assert f"could not read #{n}'s merge commit (read 1 of 2)" in result.stderr
+    merged = (tmp_path / "merged.2").read_text().strip()
+    assert result.stdout.endswith(f"RELEASE-COMMIT {merged}\n")
+
+
+def test_merge_train_refuses_a_merge_off_mains_first_parent_history(tmp_path):
+    """A recorded merge commit must sit on main's first-parent chain, in order.
+
+    Here #1's merge commit reached main only inside another merge, so main's
+    history holds it but the train's order on main cannot be read from it.
+    """
+    work, _, heads, train = train_repo(tmp_path)
+    git("checkout", "-q", "-b", "side", "main", cwd=work)
+    git("merge", "-q", "--no-ff", "-m", "Merge pull request #1", heads[1], cwd=work)
+    inner = git("rev-parse", "HEAD", cwd=work)
+    git("checkout", "-q", "main", cwd=work)
+    git("merge", "-q", "--no-ff", "-m", "Merge side", "side", cwd=work)
+    git("push", "-q", "origin", "main", cwd=work)
+    (tmp_path / "merged.1").write_text(inner + "\n")
+    result, calls = run_merge_train(
+        tmp_path,
+        work,
+        train,
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train),
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"does not hold #1's merge commit {inner} after the train's" in (
+        result.stderr
+    )
+    assert "FOREIGN-CHANGE" not in result.stdout
+    assert not [c for c in calls if c.startswith("gh pr merge")]
+
+
+def covers_stub(tmp_path, command, status):
+    """A STEWARDSHIP_PYTHON whose release_evidence.py command exits with status.
+
+    Past a limit (status 3) release_evidence.py says so on stderr itself, and
+    the stub does the same. It runs every other command on the real
+    interpreter.
+    """
+    import sys
+
+    stub = tmp_path / "stub-bin"
+    executable_stub(
+        stub,
+        "python",
+        f'if [ "${{2-}}" = {command} ]; then\n'
+        f"    [ {status} != 3 ] || echo 'release_evidence: timed out: git"
+        " diff-tree (limit 120 s, elapsed 121 s)' >&2\n"
+        f"    exit {status}\n"
+        "fi\n"
+        f'exec "{sys.executable}" "$@"',
+    )
+    return str(stub / "python")
+
+
+@pytest.mark.parametrize(
+    ("command", "foreign", "what"),
+    [
+        ("select", False, "release evidence lookup for the train"),
+        ("covers", True, "covers of main from "),
+        ("covers", False, "covers of #2's merge commit "),
+    ],
+)
+def test_merge_train_records_a_release_evidence_timeout(
+    tmp_path, command, foreign, what
+):
+    """A release_evidence.py call past its limit is recorded and exits 3.
+
+    The lookup before anything merges, the judging of a foreign commit and
+    the final tree check each write the ops-log record: what, the limit and
+    the time taken.
+    """
+    work, _, heads, train = train_repo(tmp_path)
+    if foreign:
+        land_on_main(work)
+    result, calls = run_merge_train(
+        tmp_path,
+        work,
+        train,
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train, STEWARDSHIP_PYTHON=covers_stub(tmp_path, command, 3)),
+    )
+    assert result.returncode == 3, result.stdout + result.stderr
+    record = (tmp_path / "ops.log").read_text()
+    assert what in record
+    assert "limit its own limit, elapsed " in record
+    assert "RELEASE-COMMIT" not in result.stdout
+    merged = [c for c in calls if c.startswith("gh pr merge")]
+    assert len(merged) == (2 if command == "covers" and not foreign else 0)
+
+
+@pytest.mark.parametrize("foreign", [True, False])
+def test_merge_train_tells_a_failed_comparison_from_a_foreign_change(tmp_path, foreign):
+    """covers' "cannot compare" is a refusal, never FOREIGN-CHANGE or TREE-DIFFERS."""
+    work, _, heads, train = train_repo(tmp_path)
+    if foreign:
+        land_on_main(work)
+    stub = covers_stub(tmp_path, "covers", 4)
+    result, _ = run_merge_train(
+        tmp_path,
+        work,
+        train,
+        f"1:{heads[1]}",
+        f"2:{heads[2]}",
+        **train_env(heads, train, STEWARDSHIP_PYTHON=stub),
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Could not compare " in result.stderr and "(named above, exit 4)" in (
+        result.stderr
+    )
+    assert "FOREIGN-CHANGE" not in result.stdout
+    assert "TREE-DIFFERS" not in result.stdout
+    assert "RELEASE-COMMIT" not in result.stdout

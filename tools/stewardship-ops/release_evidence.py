@@ -75,6 +75,10 @@ Usage:
     release_evidence.py recheck --evidence SHA --commit SHA
         [--product stewardship|sync] [--checkout DIR] [--remote NAME]
         [--python PATH]
+    release_evidence.py covers --evidence SHA --commit SHA
+        [--product stewardship|sync|all] [--checkout DIR]
+    release_evidence.py previous-release --commit SHA [--checkout DIR]
+        [--remote NAME]
 
 prints "RUN_ID STATUS CONCLUSION HEAD_SHA DOCS_PATHS ATTEMPT" (tab
 separated; STATUS is "unreadable" for an unreadable run; CONCLUSION is the
@@ -104,6 +108,22 @@ product's paths differ) and exits 1 when a check fails or cannot run.
 release-order (#1834) checks the EARLIER_RELEASE_REQUIRED table against the
 remote's previous release tag: it prints each refusal on stderr and exits 1
 when the commit must not be tagged yet, and exits 0 silently otherwise.
+
+covers (#2659) asks select's tree rule alone, of two commits the checkout
+already holds (no remote is asked): whether a full run on the evidence
+commit's tree would cover the commit's tree for the product. It prints how
+many paths differ (0 for identical trees) and exits 0 when it would; it exits
+1, naming the paths that are not covered on stderr, when it would not, and 4,
+saying why on stderr, when git cannot compare the two commits (so a caller
+never mistakes a failed comparison for a change it does not tolerate).
+merge-train.sh asks it about commits that land on main beside a train and
+about the train's last merge commit.
+
+previous-release prints "TAG SHA" for the highest annotated release tag on
+the remote that the commit's history holds (the tag release-order judges
+against), or nothing when there is none; it exits 1 when the tags cannot be
+listed. release.sh asks it about main's head, so that a chosen release
+commit must descend from main's previous release (#2659).
 """
 
 import argparse
@@ -196,6 +216,8 @@ REQUIRED_JOBS = {
 }
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 TIMEOUT_STATUS = 3
+# covers' exit status when git cannot compare the two commits at all.
+UNCOMPARED_STATUS = 4
 GIT_SECONDS = 120
 GH_SECONDS = 60
 GH_ATTEMPTS = 3
@@ -457,9 +479,7 @@ def differing_paths(checkout, remote, base, target):
     unreadable here exactly as it does in release.yml's fresh clone. The
     checkout then fetches base too when it lacks it, for the comparison.
     Returns None, logging why, when base cannot be read; that never
-    qualifies. diff-tree is plumbing, so user diff configuration cannot
-    change its output; renames are off so both sides of a move are checked,
-    and no submodule change is ignored.
+    qualifies. The comparison itself is tree_differences.
     """
 
     def git(what, *args, where=checkout):
@@ -497,21 +517,66 @@ def differing_paths(checkout, remote, base, target):
         if fetch.returncode:
             log(f"cannot fetch {base} from {remote}: {fetch.stderr.strip()}")
             return None
-    diff = git(
+    return tree_differences(checkout, base, target)
+
+
+def tree_differences(checkout, base, target):
+    """Every path that differs between two commits the checkout holds.
+
+    No remote is asked (differing_paths does that first when readability
+    matters). Returns None, logging why, when git cannot compare them.
+    diff-tree is plumbing, so user diff configuration cannot change its
+    output; renames are off so both sides of a move are checked, and no
+    submodule change is ignored.
+    """
+    diff = limited(
         f"git diff-tree {base} {target}",
-        "diff-tree",
-        "-r",
-        "--no-renames",
-        "--name-only",
-        "-z",
-        "--ignore-submodules=none",
-        base,
-        target,
+        GIT_SECONDS,
+        [
+            "git",
+            "-C",
+            checkout,
+            "diff-tree",
+            "-r",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            "--ignore-submodules=none",
+            base,
+            target,
+        ],
     )
     if diff.returncode:
         log(f"cannot compare {base} with {target}: {diff.stderr.strip()}")
         return None
     return [path for path in diff.stdout.split("\0") if path]
+
+
+def covers(checkout, evidence, commit, product=DEFAULT_PRODUCT):
+    """How many paths differ, if evidence's tree covers commit's (``covers``).
+
+    It covers when every differing path is one the evidence rule ignores
+    for product (docs-safe, or another product's own), as select requires
+    of a run's commit. merge-train.sh asks this about the commits that land
+    on main beside a train and about the train's last merge commit (#2659),
+    so the train and the release apply one rule. Returns None, logging the
+    paths that are not covered, otherwise. Raises RuntimeError (already
+    logged) when git cannot compare the two commits: that is no verdict on
+    what they change.
+    """
+    paths = tree_differences(checkout, evidence, commit)
+    if paths is None:
+        raise RuntimeError(f"cannot compare {evidence} with {commit}")
+    uncovered = [path for path in paths if not ignorable(product, path)]
+    if uncovered:
+        more = f" and {len(uncovered) - 10} more" if len(uncovered) > 10 else ""
+        log(
+            f"{commit}'s tree differs from {evidence}'s beyond docs-safe paths "
+            f"and other products' own, for {product}: "
+            f"{', '.join(uncovered[:10])}{more}"
+        )
+        return None
+    return len(paths)
 
 
 def select(runs, target, paths_between, product=DEFAULT_PRODUCT):
@@ -1115,6 +1180,15 @@ def main(argv=None):
     order.add_argument("--commit", required=True)
     order.add_argument("--checkout", default=".")
     order.add_argument("--remote", default="origin")
+    previous = sub.add_parser("previous-release")
+    previous.add_argument("--commit", required=True)
+    previous.add_argument("--checkout", default=".")
+    previous.add_argument("--remote", default="origin")
+    cover = sub.add_parser("covers")
+    cover.add_argument("--evidence", required=True)
+    cover.add_argument("--commit", required=True)
+    cover.add_argument("--product", choices=(*PRODUCTS, ALL), default=DEFAULT_PRODUCT)
+    cover.add_argument("--checkout", default=".")
     args = parser.parse_args(argv)
     if args.command == "docs-tests":
         print("\n".join(DOCS_TESTS))
@@ -1160,6 +1234,33 @@ def main(argv=None):
         for refusal in refusals:
             log(refusal)
         return 1 if refusals else 0
+    if args.command == "previous-release":
+        try:
+            tag, tagged = previous_release(args.checkout, args.remote, args.commit)
+        except TimedOut:
+            return TIMEOUT_STATUS
+        except RuntimeError as error:
+            log(str(error))
+            return 1
+        if tag:
+            print(f"{tag} {tagged}")
+        return 0
+    if args.command == "covers":
+        try:
+            count = covers(args.checkout, args.evidence, args.commit, args.product)
+        except TimedOut:
+            return TIMEOUT_STATUS
+        except RuntimeError:
+            return UNCOMPARED_STATUS
+        except Exception as error:  # noqa: BLE001
+            # Any other failure (a traceback) must not exit 1, which
+            # merge-train reads as FOREIGN-CHANGE or TREE-DIFFERS.
+            log(f"cannot compare: {error!r}")
+            return UNCOMPARED_STATUS
+        if count is None:
+            return 1
+        print(count)
+        return 0
     if args.command == "wait":
         return wait(args)
     try:
