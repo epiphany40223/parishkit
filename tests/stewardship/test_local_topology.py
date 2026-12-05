@@ -14,6 +14,7 @@ LOCAL banner shown only in LOCAL.
 import hashlib
 import inspect
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -469,6 +470,65 @@ def test_caddy_keeps_the_configuration_the_scan_ignores_rely_on(tmp_path, profil
     assert compose["services"]["caddy"]["command"] == [
         "exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"
     ]
+
+
+# An sslmode (or PGSSLMODE) value set in code: a keyword argument, a dict
+# entry or a settings lookup's default.
+SSLMODE = re.compile(r"""sslmode["']?\s*[:=,]\s*["'](\w+)["']""", re.IGNORECASE)
+# The modules whose connections deploy/stewardship/grype-postgres.yaml names.
+SSLMODE_MODULES = {
+    "runtime_database.py",
+    "web_supervisor.py",
+    "database_sources.py",
+    "database_provisioning.py",
+    "backup.py",
+    "restore_compare.py",
+}
+
+
+@pytest.mark.parametrize(
+    "profile", (DeploymentProfile.PRODUCTION, DeploymentProfile.LOCAL)
+)
+def test_postgresql_keeps_the_no_tls_setup_the_scan_ignores_rely_on(tmp_path, profile):
+    """The PostgreSQL setup that grype-postgres.yaml's OpenSSL ignores assume.
+
+    The Security scan ignores the PostgreSQL image's Debian OpenSSL findings
+    only because nothing uses TLS there and libcrypto does only SHA-256,
+    HMAC and random numbers (SCRAM, sha256(), gen_random_uuid()), none of
+    them in an advisory's component (#2692): pg_hba.conf has
+    no hostssl line, the server gets no ssl setting (the image's default is
+    off), the container publishes no port and joins only internal networks,
+    every connection in the package uses sslmode=disable, and no pgcrypto
+    is installed. If this test fails, re-check those entries' reasons in
+    deploy/stewardship/grype-postgres.yaml before changing it.
+    """
+    configuration = configuration_for(profile, tmp_path)
+    compose, documents = render_runtime(configuration, image=IMAGES[profile])
+    hba = documents[RuntimeLayout(configuration).hba_directory / "pg_hba.conf"]
+    kinds = {
+        line.split()[0]
+        for line in hba.splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    assert kinds == {"local", "host"}
+    postgres = compose["services"]["postgres"]
+    assert not any("ssl" in argument for argument in postgres["command"])
+    assert "ports" not in postgres
+    for network in postgres["networks"]:
+        assert compose["networks"][network]["internal"] is True, network
+    package = Path(provisioning.__file__).parent
+    modes, extensions = {}, set()
+    for path in sorted(package.rglob("*")):
+        if path.suffix not in {".py", ".sql"}:
+            continue
+        text = path.read_text()
+        for mode in SSLMODE.findall(text):
+            modes.setdefault(mode, set()).add(path.name)
+        if "pgcrypto" in text.lower():
+            extensions.add(path.name)
+    assert set(modes) == {"disable"}
+    assert modes["disable"] >= SSLMODE_MODULES
+    assert not extensions
 
 
 def test_local_service_documents_reload_as_local(tmp_path):
