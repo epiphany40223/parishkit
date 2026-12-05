@@ -56,7 +56,7 @@ def pytest_collection_finish(session):
     partition, whether or not it uses a database fixture, and keeps the
     wait outside every test's stack-dump timer. It runs first, before any
     other plugin reports the collection. Only database sessions
-    wait (a baseline part beside partition one collects this directory
+    wait (a baseline part beside a carrier partition collects this directory
     too), and only inside ``quality_ci job``. A wait that gives up ends the
     session, naming its limit and the elapsed time.
     """

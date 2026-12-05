@@ -269,15 +269,30 @@ CASE_SECONDS = {
 }
 
 
-# Partition one's share of the database seconds, as a fraction of an
-# ordinary partition's. Its CI job also runs the CPU-heavy non-database
-# baseline parts beside it (quality_ci.run_with_baseline). With an ordinary
-# share it took 1,687 to 1,740 s of the 1,800 s deadline in four full runs on
-# 2026-10-23 and was killed at it once, while the partitions on other runners
-# took 910 to 1,720 s (#2065). It once ran after the baseline under one shared
-# deadline with a reservation here (#961), then took an ordinary share beside
-# it (#1200).
+# The leading partitions that carry the CPU-heavy non-database baseline's
+# parts beside their database tests (quality_ci.baseline_parts and
+# run_with_baseline), each alone in its CI job. One runner carried them all
+# until December 2026, when its 4 vCPUs were saturated: a fourth part
+# (#2508) left the slowest part as slow as three had been, and parts reached
+# the deadline again (#2707). Two runners halve each one's baseline work.
+BASELINE_CARRIERS = 2
+# Each carrier's share of the database seconds, as a fraction of an ordinary
+# partition's. With an ordinary share partition one took 1,687 to 1,740 s of
+# the 1,800 s deadline in four full runs on 2026-10-23 and was killed at it
+# once, while the partitions on other runners took 910 to 1,720 s (#2065). It
+# once ran after the baseline under one shared deadline with a reservation
+# here (#961), then took an ordinary share beside it (#1200).
 FIRST_SHARE = Fraction(1, 2)
+
+
+def carriers(count):
+    """Return how many leading partitions of ``count`` carry baseline parts.
+
+    At least one, and never every partition: the carriers' reduced shares
+    need an ordinary partition to take the rest, so a two-partition run
+    (as in the tests) keeps the single carrier it always had.
+    """
+    return max(1, min(BASELINE_CARRIERS, count - 1))
 
 
 def estimated_seconds(nodeid):
@@ -301,9 +316,9 @@ def partition(
 
     ``cost`` estimates one node's seconds; the database hints above by
     default. Whatever it returns, every node lands in exactly one partition.
-    Partition one ends with about ``first_share`` of an ordinary partition's
-    estimated seconds (see FIRST_SHARE); ``1`` gives every partition an equal
-    share.
+    Each of the ``carriers(count)`` leading partitions ends with about
+    ``first_share`` of an ordinary partition's estimated seconds (see
+    FIRST_SHARE); ``1`` gives every partition an equal share.
     """
     if (
         type(index) is not int
@@ -315,16 +330,19 @@ def partition(
     groups = [[] for _ in range(count)]
     loads = [0] * count
     # Heaviest-first assignment fills the least-loaded partition, so a head
-    # start of (1 - share) ordinary shares leaves partition one with about
-    # ``share`` of one: with every partition at load L, the total is
-    # (count - 1 + share) * L. Fractions keep the arithmetic exact for the
-    # integer hint seconds, so every runner computes the same assignment.
+    # start of (1 - share) ordinary shares leaves each of the ``light``
+    # carriers with about ``share`` of one: with every partition at load L,
+    # the total is (count - light + light * share) * L. Fractions keep the
+    # arithmetic exact for the integer hint seconds, so every runner
+    # computes the same assignment.
     share = Fraction(first_share)
     if not 0 < share <= 1:
         raise ValueError("Invalid first partition share")
     if count > 1 and share != 1:
+        light = carriers(count)
         total = sum(cost(node) for node in nodeids)
-        loads[0] = (1 - share) * total / (count - 1 + share)
+        start = (1 - share) * total / (count - light + light * share)
+        loads[:light] = [start] * light
     # Lexical ties repeatedly put the same parameter positions on one runner.
     # A stable digest spreads those unrelated fixture costs without randomizing
     # collection or omitting any node. Return each owner's nodes in normal order.

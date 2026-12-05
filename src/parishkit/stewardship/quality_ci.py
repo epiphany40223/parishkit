@@ -29,28 +29,31 @@ from .arguments import StewardshipArgumentParser
 from .quality import FLOOR, coverage_percentages, load_scope
 from .quality_pytest import baseline_receipt
 from .quality_select import build_map
-from .quality_sharding import baseline_partition, partition, tree_digest
+from .quality_sharding import baseline_partition, carriers, partition, tree_digest
 
 DATABASE_TESTS = "tests/stewardship/database"
 # The credential-free baseline: the whole suite under the test settings,
 # which skip the database tests.
 BASELINE_TESTS = "tests"
-# Parts the baseline is split into, run at once beside partition one's
-# database tests, each with its own SHARD_TIMEOUT (#1205). In October 2026
-# the whole baseline took 765 to 1,310 s depending on the runner, and gained
-# about 900 tests a day. By 2026-10-23 each of two parts took 1,284 to
-# 1,549 s, so there were three (#2065). By 2026-12-01 three took 750 to
-# 1,670 s, again mostly by runner; the slowest part of a run took a median
-# 9% over their mean, and one was killed at the deadline (#2508). Each part
-# also spends 140 to 260 s collecting the whole suite. So there are four,
-# weighted by quality_sharding.BASELINE_CASE_SECONDS, projected on that
-# slowest runner at about 1,280 s, or 1,520 s if all five processes on job
-# one's 4 vCPUs were CPU-bound until partition one ended. Job one holds only
-# partition one, with half a database share (quality_sharding.FIRST_SHARE),
-# which took 605 to 1,183 s, beside one PostgreSQL cluster rather than three.
-# When a part nears its deadline, raise this; combine requires every part's
-# evidence.
-BASELINE_PARTS = 4
+# Parts the baseline is split into, run at once beside the database tests
+# of the carrier partitions (quality_sharding.carriers), each part with its
+# own SHARD_TIMEOUT (#1205). In October 2026 the whole baseline took 765 to
+# 1,310 s depending on the runner, and gained about 900 tests a day. By
+# 2026-10-23 each of two parts took 1,284 to 1,549 s, so there were three
+# (#2065). By 2026-12-01 three took 750 to 1,670 s, again mostly by runner;
+# the slowest part of a run took a median 9% over their mean, and one was
+# killed at the deadline (#2508), so there were four. All on job one's
+# 4 vCPUs beside partition one, the four took 900 to 1,742 s in ten full
+# runs of 2026-12-04 and 2026-12-05, no faster than three had been, and one
+# was killed (#2707): that runner was saturated, so more parts on it only
+# add collection, which already took 170 to 327 s a part. So there are six
+# on two carrier jobs, three each (baseline_parts), projected on that
+# slowest runner at about 1,010 s, or 1,270 s if halving each runner's work
+# freed no CPU. Each carrier holds only its own partition, with half a
+# database share (quality_sharding.FIRST_SHARE), which took 647 to 1,219 s.
+# When a part nears its deadline, add parts or carriers; combine requires
+# every part's evidence.
+BASELINE_PARTS = 6
 # Collecting the whole baseline took about 35 s locally for 27,677 tests.
 BASELINE_COLLECTION_SECONDS = 5 * 60
 # Partitions one CI job runs concurrently, each against its own PostgreSQL
@@ -59,24 +62,30 @@ BASELINE_COLLECTION_SECONDS = 5 * 60
 # fail naming what to change (the job starts one PostgreSQL cluster per
 # partition itself, quality_template). Three per job keeps a full run's
 # PostgreSQL group to ten of the account's twenty concurrent job slots for
-# twenty-eight partitions (#625, #1200, #1529, #2065). It also fits a 4 vCPU
-# / 16 GB hosted runner: the partitions spend much of their time waiting on
-# PostgreSQL and on real lease and drain deadlines, and three 2 GiB tmpfs
-# clusters plus three pytest processes stay well inside 16 GB. Job one holds
-# partition one and the BASELINE_PARTS baseline parts, which need no
-# cluster.
+# twenty-eight partitions (#625, #1200, #1529, #2065), and eleven for
+# twenty-nine once the baseline needed a second carrier job (#2707). It also
+# fits a 4 vCPU / 16 GB hosted runner: the partitions spend much of their
+# time waiting on PostgreSQL and on real lease and drain deadlines, and three
+# 2 GiB tmpfs clusters plus three pytest processes stay well inside 16 GB.
+# Each carrier job holds only its carrier partition and that carrier's
+# baseline parts, which need no cluster.
 PARTITIONS_PER_JOB = 3
 # Each pytest child's deadline: a partition's database run, and each
-# baseline part beside partition one's. Packed fourteen ways, partitions took
+# baseline part beside a carrier's. Packed fourteen ways, partitions took
 # 1,120 to 1,690 s and the baseline 1,310 to 1,330 s in October 2026 (#1200);
 # sixteen partitions brought the heaviest to about 24 minutes. By
 # 2026-10-17 sixteen took 825 to 1,757 s, mostly by runner, and two were
 # killed here, so the workflow ran twenty-two, projected at most about
 # 1,330 s (#1529). By 2026-10-23 twenty-two took 910 to 1,720 s, again by
 # runner, so it runs twenty-eight, projected at 1,330 to 1,430 s on that
-# day's slow runners (#2065). The margin absorbs slow runners, not a slower
-# suite: when a partition nears it, add partitions; when a baseline part
-# does, add parts (BASELINE_PARTS).
+# day's slow runners (#2065). In ten full runs of 2026-12-04 and 2026-12-05
+# the twenty-seven ordinary partitions took 606 to 1,488 s (95th percentile
+# 1,366 s), 17% under the deadline at most, so their count stayed (#2707);
+# the twenty-ninth partition is the second carrier. One job's three were
+# killed here on a runner about half again as slow as that day's other slow
+# runners, which more partitions would not have saved. The margin absorbs
+# slow runners, not a slower suite: when a partition nears it, add
+# partitions; when a baseline part does, add parts (BASELINE_PARTS).
 SHARD_TIMEOUT = 30 * 60
 # CI's Valkey services and job-started PostgreSQL clusters publish host
 # ports below Linux's ephemeral range (32768-60999). Inside it, any outbound
@@ -195,6 +204,21 @@ def baseline_label(part):
     return f"baseline {part}/{BASELINE_PARTS}"
 
 
+def baseline_parts(index, count):
+    """Return the baseline parts partition ``index`` of ``count`` runs.
+
+    The carriers (``quality_sharding.carriers``) deal the parts out in turn,
+    so the heaviest parts, which ``baseline_partition`` fills first, land on
+    different runners (#2707). Every other partition runs none.
+    """
+    light = carriers(count)
+    return [
+        part
+        for part in range(1, BASELINE_PARTS + 1)
+        if index <= light and (part - 1) % light == index - 1
+    ]
+
+
 def child_status(result):
     """Return a shell-safe status, naming a fatal signal instead of hiding it.
 
@@ -298,7 +322,7 @@ def coverage_arguments(scope):
 
 
 def run_shard(root, output, index, count, basetemp=None, *, coverage=True, select=None):
-    """Run one partition and, on shard one only, the baseline parts; require success.
+    """Run one partition and, on a carrier, its baseline parts; require success.
 
     ``basetemp``, when given, is pytest's private temporary root, so packed
     partitions on one runner never share or prune each other's directories.
@@ -343,12 +367,13 @@ def run_shard(root, output, index, count, basetemp=None, *, coverage=True, selec
         *([f"--ci-select={Path(select).resolve()}"] if select else []),
         DATABASE_TESTS,
     ]
-    if index == 1:
+    parts = baseline_parts(index, count)
+    if parts:
         # pytest empties its temporary root when it starts, so each baseline
         # part, running beside the others and the database tests, needs one
         # of its own.
-        baselines = [
-            [
+        baselines = {
+            part: [
                 *arguments,
                 *([f"--basetemp={basetemp}-baseline-{part}"] if basetemp else []),
                 "--ds=parishkit.stewardship.settings.test",
@@ -356,8 +381,8 @@ def run_shard(root, output, index, count, basetemp=None, *, coverage=True, selec
                 f"--ci-evidence={baseline_evidence(output, part)}",
                 BASELINE_TESTS,
             ]
-            for part in range(1, BASELINE_PARTS + 1)
-        ]
+            for part in parts
+        }
         status = run_with_baseline(root, env, database, baselines, data, coverage)
     else:
         status = child_status(
@@ -380,13 +405,12 @@ def run_shard(root, output, index, count, basetemp=None, *, coverage=True, selec
         or evidence["completed"] != expected
     ):
         raise ValueError("Incomplete CI partition")
-    baseline_tests = check_baseline(output) if index == 1 else 0
-    parts = range(1, BASELINE_PARTS + 1) if index == 1 else ()
+    baseline_tests = check_baseline(output, parts) if parts else 0
     receipt = {
         "schema": 2,
         "index": index,
         "count": count,
-        "baseline": index == 1,
+        "baseline": bool(parts),
         # Each baseline part's receipt, by digest; combine checks them all.
         "baseline_sha256": [
             hashlib.sha256(baseline_evidence(output, part).read_bytes()).hexdigest()
@@ -406,8 +430,9 @@ def run_shard(root, output, index, count, basetemp=None, *, coverage=True, selec
         json.dump(receipt, stream)
     message = f"CI shard {index}/{count}: {len(expected):,} database tests passed"
     if baseline_tests:
+        named = ", ".join(map(str, parts))
         message += (
-            f"; the baseline ran {baseline_tests:,} tests in {BASELINE_PARTS} parts"
+            f"; baseline parts {named} of {BASELINE_PARTS} ran {baseline_tests:,} tests"
         )
     if select:
         message += (
@@ -420,26 +445,23 @@ def run_shard(root, output, index, count, basetemp=None, *, coverage=True, selec
 
 
 def run_with_baseline(root, env, database, baselines, data, coverage):
-    """Run partition one's database tests and the baseline parts at once.
+    """Run a carrier's database tests and its baseline parts at once.
 
     Return 0 or a failing status. The non-database baseline once ran first,
     sharing one SHARD_TIMEOUT with partition one's database tests. As both
     grew, that partition reached the deadline (#961, #1200), so each child
     now has its own SHARD_TIMEOUT and its own timeout message; then the
-    baseline itself neared its deadline, so it is split into the commands in
-    ``baselines``, one per part (#1205). Each part measures into a separate
-    coverage file, merged into ``data`` only when every child passes, so the
-    receipt still hashes one complete coverage file. Each child's output is
-    relayed whole, line by line, a part's tagged ``[baseline N/K]``. A
-    timeout in any child is raised once all have stopped. Any other failure
-    of the database side (an interrupt, a child that cannot start) stops the
-    baseline parts at once rather than leaving them to run out their
-    deadlines.
+    baseline itself neared its deadline, so it is split into parts (#1205);
+    ``baselines`` maps each of this carrier's parts to its command. Each part
+    measures into a separate coverage file, merged into ``data`` only when
+    every child passes, so the receipt still hashes one complete coverage
+    file. Each child's output is relayed whole, line by line, a part's
+    tagged ``[baseline N/K]``. A timeout in any child is raised once all
+    have stopped. Any other failure of the database side (an interrupt, a
+    child that cannot start) stops the baseline parts at once rather than
+    leaving them to run out their deadlines.
     """
-    extras = [
-        data.with_name(f"baseline-{part}.coverage")
-        for part in range(1, len(baselines) + 1)
-    ]
+    extras = {part: data.with_name(f"baseline-{part}.coverage") for part in baselines}
     lock = threading.Lock()
     # The baseline parts' Popens, once started. If the database side fails
     # first, ``cancel`` makes a part stop as soon as it starts.
@@ -457,14 +479,14 @@ def run_with_baseline(root, env, database, baselines, data, coverage):
 
     with ThreadPoolExecutor(max_workers=len(baselines)) as pool:
         later = []
-        for part, extra in enumerate(extras, start=1):
+        for part, extra in extras.items():
             part_env = dict(env)
             if coverage:
                 part_env["COVERAGE_FILE"] = str(extra)
             later.append(
                 pool.submit(
                     run_child,
-                    baselines[part - 1],
+                    baselines[part],
                     phase=baseline_label(part),
                     cwd=root,
                     env=part_env,
@@ -504,25 +526,26 @@ def run_with_baseline(root, env, database, baselines, data, coverage):
     if any(status):
         return next(code for code in status if code)
     if coverage:
-        for extra in extras:
+        for extra in extras.values():
             merge_coverage(data, extra)
     return 0
 
 
-def check_baseline(output):
-    """Require every baseline part's receipt in ``output``; return the test count.
+def check_baseline(output, parts):
+    """Require each of ``parts``' receipts in ``output``; return their test count.
 
     Each part's pytest run wrote its receipt only after completing exactly
     its share of the suite it collected (``quality_pytest``). Here, before
-    the shard's own receipt, the parts must agree on that suite, and their
-    shares must add up to it. ``combine`` later proves the shares are the
-    exact, disjoint split of an independent collection.
+    the shard's own receipt, this carrier's parts must agree on that suite,
+    and their shares must fit inside it; other carriers run the rest.
+    ``combine`` later proves every carrier's shares are the exact, disjoint
+    split of an independent collection.
     """
-    receipts = [
-        json.loads(baseline_evidence(output, part).read_text())
-        for part in range(1, BASELINE_PARTS + 1)
-    ]
-    universe = receipts[0]["universe"]
+    receipts = {
+        part: json.loads(baseline_evidence(output, part).read_text()) for part in parts
+    }
+    universe = receipts[parts[0]]["universe"]
+    total = sum(receipt["selected"]["count"] for receipt in receipts.values())
     if (
         any(
             receipt["part"] != part
@@ -530,13 +553,13 @@ def check_baseline(output):
             or receipt["universe"] != universe
             or receipt["completed"] != receipt["selected"]
             or not receipt["selected"]["count"]
-            for part, receipt in enumerate(receipts, start=1)
+            for part, receipt in receipts.items()
         )
-        or sum(receipt["selected"]["count"] for receipt in receipts)
-        != universe["count"]
+        or total > universe["count"]
+        or (len(parts) == BASELINE_PARTS and total != universe["count"])
     ):
         raise ValueError("Incomplete CI baseline")
-    return universe["count"]
+    return total
 
 
 def merge_coverage(data, extra):
@@ -561,23 +584,27 @@ def summarize(line):
 
 def job_count(count, per_job=PARTITIONS_PER_JOB):
     """Return how many packed CI jobs run ``count`` partitions."""
-    return -(-count // per_job)
+    light = carriers(count)
+    return light + -(-(count - light) // per_job)
 
 
 def job_partitions(job, count, per_job=PARTITIONS_PER_JOB):
     """Return the partition indexes one packed CI job runs, in order.
 
-    Jobs are numbered from one. When the partitions do not divide evenly, the
-    first job takes the short remainder: partition one runs the CPU-heavy
-    non-database baseline beside its database tests, so its runner should
-    hold the fewest other partitions. Every partition belongs to exactly one
-    job.
+    Jobs are numbered from one. Each carrier partition, which runs CPU-heavy
+    non-database baseline parts beside its database tests, has a job to
+    itself (#2707). The rest are packed ``per_job`` to a job; when they do
+    not divide evenly, the first of those jobs takes the short remainder.
+    Every partition belongs to exactly one job.
     """
     partition([], 1, count)
     jobs = job_count(count, per_job)
     if type(job) is not int or not 1 <= job <= jobs:
         raise ValueError("Invalid CI job for this partition count")
-    first = max(1, count - (jobs - job + 1) * per_job + 1)
+    light = carriers(count)
+    if job <= light:
+        return [job]
+    first = max(light + 1, count - (jobs - job + 1) * per_job + 1)
     return list(range(first, count - (jobs - job) * per_job + 1))
 
 
@@ -772,28 +799,34 @@ def remap(root, recorded_root, filename):
     return str(result)
 
 
-def verify_baseline(directory, digests, universe):
-    """Prove the baseline parts in ``directory`` ran every test exactly once.
+def verify_baseline(directory, parts, digests, universe):
+    """Prove a carrier's baseline parts in ``directory`` ran their shares.
 
     ``universe`` is combine's own collection of the unsplit baseline, and
-    ``digests`` the shard receipt's digests of the parts' receipts, in part
-    order. Each part's receipt must be exactly the one that completing its
-    share of ``universe`` produces: the same suite, and the same tests
-    selected and completed. The shares must then be disjoint and together be
-    the whole of ``universe``.
+    ``digests`` the shard receipt's digests of the receipts of ``parts``, in
+    the same order. Each part's receipt must be exactly the one that
+    completing its share of ``universe`` produces: the same suite, and the
+    same tests selected and completed. Return the shares' tests, which
+    ``verify_baseline_split`` then requires to be disjoint and the whole suite.
     """
-    parts = len(digests)
+    if len(digests) != len(parts):
+        raise ValueError("CI baseline evidence digest mismatch")
     shares = []
-    for part, digest in enumerate(digests, start=1):
+    for part, digest in zip(parts, digests, strict=True):
         path = baseline_evidence(directory, part)
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError("CI baseline evidence digest mismatch")
-        expected = baseline_partition(universe, part, parts)
+        expected = baseline_partition(universe, part, BASELINE_PARTS)
         if json.loads(path.read_text()) != baseline_receipt(
-            part, parts, universe, expected, expected
+            part, BASELINE_PARTS, universe, expected, expected
         ):
             raise ValueError("CI baseline part did not execute its complete share")
         shares.extend(expected)
+    return shares
+
+
+def verify_baseline_split(shares, universe):
+    """Require the carriers' baseline shares to cover ``universe`` exactly once."""
     if len(shares) != len(set(shares)) or sorted(shares) != universe:
         raise ValueError("CI baseline parts do not cover the suite exactly once")
 
@@ -821,17 +854,20 @@ def combine(root, directory, report, count, test_map=None):
     combined = Coverage(branch=True, source=[str(root / "src")], config_file=False)
     combined.set_option("run:data_file", str(report) + ".data")
     seen = set()
+    shares = []
     for path in receipts:
         receipt = json.loads(path.read_text())
         index = receipt["index"]
+        if type(index) is not int or not 1 <= index <= count:
+            raise ValueError("Duplicate, stale or incompatible CI shard")
+        parts = baseline_parts(index, count)
         if (
-            type(index) is not int
-            or index in seen
+            index in seen
             or receipt["schema"] != 2
             or receipt["count"] != count
-            or receipt["baseline"] is not (index == 1)
+            or receipt["baseline"] is not bool(parts)
             or type(receipt["baseline_sha256"]) is not list
-            or len(receipt["baseline_sha256"]) != (BASELINE_PARTS if index == 1 else 0)
+            or len(receipt["baseline_sha256"]) != len(parts)
             or receipt.get("coverage", True) is not True
             or receipt["tree"] != digest
         ):
@@ -848,8 +884,10 @@ def combine(root, directory, report, count, test_map=None):
         tests = json.loads(tests_path.read_text())
         if tests != {"universe": universe, "selected": expected, "completed": expected}:
             raise ValueError("CI shard did not execute its complete test partition")
-        if index == 1:
-            verify_baseline(path.parent, receipt["baseline_sha256"], baseline)
+        if parts:
+            shares += verify_baseline(
+                path.parent, parts, receipt["baseline_sha256"], baseline
+            )
         data = CoverageData(basename=str(data_path))
         data.read()
         if not data.has_arcs() or not data.measured_files():
@@ -862,6 +900,7 @@ def combine(root, directory, report, count, test_map=None):
         seen.add(index)
     if seen != set(range(1, count + 1)) or tree_digest(root) != digest:
         raise ValueError("CI evidence is incomplete or source changed")
+    verify_baseline_split(shares, baseline)
     combined.save()
     # Reserve the output exclusively, just like the serial quality runner.
     with report.open("x", encoding="utf-8"):

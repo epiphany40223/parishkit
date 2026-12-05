@@ -621,8 +621,9 @@ real lease, drain and deadline waits, so three rarely need more than three
 cores at once, leaving one for the PostgreSQL backends. Three 2 GiB tmpfs
 clusters and three pytest processes stay well inside 16 GB; four would
 oversubscribe the CPUs whenever the partitions are all busy. The first job
-takes the short remainder: partition one also runs the CPU-heavy non-database
-baseline. The partition deadline and job limit were raised to absorb sharing
+took the short remainder: partition one also ran the CPU-heavy non-database
+baseline (since #2707 each of two carrier partitions has a job to itself;
+see below). The partition deadline and job limit were raised to absorb sharing
 the runner, not to permit a slower suite.
 
 By October 2026 both had outgrown that layout
@@ -657,9 +658,11 @@ thirteen successful full runs from October 11 to 13, it took 765 to 1,310 s,
 depending mostly on the runner. On slow runners that is about 78 ms a test,
 and the suite gained about 900 tests a day, so 25 minutes was days away. It was
 then split by node ID into two parts (`quality_ci.BASELINE_PARTS`, three
-since #2065 and four since #2508; see below), which run at once beside partition one's database tests. Each part has its own deadline
-and its own coverage file. Job one then had three pytest processes, like the
-other jobs (it now has five; see below). The split first counted every
+since #2065, four since #2508 and six on two carriers since #2707; see
+below), which run at once beside partition one's database tests. Each part
+has its own deadline and its own coverage file. Job one then had three
+pytest processes, like the other jobs (each carrier job now has four; see
+below). The split first counted every
 test equally, because the database hints would give heavy weights to
 database tests that the baseline only skips; it now has hints of its own
 (see below).
@@ -672,11 +675,11 @@ megabytes of test data. `quality_ci combine` collects the unsplit baseline on
 its own, recomputes every part's share and requires each receipt to match. It
 also requires the shares to be disjoint and to add up to the whole collection.
 A missing, stale or partial part fails the gate. A stray receipt, such as
-`baseline-5.json` when there are four parts, is ignored, because only parts one
-to `BASELINE_PARTS` are read. When a part nears its
-deadline, raise `BASELINE_PARTS`. If job one would then hold more than two
-pytest processes beyond `PARTITIONS_PER_JOB`, the contract test fails; move
-parts to another slot first.
+`baseline-7.json` when there are six parts, is ignored, because each
+carrier's receipt lists only its own parts' receipts, by digest. When a part
+nears its deadline, raise `BASELINE_PARTS`. If a carrier job would then hold
+more than one pytest process beyond `PARTITIONS_PER_JOB`, the contract test
+fails; add a carrier (`quality_sharding.BASELINE_CARRIERS`) first.
 
 Packing was expected to cut the PostgreSQL group from about 185
 runner-minutes (#625) to about 100. By October 2026 the suite had grown, and
@@ -756,12 +759,52 @@ at an average 1/16 s, so the parts end within a fraction of a second of
 each other by estimate. On the slowest runner of those days that projects
 to about 259 + (4,852 - 3 x 259) / 4, or 1,280 s, or about 1,520 s if all
 five pytest processes on job one's 4 vCPUs were CPU-bound until partition
-one ended. Job one now runs two processes beyond `PARTITIONS_PER_JOB`:
-its one PostgreSQL cluster and half-share partition leave room that the
-other jobs' three clusters do not, and partition one ends long before the
-parts. The contract test allows two, never three. When the parts near
-their deadline again, refit the hints from the parts' slowest-20 durations
-and add a part, or move the baseline to a job of its own.
+one ended. Job one then ran two processes beyond `PARTITIONS_PER_JOB`,
+which the contract test allowed: its one PostgreSQL cluster and half-share
+partition left room that the other jobs' three clusters did not.
+
+Four parts then reached the deadline as well
+([#2707](https://github.com/epiphany40223/parishkit/issues/2707)). In ten
+full runs on 2026-12-04 and 2026-12-05 they took 900 to 1,742 s, and part one
+of four was killed at the deadline at 99%, while coverage combined its
+data. Each part spent 170 to 327 s collecting, and
+partition one took 647 to 1,219 s. Four parts were no faster than three had
+been, so job one's 4 vCPUs were saturated, and more parts on that runner
+would only add collection.
+
+So the baseline now runs on two carriers (`quality_sharding.carriers`),
+partitions one and two, each alone in its job with half a database share,
+and it has six parts. `quality_ci.baseline_parts` deals them out in turn,
+parts 1, 3 and 5 to partition one and 2, 4 and 6 to partition two, so the
+heaviest hinted cases land on different runners. Each carrier's receipt
+lists only its own parts; `combine` checks each part's receipt against its
+share, then requires all the carriers' shares together to cover the suite
+exactly once. A carrier runs one pytest process beyond
+`PARTITIONS_PER_JOB`, and the contract test allows one, never two. On the
+slowest runner of those days (parts of up to 1,742 s after 314 s of
+collection) that projects to about 314 x 4/5 + (1,742 - 314) x 4/6 x 4/5,
+or 1,010 s, if four processes share the CPUs as five did, and to about
+1,270 s if halving each runner's work freed no CPU at all.
+
+The count is twenty-nine, on eleven jobs: the second carrier is the new
+partition, and the other twenty-seven stay three to a job, each with about
+2% less work (27.5 shares became 28). Their count was not otherwise raised.
+In the same ten runs the 267 ordinary partitions that finished took 606 to
+1,488 s (95th percentile 1,366 s), at least 17% under the deadline. One
+job's three partitions were killed at the deadline with 74 to 87% of their
+tests done, on a runner that took 176 s to collect against 112 to 119 s on
+that run's other slow runners. They would have needed about 2,100 to
+2,400 s, which thirty-one partitions would not have brought under the
+deadline either.
+
+That is eleven of the account's twenty concurrent slots. Each carrier job
+does about half of the baseline job one did, so the PostgreSQL group costs
+about 5 to 15 more runner-minutes per full run (about 200 now), and its
+longest job on a slow runner drops from job one's 31 minutes to the slowest
+database job's 25 or so. As before, selection runs the whole PostgreSQL
+group until a full run at twenty-nine publishes a map. When the parts near
+their deadline again, refit the hints from the parts' slowest-20 durations,
+and add parts while each carrier has a process to spare, or a carrier.
 
 ### Migrated template database
 
