@@ -1,0 +1,11 @@
+/* A stand-in product layer, so the shared shell has an accent (Sync's). */
+:root {
+  --accent: light-dark(#2563eb, #6b9bf5);
+  --accent-hover: light-dark(#1d4ed8, #8cb2f8);
+  --accent-text: light-dark(#1d4ed8, #8cb2f8);
+  --accent-soft: light-dark(#eef3fe, #1b2944);
+  --accent-on: light-dark(#ffffff, #0b1220);
+  --focus: light-dark(#2563eb, #8cb2f8);
+  --selection: light-dark(#cddffd, #2a4a86);
+}
+.tall { height: 60rem; }

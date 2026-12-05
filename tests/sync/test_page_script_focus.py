@@ -121,6 +121,20 @@ ALLOWED = [
         "a confirm dialog's answer replaced the administrators table: focus"
         " goes to the row's control again, else the table, through sync.js",
     ),
+    (
+        "shell.js",
+        "first.focus();",
+        "the shared shell's drawer (#2627; Sync's pages don't load it yet):"
+        " the person pressed the menu button to open it, so focus goes to"
+        " its first control while the page behind it is inert (UI-A-005)",
+    ),
+    (
+        "shell.js",
+        "toggle.focus();",
+        "the shared shell's drawer: the person closed it (the menu button,"
+        " Escape or the scrim), so focus goes back to the menu button,"
+        " out of the drawer that has left view",
+    ),
 ]
 
 

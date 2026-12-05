@@ -180,6 +180,12 @@
   padding: 2px;
   background: var(--logo-plate);
 }
+/* A browser without light-dark() (below Safari 17.5, Chrome 123, Firefox
+   120) would drop the whole declaration and leave the variable unset; it
+   draws only the light scheme, so the logo gets no backing (#2660). */
+@supports not (color: light-dark(currentcolor, currentcolor)) {
+  .brand-logo { --logo-plate: transparent; }
+}
 
 /* ---- Navigation -------------------------------------------------------- */
 
