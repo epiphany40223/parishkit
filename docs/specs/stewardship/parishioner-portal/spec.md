@@ -351,6 +351,19 @@ When census is enabled, show:
 - structured mailing address plus "same as home"; and
 - "opt out of all parish emails."
 
+The envelope number and registration date share a panel at the top of the
+page, followed by the parish's census text. The fields follow in three
+family panels, each with its heading, as on a Member's page
+([#2690](https://github.com/epiphany40223/parishkit/issues/2690)):
+**Home address**; **Mailing address**, which starts with "same as home" and
+also holds the mailing address's choices after a refresh and "Restore
+separate mailing draft"; and **Parish email**, the opt-out. An address's
+status (Updated, "Not available in parish records." or "Your requested
+change is awaiting parish review.") sits under its heading and keeps its
+room while empty, so typing that brings the Updated mark moves nothing
+below it; a used Restore button leaves its room behind for the same
+reason.
+
 Addresses contain country, line 1, optional line 2, city/locality,
 region/state, and postal code, in that order (#1777). Country comes first and
 defaults to United States, because it decides how the rest of the address is
