@@ -62,7 +62,11 @@ SHELL_PARTS = {
 # The converted pages, by the group that converts them (#2420).
 CONVERTED_GROUPS = {
     # A2a: My review work and Review one at a time (#2756).
-    "leader": (),
+    "leader": (
+        "my-review-work.html",
+        "review-wizard-start.html",
+        "review-wizard-page.html",
+    ),
     # A3: the review worklists (#2767, #2768).
     "worklists": (),
     # A4: Home (#2757).

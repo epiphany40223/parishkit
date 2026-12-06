@@ -93,7 +93,8 @@ def test_a_census_run_starts_moves_and_finishes(response_service, google):
         assert "<title>Review one at a time: Census changes, Family 1 of 1" in page
         assert page.count("Family 1 of 1</p>") == 2
         # The trail names the stream and progress once, not the parent twice.
-        crumbs = page.split('class="breadcrumbs"')[1].split("</nav>")[0]
+        # A converted page draws the family's breadcrumbs (#2756).
+        crumbs = page.split('class="breadcrumb"')[1].split("</nav>")[0]
         assert crumbs.count("Review one at a time") == 1
         assert re.search(r'aria-current="page">Census changes, Family 1 of 1', page)
         # Page 1 has no Previous; Finish is in the middle; Next at the right.
@@ -335,7 +336,10 @@ def test_a_leader_reviews_only_the_ministries_they_lead(response_service, google
         # One stream, so no "Stream:" line; the Sort is part of Advanced,
         # and the help names the leader's work (#2397).
         assert "Stream:" not in page
-        assert '<div data-show-when="mode=advanced"><label for="review-sort">' in page
+        assert (
+            '<div class="field" data-show-when="mode=advanced">'
+            '<label class="label" for="review-sort">'
+        ) in page
         assert "Review the join and leave requests for the Ministries you lead" in page
         # A stream the leader's menu does not offer is refused.
         assert start(browser)[0].status_code == 400
@@ -405,7 +409,7 @@ def test_staff_review_every_ministry_request(response_service, google):
         _, body = read(staff, START)
         assert b'id="review-stream-ministry"' in body
         # Staff's Sort is below the filters in either mode (#2397).
-        assert b'<div><label for="review-sort">' in body
+        assert b'<div class="field"><label class="label" for="review-sort">' in body
         assert start(staff, stream="ministry")[0].status_code == 303
         for table in REVIEW_TABLES:
             no_wizard_entry(staff, table)
