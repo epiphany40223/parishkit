@@ -13,10 +13,18 @@ from parishkit.config import load_yaml_config
 ROOT = Path(__file__).resolve().parents[2]
 SPECS = ROOT / "docs/specs/stewardship"
 PLANS = ROOT / "docs/plans/stewardship"
+# A file Stewardship's whole-suite run collects: pytest's default
+# python_files patterns under tests/, outside Sync's tree (which its own run
+# collects) and outside any node_modules.
+COLLECTED_FILE = re.compile(r"tests/(?:[^/]+/)*(?:test_[^/]*|[^/]*_test)\.py")
 
 
-def collect_test_nodes(root):
-    """Resolve exact pytest IDs without executing tests or inheriting selections."""
+def collect_test_nodes(root, paths=("tests",)):
+    """Resolve exact pytest IDs without executing tests or inheriting selections.
+
+    ``paths`` are what pytest collects, relative to ``root``: the whole
+    ``tests`` tree by default, or only some test files (#2732).
+    """
     environment = {
         key: value
         for key, value in os.environ.items()
@@ -27,7 +35,7 @@ def collect_test_nodes(root):
             sys.executable,
             "-m",
             "pytest",
-            "tests",
+            *paths,
             "--collect-only",
             "--collection-manifest",
             "-q",
@@ -55,6 +63,25 @@ def collect_test_nodes(root):
     return set(manifests[0])
 
 
+def referenced_test_files(nodes):
+    """The existing test files that hold ``nodes``, for ``collect_test_nodes``.
+
+    Collecting only these files proves what collecting the whole suite would
+    (#2732): node IDs are relative to the rootdir, and the same conftests
+    load. Pytest collects any file named on its command line, though, so a
+    path the whole-suite run would not collect (see COLLECTED_FILE), or a
+    file that does not exist, is left out, and its nodes stay uncollected.
+    """
+    return sorted(
+        path
+        for path in {node.split("::", 1)[0] for node in nodes}
+        if COLLECTED_FILE.fullmatch(path)
+        and not path.startswith("tests/sync/")
+        and "node_modules" not in path.split("/")
+        and (ROOT / path).is_file()
+    )
+
+
 def test_references_use_exact_collected_parameter_and_class_ids(tmp_path):
     """Fixtures, nested closures, and stale parameter IDs cannot satisfy a ref."""
     tests = tmp_path / "tests"
@@ -75,11 +102,30 @@ def test_references_use_exact_collected_parameter_and_class_ids(tmp_path):
         "    def test_method(self):\n"
         "        raise AssertionError('collection must not execute tests')\n"
     )
-    assert collect_test_nodes(tmp_path) == {
+    expected = {
         "tests/test_sample.py::test_top[one]",
         "tests/test_sample.py::test_top[two]",
         "tests/test_sample.py::TestGroup::test_method",
     }
+    assert collect_test_nodes(tmp_path) == expected
+    # Naming the file gives the same IDs as collecting the tree (#2732).
+    assert collect_test_nodes(tmp_path, ["tests/test_sample.py"]) == expected
+
+
+def test_only_files_the_whole_suite_collects_are_named():
+    """Pytest collects any file named on its command line, so a reference to
+    a helper module, Sync's tree or a missing file is never collected alone
+    and stays an uncollected reference (#2732)."""
+    real = "tests/stewardship/test_traceability.py"
+    assert referenced_test_files(
+        [
+            f"{real}::test_only_files_the_whole_suite_collects_are_named",
+            f"{real}::test_references_use_exact_collected_parameter_and_class_ids",
+            "tests/stewardship/source_scope.py::test_helper",
+            "tests/sync/test_appearance.py::test_page",
+            "tests/stewardship/test_no_such_file.py::test_gone",
+        ]
+    ) == [real]
 
 
 def specification_headings(path):
@@ -142,5 +188,9 @@ def test_every_spec_section_package_and_scenario_has_an_owner():
         assert all(isinstance(node, str) for node in tests)
         referenced_nodes.update(tests)
     if referenced_nodes:
-        missing = referenced_nodes - collect_test_nodes(ROOT)
+        # Only the referenced files: the whole suite took about 50 s (#2732).
+        files = referenced_test_files(referenced_nodes)
+        missing = referenced_nodes - (
+            collect_test_nodes(ROOT, files) if files else set()
+        )
         assert not missing, f"Uncollected scenario test references: {sorted(missing)}"
