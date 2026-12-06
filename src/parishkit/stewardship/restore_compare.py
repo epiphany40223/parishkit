@@ -46,6 +46,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from parishkit.child_start import start_child
 from parishkit.config import ConfigError
 
 from .child_stop import LimitReached, run_limited, stop_children
@@ -517,7 +518,7 @@ def copy_migrated(*, host, port, password, seconds=LOAD_SECONDS):
     # Plain Popen objects, not context managers: their exit waits for the
     # child with no limit, and a child stuck in the kernel after KILL is
     # left unreaped and reported instead (PS-R-015).
-    producer = subprocess.Popen(
+    producer = start_child(
         dump,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -527,7 +528,7 @@ def copy_migrated(*, host, port, password, seconds=LOAD_SECONDS):
     children = [producer]
     try:
         children.append(
-            subprocess.Popen(
+            start_child(
                 restore,
                 stdin=producer.stdout,
                 stdout=subprocess.DEVNULL,
