@@ -57,9 +57,14 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
         {% if parish_name %}<span class="brand-name">{{ parish_name }}</span><span class="brand-product">ParishKit Sync</span>{% else %}<span class="brand-name">ParishKit Sync</span>{% endif %}
       </span>
     </a>
-    <nav class="nav" aria-label="Main">
+    {% comment %}Each group with a heading collapses (UI-R-008): the shared
+    nav-groups.js puts a button in its heading and remembers collapsed groups
+    in this browser under pk-nav-collapsed:sync, keyed by the group's id. It
+    loads without defer right after the navigation, so remembered groups are
+    set before the page below is parsed, never jumping after it shows.{% endcomment %}
+    <nav class="nav" aria-label="Main" data-nav-collapse="sync">
       {% for group in nav_groups %}
-      <div class="nav-group">
+      <div class="nav-group"{% if group.heading %} data-nav-group="{{ group.heading|slugify }}"{% endif %}>
         {% if group.heading %}<h2 class="nav-heading">{{ group.heading }}</h2>{% endif %}
         <ul>
           {% for entry in group.entries %}
@@ -69,6 +74,7 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
       </div>
       {% endfor %}
     </nav>
+    <script src="{% static 'parishkit/nav-groups.js' %}"></script>
     {% block sidebar_foot %}
     {% comment %}The foot of the sidebar (Sync UI spec, "Shell"): the appearance
     switch, a three-way radio group saved in place by sync.js (UI-V-001 to
