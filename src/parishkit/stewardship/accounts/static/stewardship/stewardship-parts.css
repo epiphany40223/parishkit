@@ -311,9 +311,15 @@ nav.table-nav { display: flex; flex-wrap: wrap; align-items: center; justify-con
 .level-icon-error, .level-icon-critical { color: var(--danger); }
 .level-icon-unknown { color: var(--text-muted); }
 :is(.stage-chip, .status-badge) .level-icon { width: .8rem; height: .8rem; color: currentColor; }
-/* The tag a redrawn row shows when someone else changed it (#2174). */
+/* The tag a redrawn row shows when someone else changed it (#2174). In a
+   cell it goes under the stage as a block that fills the cell and wraps
+   its words; contain: inline-size keeps its width out of the column's
+   sizing, so showing it never widens the column and moves every row
+   (#2768, as the classic rule). The block ends its line, so the <br>
+   before a row's decision line is not drawn. */
 .live-changed { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .45rem; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-text); font-size: var(--text-xs); font-weight: 600; }
-td > .live-changed { display: flex; width: max-content; margin-top: var(--s1); }
+td > .live-changed { display: flex; contain: inline-size; margin-top: var(--s1); }
+td > .live-changed:not([hidden]) + br { display: none; }
 
 /* ---- Notices, panels and live lines a partial or ui-v1.js draws ---------- */
 

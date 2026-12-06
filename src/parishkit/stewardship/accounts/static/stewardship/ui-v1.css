@@ -817,26 +817,6 @@ input[data-time-entry=list] { max-width: 24rem; }
    data-live-stale; System health's Accept this change once, #530) says so
    on a reserved line (reserve-lines-wrap), in the error colour. */
 [data-live-stale-note] { color: var(--error-ink); font-weight: 600; }
-/* The answer to a row's action on a worklist (#528, Census changes and Roster
-   changes to enter): two lines kept while empty, so the answer appearing
-   never moves the table under the pointer. */
-.action-status { min-height: 3.2em; min-height: 2lh; margin-block: .5rem; font-weight: 600; }
-.action-status > p { margin: 0; }
-/* A review worklist's notice (#1681) sits between its filters and its
-   table and is one line, kept while empty (R38 finding 10): it answers the
-   reader's own last decision, so it needs no second line, and its margins
-   are the gap the table would have under the filters anyway. */
-/* A longer notice (a long item name; Linux's wider fonts wrapped the
-   overtaken-decision notice at 700 and 1024 px) is cut short with an
-   ellipsis rather than taking another line, as .review-outcome is. The
-   line is not a live region: the element still holds the whole text, so
-   a screen reader reading it hears it whole, and the decision itself is
-   announced by ui-v1.js's shared announce(). */
-.action-status.worklist-notice { min-height: 1.6em; min-height: 1lh; margin-block: 0 .5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* On a phone a notice naming its item can wrap (Linux's wider fonts wrap
-   it at 390 px), so the line keeps two lines there, still with no margin
-   above it. */
-@media (max-width: 40rem) { .action-status.worklist-notice { min-height: 3.2em; min-height: 2lh; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; } }
 /* A status line that wraps keeps the lines it can take (#757): two, or
    three on a phone, where a long sentence in a wide font needs a third. Its
    emptying then never moves the buttons below it. */
@@ -2396,8 +2376,10 @@ h1:has(+ details.about-page) { display: inline-block; margin-inline-end: 1.25rem
 .icon-button .action-icon { width: 1.15rem; height: 1.15rem; }
 .icon-button-danger { color: var(--error-ink); border-color: var(--error-border); }
 .icon-button-danger:not(:disabled):hover { background: var(--error-bg); color: var(--error-ink); }
-/* The review worklist (#1681; UX conventions, "Row actions and
-   confirmation"): the icon of a decision or mark in force is drawn selected,
+/* The Family hub's review rows (#2064; the review worklists and the review
+   wizard draw labelled decisions, stewardship-review.css, #2768; UX
+   conventions, "Row actions and confirmation"): the icon of a decision or
+   mark in force is drawn selected,
    filled with its status look's line colour (.status-working for an
    accepted decision or a mark, .status-unknown for Ignored) with the glyph
    in --paper (white on the light scheme, dark on the dark one, so it keeps
@@ -2432,174 +2414,6 @@ h1:has(+ details.about-page) { display: inline-block; margin-inline-end: 1.25rem
 td > .live-changed { display: flex; contain: inline-size; margin-block-start: .25rem; }
 td > .live-changed:not([hidden]) + br { display: none; }
 .live-changed .level-icon { color: var(--accent); }
-/* A worklist's filters are always open (no Filters disclosure), on one
-   compact row that wraps only when the window is too narrow for it
-   (#1653), so a laptop window (1366 px, Admin menu beside) holds a
-   stream's fields and Apply filters and Clear filters on one row and its
-   first rows show on the first screen. A select's cell starts at 8rem and
-   shares the row's spare room up to 11rem, so a choice such as "All my
-   Ministries" reads whole when there is room; a search's cell is a fixed
-   10.5rem (24rem when Stage is the only other field, below), its long
-   label wrapping above it rather than being cut. Only the selects grow,
-   and their labels are short, so the fields' row keeps its height with
-   Apply and Clear beside it or not, which the shared placement's
-   measurement needs. The form takes the content's whole width (not the
-   60rem of other forms), the cells' gap is narrower, and a select's inner
-   padding is slimmer. The fields line up along the row's foot. Apply
-   filters and Clear filters (.filter-actions) are placed by the shared
-   three-step rule like every filter form's (#table-filters rules above,
-   ui-conventions "Clear filters"): beside the last field, or Clear under
-   Apply when a two-line label already makes the row that tall (Ministry
-   requests' five fields). A wrapping row, not the Filters panel's equal
-   grid columns, because a grid cell can be narrower than the pair with
-   Linux's or WebKit's wider fonts. On a phone each field takes the whole
-   row. The reserved hint takes its own row. */
-.worklist-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; max-width: none; margin-block: .5rem; }
-.worklist-filters label { margin: 0 0 .25rem; font-size: .925rem; }
-.worklist-filters > div:not(.filter-actions) { flex: 1 1 8rem; min-width: 0; max-width: 11rem; margin: 0; }
-.worklist-filters > div:has(> input[name=search]) { flex: 0 0 10.5rem; max-width: none; }
-/* With Stage and a search alone (Additional information, Pledges), the row
-   has room to spare, so the search takes 24rem and its long label one or
-   two lines rather than three. The form's divs are then Stage, the search
-   and the buttons' pair: no fourth. */
-.worklist-filters:not(:has(> div:nth-of-type(4))) > div:has(> input[name=search]) { flex-basis: 24rem; }
-.worklist-filters select:not([multiple]):not([size]) { padding-inline: .6rem 2rem; background-position: right .6rem center; }
-.worklist-filters > div > :is(input, select) { width: 100%; max-width: none; }
-.worklist-filters > :is(p, [data-complete-hint]) { flex-basis: 100%; margin: 0; }
-/* A worklist filter whose choices are long phrases (Limitations' Show,
-   #1685) starts at two cells and their gap, and grows further, so its
-   chosen text reads whole; on a phone it takes the whole row like every
-   field (below). */
-.worklist-filters > div.wide { flex-basis: 16.5rem; max-width: 24rem; }
-/* The search's own widths name the form, so their phone rule does too. */
-@media (max-width: 40rem) { .worklist-filters > div:not(.filter-actions), .worklist-filters > div:has(> input[name=search]), .worklist-filters:not(:has(> div:nth-of-type(4))) > div:has(> input[name=search]) { flex-basis: 100%; max-width: none; } }
-/* The review worklist's first row on a laptop's first screen (#1950).
-   The filter form's reserved complete-gate hint is drawn on the notice's
-   reserved line just below the form, not on a line of its own: it stays
-   in the form (the gate finds it there, and Apply filters names it) but is
-   taken out of the row's flow. A decision's notice wins the line: while
-   the notice has words the hint is not drawn, even if the filters are
-   held, since a row's icons and the bulk buttons sit outside the form and
-   keep working then, and their answer (an overtaken decision among them)
-   must be read. Apply filters is still unavailable and still names the
-   hint in aria-describedby, which reads a hidden element's words, so the
-   reason reaches assistive technology. With no notice the hint shows
-   there while the filters are held. Both lines stay reserved, so neither
-   appearing ever moves the table (ui-conventions, No layout shift). */
-.worklist-filters { position: relative; }
-.worklist-filters > [data-complete-hint] { position: absolute; inset-inline: 0; top: calc(100% + .5rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.worklist-filters:has(+ .worklist-notice > p) > [data-complete-hint] { visibility: hidden; }
-/* On a phone the notice keeps two lines, so the hint may wrap onto both. */
-@media (max-width: 40rem) { .worklist-filters > [data-complete-hint] { white-space: normal; } }
-/* The table region's spacing is tighter than other tables': the bulk
-   buttons' gap is the filters' 0.5rem and their side padding 0.875rem,
-   so at 1366 px the selected count stays on the buttons' line instead of
-   wrapping onto one of its own, even with Linux's wider fonts (Census
-   changes and Ministry requests have six buttons). Select all still
-   reserves its longer text, Clear selection, at that padding (#563); the
-   count keeps its reserved width. The top navigator, the bulk bar and the
-   table sit closer, and the caption keeps its words and style with
-   slimmer padding. */
-.worklist-table .bulk-bar { gap: .5rem; margin-block: .5rem; }
-.worklist-table .bulk-bar button { padding-inline: .875rem; }
-.worklist-table .bulk-bar [data-select-all-button] { min-width: calc(15ch + 1.75rem + 2 * var(--button-border-width)); }
-.worklist-table > nav.table-nav:first-child { margin-block: 0 .5rem; }
-.worklist-table .table-scroll { margin-block: .5rem .75rem; }
-.worklist-table caption { padding-block: .3rem; }
-/* Review work tables (ui-conventions "Review work tables", #2124): every
-   stream's review worklist, drawn once by components/review-worklist.html.
-   Names, fields and stages keep a minimum width and wrap only between words
-   (break-word breaks a word only when it alone is wider than the cell,
-   never letter by letter as main's overflow-wrap: anywhere did); free text
-   wraps at word boundaries first. The Actions cell holds its icons two to a
-   line. The table's own box is a size container, so the rows stack as cards
-   whenever it is narrower than 57rem (912 px), whatever the window:
-   the Admin menu takes part of a wide window, none of a narrow one. Only
-   that box: a container around the row dialogs moved their fields as they
-   changed in WebKit. */
-.worklist-table .table-scroll { container: review-worklist / inline-size; }
-.review-table { width: 100%; }
-.review-table th, .review-table td { overflow-wrap: break-word; word-break: normal; }
-/* Less side padding than other whole-word tables, so the widest (Ministry
-   requests, with long names) keeps its table at a 1280 px window with the
-   Admin menu open, even in Linux's wider DejaVu Sans (#2181). */
-.data-table.review-table th, .data-table.review-table td { padding-inline: .375rem; }
-.review-table .name-cell, .review-table tbody th[scope=row] { min-width: 7rem; }
-.review-table .field-cell { min-width: 6rem; }
-/* A stage's longest word ("interested", in "Declined / no longer
-   interested") is about 75 px in DejaVu Sans, so 5.75rem keeps it whole.
-   A short answer with its marker, "Leave (cannot participate)", wraps
-   between words onto two lines (#2181); 8.5rem keeps "Leave (cannot"
-   (about 114 px in DejaVu Sans) on the first, so the value never needs a
-   third line, which its two-line clamp would hide. DejaVu Sans is the
-   widest of the fonts the tests use, so do not tighten these on a
-   narrower one. */
-.review-table .stage-cell { min-width: 5.75rem; }
-.review-table .values-cell { min-width: 8.5rem; max-width: 18rem; }
-.review-table .dates-cell { min-width: 9rem; }
-/* Names are cut short last (ui-conventions "Table fit and row height",
-   cut-short values): a Family or Member name (name-clamp) and a Ministry
-   name wrap between words to two lines, then clamp, whole in their tip
-   (#1136); a badge beside a name or a Ministry wraps under it, its own
-   words wrapping too, rather than widening the column. The Ministry's
-   13rem holds a name as long as any in use whole on two lines even in
-   Linux's wider DejaVu Sans ("Hospitality and welcome" is about 197 px
-   there); 12rem cut it to a third line at 1280 px. */
-.review-table .cell-clamp { min-width: 13rem; max-width: 16rem; }
-.review-table .cell-clamp.name-clamp { min-width: 6rem; max-width: 10rem; }
-.review-table .cell-with-badge { flex-wrap: wrap; gap: .2rem .4rem; }
-.review-table .status-badge { white-space: normal; }
-.review-table .cell-detail, .review-table .value-old,
-.review-table .value-label { color: var(--muted); }
-.review-table .cell-detail { font-size: .875rem; font-variant-numeric: tabular-nums; }
-.review-table .value-label { display: block; font-size: .8125rem; line-height: 1.3; margin-block-start: .25rem; }
-/* The two sort controls of a stacked heading keep 24px targets
-   (WCAG 2.2 target size). */
-.review-table .stacked-heading .sort-link { display: inline-flex; align-items: center; min-height: 24px; }
-/* A long value that two lines hold after all keeps its Show all's line
-   but hides it (ui-v1.js), so no row changes height. */
-.review-table .cell-more-unneeded { visibility: hidden; }
-.review-table .value-new { display: flex; gap: .3rem; align-items: baseline; }
-.review-table .value-new > :not(.value-arrow) { min-width: 0; }
-.review-table .stage-cell .stage-chip { white-space: normal; }
-.review-table .review-actions { white-space: normal; width: calc(2 * var(--button-min-height) + .5rem); min-width: calc(2 * var(--button-min-height) + .5rem); box-sizing: content-box; }
-.review-table .review-actions .icon-button { margin-block: 0 .35rem; }
-.review-table .review-actions .icon-button:nth-of-type(2n) { margin-inline-end: 0; }
-/* A value clamped to two lines; its Show all (a toggletip styled as a link)
-   sits under it, and its bubble floats over the page, so it moves nothing. */
-.review-table .value-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.review-table .clamped, .review-table .cell-more { display: block; }
-.review-table .toggletip-button.cell-more-button { display: inline; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; background: none; color: var(--link); font: inherit; font-size: .875rem; font-style: normal; font-weight: 400; text-decoration: underline; }
-.review-table .toggletip-button.cell-more-button::before { inset: -.25rem; }
-.review-table .toggletip-button.cell-more-button:not(:disabled):hover, .review-table .toggletip-button.cell-more-button[aria-expanded=true] { background: none; color: var(--link); }
-.review-table .cell-more-bubble { max-width: min(30rem, calc(100vw - 2rem)); max-height: 50vh; overflow: auto; white-space: pre-line; overflow-wrap: break-word; }
-/* The card layout: each row a card of label/value pairs, its name first
-   between its selection box and its actions (on the card's first line, so
-   a decision that adds lines to the card never moves them), then the other
-   cells, flowing side by side where the card has room; the headings a row
-   of sort controls above the cards. */
-@container review-worklist (width < 57rem) {
-  .review-table, .review-table > tbody, .review-table > tbody > tr,
-  .review-table > tbody > tr > * { display: block; }
-  .review-table > thead > tr { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding: .4rem .6rem; }
-  .review-table > thead > tr > th { padding: 0; border: 0; background: none; }
-  .review-table > thead > tr > th:not(.select-col):not([data-sort-column]) { display: none; }
-  .review-table > thead .stacked-heading { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
-  .review-table > thead .stacked-heading > .stack-line:not(:has(.sort-link)) { display: none; }
-  .review-table > tbody > tr { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding: .6rem; border-block-start: 1px solid var(--border); }
-  .review-table > tbody > tr > * { flex: 1 1 11rem; min-width: 0; max-width: none; width: auto; padding: 0; border: 0; text-align: start; }
-  .review-table > tbody > tr > * { order: 2; }
-  .review-table > tbody > tr > :is(.select-col, th[scope=row], .review-actions) { order: 1; }
-  .review-table > tbody > tr::after { content: ""; order: 1; flex-basis: 100%; }
-  .review-table > tbody > tr > .select-col { flex: 0 0 auto; }
-  .review-table > tbody > tr > th[scope=row] { flex: 1 1 0; }
-  .review-table > tbody > tr > [colspan] { flex-basis: 100%; }
-  .review-table > tbody > tr > .review-actions { flex: 0 0 auto; }
-  .review-table > tbody > tr > td.review-actions[data-label]::before { content: none; }
-  .review-table > tbody > tr > [data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: .8125rem; font-weight: 400; line-height: 1.3; }
-  .review-table .review-actions { width: calc(2 * var(--button-min-height) + .5rem); }
-  .review-table .cell-clamp.name-clamp { max-width: 100%; }
-}
 .button-danger { background: var(--error-border); border-color: var(--error-border); color: var(--paper); }
 .button-danger:not(:disabled):hover { background: var(--error-ink); border-color: var(--error-ink); }
 .confirm-dialog { margin: 12vh auto auto; width: min(34rem, calc(100vw - 2rem)); padding: 1.25rem 1.5rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); color: var(--ink); box-shadow: var(--shadow); }

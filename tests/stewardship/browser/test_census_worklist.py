@@ -588,9 +588,12 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     """A New Member's Entered by hand opens its own dialog with an optional
     ParishSoft Member ID (#1749); a refused ID is shown at the field, and
     the recorded mark answers with the row Entered by hand, naming the ID,
-    in place. A refresh Conflict row says why under its stage."""
+    in place, its ID correction added without widening the Actions column
+    (#2768). A refresh Conflict row says why under its stage."""
     page.goto(component_origin + NEW_MEMBER)
     page.evaluate(MARK)
+    actions = page.locator(".review-table thead th").last
+    width = actions.evaluate("node => node.getBoundingClientRect().width")
     has_text(
         row(page, 5).locator(".help"),
         "ParishSoft no longer holds the update.",
@@ -656,6 +659,9 @@ def test_a_new_members_entered_by_hand_asks_for_its_member_id(
     has_text(row(page, 4).locator(".stage-chip .status-word"), "Entered by hand")
     has_text(row(page, 4).locator(".help"), "Accepted. ParishSoft Member ID 7.")
     assert page.evaluate(MARKED) == "kept"
+    words = row(page, 4).locator(".decision-word").all_inner_texts()
+    assert words[-1] == "ID", words
+    assert actions.evaluate("node => node.getBoundingClientRect().width") == width
 
 
 def test_correcting_a_new_members_member_id(page, component_origin, axe_source):

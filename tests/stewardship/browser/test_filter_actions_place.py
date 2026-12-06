@@ -81,10 +81,21 @@ def fits(step, shown, alone):
         return False
     if abs(shown["form"] - alone["form"]) > 1:
         return False
-    if any(
-        abs(a - b) > 1
-        for now, then in zip(shown["fields"], alone["fields"], strict=True)
-        for a, b in zip(now, then, strict=True)
+    # Every field keeps its line: its box ends where it did, and the row's
+    # top stays. A field's label may take a second line inside the row's
+    # band (ui-v1.js measures the band, ui-conventions "Clear filters"):
+    # Census changes' "How it reaches ParishSoft" does beside the stacked
+    # pair at 768 px in the family look (#2768), with no box moving.
+    if (
+        any(
+            abs(now[1] - then[1]) > 1
+            for now, then in zip(shown["fields"], alone["fields"], strict=True)
+        )
+        or abs(
+            min(top for top, _ in shown["fields"])
+            - min(top for top, _ in alone["fields"])
+        )
+        > 1
     ):
         return False
     # The pair sits within the fields' last row (its line's band).

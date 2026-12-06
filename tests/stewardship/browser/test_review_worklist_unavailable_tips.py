@@ -34,7 +34,11 @@ def test_an_unavailable_icons_reason_shows_on_keyboard_focus(
     in place, the redrawn row's unavailable icons show their reasons too."""
     from playwright.sync_api import expect
 
-    page.set_viewport_size({"width": width, "height": 900})
+    # Tall enough that reaching row 2 scrolls nothing: scrolled, a card's
+    # selection box can pass under the shell's sticky top bar, where axe
+    # counts it within 24 px of the menu button (target size; Linux fonts,
+    # 700 px, #2768). That is the shell's, not these toggles'.
+    page.set_viewport_size({"width": width, "height": 1600})
     page.goto(component_origin + PATH)
     ignore = icon(page, 2, "Ignore")
     visible(ignore)

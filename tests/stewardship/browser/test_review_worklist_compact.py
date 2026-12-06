@@ -2,12 +2,12 @@
 
 Its filters sit on one row at laptop width, so with the Testing banner
 shown the first table row starts inside a 1366×768 window on Census
-changes, Additional information, Pledges and Ministry requests (where it
-started about 1,037 px down). Ministry requests' By Ministry counts are a
-closed disclosure on the heading's row, remembered open per browser
-(remember-open-v1.js) without moving the page after it shows, and
-opening About this page, by hand or remembered, never moves its
-control. At phone widths the fields stack with no sideways scroll, and
+changes, Additional information, Pledges, Limitations and Ministry
+requests (where it started about 1,037 px down). Ministry requests' By
+Ministry counts are a closed disclosure on the heading's row, remembered
+open per browser (remember-open-v1.js) without moving the page after it
+shows, and opening About this page, by hand or remembered, never moves
+its control. At phone widths the fields stack with no sideways scroll, and
 the dark scheme passes axe's contrast checks. In Chromium and WebKit.
 """
 
@@ -16,6 +16,7 @@ import pytest
 from .census_components import PATH as CENSUS
 from .followup_components import ENTRY, REQUESTS
 from .information_components import PATH as INFORMATION
+from .limitations_components import PATH as LIMITATIONS
 from .pledges_components import PATH as PLEDGES
 from .test_charts import assert_clean, watch
 from .waits import eventually
@@ -23,7 +24,7 @@ from .waits import eventually
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
 )
-PAGES = (CENSUS, INFORMATION, PLEDGES, REQUESTS, ENTRY)
+PAGES = (CENSUS, INFORMATION, PLEDGES, LIMITATIONS, REQUESTS, ENTRY)
 AXE = """async () => (await axe.run(document, {
   runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
 })).violations.map(({id,impact}) => ({id,impact}))"""

@@ -21,6 +21,10 @@ from parishkit.stewardship.pipeline import (
     census_addition_actions,
     census_addition_placement,
 )
+from parishkit.stewardship.reports.census_worklist import (
+    ADD_MEMBER_ID,
+    CORRECT_MEMBER_ID,
+)
 from parishkit.stewardship.web.review_worklist import Column, build, labelled_name
 from parishkit.stewardship.web.tables import paginate
 
@@ -285,3 +289,17 @@ def test_a_labelled_name_follows_a_later_rewrite():
     assert labelled_name({"text": "Accept", "label": "Already in ParishSoft"}) == (
         "Accept: Already in ParishSoft"
     )
+
+
+def test_the_member_id_remark_never_widens_the_actions():
+    """A census New Member's Member ID remark joins its row once the row is
+    marked Entered by hand (#1773). Labelled, its word is shorter than
+    Entered's, so the Actions column keeps its width and no other row's
+    cells move (UI-R-011, #2768); its name still holds the word."""
+    for remark in (CORRECT_MEMBER_ID, ADD_MEMBER_ID):
+        assert remark.button == "ID"
+        # Characters stand in for width here; test_census_worklist.py
+        # measures the drawn column in the browser.
+        assert len(remark.button) < len(WORDS["entered_by_hand"])
+        label = remark.label.format(name="Pat")
+        assert labelled_name({"text": remark.button, "label": label}) == label

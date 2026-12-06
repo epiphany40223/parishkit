@@ -3,7 +3,9 @@
  * (a Ministry leader's two steps; Staff's stream panels with Review one at
  * a time beside them), Review one at a time (its start page and each
  * wizard page) and the review worklists (Ministry requests and a leader's
- * Review in bulk, #2767). Only those pages load it, after the base's sheets
+ * Review in bulk, #2767; Census changes, Pledges, Additional information,
+ * with an Information request's own page, and Limitations, #2768). Only
+ * those pages load it, after the base's sheets
  * (admin-page.html, stewardship-parts.css). Tokens only.
  *
  * Behaviour and layout rules carried over from the classic sheets
@@ -182,11 +184,12 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 /* The filters: one compact row that wraps only when the window is too
    narrow, so at 1366 px the fields and Apply and Clear share a row and the
    first rows show on the first screen (#1653). A select starts at 8rem
-   and grows to 11rem; a search is a fixed 10.5rem (24rem beside Stage
+   and grows to 12rem, which holds Census changes' "Automatic and by hand"
+   whole (#2768); a search is a fixed 10.5rem (24rem beside Stage
    alone). On a phone each field takes the whole row. */
 .worklist-filters { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2) var(--s3); margin: 0 0 var(--s2); }
 .page .worklist-filters label { margin: 0 0 var(--s1); font-size: var(--text-sm); }
-.worklist-filters > div:not(.filter-actions) { flex: 1 1 8rem; min-width: 0; max-width: 11rem; margin: 0; }
+.worklist-filters > div:not(.filter-actions) { flex: 1 1 8rem; min-width: 0; max-width: 12rem; margin: 0; }
 .worklist-filters > div:has(> input[name=search]) { flex: 0 0 10.5rem; max-width: none; }
 .worklist-filters:not(:has(> div:nth-of-type(4))) > div:has(> input[name=search]) { flex-basis: 24rem; }
 .worklist-filters > div.wide { flex-basis: 16.5rem; max-width: 24rem; }
@@ -310,4 +313,15 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
   .review-table .decision-buttons { display: flex; flex-wrap: wrap; }
   .review-table .cell-clamp.name-clamp, .review-table .member-contact { max-width: 100%; }
 }
+
+/* ---- An Information request's own page (information.html, #2768) -------- */
+
+/* Its sections a little apart, the contact details as label and value
+   side by side, and a long email address breaking rather than widening
+   the page at 320 px. */
+#information-item h2 { margin: var(--s5) 0 var(--s2); font-size: var(--text-lg); }
+#information-item h3 { margin: var(--s3) 0 var(--s1); font-size: var(--text-base); }
+#information-item dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s4); margin: 0 0 var(--s3); }
+#information-item dt { color: var(--text-muted); }
+#information-item dd { margin: 0; overflow-wrap: anywhere; }
 @media print { .review-wizard-nav { display: none; } }
