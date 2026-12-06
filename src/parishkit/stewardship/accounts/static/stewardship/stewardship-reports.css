@@ -12,11 +12,11 @@
  * stewardship-admin.css cannot hold these: the bridge imports it on every
  * classic page, and it names no classic class.
  *
- * The first part draws those shared partials. It overlaps the sheets of
- * the other conversions in flight (stewardship-parts.css, #2756, and
- * stewardship-overview.css, #2757); whichever lands later moves its shared
- * rules into one of them rather than keep two copies. The second part is
- * the Reports pages' own layout.
+ * The first part draws those shared partials where these pages need more
+ * than stewardship-parts.css, which admin-page.html links first, gives
+ * them; rules the two would share byte for byte are only there, and the
+ * ones that differ merge with it later (#2804). The second part is the
+ * Reports pages' own layout.
  * Behaviour stays in ui-v1.js, chart-v1.js and live-status-v1.js, through
  * data attributes.
  * Specification: docs/specs/stewardship/ui/spec.md; the Reports pages'
@@ -28,16 +28,13 @@
 
 /* ---- About this page ({% aboutpage %}), until help topics replace it ---- */
 
-details.about-page { margin: 0 0 var(--s4); }
 details.about-page > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
 details.about-page > summary::-webkit-details-marker { display: none; }
 details.about-page > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
 details.about-page[open] > summary::before { transform: rotate(45deg); }
-.about-page-body { margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); font-size: var(--text-md); }
 
 /* ---- The "i" toggletip (toggletip.html; ui-v1.js opens and places it) --- */
 
-.toggletip { display: inline-block; vertical-align: middle; }
 .toggletip-button { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: italic 700 var(--text-sm) / 1 var(--font); cursor: pointer; }
 .toggletip-button:hover, .toggletip-button[aria-expanded="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); }
 .toggletip-bubble { position: fixed; z-index: 20; display: block; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--text-md); font-weight: 400; line-height: 1.4; white-space: normal; }
@@ -146,7 +143,6 @@ th:not([aria-sort]) .sort-indicator { opacity: .5; }
 
 /* ---- Export actions (export-actions.html) -------------------------------- */
 
-.export-actions, .export-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .export-actions { margin: 0; }
 /* The status line after the row (ui-v1.js writes it) keeps two lines'
    room, three on a phone, so a message that wraps moves nothing (#757,
@@ -178,15 +174,10 @@ details.chart-table > summary { color: var(--accent-text); font-size: var(--text
 .chart-notes { margin: var(--s2) 0 0; padding-inline-start: var(--s5); font-size: var(--text-sm); color: var(--text-muted); }
 
 /* The classic tables chart.html draws: the family's table look. */
-.data-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .data-table :is(th, td) { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; white-space: nowrap; }
 .data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
-.data-table tbody tr:last-child > * { border-bottom: 0; }
 
 /* ==== The Reports pages ==================================================== */
-
-/* The breadcrumbs sit right above the heading line (as #2756 draws them). */
-.page > .breadcrumb + .page-header { margin-top: 0; }
 
 /* Each figure region's parts, evenly spaced. The figures status is a live
    region with nothing shown until newer figures are being prepared (its
@@ -216,7 +207,6 @@ details.chart-table > summary { color: var(--accent-text); font-size: var(--text
 .compare-day .field { margin-bottom: var(--s4); }
 .compare-day-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
 .compare-day-row .input { width: 7rem; }
-.errorlist { margin: 0; padding: 0; list-style: none; color: var(--danger); font-size: var(--text-sm); font-weight: 600; }
 
 /* Pledge distribution (#1221): every year's pane sits in the same grid
    cell, so the section is as tall as the tallest year's and choosing
