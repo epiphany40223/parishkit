@@ -291,6 +291,15 @@ def test_the_page_list_matches_the_files():
     assert sorted(PAGES) == [p.name for p in stewardship_pages()]
 
 
+def test_sync_pages_are_found():
+    """Sync's pages are on disk, so their checks below never skip as NOTSET.
+
+    An empty parameter list only skips, and Stewardship's host run does not
+    fail on skips; a missing or unmounted directory fails here instead.
+    """
+    assert sync_pages()
+
+
 @pytest.mark.parametrize("page", stewardship_pages(), ids=lambda p: p.name)
 def test_stewardship_page_is_clean(page):
     """Inline content, links and external URLs, per Stewardship page."""
