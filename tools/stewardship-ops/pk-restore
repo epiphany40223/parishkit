@@ -1003,6 +1003,7 @@ remove_copies() {
     # Like every `sh -c` here, a fixed script whose values come in as
     # positional parameters, never parsed as shell (PS-R-001, proposed,
     # #2670).
+    # shellcheck disable=SC2016  # the sh -c script is constant; $1 and $2 expand in it (PS-R-001)
     limited "$LIMIT_QUERY" "deleting the dump copies" "${pg[@]}" \
         sh -c 'rm -rf -- "$1"/pk-restore-*' sh "$STORE_INSIDE" </dev/null
 }
@@ -2074,6 +2075,7 @@ if [ "$from" -le 6 ]; then
     # memory-backed /tmp), and deleted on any outcome (finish).
     inside=$STORE_INSIDE/pk-restore-$stamp
     copies=$inside
+    # shellcheck disable=SC2016  # the sh -c script is constant; $1 and $2 expand in it (PS-R-001)
     background "$LIMIT_COPY" "copying the dump into the PostgreSQL store" "${pg[@]}" \
         timeout "$LIMIT_COPY" sh -c 'umask 077 && mkdir -- "$1" && cat >"$1/restore.pgdump"' sh "$inside" <"$dump" ||
         refuse "copying the dump failed"
@@ -2086,6 +2088,7 @@ if [ "$from" -le 6 ]; then
     # (killing the `docker exec` client does not; stop_conversion).
     mark=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
     [[ $mark =~ ^[0-9a-f]{32}$ ]] || refuse "no random mark could be made for the conversion"
+    # shellcheck disable=SC2016  # the sh -c script is constant; $1 and $2 expand in it (PS-R-001)
     background "$LIMIT_CONVERT" "pg_restore --file" "${pg[@]}" \
         timeout "$LIMIT_CONVERT" sh -c 'printf %s "$2" >"$1/convert.mark" && exec env "PK_RESTORE_RUN=$2" pg_restore --file="$1/restore.sql" -- "$1/restore.pgdump"' sh "$inside" "$mark" </dev/null ||
         refuse "pg_restore could not convert the dump"
@@ -2093,10 +2096,12 @@ if [ "$from" -le 6 ]; then
     # The schema reset first; the marker that proves the commit last. The
     # cascade's notices (one line per dropped object) are not logged, as
     # the dump's own SQL does not log them either; warnings and errors are.
+    # shellcheck disable=SC2016  # the sh -c script is constant; $1 and $2 expand in it (PS-R-001)
     printf '%s\n' "SET client_min_messages = warning;" \
         "DROP SCHEMA public CASCADE;" "CREATE SCHEMA public;" \
         "GRANT USAGE ON SCHEMA public TO PUBLIC;" |
         limited "$LIMIT_QUERY" "writing the schema reset" "${pg[@]}" sh -c 'umask 077 && cat >"$1/prefix.sql"' sh "$inside"
+    # shellcheck disable=SC2016  # the sh -c script is constant; $1 and $2 expand in it (PS-R-001)
     printf "COMMENT ON SCHEMA public IS '%s';\n" "$loaded_marker" |
         limited "$LIMIT_QUERY" "writing the load marker" "${pg[@]}" sh -c 'umask 077 && cat >"$1/suffix.sql"' sh "$inside"
     # Room again, now that the SQL is on disk at its real size: the load
@@ -2104,6 +2109,7 @@ if [ "$from" -le 6 ]; then
     # the old ones stay until the commit); on a new host, whose database is
     # empty, about twice the SQL.
     if [ "$replace" -eq 1 ]; then
+        # shellcheck disable=SC2016  # the sh -c script is constant; $1 and $2 expand in it (PS-R-001)
         sql_bytes=$(limited "$LIMIT_QUERY" "measuring the SQL" "${pg[@]}" sh -c 'wc -c <"$1/restore.sql"' sh "$inside" </dev/null)
         sql_bytes=${sql_bytes//[[:space:]]/}
         [[ $sql_bytes =~ ^[0-9]+$ ]] || refuse "cannot read the converted SQL's size"
