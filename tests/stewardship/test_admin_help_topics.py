@@ -26,6 +26,7 @@ from parishkit.stewardship.help import access, rendering, topics
 from parishkit.stewardship.pipeline import TERMS, Stage, Stream, role_actions
 from parishkit.stewardship.reports import (
     census_changes,
+    census_publication,
     information_worklist,
     limitations,
     pledge_review_views,
@@ -635,6 +636,9 @@ GIVEN_A_TOPIC = frozenset(
         "review_wizard_page",
     }
 )
+# Update ParishSoft, the last Review work page (#2745), in a block of its own
+# so the other menu groups' additions above do not touch it.
+GIVEN_A_TOPIC |= {"update_parishsoft"}
 # The pages added since with no topic, each with the reason it has none, which
 # the pull request's reviewer accepts: {"page": "why no topic can cover it yet"}.
 ADDED = {}
@@ -728,6 +732,11 @@ IT_TERMS = re.compile(
 )
 SUMMARY_WORDS = 25
 PARAGRAPH_WORDS = 60
+
+# Update ParishSoft's Outcome column, worded where the page draws it from.
+TABLE_LABELS["update_parishsoft"] = {
+    str(label) for label in census_publication.OUTCOMES.values()
+}
 
 
 @pytest.fixture(scope="module")
