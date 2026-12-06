@@ -308,6 +308,7 @@ def test_main_writes_outputs(tmp_path, monkeypatch, capsys, found):
     assert ("whole group" in summary.read_text()) is not found
 
 
+@pytest.mark.container_only
 def test_tool_failures_are_logged_not_raised(tmp_path, capsys):
     """A missing tool, a failure or a time-limit kill returns None and says why."""
     assert qs.run_tool(tmp_path, "definitely-not-a-command-858") is None

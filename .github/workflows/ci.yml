@@ -62,6 +62,13 @@ on:
 permissions:
   contents: read
 
+# Tests marked container_only (they start real scripts or signal real
+# processes) run only on Linux with this set (ContainerOnlyGate in
+# tests/conftest.py, #2743); a hosted runner is a throwaway VM, so every job
+# here may run them. tests/test_container_only.py checks it stays set.
+env:
+  PARISHKIT_CONTAINER_TESTS: "1"
+
 # Superseded PR heads cannot satisfy the final-head gate, and an older main
 # push is superseded by a newer one, so stop spending runner time on them:
 # only the last push of a train's merge burst checks main's tree. Manual full

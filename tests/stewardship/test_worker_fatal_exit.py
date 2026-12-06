@@ -210,6 +210,7 @@ WORKER = textwrap.dedent(
 )
 
 
+@pytest.mark.container_only
 @pytest.mark.parametrize("sibling", [False, True])
 def test_a_real_solo_worker_stops_after_a_fatal_failure(tmp_path, sibling):
     """Exit 70 after the first hint; the second is never taken; a sibling

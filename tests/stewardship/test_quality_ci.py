@@ -780,6 +780,7 @@ STUCK_CHILD = (
 )
 
 
+@pytest.mark.container_only
 def test_timed_out_child_writes_its_stacks(tmp_path, monkeypatch):
     """A real late interpreter with faulthandler enabled, as pytest enables it,
     whose safe dump never ran, still writes the stack of the code it was stuck
@@ -819,6 +820,7 @@ def test_relayed_child_lines_are_whole_and_tagged(capsys):
     assert lines == ["[baseline] tests/a.py .... [100%]", "[baseline] error line"]
 
 
+@pytest.mark.container_only
 def test_relayed_timed_out_child_still_shows_its_stacks(capsys, monkeypatch):
     """A relayed late child's stack dump reaches the log before the timeout
     message names the phase, the limit and the elapsed time. Signals a real
@@ -1010,6 +1012,7 @@ def test_spins():
 """
 
 
+@pytest.mark.container_only
 def test_busy_child_dumps_safely_on_timer_and_deadline(tmp_path, monkeypatch):
     """A real pytest child spinning in CPU-bound, frame-churning code writes a
     complete stack dump when its test overruns, and again when the runner

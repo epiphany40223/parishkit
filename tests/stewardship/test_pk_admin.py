@@ -38,6 +38,11 @@ from parishkit.stewardship import backup_sealing
 
 from .backup_keys import private_key, private_pem, public_pem
 
+# This module runs pk-admin for real, kill paths included, so all of
+# it, its static checks and any test added later too, runs only isolated
+# (tests/conftest.py, #2743).
+pytestmark = pytest.mark.container_only
+
 ROOT = Path(__file__).resolve().parents[2]
 WRAPPER = ROOT / "tools" / "stewardship-ops" / "pk-admin"
 MACHINE_ID = "0123456789abcdef0123456789abcdef"

@@ -446,9 +446,17 @@ audits the rest.
     only on standard error (PS-R-007, PS-R-014).
   - `STEWARDSHIP_REMOTE_SECONDS` and `STEWARDSHIP_GH_SECONDS` have no
     upper bound (PS-R-012).
-  - No collection gate keeps the container-only test files from being
-    imported on a developer's machine; the traceability test's collect-only
-    run imports them (PS-R-018).
+  - The isolated-only tests carry the `container_only` marker
+    (`ContainerOnlyGate` in [`tests/conftest.py`](../../../tests/conftest.py),
+    [#2743](https://github.com/epiphany40223/parishkit/issues/2743)), which
+    skips them before anything starts unless the run is on Linux with
+    `PARISHKIT_CONTAINER_TESTS=1`; a run that refuses skips leaves them out
+    instead, and a GitHub Actions run that would is refused. That is not
+    all of PS-R-018's gate: on a developer's machine their files are still
+    imported and collected (the traceability test's collect-only run
+    imports them), no fail-closed list names the files that may run there,
+    and a file named on the command line is not refused before import
+    (PS-R-018).
 - **pk-cron-runner** ([spec](../pk-cron-runner/spec.md)). Known gaps: its
   default timeout waits indefinitely, and its final wait has no limit
   (PS-R-012); after a failed `killpg` it falls back to signalling the bare

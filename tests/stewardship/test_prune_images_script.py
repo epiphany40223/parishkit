@@ -21,6 +21,8 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
+
 from tests.stewardship.test_ops_ssh_kex import SSH_Q
 from tests.stewardship.test_upgrade_script import (
     OFFICIAL_REPO,
@@ -29,6 +31,11 @@ from tests.stewardship.test_upgrade_script import (
     UUID,
     executable_stub,
 )
+
+# This module runs the prune script for real, kill paths included, so all of
+# it, its static checks and any test added later too, runs only isolated
+# (tests/conftest.py, #2743).
+pytestmark = pytest.mark.container_only
 
 REPO = "ghcr.io/example/stewardship"
 OTHER = "docker.io/library/postgres"

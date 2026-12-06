@@ -39,6 +39,11 @@ import pytest
 
 from .host_stubs import install_gnu_tools
 
+# This module runs pk-restore for real, kill paths included, so all of
+# it, its static checks and any test added later too, runs only isolated
+# (tests/conftest.py, #2743).
+pytestmark = pytest.mark.container_only
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "stewardship-ops" / "pk-restore"
 UUID = "00000000-0000-4000-8000-000000000000"

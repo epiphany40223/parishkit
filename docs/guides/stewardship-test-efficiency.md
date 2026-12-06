@@ -424,7 +424,13 @@ them: `test_traceability.py`, `test_build.py`, `test_ops_scripts.py` and
 `test_local_script.py`, no database) on the tagged
 tree before building, and the release notes name those checks. `release.sh`
 runs the same checks on the commit it releases, in a temporary worktree,
-before it tags, so a failure refuses before the tag is pushed.
+before it tags, so a failure refuses before the tag is pushed. On a
+developer's Mac, though, it skips the `container_only` tests among them (all
+of `test_ops_scripts.py` and `test_local_script.py`, which run real scripts;
+`ContainerOnlyGate` in `tests/conftest.py`,
+[#2743](https://github.com/epiphany40223/parishkit/issues/2743)), so only
+`release.yml`, on its Linux runner, runs those: a documentation change that
+breaks one of them fails there, after the tag is pushed.
 
 Another product's own paths are not covered by the evidence run either. They
 cannot affect the released product's jobs, but `ruff`, the import-boundary

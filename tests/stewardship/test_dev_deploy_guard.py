@@ -8,6 +8,8 @@ service stop, and exiting on anything but a clear "not activated".
 import json
 from pathlib import Path
 
+import pytest
+
 from .test_ops_ssh_kex import (
     NO_PQ,
     SSH_OPTIONS,
@@ -16,6 +18,11 @@ from .test_ops_ssh_kex import (
     SSH_Q_NONE,
     SSH_Q_OLD,
 )
+
+# This module runs the dev deploy script for real, kill paths included, so
+# all of it, its static checks and any test added later too, runs only
+# isolated (tests/conftest.py, #2743).
+pytestmark = pytest.mark.container_only
 
 SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "stewardship-dev-deploy.sh"
 
