@@ -125,15 +125,18 @@ def test_the_sidebar_lists_the_groups_with_icons_and_the_current_page(signed_in)
 @pytest.mark.django_db
 def test_landmarks_skip_link_and_heading(signed_in):
     """A skip link to main, header/nav/main landmarks, and an h1 that is the
-    menu label (UI-R-002, UI-A-005)."""
+    menu label (UI-R-002, UI-A-005). The skip link and the shell carry the
+    shared shell's markup contract (UI-R-007, "The shell")."""
     body = signed_in.get("/audit/").content.decode()
     assert "<title>Audit · ParishKit Sync</title>" in body
-    assert '<a class="skip-link" href="#main">Skip to content</a>' in body
+    skip = '<a class="pk-skip-link" data-skip-link href="#main">Skip to content</a>'
+    assert skip in body
+    assert '<div class="shell" data-shell>' in body
     assert '<main class="main" id="main" tabindex="-1">' in body
     assert '<header class="topbar">' in body
     assert '<nav class="nav" aria-label="Main">' in body
     assert "<h1>Audit</h1>" in body
-    assert body.index('class="skip-link"') < body.index('class="shell')
+    assert body.index('class="pk-skip-link"') < body.index('class="shell')
 
 
 @pytest.mark.django_db
@@ -150,7 +153,7 @@ def test_the_top_bar_has_the_menu_button_for_the_drawer(signed_in):
 def test_the_brand_is_the_product_until_the_parish_name_is_set(signed_in):
     """The brand block: an initials mark and the name, linking home."""
     body = signed_in.get("/").content.decode()
-    assert '<a class="brand" href="/">' in body
+    assert '<a class="sidebar-brand" href="/">' in body
     assert '<span class="brand-mark" aria-hidden="true">PK</span>' in body
     assert '<span class="brand-name">ParishKit Sync</span>' in body
 

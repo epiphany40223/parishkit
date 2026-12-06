@@ -1,8 +1,10 @@
 """The shared sidebar shell (#2627, UI-R-007), checked as text: its script,
-its stylesheet against Sync's (the reference), and its markup contract (the
-checker is tests/shared_ui/contract.py, which products reuse). Its
-behaviour is checked in the browser (tests/shared_ui/shell.py, which both
-products' browser jobs run).
+its stylesheet, its markup contract (the checker is
+tests/shared_ui/contract.py, which products reuse), and how the products
+load it (Sync since step 2, with no copy of its own left). Its behaviour is
+checked in the
+browser (tests/shared_ui/shell.py, which both products' browser jobs run,
+and Sync's own pages in tests/sync/browser).
 """
 
 import re
@@ -20,59 +22,35 @@ PRODUCTS = {name: ROOT / "src" / "parishkit" / name for name in ("sync", "stewar
 SCRIPT = (STATIC / "shell.js").read_text(encoding="utf-8")
 SHEET = (STATIC / "shell.css").read_text(encoding="utf-8")
 FAMILY = (STATIC / "parishkit.css").read_text(encoding="utf-8")
-SYNC_SHEET = PRODUCTS["sync"] / "core/static/sync/sync.css"
+SYNC_STATIC = PRODUCTS["sync"] / "core/static/sync"
+SYNC_SHEET = SYNC_STATIC / "sync.css"
+SYNC_BASE = PRODUCTS["sync"] / "core/templates/sync/base.html"
 CLASSIC = PRODUCTS["stewardship"] / "accounts/static/stewardship/ui-v1.css"
 PAGES = ROOT / "tests" / "shared_ui"
 SPEC = ROOT / "docs/specs/ui-conventions/spec.md"
 
-# Sync's names for the two classes the shared sheet renames, because
-# Stewardship's classic sheet styles Sync's (the spec's "The shell").
-RENAMED = {".brand": ".sidebar-brand", ".skip-link": ".pk-skip-link"}
-# Recorded additions to Sync's shell: the foot navigation (Stewardship's
-# Help) and the print rules. Each is (media, selector).
-ADDED = {
-    ("", ".nav-foot"),
-    ("", ".nav-foot ul"),
-    ("", ".nav-foot a"),
-    ("", ".nav-foot a:hover"),
-    ("", '.nav-foot a[aria-current="page"]'),
-    # The entry of a shown sub-page looks current too (Sync's Settings
-    # sub-sections and Stewardship's sub-pages), and Sign out lines up
-    # under the name only beside an avatar.
-    ("", '.nav a[aria-current="true"]'),
-    ("", '.nav-foot a[aria-current="true"]'),
-    ("", ".avatar ~ .account-signout"),
-    ("print", ".sidebar"),
-    ("print", ".topbar"),
-    ("print", ".pk-skip-link"),
-    ("print", ".shell"),
-    ("print", ".shell[data-nav-open]::after"),
-}
-# The shared sheet's fixes to Sync's rules, which Sync takes when it adopts
-# the shared sheet (step 2): (media, selector) -> the declarations that
-# differ. A long name with no break wraps in the sidebar; Sign out's indent
-# moves to the avatar rule above.
-FIXES = {
-    ("", ".brand-name"): {"overflow-wrap": "anywhere"},
-    ("", ".account-signout"): {"margin": "0 0 var(--s2)"},
-}
-# Sync's selectors that the shared sheet writes more generally: a group is
-# spaced from an ungrouped list before it too.
-WIDENED = {".nav-group + .nav-group": ".nav > * + .nav-group"}
-# The narrow layout's query: max-width, which iOS before 16.4 understands,
-# rather than Sync's range syntax. CSS and script use the same string.
-NARROW = "(max-width: 59.99rem)"
-MEDIA = {"width < 60rem": NARROW.strip("()")}
-# Sync's own additions to its shell, which stay in sync.css: its module
-# counts in the navigation.
-SYNC_OWN = re.compile(r"\.nav-count|^:root$")
-# A selector led by one of these classes styles a part of the shell (under
-# the shared names), so Sync's rule for it must be in the shared sheet
-# unless it is Sync's own (SYNC_OWN).
-SHELL_PART = re.compile(
-    r"^\.(shell|sidebar|brand|nav|account|avatar|appearance|main|page|"
-    r"pk-skip-link|topbar)(?![\w])"
+# Sync's names, before step 2, for the two classes the shared sheet renames
+# (Stewardship's classic sheet styles them; the spec's "The shell").
+OLD_NAMES = {"brand", "skip-link"}
+# Sync's own rules on a part of the shell, which stay in its sheets (UI-R-007
+# lets a product add its own entries, counts and notices). Its module counts
+# in the navigation; and its own pages in the bare shell, scoped by the
+# page's body class: the sign-in card, which takes the whole content column
+# (signin.css), and the setup wizard's column and header (wizard.css). A new
+# one is added here, in review.
+SYNC_OWN = re.compile(
+    r"^(?:\.nav )?\.nav-count(?:-danger|-warning)?(?: \.icon)?$|"
+    r"^\.signin-body \.page$|"
+    r"^\.wizard-body \.(?:shell|page)$|^\.wizard-top \.brand-mark$"
 )
+# The shell's hooks, which name a part of it as surely as a class does: the
+# drawer's id and the data attributes shell.js reads and sets.
+SHELL_HOOKS = re.compile(
+    r"#sidebar(?![\w-])|\[data-(?:shell|nav-toggle|skip-link|nav-open)(?![\w-])"
+)
+# The narrow layout's query: max-width, which iOS before 16.4 understands,
+# rather than range syntax. The sheet and the script use the same string.
+NARROW = "(max-width: 59.99rem)"
 # Ways a script could write markup or run text (UI-S-001).
 MARKUP_SINKS = re.compile(
     r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|setHTML|"
@@ -118,93 +96,86 @@ def rules(sheet):
     return found
 
 
-def as_shared(selector):
-    """A Sync selector under the shared sheet's class names."""
-    for old, new in RENAMED.items():
-        selector = re.sub(rf"{re.escape(old)}(?![\w-])", new, selector)
-    return WIDENED.get(selector, selector)
+def leading_class(selector):
+    """The class a selector starts with, or None (``.nav a`` gives nav)."""
+    match = re.match(r"\.([a-zA-Z][\w-]*)", selector)
+    return match and match[1]
 
 
-def drift(sheet, reference):
-    """List where the shared sheet departs from Sync's sheet (the
-    reference): a shared rule with other values, an addition not recorded
-    in ADDED, or a Sync shell rule left out that is not Sync's own. Sync's
-    rules are read with the shared sheet's FIXES, WIDENED and MEDIA."""
-    shared = rules(sheet)
-    sync_rules = {
-        (MEDIA.get(media, media), as_shared(selector)): declarations
-        for (media, selector), declarations in rules(reference).items()
-    }
-    for key, declarations in FIXES.items():
-        sync_rules[key] = {**sync_rules[key], **declarations}
-    problems = [
-        f"{key}: {shared[key]} != {sync_rules[key]}"
-        for key in shared
-        if key in sync_rules and key[1] != ":root" and shared[key] != sync_rules[key]
-    ]
-    added = {key for key in shared if key not in sync_rules and key[1] != ":root"}
-    problems += [f"{key}: not Sync's" for key in sorted(added - ADDED)]
-    problems += [f"{key}: no longer added" for key in sorted(ADDED - added)]
-    # A Sync rule on a shell part that the shared sheet leaves out, even
-    # when it is the only rule for that part.
-    problems += [
-        f"{key}: left out"
-        for key in sync_rules
-        if key not in shared
-        and not SYNC_OWN.search(key[1])
-        and SHELL_PART.match(key[1])
-    ]
-    return problems
+def names_the_shell(selector, parts):
+    """Whether a selector reaches a part of the shell: ANY class in it is
+    one of ``parts`` (so ``aside.sidebar``, ``:where(.sidebar)`` and
+    ``.js-required .page`` count, not only a leading class), or it names the
+    drawer's id or a shell hook (SHELL_HOOKS)."""
+    classes = set(re.findall(r"\.([a-zA-Z_][\w-]*)", selector))
+    return bool(classes & parts) or SHELL_HOOKS.search(selector) is not None
 
 
-def test_the_sheet_keeps_syncs_shell():
-    """Sync's shell is the reference (#2627): every rule the shared sheet
-    shares with sync.css declares the same values there, under the two
-    renamed classes, and what the shared sheet adds is recorded (ADDED).
-    Once Sync adopts the shared sheet (step 2) its copy goes, and so does
-    this."""
-    shared = rules(SHEET)
-    assert len([key for key in shared if key not in ADDED]) >= 40
-    assert drift(SHEET, SYNC_SHEET.read_text()) == []
+def shell_copies(sheet):
+    """The rules of a product sheet that copy the shell: each selector that
+    names a part of the shell (a class the shared sheet leads a rule with,
+    or one of Sync's old names for them) or one of its hooks, unless it is
+    Sync's own (SYNC_OWN). UI-R-007: a product adds its own entries and
+    counts, never a copy of the shell's layout."""
+    shell = {leading_class(selector) for _, selector in rules(SHEET)} - {None}
+    shell |= OLD_NAMES
+    return sorted(
+        f"{media} {selector}".strip()
+        for media, selector in rules(sheet)
+        if names_the_shell(selector, shell) and not SYNC_OWN.search(selector)
+    )
+
+
+def sync_sheets():
+    """Every stylesheet Sync ships, sync.css first."""
+    return [SYNC_SHEET] + sorted(
+        path for path in SYNC_STATIC.rglob("*.css") if path != SYNC_SHEET
+    )
+
+
+def test_sync_keeps_no_copy_of_the_shell():
+    """Sync stands in the shared shell (step 2 of #2627): no Sync sheet
+    restyles a part of it, and sync.css declares neither layout token, so
+    the shared sheet is the one source (UI-R-007)."""
+    for path in sync_sheets():
+        assert shell_copies(path.read_text(encoding="utf-8")) == [], path.name
+    root = rules(SYNC_SHEET.read_text(encoding="utf-8"))[("", ":root")]
+    assert not {"--sidebar-w", "--topbar-h"} & set(root)
 
 
 @pytest.mark.parametrize(
-    ("old", "new", "problem"),
+    "copy",
     [
-        (
-            "background: var(--surface-subtle);\n  border-inline-end",
-            "background: var(--surface);\n  border-inline-end",
-            "!=",
-        ),
-        (".shell-bare { grid", ".shell-bare, .x { grid", "not Sync's"),
-        (".pk-skip-link:focus-visible { transform: none; }", "", "left out"),
-        (".nav-foot { padding", ".nav-bottom { padding", "no longer added"),
-        # A whole rule dropped: nothing else shares its selector.
-        (".avatar {", ".x-avatar {", "left out"),
-        (".brand-mark {", ".x-brand-mark {", "left out"),
-        ("\n.account-signout {", "\n.x-account-signout {", "left out"),
-        # A fix undone, or a widened selector narrowed back without its
-        # record.
-        (" line-height: 1.3; overflow-wrap: anywhere; }", " line-height: 1.3; }", "!="),
-        (".nav > * + .nav-group {", ".nav ul + .nav-group {", "not Sync's"),
-        (".nav-reason {", ".x-nav-reason {", "left out"),
+        ".sidebar { background: var(--surface); }",
+        ".brand { display: flex; }",
+        ".skip-link:focus-visible { transform: none; }",
+        f"@media {NARROW} {{ .shell[data-nav-open] .topbar {{ z-index: 45; }} }}",
+        ".account-signout { flex-basis: 100%; }",
+        # A shell part that is not the selector's leading class, or a hook
+        # (the review of #2657, P4-1).
+        "[data-shell] .sidebar { color: red; }",
+        "aside.sidebar { color: red; }",
+        "header.topbar { color: red; }",
+        "#sidebar { color: red; }",
+        ":where(.sidebar) { color: red; }",
+        ".js-required .page { color: red; }",
     ],
 )
-def test_each_departure_from_syncs_shell_is_named(old, new, problem):
-    """Mutation check of drift()."""
-    assert SHEET.count(old) == 1, old
-    found = drift(SHEET.replace(old, new), SYNC_SHEET.read_text())
-    assert any(problem in each for each in found), found
+def test_each_copy_of_the_shell_is_named(copy):
+    """Mutation check of shell_copies(), on Sync's sheet; its own module
+    counts are not a copy."""
+    sheet = SYNC_SHEET.read_text(encoding="utf-8")
+    assert ".nav .nav-count" in sheet
+    assert shell_copies(f"{sheet}\n{copy}\n") != []
 
 
-def test_the_shell_tokens_are_syncs():
+def test_the_shell_tokens():
     """The two layout tokens keep Sync's values; no colour token is
     declared here, and every token used is the family's, the shell's or one
     of the accent tokens every product layer sets (the product layer
     contract)."""
     root = rules(SHEET)[("", ":root")]
-    reference = rules(SYNC_SHEET.read_text())[("", ":root")]
-    assert root == {name: reference[name] for name in ("--sidebar-w", "--topbar-h")}
+    assert root == {"--sidebar-w": "15rem", "--topbar-h": "3.25rem"}
     declared = set(re.findall(r"(--[\w-]+)\s*:", code(SHEET)))
     assert declared == {"--sidebar-w", "--topbar-h", "--logo-plate"}
     used = set(re.findall(r"var\((--[\w-]+)\)", code(SHEET)))
@@ -334,16 +305,46 @@ def test_a_skip_link_after_the_shell_is_named():
     assert "the skip link is not before the shell" in contract_problems(moved)
 
 
-def test_no_product_loads_it_yet():
-    """Step 1 of #2627 changes no product: neither Sync nor Stewardship
-    links the shared shell yet (steps 2 and 3 do, and change this)."""
-    for root in PRODUCTS.values():
-        files = [
-            path
-            for path in sorted(root.rglob("*"))
-            if path.suffix in (".html", ".css", ".js", ".py") and path.is_file()
-        ]
-        assert len(files) > 50, root
-        for name in ("parishkit/shell.", "pk-skip-link"):
-            stale = [p.name for p in files if name in p.read_text(encoding="utf-8")]
-            assert stale == [], (root.name, name)
+def test_sync_loads_it_and_stewardship_not_yet():
+    """Sync loads the shell as "The shell" says: sync.css imports the family
+    layer, its light values and then shell.css, before any rule of its own,
+    and the base template loads shell.js with defer, before sync.js, in the
+    markup contract. Stewardship does not load it until step 3 of #2627,
+    which changes this."""
+    sheet = code(SYNC_SHEET.read_text(encoding="utf-8")).strip()
+    # The imports lead the sheet, before any rule, in this order.
+    leading = re.match(r"(?:\s*@import[^;]*;)*", sheet)[0]
+    assert re.findall(r"@import[^;]*;", leading) == [
+        '@import url("../parishkit/parishkit.css");',
+        '@import url("../parishkit/fallback-light.css");',
+        '@import url("../parishkit/shell.css");',
+    ]
+    assert sheet.count("@import") == 3
+    base = SYNC_BASE.read_text(encoding="utf-8")
+    shell_js = "<script src=\"{% static 'parishkit/shell.js' %}\" defer></script>"
+    assert base.count(shell_js) == 1
+    assert base.index(shell_js) < base.index("'sync/sync.js'")
+    for name in (
+        'class="pk-skip-link" data-skip-link',
+        "data-shell>",
+        "data-nav-toggle aria-expanded",
+    ):
+        assert base.count(name) == 1, name
+    assert 'class="skip-link"' not in base and 'class="brand"' not in base
+    # Only the base template links the shell; no other Sync page does.
+    linking = [
+        path.name
+        for path in sorted(PRODUCTS["sync"].rglob("*.html"))
+        if "parishkit/shell." in path.read_text(encoding="utf-8")
+    ]
+    assert linking == ["base.html"]
+
+    files = [
+        path
+        for path in sorted(PRODUCTS["stewardship"].rglob("*"))
+        if path.suffix in (".html", ".css", ".js", ".py") and path.is_file()
+    ]
+    assert len(files) > 50
+    for name in ("parishkit/shell.", "pk-skip-link"):
+        stale = [p.name for p in files if name in p.read_text(encoding="utf-8")]
+        assert stale == [], name

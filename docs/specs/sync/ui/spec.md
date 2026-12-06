@@ -1,7 +1,7 @@
 # ParishKit Sync — UI
 
-Sync's own UI: its accent and shell, its pages and components, and the
-places it departs from the general rules
+Sync's own UI: its accent, what its shell holds, its pages and components,
+and the places it departs from the general rules
 ([#2436](https://github.com/epiphany40223/parishkit/issues/2436)).
 Overview: [Sync spec](../spec.md). Pages: [core](../core/spec.md#pages).
 Generated configuration UI: [modules](../modules/spec.md#generated-ui).
@@ -62,8 +62,9 @@ asks, so Sync keeps its colours and focus ring in browsers without
 ([#2691](https://github.com/epiphany40223/parishkit/issues/2691)).
 Stewardship, the Family portal (yearly,
 phones, no JavaScript) included, will use the same family layer with
-[#2420](https://github.com/epiphany40223/parishkit/issues/2420), but not
-Sync's sidebar shell.
+[#2420](https://github.com/epiphany40223/parishkit/issues/2420), and its
+Admin pages the same sidebar shell
+([UI-R-007](../../ui-conventions/spec.md#pages-and-navigation)).
 
 Sync follows the ParishKit browser floor,
 [UI-B-001](../../ui-conventions/spec.md#supported-browsers); its
@@ -73,7 +74,12 @@ Sync follows the ParishKit browser floor,
   [accent proof](prototypes/proto-accent-demo.html) shows the family layer
   unchanged under a second, illustrative accent, with both passing AA in
   light and dark. That second hue is not a Stewardship decision.
-- **Shell.** A 240 px sidebar holds, in order:
+- **Shell.** Sync's pages stand in the family's sidebar shell
+  ([the shell](../../ui-conventions/spec.md#the-shell),
+  [UI-R-007](../../ui-conventions/spec.md#pages-and-navigation)), which
+  `sync.css` imports after the family layer and which holds its layout,
+  its drawer below 60rem and the skip link. Sync's sidebar holds, in
+  order:
   - the parish logo and name, with "ParishKit Sync" beneath (until a
     parish name is stored, with
     [#2437](https://github.com/epiphany40223/parishkit/issues/2437), the
@@ -107,15 +113,9 @@ Sync follows the ParishKit browser floor,
     nothing is recorded, and the notice shows the keys as they are now.
   - Confirming is a change, so it waits while an update installs.
 
-  Below 60rem the sidebar becomes a drawer behind a menu button in a top
-  bar; the top bar shows the parish name, cut short with "…" when long.
-  - The drawer opens below the top bar, so the menu button stays visible,
-    and focus moves into it.
-  - While it is open, the page behind it is `inert`.
-  - A dimmed backdrop, Escape or the button closes it and puts focus back
-    on the button. Widening the window past 60rem also closes it.
-  - The closed drawer is out of the tab order
-    ([shell](prototypes/shell.html)).
+  Below 60rem the sidebar is the shared shell's drawer, behind a menu
+  button in a top bar that shows the parish name
+  ([the shell](../../ui-conventions/spec.md#the-shell)).
 - **Navigation states:**
   - The current page is `aria-current`.
   - A module with open problems shows an icon and a count in the colour of

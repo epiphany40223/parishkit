@@ -22,6 +22,8 @@ ASSETS = (
     "parishkit/icons.svg",
     "parishkit/theme.js",
     "parishkit/fallback-light.css",
+    "parishkit/shell.css",
+    "parishkit/shell.js",
     "sync/sync.css",
     "sync/sync.js",
     "sync/components/shell.css",
@@ -66,34 +68,52 @@ def test_every_static_reference_in_a_template_is_found():
 
 
 def test_sync_layer_imports_the_shared_family_layer():
-    """sync.css imports the shared app's parishkit.css by a relative address,
-    and only that copy ships: Sync keeps none of the family files (#2600)."""
+    """sync.css imports the shared app's parishkit.css, its fallback-light.css
+    and then its shell.css by relative addresses, in that order, and only
+    those copies ship: Sync keeps none of the family files (#2600) and no
+    shell of its own (#2627, UI-R-007)."""
     text = Path(finders.find("sync/sync.css")).read_text()
-    assert '@import url("../parishkit/parishkit.css");' in text
-    for name in ("parishkit.css", "fallback-light.css", "icons.svg", "theme.js"):
+    family = text.index('@import url("../parishkit/parishkit.css");')
+    light = text.index('@import url("../parishkit/fallback-light.css");')
+    assert family < light < text.index('@import url("../parishkit/shell.css");')
+    for name in (
+        "parishkit.css",
+        "fallback-light.css",
+        "icons.svg",
+        "theme.js",
+        "shell.css",
+        "shell.js",
+    ):
         (found,) = finders.find(f"parishkit/{name}", find_all=True)
         assert Path(found).parent == FAMILY, name
-        assert list(SYNC.rglob(name)) == [], name
+        # sync/components/shell.css is the Dashboard's own sheet, not a copy
+        # (tests/test_ui_shell.py checks that no Sync sheet copies the shell).
+        dashboard = SYNC / "core/static/sync/components/shell.css"
+        copies = [p for p in SYNC.rglob(name) if p != dashboard]
+        assert copies == [], name
 
 
 def test_sync_loads_the_light_fallback_and_not_the_comfortable_size():
     """The shared app also holds two sheets for products that choose them
     (#2607). Sync takes ``fallback-light.css`` for the browser floor (#2691),
     by ``@import`` straight after the family layer, so it comes after
-    ``parishkit.css`` and before Sync's accent as on Stewardship's pages; no
-    other file of Sync's names it. Sync keeps the default density: none of
-    its files, nor the family files they load, name ``comfortable.css``."""
+    ``parishkit.css`` and before the shared shell and Sync's accent as on
+    Stewardship's pages; no other file of Sync's names it. Sync keeps the
+    default density: none of its files, nor the family files they load,
+    name ``comfortable.css``."""
     text = Path(finders.find("sync/sync.css")).read_text()
     assert re.findall(r"@import[^;]*;", strip_comments(text)) == [
         '@import url("../parishkit/parishkit.css");',
         '@import url("../parishkit/fallback-light.css");',
+        '@import url("../parishkit/shell.css");',
     ]
     loaded = [
         path
         for path in sorted(SYNC.rglob("*"))
         if path.suffix in (".html", ".css", ".js", ".py")
     ]
-    loaded += [FAMILY / "parishkit.css", FAMILY / "theme.js"]
+    family = ("parishkit.css", "theme.js", "shell.css", "shell.js")
+    loaded += [FAMILY / name for name in family]
     assert SYNC / "core" / "templates" / "sync" / "base.html" in loaded
     sync_css = SYNC / "core" / "static" / "sync" / "sync.css"
     naming = {
@@ -189,7 +209,7 @@ def test_every_sync_sheet_with_light_dark_is_checked():
     )
     assert using == sorted(LIGHT_DARK_SHEETS)
     sync_css = Path(finders.find("sync/sync.css")).read_text()
-    assert strip_comments(sync_css).count("light-dark(") >= 9
+    assert strip_comments(sync_css).count("light-dark(") >= 8
 
 
 def test_a_drifted_sync_fallback_is_named():
@@ -205,16 +225,18 @@ def test_a_drifted_sync_fallback_is_named():
         css.replace("--focus: #2563eb;", "--focus: #2563eb; --x: #fff;")
     )
     assert problem.startswith("(':root', '--x'): not a light-dark() value")
+    # A token a component sets on its own element: sign-in's logo backing.
+    signin = Path(finders.find("sync/components/signin.css")).read_text()
     (problem,) = light_fallback_mismatches(
-        css.replace(".brand-logo { --logo-plate: transparent; }", "")
+        signin.replace(".signin-logo { --logo-plate: transparent; }", "")
     )
-    assert problem.startswith("('.brand-logo', '--logo-plate'): fallback has []")
+    assert problem.startswith("('.signin-logo', '--logo-plate'): fallback has []")
     # The same token on another selector does not stand in for it.
     (first, second) = light_fallback_mismatches(
-        css.replace(".brand-logo { --logo-plate", ".brand-mark { --logo-plate")
+        signin.replace(".signin-logo { --logo-plate", ".signin-mark { --logo-plate")
     )
-    assert first.startswith("('.brand-logo', '--logo-plate'): fallback has []")
-    assert second.startswith("('.brand-mark', '--logo-plate'): not a light-dark()")
+    assert first.startswith("('.signin-logo', '--logo-plate'): fallback has []")
+    assert second.startswith("('.signin-mark', '--logo-plate'): not a light-dark()")
 
 
 def test_the_shared_app_holds_only_the_family_layer():
@@ -249,7 +271,12 @@ def test_no_prototype_only_code_shipped():
 def test_pages_link_the_assets_by_static_url(signed_in):
     """Every page loads the layers and the script from STATIC_URL only."""
     body = signed_in.get("/").content.decode()
-    for name in ("parishkit/theme.js", "sync/sync.css", "sync/sync.js"):
+    for name in (
+        "parishkit/theme.js",
+        "parishkit/shell.js",
+        "sync/sync.css",
+        "sync/sync.js",
+    ):
         assert f"/static/{name}" in body, name
     assert "/static/sync/components/shell.css" in body
     assert "/static/sync/components/states.css" in body
@@ -272,8 +299,9 @@ def test_static_root_is_a_bootstrap_path_with_a_cli_override():
 def test_production_collects_hashed_names_and_rewrites_the_import(tmp_path):
     """Hashed, cache-safe names (production's storage, pinned in
     test_process; serving them is #2225's), and the manifest rewrites
-    sync.css's @import, which climbs out of sync/, to the hashed family
-    layer, so production never loads the unhashed file."""
+    sync.css's @imports, which climb out of sync/, to the hashed family
+    layer, its light values and the shell, so production never loads the
+    unhashed files."""
     from django.contrib.staticfiles.storage import ManifestStaticFilesStorage
     from django.core.management import call_command
     from django.test import override_settings
@@ -286,7 +314,7 @@ def test_production_collects_hashed_names_and_rewrites_the_import(tmp_path):
         hashed = storage.stored_name("sync/sync.css")
         imported = {
             name: storage.stored_name(f"parishkit/{name}")
-            for name in ("parishkit.css", "fallback-light.css")
+            for name in ("parishkit.css", "fallback-light.css", "shell.css")
         }
     assert hashed != "sync/sync.css"
     text = (tmp_path / hashed).read_text()
