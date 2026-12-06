@@ -1027,7 +1027,7 @@ polls.
 
 The command line meets the ParishKit
 [admin automation rules](../../automation/spec.md) (`AUTO-R-001` to
-`AUTO-R-013`); they are not restated here. This section says how
+`AUTO-R-021`); they are not restated here. This section says how
 Stewardship applies them.
 
 - **Commands.** `pk-admin pages`, `get`, `post` and `help` run
@@ -2020,7 +2020,17 @@ what it needs to run an Admin view without HTTP:
   alone are exempt), security headers, compression and static files. The
   access gate and every other request-level refusal or redirect applies as
   on the web. A test lists the web's middleware and fails when one is
-  neither run nor named here as browser-only.
+  neither run nor named here as browser-only (`AUTO-R-014`).
+- **CSRF exemption.** The dispatcher runs under the web's own settings
+  module and marks each request object it builds as exempt, as Django's
+  test client does; nothing a web request sends sets the mark. A test
+  shows that a web POST without a valid token still fails the CSRF check,
+  whatever header, cookie or body it carries.
+- **Outcomes and markers.** #2779 records here how the adapter reads a
+  POST's `outcome` (`AUTO-R-018`: from the in-place answer or from the
+  page landed on) and which attribute of the shared components carries
+  each marker `AUTO-R-017` lists (live regions, unavailability and its
+  kind, notices, column ids, `confirm` forms).
 - **The response.** The dispatcher follows redirects, gives a `file`
   route's bytes to the [download](#uploads-and-downloads) path, and hands
   every rendered page to the shared extractor.
@@ -2102,6 +2112,9 @@ reason (`AUTO-R-002`):
 - **Campaign purge**, when it lands: it stays a guarded Admin web workflow
   with no console equivalent, as the
   [architecture](../architecture/spec.md#public-interfaces) requires.
+- **Any route that answers with a secret or token** (`AUTO-R-019`):
+  #2779 confirms that no `admin:` route does so today; one that ever does
+  is excluded unless the Administrator decides otherwise.
 
 Restore release, reopen, archive and return to Testing have no pages yet;
 each workflow's own specification decides whether its final confirmation
@@ -2452,7 +2465,9 @@ MUST prove:
   Python by the seam; and, for the six changed guards and each ADM-13
   action guard, in SQL; every personal-data page is refused too;
 - **output:** no credential, secret field value, CSRF token or exception
-  text in any document; every `admin:` route declares `personal_data`, and
+  text in any document, and none of the seeded secrets or the session's
+  key in any output mode (`data`, errors, `--html`, `--text`) or log
+  (`AUTO-R-019`); every `admin:` route declares `personal_data`, and
   no test-data Family's name, email or code appears in an unmarked page's
   document; a personal-data page without `--out` is refused and reads
   nothing, and a `post` landing on one prints the outcome only; the
