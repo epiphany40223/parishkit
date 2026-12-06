@@ -58,6 +58,34 @@ ORGANIZATION_FIELDS = {
     "offering/pledge/list": ("organizationID", "pledges"),
     "offering/contributiondetail/list": ("organizationId", "contributions"),
 }
+# Every v2 operation ParishKit calls, as (method, path below the base URL),
+# with each path parameter written as ``{}``. The API watch tool
+# (``pk-parishsoft-api-watch``, #2088) lists changes to these
+# operations, and to the schemas they reference, first. A test checks that
+# every endpoint this module calls is listed with its method, and that the
+# list matches the Stewardship HTTP worker's allowlist, so add new calls
+# here too. The last two are Stewardship's Member read and Census contact
+# write, which go through its HTTP worker rather than this module.
+PARISHKIT_V2_OPERATIONS = frozenset(
+    {
+        ("POST", "organizations/search"),
+        ("POST", "families/search"),
+        ("GET", "families/group/lookup/list"),
+        ("GET", "families/workgroup/list"),
+        ("GET", "families/workgroup/{}/list"),
+        ("POST", "members/search"),
+        ("POST", "members/contact/list"),
+        ("GET", "members/workgroup/lookup/list"),
+        ("GET", "members/workgroup/{}/list"),
+        ("GET", "ministry/type/list"),
+        ("GET", "ministry/{}/minister/list"),
+        ("GET", "offering/{}/funds"),
+        ("GET", "offering/pledge/list"),
+        ("GET", "offering/contributiondetail/list"),
+        ("GET", "members/{}"),
+        ("PUT", "members/{}/contact"),
+    }
+)
 
 
 class ParishSoftAPIError(RuntimeError):
