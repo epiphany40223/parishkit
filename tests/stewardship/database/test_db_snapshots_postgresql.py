@@ -18,6 +18,8 @@ from django.db import connection
 from psycopg import sql
 
 from . import snapshots as snapshot_module
+from . import test_setup_preparation_postgresql as setup_inputs
+from .dated_setup import dated_setup, dated_variant
 from .role_grants import grant_runtime
 from .schema_leak_guard import catalog_digest
 from .snapshots import LIVE_ROLES, PREFIX, SWITCH_ENV, TTL_ENV, Pin, Snapshots
@@ -898,3 +900,45 @@ def test_the_definition_key_names_each_fixtures_definition():
     assert key != snapshot_module.definition_key(
         "ready_cleanup", request_with(second), names
     )
+
+
+@pytest.mark.parametrize(
+    ("current", "expected"),
+    [("t.py::a (setup)", True), ("t.py::a (call)", False), (None, False)],
+)
+def test_only_a_setup_phase_freezes_chained_levels(snapshots, current, expected):
+    """Chained fixtures freeze in setup only: a build in a test body would
+    credit that whole body to every test that restores it."""
+    environ = {} if current is None else {"PYTEST_CURRENT_TEST": current}
+    assert snapshots(environ=environ).in_setup() is expected
+
+
+def test_a_chain_replays_every_level_up_to_the_restored_one():
+    """The levels below and at the restored one replay; those above build."""
+    state = snapshot_module.Chain(wanted=["confirmed", "ready_links", "ready_cleanup"])
+    assert not any(state.replays(level) for level in state.wanted)
+    state.restored = "ready_links"
+    assert [state.replays(level) for level in state.wanted] == [False, True, True]
+    state.restored = "confirmed"
+    assert all(state.replays(level) for level in state.wanted)
+
+
+def test_only_a_snapshotted_dated_setup_names_a_key(monkeypatch):
+    """The originals and dated_setup's own wrappers at +2 days name a key;
+    another offset, a foreign patch or dates over a patch build normally."""
+    assert dated_variant() == ("", None)
+    with monkeypatch.context() as patch:
+        start = dated_setup(patch, 2)
+        assert dated_variant() == (f" start={start.isoformat()}", None)
+        dated_setup(patch, 2)
+        assert dated_variant() == (
+            None,
+            "dated over a patched first_campaign or schedule",
+        )
+    with monkeypatch.context() as patch:
+        dated_setup(patch, -2)
+        assert dated_variant() == (None, "a start -2 days away is not snapshotted")
+    with monkeypatch.context() as patch:
+        patch.setattr(setup_inputs, "schedule", lambda *args, **kwargs: None)
+        assert dated_variant() == (None, "first_campaign or schedule patched")
+    assert dated_variant() == ("", None)

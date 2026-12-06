@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811 -- imported fixtures are injected by pytest name.
 
+import copy
 import sys
 from types import SimpleNamespace
 
@@ -43,15 +44,17 @@ from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
 from parishkit.stewardship.source.setup_completion import complete_setup
 
-from . import test_setup_preparation_postgresql as setup_inputs
 from . import test_setup_preview_postgresql as preview_inputs
 from .campaign_builders import campaign_clock
 from .credential_builders import keys, rehearse, sign_in_testing
+from .dated_setup import PATCHES as DATED_PATCHES
+from .dated_setup import dated_variant
 from .preview_builders import previews_aged
 from .setup_request_budgets import short_request_budgets
 from .snapshots import (  # noqa: F401
     Pin,
     applied_patches,
+    chain,
     db_snapshots,
     definition_key,
     earlier_patches,
@@ -174,7 +177,12 @@ def replay_ready_cleanup(recipe, monkeypatch, tmp_path, settings, since):
     and fails the test if their names (and the settings' values) differ
     from the build's, since they can no longer be built. It then rebuilds
     the login (the same Admin session, loaded), the service over this
-    test's ``tmp_path`` and the build's campaign object.
+    test's ``tmp_path`` and the build's campaign object. Returns those and
+    the source provider's calls, as ``build_ready_cleanup`` does.
+
+    A recipe of a chained level above (``current_recipe``) holds the login
+    and the calls as they stood at that level's snapshot, so this rebuilds
+    them in that state.
     """
     before_142(monkeypatch)
     short_request_budgets(monkeypatch)
@@ -197,23 +205,58 @@ def replay_ready_cleanup(recipe, monkeypatch, tmp_path, settings, since):
         store=AuthorityStore(tmp_path, validate_sections),
         configured=setup_is_complete,
     )
-    return login, service, recipe["campaign"]
+    return login, service, recipe["campaign"], calls
+
+
+def current_recipe(state):
+    """The chain's recipe with the login and provider calls as they stand now.
+
+    A level above ``ready_cleanup`` extends this with its own part before
+    it freezes: the login object it shares has moved on (a fresh sign-in
+    replaces its session), and the provider may have served more calls.
+    The campaign stays the object ``ready_cleanup`` returned.
+    """
+    login = state.live["login"]
+    return dict(
+        state.recipe,
+        session=(login.session.session_key, login.session.modified),
+        portal_session=login.portal_session,
+        principal=login.principal,
+        calls=list(state.live["calls"]),
+    )
+
+
+def patch_names(monkeypatch, settings, since):
+    """The names of the patches and settings made after ``since``, no values.
+
+    A chained level's settings hold objects (an ``AuthRuntime``) whose text
+    differs in every test, so only the names can be compared.
+    """
+    _, changes = applied_patches(monkeypatch, settings, since)
+    return [change.partition("=")[0] for change in changes]
 
 
 # The build inputs that wrapper fixtures patch before they request
-# ``ready_cleanup`` (``ready_links``, ``scheduled``, ``delivery_scheduled``,
-# ``two_families`` and the dated reference inputs). Any of them patched, or
-# any other earlier patch, means a normal build (#2742).
+# ``ready_cleanup`` (``delivery_scheduled``, ``two_families`` and the
+# reference load inputs). Any of them patched, or any other earlier patch,
+# means a normal build (#2742). setup's first_campaign and schedule are
+# checked by ``dated_variant``: dated by ``dated_setup``, they name a key.
 CLEANUP_PINS = (
     Pin(sys.modules[__name__], "keys", keys),
     Pin(sys.modules[__name__], "pages", pages),
-    Pin(setup_inputs, "first_campaign", setup_inputs.first_campaign),
-    Pin(setup_inputs, "schedule", setup_inputs.schedule),
     Pin(preview_inputs, "with_schedules", preview_inputs.with_schedules),
 )
 # The fixtures a build of ``ready_cleanup`` uses that a test module could
 # define its own version of.
 CLEANUP_FIXTURES = ("bootstrapped", "config_role", "setup_service")
+# The same for each level of the chain: the fixtures its own build uses
+# and those of every level below it (``ready_links`` and the confirmed
+# campaign, #2742).
+LEVEL_FIXTURES = {
+    "ready_cleanup": CLEANUP_FIXTURES,
+    "ready_links": (*CLEANUP_FIXTURES, "ready_cleanup", "real_limiter"),
+    "confirmed": (*CLEANUP_FIXTURES, "ready_cleanup", "real_limiter", "ready_links"),
+}
 
 
 @pytest.fixture
@@ -227,8 +270,29 @@ def ready_cleanup(request, monkeypatch, tmp_path, config_role, settings, db_snap
     a build: a restore needs an empty ``tmp_path``, and the snapshot holds
     those rows and files. Returns the Admin's login, the setup service and
     the campaign.
+
+    This is the bottom of a ``Chain``: ``ready_links`` and the confirmed
+    campaign build on it and snapshot their own levels. It restores the
+    highest of those levels that has a snapshot, works out every level's
+    key (the dated setup's start, ``dated_variant``, then a digest of the
+    level's ``LEVEL_FIXTURES`` definitions) and records the chain's state
+    for the levels above. It snapshots only in a test's setup phase.
     """
-    earlier = earlier_patches(monkeypatch, settings)
+    state = chain(request.node)
+    state.ran = True
+    state.wanted.append("ready_cleanup")
+    suffix, reason = dated_variant()
+    earlier = [
+        change
+        for change in earlier_patches(monkeypatch, settings)
+        if not (suffix and change in DATED_PATCHES)
+    ]
+    bypass = [reason] if reason else []
+    if earlier:
+        bypass.append(f"patched first: {', '.join(earlier)}")
+    patched = [pin.name for pin in CLEANUP_PINS if pin.patched()]
+    if patched:
+        bypass.append(f"{', '.join(patched)} patched")
     since, _ = applied_patches(monkeypatch, settings)
     built = []
 
@@ -246,20 +310,41 @@ def ready_cleanup(request, monkeypatch, tmp_path, config_role, settings, db_snap
             "patches": applied_patches(monkeypatch, settings, since)[1],
         }
 
-    if earlier:
+    if bypass:
         if db_snapshots.enabled:
-            db_snapshots.say(
-                f"snapshot ready_cleanup: building, patched first: {', '.join(earlier)}"
-            )
-        build()
+            db_snapshots.say(f"snapshot ready_cleanup: building, {'; '.join(bypass)}")
+        recipe = build()
     else:
-        # The fixtures a build uses resolve in each test's module, so the
-        # key names the definitions it got here.
-        key = definition_key("ready_cleanup", request, CLEANUP_FIXTURES)
-        recipe, _ = db_snapshots.prepare(key, build, pins=CLEANUP_PINS, files=tmp_path)
+        # The fixtures each level uses resolve in each test's module, so its
+        # key names the definitions it got here, after the dated start.
+        state.usable = True
+        state.keys = {
+            level: definition_key(f"{level}{suffix}", request, LEVEL_FIXTURES[level])
+            for level in state.wanted
+        }
+        # The outermost level first: the more a snapshot holds, the less
+        # this test builds.
+        for level in state.wanted:
+            snapshot = db_snapshots.restore(state.keys[level], files=tmp_path)
+            if snapshot is not None:
+                state.restored = level
+                recipe = copy.deepcopy(snapshot.recipe)
+                break
+        else:
+            recipe = build()
+            if db_snapshots.in_setup():
+                db_snapshots.freeze(
+                    state.keys["ready_cleanup"], recipe=recipe, files=tmp_path
+                )
+    state.recipe = recipe
     if built:
-        return tuple(built[:3])
-    return replay_ready_cleanup(recipe, monkeypatch, tmp_path, settings, since)
+        login, service, campaign, calls = built
+    else:
+        login, service, campaign, calls = replay_ready_cleanup(
+            recipe, monkeypatch, tmp_path, settings, since
+        )
+    state.live.update(login=login, calls=calls)
+    return login, service, campaign
 
 
 def test_ready_admin_creates_exact_sealed_cleanup_and_replays(ready_cleanup):

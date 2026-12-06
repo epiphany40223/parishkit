@@ -51,13 +51,22 @@ class TestKeys:
         return self.private.public()
 
 
-def keys():
-    """Initialize key-coherence records with unrelated deterministic test keys."""
-    result = TestKeys(
+def key_ring():
+    """The unrelated deterministic test keys, without recording them anywhere.
+
+    Every call gives equal keys, so a fixture restored from a database
+    snapshot (#2742) gets the ring its build installed.
+    """
+    return TestKeys(
         GeneralKeyring([Key("g1", "active", b"g" * 32)]),
         CodeMacKeyring([Key("m1", "active", b"m" * 32)]),
         TokenPrivateKeyring([Key("t1", "active", b"t" * 32)]),
     )
+
+
+def keys():
+    """Initialize key-coherence records with unrelated deterministic test keys."""
+    result = key_ring()
     initialize_key_inventories(result.general, result.mac, result.public)
     return result
 

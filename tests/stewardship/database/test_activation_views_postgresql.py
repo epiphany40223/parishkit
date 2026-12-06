@@ -47,15 +47,17 @@ from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.contracts import PageWindow
 from parishkit.stewardship.web.refusals import UserFacingStale
 
-from . import test_go_live_cleanup_postgresql as cleanup_tests
-from .credential_builders import keys
+from .credential_builders import key_ring
 from .preview_builders import previews_aged
+from .snapshots import applied_patches, chain
 from .test_background_grants_postgresql import task_login
 from .test_cleanup_tasks_postgresql import run
 from .test_go_live_cleanup_postgresql import (  # noqa: F401
     bootstrapped,
     config_role,
+    current_recipe,
     db_snapshots,
+    patch_names,
     ready_cleanup,
     setup_service,
 )
@@ -91,6 +93,45 @@ class Links:
         )
 
 
+def limiter_keys(limiter):
+    """The Valkey keys under ``limiter``'s namespace.
+
+    A database snapshot holds no Valkey state, so a chained level freezes
+    only while the test's limiter namespace is empty (#2742).
+    """
+    return list(limiter.client.scan_iter(limiter.namespace + ":*"))
+
+
+def freeze_level(request, level, recipe):
+    """Snapshot a chained ``level`` above ``ready_cleanup``, when allowed.
+
+    Only in a test's setup phase, and only while the test's limiter holds
+    no Valkey state; otherwise the test simply continues with its build.
+    """
+    snapshots = request.getfixturevalue("db_snapshots")
+    if not snapshots.enabled or not snapshots.in_setup():
+        return
+    key = chain(request.node).keys[level]
+    held = limiter_keys(request.getfixturevalue("real_limiter"))
+    if held:
+        snapshots.say(f"snapshot {key}: not frozen: Valkey holds {held}")
+        return
+    snapshots.freeze(key, recipe=recipe, files=request.getfixturevalue("tmp_path"))
+
+
+def lasting_links_patches(settings, service, limiter):
+    """The settings ``ready_links`` leaves for its tests: the auth runtime.
+
+    Build and replay share this one definition, as ``ready_cleanup``'s
+    build and replay share ``lasting_patches``, so they cannot drift apart.
+    The runtime uses this test's own limiter, whose Valkey namespace is
+    new in every test.
+    """
+    settings.STEWARDSHIP_AUTH_RUNTIME = AuthRuntime(
+        service.store, limiter, setup_is_complete
+    )
+
+
 @pytest.fixture
 def ready_links(request, monkeypatch, settings, real_limiter):
     """Share one actual setup/cleanup across each complete owner/worker scenario.
@@ -98,31 +139,45 @@ def ready_links(request, monkeypatch, settings, real_limiter):
     Returns ``(browser, links, ring, login)``: a signed-in Admin browser for
     the pages that follow, the link owner (``Links``), the public key ring
     and the Admin's login.
+
+    A ``Chain`` level over ``ready_cleanup`` (#2742): when ``ready_cleanup``
+    restored this level's snapshot or a higher one, this replays the
+    cleanup's request and the authentication runtime; otherwise it runs
+    the cleanup and, when the chain allows, freezes ``ready_links``. The
+    ring is the deterministic one setup installs (``key_ring``).
     """
-    rings = []
-
-    def capture_keys():
-        """Retain keys only when ordinary setup reaches its key-installation step."""
-        ring = keys()
-        rings.append(ring)
-        return ring
-
-    monkeypatch.setattr(cleanup_tests, "keys", capture_keys)
+    state = chain(request.node)
+    joined = not state.ran
+    if joined:
+        state.wanted.append("ready_links")
     login, service, campaign = request.getfixturevalue("ready_cleanup")
-    with web_login():
-        _, _, token = verify_preview(login, service, campaign.pk)
-        status = start_cleanup(
-            login, service, campaign.pk, preview_token=token, acknowledge=True
+    since, _ = applied_patches(monkeypatch, settings)
+    replay = joined and state.replays("ready_links")
+    if replay:
+        request_id = state.recipe["links"]["request_id"]
+    else:
+        with web_login():
+            _, _, token = verify_preview(login, service, campaign.pk)
+            status = start_cleanup(
+                login, service, campaign.pk, preview_token=token, acknowledge=True
+            )
+        with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
+            assert run(status)
+        request_id = status.request_id
+    lasting_links_patches(settings, service, real_limiter)
+    patches = patch_names(monkeypatch, settings, since)
+    if replay:
+        assert patches == state.recipe["links"]["patches"], patches
+    elif joined and state.usable:
+        state.recipe = dict(
+            current_recipe(state),
+            links={"request_id": request_id, "patches": patches},
         )
-    with task_login(ServiceRole.WORKER, exact=True, reconnect=True):
-        assert run(status)
-    settings.STEWARDSHIP_AUTH_RUNTIME = AuthRuntime(
-        service.store, real_limiter, setup_is_complete
-    )
+        freeze_level(request, "ready_links", state.recipe)
     browser = Client(enforce_csrf_checks=True)
     browser.cookies["pk_admin"] = login.session.session_key
-    links = Links(login, service, campaign.pk, status.request_id)
-    return browser, links, rings[0], login
+    links = Links(login, service, campaign.pk, request_id)
+    return browser, links, key_ring(), login
 
 
 def test_admin_prepares_retries_and_discards_without_activating(
