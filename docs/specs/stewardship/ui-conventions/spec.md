@@ -548,7 +548,9 @@ wizard's primary dropped to a full-width line of its own. **Shared code.**
 The Family form's sticky bar (`.family-nav` in `ui-v1.css`, drawn by
 `family-v1.js` into `#family-actions`, the last box of the page's `main`,
 which `family.html` provides) and the Admin action rows (`.setup-actions` and
-`.campaign-step-actions` in `stepper-v1.css`, drawn by
+`.campaign-step-actions` in `stepper-v1.css`, and on a converted page in
+`stewardship-stepper.css`
+([#2776](https://github.com/epiphany40223/parishkit/issues/2776)), drawn by
 `setup-navigation.html`, `setup-test-actions.html`,
 `campaign-step-actions.html`, Create the campaign and the Go live pages),
 whose controls name their slot with `data-nav-slot`. **Status.** The Family
