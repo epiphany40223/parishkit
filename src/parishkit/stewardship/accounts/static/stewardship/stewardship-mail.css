@@ -1,7 +1,8 @@
 /*
- * The Mail pages on a converted Admin page (#2766, A5m of #2420): Pause and
- * resume mail, the Mail queue, Family email history, Family portal
- * availability and Families on the form now.
+ * The Mail pages on a converted Admin page (A5m of #2420): Pause and resume
+ * mail, the Mail queue, Family email history, Family portal availability
+ * and Families on the form now (#2766); Sent mail, Mail message, Refused
+ * addresses, Refused address and Held emails (#2770).
  *
  * Only these pages link it, from their head blocks, after the sheets
  * admin-page.html links; no classic page loads it. The shared partials they
@@ -14,6 +15,12 @@
  */
 
 /* ---- The page column ------------------------------------------------------ */
+
+/* A long address or a pasted link in a note breaks anywhere rather than
+   push the page sideways (UI-R-030), as the classic body did; a button's
+   label never breaks inside a word (UI-R-021). */
+.mail-page, .page-header .data-line { overflow-wrap: anywhere; }
+.mail-page :is(.btn, button) { overflow-wrap: normal; }
 
 /* The page's panels and notices, evenly spaced. */
 .mail-page > * + * { margin-top: var(--s4); }
@@ -90,3 +97,54 @@
 /* The table keeps its region; the counts above it read as data lines. */
 #presence-count, #presence-as-of { margin: 0 0 var(--s1); }
 #presence-as-of { color: var(--text-muted); font-size: var(--text-md); }
+
+/* ---- Sent mail and Refused addresses -------------------------------------- */
+
+/* A filter panel whose last line is the bar's reserved hint row needs
+   little room of its own at its foot. */
+.mail-filter-panel:has(.hint-row-messages) > .panel-body { padding-bottom: var(--s2); }
+/* The filter panel: Sent mail's Production / Testing heads it, above the
+   bar, since beside the five filters it would not fit one row (#227). */
+.mail-filter-panel .segmented-choice { margin-bottom: var(--s3); }
+/* Sent mail's five filters share one row at desktop width, each growing
+   from a short basis (#1562); a field whose label carries an "i" is never
+   narrower than that row, From and Through keep room for an empty date's
+   placeholder beside its picker, and every label shares one line, the
+   fields aligned at their tops. */
+.filter-bar.mail-filters { align-items: start; column-gap: var(--s3); }
+.filter-bar.mail-filters > div:not(.hint-row-messages) { flex: 1 1 6.5rem; min-width: 6.5rem; }
+.filter-bar.mail-filters > div:not(.short):has(> .label-row) { min-width: 7.5rem; }
+.filter-bar.mail-filters > div.short { flex: 0 1 10rem; min-width: 10rem; }
+.page .filter-bar.mail-filters > div > :is(label, .label-row) { display: flex; align-items: center; min-height: 1.5rem; }
+
+/* ---- Mail message ---------------------------------------------------------- */
+
+/* The outcome panel's heading is the email's state: its word, its icon and
+   its colour (UI-R-022). */
+.outcome-panel .panel-header h2 { display: flex; align-items: center; gap: var(--s2); }
+/* The email's own lines under the outcome panel. */
+#delivery-state > p { margin: 0 0 var(--s1); }
+/* The resolution question (#1563): every answer of one question shares one
+   grid cell (.choice-slot), as tall as its tallest answer, so choosing or
+   changing one never moves what follows (UI-R-011, #736). An answer not
+   chosen keeps its room, invisible (ui-v1.js also makes it inert); its
+   button sits at the cell's foot, and its note grows with what is typed. */
+fieldset.choice-question { margin: 0; padding: 0; border: 0; }
+.choice-question > .choice-options { display: flex; flex-wrap: wrap; gap: 0 var(--s6); }
+.choice-slot { display: grid; }
+.choice-slot > [data-choice-panel] { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; margin: 0; }
+.choice-slot > [data-choice-panel] > .choice-slot { flex: 1; }
+[data-choice-panel][data-choice-hidden] { visibility: hidden; }
+.choice-answer > .choice-submit { margin-top: auto; padding-top: var(--s2); }
+.choice-answer textarea { field-sizing: content; min-height: 3lh; max-height: 12lh; }
+/* The attempt history once settled, the bounce report and the note wait
+   in disclosures that keep open across in-place answers, drawn as the
+   About panel's. */
+.mail-page details[data-keep-open] > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-weight: 600; list-style: none; cursor: pointer; }
+.mail-page details[data-keep-open] > summary::-webkit-details-marker { display: none; }
+.mail-page details[data-keep-open] > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.mail-page details[data-keep-open][open] > summary::before { transform: rotate(45deg); }
+.mail-page details[data-keep-open] > summary + * { margin-top: var(--s3); }
+/* The history's and the evidence's Previous page and Next page. */
+:is(#delivery-history, #delivery-evidence) nav { display: flex; flex-wrap: wrap; gap: var(--s4); margin-top: var(--s2); }
+#delivery-evidence > * + * { margin-top: var(--s2); }

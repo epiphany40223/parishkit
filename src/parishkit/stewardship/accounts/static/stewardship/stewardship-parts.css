@@ -436,3 +436,32 @@ ul.notice-body { margin: 0; padding-inline-start: var(--s5); }
    whatever the page's: light-dark() resolves to its light half inside it. */
 .content-sample { padding: var(--s4); border: 1px dashed var(--border-control); border-radius: var(--radius); color-scheme: light; background: var(--surface); color: var(--text); overflow-wrap: anywhere; white-space: pre-wrap; }
 .content-sample img { max-width: 100%; height: auto; }
+
+/* ---- More shared partials, first drawn by the Sent mail pages (#2770) --- */
+
+/* A classic panel without the family's header and body (above): its parts
+   spaced as the family body's are. */
+.page :where(.panel:not(:has(> :is(.panel-header, .panel-body)))) > :where(* + *) { margin-top: var(--s3); }
+/* A reserved line (a held-email row's reason) keeps its line while empty. */
+.reserve-line { min-height: 1lh; }
+.data-table [data-restore-group] td > form + form { margin-top: var(--s2); }
+/* Its stacked buttons keep the 44 px touch target (#2342). */
+.data-table [data-restore-group] .btn { min-height: 2.75rem; }
+/* A compact form in a cell whose button reads as a link (a Sent mail row's
+   Recipient): the family's link, the same box at rest and on hover, so the
+   name never moves under the pointer (UI-R-011). */
+.inline-form { display: inline; margin: 0; }
+.recipient-link { display: inline; margin: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; text-align: start; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; cursor: pointer; }
+.recipient-link:hover { text-decoration-thickness: 2px; }
+
+/* The filter bar's labels (the bar is above): a label row holds a label and
+   its "i" at the button's height, tip or not, so the cells beside it never
+   move; a hint takes the row's whole width, not a help line's measure, so
+   a long one keeps the one line reserved for it. */
+.page .filter-bar :is(label, .label-row) { margin: 0 0 var(--s1); }
+.filter-bar .label-row { min-height: 1.5rem; }
+.filter-bar .label-row > label { margin: 0; }
+.filter-bar > .help, .hint-row-messages > .help { max-width: none; }
+
+/* Select all N matching shows its pressed state as the selection does. */
+.btn.toggle-button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
