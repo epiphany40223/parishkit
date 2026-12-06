@@ -45,7 +45,10 @@ BASELINE_TESTS = "tests"
 # also spends 140 to 260 s collecting the whole suite. So there are four,
 # weighted by quality_sharding.BASELINE_CASE_SECONDS, projected on that
 # slowest runner at about 1,280 s, or 1,520 s if all five processes on job
-# one's 4 vCPUs were CPU-bound until partition one ended. Job one holds only
+# one's 4 vCPUs were CPU-bound until partition one ended. That projection
+# predates #2675, which cut its slowest case (the task-creator importer
+# scan, up to 267 s) to under a second, so it now errs high; measure again
+# before retuning the part count. Job one holds only
 # partition one, with half a database share (quality_sharding.FIRST_SHARE),
 # which took 605 to 1,183 s, beside one PostgreSQL cluster rather than three.
 # When a part nears its deadline, raise this; combine requires every part's

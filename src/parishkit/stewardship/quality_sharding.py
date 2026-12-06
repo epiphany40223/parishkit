@@ -348,16 +348,16 @@ def partition(
 # node, the database tests it only skips included, costs the measured
 # average of about 1/16 s. Unweighted, the first of these landed wherever
 # the node digest dealt it, and the slowest of three parts ran 4 to 14% over
-# their mean. Like the database hints, these change placement only.
+# their mean. Like the database hints, these change placement only. The
+# task-creator scans' 155 and 21 s hints went when #2675 made them share one
+# parse and one import index.
 BASELINE_CASE_SECONDS = {
-    "test_each_site_lists_exactly_its_importers": 155,
     "test_annual_and_multi_year_documents_render_all_observations[3653]": 95,
     "test_every_validation_error_the_tests_draw_has_a_code": 52,
     "test_real_suite_import_graph_traces_shared_test_helpers": 38,
     "test_the_scan_reads_every_kind_of_admin_text": 38,
     "test_every_spec_section_package_and_scenario_has_an_owner": 30,
     "test_every_validation_error_in_the_package_has_a_code": 21,
-    "test_statically_named_task_types_match_their_entries": 21,
     "test_no_new_retired_words_in_admin_text": 20,
     "test_no_product_imports_another_and_shared_code_imports_neither": 20,
     "test_reference_volume_preserves_latest_pledges_and_first_responses"

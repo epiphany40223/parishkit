@@ -756,7 +756,11 @@ at an average 1/16 s, so the parts end within a fraction of a second of
 each other by estimate. On the slowest runner of those days that projects
 to about 259 + (4,852 - 3 x 259) / 4, or 1,280 s, or about 1,520 s if all
 five pytest processes on job one's 4 vCPUs were CPU-bound until partition
-one ended. Job one now runs two processes beyond `PARTITIONS_PER_JOB`:
+one ended. That projection predates
+[#2675](https://github.com/epiphany40223/parishkit/issues/2675), which cut
+the importer case to under a second, so it now errs high; measure again
+before changing the number of parts. Job one now runs two processes beyond
+`PARTITIONS_PER_JOB`:
 its one PostgreSQL cluster and half-share partition leave room that the
 other jobs' three clusters do not, and partition one ends long before the
 parts. The contract test allows two, never three. When the parts near
