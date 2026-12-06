@@ -122,9 +122,8 @@ fresh-install, restart, ownership, failure or persistence checks.
 3. Expose scheduled/operator invocation and the guarded Admin purge task through
    the dedicated backup queue/service without giving web/general workers backup
    credentials.
-   Implement same-backup revalidation and append-only verification evidence
-   under the [purge workflow](../../specs/stewardship/admin-portal/spec.md#campaign-purge),
-   without replacing the backup or resetting retention/recovery expiry.
+   (The purge-triggered backup and same-backup revalidation are retired with
+   campaign purge by the single-campaign decision, #145.)
 4. Build the separate operator-only secret-escrow profile for all credential
    files and versioned data-backup keys, encrypted to recovery material absent
    from the VM; verify matching fingerprints and restore usability.

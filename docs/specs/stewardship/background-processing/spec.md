@@ -308,20 +308,12 @@ Family invitations/reminders.
 
 Before creating or claiming campaign-scoped work, schedulers, web services, and
 workers use the transactional campaign-work admission check. Existing queued/
-retrying tasks are safely cancelled rather than claimed; running or externally
-uncertain operations drain and reconcile before purge readiness. Purge
-preparation/execution and its operational notifications are the only new
-campaign-linked work exempt from the gate. The authoritative gate-active and
-release states are defined by the
-[purge data model](../data/spec.md#job-outbox-audit-and-purge-records).
-
-The guarded purge UI may also create one purge-backup task after quiescence.
-That task invokes the shared backup service asynchronously, records progress on
-the PurgeRequest, and publishes a reference only after encryption, off-host
-upload, manifest-digest verification, and a database snapshot at or after the
-recorded quiescence instant all succeed. Retry uses the same request-scoped
-idempotency key until an attempt succeeds; a partial upload never qualifies as
-evidence.
+retrying tasks are safely cancelled rather than claimed while a campaign work
+gate (`CampaignWorkGate`) is held. Only the retired campaign purge design
+acquired that gate, so nothing holds one today: an installation runs one
+campaign and has no purge
+([One campaign per installation](../spec.md#one-campaign-per-installation)),
+and #145 removes the gate after the current campaign.
 
 All campaign schedules are evaluated in that Campaign's immutable IANA timezone
 snapshot but persisted as UTC due instants. DST folds run once; nonexistent
@@ -534,7 +526,7 @@ marking the generation ready. Progress does not activate tokens or reopen the
 Campaign. A stale/cancelled/superseded task cannot publish readiness or activate
 a generation; failed/cancelled staging is scrubbed by idempotent cleanup. The
 short activation transaction belongs to the
-[Admin reopen workflow](../admin-portal/spec.md#reopen-and-archive), and durable
+[Admin reopen workflow](../admin-portal/spec.md#reopen-a-closed-campaign), and durable
 generation/invalidation rules belong to the
 [data model](../data/spec.md#family-campaign-identity).
 
@@ -1775,7 +1767,7 @@ again ([#806](https://github.com/epiphany40223/parishkit/issues/806)).
 Instead, for a Production invitation or reminder, the transaction that
 records the acceptance opens a follow-up for exactly that attempt's
 refused-for-now addresses (see `AddressRetry` in the
-[data specification](../data/spec.md#job-outbox-audit-and-purge-records)),
+[data specification](../data/spec.md#job-outbox-and-audit-records)),
 with its own `family_address_retry` task, run by mail dispatch. A follow-up
 that cannot be opened is logged and never undoes the acceptance. Receipts
 and Testing mail are not followed up.

@@ -1566,9 +1566,8 @@ a campaign exists, or before ParishSoft data is loaded, each command is
 exit 1 (`not_available`). `campaign create` records
 `admin_cmd_campaign_create` in System logs with the request; repeating it
 with the same token returns the same request, even after the campaign
-exists. Copying a campaign has no command: Copy campaign is retired until
-the single-campaign change
-([#145](https://github.com/epiphany40223/parishkit/issues/145)).
+exists. Copying a campaign has no command: an installation runs one campaign
+([One campaign per installation](../specs/stewardship/spec.md#one-campaign-per-installation)).
 
 ## Parish, Ministry, logo and Share option settings
 

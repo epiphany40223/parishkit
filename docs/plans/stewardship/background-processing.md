@@ -200,6 +200,10 @@ both are tested.
 
 ### BG-11: Exceptional purge worker
 
+Retired: an installation runs one campaign and has no campaign purge
+(#145, [One campaign per installation](../../specs/stewardship/spec.md#one-campaign-per-installation)).
+The steps below are kept as a record and will not be built.
+
 1. Execute only a confirmed, current ADM-10 purge request after independently
    rechecking the campaign work gate, quiescence, inventory, backup and matching
    recovery-attestation evidence/freshness/dependency versions, and

@@ -1937,13 +1937,13 @@ attention row, the campaign panel with its response tiles and every Next steps
 card without scrolling; at 390 px nothing scrolls sideways.
 
 On a deployment that has never had a campaign (just after setup), Home's next
-step for an Administrator is [Create the campaign](#create-the-campaign). With
-no current campaign after an earlier one (after a purge or successor
-preparation), there is no way to create one until the single-campaign change
-(#145) or the close-out wizard (#527), since New campaign is removed
-([decision 11](#navigation-decisions)). That dead end is accepted for now;
-Home explains in plain language that there is no current campaign and that
-the next one cannot be created here yet.
+step for an Administrator is [Create the campaign](#create-the-campaign).
+Once a deployment has a campaign, that campaign stays its current campaign for
+good ([decision 31](#navigation-decisions)): a later campaign is a fresh
+installation, so Home offers no way to create a second one. If a deployment
+ever shows no current campaign after having had one, Home explains in plain
+language that there is no current campaign and that a campaign cannot be
+created here ([decision 23](#navigation-decisions)).
 
 The Responses tiles are a row of
 [stat tiles](../ui-conventions/spec.md#stat-tiles)
@@ -2279,8 +2279,8 @@ Admin URLs follow the menu, so the address says where the reader is
 - **No campaign identifier:** every page is `/admin/<group>/<page>/`, for
   example `/admin/campaign/settings/`, `/admin/mail/family-history/` and
   `/admin/reports/responses/`, and campaign pages show the current
-  campaign. This needs no schema change and leaves nothing to undo when the
-  system becomes single-campaign (#145). Records that belong to a campaign
+  campaign. This needs no schema change and fits the single-campaign model
+  ([decision 31](#navigation-decisions)). Records that belong to a campaign
   (an export, a digest snapshot, a cleanup request) are addressed by their
   own identifier, which already names their campaign.
 - **One trailing-slash rule:** every Admin page URL ends in `/`, and the other
@@ -2357,7 +2357,8 @@ The Administrator decided 1 to 19 on the navigation proposal on 2026-10-04.
 Decisions 20 to 30 settle section 4 of the implementation plan the same day:
 each is marked as the Administrator's or as a coordinator call that follows
 an existing rule. All are recorded on issue #522, and the text above already
-follows them.
+follows them. Decision 31 (2026-12-06, #145) makes the deployment
+single-campaign for good.
 
 1. **Menu groups and their order?** Home, Campaign setup, Mail and Family
    portal, Responses and reports, Parish data, Users and access, System (as
@@ -2381,9 +2382,9 @@ follows them.
 9. **Accept the proposed renames?** All as recommended, except Withdraw from
    Production becomes Cancel go-live, which avoids a clash with the
    after-archive Return to Testing.
-10. **Offer one shared campaign chooser on every report?** No. The system moves
-    to a single campaign after this one (#145); reports always show the current
-    campaign and the existing choosers are retired.
+10. **Offer one shared campaign chooser on every report?** No. An installation
+    runs one campaign (decision 31); reports always show the current campaign
+    and the existing choosers are retired.
 11. **What should New campaign do while an archived campaign is still
     current?** Remove the New campaign control. The one campaign is created
     by [Create the campaign](#create-the-campaign), offered only while the
@@ -2404,8 +2405,9 @@ follows them.
     remembered per browser.
 15. **How should the campaign appear in Admin URLs?** No campaign identifier in
     Admin URLs: the current campaign is implied. Old URLs with campaign UUIDs
-    redirect permanently. No schema change, and nothing to undo after #145.
-    (Superseded by #864: old URLs are not kept, so each is 404.)
+    redirect permanently. No schema change, and nothing to undo under the
+    single-campaign model (decision 31). (Superseded by #864: old URLs are not
+    kept, so each is 404.)
 16. **Where does the campaign sit in the path?** Nowhere (see 15): every page
     is `/admin/<group>/<page>/`.
 17. **Which trailing-slash rule?** Every Admin page URL ends in a slash; the
@@ -2437,11 +2439,13 @@ follows them.
 22. **What are the #477 response lists?** (Coordinator.) They were removed
     in #933: the directory's Response filters list those Families, and the
     old `/admin/reports/responses/<key>/` addresses are 404.
-23. **Dead end with no current campaign?** (Administrator.) Accepted
-    until #145; Home explains it. A deployment that has never had a campaign
-    is not a dead end: Home offers Create the campaign (#142).
+23. **Dead end with no current campaign?** (Administrator.) Accepted; Home
+    explains it. A deployment that has never had a campaign is not a dead end:
+    Home offers Create the campaign (#142). Under decision 31 a deployment
+    with a campaign always has it as its current campaign.
 24. **The successor-draft control does not exist yet.** (Coordinator.) The
-    server's refusal is enough until it does.
+    server's refusal is enough. (Settled by decision 31: there is no
+    successor draft, so the control is never built.)
 25. **Tip text?** (Administrator.) "Disabled; will be removed with the
     single-campaign change (#145)".
 26. **Do non-page routes move?** (Coordinator.) Form actions and downloads
@@ -2450,15 +2454,26 @@ follows them.
     An optional last pull request. (Dropped, #522: it changes exact paths in
     the access gate's allowlists for no visible gain, and under #864 their
     current addresses would stop working. These pages keep their addresses.)
-28. **Old campaign identifiers?** (Administrator.) Refused with 410 for now;
-    access to earlier campaigns returns with #145. (Superseded by #864: an
-    old address naming a campaign is 404.)
+28. **Old campaign identifiers?** (Administrator.) Refused with 410 for now.
+    (Superseded by #864: an old address naming a campaign is 404. Under
+    decision 31 there are no earlier campaigns to reach.)
 29. **A Home Today line?** (Administrator.) Yes, one per role; its contents
     are confirmed in NAV-18. (Superseded: the 24-hour count became a
     Responses tile in #1673, and the leader's line left with My Ministries
     when My review work replaced Home for Staff and leaders, #1726.)
 30. **Where is the test email's origin kept?** (Coordinator.) In the
     signed-in session.
+31. **Does an installation run more than one campaign?** (Administrator,
+    2026-12-06, #145 and #143.) No: it runs exactly one campaign, forever,
+    and a later campaign is a fresh installation that imports the old one's
+    archive workbook (see
+    [One campaign per installation](../spec.md#one-campaign-per-installation)).
+    The multi-campaign designs are retired:
+    [Reopen a closed campaign](#reopen-a-closed-campaign) keeps only reopen,
+    and Return to Testing after archive and Campaign purge are removed.
+    Copy campaign is removed now; the remaining archive, unarchive, Return to
+    Testing and purge code paths leave with #145 PRs C and D after the
+    current campaign.
 
 ### Admin tables
 
@@ -4206,13 +4221,11 @@ campaign or starting empty. Cloning copies content/share/schedule structures
 but not dates, Family codes, submissions, deliveries, workflow state, or fund
 records without explicit remapping to current ParishSoft IDs.
 
-The paragraph above and the draft-creation rules below (when a new draft may
-be created, and creating a successor after Return to Testing) are superseded
-for the Admin portal by the [navigation decisions](#navigation-decisions) 11,
-18 and 19: the one campaign is created by
-[Create the campaign](#create-the-campaign), there is no New campaign
-control, and Copy campaign and successor creation stay greyed out and refused
-by the server until the single-campaign change (#145) removes them.
+The paragraph above is superseded for the Admin portal by the
+[navigation decisions](#navigation-decisions) 11, 18, 19 and 31: the one
+campaign is created by [Create the campaign](#create-the-campaign), there is
+no New campaign control and no successor campaign, and Copy campaign stays
+greyed out and refused by the server until #145 removes it.
 
 Draft creation and every campaign-editor save apply a new authoritative YAML
 version and its normalized PostgreSQL snapshot. Runtime lifecycle/mode fields
@@ -4220,15 +4233,14 @@ are changed only by their dedicated database transactions and are never edited
 in YAML. Production readiness rejects pending/failed configuration requests or
 a YAML/database digest mismatch and pins the exact applied version it locks.
 
-New draft creation is unavailable if any campaign is draft, scheduled, active,
-closed, `purging`, or `purge_cleanup_failed`. Independently, it is unavailable
-while the global mode is Production or any nonterminal PurgeRequest exists.
-Successfully completed purge tombstones do not block a new draft. The Admin
-must finish reconciliation,
-archive the current campaign, complete the guarded Return to Testing, optionally
-complete an exceptional purge and cleanup, and only then create its successor.
-The server checks all conditions in the draft-creation transaction; stale or
-direct requests cannot bypass them.
+New draft creation follows the database's
+[draft-creation guard](../data/spec.md#campaign): Testing mode, no current
+campaign, and every existing campaign archived or purged. Nothing archives or
+purges a campaign ([decision 31](#navigation-decisions)), so in practice a
+draft can be created only while the deployment has never had a campaign; the
+forward migration of #145 (PR D) narrows the guard to match. The server checks
+the guard in the draft-creation transaction; stale or direct requests cannot
+bypass it.
 
 Every editor in this section reviews and applies through the
 [review dialog](../ui-conventions/spec.md#review-dialog); the
@@ -5732,8 +5744,8 @@ is created afterwards, by an Administrator, from **Create the campaign**: the
 next step Home offers while the deployment has never had a campaign (the
 Campaign setup menu entries stay greyed "No current campaign" until then). It
 is not a multi-campaign control: once any campaign exists it is not shown,
-and the server refuses it, as it refuses Copy campaign and successor drafts
-until #145 and the close-out wizard (#527).
+and the server refuses it, as it refuses Copy campaign until #145 removes it.
+There are no successor drafts ([decision 31](#navigation-decisions)).
 
 Create the campaign is step 1 of the campaign wizard, which follows the
 general [wizard rules](../ui-conventions/spec.md#wizards)
@@ -8700,7 +8712,7 @@ from Sent mail's Recipient link; this page is about one email.
    (`recipient_bounce_reported`), and the Refused addresses line near the
    top of the page shows it the next time the page is opened
    ([#1211](https://github.com/epiphany40223/parishkit/issues/1211)); see
-   [data](../data/spec.md#job-outbox-audit-and-purge-records) for the
+   [data](../data/spec.md#job-outbox-and-audit-records) for the
    record.
 8. **Add a note**: while the evidence note is offered and the outcome
    panel's question does not already offer it (a delivered, still-sending
@@ -9027,16 +9039,20 @@ pause](#live-delivery-pause), which the page links to whenever there is a
 current campaign, in Testing too
 ([Pause and resume in Testing](#pause-and-resume-in-testing)).
 
-### Reopen and archive
+### Reopen a closed campaign
 
-Status: reopen, archive, unarchive, [Return to
-Testing](#return-to-testing-after-archive) and [campaign
-purge](#campaign-purge) are cut from v1
+Status: reopen is cut from v1
 ([v1 launch scope](../../../plans/stewardship/v1-launch.md#cut-from-v1),
-items 1 and 2) and are not built; no Admin page or command offers them. The
-close-out wizard that brings them back is
-[#527](https://github.com/epiphany40223/parishkit/issues/527). These sections
-keep the intended design.
+item 2) and is not built; no Admin page or command offers it. This section
+keeps its intended design. Archive, unarchive, Return to Testing after archive
+and campaign purge were designed alongside it; the single-campaign decision
+([navigation decision 31](#navigation-decisions),
+[One campaign per installation](../spec.md#one-campaign-per-installation))
+retired them. The database's campaign transition guard still names archive
+and unarchive, including frozen migration 0201's refusal to archive while any
+of the campaign's email is unsettled ("Archive requires settled campaign
+email", #2305). Nothing calls those transitions, and #145 PRs C and D remove
+them after the current campaign.
 
 Entering a late response needs no reopen: Staff and Administrators can use
 [Open form](../reports/spec.md#open-form-after-the-campaign-closes) for a
@@ -9051,8 +9067,8 @@ undergo the gated cleanup and aggregate process described below. The proposed
 end date is
 staged in that workflow and is committed only by the final reopen transaction;
 it must place the commit instant inside the reopened half-open campaign
-interval. The
-single-current-campaign rule means a successor cannot yet exist; the server
+interval. An
+installation runs one campaign, so no other campaign can exist; the server
 nevertheless rechecks that no other campaign is `draft`, `scheduled`, `active`,
 or `closed` and reports any inconsistent state rather than surfacing a database-
 constraint error. The UI lists reactivated Family access, prepared access-link
@@ -9086,107 +9102,6 @@ not caught up; an Admin must configure a new future reminder schedule when
 contact is desired. A reopen failure preserves the prior closed Campaign,
 global mode, and end date and leaves Family access disabled with no partial
 token/schedule activation.
-
-Archiving cannot occur with a live-delivery pause, held production messages,
-provider-submitting or delivery-unknown messages, nonterminal production
-outbox/schedule occurrences, or nonterminal publication, export, or purge work.
-An unfinished ActivationCatchUpDemand also blocks archive/Return to Testing,
-even when its current TaskRun has exhausted retries or no occurrences have yet
-been materialized.
-
-The database enforces the outbox part of this rule for every purpose and mode,
-not only Production (#2305, frozen migration 0201): the campaign transition
-guard refuses archive while any outbox message of the campaign is `pending`,
-`retry_wait`, `submitting` or `delivery_unknown`, after its closed-and-quiet
-and Production receipt checks, with the words "Archive requires settled
-campaign email" (SQLSTATE 23514). Email that belongs to no campaign, such as an
-operational notice, is not counted. The resolution guard admits no answer on an
-archived campaign's email ([resolution questions](#resolution-questions)), so
-each such message is settled while the campaign is still closed; otherwise it
-could never leave Not sure it arrived and would hold a recorded mail halt (see
-[Clear a halted mail sender](#clear-a-halted-mail-sender)) for good.
-
-The archive flow ([#145](https://github.com/epiphany40223/parishkit/issues/145))
-recognizes those words and refuses with the stable reason code
-`archive_unsettled_mail` and one plain-language message that covers both
-cases the guard counts: emails still being sent (`pending`, `retry_wait`,
-`submitting`; the Administrator waits, or pauses delivery and cancels them) and
-emails that are Not sure it arrived (a link to the campaign's Sent mail
-filtered to that state). The flow cancels the campaign's pending messages in
-the same transaction, before it inserts the archive transition, or the guard
-would refuse its own archive. A closed, unpaused campaign whose `pending` mail
-never goes out is cleared by pausing delivery, cancelling the held messages,
-and resuming; the message names that path when it applies.
-
-Archive preparation also inventories every outstanding receipt and every
-report email send due by the archive check that is not settled, and lists
-the report sends still to come, which archive cancels
-([archive and post-close sends](../report-emails/spec.md#archive-and-post-close-sends)). It uses
-the shared inventory defined by
-[post-close reporting obligations](../background-processing/spec.md#post-close-reporting-obligations).
-The UI shows the covered event/date range, due time, delivery state, and any
-replacement covering a coalesced slot. Each obligation must be successfully
-completed (including an audited empty/no-recipient outcome) or explicitly
-resolved before archive. A failed delivery is not silently treated as resolved.
-
-An Admin may select outstanding obligations to skip, review their exact
-coverage, enter a reason, and confirm. This creates durable semantic skip
-resolutions and safely cancels associated cancellable work; absent occurrences
-are recorded as skipped without sending mail. Provider-submitting and
-delivery-unknown messages must first follow their existing reconciliation
-workflow and cannot be bypassed by this action. The UI distinguishes deliberate
-skips from delivery success. Archive does not implicitly send early, skip, or
-cancel reporting obligations.
-
-The final archive transaction recomputes the inventory and verifies resolutions
-under the Campaign and affected schedule/occurrence/outbox locks used by work
-admission. Changed definitions, newly covered information/corrections, or a
-worker claim invalidate a stale preview and require review of the new inventory.
-Return to Testing rechecks this same inventory as part of archive quiescence;
-the absence of materialized jobs alone never establishes readiness.
-
-An Admin may return a Campaign from `archived` to `closed` only while it remains
-exactly `archived`, remains the global current-campaign pointer, has no other
-campaign in `draft`, `scheduled`, `active`, or `closed`, has no active purge
-gate as defined by the
-[purge data model](../data/spec.md#job-outbox-audit-and-purge-records), has no
-conflicting campaign work, and after explicit
-confirmation. The transition is audited and leaves Family access and schedules
-disabled; reopening is still the separate readiness workflow above.
-
-### Return to Testing after archive
-
-Archiving does not itself change the global mode. Once the sole current
-campaign is archived, the Admin portal exposes **Return to Testing**. This is a
-dedicated web workflow; there is no ordinary API or console shortcut.
-
-The workflow requires a confirmation naming the
-archived campaign. Its preflight transaction locks the global configuration and
-campaign, then verifies that the campaign remains archived, has no purge gate,
-and still satisfies every archive quiescence condition above. It also verifies
-that no other campaign is `draft`, `scheduled`, `active`, `closed`, `purging`,
-or `purge_cleanup_failed`. A failed check preserves the prior global mode and
-links to the work that must be resolved.
-
-On success, one idempotent transaction sets or confirms global Testing mode,
-clears the current-campaign pointer even if the mode was already Testing,
-invalidates campaign-specific Production readiness, and records the actor,
-the session's sign-in time, campaign, preflight
-counts, and before/after mode in the audit log. It neither changes the archived
-campaign nor reroutes or recreates any historical production message. Draft
-creation becomes available only after this transaction commits. Historical
-reports remain selectable by campaign.
-After the pointer is cleared, unarchive is prohibited; the archived Campaign is
-historical. The UI presents a lifecycle checklist with two explicit next
-choices: perform any exceptional purge now, or create the successor draft and
-defer purge until the next post-archive window. It warns that successor creation
-closes the purge window until that successor is archived and returned to
-Testing.
-
-Superseded for the Admin portal by the
-[navigation decisions](#navigation-decisions) 10, 11 and 19: reports show the
-current campaign only, and the checklist's "create the successor draft" choice
-is greyed out under [navigation rule 10](../ui-conventions/spec.md#navigation-rules) until #145.
 
 ## Portal user management
 
@@ -14050,187 +13965,3 @@ choices apply to their operational members as to any entry
 other rule is Sign-in activity's: a typed type narrows within the group,
 the same-actor icon keeps it, the choice travels in links, and the CSV and JSON Lines
 downloads hold exactly the entries the page lists.
-
-## Campaign purge
-
-Status: not built in v1; see the status note under
-[reopen and archive](#reopen-and-archive).
-
-Campaign purge is available only to Admins through `/admin/operations/purge/`.
-It cannot be invoked by ordinary deletion, API, or console command.
-
-Only archived campaigns without an active gate from another purge request are
-eligible; the authoritative gate states are defined by the
-[purge data model](../data/spec.md#job-outbox-audit-and-purge-records).
-Draft, scheduled, active, and closed campaigns; parish configuration; users;
-shared integration state; and the last restorable backup cannot be selected.
-Purge preparation also requires global Testing mode, a null current-campaign
-pointer, and no other campaign in `draft`, `scheduled`, `active`, `closed`,
-`purging`, or `purge_cleanup_failed`; an historical purge cannot be started
-after successor preparation begins. The target cannot still be the current-
-campaign pointer. An Admin must finish reconciliation, explicitly archive a
-closed campaign, and complete Return to Testing before it becomes purgeable.
-Existing campaign work is handled by the gate and quiescence stage below;
-irreversible in-flight work can delay readiness.
-
-The purge page and post-archive lifecycle checklist explain the recurring
-availability window: after Return to Testing and before the next draft is
-created. Outside that window the page remains viewable but names the blocking
-campaign/state and does not offer request creation. The system does not imply
-that an exceptional retention/deletion request can be executed mid-campaign;
-operators must plan it for this window.
-
-The workflow has these required stages:
-
-1. Select an eligible campaign and transactionally create or resume its durable
-   `draft` purge request and campaign-wide purge gate.
-2. Display existing campaign work; cancel queued/retrying work at safe points
-   and wait for running, provider-submitting, or delivery-unknown work to reach
-   a reconciled terminal state. Record the resulting quiescence time.
-3. Run a post-quiescence dry inventory showing campaign identity/dates,
-   submission, workflow,
-   email, source-version reference, report/media, and sensitive-audit counts.
-4. Offer **Create purge backup** in the web workflow. It queues an asynchronous
-   backup through the shared backup service, displays durable progress, and on
-   success verifies and stores the immutable reference to the encrypted
-   off-host backup. Its database snapshot must be at or after quiescence;
-   partial, local-only, or unverified uploads do not qualify.
-5. Record operator recovery verification for that exact backup using the
-   non-secret evidence workflow below. An encrypted upload alone is not proof
-   that the backup can be recovered.
-6. Explain irreversible effects and retained tombstone fields.
-7. Require the exact campaign name and generated short purge phrase in separate
-   confirmation fields.
-8. Atomically advance the request to `queued` and create one idempotent purge
-   task.
-
-The recovery-evidence page displays the purge request ID, selected backup
-reference/manifest digest, and required credential/key fingerprints. An
-authorized operator performs the off-host verification defined by
-[secret escrow](../operations/spec.md#secret-escrow-recovery-verification).
-An Admin records its successful result, operator identity, verification
-completion time, escrow bundle reference/manifest digest, recovery-key
-fingerprints, and the exact required credential/key set. The server binds the
-record to this request, selected backup, and current relevant manifest version,
-records the submitting Admin and server receipt time, validates typed fields
-and matches fingerprints, and rejects missing, mismatched, future-dated, or
-already expired evidence. No arbitrary attachment, secret, or decrypted bundle
-is uploaded. This is an accountable operator attestation, not a claim that the
-web application has independently tested off-host decryption.
-
-The UI displays and resumes the request states defined by the
-[data specification](../data/spec.md#job-outbox-audit-and-purge-records).
-Inventory, backup verification, current recovery evidence, and acknowledgement
-advance a `draft` request to `ready_for_confirmation`; an expired prerequisite returns it to
-`draft` but invalidates only the expired artifact. The UI shows each artifact's
-completion and expiration time and offers the corresponding refresh action. An
-Admin may cancel through `queued` only while an atomic worker claim has not
-occurred. Cancellation and terminal pre-deletion failure release the gate and
-leave the archived Campaign eligible for a new request. Once deletion has begun,
-the UI offers only status and safe idempotent retry actions, never cancellation
-or rollback.
-
-Inventory evidence expires 60 minutes after inventory completion, and verified
-backup evidence expires 60 minutes after its latest successful verification
-completion; initial backup completion includes its first verification. Both must remain
-valid when the final confirmation transaction commits. Any admitted conflicting
-mutation or change to the quiescence checkpoint invalidates both immediately.
-Expiration preserves completed task history and requires the Admin to refresh
-only the expired artifact; an inventory that expires during a long backup is
-rerun after backup completion without discarding that still-current backup. The
-workflow never silently substitutes an older scheduled backup. A failed backup
-leaves the purge request in `draft`, shows redacted failure detail, and permits
-an idempotent retry without invalidating current inventory merely because the
-backup attempt failed.
-
-Offer **Revalidate selected backup** as an asynchronous action through the same
-isolated backup service, including when that backup's evidence has expired.
-It verifies the same immutable, purge-request-owned off-host backup rather than
-creating a new snapshot. Recheck complete object availability and cryptographic
-integrity against its pinned manifest, not merely object existence. Use only
-the backup service's existing credential/key authority; unavailable required
-keys fail closed rather than expanding worker access.
-
-Pin the request/evidence revision, selected backup reference/manifest digest,
-snapshot instant, mutation/quiescence version, and relevant credential/key
-manifest version when queuing. Recheck them under the shared request/manifest
-guards on completion; a stale, cancelled, superseded, or mismatched run cannot
-renew evidence. Successful verification appends a new evidence record with
-server-recorded verification start/completion and expiry 60 minutes after
-completion. Preserve original backup creation/completion and all prior evidence;
-timestamp editing is not revalidation. Revalidation is only available before
-confirmation while the request owns its preparation gate, and confirmation
-cannot proceed while revalidation is nonterminal.
-
-Revalidating an unchanged backup preserves a still-current recovery attestation
-and its original independent expiry. Failed verification never renews evidence;
-confirmed missing, incomplete, or corrupt backup contents make that backup
-unusable and invalidate dependent recovery evidence. Show sanitized failure
-details and require a new verified backup when integrity cannot be established.
-Revalidation does not reset ordinary backup retention or substitute another
-backup. Thus an off-host recovery check lasting over 60 minutes can be followed
-by revalidation of that same backup without restarting the recovery check,
-provided the recovery attestation remains current through the deletion guards.
-
-Recovery evidence expires 60 minutes after the recorded verification completion,
-not after entry into the web UI. It must remain current at final confirmation
-and initial worker claim. Replacing the selected backup, changing a relevant
-credential/key or escrow/recovery reference, reporting lost recovery access,
-or invalidating backup evidence due to a quiescence/mutation change invalidates
-the recovery attestation immediately. The Admin must perform and record a new
-verification for the matching artifacts; merely editing its timestamp cannot
-renew it. Ordinary expiry of inventory, backup, or recovery evidence affects
-only that artifact; refreshing with a different backup invalidates dependent
-recovery evidence. Show all three expirations and preserve their audit history.
-After deletion has committed, evidence expiry does not interrupt the existing
-resumable purge or permit rollback.
-
-While the gate exists, every UI entry point that would create campaign-owned
-work explains that purge preparation has paused the campaign and links Admins
-to its status; direct requests receive the same server-side rejection. This
-includes new exports, publication/reconciliation mutations, workflow-note
-changes, and manual/retry task creation. Existing read-only detail and already-
-generated downloads remain available during preparation under the
-[campaign read guards](../data/spec.md#campaign-read-guards). Their access is recorded as a parish-
-owned retained security event with only the campaign UUID/tombstone reference,
-under the [shared report policy](../reports/spec.md#shared-report-behavior), so
-it does not mutate or invalidate campaign-owned purge inventory.
-
-Final confirmation and worker claim both repeat the global Testing-mode,
-null-current-pointer, no-other-current-campaign, gate, quiescence, inventory,
-backup, recovery-evidence, and last-mutation checks under the shared
-global/Campaign/request locks and relevant manifest-version guard.
-Any mismatch at worker claim performs no deletion and
-enters `failed_pre_delete`; success atomically moves the request to `running`
-and the Campaign to `purging`, making the Campaign inaccessible.
-The UI then shows **Waiting for existing reads/downloads** with elapsed time
-and the configured drain deadline. New reads are denied; already admitted
-readers must finish or be terminated by their bounded request lifetime before
-the first deletion batch. The worker acquires the exclusive read guard and
-rechecks prerequisites after drainage. Timeout performs no deletion and uses
-`failed_pre_delete`; the UI explains that data remains intact and offers a new
-purge request/readiness attempt. Worker recovery repeats this barrier whenever
-no deletion checkpoint exists. No new request lifecycle state is introduced.
-Database-owned rows are then deleted in bounded, resumable, idempotent batches;
-each batch commits separately so a large campaign does not require one
-long-running transaction. Shared/deduplicated source entities remain if
-referenced elsewhere. A final transaction verifies the deletion inventory and
-replaces campaign detail with the tombstone, so no partially deleted campaign
-ever becomes visible. Associated generated files are deleted from an
-idempotent manifest. A file cleanup failure leaves the campaign in
-`purge_cleanup_failed` with a CRITICAL alert; retry continues cleanup without
-restoring data and finishes in `purged`.
-
-If the job fails after entering `purging` but before its first deletion batch
-commits, it atomically marks the request `failed_pre_delete` and returns the
-intact campaign to `archived`. Once any deletion batch commits, rollback to
-`archived` is prohibited. An exhausted later database failure marks the request
-`deletion_failed`, leaves the Campaign in `purging`, emits CRITICAL, and exposes
-an Admin retry that resumes from committed checkpoints. File cleanup maps the
-request and Campaign states as specified by the data model.
-
-Completion replaces detail with a non-sensitive tombstone: campaign UUID/name,
-date range, initiator, request/start/completion times, backup reference, deleted
-counts, result, and optional reason. Sensitive before/after audit payloads owned
-only by the campaign are removed. Admins are emailed on success/failure; an
-inconsistent or exhausted cleanup also emits CRITICAL Slack when configured.

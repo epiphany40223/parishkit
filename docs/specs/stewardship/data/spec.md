@@ -291,16 +291,11 @@ period still exists only while Financial stewardship is enabled.
   refresh date: what the Family sees is what ParishSoft holds now.
 
 The campaign-creation service and a transactional database guard permit at most
-one current campaign across `draft`, `scheduled`, `active`, and `closed`.
-Creating a draft also requires global Testing mode, a null current-campaign
-pointer, no campaign in any of those four states, and no campaign in `purging`
-or `purge_cleanup_failed`, and no nonterminal PurgeRequest anywhere in the
-deployment. The check uses the same global lock as purge-request creation;
-it blocks unfinished purge preparation as well as execution. A `succeeded`
-request's permanent tombstone gate does not block successor creation. Only
-archived or purged historical campaigns may
-coexist with a new current draft; archived campaigns remain available for
-historical reporting.
+one current campaign across `draft`, `scheduled`, `active`, and `closed`. An
+installation runs one campaign
+([One campaign per installation](../spec.md#one-campaign-per-installation)),
+so in practice the guard admits a new draft only while the deployment has
+never had a campaign (the checks are listed below).
 The only backward transition among these current-campaign states is the
 guarded, pre-start `scheduled` to `draft` Production withdrawal defined by the
 [campaign lifecycle](../spec.md#campaign-lifecycle). It changes global mode to
@@ -325,29 +320,17 @@ pointer rather than rewriting every Family token;
 failure preserves the prior end date and mode. Original start and structural
 settings remain locked.
 
-The guarded post-archive Return to Testing transaction requires the current
-campaign to remain archived and quiescent, sets or confirms global Testing mode,
-and clears the current-campaign pointer under the same global lock even if the
-mode was already Testing.
-It does not alter historical OutboxMessage modes or the archived Campaign row.
-Draft creation and this transition therefore cannot race to violate the
-single-current-campaign invariant.
-
-The guarded unarchive transaction can move `archived` to `closed` only while
-that Campaign remains the current-campaign pointer and no other current-state
-Campaign exists. Clearing the pointer through Return to Testing permanently
-makes that archived Campaign historical and ineligible for unarchive.
-
-v1 does not build reopen, archive, unarchive, Return to Testing or purge
-([v1 launch scope](../../../plans/stewardship/v1-launch.md#cut-from-v1), items 1
-and 2; the close-out wizard is
-[#527](https://github.com/epiphany40223/parishkit/issues/527)). Their
-lifecycle registry entries (`campaigns/lifecycle.py`) and some storage
-primitives exist, but no Admin page or command calls them. With no purge,
-there is no `PurgeRequest`. Draft creation checks the mode, the pointer, that
-every existing campaign is archived or purged, that no restore review is
-pending, and that no `CampaignWorkGate` (the purge reservation) is preparing
-or running.
+v1 does not build reopen
+([v1 launch scope](../../../plans/stewardship/v1-launch.md#cut-from-v1),
+item 2; [#527](https://github.com/epiphany40223/parishkit/issues/527)).
+Archive, unarchive, Return to Testing and purge are retired by the
+single-campaign decision. Their lifecycle registry entries
+(`campaigns/lifecycle.py`) and some storage primitives exist, but no Admin
+page or command calls them, and #145 PRs C and D remove them after the current
+campaign. There is no `PurgeRequest`. Draft creation checks the mode, the
+pointer, that every existing campaign is archived or purged (in practice, that
+no campaign exists), that no restore review is pending, and that no
+`CampaignWorkGate` (the purge reservation) is preparing or running.
 
 A post-go-live end-date edit
 ([#912](https://github.com/epiphany40223/parishkit/issues/912); pages and
@@ -425,16 +408,12 @@ INSERT only, and its guard admits an INSERT only from a current Administrator,
 for the current campaign while the system is in Testing mode, the campaign is
 a draft and no go-live has started, and requires the
 `campaign_setup_step_reviewed` audit event in the same transaction. Rows are
-retained with their campaign; the campaign purge, when it lands, must
-inventory and delete them as campaign-owned setup detail. Because the guard
-refuses every DELETE and the campaign foreign key blocks deleting the
-campaign while rows remain, that purge needs a forward migration that gives
-the guard a purge path (for example, admitting DELETE from the purge
-worker under its own lock); until then a purge attempt fails closed.
+retained with their campaign: the guard refuses every DELETE.
 
-Deleting a Campaign through ordinary CRUD is impossible. Closing and archiving
-retain all relationships. Exceptional purge is defined by the
-[Admin portal](../admin-portal/spec.md#campaign-purge).
+Deleting a Campaign through ordinary CRUD is impossible. Closing retains all
+relationships, and there is no campaign purge: an installation is taken down
+after its archive workbook is downloaded
+([One campaign per installation](../spec.md#one-campaign-per-installation)).
 
 ### Campaign Families
 
@@ -660,8 +639,10 @@ configuration version may add a rule to it). Campaign settings shows the
 rule as "Chosen before this choice existed: Families registered to this
 parish, not in the Inactive Family group, with at least one Member who is not
 Inactive or Deceased." The new framing applies to its wording too: its pages
-say "campaign Families", not "active parishioners". Its successor (#145)
-chooses a preset or Advanced rule at creation.
+say "campaign Families", not "active parishioners". A later campaign is a
+fresh installation
+([One campaign per installation](../spec.md#one-campaign-per-installation)),
+which chooses a preset or Advanced rule at creation.
 
 ### Schedule revisions and fulfillment
 
@@ -786,7 +767,7 @@ required reason, and linked skipped occurrence/cancelled work. Its unique key
 combines campaign, mode, obligation key, and coverage digest, making repeated
 confirmation idempotent without covering later inputs. It is a durable explicit
 skip, separate from delivered/coalesced/empty `ScheduleFulfillment`; it survives
-schedule revision and archive/unarchive until campaign purge. See
+schedule revision for the campaign's life. See
 [post-close reporting obligations](../background-processing/spec.md#post-close-reporting-obligations)
 for transactional application and admission checks.
 
@@ -1148,7 +1129,7 @@ rebuild only when its required inputs remain available. It never substitutes
 another cutoff for a pinned request or exposes a partial generation. A mere
 expired reader heartbeat is not proof that its protection has ended.
 
-This job obeys campaign purge/restore work gates and deletes no submissions,
+This job obeys campaign restore work gates and deletes no submissions,
 source snapshots, provenance, audit records, or protected inputs. Only the
 separate source-compaction policy may reclaim source inputs after their final
 protection ends. Historical inputs that are no longer protected may cease to
@@ -1195,7 +1176,7 @@ rewritten by later inactivation, reactivation, source compaction, or refresh.
 Historical fact reconstruction includes the Family only when this generation
 is at or before the fact set's source cutoff and the timestamp is at or before
 the resolved campaign-local day boundary. `FamilyCampaign` is retained with its
-Campaign until purge, so this cohort provenance does not protect every
+Campaign for the installation's life, so this cohort provenance does not protect every
 intermediate SourceSnapshot from compaction.
 
 Codes are generated for every newly Portal-eligible ([campaign](#campaign-families)) Family during initial
@@ -1332,9 +1313,8 @@ Retention follows the mode. `test` rows are Testing detail: the
 Production-transition cleanup inventories and deletes them with the other
 [Testing records](#retention-and-deletion), and invalidated-epoch response
 cleanup deletes the rest of a rehearsal's rows. `live` rows are retained with
-their campaign; no other path deletes a row today, and the campaign purge,
-when it lands, must inventory and delete them as campaign-owned detail, which
-means widening the record's SQL retention function to admit the purge worker.
+their campaign; no path deletes a row, and there is no campaign purge
+([One campaign per installation](../spec.md#one-campaign-per-installation)).
 A one-time backfill, `pk-stewardship engagement-backfill`, fills
 `first_link_at` from the retained `family_login` audit events since Production
 activation (skipping Open form sign-ins, whose session is also the subject of
@@ -1999,7 +1979,7 @@ secure link as `label: URL`, and an author can still edit it. Testing subject
 presentation reserves its mandatory mode prefix and shortens only
 non-credential content.
 
-### Job, outbox, audit, and purge records
+### Job, outbox, and audit records
 
 `TaskRun` stores task type, optional execution idempotency key, logical-operation
 identity, retry-root/parent references and retry sequence, state, progress phase/
@@ -2151,149 +2131,8 @@ report data. `OperationalLog` stores
 the five standard levels and structured context. The Admin log view queries both
 without pretending DEBUG diagnostics are domain audit events. The campaign
 reference is always a plain UUID rather than a campaign-owned foreign key, so
-audit history survives a purge; while a campaign purge gate is active,
-read-only report access is audited this way too. The
-retained event contains no viewed report data and is outside purge inventory;
-exports and mutations remain blocked.
-
-The purge records below are the target design; v1 has none of their tables
-(see the [campaign status note](#campaign)).
-
-`PurgeRequest` records the selected archived campaign, initiating Admin,
-post-quiescence inventory and completion/expiry times, purge-triggered backup
-task and immutable verified-backup reference, original backup completion time,
-current backup-verification reference/version and expiry,
-recovery-evidence reference/version and invalidation reason,
-confirming session, typed-confirmation digest, estimated counts, gate-
-acquisition/quiescence times, state, batch checkpoints, progress,
-reader-drain start/deadline/completion and sanitized timeout evidence, and final
-non-sensitive tombstone. A request in any state other than
-`cancelled` or `failed_pre_delete` owns the durable campaign purge gate. It has
-a state machine separate from the associated
-[Campaign lifecycle](../spec.md#campaign-lifecycle):
-
-- `draft`: the campaign was selected and inventory/backup checks may be run or
-  refreshed;
-- `ready_for_confirmation`: inventory and recovery evidence are current, the backup is verified, and
-  the irreversible effects have been acknowledged;
-- `queued`: both typed confirmations succeeded from the initiating Admin's
-  signed-in session, with no fresh sign-in
-  ([SEC-R-001](../../security/spec.md#authentication)), and the idempotent
-  worker task exists, but no worker has claimed it;
-- `running`: the worker claimed the request and atomically moved the Campaign
-  from `archived` to `purging`;
-- `failed_pre_delete`: execution failed before any deletion batch committed and
-  the intact Campaign was atomically returned to `archived`;
-- `deletion_failed`: at least one database deletion batch committed, a later
-  database phase exhausted automatic retries, and the Campaign remains
-  inaccessible in `purging` pending an Admin retry;
-- `cleanup_failed`: database deletion completed but generated-file cleanup
-  exhausted automatic retries, corresponding to Campaign
-  `purge_cleanup_failed`;
-- `succeeded`: deletion, verification, and cleanup completed, corresponding to
-  Campaign `purged`; and
-- `cancelled`: an Admin cancelled before a worker claim, leaving the Campaign
-  `archived`.
-
-`PurgeBackupVerification` records request, backup reference/manifest digest,
-original snapshot/completion times, associated verification TaskRun, pinned
-request/evidence revision, mutation/quiescence and relevant credential/key
-manifest versions, verification start/completion/expiry times, result, and
-supersession or invalidation metadata. Initial verification and each subsequent
-revalidation append records rather than modifying earlier evidence. Task lease
-and revision guards prevent duplicate or stale completions from renewing the
-current evidence. Backup revalidation does not create a new backup or extend
-its retention; the [purge workflow](../admin-portal/spec.md#campaign-purge)
-owns verification, freshness, and recovery-evidence dependency rules.
-
-`PurgeRecoveryEvidence` is an immutable non-secret attestation record containing
-request, selected backup reference/manifest digest, escrow reference/manifest
-digest, exact credential/key fingerprint set, relevant manifest version,
-recovery-key fingerprints, named operator, submitting Admin, verification
-completion/server receipt/expiry timestamps, result, and supersession or
-invalidation metadata. Store no secrets or arbitrary uploaded payload. New
-verification creates a new record rather than rewriting old evidence.
-Validation, expiry, dependencies, and the operator-trust boundary are owned by
-the [purge workflow](../admin-portal/spec.md#campaign-purge).
-
-The permitted request transitions are `draft` to `ready_for_confirmation` or
-`cancelled`; `ready_for_confirmation` back to `draft` when a prerequisite
-expires, or to `queued`/`cancelled`; and `queued` to `running` or, through an
-atomic claim cancellation, `cancelled`, or to `failed_pre_delete` when the
-atomic worker-claim prerequisite recheck fails. An initial `running` attempt may enter
-`failed_pre_delete` only while its durable checkpoint proves no deletion batch
-has committed; any `running` attempt may enter `deletion_failed`,
-`cleanup_failed`, or `succeeded` as appropriate. `deletion_failed` returns to
-`running` on retry or remains `deletion_failed` when that retry exhausts without
-progress. `cleanup_failed` moves to `succeeded` after idempotent cleanup or
-remains `cleanup_failed` when cleanup retry again exhausts. No post-deletion
-retry path can reach `failed_pre_delete` or release the gate.
-The three terminal states are `failed_pre_delete`, `succeeded`, and `cancelled`.
-Every transition is audited. A database constraint permits at most one request
-in a nonterminal state for a Campaign; request and Campaign transitions that
-must correspond occur in one transaction.
-
-Creating the `draft` request and acquiring its purge gate are one transaction
-under the Campaign and global current-campaign locks. It requires the target to
-remain `archived`, global Testing mode, and a null current-campaign pointer; the
-Admin must already have completed Return to Testing. It also requires no other
-campaign in `draft`, `scheduled`, `active`, `closed`, `purging`, or
-`purge_cleanup_failed`, so purge cannot begin after successor preparation. The
-request transaction rejects a stale target that is still the current pointer,
-preventing completion from leaving a pointer to a `purged` tombstone. The shared
-campaign-work admission service checks
-that gate under the same lock before it creates any new campaign-owned task,
-occurrence, outbox message, export, publication plan, workflow mutation, or
-other durable campaign work. Only purge preparation/execution, its operational
-notifications, safe cancellation/drain actions, and gate cancellation are
-admitted while the gate exists. Read-only access that creates no campaign-owned
-record may continue. This check applies to web requests, schedulers, workers,
-retries, and internal service calls rather than relying on disabled UI alone.
-
-Gate acquisition inventories every already nonterminal campaign task,
-occurrence, outbox row, export, and unfinished ActivationCatchUpDemand. A
-terminal catch-up TaskRun does not hide its unfinished demand. No new worker may claim queued or retrying
-work after acquisition; safely cancellable records become terminal
-`cancelled` for TaskRuns/outbox rows or `skipped` with a purge reason for
-ScheduleOccurrences, under the authoritative background state tables, while
-already running, abandoned, provider-submitting, delivery-unknown, or
-otherwise irreversible work must reach an accurately reconciled terminal state.
-The request records a quiescence time only after none remain. Inventory and
-backup evidence used for confirmation must describe a database snapshot at or
-after that quiescence time. Inventory expires 60 minutes after completion;
-backup evidence expires 60 minutes after the latest successful verification
-completion under the [purge workflow](../admin-portal/spec.md#campaign-purge).
-Revalidating the same immutable backup can renew that evidence without renewing
-or invalidating an otherwise current recovery attestation. Ordinary expiration
-invalidates only that artifact and preserves
-the other artifact when it remains current; a later campaign-owned mutation or
-change to quiescence invalidates both. The final confirmation transaction checks
-both stored expirations and the shared mutation/quiescence invalidation version
-under the request and Campaign locks.
-
-Recovery evidence is an additional prerequisite with its own expiry and pinned
-backup/credential/escrow manifest references. Initial worker claim and final
-confirmation both check its current version, expiry, and dependencies under
-the same request/manifest guards; a concurrent relevant manifest change cannot
-leave a stale attestation valid. Backup replacement or mutation/quiescence
-invalidation propagates to this dependent evidence. Expiry or invalidation
-returns an unclaimed ready request to `draft`, or causes claim to enter
-`failed_pre_delete`; it never releases a post-deletion gate.
-
-Final confirmation also locks the global current-campaign record and rechecks
-Testing mode, a null current pointer, and no other campaign in any current or
-purge-in-progress state, using the same lock order as draft/request creation.
-
-The gate is released only when the request becomes `cancelled` or
-`failed_pre_delete`, before any deletion has committed. It remains permanent
-through `running`, either post-deletion failure state, and `succeeded`. Worker
-claim rechecks under row locks that the request owns the gate, the Campaign is
-still `archived`, global mode is Testing, the current pointer is null, no other
-campaign is in a current or purge-in-progress state, all conflicting work is
-terminal, inventory, backup, and recovery
-evidence remain current, and no campaign mutation occurred after their
-snapshot. Failure performs no deletion and atomically enters
-`failed_pre_delete`, releases the gate, and leaves the Campaign `archived`.
+audit history never depends on a campaign row. Read-only report access is
+audited this way too; the event contains no viewed report data.
 
 #### Outbox recipient reads
 
@@ -2402,7 +2241,7 @@ Background guarded reads (report verification and export rendering) serve no
 waiting browser and use a five-minute deadline. A read-only background read
 that reaches its deadline has its SQL cancelled and its task fails; only a
 read that writes files (an export) also stops its worker process, so no write
-outlives the purge barrier. Every deadline stop first writes a
+outlives its guard. Every deadline stop first writes a
 `task_timed_out` operational log entry on its own short-lived connection,
 naming the task, the limit and the elapsed time.
 Database/proxy/application timeouts must enforce these lifetimes; inactivity
@@ -2422,7 +2261,7 @@ borrow interactive/background connection capacity. A multi-campaign download
 uses one admitted slot and one pinned connection for all its guards. Capacity
 exhaustion returns HTTP 503 with `Retry-After: 5` and an accessible busy/retry
 message before any file bytes are sent. It does not invalidate the export or
-bypass authorization; retries repeat authorization and purge admission checks.
+bypass authorization; retries repeat authorization and admission checks.
 Release capacity only after the stream and guard transaction close, including
 disconnect, timeout, exception, and worker loss. Coordination across processes
 must not reissue capacity merely because a lease expired while its connection
@@ -2435,29 +2274,12 @@ export file: it is read under the interactive campaign read guard, with its
 
 The connection budget and timeout relationships are deployment invariants
 defined by [operations](../operations/spec.md#download-capacity-and-timeouts).
-These limits supplement rather than replace the response-lifetime purge guard.
-
-The initial purge claim closes new read admission by committing `running`/
-`purging`, records the `draining_readers` progress phase, and then waits for
-the matching exclusive advisory guard without holding Campaign/global/request
-row locks. Acquisition proves all previously admitted readers have released
-their shared guards. A mere expired heartbeat, elapsed deadline, or empty
-process list is not proof of drainage. Default drain timeout is six minutes;
-deployment validation requires it to exceed both configured reader lifetimes.
-
-With the exclusive guard held, the worker acquires the ordinary row locks,
-rechecks ownership/fencing, all purge prerequisites and evidence freshness,
-and commits its first deletion batch and checkpoint. It may then release the
-exclusive guard: durable `purging` admission prevents further readers during
-later batches and file cleanup. No deletion may occur before this barrier.
-Timeout or failure before the first deletion uses `failed_pre_delete`, leaves
-all campaign data intact, returns it to `archived`, and permits a new request
-after refreshed prerequisites; the UI identifies the drain failure. A crashed
-or replaced worker with no committed deletion checkpoint must repeat the drain
-barrier. Post-deletion retries retain closed admission and ordinary resumable
-semantics, never reopening reads. Buffered bytes already sent to a client
-cannot be recalled; this guarantee prevents reads of partially deleted data,
-not retention of previously downloaded reports.
+The guard was also designed as the campaign purge's reader-drain barrier;
+that purge is retired
+([One campaign per installation](../spec.md#one-campaign-per-installation)),
+and the guard's own admission still refuses sensitive reads of a `purging`,
+`purge_cleanup_failed` or `purged` Campaign while the database admits those
+states (#145).
 
 ### Admin page snapshots
 
@@ -2928,24 +2750,26 @@ and their saved captures, and transient task payloads have bounded cleanup
 policies defined by operations (for exports,
 [point-in-time exports](../operations/spec.md#point-in-time-exports)).
 
-The three exceptions are:
+The two exceptions are:
 
 - test responses, Testing [Family engagement](#family-engagement) rows and
   their sensitive audit payloads are deleted in bounded batches during the
-  gated Production-transition cleanup phase;
+  gated Production-transition cleanup phase; and
 - `testing_override` outbox rows and sensitive delivery audit payloads are
   deleted during that cleanup together with their Testing-only
   ScheduleOccurrence and ScheduleFulfillment rows after producing the non-
   sensitive aggregate defined by the
   [Admin readiness workflow](../admin-portal/spec.md#production-transition);
   `operational` rows are retained under normal policy even when created while
-  the global mode was Testing; and
-- an Admin-approved campaign purge removes campaign-owned live detail through
-  the guarded web workflow while retaining only a non-sensitive tombstone.
+  the global mode was Testing.
+
+There is no campaign purge: an installation runs one campaign and is taken
+down after its archive workbook is downloaded
+([One campaign per installation](../spec.md#one-campaign-per-installation)).
 
 Imported past-campaign records (the aggregates of each archive workbook and,
 optionally, the identifiers the renewal figure needs) are parish records,
-outside every campaign's purge, kept until an Administrator removes the
+kept until an Administrator removes the
 year; removal keeps a non-sensitive tombstone (see
 [campaign history](../campaign-history/spec.md#what-is-stored)).
 

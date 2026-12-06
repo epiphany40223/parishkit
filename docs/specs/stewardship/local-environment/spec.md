@@ -1765,8 +1765,9 @@ refuses when the clock-mode marker says `normal`.
 
 **`seed --testing`.** A seeded campaign is live, and no supported path
 returns a live campaign to Testing: Cancel go-live is offered only while the
-campaign is `scheduled`, and Return to Testing needs an archived campaign.
-Changing the global mode directly would bypass those guards. So the Testing
+campaign is `scheduled`, and there is no Return to Testing (an installation
+runs one campaign, #145). Changing the global mode directly would bypass
+those guards. So the Testing
 review state (#1395) is built forward from the post-setup snapshot's Testing
 draft. `seed --testing` switches to the post-setup snapshot with the
 data-only switch, so the running code is kept (a post-setup snapshot from

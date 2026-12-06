@@ -421,6 +421,8 @@ continues next without closing later backup/publication/purge obligations.
 
 ## BG-11: Exceptional purge worker
 
+Retired: an installation runs one campaign and has no campaign purge (#145).
+
 Scope and dependencies: [BG-11 work package](../../plans/stewardship/background-processing.md#bg-11-exceptional-purge-worker).
 
 - [ ] BG-11.01 — Recheck purge prerequisites and drain readers before the first deletion batch.

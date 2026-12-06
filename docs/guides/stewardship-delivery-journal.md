@@ -2,7 +2,7 @@
 
 [Coordinating tasks](../tasks/stewardship/overall.md#phase-4-production-scheduling-and-delivery) ·
 [DAT-07 plan](../plans/stewardship/data.md#dat-07-follow-up-content-templates-jobs-and-audit) ·
-[Data contract](../specs/stewardship/data/spec.md#job-outbox-audit-and-purge-records) ·
+[Data contract](../specs/stewardship/data/spec.md#job-outbox-and-audit-records) ·
 [Background contract](../specs/stewardship/background-processing/spec.md#durable-scheduling-and-task-execution)
 
 ## Scope

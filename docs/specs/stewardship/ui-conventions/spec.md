@@ -2893,8 +2893,9 @@ report email ([#2037](https://github.com/epiphany40223/parishkit/issues/2037)).
 
 **Rule.** Copy campaign, the one remaining multi-campaign-only control, is
 greyed out with one shared tip until #145 removes it; no report page shows a
-campaign chooser or a line that only names the campaign. **Why.** The system
-becomes single-campaign after this campaign. Copy campaign stays until #145
+campaign chooser or a line that only names the campaign. **Why.** An
+installation runs one campaign
+([decision 31](../admin-portal/spec.md#navigation-decisions)). Copy campaign stays until #145
 removes the clone code behind it, so a half-removed flow is never reachable;
 a chooser or a campaign-name line has no flow behind it and tells the reader
 nothing when there is one campaign, so the report pages dropped them during
@@ -2902,8 +2903,9 @@ the campaign (Administrator, 2026-10-12, #1125). **Shared code.** The `multi_cam
 template tag (`accounts/templatetags/stewardship.py`) and its tip
 `campaigns.single_campaign.TIP`. **Precedent.** #145, #1125.
 
-The Admin portal serves one current campaign. The system moves to a single
-campaign after this campaign (#145), so navigation already assumes it: there
+The Admin portal serves one current campaign. An installation runs one
+campaign ([decision 31](../admin-portal/spec.md#navigation-decisions)), so
+navigation assumes it: there
 is no campaign chooser and no New campaign control (the one campaign is
 created by [Create the campaign](../admin-portal/spec.md#create-the-campaign), offered only while the
 deployment has never had a campaign), and no Admin URL names a campaign. The
@@ -2935,8 +2937,11 @@ route to test and secure; Families cannot be asked to find a new link.
   a campaign, the retired campaign choosers and the daily and weekly report
   links in report emails sent before NAV-12. A page for one record (an export, a digest
   snapshot, a cleanup request) refuses a record whose campaign is not current
-  ("This campaign is no longer the current campaign", 410 Gone) until the
-  single-campaign change (#145).
+  ("This campaign is no longer the current campaign", 410 Gone). An
+  installation runs one campaign
+  ([decision 31](../admin-portal/spec.md#navigation-decisions)), so every
+  record's campaign is the current one and the refusal guards only an
+  inconsistent deployment.
 - **No campaign in report URLs:** no Admin address names a campaign, report
   pages included; the reports specification's former allowance for a
   campaign UUID in report URLs is removed (Administrator decision,
@@ -3191,11 +3196,10 @@ registry and the rendered pages.
     control whose only purpose is multi-campaign work is an unavailable
     control with the tip "Disabled; will be removed with the single-campaign
     change (#145)", reachable by keyboard and announced as its description.
-    The controls are: Copy campaign on Campaign settings, and
-    the "create the successor draft" choice in the checklist after [Return to
-    Testing](../admin-portal/spec.md#return-to-testing-after-archive), which does not exist yet
-    (#527), so until it does the server's refusal alone covers it. The server
-    refuses the matching actions: cloning, creating a successor draft, and
+    The only such control is Copy campaign on Campaign settings. There is no
+    successor draft to offer
+    ([decision 31](../admin-portal/spec.md#navigation-decisions)). The server
+    refuses the matching actions: cloning, creating a second campaign, and
     choosing a campaign other than the current one for a report. The retired
     chooser addresses are gone (404, #864). New campaign is removed outright ([decision
     11](../admin-portal/spec.md#navigation-decisions)), not greyed, and so are the "Choose a retained

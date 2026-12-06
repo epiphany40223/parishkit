@@ -214,12 +214,13 @@ validation is never sufficient.
 1. Implement review-plan versioning, source payload digests, entity grouping,
    execution checkpoints, conflicts, read-after-write verification, and
    immutable outcome records.
-2. Implement PurgeRequest state machine, campaign-wide gate ownership,
+2. (Retired: one campaign per installation, #145; campaign purge will not be
+   built.) Implement PurgeRequest state machine, campaign-wide gate ownership,
    inventory/backup expirations, append-only backup-verification records with
    same-backup revalidation guards, immutable recovery attestations with dependency
    versions/expiry/invalidation, batch checkpoints, tombstone, and allowable
    rollback boundaries; enforce the canonical
-   [purge eligibility guard](../../specs/stewardship/data/spec.md#job-outbox-audit-and-purge-records)
+   [purge eligibility guard](../../specs/stewardship/data/spec.md#job-outbox-and-audit-records)
    at creation, confirmation, and claim. An archived historical successor does
    not close the recurring purge window; an unfinished current campaign does.
    Block draft creation
